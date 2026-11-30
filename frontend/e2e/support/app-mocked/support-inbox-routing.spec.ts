@@ -1,6 +1,31 @@
 import { expect, test } from '@playwright/test'
 import { buildConversation, CONVERSATION_ID, installSupportAppMocks, SUPPORT_MESSAGES, WORKSPACE_SLUG } from '../fixtures/supportE2E'
 
+test('selecting a team inbox in the sidebar opens its conversation', async ({ page, baseURL }) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await installSupportAppMocks(page)
+  const mailbox = { id: 'd80161df-c12d-487a-becd-845e34470b52', name: 'Billing', active: true, unread_count: 0 }
+  const teamConversation = { ...buildConversation(), id: 'conv-billing', mailbox_id: mailbox.id, subject: 'Billing question' }
+  await page.route(url => url.pathname === '/api/support/inbox/mailboxes/scopes', route => route.fulfill({
+    json: { shared_inbox: { id: 'shared', name: 'Shared Inbox' }, mailboxes: [mailbox] },
+  }))
+  await page.route(url => url.pathname === '/api/support/inbox/conversations' && url.searchParams.get('mailbox_id') === mailbox.id, route => route.fulfill({
+    json: { data: [teamConversation], total: 1, page: 1, per_page: 50, total_pages: 1 },
+  }))
+  await page.route(url => url.pathname === '/api/support/inbox/conversations/conv-billing', route => route.fulfill({ json: teamConversation }))
+  await page.route(url => url.pathname === '/api/support/inbox/conversations/conv-billing/message-pages', route => route.fulfill({
+    json: { data: [{ ...SUPPORT_MESSAGES[0], conversation_id: teamConversation.id, content: 'Question about my invoice' }], has_more: false },
+  }))
+
+  await page.goto(`${baseURL}/w/${WORKSPACE_SLUG}/support/${CONVERSATION_ID}`, { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-support-reply-composer] [contenteditable="true"]')).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Billing', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname.endsWith('/support/conv-billing') && url.searchParams.get('team_inbox') === mailbox.id)
+  await expect(page.getByText('Billing inbox', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-support-message-list]')).toContainText('Question about my invoice')
+})
+
 for (const slowConversationRoute of [false, true]) {
   test(`Support stays mounted during first conversation selection (slow route: ${slowConversationRoute})`, async ({ page, baseURL }) => {
     test.setTimeout(90_000)
