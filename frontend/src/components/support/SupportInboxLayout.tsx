@@ -1,7 +1,7 @@
 import { AppLoadBoundary } from '@/components/layout/AppLoadError';
 import { useNotificationView } from '@/hooks/useNotificationView';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -120,6 +120,9 @@ export function SupportInboxLayout() {
   const [inboxEmptyState, setInboxEmptyState] = useState<SupportInboxEmptyState>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  // Read both the inbox and conversation from the committed match. While a
+  // navigation is pending, location.search can already point to the next inbox.
+  const matchedSearch = useSearch({ strict: false });
   const params = useParams({ strict: false }) as { conversationId?: string };
   const routeConversationId = params.conversationId ?? null;
   const linkedMessageId = /^message-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(location.hash)?.[1];
@@ -133,8 +136,8 @@ export function SupportInboxLayout() {
   const mobileOpenedFromInboxRef = useRef(false);
   const previousRouteConversationIdRef = useRef(routeConversationId);
   const routeSearch = useMemo(
-    () => normalizeSupportInboxRouteSearch(location.search as Record<string, unknown>),
-    [location.search],
+    () => normalizeSupportInboxRouteSearch(matchedSearch),
+    [matchedSearch],
   );
   const { data: routeCustomViews } = useSupportInboxViews(workspaceId, !!routeSearch.custom_view);
   const handleWidgetSettingsClick = useCallback(() => {
