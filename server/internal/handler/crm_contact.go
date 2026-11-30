@@ -144,6 +144,10 @@ func (h *CRMContactHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if contact == nil || contact.WorkspaceID != getWorkspaceID(r) {
+		writeError(w, http.StatusNotFound, "contact not found")
+		return
+	}
 	writeJSON(w, http.StatusOK, contact)
 }
 
