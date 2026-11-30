@@ -136,6 +136,18 @@ func TestQueryParametersAreTyped(t *testing.T) {
 	}
 }
 
+func TestSupportConversationQueryForwardsInboxFilter(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	rec := do(handler, http.MethodGet, "/support/conversations?inbox_id=billing&status=open&search=refund&offset=2", "", nil)
+	if rec.Code != http.StatusOK || backend.tool != "list_support_conversations" {
+		t.Fatalf("status %d tool %s body %s", rec.Code, backend.tool, rec.Body)
+	}
+	if backend.args["inbox_id"] != "billing" || backend.args["status"] != "open" || backend.args["search"] != "refund" || backend.args["offset"] != float64(2) {
+		t.Fatalf("args = %#v", backend.args)
+	}
+}
+
 func TestObjectQueryParametersAreJSON(t *testing.T) {
 	backend := &fakeBackend{}
 	handler := newTestHandler(t, backend, nil)
