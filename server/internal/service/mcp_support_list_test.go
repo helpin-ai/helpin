@@ -1,0 +1,56 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
+)
+
+func TestMCPSupportInboxFilter(t *testing.T) {
+	db := newTestDB(t)
+	seedWorkspaceMember(t, db, "member", "ws", "user", "member@example.test", "Member", model.RoleMember)
+	mustExec(t, db, `INSERT INTO support_mailboxes (id,workspace_id,name,handle,created_by_id) VALUES
+        ('billing','ws','Billing','billing','user'), ('sales','ws','Sales','sales','user')`)
+	mustExec(t, db, `INSERT INTO support_mailbox_memberships (mailbox_id,workspace_member_id) VALUES ('billing','member')`)
+	mustExec(t, db, `INSERT INTO support_conversations (id, workspace_id, mailbox_id, display_id, subject, status) VALUES
+        ('a','ws','billing',1,'Refund A','open'), ('b','ws','billing',2,'Refund B','open'),
+        ('c','ws','billing',3,'Refund closed','resolved'), ('d','ws','billing',4,'Other','open'),
+        ('e','ws','sales',5,'Refund sales','open'), ('f','ws',NULL,6,'Refund shared','open'),
+        ('g','other',NULL,7,'Refund elsewhere','open')`)
+	mustExec(t, db, `UPDATE support_conversations SET created_at = datetime('2026-01-01', '+' || display_id || ' days')`)
+	svc := &MCPService{support: &SupportInboxService{conversationRepo: repository.NewSupportConversationRepository(db)}}
+	actor := &authorization.Actor{WorkspaceID: "ws", WorkspaceMemberID: "member", Role: model.RoleMember}
+	ctx := authorization.WithActor(context.Background(), actor)
+	for _, tc := range []struct {
+		name, args string
+		total      int64
+		ids        []string
+	}{
+		{"accessible across inboxes", `{"search":"Refund","status":"open"}`, 3, []string{"f", "b", "a"}},
+		{"filtered second page", `{"inbox_id":"billing","search":"Refund","status":"open","limit":1,"offset":1}`, 2, []string{"a"}},
+		{"private inbox", `{"inbox_id":"sales"}`, 0, nil},
+		{"unknown inbox", `{"inbox_id":"missing"}`, 0, nil},
+		{"shared only", `{"inbox_id":"shared"}`, 1, []string{"f"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(tc.args))
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := result.Data.(map[string]any)
+			items := page["items"].([]model.SupportConversation)
+			var ids []string
+			for _, item := range items {
+				ids = append(ids, item.ID)
+			}
+			if page["total"] != tc.total || !slices.Equal(ids, tc.ids) {
+				t.Fatalf("got total %v and ids %v, want %d and %v", page["total"], ids, tc.total, tc.ids)
+			}
+		})
+	}
+}

@@ -6234,9 +6234,20 @@
     },
     "/support/conversations": {
       "get": {
-        "description": "List support conversations with optional status and search filters.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "List support conversations with optional inbox, status and search filters.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversations",
         "parameters": [
+          {
+            "description": "ID from list_support_inboxes, including shared. Omit for all accessible inboxes.",
+            "in": "query",
+            "name": "inbox_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
