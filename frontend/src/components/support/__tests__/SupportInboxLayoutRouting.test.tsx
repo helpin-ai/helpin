@@ -24,6 +24,7 @@ const harness = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => harness.navigate,
   useLocation: () => ({ pathname: '/w/acme/support', search: harness.route.search, hash: harness.route.hash }),
+  useSearch: () => harness.route.search,
   useParams: () => ({ conversationId: harness.route.conversationId }),
 }))
 
