@@ -743,10 +743,11 @@ func (s *MCPService) executeSpecialMCPTool(
 
 	case "list_support_conversations":
 		var input struct {
-			Status string `json:"status"`
-			Search string `json:"search"`
-			Limit  int    `json:"limit"`
-			Offset int    `json:"offset"`
+			InboxID string `json:"inbox_id"`
+			Status  string `json:"status"`
+			Search  string `json:"search"`
+			Limit   int    `json:"limit"`
+			Offset  int    `json:"offset"`
 		}
 		if err := decodeMCPArguments(arguments, &input); err != nil {
 			return nil, err
@@ -755,7 +756,21 @@ func (s *MCPService) executeSpecialMCPTool(
 		if input.Offset < 0 {
 			return nil, fmt.Errorf("offset must be zero or greater")
 		}
-		items, total, err := s.support.ListConversations(ctx, principal.WorkspaceID, input.Status, "", model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset}, input.Search)
+		params := SupportConversationListParams{
+			WorkspaceID: principal.WorkspaceID, Status: input.Status, Search: input.Search,
+			Pagination: model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
+		}
+		if input.InboxID != "" {
+			id := strings.TrimSpace(input.InboxID)
+			if id == "" {
+				return nil, ErrMCPInvalidArguments
+			}
+			if id == "shared" {
+				id = ""
+			}
+			params.MailboxID = &id
+		}
+		items, total, err := s.support.ListConversations(ctx, params)
 		if err != nil {
 			return nil, err
 		}
