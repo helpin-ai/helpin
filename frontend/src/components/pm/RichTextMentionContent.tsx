@@ -37,6 +37,8 @@ function parseStyleString(style: string): Record<string, string> {
 function mapAttributes(element: HTMLElement): Record<string, unknown> {
   const props: Record<string, unknown> = {}
   for (const attribute of Array.from(element.attributes)) {
+    // Stored HTML is data: React treats ref/key specially (a string ref throws #284) and on* would be handlers.
+    if (attribute.name === 'ref' || attribute.name === 'key' || attribute.name.startsWith('on')) continue
     if (attribute.name === 'class') {
       props.className = attribute.value
       continue
