@@ -12,11 +12,11 @@ Set `HELPIN_API_TOKEN` to a workspace token with Support and PM read access. For
 
 ```sh
 helpin support conversations tasks <conversation-id>
-helpin support conversations tasks <conversation-id> --query "archived invoice"
+helpin support conversations tasks <conversation-id> --query "archived invoice" --reply
 helpin support conversations tasks <conversation-id> --limit 25 --offset 0 --json
 ```
 
-The table shows each visible task's key, title, and primary or related link. JSON includes the conversation subject and `next_offset` for pagination.
+The table shows each visible task's key, title, and primary or related link. Add `--reply` to a first-page title query for a one-read handoff. A single match prints its key and title. Several matches prompt the operator to choose or narrow the query. An empty or incomplete page prints the next lookup step. JSON includes the conversation subject and `next_offset` for pagination.
 
 ## Requirements
 

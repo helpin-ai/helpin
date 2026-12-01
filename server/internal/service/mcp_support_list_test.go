@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
@@ -91,5 +93,56 @@ func TestMCPSupportInboxFilter(t *testing.T) {
 	_, err = svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(`{"assigned_to":"me"}`))
 	if !errors.Is(err, ErrMCPInvalidArguments) {
 		t.Fatalf("service account using me: %v", err)
+	}
+}
+
+func TestMCPConversationTaskHandoffReplies(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	for _, name := range []string{"Invoice legacy", "Invoice current", "Sync A", "Sync B", "Sync C", "Sync D", "Sync E", "Sync F"} {
+		id := env.createTask(t, name).Task.ID
+		if _, _, err := env.convRepo.LinkTaskForHandoff(t.Context(), env.wsID, env.conversation.ID, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &MCPService{support: env.svc}
+	actor := &authorization.Actor{WorkspaceID: env.wsID, Role: model.RoleOwner}
+	ctx := authorization.WithActor(t.Context(), actor)
+	for _, tc := range []struct {
+		query                string
+		limit, offset        int
+		match, action, reply string
+	}{
+		{"legacy", 10, 0, "single", "report_already_linked", "(Invoice legacy) is already linked"},
+		{"invoice", 10, 0, "multiple", "ask_user", "(Invoice legacy) or "},
+		{"sync", 10, 0, "multiple", "ask_user", "6 visible linked tasks match"},
+		{"invoice", 1, 0, "multiple", "read_next_page", ""},
+		{"missing", 10, 0, "none", "read_unfiltered_links", ""},
+		{"invoice", 1, 1, "", "", ""},
+		{"", 10, 0, "", "", ""},
+	} {
+		t.Run(fmt.Sprintf("%s-%d-%d", tc.query, tc.limit, tc.offset), func(t *testing.T) {
+			args, err := json.Marshal(map[string]any{"conversation_id": env.conversation.ID, "query": tc.query, "limit": tc.limit, "offset": tc.offset})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{WorkspaceID: env.wsID}, actor, "list_support_conversation_tasks", args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := result.Data.(map[string]any)
+			match, _ := data["title_match"].(string)
+			action, _ := data["next_action"].(string)
+			reply, hasReply := data["suggested_reply"].(string)
+			if match != tc.match || action != tc.action || hasReply != (tc.reply != "") || !strings.Contains(reply, tc.reply) {
+				t.Fatalf("unexpected handoff: %v", data)
+			}
+			if tc.query == "invoice" && tc.action == "ask_user" {
+				for _, item := range data["items"].([]model.SupportLinkedTask) {
+					if !strings.Contains(reply, item.TaskKey+" ("+item.Name+")") {
+						t.Fatalf("missing choice in %q", reply)
+					}
+				}
+			}
+		})
 	}
 }

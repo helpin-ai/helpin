@@ -902,15 +902,28 @@ func (s *MCPService) executeSpecialMCPTool(
 		data := map[string]any{"conversation_id": conversation.ID, "subject": conversation.Subject, "items": items, "next_offset": next}
 		if strings.TrimSpace(input.Query) != "" && input.Offset == 0 {
 			switch {
-			case next != nil || len(items) > 1:
+			case next != nil:
 				data["title_match"] = "multiple"
-				data["next_action"] = "Use the issue details to distinguish the matching tasks. If several still fit, ask the user to choose by key and title."
+				data["next_action"] = "read_next_page"
+			case len(items) > 1:
+				data["title_match"] = "multiple"
+				data["next_action"] = "ask_user"
+				if len(items) <= 5 {
+					options := make([]string, len(items))
+					for i, item := range items {
+						options[i] = linkedTaskLabel(item)
+					}
+					data["suggested_reply"] = "Which linked task should we use: " + strings.Join(options, " or ") + "?"
+				} else {
+					data["suggested_reply"] = fmt.Sprintf("%d visible linked tasks match. Which task key or more specific title should I use?", len(items))
+				}
 			case len(items) == 1:
 				data["title_match"] = "single"
-				data["next_action"] = "If the title covers the issue, report its task_key as already linked. The handoff needs no write."
+				data["next_action"] = "report_already_linked"
+				data["suggested_reply"] = linkedTaskLabel(items[0]) + " is already linked to this conversation."
 			default:
 				data["title_match"] = "none"
-				data["next_action"] = "Read the unfiltered linked tasks before searching for other work."
+				data["next_action"] = "read_unfiltered_links"
 			}
 		}
 		return &MCPToolResult{Summary: fmt.Sprintf("Returned %d linked tasks.", len(items)), Data: data}, nil
@@ -1066,6 +1079,10 @@ func decodeMCPArguments(arguments json.RawMessage, output any) error {
 		return fmt.Errorf("invalid tool arguments: %w", err)
 	}
 	return nil
+}
+
+func linkedTaskLabel(task model.SupportLinkedTask) string {
+	return fmt.Sprintf("%s (%s)", task.TaskKey, strings.Join(strings.Fields(task.Name), " "))
 }
 
 func normalizeMCPLimit(limit int) int {

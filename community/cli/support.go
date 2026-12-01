@@ -275,7 +275,7 @@ func supportTableCell(s string) string {
 }
 
 func (a *app) supportConversationTasks(args []string) error {
-	const usage = "Usage: helpin support conversations tasks <conversation-id> [--query text] [--json] [--limit N] [--offset N]"
+	const usage = "Usage: helpin support conversations tasks <conversation-id> [--query text] [--json | --reply] [--limit N] [--offset N]"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(a.out, usage)
 		return nil
@@ -291,6 +291,7 @@ func (a *app) supportConversationTasks(args []string) error {
 	fs.SetOutput(a.out)
 	fs.Usage = func() { fmt.Fprintln(a.out, usage); fs.PrintDefaults() }
 	query := fs.String("query", "", "Literal text in the task title")
+	reply := fs.Bool("reply", false, "Print a handoff reply for a title query on the first page")
 	asJSON := fs.Bool("json", false, "Print the complete JSON response")
 	limit := fs.Int("limit", 25, "Page size (1–100)")
 	offset := fs.Int("offset", 0, "Zero-based offset")
@@ -302,6 +303,9 @@ func (a *app) supportConversationTasks(args []string) error {
 	}
 	if fs.NArg() != 0 || *limit < 1 || *limit > 100 || *offset < 0 {
 		return errors.New(usage)
+	}
+	if *reply && (*asJSON || *offset != 0 || strings.TrimSpace(*query) == "") {
+		return errors.New("--reply requires --query on the first page and cannot be combined with --json")
 	}
 	api, err := a.supportAPI()
 	if err != nil {
@@ -325,10 +329,25 @@ func (a *app) supportConversationTasks(args []string) error {
 				Name    string
 				Primary bool `json:"is_primary"`
 			}
-			Next *int `json:"next_offset"`
+			Next           *int   `json:"next_offset"`
+			TitleMatch     string `json:"title_match"`
+			SuggestedReply string `json:"suggested_reply"`
 		}
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if *reply {
+		switch {
+		case result.Data.Next != nil:
+			_, err = fmt.Fprintf(a.out, "More linked tasks match. Narrow the query or list the next page with --offset %d.\n", *result.Data.Next)
+		case result.Data.TitleMatch == "none":
+			_, err = fmt.Fprintln(a.out, "No visible linked task title matches. Review the links without --query.")
+		case result.Data.SuggestedReply != "":
+			_, err = fmt.Fprintln(a.out, supportTableCell(result.Data.SuggestedReply))
+		default:
+			return errors.New("list the matching tasks without --reply because this server did not return a handoff reply")
+		}
 		return err
 	}
 	if len(result.Data.Items) == 0 {

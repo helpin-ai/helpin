@@ -7878,7 +7878,7 @@
     },
     "/support/conversations/{conversation_id}/tasks": {
       "get": {
-        "description": "Start a product handoff here. Read the conversation subject and its already-linked tasks, including related tasks and the primary flag. Use query to narrow by a distinctive word or phrase in the task title. Requires helpin.pm.read as well as Support read access.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "Start a product handoff here. Read the conversation subject and its already-linked tasks, including related tasks and the primary flag. Use query to narrow by a distinctive word or phrase in the task title. Requires helpin.pm.read as well as Support read access. Return the suggested reply to the user on a clear match. If several titles fit, ask the user which key to use and wait.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversationTasks",
         "parameters": [
           {
