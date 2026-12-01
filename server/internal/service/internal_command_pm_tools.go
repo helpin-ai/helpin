@@ -759,7 +759,7 @@ func (s *InternalCommandService) executeCreatePMTask(ctx context.Context, meta m
 	}
 	if conversationID != "" {
 		supportCtx := s.supportOperationalContext(ctx, meta)
-		if err := s.supportInboxService.LinkCreatedConversationTask(supportCtx, meta.WorkspaceID, conversationID, detail.Task.ID, fallbackActor(meta)); err != nil {
+		if err := s.supportInboxService.linkCreatedConversationTask(supportCtx, meta.WorkspaceID, conversationID, detail.Task.ID, fallbackActor(meta), meta.PreserveConversationTask); err != nil {
 			return nil, &taskCreatedLinkError{taskKey: detail.Task.TaskKey, cause: err}
 		}
 	}
@@ -797,6 +797,9 @@ func (s *InternalCommandService) checkSupportTaskLink(ctx context.Context, meta 
 	}
 	if conversation == nil {
 		return errCommandNotFound("support conversation")
+	}
+	if meta.PreserveConversationTask && conversation.LinkedTaskID != nil {
+		return &conversationAlreadyLinkedError{taskID: *conversation.LinkedTaskID}
 	}
 	return nil
 }

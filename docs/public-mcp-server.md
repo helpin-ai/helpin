@@ -242,7 +242,7 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `read_task_attachment` | Read | Returns Markdown, logs, and other UTF-8 text in 24 KiB chunks. PDFs and DOCX files up to 8 MiB return extracted text (up to 500 pages for PDFs). Follow `next_offset` for more text, use `raw: true` for original bytes, or fetch the signed `download_url`. Scans and unreadable documents include a notice. | `PermPMRead` + PM module |
 | `analyze_task_attachment` | Read | Takes a task ID or key, attachment ID, and question. Sends one supported image, video, or PDF up to 20 MiB to the workspace’s configured vision provider and returns its answer. An interrupted or empty answer returns `INCOMPLETE_OUTPUT`. This uses workspace AI usage only when called. | `PermPMRead` + PM module |
 | `list_task_checklist` | Read | Lists checklist items for an accessible task | `PermPMRead` + PM module |
-| `create_task` | Write | Creates a task. Pass `support_conversation_id` to create it with a link to the source conversation. If the link fails after creation, `TASK_CREATED_LINK_FAILED` identifies the existing task to link. | `PermPMEdit` + PM module. Linking also requires access to `link_support_conversation_task`, including `helpin.support.write` and Support edit permission. |
+| `create_task` | Write | Creates a task. Pass `support_conversation_id` to create and link a task when the conversation has no primary task. An existing primary link returns `TASK_ALREADY_LINKED` before creation. | `PermPMEdit` + PM module. Linking also requires access to `link_support_conversation_task`, including `helpin.support.write` and Support edit permission. |
 | `create_task_batch` | Write | Creates up to 50 implementation-ready tasks in one accessible epic | `PermPMEdit` + PM module |
 | `update_task` | Write | Updates bounded editable task fields without deleting or archiving the task | `PermPMEdit` + PM module |
 | `add_task_comment` | Write | Adds a task comment with normal Helpin activity behavior | `PermPMEdit` + PM module |
@@ -251,7 +251,9 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `create_task_checklist_item` | Write | Adds a checklist item to an accessible task | `PermPMEdit` + PM module |
 | `update_task_checklist_item` | Write | Updates checklist text, completion, or position without deleting the item | `PermPMEdit` + PM module |
 
-For a task created with `support_conversation_id`, reuse the original idempotency key and arguments on retries. Within the 24-hour replay window, `TASK_CREATION_PENDING` means the request was claimed and its final outcome has not been recorded. Inspect the conversation and matching tasks. If task creation succeeded but linking failed, retries return `TASK_CREATED_LINK_FAILED` with the original task key. Use that task to finish the handoff.
+If `create_task` returns `TASK_ALREADY_LINKED`, inspect the existing task. The response includes its key when the caller can read both the conversation and the task. For a deliberate replacement, create the new task separately and use `link_support_conversation_task` to select it as primary.
+
+If two clients try to create a task for the same conversation, `CONVERSATION_TASK_PENDING` means another creation is in progress. Read the conversation again before retrying. Reuse the original idempotency key and arguments on retries. Within the 24-hour replay window, `TASK_CREATION_PENDING` means the request was claimed and its final outcome has not been recorded. Inspect the conversation and matching tasks. If task creation succeeded but linking failed, retries return `TASK_CREATED_LINK_FAILED` with the original task key. Recheck the primary link before repairing it. If someone selected a different primary task in the meantime, confirm the intended link first.
 
 ### 7.3 Documents
 

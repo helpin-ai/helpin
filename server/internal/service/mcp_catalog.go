@@ -125,6 +125,9 @@ func (s *MCPService) buildToolCatalog() []MCPToolDefinition {
 		requirement.Name = command.Tool.Alias
 		requirement.Title = mcpToolTitle(command.Tool.Alias)
 		requirement.Description = command.Tool.Description
+		if requirement.Name == "create_task" {
+			requirement.Description += " With support_conversation_id, creation requires an empty primary task link. If already linked, inspect the existing task."
+		}
 		requirement.InputSchema = cloneMCPSchema(command.Tool.InputSchema)
 		requirement.CommandName = command.Name
 		requirement.IdempotentHint = requirement.Mutating

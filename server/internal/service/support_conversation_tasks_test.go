@@ -196,3 +196,18 @@ func TestSupportTaskEventContent(t *testing.T) {
 		})
 	}
 }
+
+// A primary task can be selected between the command's preflight and its link write.
+func TestCreatedTaskPreservesPrimaryLinkChosenDuringCreation(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	original := env.createTask(t, "Original")
+	created := env.createTask(t, "Concurrent handoff")
+	ctx := t.Context()
+	if err := env.svc.linkCreatedConversationTask(ctx, env.wsID, env.conversation.ID, original.Task.ID, env.userID, true); err != nil {
+		t.Fatal(err)
+	}
+	err := env.svc.linkCreatedConversationTask(ctx, env.wsID, env.conversation.ID, created.Task.ID, env.userID, true)
+	if err == nil || env.mainTaskID(t) != original.Task.ID || env.linkedTaskIDs(t)[created.Task.ID] || len(env.taskLines(t)) != 1 {
+		t.Fatalf("conditional link changed the original handoff: error=%v primary=%s", err, env.mainTaskID(t))
+	}
+}

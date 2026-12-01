@@ -41,9 +41,9 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
 		return nil, err
 	}
-	linkedCreate := false
+	conversationID := ""
 	if name == "create_task" {
-		linkedCreate, err = s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments)
+		conversationID, err = s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments)
 		if err != nil {
 			s.audit(ctx, effective, "tool.call", name, "denied", mcpReasonCode(err), arguments, nil)
 			return nil, err
@@ -57,8 +57,8 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	requestHash := mcpHashBytes(append([]byte(name+":"), cleanArguments...))
 	principalKey := mcpPrincipalKey(effective)
 	var claim *model.MCPIdempotencyRecord
-	if linkedCreate {
-		claim, err = s.claimMCPTaskCreation(ctx, principalKey, idempotencyKey, requestHash)
+	if conversationID != "" {
+		claim, err = s.claimMCPTaskCreation(ctx, principalKey, idempotencyKey, requestHash, time.Now().Add(24*time.Hour))
 		if err != nil {
 			return nil, err
 		}
@@ -71,7 +71,7 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		if existing != nil {
 			return replayMCPToolResult(existing, name, requestHash)
 		}
-		if linkedCreate {
+		if conversationID != "" {
 			// The owner released a rejected request between the claim and lookup.
 			// Start a fresh claim on retry; never dispatch without ownership.
 			return nil, newMCPToolError("TASK_CREATION_RETRY", "Retry this request with the same idempotency key.")
@@ -84,7 +84,12 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
 		return nil, err
 	}
-	result, err := s.executeAuthorizedMCPTool(executionContext, effective, actor, tool, cleanArguments)
+	var result *MCPToolResult
+	if conversationID != "" {
+		result, err = s.createMCPConversationTask(executionContext, effective, actor, tool, cleanArguments, conversationID)
+	} else {
+		result, err = s.executeAuthorizedMCPTool(executionContext, effective, actor, tool, cleanArguments)
+	}
 	if err != nil {
 		if claim != nil {
 			var partial *MCPToolError
@@ -134,21 +139,21 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 }
 
 // Creating a task for a conversation also writes its Support link.
-func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) (bool, error) {
+func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) (string, error) {
 	var input struct {
 		ConversationID string `json:"support_conversation_id"`
 	}
 	if err := decodeMCPArguments(arguments, &input); err != nil {
-		return false, err
+		return "", err
 	}
 	if strings.TrimSpace(input.ConversationID) == "" {
-		return false, nil
+		return "", nil
 	}
 	link, ok := s.tools["link_support_conversation_task"]
 	if !ok || !s.canUseTool(ctx, principal, actor, link) {
-		return false, ErrMCPForbidden
+		return "", ErrMCPForbidden
 	}
-	return true, nil
+	return strings.TrimSpace(input.ConversationID), nil
 }
 
 func (s *MCPService) validateMCPToolArguments(toolName string, arguments json.RawMessage) error {
@@ -236,9 +241,10 @@ func (s *MCPService) executeAuthorizedMCPTool(
 			taskContextInput = &input
 		}
 		output, err := s.commands.Execute(ctx, model.InternalCommandContext{
-			WorkspaceID: principal.WorkspaceID,
-			ActorID:     principal.UserID,
-			ActorRole:   actor.Role,
+			WorkspaceID:              principal.WorkspaceID,
+			ActorID:                  principal.UserID,
+			ActorRole:                actor.Role,
+			PreserveConversationTask: tool.Name == "create_task",
 		}, tool.CommandName, arguments)
 		if err != nil {
 			return nil, mcpCommandError(err)

@@ -47,7 +47,7 @@ func mcpCommandError(err error) error {
 	}
 	var partial *taskCreatedLinkError
 	if errors.As(err, &partial) {
-		return newMCPToolError(mcpTaskCreatedLinkFailed, "Task "+partial.taskKey+" was created. Check the conversation and link the existing task.")
+		return newMCPToolError(mcpTaskCreatedLinkFailed, "Task "+partial.taskKey+" was created. Check the conversation and link this task if the primary link is still empty.")
 	}
 	var toolErr *MCPToolError
 	if errors.As(err, &toolErr) || isMCPBoundaryError(err) {

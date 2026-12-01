@@ -33,7 +33,7 @@ func (s *SupportInboxService) LinkConversationTask(ctx context.Context, workspac
 // UpdateConversationLinkedTask sets or clears the conversation's main task and
 // notes the change in the thread. Other tasks linked to the conversation stay.
 func (s *SupportInboxService) UpdateConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string) error {
-	_, change, err := s.setConversationLinkedTask(ctx, workspaceID, ticketID, taskID, actorID)
+	_, change, err := s.setConversationLinkedTask(ctx, workspaceID, ticketID, taskID, actorID, false)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,11 @@ func (s *SupportInboxService) UpdateConversationLinkedTask(ctx context.Context, 
 // Create task window, copies the conversation's CRM links onto it, and notes the
 // new task in the thread.
 func (s *SupportInboxService) LinkCreatedConversationTask(ctx context.Context, workspaceID, conversationID, taskID, actorID string) error {
-	conversation, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID)
+	return s.linkCreatedConversationTask(ctx, workspaceID, conversationID, taskID, actorID, false)
+}
+
+func (s *SupportInboxService) linkCreatedConversationTask(ctx context.Context, workspaceID, conversationID, taskID, actorID string, onlyIfUnlinked bool) error {
+	conversation, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID, onlyIfUnlinked)
 	if err != nil {
 		return err
 	}
@@ -84,7 +88,7 @@ func (s *SupportInboxService) RecordConversationTaskLink(ctx context.Context, wo
 
 // setConversationLinkedTask sets or clears the conversation's main task and its
 // association row without writing to the thread.
-func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string) (*model.SupportConversation, supportTaskLinkChange, error) {
+func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string, onlyIfUnlinked bool) (*model.SupportConversation, supportTaskLinkChange, error) {
 	var change supportTaskLinkChange
 	if s.assocRepo == nil {
 		return nil, change, fmt.Errorf("CRM association repository is unavailable")
@@ -122,7 +126,12 @@ func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, wor
 	}
 
 	ticket.LinkedTaskID = next
-	if err := s.conversationRepo.Update(ctx, ticket); err != nil {
+	if onlyIfUnlinked {
+		err = s.conversationRepo.SetInitialLinkedTask(ctx, ticket, *next)
+	} else {
+		err = s.conversationRepo.Update(ctx, ticket)
+	}
+	if err != nil {
 		return nil, change, err
 	}
 	if next != nil {
