@@ -1,14 +1,38 @@
 # Install and manage Helpin with the CLI
 
-This guide is for operators installing Helpin Community on a computer or public
-server. The CLI downloads a verified release bundle, guides configuration, and
-manages the Docker Compose services. It does not require host Go or Node.js.
+Use the CLI to read an existing workspace from a terminal or a shell-capable AI assistant. Operators can also use it to download a verified Community release bundle, configure a server, and manage its Docker Compose services. It does not require host Go or Node.js.
 The download flow requires a published Community release containing CLI assets;
 source availability alone does not make the public installer usable.
 
+## Read an existing workspace
+
+Download a CLI release with the Support commands using the [downloader](#download-and-install). The CLI reads an existing workspace over HTTPS. Docker and Compose are needed only when running your own Helpin server.
+
+Set `HELPIN_API_TOKEN` in your environment to a workspace token with the Support toolset and `helpin.support.read`. If you need a token, a workspace manager can issue one under **Settings → API & MCP access → Service accounts**. For a self-hosted workspace, also set `HELPIN_API_BASE_URL` to that instance’s `/public/v1` endpoint before running the command.
+
+```sh
+helpin support conversations list --limit 5
+```
+
+This lists up to five conversations you can access. For an AI assistant or script, supply the token through its execution environment and run `helpin support conversations list --limit 5 --json`. A successful response contains the conversation summaries in `data.items`, which can be empty. Authentication and request failures exit with a nonzero status.
+
+If the executable is outside your `PATH`, use the command printed by the downloader.
+
+## Look up tasks linked to a support conversation
+
+For linked tasks, your token also needs PM read access. Use a conversation ID from the list.
+
+```sh
+helpin support conversations tasks <conversation-id>
+helpin support conversations tasks <conversation-id> --query "archived invoice" --reply
+helpin support conversations tasks <conversation-id> --limit 25 --offset 0 --json
+```
+
+The table shows each visible task's key, title, and primary or related link. Add `--reply` to a first-page title query for a one-read handoff. A single match prints its key and title. Several matches prompt the operator to choose or narrow the query. An empty or incomplete page prints the next lookup step. JSON includes the conversation subject and `next_offset` for pagination.
+
 ## Requirements
 
-Use Linux or macOS on amd64 or arm64, with Docker Engine or Docker Desktop,
+To run a Community server, use Linux or macOS on amd64 or arm64, with Docker Engine or Docker Desktop,
 Docker Compose v2, Bash, OpenSSL, and curl. The bootstrap also needs `sha256sum`
 or `shasum`. Allow at least 8 GB of RAM available to Docker and 20 GiB free
 on the installation filesystem. An 8 GB server reports about 7.7 GiB usable;
@@ -25,14 +49,13 @@ After the website installer and a Community release are published:
 
 ```sh
 curl -fsSL https://helpin.ai/install.sh | bash
-"$HOME/.local/bin/helpin" install
 ```
 
 The downloader installs a platform-specific executable at `~/.local/bin/helpin`.
 If that directory is already on `PATH`, use `helpin` directly. Otherwise follow
 the printed shell-profile instruction, or continue using the absolute path.
 The downloader verifies the executable's SHA-256 before replacing it and never
-starts application services. For an explicit version or destination:
+starts application services. To provision a new Community server, run `"$HOME/.local/bin/helpin" install`. For an explicit download version or destination:
 
 ```sh
 curl -fsSL https://helpin.ai/install.sh | \

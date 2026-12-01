@@ -7876,6 +7876,106 @@
         "x-helpin-toolset": "support"
       }
     },
+    "/support/conversations/{conversation_id}/tasks": {
+      "get": {
+        "description": "Start a product handoff here. Read the conversation subject and its already-linked tasks, including related tasks and the primary flag. Use query to narrow by a distinctive word or phrase in the task title. Requires helpin.pm.read as well as Support read access. Return the suggested reply to the user on a clear match. If several titles fit, ask the user which key to use and wait.\n\n**Required scope:** `helpin.support.read`.",
+        "operationId": "listSupportConversationTasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive literal text in the task title.",
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List linked conversation tasks",
+        "tags": [
+          "Support"
+        ],
+        "x-helpin-mcp-tool": "list_support_conversation_tasks",
+        "x-helpin-scope": "helpin.support.read",
+        "x-helpin-toolset": "support"
+      }
+    },
     "/support/inboxes": {
       "get": {
         "description": "List a bounded set of support inboxes available to the current actor.\n\n**Required scope:** `helpin.support.read`.",
@@ -8471,7 +8571,7 @@
         "x-helpin-toolset": "pm"
       },
       "post": {
-        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
+        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
         "operationId": "createTask",
         "parameters": [
           {

@@ -216,7 +216,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "triage_customer_issue", title: "Triage a customer issue",
 			description:  "Investigate a support conversation and create bounded follow-up work without sending a customer reply.",
-			text:         "Load the support conversation and public messages, search Helpin for related work and documentation, then summarize root cause and recommended follow-up. Do not send or publish customer-visible content. Create a task only after the user asks for it.",
+			text:         "Read list_support_conversation_tasks first, including next_offset pages. Reuse a matching linked task, primary or related, and report its key. Ask which task to use if several match the issue. Read public messages for evidence and search accessible tasks for uncovered work. For an authorized addition, use link_support_conversation_task with related=true, creating a separate task first if needed. Change the primary only on explicit request with replace_primary set to the observed primary ID or none. For the first task, create_task with support_conversation_id creates and links it. After a partial failure or timeout, find the created task before repairing the link or retrying with the original idempotency key. Report evidence and link status. Propose next steps on read-only connections. Keep customer replies outside this workflow.",
 			requiredTool: "get_support_conversation",
 		},
 		{

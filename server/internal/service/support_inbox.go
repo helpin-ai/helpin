@@ -2818,7 +2818,7 @@ func (s *SupportInboxService) CreateTaskFromConversation(
 	taskID := detail.Task.ID
 	if req.ReviewedDraft {
 		s.publishReviewedTaskLink(ctx, workspaceID, conversationID, taskID, actorID)
-	} else if _, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID); err != nil {
+	} else if _, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID, taskLinkCondition{}); err != nil {
 		return nil, err
 	}
 
