@@ -743,12 +743,14 @@ func (s *MCPService) executeSpecialMCPTool(
 
 	case "list_support_conversations":
 		var input struct {
-			NeedsHumanReply *bool  `json:"needs_human_reply"`
-			InboxID         string `json:"inbox_id"`
-			Status          string `json:"status"`
-			Search          string `json:"search"`
-			Limit           int    `json:"limit"`
-			Offset          int    `json:"offset"`
+			Priority        string   `json:"priority"`
+			TagIDs          []string `json:"tag_ids"`
+			NeedsHumanReply *bool    `json:"needs_human_reply"`
+			InboxID         string   `json:"inbox_id"`
+			Status          string   `json:"status"`
+			Search          string   `json:"search"`
+			Limit           int      `json:"limit"`
+			Offset          int      `json:"offset"`
 		}
 		if err := decodeMCPArguments(arguments, &input); err != nil {
 			return nil, err
@@ -759,6 +761,7 @@ func (s *MCPService) executeSpecialMCPTool(
 		}
 		params := SupportConversationListParams{
 			WorkspaceID: principal.WorkspaceID, Status: input.Status, Search: input.Search,
+			Priority: input.Priority, TagIDs: input.TagIDs,
 			NeedsHumanReply: input.NeedsHumanReply,
 			Pagination:      model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
 		}
