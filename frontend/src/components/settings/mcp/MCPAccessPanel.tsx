@@ -42,7 +42,7 @@ import type {
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteScope, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
@@ -168,18 +168,19 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
     toast.success(label);
   };
   const json = JSON.stringify({ mcpServers: { helpin: { url: dashboard.mcp_url } } }, null, 2);
-  const neverConnected = dashboard.connections.length === 0;
+  const { policy } = dashboard;
+  const allowsWrites = !policy.enforce_read_only && hasMCPWriteGrant(policy.allowed_scopes, policy.allowed_toolsets);
 
   return (
     <div className="space-y-3">
-      {neverConnected ? (
-        <p className="text-sm text-muted-foreground">No AI tools connected yet. It takes about a minute to set up your first one.</p>
+      {dashboard.connections.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No connected apps yet.</p>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
         <Card className={LINEAR_CARD_CLASS}>
           <CardHeader>
-            <CardTitle className="text-base">Connect a tool</CardTitle>
-            <CardDescription>Paste this URL into your AI tool's MCP settings. The first time it connects, you'll sign in, pick a workspace, and approve exactly what it can access.</CardDescription>
+            <CardTitle className="text-base">Connect an app</CardTitle>
+            <CardDescription>Use an app that supports remote MCP over HTTP and OAuth sign-in, such as Claude or ChatGPT.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-2">
@@ -203,7 +204,7 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <Label>Manual configuration</Label>
-                  <p className="mt-0.5 text-xs text-muted-foreground">For tools that use a JSON config file.</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Example for apps that use <code>mcpServers</code> in a JSON configuration file.</p>
                 </div>
                 <div className="flex items-center gap-1">
                   {showJson ? (
@@ -221,11 +222,12 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5">{json}</pre>
               ) : null}
             </div>
-            <ol className="space-y-2 text-sm text-muted-foreground">
-              <li><span className="mr-2 font-medium text-foreground">1.</span>Add the URL to Claude, ChatGPT, Cursor, VS Code, or any MCP-compatible tool.</li>
-              <li><span className="mr-2 font-medium text-foreground">2.</span>Sign in and choose a workspace when prompted.</li>
-              <li><span className="mr-2 font-medium text-foreground">3.</span>Approve access — everything starts read-only, and you can expand or revoke it anytime.</li>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground marker:font-medium marker:text-foreground">
+              <li>In the app’s MCP settings, add the connection URL above.</li>
+              <li>When prompted, sign in to Helpin and choose the workspace to connect.</li>
+              <li>Review the permissions the app requests. For view-only access, choose <strong className="font-medium">Read-only connection</strong>. Select <strong className="font-medium">Authorize</strong> to connect.</li>
             </ol>
+            <p className="text-sm text-muted-foreground">To add permissions later, reconnect Helpin from the app. To revoke access, open the Connections tab.</p>
           </CardContent>
         </Card>
 
@@ -233,9 +235,9 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-1.5 text-base">
               <LockIcon className="h-4 w-4 text-muted-foreground" />
-              What connected tools can do
+              Workspace permissions
             </CardTitle>
-            <CardDescription>Tools can never see more than you can. Every request runs with your role and permissions in {workspaceName || 'this workspace'}.</CardDescription>
+            <CardDescription>Apps can request the access listed here. Each connection is limited to the permissions you approve and your role in {workspaceName || 'this workspace'}.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
             <div className="flex items-center justify-between text-sm">
@@ -243,15 +245,13 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
               <Badge variant={dashboard.can_use_mcp ? 'secondary' : 'outline'}>{dashboard.can_use_mcp ? 'Enabled' : 'Disabled'}</Badge>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Default access</span>
-              {dashboard.policy.enforce_read_only ? (
-                <Badge variant="outline" className={READ_ONLY_BADGE_CLASS}>Read-only</Badge>
-              ) : (
-                <Badge variant="outline">Requested access</Badge>
-              )}
+              <span className="text-muted-foreground">Allowed access</span>
+              <Badge variant="outline" className={allowsWrites ? undefined : READ_ONLY_BADGE_CLASS}>
+                {allowsWrites ? 'Read & write' : 'Read-only'}
+              </Badge>
             </div>
             <div className="pt-0.5">
-              <p className="mb-1.5 text-sm text-muted-foreground">Can use</p>
+              <p className="mb-1.5 text-sm text-muted-foreground">Allowed product areas</p>
               <div className="flex flex-wrap gap-1.5">
                 {dashboard.policy.allowed_toolsets.map((toolset) => (
                   <Badge key={toolset} variant="outline">{TOOLSET_LABELS[toolset] ?? toolset}</Badge>
