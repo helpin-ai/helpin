@@ -21,7 +21,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, Key01Icon, Loading01Icon, LockIcon } from '@/lib/icons';
+import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   useCreateMCPServicePrincipal,
@@ -155,6 +155,8 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
     </div>
   );
 }
+
+const SETTINGS_TABLE_CLASS = '[&_tr>:first-child]:pl-0 [&_tr>:last-child]:pr-0 [&_tr>:last-child]:text-right';
 
 const READ_ONLY_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300';
 
@@ -311,77 +313,73 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
   };
 
   return (
-    <div className="space-y-4">
-      {policyAllowsWrites && activeConnectionNeedsReconnect ? (
-        <Alert>
-          <AlertTitle>Reconnect to use write actions</AlertTitle>
-          <AlertDescription>
-            This workspace allows writes. At least one active connection still has read-only access. Remove and add that connection again, then turn off Read-only connection and approve the write permissions during consent.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
-            {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-              <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
-            ) : null}
+    <Card className={LINEAR_CARD_CLASS}>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-4">
+          <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
+          {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
+            <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {policyAllowsWrites && activeConnectionNeedsReconnect && (
+          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
+            <InformationCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <p>To let a read-only app make changes, remove and re-add its connection. Turn off <strong className="font-medium">Read-only connection</strong> and approve access.</p>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {dashboard.connections.length === 0 ? (
-            <EmptyState title="No connections yet" description="Add the connection URL to an AI tool to start the secure sign-in flow." />
-          ) : (
-            <Table>
-              <TableHeader><TableRow><TableHead>Connected app</TableHead><TableHead>Connected by</TableHead><TableHead className="w-56">Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
-              <TableBody>
-                {dashboard.connections.map((connection) => {
-                  const grantHasWriteScopes = hasMCPWriteScope(connection.scopes);
-                  const connectionHasWrites = !connection.read_only
-                    && grantHasWriteScopes
-                    && connection.effective_read_only !== true;
-                  const accessNote = connectionHasWrites
-                    ? null
-                    : !policyAllowsWrites
-                      ? 'Workspace permissions currently do not allow writes.'
-                      : connection.read_only || !grantHasWriteScopes
-                        ? 'Reconnect and approve write permissions to expand this grant.'
-                        : 'Writes are currently restricted by role, module access, or a platform setting.';
-                  return (
-                    <TableRow key={connection.id}>
-                      <TableCell className="font-medium">{connection.client_name}</TableCell>
-                      <TableCell>
-                        {connection.connected_by_name || 'Unknown member'}
-                        <span className="text-muted-foreground"> · <UsageTime value={connection.created_at} showExactTime={false} /></span>
-                      </TableCell>
-                      <TableCell className="w-56 max-w-56 whitespace-normal">
-                        <Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS} title={accessNote ?? undefined}>
-                          {connectionHasWrites ? 'Read & write' : 'Read-only'}
-                        </Badge>
-                        {accessNote && <span className="sr-only">{accessNote}</span>}
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {connection.toolsets.map((item) => TOOLSET_LABELS[item] ?? item).join(' · ')}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
-                      <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
-                      <TableCell>
-                        {connection.status === 'active' ? (
-                          <Button type="button" variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(connection.id, connection.client_name)}>
-                            <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke {connection.client_name}</span>
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        )}
+        {dashboard.connections.length === 0 ? (
+          <EmptyState title="No connections yet" description="Add the connection URL to an AI tool to start the secure sign-in flow." />
+        ) : (
+          <Table className={SETTINGS_TABLE_CLASS}>
+            <TableHeader><TableRow><TableHead>Connected app</TableHead><TableHead>Connected by</TableHead><TableHead className="w-56">Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
+            <TableBody>
+              {dashboard.connections.map((connection) => {
+                const grantHasWriteScopes = hasMCPWriteScope(connection.scopes);
+                const connectionHasWrites = !connection.read_only
+                  && grantHasWriteScopes
+                  && connection.effective_read_only !== true;
+                const accessNote = connectionHasWrites
+                  ? null
+                  : !policyAllowsWrites
+                    ? 'Workspace permissions currently do not allow writes.'
+                    : connection.read_only || !grantHasWriteScopes
+                      ? 'Reconnect and approve write permissions to expand this grant.'
+                      : 'Writes are currently restricted by role, module access, or a platform setting.';
+                return (
+                  <TableRow key={connection.id}>
+                    <TableCell className="font-medium">{connection.client_name}</TableCell>
+                    <TableCell>
+                      {connection.connected_by_name || 'Unknown member'}
+                      <span className="text-muted-foreground"> · <UsageTime value={connection.created_at} showExactTime={false} /></span>
+                    </TableCell>
+                    <TableCell className="w-56 max-w-56 whitespace-normal">
+                      <Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS} title={accessNote ?? undefined}>
+                        {connectionHasWrites ? 'Read & write' : 'Read-only'}
+                      </Badge>
+                      {accessNote && <span className="sr-only">{accessNote}</span>}
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {connection.toolsets.map((item) => TOOLSET_LABELS[item] ?? item).join(' · ')}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
+                    <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
+                    <TableCell>
+                      {connection.status === 'active' ? (
+                        <Button type="button" variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(connection.id, connection.client_name)}>
+                          <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke {connection.client_name}</span>
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -411,13 +409,13 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
             <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!dashboard.policy.service_accounts_enabled}>Create service account</Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent>
           {!dashboard.policy.service_accounts_enabled ? (
             <EmptyState title="Service accounts are disabled" description="Allow them in the Permissions tab before creating a credential." />
           ) : dashboard.service_principals.length === 0 ? (
             <EmptyState title="No service accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
           ) : (
-            <Table>
+            <Table className={SETTINGS_TABLE_CLASS}>
               <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
@@ -458,11 +456,11 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
   return (
     <Card className={LINEAR_CARD_CLASS}>
       <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
-      <CardContent className="p-0">
+      <CardContent>
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
           <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
         ) : (
-          <Table>
+          <Table className={SETTINGS_TABLE_CLASS}>
             <TableHeader><TableRow><TableHead>Activity</TableHead><TableHead>Client / route</TableHead><TableHead>Used by</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
             <TableBody>{events.map((event) => (
               <TableRow key={event.id}>
