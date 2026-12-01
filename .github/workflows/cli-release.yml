@@ -3,10 +3,10 @@ on:
   push:
     tags: ['cli-v*']
 permissions:
-  contents: write
+  contents: read
 concurrency: cli-release-${{ github.ref }}
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     env:
       GOWORK: off
@@ -32,6 +32,23 @@ jobs:
           cp LICENSE-AGPL-3.0 "$out/"
           goroot=$(go env GOROOT)
           (cd "$goroot" && find LICENSE PATENTS src -type f \( -name LICENSE -o -name PATENTS -o -name NOTICE \) -print0 | sort -z | tar --null -T - -czf "$out/go-notices.tar.gz")
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: standalone-cli
+          path: ${{ runner.temp }}/cli/
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: standalone-cli
+          path: ${{ runner.temp }}/cli/
       - name: Publish binaries and checksums
         env:
           GH_TOKEN: ${{ github.token }}
