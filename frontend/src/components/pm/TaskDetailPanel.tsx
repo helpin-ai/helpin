@@ -1216,6 +1216,7 @@ function TaskDetailPanelBody({
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
       <QuietDetailHeader
+        alignActionsWithTitle
         className="lg:px-10"
         breadcrumbs={<QuietBreadcrumbs items={taskBreadcrumbItems} />}
         title={(
@@ -2081,6 +2082,7 @@ export function TaskDetailPanel({
         ) : loading ? (
           <div className="flex h-full flex-col overflow-hidden">
             <QuietDetailHeader
+              alignActionsWithTitle
               className="lg:px-10"
               breadcrumbs={<QuietBreadcrumbs items={[{ id: 'tasks', label: 'Tasks', icon: <CheckListIcon className="h-3.5 w-3.5 text-quiet-muted" /> }]} />}
               title={<div className="h-6 w-64 max-w-full animate-pulse bg-quiet-icon-well" />}

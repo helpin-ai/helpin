@@ -399,7 +399,7 @@ URL-encoded JSON value.
 | Tool | Mode | What it does | Helpin check |
 | --- | --- | --- | --- |
 | `get_support_setup` | Read | Inspects current support setup, browser handoffs, and verification instructions without changing settings | `PermSupportAdmin` + Support module + `helpin.support.read` |
-| `list_support_conversations` | Read | Lists conversations with optional status and text filters | `PermSupportRead` + Support module |
+| `list_support_conversations` | Read | Filters accessible conversations by `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), status, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
 | `get_support_conversation` | Read | Loads one conversation inside the connected workspace | `PermSupportRead` + Support module |
 | `list_conversation_messages` | Read | Lists public conversation messages; internal notes are excluded | `PermSupportRead` + Support module |
 

@@ -1049,6 +1049,10 @@ type ConversationListParams struct {
 	// RequestTypeIDs narrows to these request types; "none" matches
 	// conversations without one.
 	RequestTypeIDs []string
+	// AssignedUserID filters by an active member in the conversation workspace.
+	AssignedUserID string
+	// NeedsHumanReply matches the stored reply flag when provided.
+	NeedsHumanReply *bool
 }
 
 // ConversationRepositoryListParams adds resolved actor access data for repository queries.
@@ -1396,6 +1400,14 @@ func (r *SupportConversationRepository) applyConversationListParams(query *gorm.
 	query = applyConversationFlowState(query, alias, params.FlowState)
 	query = r.applyConversationSearch(query, strings.TrimSpace(params.Search))
 	query = r.applyConversationListFilter(query, alias, params.Filter, params.UserID)
+	if params.AssignedUserID != "" {
+		activeMember := r.db.Table("workspace_members").Select("user_id").
+			Where("workspace_id = ? AND user_id = ? AND status = ?", params.WorkspaceID, params.AssignedUserID, model.WorkspaceMemberStatusActive)
+		query = query.Where(alias+".assigned_user_id IN (?)", activeMember)
+	}
+	if params.NeedsHumanReply != nil {
+		query = query.Where(alias+".needs_human_reply = ?", *params.NeedsHumanReply)
+	}
 	if !strings.EqualFold(strings.TrimSpace(params.Filter), model.SupportConversationListFilterSnoozed) {
 		// Snoozed conversations appear only in the Snoozed view until they wake.
 		query = query.Where("NOT " + conversationSnoozedCondition(alias))

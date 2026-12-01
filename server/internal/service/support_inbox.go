@@ -908,22 +908,16 @@ func (s *SupportInboxService) DismissConversationTriage(ctx context.Context, wor
 }
 
 // ListConversations returns conversations with optional filters.
-func (s *SupportInboxService) ListConversations(ctx context.Context, workspaceID, status, priority string, pagination model.PMPagination, search string) ([]model.SupportConversation, int64, error) {
-	if workspaceID == "" {
+func (s *SupportInboxService) ListConversations(ctx context.Context, params SupportConversationListParams) ([]model.SupportConversation, int64, error) {
+	if params.WorkspaceID == "" {
 		return nil, 0, fmt.Errorf("workspace_id is required")
 	}
-	status = model.NormalizeSupportConversationStatus(status)
-	workspaceMemberID, role := s.actorMailboxScope(ctx, workspaceID)
+	params.Status = model.NormalizeSupportConversationStatus(params.Status)
+	workspaceMemberID, role := s.actorMailboxScope(ctx, params.WorkspaceID)
 	return s.conversationRepo.List(ctx, repository.ConversationRepositoryListParams{
-		ConversationListParams: repository.ConversationListParams{
-			WorkspaceID: workspaceID,
-			Status:      status,
-			Priority:    priority,
-			Pagination:  pagination,
-			Search:      search,
-		},
-		WorkspaceMemberID: workspaceMemberID,
-		Role:              role,
+		ConversationListParams: params,
+		WorkspaceMemberID:      workspaceMemberID,
+		Role:                   role,
 	})
 }
 
