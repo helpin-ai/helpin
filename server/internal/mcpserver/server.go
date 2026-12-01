@@ -235,7 +235,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "review_pipeline", title: "Review the CRM pipeline",
 			description:  "Review bounded CRM context and recommend evidence-backed next actions.",
-			text:         "Confirm CRM access, list bounded deal and contact sets, and load only records that affect the review. Identify evidence-backed risks and next actions. Do not send email, enrich, delete, or bulk-change records. Make a bounded write only after explicit confirmation.",
+			text:         "Confirm CRM access, list bounded deal and contact sets, and load only records that affect the review. Identify evidence-backed risks and next actions. Do not send email, enrich, delete, or bulk-change records. Make only the specific change the user explicitly confirms.",
 			requiredTool: "list_deals",
 		},
 	}

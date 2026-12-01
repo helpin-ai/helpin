@@ -49,14 +49,15 @@ func (MCPClientRegistration) TableName() string { return "mcp_client_registratio
 
 // MCPConnection records a user-authorized, workspace-bound MCP client connection.
 type MCPConnection struct {
-	ID          string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	WorkspaceID string          `json:"workspace_id" gorm:"type:uuid;not null;index"`
-	UserID      string          `json:"user_id" gorm:"type:uuid;not null;index"`
-	ClientID    string          `json:"client_id" gorm:"not null;index"`
-	ClientName  string          `json:"client_name" gorm:"not null"`
-	Scopes      json.RawMessage `json:"scopes" gorm:"type:jsonb;not null;default:'[]'"`
-	Toolsets    json.RawMessage `json:"toolsets" gorm:"type:jsonb;not null;default:'[]'"`
-	ReadOnly    bool            `json:"read_only" gorm:"not null;default:true"`
+	ID              string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	WorkspaceID     string          `json:"workspace_id" gorm:"type:uuid;not null;index"`
+	UserID          string          `json:"user_id" gorm:"type:uuid;not null;index"`
+	ClientID        string          `json:"client_id" gorm:"not null;index"`
+	ClientName      string          `json:"client_name" gorm:"not null"`
+	ConnectedByName string          `json:"connected_by_name,omitempty" gorm:"->;-:migration"`
+	Scopes          json.RawMessage `json:"scopes" gorm:"type:jsonb;not null;default:'[]'"`
+	Toolsets        json.RawMessage `json:"toolsets" gorm:"type:jsonb;not null;default:'[]'"`
+	ReadOnly        bool            `json:"read_only" gorm:"not null;default:true"`
 	// EffectiveReadOnly reflects current workspace policy, RBAC, modules, and rollout flags.
 	EffectiveReadOnly *bool      `json:"effective_read_only,omitempty" gorm:"-"`
 	Status            string     `json:"status" gorm:"not null;default:'active';index"`

@@ -14,6 +14,7 @@ export type MCPConnection = {
   id: string;
   workspace_id: string;
   user_id: string;
+  connected_by_name?: string;
   client_id: string;
   client_name: string;
   scopes: string[];

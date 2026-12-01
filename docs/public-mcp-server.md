@@ -134,7 +134,7 @@ Workspace managers can create a named service principal for approved headless wo
 - one workspace
 - a named owner/actor user
 - explicit scopes and toolsets
-- read-only or bounded-write mode
+- read-only or read & write access within the approved scopes
 - optional expiration
 - one or more independently revocable tokens
 
@@ -684,7 +684,7 @@ The server exposes six workflow prompts:
 | `delegate_to_helpin_agent` | Select an agent, start one durable run, poll it, and report artifacts |
 | `triage_customer_issue` | Investigate a support issue and prepare product follow-up without sending a reply |
 | `docs_maintenance` | Find stale documentation and make narrow, safe block-level updates; publish or archive only on explicit request |
-| `review_pipeline` | Review CRM pipeline evidence and make only explicitly confirmed bounded writes |
+| `review_pipeline` | Review CRM pipeline evidence and make only the specific changes the user confirms |
 
 Prompts are registered only when the required underlying tool is visible.
 
@@ -886,7 +886,7 @@ For an individual user:
 3. Sign in to Helpin.
 4. Select one workspace.
 5. Remove scopes/toolsets the client does not need.
-6. Keep read-only mode unless bounded writes or agent runs are required.
+6. Keep read-only mode unless the workflow needs to change records or run agents.
 7. Approve the connection.
 
 For headless automation:

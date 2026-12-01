@@ -941,7 +941,7 @@ func serviceAccountWriteGrantError(requestedReadOnly, grantedReadOnly bool, poli
 		return nil
 	}
 	if policy.EnforceReadOnly {
-		return fmt.Errorf("write access is not allowed: turn on bounded writes in the workspace MCP policy, or create a read-only account")
+		return fmt.Errorf("write access is not allowed: enable “Allow writes” in the workspace MCP policy, or create a read-only account")
 	}
 	return fmt.Errorf("write access needs a write scope that the workspace MCP policy allows for one of the selected toolsets")
 }

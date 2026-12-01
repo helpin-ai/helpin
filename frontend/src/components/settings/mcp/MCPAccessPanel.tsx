@@ -316,7 +316,7 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
         <Alert>
           <AlertTitle>Reconnect to use write actions</AlertTitle>
           <AlertDescription>
-            Workspace policy now permits bounded writes, but at least one active connection still has a read-only grant. Remove and add that connection again, then turn off Read-only connection and approve the write permissions during consent.
+            This workspace allows writes. At least one active connection still has read-only access. Remove and add that connection again, then turn off Read-only connection and approve the write permissions during consent.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -334,7 +334,7 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
             <EmptyState title="No connections yet" description="Add the connection URL to an AI tool to start the secure sign-in flow." />
           ) : (
             <Table>
-              <TableHeader><TableRow><TableHead>Tool or automation</TableHead><TableHead>Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Connected app</TableHead><TableHead>Connected by</TableHead><TableHead className="w-56">Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
               <TableBody>
                 {dashboard.connections.map((connection) => {
                   const grantHasWriteScopes = hasMCPWriteScope(connection.scopes);
@@ -350,10 +350,19 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
                         : 'Writes are currently restricted by role, module access, or a platform setting.';
                   return (
                     <TableRow key={connection.id}>
-                      <TableCell><div className="font-medium">{connection.client_name}</div><div className="text-xs text-muted-foreground">Connected <UsageTime value={connection.created_at} /></div></TableCell>
+                      <TableCell className="font-medium">{connection.client_name}</TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-1"><Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS}>{connectionHasWrites ? 'Bounded writes' : 'Read-only'}</Badge>{connection.toolsets.map((item) => <Badge key={item} variant="secondary">{TOOLSET_LABELS[item] ?? item}</Badge>)}</div>
-                        {accessNote ? <p className="mt-1 text-xs text-muted-foreground">{accessNote}</p> : null}
+                        {connection.connected_by_name || 'Unknown member'}
+                        <span className="text-muted-foreground"> · <UsageTime value={connection.created_at} showExactTime={false} /></span>
+                      </TableCell>
+                      <TableCell className="w-56 max-w-56 whitespace-normal">
+                        <Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS} title={accessNote ?? undefined}>
+                          {connectionHasWrites ? 'Read & write' : 'Read-only'}
+                        </Badge>
+                        {accessNote && <span className="sr-only">{accessNote}</span>}
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {connection.toolsets.map((item) => TOOLSET_LABELS[item] ?? item).join(' · ')}
+                        </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
                       <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
@@ -414,7 +423,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
-                    <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Bounded writes'}</Badge></TableCell>
+                    <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}</Badge></TableCell>
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell><div className="flex justify-end gap-1">{principal.status === 'active' ? <><Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button><Button variant="ghost" size="icon-sm" onClick={() => void handleRevoke(principal)}><Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span></Button></> : null}</div></TableCell>
@@ -499,7 +508,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
     });
   };
 
-  const setBoundedWrites = (enabled: boolean) => {
+  const setWritesAllowed = (enabled: boolean) => {
     setPolicy((current) => ({
       ...current,
       enforce_read_only: !enabled,
@@ -557,7 +566,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
       >
         <div className="divide-y">
           <PolicySwitch label="Allow AI tools and automations" description="Let members connect MCP-compatible tools to this workspace. Their Helpin roles and module permissions still apply." checked={policy.enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, enabled: checked }))} />
-          <PolicySwitch label="Allow bounded writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setBoundedWrites} />
+          <PolicySwitch label="Allow writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setWritesAllowed} />
           <PolicySwitch label="Allow service accounts" description="Let managers create restricted credentials for workflows that run without a person signing in." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
         </div>
       </MCPPolicySection>
@@ -628,7 +637,7 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
                 {canWrite
                   ? `Create and update records in ${writeAreas}. It cannot delete records, publish Help Center content, or start agent runs.`
                   : dashboard.policy.enforce_read_only
-                    ? 'Turn on bounded writes under Permissions to allow updates.'
+                    ? 'Enable “Allow writes” under Permissions to allow updates.'
                     : 'None of the selected toolsets has a write permission allowed under Permissions.'}
               </p>
             </div>
@@ -705,9 +714,9 @@ function MCPSettingsSkeleton() {
   return <div className="space-y-4"><Skeleton className="h-8 w-56" /><Skeleton className="h-9 w-96 max-w-full" /><div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div></div>;
 }
 
-function UsageTime({ value }: { value: string }) {
+function UsageTime({ value, showExactTime = true }: { value: string; showExactTime?: boolean }) {
   const now = useNow();
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return <>Unknown</>;
-  return <time dateTime={value} title={date.toLocaleString()}>{formatDistance(date, now, { addSuffix: true })}</time>;
+  return <time dateTime={value} title={showExactTime ? date.toLocaleString() : undefined}>{formatDistance(date, now, { addSuffix: true })}</time>;
 }

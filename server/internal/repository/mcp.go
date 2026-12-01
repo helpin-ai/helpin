@@ -146,12 +146,16 @@ func (r *MCPRepository) GetConnection(ctx context.Context, id string) (*model.MC
 
 // ListConnections lists active and revoked connections in reverse chronological order.
 func (r *MCPRepository) ListConnections(ctx context.Context, workspaceID, userID string, all bool) ([]model.MCPConnection, error) {
-	query := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID)
+	query := r.db.WithContext(ctx).Model(&model.MCPConnection{}).
+		Select("mcp_connections.*, COALESCE(NULLIF(wm.display_name, ''), u.full_name, '') AS connected_by_name").
+		Joins("LEFT JOIN workspace_members wm ON wm.workspace_id = mcp_connections.workspace_id AND wm.user_id = mcp_connections.user_id").
+		Joins("LEFT JOIN users u ON u.id = mcp_connections.user_id").
+		Where("mcp_connections.workspace_id = ?", workspaceID)
 	if !all {
-		query = query.Where("user_id = ?", userID)
+		query = query.Where("mcp_connections.user_id = ?", userID)
 	}
 	var connections []model.MCPConnection
-	if err := query.Order("created_at DESC").Find(&connections).Error; err != nil {
+	if err := query.Order("mcp_connections.created_at DESC").Find(&connections).Error; err != nil {
 		return nil, fmt.Errorf("list MCP connections: %w", err)
 	}
 	return connections, nil

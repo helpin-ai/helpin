@@ -197,6 +197,45 @@ func TestMCPServiceLastUsedAcrossTokens(t *testing.T) {
 	}
 }
 
+func TestMCPConnectionsShowAuthorizingWorkspaceMember(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	ctx := context.Background()
+	for _, statement := range []string{
+		"INSERT INTO users VALUES ('u1', 'Profile one'), ('u2', 'Profile two')",
+		"INSERT INTO workspace_members VALUES ('ws', 'u1', 'Team alias'), ('other', 'u1', 'Other alias')",
+	} {
+		if err := repo.db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, connection := range []model.MCPConnection{
+		{ID: "one", WorkspaceID: "ws", UserID: "u1", ClientName: "App"},
+		{ID: "two", WorkspaceID: "ws", UserID: "u2", ClientName: "App"},
+		{ID: "three", WorkspaceID: "other", UserID: "u1", ClientName: "App"},
+	} {
+		if err := repo.CreateConnection(ctx, &connection); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		all  bool
+		want map[string]string
+	}{
+		{false, map[string]string{"one": "Team alias"}},
+		{true, map[string]string{"one": "Team alias", "two": "Profile two"}},
+	} {
+		rows, err := repo.ListConnections(ctx, "ws", "u1", tc.all)
+		if err != nil || len(rows) != len(tc.want) {
+			t.Fatalf("all=%v: connections=%v, error=%v", tc.all, rows, err)
+		}
+		for _, row := range rows {
+			if name, ok := tc.want[row.ID]; !ok || row.ConnectedByName != name {
+				t.Errorf("all=%v: unexpected connection %s by %q", tc.all, row.ID, row.ConnectedByName)
+			}
+		}
+	}
+}
+
 func TestMCPActivityAttribution(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	for _, sql := range []string{
