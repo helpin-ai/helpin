@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -601,4 +602,28 @@ func (r *MCPRepository) ListRunAttributions(ctx context.Context, workspaceID str
 		return nil, fmt.Errorf("list MCP run attributions: %w", err)
 	}
 	return attributions, nil
+}
+
+// ClaimTaskCreation fences concurrent linked-task requests using the existing
+// replay key. An expired receipt can be replaced without waiting for cleanup.
+func (r *MCPRepository) ClaimTaskCreation(ctx context.Context, record *model.MCPIdempotencyRecord, now time.Time) (bool, error) {
+	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "principal_key"}, {Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"id", "tool_name", "request_hash", "result", "is_error", "created_at", "expires_at"}),
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "mcp_idempotency_records.expires_at <= ?", Vars: []any{now}}}},
+	}).Create(record)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *MCPRepository) FinishTaskCreationClaim(ctx context.Context, id string, result json.RawMessage, failed bool) error {
+	update := r.db.WithContext(ctx).Model(&model.MCPIdempotencyRecord{}).Where("id = ?", id).
+		Updates(map[string]any{"result": result, "is_error": failed})
+	if update.Error == nil && update.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return update.Error
+}
+
+func (r *MCPRepository) ReleaseTaskCreationClaim(ctx context.Context, id string) error {
+	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&model.MCPIdempotencyRecord{}).Error
 }

@@ -41,8 +41,10 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
 		return nil, err
 	}
+	linkedCreate := false
 	if name == "create_task" {
-		if err := s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments); err != nil {
+		linkedCreate, err = s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments)
+		if err != nil {
 			s.audit(ctx, effective, "tool.call", name, "denied", mcpReasonCode(err), arguments, nil)
 			return nil, err
 		}
@@ -54,20 +56,25 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 	requestHash := mcpHashBytes(append([]byte(name+":"), cleanArguments...))
 	principalKey := mcpPrincipalKey(effective)
-	if tool.Mutating {
+	var claim *model.MCPIdempotencyRecord
+	if linkedCreate {
+		claim, err = s.claimMCPTaskCreation(ctx, principalKey, idempotencyKey, requestHash)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if tool.Mutating && claim == nil {
 		existing, err := s.repo.GetIdempotencyRecord(ctx, principalKey, idempotencyKey, time.Now())
 		if err != nil {
 			return nil, err
 		}
 		if existing != nil {
-			if existing.ToolName != name || existing.RequestHash != requestHash {
-				return nil, ErrMCPConflict
-			}
-			var replay MCPToolResult
-			if err := json.Unmarshal(existing.Result, &replay); err != nil {
-				return nil, fmt.Errorf("decode MCP idempotent result: %w", err)
-			}
-			return &replay, nil
+			return replayMCPToolResult(existing, name, requestHash)
+		}
+		if linkedCreate {
+			// The owner released a rejected request between the claim and lookup.
+			// Start a fresh claim on retry; never dispatch without ownership.
+			return nil, newMCPToolError("TASK_CREATION_RETRY", "Retry this request with the same idempotency key.")
 		}
 	}
 
@@ -79,6 +86,21 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 	result, err := s.executeAuthorizedMCPTool(executionContext, effective, actor, tool, cleanArguments)
 	if err != nil {
+		if claim != nil {
+			var partial *MCPToolError
+			switch {
+			case errors.As(err, &partial) && partial.Code == mcpTaskCreatedLinkFailed:
+				// Return the task key even if retry-state storage is temporarily unavailable.
+				publicError, _ := json.Marshal(MCPToolError{Code: partial.Code, Message: partial.Message})
+				if storeErr := s.finishMCPTaskClaim(ctx, claim.ID, publicError, true); storeErr != nil {
+					s.audit(ctx, effective, "tool.call", name, "error", "replay_store_failed", cleanArguments, nil)
+				}
+			case mcpTaskRejectedBeforeCreation(err):
+				if releaseErr := s.repo.ReleaseTaskCreationClaim(ctx, claim.ID); releaseErr != nil {
+					return nil, releaseErr
+				}
+			}
+		}
 		s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
 		return nil, err
 	}
@@ -90,7 +112,11 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "result_too_large", cleanArguments, nil)
 		return nil, fmt.Errorf("tool result exceeds %d bytes; narrow the request", _mcpResultMaxBytes)
 	}
-	if tool.Mutating {
+	if claim != nil {
+		if err := s.finishMCPTaskClaim(ctx, claim.ID, encoded, false); err != nil {
+			return nil, err
+		}
+	} else if tool.Mutating {
 		record := &model.MCPIdempotencyRecord{
 			ID: uuid.NewString(), PrincipalKey: principalKey, Key: idempotencyKey,
 			ToolName: name, RequestHash: requestHash, Result: encoded,
@@ -108,21 +134,21 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 }
 
 // Creating a task for a conversation also writes its Support link.
-func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) error {
+func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) (bool, error) {
 	var input struct {
 		ConversationID string `json:"support_conversation_id"`
 	}
 	if err := decodeMCPArguments(arguments, &input); err != nil {
-		return err
+		return false, err
 	}
 	if strings.TrimSpace(input.ConversationID) == "" {
-		return nil
+		return false, nil
 	}
 	link, ok := s.tools["link_support_conversation_task"]
 	if !ok || !s.canUseTool(ctx, principal, actor, link) {
-		return ErrMCPForbidden
+		return false, ErrMCPForbidden
 	}
-	return nil
+	return true, nil
 }
 
 func (s *MCPService) validateMCPToolArguments(toolName string, arguments json.RawMessage) error {

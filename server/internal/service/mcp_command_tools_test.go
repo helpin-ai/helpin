@@ -221,7 +221,7 @@ func TestMCPCreateTaskSupportLinkAccess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			principal := &model.MCPPrincipal{Toolsets: []string{MCPToolsetPM, MCPToolsetSupport}, Scopes: tc.scopes}
-			err := s.requireMCPTaskLinkAccess(t.Context(), principal, actor, json.RawMessage(tc.input))
+			_, err := s.requireMCPTaskLinkAccess(t.Context(), principal, actor, json.RawMessage(tc.input))
 			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, ErrMCPForbidden) {
 				t.Fatalf("allowed=%v, error=%v", tc.allowed, err)
 			}
@@ -232,4 +232,23 @@ func TestMCPCreateTaskSupportLinkAccess(t *testing.T) {
 func TestMCPReportsCreatedTaskWhenSupportLinkFails(t *testing.T) {
 	err := fmt.Errorf("command failed: %w", &taskCreatedLinkError{taskKey: "PM-123", cause: errors.New("internal database detail")})
 	assertMCPToolError(t, mcpCommandError(err), "TASK_CREATED_LINK_FAILED", "Task PM-123 was created. Check the conversation and link the existing task.")
+}
+
+func TestMCPLinkedTaskReplayPreservesPartialFailure(t *testing.T) {
+	record := &model.MCPIdempotencyRecord{ToolName: "create_task", RequestHash: "same", IsError: true,
+		Result: json.RawMessage(`{"Code":"TASK_CREATED_LINK_FAILED","Message":"Task ENG-1 was created."}`)}
+	result, err := replayMCPToolResult(record, "create_task", "same")
+	if result != nil {
+		t.Fatalf("partial failure returned a success receipt: %+v", result)
+	}
+	assertMCPToolError(t, err, mcpTaskCreatedLinkFailed, "Task ENG-1 was created.")
+	if _, err := replayMCPToolResult(record, "create_task", "changed"); !errors.Is(err, ErrMCPConflict) {
+		t.Fatalf("changed request reused a receipt: %v", err)
+	}
+	record.IsError = false
+	record.Result = json.RawMessage(`{"summary":"Task created","data":{"task_key":"ENG-1"}}`)
+	result, err = replayMCPToolResult(record, "create_task", "same")
+	if err != nil || result.Summary != "Task created" {
+		t.Fatalf("existing success receipt failed to replay: %+v, %v", result, err)
+	}
 }

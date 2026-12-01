@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -219,4 +220,47 @@ func setupMCPRepositoryTest(t *testing.T) *MCPRepository {
 		}
 	}
 	return NewMCPRepository(db)
+}
+
+func TestMCPTaskCreationClaimFencesReplayAndExpires(t *testing.T) {
+	r := setupMCPRepositoryTest(t)
+	ctx := t.Context()
+	if err := r.db.Exec(`CREATE TABLE mcp_idempotency_records (
+		id text PRIMARY KEY, principal_key text, key text, tool_name text, request_hash text,
+		result blob, is_error boolean, expires_at datetime, created_at datetime,
+		UNIQUE(principal_key, key))`).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	first := model.MCPIdempotencyRecord{ID: "first", PrincipalKey: "principal", Key: "key", ToolName: "create_task",
+		RequestHash: "request", Result: json.RawMessage(`{"Code":"TASK_CREATION_PENDING"}`), IsError: true, ExpiresAt: now.Add(time.Hour)}
+	claim := func(rec model.MCPIdempotencyRecord, when time.Time, want bool) {
+		t.Helper()
+		won, err := r.ClaimTaskCreation(ctx, &rec, when)
+		if err != nil || won != want {
+			t.Fatalf("ClaimTaskCreation() = %v, %v; want %v", won, err, want)
+		}
+	}
+	claim(first, now, true)
+	second := first
+	second.ID = "second"
+	second.ExpiresAt = now.Add(48 * time.Hour)
+	claim(second, now, false)
+	partial := json.RawMessage(`{"Code":"TASK_CREATED_LINK_FAILED","Message":"Task ENG-1 was created."}`)
+	if err := r.FinishTaskCreationClaim(ctx, first.ID, partial, true); err != nil {
+		t.Fatal(err)
+	}
+	claim(second, now, false)
+	saved, err := r.GetIdempotencyRecord(ctx, first.PrincipalKey, first.Key, now)
+	if err != nil || saved == nil || !saved.IsError || string(saved.Result) != string(partial) {
+		t.Fatalf("missing partial-success receipt: %+v, %v", saved, err)
+	}
+	claim(second, now.Add(2*time.Hour), true)
+	if err := r.FinishTaskCreationClaim(ctx, first.ID, partial, true); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("expired owner updated replacement receipt: %v", err)
+	}
+	if err := r.ReleaseTaskCreationClaim(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim(first, now, true)
 }

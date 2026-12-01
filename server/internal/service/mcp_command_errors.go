@@ -13,6 +13,7 @@ import (
 
 // Typed public error codes for command-backed MCP tools.
 const (
+	mcpTaskCreatedLinkFailed = "TASK_CREATED_LINK_FAILED"
 	// MCPErrorCodeNotFound means a referenced record is missing or not visible
 	// in the connected workspace.
 	MCPErrorCodeNotFound = "NOT_FOUND"
@@ -46,7 +47,7 @@ func mcpCommandError(err error) error {
 	}
 	var partial *taskCreatedLinkError
 	if errors.As(err, &partial) {
-		return newMCPToolError("TASK_CREATED_LINK_FAILED", "Task "+partial.taskKey+" was created. Check the conversation and link the existing task.")
+		return newMCPToolError(mcpTaskCreatedLinkFailed, "Task "+partial.taskKey+" was created. Check the conversation and link the existing task.")
 	}
 	var toolErr *MCPToolError
 	if errors.As(err, &toolErr) || isMCPBoundaryError(err) {

@@ -251,6 +251,8 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `create_task_checklist_item` | Write | Adds a checklist item to an accessible task | `PermPMEdit` + PM module |
 | `update_task_checklist_item` | Write | Updates checklist text, completion, or position without deleting the item | `PermPMEdit` + PM module |
 
+For a task created with `support_conversation_id`, reuse the original idempotency key and arguments on retries. Within the 24-hour replay window, `TASK_CREATION_PENDING` means the request was claimed and its final outcome has not been recorded. Inspect the conversation and matching tasks. If task creation succeeded but linking failed, retries return `TASK_CREATED_LINK_FAILED` with the original task key. Use that task to finish the handoff.
+
 ### 7.3 Documents
 
 | Tool | Mode | What it does | Helpin check |
