@@ -145,13 +145,21 @@ func (r *MCPRepository) GetConnection(ctx context.Context, id string) (*model.MC
 }
 
 // ListConnections lists active and revoked connections in reverse chronological order.
-func (r *MCPRepository) ListConnections(ctx context.Context, workspaceID, userID string, all bool) ([]model.MCPConnection, error) {
-	query := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID)
+func (r *MCPRepository) ListConnections(ctx context.Context, workspaceID, userID string, all bool) ([]model.MCPConnectionSummary, error) {
+	query := r.db.WithContext(ctx).Table("mcp_connections AS c").
+		Select("c.*, verified.created_at AS last_context_check_at").
+		Joins(`LEFT JOIN mcp_audit_events AS verified ON verified.id = (
+			SELECT e.id FROM mcp_audit_events AS e
+			WHERE e.workspace_id = c.workspace_id AND e.connection_id = c.id
+			  AND e.event_type = 'tool.call' AND e.tool_name = 'get_current_context' AND e.outcome = 'success'
+			ORDER BY e.created_at DESC LIMIT 1
+		)`).
+		Where("c.workspace_id = ?", workspaceID)
 	if !all {
-		query = query.Where("user_id = ?", userID)
+		query = query.Where("c.user_id = ?", userID)
 	}
-	var connections []model.MCPConnection
-	if err := query.Order("created_at DESC").Find(&connections).Error; err != nil {
+	var connections []model.MCPConnectionSummary
+	if err := query.Order("c.created_at DESC").Scan(&connections).Error; err != nil {
 		return nil, fmt.Errorf("list MCP connections: %w", err)
 	}
 	return connections, nil

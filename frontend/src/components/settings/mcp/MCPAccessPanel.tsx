@@ -87,7 +87,7 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
   if (dashboardQuery.isLoading) {
     return <MCPSettingsSkeleton />;
   }
-  if (dashboardQuery.isError || !dashboard) {
+  if (!dashboard) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not load MCP settings</AlertTitle>
@@ -127,7 +127,10 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <MCPSetup dashboard={dashboard} workspaceName={workspaceName} onManagePermissions={dashboard.can_manage ? () => setTab('policy') : undefined} />
         </TabsContent>
         <TabsContent value="connections" className="mt-4">
-          <MCPConnections workspaceId={workspaceId} dashboard={dashboard} />
+          <MCPConnections workspaceId={workspaceId} dashboard={dashboard} refreshing={dashboardQuery.isFetching} onRefresh={async () => {
+            const result = await dashboardQuery.refetch();
+            if (result.isError) toast.error(result.error.message);
+          }} />
         </TabsContent>
         {dashboard.can_manage ? (
           <TabsContent value="service-accounts" className="mt-4">
@@ -154,17 +157,20 @@ const READ_ONLY_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-
 function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard: MCPDashboard; workspaceName: string; onManagePermissions?: () => void }) {
   const [showJson, setShowJson] = useState(false);
   const copy = async (value: string, label: string) => {
-    await navigator.clipboard.writeText(value);
-    toast.success(label);
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(label);
+    } catch {
+      toast.error('Clipboard unavailable. Select the text and copy it manually.');
+    }
   };
   const json = JSON.stringify({ mcpServers: { helpin: { url: dashboard.mcp_url } } }, null, 2);
-  const neverConnected = dashboard.connections.length === 0;
+  const contextAllowed = dashboard.policy.allowed_toolsets.includes('context')
+    && dashboard.policy.allowed_scopes.includes('helpin.context.read');
+  const checkPrompt = 'Run the Helpin get_current_context tool and show me the workspace name, workspace link, and access granted to this connection.';
 
   return (
     <div className="space-y-3">
-      {neverConnected ? (
-        <p className="text-sm text-muted-foreground">No AI tools connected yet. It takes about a minute to set up your first one.</p>
-      ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
         <Card className={LINEAR_CARD_CLASS}>
           <CardHeader>
@@ -214,8 +220,25 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
             <ol className="space-y-2 text-sm text-muted-foreground">
               <li><span className="mr-2 font-medium text-foreground">1.</span>Add the URL to Claude, ChatGPT, Cursor, VS Code, or any MCP-compatible tool.</li>
               <li><span className="mr-2 font-medium text-foreground">2.</span>Sign in and choose a workspace when prompted.</li>
-              <li><span className="mr-2 font-medium text-foreground">3.</span>Approve access — everything starts read-only, and you can expand or revoke it anytime.</li>
+              <li><span className="mr-2 font-medium text-foreground">3.</span>Review the requested permissions and approve the access you need.</li>
             </ol>
+            {dashboard.can_use_mcp && (
+              <div className="space-y-2 border-t pt-4 text-sm">
+                <h3 className="font-medium">Check the connection</h3>
+                {contextAllowed ? (
+                  <>
+                    <p className="text-muted-foreground">Run this prompt in the connected tool. Check that the returned workspace matches {workspaceName || 'this workspace'}. Refresh the Connections tab to see when the read succeeded.</p>
+                    <p>{checkPrompt}</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => void copy(checkPrompt, 'Check prompt copied')}>
+                      Copy check prompt
+                    </Button>
+                    <p className="text-xs text-muted-foreground">If the tool is missing, reconnect with Read workspace context selected.</p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">Workspace permissions exclude the context check. Test this connection with a read tool available in your client.</p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -265,7 +288,12 @@ function SupportReplyAccess({ grant }: { grant: { toolsets: string[]; can_reply_
   return <p className="mt-1 text-xs text-muted-foreground">Customer replies {grant.can_reply_to_support ? 'allowed' : 'unavailable'}</p>;
 }
 
-function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
+function MCPConnections({ workspaceId, dashboard, refreshing, onRefresh }: {
+  workspaceId: string;
+  dashboard: MCPDashboard;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
   const confirm = useConfirm();
@@ -322,9 +350,14 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
         <CardHeader>
           <div className="flex items-start justify-between gap-4">
             <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
-            {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-              <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
-            ) : null}
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRefresh}>
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </Button>
+              {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
+                <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+              ) : null}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -355,7 +388,16 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
                         {accessNote ? <p className="mt-1 text-xs text-muted-foreground">{accessNote}</p> : null}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{connection.last_used_at ? relativeDate(connection.last_used_at) : 'Never'}</TableCell>
-                      <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
+                      <TableCell>
+                        {connection.last_context_check_at ? (
+                          <p className="text-sm" title={new Date(connection.last_context_check_at).toLocaleString()}>
+                            Workspace checked {relativeDate(connection.last_context_check_at)}
+                          </p>
+                        ) : connection.status === 'active' && connection.scopes.includes('helpin.context.read') && connection.toolsets.includes('context') ? (
+                          <p className="text-xs text-muted-foreground">No workspace check recorded</p>
+                        ) : null}
+                        <Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge>
+                      </TableCell>
                       <TableCell>
                         {connection.status === 'active' ? (
                           <Button type="button" variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(connection.id, connection.client_name)}>

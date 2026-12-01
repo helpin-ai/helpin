@@ -270,18 +270,18 @@ func (s *MCPService) EffectiveTools(ctx context.Context, principal *model.MCPPri
 
 // MCPDashboard is the settings-page view of policy, connections, and capabilities.
 type MCPDashboard struct {
-	Policy                  model.MCPWorkspacePolicy    `json:"policy"`
-	Connections             []model.MCPConnection       `json:"connections"`
-	ServicePrincipals       []model.MCPServicePrincipal `json:"service_principals"`
-	AvailableToolsets       []string                    `json:"available_toolsets"`
-	AvailableScopes         []string                    `json:"available_scopes"`
-	MCPURL                  string                      `json:"mcp_url"`
-	CanManage               bool                        `json:"can_manage"`
-	CanViewActivity         bool                        `json:"can_view_activity"`
-	CanUseMCP               bool                        `json:"can_use_mcp"`
-	PlatformEnabled         bool                        `json:"platform_enabled"`
-	SupportSetupAvailable   bool                        `json:"support_setup_available"`
-	WorkspaceSetupAvailable bool                        `json:"workspace_setup_available"`
+	Policy                  model.MCPWorkspacePolicy     `json:"policy"`
+	Connections             []model.MCPConnectionSummary `json:"connections"`
+	ServicePrincipals       []model.MCPServicePrincipal  `json:"service_principals"`
+	AvailableToolsets       []string                     `json:"available_toolsets"`
+	AvailableScopes         []string                     `json:"available_scopes"`
+	MCPURL                  string                       `json:"mcp_url"`
+	CanManage               bool                         `json:"can_manage"`
+	CanViewActivity         bool                         `json:"can_view_activity"`
+	CanUseMCP               bool                         `json:"can_use_mcp"`
+	PlatformEnabled         bool                         `json:"platform_enabled"`
+	SupportSetupAvailable   bool                         `json:"support_setup_available"`
+	WorkspaceSetupAvailable bool                         `json:"workspace_setup_available"`
 }
 
 // GetDashboard returns MCP setup and management state for a workspace member.
@@ -306,7 +306,7 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 	for index := range connections {
 		effectiveReadOnly, canReply := s.dashboardWriteAccess(
 			ctx,
-			connectionPrincipal(&connections[index]),
+			connectionPrincipal(&connections[index].MCPConnection),
 			connections[index].Status == model.MCPConnectionStatusActive,
 		)
 		connections[index].EffectiveReadOnly = &effectiveReadOnly

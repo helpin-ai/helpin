@@ -22,6 +22,7 @@ export type MCPConnection = {
   effective_read_only?: boolean;
   can_reply_to_support?: boolean;
   status: 'active' | 'revoked';
+  last_context_check_at?: string;
   last_used_at?: string;
   revoked_at?: string;
   created_at: string;

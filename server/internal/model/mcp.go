@@ -71,6 +71,12 @@ type MCPConnection struct {
 // TableName returns the MCP connection table name.
 func (MCPConnection) TableName() string { return "mcp_connections" }
 
+// MCPConnectionSummary includes the most recent successful identity check retained in the audit log.
+type MCPConnectionSummary struct {
+	MCPConnection
+	LastContextCheckAt *time.Time `json:"last_context_check_at,omitempty"`
+}
+
 // MCPOAuthAuthorizationCode is a single-use, PKCE-bound OAuth authorization code.
 type MCPOAuthAuthorizationCode struct {
 	ID                  string     `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
