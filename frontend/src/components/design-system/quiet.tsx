@@ -167,7 +167,7 @@ export function QuietDetailHeader({
   state,
   actions,
   allowTitleWrap = false,
-  alignActionsWithTitle = false,
+  alignActionsWithBreadcrumbs = false,
   className,
 }: {
   breadcrumbs?: ReactNode;
@@ -178,7 +178,7 @@ export function QuietDetailHeader({
   state?: ReactNode;
   actions?: ReactNode;
   allowTitleWrap?: boolean;
-  alignActionsWithTitle?: boolean;
+  alignActionsWithBreadcrumbs?: boolean;
   className?: string;
 }) {
   const avatarSlot = avatar ? (
@@ -193,8 +193,8 @@ export function QuietDetailHeader({
     </div>
   );
   const metaSlot = meta || status ? (
-    <div className={cn(!alignActionsWithTitle && 'mt-0.5', 'flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap', alignActionsWithTitle && 'flex-wrap-reverse gap-y-0.5')}>
-      {meta ? <div className={cn('min-w-0 overflow-hidden [&>*]:flex-nowrap', alignActionsWithTitle && 'flex [&>*]:shrink-0')}>{meta}</div> : null}
+    <div className={cn(!alignActionsWithBreadcrumbs && 'mt-0.5', 'flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap', alignActionsWithBreadcrumbs && 'flex-wrap-reverse gap-y-0.5')}>
+      {meta ? <div className={cn('min-w-0 overflow-hidden [&>*]:flex-nowrap', alignActionsWithBreadcrumbs && 'flex [&>*]:shrink-0')}>{meta}</div> : null}
       {status ? <div className="flex shrink-0 flex-nowrap items-center gap-x-3 whitespace-nowrap">{status}</div> : null}
     </div>
   ) : null;
@@ -202,32 +202,32 @@ export function QuietDetailHeader({
   const stateSlot = state ? (
     <div className={cn(
       'flex min-w-0 max-w-28 flex-nowrap items-center justify-end gap-x-3 overflow-hidden whitespace-nowrap sm:max-w-none',
-      alignActionsWithTitle && 'ml-auto max-w-1/2 shrink-0 whitespace-normal text-right [overflow-wrap:anywhere] sm:max-w-1/2',
+      alignActionsWithBreadcrumbs && 'ml-auto max-w-1/2 shrink-0 whitespace-normal text-right [overflow-wrap:anywhere] sm:max-w-1/2',
     )}>
       {state}
     </div>
   ) : null;
   const headerClassName = cn('shrink-0 border-b border-quiet-divider-strong px-4 pb-2 pt-2 sm:px-6 lg:px-8', workspaceSidebarSafeInsetClassName);
 
-  if (alignActionsWithTitle) {
+  if (alignActionsWithBreadcrumbs) {
     return (
       <header className={cn(headerClassName, className)}>
-        {breadcrumbs ? <div className="mb-0.5 min-w-0">{breadcrumbs}</div> : null}
-        <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
-          {avatarSlot}
-          <div className="min-w-0 flex-1">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 sm:gap-x-5">
-              {titleSlot}
-              {actionSlot}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:gap-x-5">
+          <div className={cn('min-w-0', breadcrumbs && actions && 'pt-1.5')}>
+            {breadcrumbs ? <div className="mb-0.5 min-w-0">{breadcrumbs}</div> : null}
+            <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+              {avatarSlot}
+              <div className="min-w-0 flex-1">{titleSlot}</div>
             </div>
-            {metaSlot || stateSlot ? (
-              <div className="mt-0.5 flex min-w-0 items-end gap-x-2 sm:gap-x-5">
-                {metaSlot}
-                {stateSlot}
-              </div>
-            ) : null}
           </div>
+          {actionSlot}
         </div>
+        {metaSlot || stateSlot ? (
+          <div className="mt-0.5 flex min-w-0 items-end gap-x-2 sm:gap-x-5">
+            {metaSlot}
+            {stateSlot}
+          </div>
+        ) : null}
       </header>
     );
   }
