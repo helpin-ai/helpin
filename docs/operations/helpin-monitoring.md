@@ -169,3 +169,32 @@ Two alerts cover sustained provider failures and slow translation, with a minimu
 20 attempts in ten minutes to avoid low-volume noise. Operational success and
 Jev acceptance do not establish linguistic accuracy: evaluate representative
 language pairs, negations, product terms and commitments before broad rollout.
+
+## Edge TLS settings and widget WebSocket failures
+
+Widget connection trouble can originate at the edge rather than in the API or
+widget. On Dec 1, instant WebSocket failures (close code 1006) rose from roughly
+100–300 an hour to about 1,900 an hour, and Chrome connection errors reached
+about 1.5 per success. Affected users were on desktop Chrome at one customer site
+on a single network; Firefox on the same machine and Chrome on other networks
+connected normally.
+
+The Helpin side was healthy and was ruled out: pods were running, no widget
+release shipped that day, test sessions joined in under a second and stayed up,
+the 30-second heartbeat and 3600-second ingress WebSocket timeouts were
+unchanged, failing connections never reached ingress, and security events showed
+no blocks. DNS answers were correct.
+
+Cause: Encrypted Client Hello (ECH) was enabled on the zone serving the widget.
+With ECH, Chrome presents `cloudflare-ech.com` as the visible name in the TLS
+handshake, and the affected network reset any connection naming that host.
+HTTP/3 (QUIC) was also unreliable on the same path. Turning off HTTP/3 and ECH
+in the zone restored connections about five minutes later, once DNS caches
+refreshed. No Helpin code or cluster change was required.
+
+Keep ECH and HTTP/3 off for the zone serving the widget; re-enabling either
+breaks these networks again. When this pattern appears, compare close-code and
+error-rate telemetry per browser family with API and ingress logs to separate an
+edge or network cause from a widget regression. Symptom reports that persist
+after a zone fix are usually a stale browser DNS or socket cache: have the user
+fully restart Chrome or clear its host cache.
