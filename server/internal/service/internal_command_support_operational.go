@@ -169,7 +169,10 @@ func (s *InternalCommandService) executeSupportListInboxes(ctx context.Context, 
 	if len(items) > limit {
 		items = items[:limit]
 	}
-	return mustJSON(map[string]any{"inboxes": items}), nil
+	return mustJSON(map[string]any{
+		"inboxes":           items,
+		"count_description": "total_count counts unsnoozed conversations in the human queue with status open or waiting_on_customer. An inbox with zero queue items can still have conversation history.",
+	}), nil
 }
 
 func (s *InternalCommandService) executeSupportListAssignees(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
