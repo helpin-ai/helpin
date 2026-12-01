@@ -196,3 +196,95 @@ func TestSupportTaskEventContent(t *testing.T) {
 		})
 	}
 }
+
+// A primary task can be selected between the command's preflight and its link write.
+func TestCreatedTaskPreservesPrimaryLinkChosenDuringCreation(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	original := env.createTask(t, "Original")
+	created := env.createTask(t, "Concurrent handoff")
+	ctx := t.Context()
+	if err := env.svc.linkCreatedConversationTask(ctx, env.wsID, env.conversation.ID, original.Task.ID, env.userID, true); err != nil {
+		t.Fatal(err)
+	}
+	err := env.svc.linkCreatedConversationTask(ctx, env.wsID, env.conversation.ID, created.Task.ID, env.userID, true)
+	if err == nil || env.mainTaskID(t) != original.Task.ID || env.linkedTaskIDs(t)[created.Task.ID] || len(env.taskLines(t)) != 1 {
+		t.Fatalf("conditional link changed the original handoff: error=%v primary=%s", err, env.mainTaskID(t))
+	}
+}
+
+func TestListConversationTasksIncludesAllVisibleLinks(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	ctx := t.Context()
+	id := env.conversation.ID
+	related := env.createTask(t, "Import archived invoices")
+	primary := env.createTask(t, "Xero sync")
+	// Primary-only records exist from before association rows were written.
+	mustExec(t, env.db, "UPDATE support_conversations SET linked_task_id=? WHERE id=?", primary.Task.ID, id)
+	if added, _, err := env.convRepo.LinkTaskForHandoff(ctx, env.wsID, id, related.Task.ID, true); err != nil || !added {
+		t.Fatalf("add related: %v, %v", added, err)
+	}
+	// Simulate older reverse and mirrored rows. Count each task once.
+	mustExec(t, env.db, `INSERT INTO crm_associations (workspace_id,from_object_type,from_object_id,to_object_type,to_object_id) VALUES (?,'task',?,'support_conversation',?)`, env.wsID, related.Task.ID, id)
+	rows, err := env.convRepo.ListLinkedTasks(ctx, env.wsID, id, nil, "", 10, 0)
+	if err != nil || len(rows) != 2 || !rows[0].IsPrimary || rows[0].TaskID != primary.Task.ID || rows[1].IsPrimary || rows[1].TaskKey != related.Task.TaskKey {
+		t.Fatalf("linked=%+v err=%v", rows, err)
+	}
+	rows, err = env.convRepo.ListLinkedTasks(ctx, env.wsID, id, nil, "ARCHIVED", 1, 0)
+	if err != nil || len(rows) != 1 || rows[0].TaskID != related.Task.ID {
+		t.Fatalf("title filter=%v err=%v", rows, err)
+	}
+	mustExec(t, env.db, "UPDATE pm_tasks SET team_id=NULL WHERE id=?", primary.Task.ID)
+	rows, err = env.convRepo.ListLinkedTasks(ctx, env.wsID, id, []string{env.teamID}, "", 1, 0)
+	if err != nil || len(rows) != 1 || rows[0].TaskID != related.Task.ID {
+		t.Fatalf("visible page=%+v err=%v", rows, err)
+	}
+	mustExec(t, env.db, "UPDATE support_conversations SET linked_task_id=NULL WHERE id=?", id)
+	if added, _, err := env.convRepo.LinkTaskForHandoff(ctx, env.wsID, id, related.Task.ID, true); err != nil || added {
+		t.Fatalf("repeat added=%v err=%v", added, err)
+	}
+	if err := env.convRepo.SetInitialLinkedTask(ctx, env.conversation, primary.Task.ID); err == nil || env.mainTaskID(t) != "" {
+		t.Fatal("overrode a related-only handoff")
+	}
+	rows, err = env.convRepo.ListLinkedTasks(ctx, env.wsID, id, []string{}, "", 10, 0)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("no visible teams=%v err=%v", rows, err)
+	}
+}
+
+func TestDefaultHandoffPreservesTaskRoles(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	first := env.createTask(t, "First")
+	second := env.createTask(t, "Second")
+	link := func(taskID string, wantAdded, wantPrimary bool) {
+		t.Helper()
+		added, primary, err := env.convRepo.LinkTaskForHandoff(t.Context(), env.wsID, env.conversation.ID, taskID, false)
+		if err != nil || added != wantAdded || primary != wantPrimary || env.mainTaskID(t) != first.Task.ID {
+			t.Fatalf("added=%v primary=%v err=%v", added, primary, err)
+		}
+	}
+	link(first.Task.ID, true, true)
+	link(second.Task.ID, true, false)
+	link(second.Task.ID, false, false)
+	link(first.Task.ID, false, true)
+}
+
+func TestReplacePrimaryRequiresObservedTask(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	first := env.createTask(t, "First").Task.ID
+	second := env.createTask(t, "Second").Task.ID
+	replace := func(id, expected string) error {
+		return env.svc.updateConversationLinkedTask(t.Context(), env.wsID, env.conversation.ID, &id, env.userID, taskLinkCondition{replacePrimary: expected})
+	}
+	if err := replace(first, "none"); err != nil {
+		t.Fatal(err)
+	}
+	if err := replace(second, "none"); err == nil || env.mainTaskID(t) != first {
+		t.Fatal("accepted a stale empty primary")
+	}
+	if err := replace(second, second); err == nil || env.mainTaskID(t) != first {
+		t.Fatal("accepted the wrong primary")
+	}
+	if err := replace(second, first); err != nil || env.mainTaskID(t) != second {
+		t.Fatalf("explicit replacement: %v", err)
+	}
+}

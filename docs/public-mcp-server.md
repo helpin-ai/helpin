@@ -52,7 +52,7 @@ Typical outcomes include:
 - review which AI clients have access and revoke them immediately
 - create narrowly scoped service credentials for approved headless automation
 
-The server intentionally does not expose broad administrative or customer-visible actions. See [Deliberately excluded capabilities](#16-deliberately-excluded-capabilities).
+The server requires separate scopes for customer replies and Help Center publishing. See [Deliberately excluded capabilities](#16-deliberately-excluded-capabilities).
 
 ## 3. Architecture
 
@@ -242,7 +242,7 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `read_task_attachment` | Read | Returns Markdown, logs, and other UTF-8 text in 24 KiB chunks. PDFs and DOCX files up to 8 MiB return extracted text (up to 500 pages for PDFs). Follow `next_offset` for more text, use `raw: true` for original bytes, or fetch the signed `download_url`. Scans and unreadable documents include a notice. | `PermPMRead` + PM module |
 | `analyze_task_attachment` | Read | Takes a task ID or key, attachment ID, and question. Sends one supported image, video, or PDF up to 20 MiB to the workspace’s configured vision provider and returns its answer. An interrupted or empty answer returns `INCOMPLETE_OUTPUT`. This uses workspace AI usage only when called. | `PermPMRead` + PM module |
 | `list_task_checklist` | Read | Lists checklist items for an accessible task | `PermPMRead` + PM module |
-| `create_task` | Write | Creates a task through the canonical Helpin command layer | `PermPMEdit` + PM module |
+| `create_task` | Write | Creates a task. Pass `support_conversation_id` to create and link a task when the conversation has no linked tasks. An existing primary or related link returns `TASK_ALREADY_LINKED` before creation. | `PermPMEdit` + PM module. Linking also requires access to `link_support_conversation_task`, including `helpin.support.write` and Support edit permission. |
 | `create_task_batch` | Write | Creates up to 50 implementation-ready tasks in one accessible epic | `PermPMEdit` + PM module |
 | `update_task` | Write | Updates bounded editable task fields without deleting or archiving the task | `PermPMEdit` + PM module |
 | `add_task_comment` | Write | Adds a task comment with normal Helpin activity behavior | `PermPMEdit` + PM module |
@@ -250,6 +250,19 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `set_task_dependencies` | Write | Creates validated, cycle-free dependency links between accessible tasks | `PermPMEdit` + PM module |
 | `create_task_checklist_item` | Write | Adds a checklist item to an accessible task | `PermPMEdit` + PM module |
 | `update_task_checklist_item` | Write | Updates checklist text, completion, or position without deleting the item | `PermPMEdit` + PM module |
+
+Use `list_support_conversation_tasks` for a handoff. It requires both `helpin.support.read` and `helpin.pm.read` and returns the subject and visible linked tasks, each with a key, title (`name`), and `is_primary`. Pass `query` to filter visible titles by a case-insensitive literal phrase. The first filtered page reports `title_match` as `none`, `single`, or `multiple`. On that page, `next_action` tells the client how to continue.
+
+| `next_action` | How to handle the result |
+| --- | --- |
+| `report_already_linked` | If the single title covers the issue, return `suggested_reply`. It names the task already linked. |
+| `ask_user` | When several titles fit and the request does not distinguish them, present `suggested_reply` and wait. It lists up to five choices or asks for a more specific title or key. |
+| `read_next_page` | The match list is incomplete. Follow `next_offset` or narrow the title query. |
+| `read_unfiltered_links` | No visible title matched the phrase. Review the unfiltered links before searching for other work. |
+
+Continuation pages and unfiltered reads return the task list without handoff guidance. A conversation may have related tasks with no primary. If `create_task` returns `TASK_ALREADY_LINKED`, use the lookup to review existing work. For an authorized addition, create a separate task if needed and call `link_support_conversation_task` with `related: true`. For a deliberate replacement, create the new task separately and pass `replace_primary` set to the current primary task ID (or `none` if unset) to `link_support_conversation_task`. With neither flag, the first link becomes primary, subsequent tasks become related, and repeated links retain their role.
+
+If two clients try to create a task for the same conversation, `CONVERSATION_TASK_PENDING` means another creation is in progress. Read the conversation again before retrying. Reuse the original idempotency key and arguments on retries. Within the 24-hour replay window, `TASK_CREATION_PENDING` means the request was claimed and its final outcome has not been recorded. Inspect the conversation and matching tasks. If task creation succeeded but linking failed, retries return `TASK_CREATED_LINK_FAILED` with the original task key. Recheck the primary link before repairing it. If someone selected a different primary task in the meantime, confirm the intended link first.
 
 ### 7.3 Documents
 
@@ -395,7 +408,7 @@ URL-encoded JSON value.
 | Tool | Mode | What it does | Helpin check |
 | --- | --- | --- | --- |
 | `get_support_setup` | Read | Inspects current support setup, browser handoffs, and verification instructions without changing settings | `PermSupportAdmin` + Support module + `helpin.support.read` |
-| `list_support_conversations` | Read | Lists conversations with optional status and text filters | `PermSupportRead` + Support module |
+| `list_support_conversations` | Read | Filters accessible conversations by `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), status, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
 | `get_support_conversation` | Read | Loads one conversation inside the connected workspace | `PermSupportRead` + Support module |
 | `list_conversation_messages` | Read | Lists public conversation messages; internal notes are excluded | `PermSupportRead` + Support module |
 
@@ -519,12 +532,9 @@ These tools expose existing Helpin commands that in-app agents already use, with
 | CRM | `list_crm_companies`, `describe_crm_fields`, `list_crm_pipelines`, `list_crm_associations` | `add_crm_activity`, `update_crm_contact`, `update_crm_company`, `update_crm_deal`, `link_crm_objects`, `unlink_crm_association`, `set_primary_contact_company` |
 | Support | `list_support_inboxes`, `list_support_tags`, `list_support_assignees`, `list_support_sla_tiers`, `list_support_request_types` | `assign_support_conversation`, `move_support_conversation`, `add_support_conversation_tag`, `remove_support_conversation_tag`, `link_support_conversation_task`, `link_support_conversation_contact`, `update_support_conversation_subject`, `set_support_conversation_status`, `set_support_conversation_priority`, `set_support_conversation_fields`, `snooze_support_conversation`, `unsnooze_support_conversation`, `add_support_conversation_note` (`helpin.support.write` + `support.edit`); `set_company_sla_tier` (`helpin.support.write` + `support.admin`); `reply_to_support_conversation`, `create_support_conversation` (`helpin.support.reply` + `support.edit`) |
 
-Customer-visible sends need `helpin.support.reply`. It is never granted with
-`helpin.support.write`: a workspace manager allows it under **Permissions**,
-and a service account gets it only when **Allow sending replies** is on.
-Replies and notes are attributed to the authenticated person (for an
-service account, the teammate who created it) and are delivered exactly as
-replies from the inbox.
+To check an existing grant, open **Settings → API & MCP access → Connections** (or **Service accounts** for a token). Grants with the Support toolset show whether customer replies are currently allowed. In the connected client, use `tools/list` to verify that `reply_to_support_conversation` is available on the endpoint you are using.
+
+Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager selects **Allow sending replies** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
 
 Not exposed: CRM enrichment and deleting records.
 
@@ -707,13 +717,13 @@ The bundled Skills are:
 
 ## 12. Helpin UI
 
-Workspace members with `workspace.read` can open **Settings → AI Clients**.
+Workspace members with `workspace.read` can open **Settings → API & MCP access**.
 
 ### 12.1 Setup
 
 - shows the hosted MCP URL
 - provides copyable JSON client configuration
-- explains the OAuth connection steps
+- explains the OAuth connection steps and provides a prompt for the connected client to read its workspace identity
 - shows effective workspace status, default mode, and allowed toolsets
 - distinguishes workspace enablement from the platform rollout switch
 
@@ -721,6 +731,7 @@ Workspace members with `workspace.read` can open **Settings → AI Clients**.
 
 - lists the user's connections, or all workspace connections for managers
 - shows client name, connected time, toolsets, read-only/write mode, last use, and status
+- shows the latest successful `get_current_context` call recorded for each connection in the retained audit history. After running the setup prompt, choose **Refresh** to see its timestamp.
 - allows immediate revocation
 - provides a manager-only **Revoke all** action
 
@@ -892,7 +903,7 @@ For an individual user:
 For headless automation:
 
 1. A workspace manager enables service accounts in MCP policy.
-2. Create a named service principal in **Settings → AI Clients → Service accounts**.
+2. Create a named service principal in **Settings → API & MCP access → Service accounts**.
 3. Select the smallest required scopes and toolsets.
 4. Set an expiration when practical.
 5. Copy the token from the one-time secret dialog.

@@ -60,6 +60,7 @@ type MCPConnection struct {
 	ReadOnly        bool            `json:"read_only" gorm:"not null;default:true"`
 	// EffectiveReadOnly reflects current workspace policy, RBAC, modules, and rollout flags.
 	EffectiveReadOnly *bool      `json:"effective_read_only,omitempty" gorm:"-"`
+	CanReplyToSupport *bool      `json:"can_reply_to_support,omitempty" gorm:"-"`
 	Status            string     `json:"status" gorm:"not null;default:'active';index"`
 	TokenVersion      int        `json:"-" gorm:"not null;default:1"`
 	LastUsedAt        *time.Time `json:"last_used_at,omitempty"`
@@ -71,6 +72,12 @@ type MCPConnection struct {
 
 // TableName returns the MCP connection table name.
 func (MCPConnection) TableName() string { return "mcp_connections" }
+
+// MCPConnectionSummary includes the most recent successful identity check retained in the audit log.
+type MCPConnectionSummary struct {
+	MCPConnection
+	LastContextCheckAt *time.Time `json:"last_context_check_at,omitempty"`
+}
 
 // MCPOAuthAuthorizationCode is a single-use, PKCE-bound OAuth authorization code.
 type MCPOAuthAuthorizationCode struct {
@@ -117,6 +124,7 @@ type MCPServicePrincipal struct {
 	ReadOnly    bool            `json:"read_only" gorm:"not null;default:true"`
 	// EffectiveReadOnly reflects current workspace policy, RBAC, modules, and rollout flags.
 	EffectiveReadOnly *bool      `json:"effective_read_only,omitempty" gorm:"-"`
+	CanReplyToSupport *bool      `json:"can_reply_to_support,omitempty" gorm:"-"`
 	Status            string     `json:"status" gorm:"not null;default:'active';index"`
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	LastUsedAt        *time.Time `json:"last_used_at,omitempty"`

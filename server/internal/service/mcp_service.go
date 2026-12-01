@@ -270,18 +270,18 @@ func (s *MCPService) EffectiveTools(ctx context.Context, principal *model.MCPPri
 
 // MCPDashboard is the settings-page view of policy, connections, and capabilities.
 type MCPDashboard struct {
-	Policy                  model.MCPWorkspacePolicy    `json:"policy"`
-	Connections             []model.MCPConnection       `json:"connections"`
-	ServicePrincipals       []model.MCPServicePrincipal `json:"service_principals"`
-	AvailableToolsets       []string                    `json:"available_toolsets"`
-	AvailableScopes         []string                    `json:"available_scopes"`
-	MCPURL                  string                      `json:"mcp_url"`
-	CanManage               bool                        `json:"can_manage"`
-	CanViewActivity         bool                        `json:"can_view_activity"`
-	CanUseMCP               bool                        `json:"can_use_mcp"`
-	PlatformEnabled         bool                        `json:"platform_enabled"`
-	SupportSetupAvailable   bool                        `json:"support_setup_available"`
-	WorkspaceSetupAvailable bool                        `json:"workspace_setup_available"`
+	Policy                  model.MCPWorkspacePolicy     `json:"policy"`
+	Connections             []model.MCPConnectionSummary `json:"connections"`
+	ServicePrincipals       []model.MCPServicePrincipal  `json:"service_principals"`
+	AvailableToolsets       []string                     `json:"available_toolsets"`
+	AvailableScopes         []string                     `json:"available_scopes"`
+	MCPURL                  string                       `json:"mcp_url"`
+	CanManage               bool                         `json:"can_manage"`
+	CanViewActivity         bool                         `json:"can_view_activity"`
+	CanUseMCP               bool                         `json:"can_use_mcp"`
+	PlatformEnabled         bool                         `json:"platform_enabled"`
+	SupportSetupAvailable   bool                         `json:"support_setup_available"`
+	WorkspaceSetupAvailable bool                         `json:"workspace_setup_available"`
 }
 
 // GetDashboard returns MCP setup and management state for a workspace member.
@@ -304,12 +304,13 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 		return nil, err
 	}
 	for index := range connections {
-		effectiveReadOnly := s.isEffectivelyReadOnly(
+		effectiveReadOnly, canReply := s.dashboardWriteAccess(
 			ctx,
-			connectionPrincipal(&connections[index]),
+			connectionPrincipal(&connections[index].MCPConnection),
 			connections[index].Status == model.MCPConnectionStatusActive,
 		)
 		connections[index].EffectiveReadOnly = &effectiveReadOnly
+		connections[index].CanReplyToSupport = &canReply
 	}
 	var servicePrincipals []model.MCPServicePrincipal
 	if canManage {
@@ -319,7 +320,7 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 		}
 		for index := range servicePrincipals {
 			principal := &servicePrincipals[index]
-			effectiveReadOnly := s.isEffectivelyReadOnly(
+			effectiveReadOnly, canReply := s.dashboardWriteAccess(
 				ctx,
 				&model.MCPPrincipal{
 					Kind:               model.MCPPrincipalKindService,
@@ -331,10 +332,11 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 					Toolsets:           decodeMCPStrings(principal.Toolsets),
 					ReadOnly:           principal.ReadOnly,
 				},
-				principal.Status == model.MCPServicePrincipalStatusActive &&
+				s.config.ServiceTokensEnabled && principal.Status == model.MCPServicePrincipalStatusActive &&
 					(principal.ExpiresAt == nil || principal.ExpiresAt.After(time.Now())),
 			)
 			principal.EffectiveReadOnly = &effectiveReadOnly
+			principal.CanReplyToSupport = &canReply
 		}
 	}
 	return &MCPDashboard{
@@ -638,6 +640,9 @@ func (s *MCPService) resolveEffectivePrincipal(ctx context.Context, principal *m
 }
 
 func (s *MCPService) canUseTool(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, tool MCPToolDefinition) bool {
+	if tool.Name == "list_support_conversation_tasks" && !s.canUseTool(ctx, principal, actor, s.tools["get_task"]) {
+		return false
+	}
 	if !s.platformToolEnabled(tool) || !s.extensionToolAvailable(tool.Name, principal.WorkspaceID) {
 		return false
 	}
@@ -704,24 +709,27 @@ func (s *MCPService) constrainGrant(policy *model.MCPWorkspacePolicy, requestedT
 	return toolsets, scopes, readOnly, nil
 }
 
-func (s *MCPService) isEffectivelyReadOnly(
+func (s *MCPService) dashboardWriteAccess(
 	ctx context.Context,
 	principal *model.MCPPrincipal,
 	active bool,
-) bool {
+) (readOnly, canReply bool) {
 	if !active {
-		return true
+		return true, false
 	}
 	effective, actor, err := s.resolveEffectivePrincipal(ctx, principal)
 	if err != nil || effective.ReadOnly {
-		return true
+		return true, false
+	}
+	if reply, ok := s.tools["reply_to_support_conversation"]; ok && s.canUseTool(ctx, effective, actor, reply) {
+		return false, true
 	}
 	for _, tool := range s.tools {
 		if tool.Mutating && s.canUseTool(ctx, effective, actor, tool) {
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, false
 }
 
 func (s *MCPService) createServiceToken(ctx context.Context, principal *model.MCPServicePrincipal, userID string) (*model.MCPServiceTokenSecret, error) {

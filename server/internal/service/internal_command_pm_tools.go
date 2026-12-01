@@ -160,7 +160,10 @@ func (s *InternalCommandService) executeListWorkspaceMembers(ctx context.Context
 	if s.workspaceRepo == nil {
 		return nil, fmt.Errorf("workspace repository is not configured")
 	}
-	var req pmCommandPage
+	var req struct {
+		pmCommandPage
+		Search string `json:"search"`
+	}
 	if len(input) > 0 {
 		if err := json.Unmarshal(input, &req); err != nil {
 			return nil, fmt.Errorf("parse list workspace members input: %w", err)
@@ -175,7 +178,11 @@ func (s *InternalCommandService) executeListWorkspaceMembers(ctx context.Context
 		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(members))
+	name := strings.ToLower(strings.TrimSpace(req.Search))
 	for _, member := range members {
+		if name != "" && !strings.Contains(strings.ToLower(member.DisplayName), name) {
+			continue
+		}
 		if member.Status != model.WorkspaceMemberStatusActive || member.UserID == nil || strings.TrimSpace(*member.UserID) == "" {
 			continue
 		}
@@ -759,12 +766,24 @@ func (s *InternalCommandService) executeCreatePMTask(ctx context.Context, meta m
 	}
 	if conversationID != "" {
 		supportCtx := s.supportOperationalContext(ctx, meta)
-		if err := s.supportInboxService.LinkCreatedConversationTask(supportCtx, meta.WorkspaceID, conversationID, detail.Task.ID, fallbackActor(meta)); err != nil {
-			return nil, fmt.Errorf("task %s was created but not linked to the conversation: %w", detail.Task.TaskKey, err)
+		if err := s.supportInboxService.linkCreatedConversationTask(supportCtx, meta.WorkspaceID, conversationID, detail.Task.ID, fallbackActor(meta), meta.PreserveConversationTask); err != nil {
+			return nil, &taskCreatedLinkError{taskKey: detail.Task.TaskKey, cause: err}
 		}
 	}
 	return mustJSON(compactCommandTask(detail)), nil
 }
+
+// taskCreatedLinkError preserves the created task's identity for callers recovering the link.
+type taskCreatedLinkError struct {
+	taskKey string
+	cause   error
+}
+
+func (e *taskCreatedLinkError) Error() string {
+	return fmt.Sprintf("task %s was created but not linked to the conversation: %v", e.taskKey, e.cause)
+}
+
+func (e *taskCreatedLinkError) Unwrap() error { return e.cause }
 
 // checkSupportTaskLink requires the same access as linking a task to the
 // conversation, before a task is created for it.
@@ -785,6 +804,19 @@ func (s *InternalCommandService) checkSupportTaskLink(ctx context.Context, meta 
 	}
 	if conversation == nil {
 		return errCommandNotFound("support conversation")
+	}
+	if meta.PreserveConversationTask {
+		if conversation.LinkedTaskID != nil {
+			return errConversationAlreadyLinked
+		}
+		// Existence guards the mutation. The MCP boundary separately checks which references the caller may see.
+		linked, err := s.supportInboxService.conversationRepo.ListLinkedTasks(ctx, meta.WorkspaceID, conversation.ID, nil, "", 1, 0)
+		if err != nil {
+			return err
+		}
+		if len(linked) > 0 {
+			return errConversationAlreadyLinked
+		}
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -83,6 +84,46 @@ func TestMCPCreateConnectionPreservesWritableGrant(t *testing.T) {
 	}
 	if stored.ReadOnly {
 		t.Fatal("GetConnection().ReadOnly = true, want false for approved write grant")
+	}
+}
+
+func TestMCPConnectionWorkspaceCheckUsesSuccessfulReadForSameConnection(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	for _, id := range []string{"mine", "other"} {
+		if err := repo.CreateConnection(t.Context(), &model.MCPConnection{
+			ID: id, WorkspaceID: "ws", UserID: id, Scopes: json.RawMessage(`[]`), Toolsets: json.RawMessage(`[]`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	for index, event := range []struct {
+		workspace, connection, tool, outcome string
+		when                                 time.Time
+	}{
+		{"ws", "mine", "get_current_context", "success", now.Add(-time.Hour)},
+		{"ws", "mine", "get_current_context", "success", now},
+		{"ws", "mine", "get_current_context", "denied", now.Add(time.Second)},
+		{"ws", "mine", "list_tasks", "success", now.Add(time.Second)},
+		{"another", "mine", "get_current_context", "success", now.Add(time.Second)},
+	} {
+		if err := repo.db.Exec(`INSERT INTO mcp_audit_events(id, workspace_id, connection_id, tool_name, outcome, created_at, event_type) VALUES (?,?,?,?,?,?,'tool.call')`,
+			fmt.Sprint(index), event.workspace, event.connection, event.tool, event.outcome, event.when).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine, err := repo.ListConnections(t.Context(), "ws", "mine", false)
+	if err != nil || len(mine) != 1 || mine[0].ID != "mine" || mine[0].LastContextCheckAt == nil || !mine[0].LastContextCheckAt.Equal(now) {
+		t.Fatalf("unexpected user connections: %+v, %v", mine, err)
+	}
+	all, err := repo.ListConnections(t.Context(), "ws", "mine", true)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("unexpected manager connections: %+v, %v", all, err)
+	}
+	for _, c := range all {
+		if c.ID == "other" && c.LastContextCheckAt != nil {
+			t.Fatalf("another connection inherited a check: %+v", c)
+		}
 	}
 }
 
@@ -299,4 +340,47 @@ func setupMCPRepositoryTest(t *testing.T) *MCPRepository {
 		}
 	}
 	return NewMCPRepository(db)
+}
+
+func TestMCPTaskCreationClaimFencesReplayAndExpires(t *testing.T) {
+	r := setupMCPRepositoryTest(t)
+	ctx := t.Context()
+	if err := r.db.Exec(`CREATE TABLE mcp_idempotency_records (
+		id text PRIMARY KEY, principal_key text, key text, tool_name text, request_hash text,
+		result blob, is_error boolean, expires_at datetime, created_at datetime,
+		UNIQUE(principal_key, key))`).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	first := model.MCPIdempotencyRecord{ID: "first", PrincipalKey: "principal", Key: "key", ToolName: "create_task",
+		RequestHash: "request", Result: json.RawMessage(`{"Code":"TASK_CREATION_PENDING"}`), IsError: true, ExpiresAt: now.Add(time.Hour)}
+	claim := func(rec model.MCPIdempotencyRecord, when time.Time, want bool) {
+		t.Helper()
+		won, err := r.ClaimTaskCreation(ctx, &rec, when)
+		if err != nil || won != want {
+			t.Fatalf("ClaimTaskCreation() = %v, %v; want %v", won, err, want)
+		}
+	}
+	claim(first, now, true)
+	second := first
+	second.ID = "second"
+	second.ExpiresAt = now.Add(48 * time.Hour)
+	claim(second, now, false)
+	partial := json.RawMessage(`{"Code":"TASK_CREATED_LINK_FAILED","Message":"Task ENG-1 was created."}`)
+	if err := r.FinishTaskCreationClaim(ctx, first.ID, partial, true); err != nil {
+		t.Fatal(err)
+	}
+	claim(second, now, false)
+	saved, err := r.GetIdempotencyRecord(ctx, first.PrincipalKey, first.Key, now)
+	if err != nil || saved == nil || !saved.IsError || string(saved.Result) != string(partial) {
+		t.Fatalf("missing partial-success receipt: %+v, %v", saved, err)
+	}
+	claim(second, now.Add(2*time.Hour), true)
+	if err := r.FinishTaskCreationClaim(ctx, first.ID, partial, true); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("expired owner updated replacement receipt: %v", err)
+	}
+	if err := r.ReleaseTaskCreationClaim(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	claim(first, now, true)
 }

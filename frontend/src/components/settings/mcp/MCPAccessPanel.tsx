@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -37,12 +38,13 @@ import {
 import type {
   CreateMCPServicePrincipalRequest,
   MCPAuditEvent,
+  MCPConnection,
   MCPDashboard,
   MCPServicePrincipal,
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
@@ -133,7 +135,10 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <MCPSetup dashboard={dashboard} workspaceName={workspaceName} onManagePermissions={dashboard.can_manage ? () => setTab('policy') : undefined} />
         </TabsContent>
         <TabsContent value="connections" className="mt-4">
-          <MCPConnections workspaceId={workspaceId} workspaceName={workspaceName} dashboard={dashboard} />
+          <MCPConnections workspaceId={workspaceId} workspaceName={workspaceName} dashboard={dashboard} refreshing={dashboardQuery.isFetching} onRefresh={async () => {
+            const result = await dashboardQuery.refetch();
+            if (result.isError) toast.error(result.error.message);
+          }} />
         </TabsContent>
         {dashboard.can_manage ? (
           <TabsContent value="service-accounts" className="mt-4">
@@ -159,18 +164,25 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
 
 const SETTINGS_TABLE_CLASS = '[&_tr>:first-child]:pl-0 [&_tr>:last-child]:pr-0 [&_tr>:last-child]:text-right';
 
-const READ_ONLY_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300';
+const GREEN_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300';
 
 function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard: MCPDashboard; workspaceName: string; onManagePermissions?: () => void }) {
   const [showJson, setShowJson] = useState(false);
   const copy = async (value: string, label: string) => {
-    await navigator.clipboard.writeText(value);
-    toast.success(label);
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(label);
+    } catch {
+      toast.error('Clipboard unavailable. Select the text and copy it manually.');
+    }
   };
   const json = JSON.stringify({ mcpServers: { helpin: { url: dashboard.mcp_url } } }, null, 2);
   const { policy } = dashboard;
   const allowsWrites = !policy.enforce_read_only && hasMCPWriteGrant(policy.allowed_scopes, policy.allowed_toolsets);
 
+  const contextAllowed = policy.allowed_toolsets.includes('context')
+    && policy.allowed_scopes.includes('helpin.context.read');
+  const checkPrompt = 'Run the Helpin get_current_context tool and show me the workspace name, workspace link, and access granted to this connection.';
   return (
     <div className="space-y-3">
       {dashboard.connections.length === 0 ? (
@@ -228,6 +240,23 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
               <li>Review the permissions the app requests. For view-only access, choose <strong className="font-medium">Read-only connection</strong>. Select <strong className="font-medium">Authorize</strong> to connect.</li>
             </ol>
             <p className="text-sm text-muted-foreground">To add permissions later, reconnect Helpin from the app. To revoke access, open the Connections tab.</p>
+            {dashboard.can_use_mcp && (
+              <div className="space-y-2 border-t pt-4 text-sm">
+                <h3 className="font-medium">Check the connection</h3>
+                {contextAllowed ? (
+                  <>
+                    <p className="text-muted-foreground">Run this prompt in the connected tool. Check that the returned workspace matches {workspaceName || 'this workspace'}. On the Connections tab, refresh and hover over the status pill to see when the check succeeded.</p>
+                    <p>{checkPrompt}</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => void copy(checkPrompt, 'Check prompt copied')}>
+                      Copy check prompt
+                    </Button>
+                    <p className="text-xs text-muted-foreground">If the tool is missing, reconnect with Read workspace context selected.</p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">Workspace permissions exclude the context check. Test this connection with a read tool available in your client.</p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -246,7 +275,7 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
             </div>
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Allowed access</span>
-              <Badge variant="outline" className={allowsWrites ? undefined : READ_ONLY_BADGE_CLASS}>
+              <Badge variant="outline" className={allowsWrites ? undefined : GREEN_BADGE_CLASS}>
                 {allowsWrites ? 'Read & write' : 'Read-only'}
               </Badge>
             </div>
@@ -285,12 +314,51 @@ function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled
   );
 }
 
-function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPanelProps & { dashboard: MCPDashboard }) {
+function ConnectionStatus({ connection }: { connection: MCPConnection }) {
+  const active = connection.status === 'active';
+  const checkTime = connection.last_context_check_at;
+  const canCheck = active && connection.scopes.includes('helpin.context.read') && connection.toolsets.includes('context');
+  const hasTooltip = Boolean(checkTime) || canCheck;
+  const badge = (
+    <Badge variant="outline" className={active ? GREEN_BADGE_CLASS : undefined} tabIndex={hasTooltip ? 0 : undefined}>
+      {active ? 'Active' : 'Revoked'}
+    </Badge>
+  );
+  if (!hasTooltip) return badge;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
+      <TooltipContent>
+        {checkTime ? <span>Workspace checked <UsageTime value={checkTime} /></span> : 'No workspace check recorded'}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function SupportReplyAccess({ grant, canRequestReplies = false }: {
+  grant: { toolsets: string[]; can_reply_to_support?: boolean };
+  canRequestReplies?: boolean;
+}) {
+  if (!grant.toolsets.includes('support') || grant.can_reply_to_support === undefined) return null;
+  let label = 'Support replies unavailable';
+  if (grant.can_reply_to_support) label = 'Support replies allowed';
+  else if (canRequestReplies) label = 'Support replies off · Reconnect';
+  return <p className="mt-1 text-xs text-muted-foreground">{label}</p>;
+}
+
+function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onRefresh }: MCPAccessPanelProps & {
+  dashboard: MCPDashboard;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
   const confirm = useConfirm();
   const policyAllowsWrites = !dashboard.policy.enforce_read_only
     && hasMCPWriteScope(dashboard.policy.allowed_scopes);
+  const policyAllowsReplies = dashboard.platform_enabled && dashboard.policy.enabled
+    && !dashboard.policy.enforce_read_only && dashboard.policy.allowed_toolsets.includes('support')
+    && dashboard.policy.allowed_scopes.includes(MCP_SUPPORT_REPLY_SCOPE);
   const activeConnectionNeedsReconnect = dashboard.connections.some((connection) => (
     connection.status === 'active'
     && (connection.read_only || !hasMCPWriteScope(connection.scopes))
@@ -333,9 +401,14 @@ function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPane
       <CardHeader>
         <div className="flex items-start justify-between gap-4">
           <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
-          {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-            <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRefresh}>
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </Button>
+            {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
+              <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+            ) : null}
+          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -367,7 +440,7 @@ function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPane
                   : !policyAllowsWrites
                     ? 'Workspace permissions currently do not allow writes.'
                     : connection.read_only || !grantHasWriteScopes
-                      ? 'Reconnect and approve write permissions to expand this grant.'
+                      ? 'Reconnect to request write access.'
                       : 'Writes are currently restricted by role, module access, or a platform setting.';
                 return (
                   <TableRow key={connection.id}>
@@ -377,16 +450,21 @@ function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPane
                       <span className="text-muted-foreground"> · <UsageTime value={connection.created_at} showExactTime={false} /></span>
                     </TableCell>
                     <TableCell className="w-56 max-w-56 whitespace-normal">
-                      <Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS} title={accessNote ?? undefined}>
+                      <Badge variant="outline" className={connectionHasWrites ? undefined : GREEN_BADGE_CLASS} title={accessNote ?? undefined}>
                         {connectionHasWrites ? 'Read & write' : 'Read-only'}
                       </Badge>
                       {accessNote && <span className="sr-only">{accessNote}</span>}
                       <div className="mt-1 text-xs text-muted-foreground">
                         {connection.toolsets.map((item) => TOOLSET_LABELS[item] ?? item).join(' · ')}
                       </div>
+                      <SupportReplyAccess
+                        grant={connection}
+                        canRequestReplies={policyAllowsReplies && connection.status === 'active'
+                          && (connection.read_only || !connection.scopes.includes(MCP_SUPPORT_REPLY_SCOPE))}
+                      />
                     </TableCell>
                     <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
-                    <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
+                    <TableCell><ConnectionStatus connection={connection} /></TableCell>
                     <TableCell>
                       {connection.status === 'active' ? (
                         <RevokeRowButton
@@ -445,7 +523,12 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
-                    <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}</Badge></TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? GREEN_BADGE_CLASS : undefined}>
+                        {principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}
+                      </Badge>
+                      <SupportReplyAccess grant={principal} />
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell>

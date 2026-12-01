@@ -63,11 +63,16 @@ install_helpin() {
   chmod 755 "$staged"
   mv -f -- "$staged" "$destination/helpin"
   echo "✓ Helpin installed at $destination/helpin"
+  local cli="$destination/helpin"
   case ":$PATH:" in
-    *":$destination:"*) echo 'Run: helpin install' ;;
-    *) printf 'Run: %q install\n' "$destination/helpin"
-       printf 'To use helpin from any directory, add this to your shell profile:\n  export PATH=%q:"$PATH"\n' "$destination" ;;
+    *":$destination:"*) cli=helpin ;;
+    *) printf 'To use helpin from any directory, add this to your shell profile:\n  export PATH=%q:"$PATH"\n' "$destination" ;;
   esac
+  echo 'To read an existing workspace, set HELPIN_API_TOKEN to a token with Support read access.'
+  echo 'For a self-hosted workspace, also set HELPIN_API_BASE_URL to its /public/v1 endpoint.'
+  printf '  %q support conversations list --limit 5\n' "$cli"
+  echo 'AI assistants and scripts can add --json for structured output.'
+  printf 'To set up a new Community server, run %q install\n' "$cli"
   # EXIT traps run after this function returns; clean up while locals exist.
   rm -rf -- "$temporary"
   trap - EXIT

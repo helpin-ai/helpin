@@ -202,4 +202,27 @@ describe('RichTextMentionContent', () => {
     })
     container.remove()
   })
+  it('renders stored ref, key and inline handler attributes as inert data', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    act(() => {
+      root.render(
+        <RichTextMentionContent html={'<p ref="inputRef" key="k" onclick="alert(1)">Raw JSX sample</p>'} variant="pm" />,
+      )
+    })
+
+    const paragraph = container.querySelector('p')
+    expect(paragraph?.textContent).toBe('Raw JSX sample')
+    expect(paragraph?.getAttribute('onclick')).toBeNull()
+    expect(errors).not.toHaveBeenCalled()
+
+    errors.mockRestore()
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+  })
 })

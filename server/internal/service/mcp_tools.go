@@ -41,6 +41,14 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
 		return nil, err
 	}
+	conversationID := ""
+	if name == "create_task" {
+		conversationID, err = s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments)
+		if err != nil {
+			s.audit(ctx, effective, "tool.call", name, "denied", mcpReasonCode(err), arguments, nil)
+			return nil, err
+		}
+	}
 	cleanArguments, idempotencyKey, err := prepareMCPArguments(arguments, tool.Mutating)
 	if err != nil {
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
@@ -48,20 +56,25 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 	requestHash := mcpHashBytes(append([]byte(name+":"), cleanArguments...))
 	principalKey := mcpPrincipalKey(effective)
-	if tool.Mutating {
+	var claim *model.MCPIdempotencyRecord
+	if conversationID != "" {
+		claim, err = s.claimMCPTaskCreation(ctx, principalKey, idempotencyKey, requestHash, time.Now().Add(24*time.Hour))
+		if err != nil {
+			return nil, err
+		}
+	}
+	if tool.Mutating && claim == nil {
 		existing, err := s.repo.GetIdempotencyRecord(ctx, principalKey, idempotencyKey, time.Now())
 		if err != nil {
 			return nil, err
 		}
 		if existing != nil {
-			if existing.ToolName != name || existing.RequestHash != requestHash {
-				return nil, ErrMCPConflict
-			}
-			var replay MCPToolResult
-			if err := json.Unmarshal(existing.Result, &replay); err != nil {
-				return nil, fmt.Errorf("decode MCP idempotent result: %w", err)
-			}
-			return &replay, nil
+			return replayMCPToolResult(existing, name, requestHash)
+		}
+		if conversationID != "" {
+			// The owner released a rejected request between the claim and lookup.
+			// Start a fresh claim on retry; never dispatch without ownership.
+			return nil, newMCPToolError("TASK_CREATION_RETRY", "Retry this request with the same idempotency key.")
 		}
 	}
 
@@ -71,8 +84,28 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
 		return nil, err
 	}
-	result, err := s.executeAuthorizedMCPTool(executionContext, effective, actor, tool, cleanArguments)
+	var result *MCPToolResult
+	if conversationID != "" {
+		result, err = s.createMCPConversationTask(executionContext, effective, actor, tool, cleanArguments, conversationID)
+	} else {
+		result, err = s.executeAuthorizedMCPTool(executionContext, effective, actor, tool, cleanArguments)
+	}
 	if err != nil {
+		if claim != nil {
+			var partial *MCPToolError
+			switch {
+			case errors.As(err, &partial) && partial.Code == mcpTaskCreatedLinkFailed:
+				// Return the task key even if retry-state storage is temporarily unavailable.
+				publicError, _ := json.Marshal(MCPToolError{Code: partial.Code, Message: partial.Message})
+				if storeErr := s.finishMCPTaskClaim(ctx, claim.ID, publicError, true); storeErr != nil {
+					s.audit(ctx, effective, "tool.call", name, "error", "replay_store_failed", cleanArguments, nil)
+				}
+			case mcpTaskRejectedBeforeCreation(err):
+				if releaseErr := s.repo.ReleaseTaskCreationClaim(ctx, claim.ID); releaseErr != nil {
+					return nil, releaseErr
+				}
+			}
+		}
 		s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
 		return nil, err
 	}
@@ -84,7 +117,11 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "result_too_large", cleanArguments, nil)
 		return nil, fmt.Errorf("tool result exceeds %d bytes; narrow the request", _mcpResultMaxBytes)
 	}
-	if tool.Mutating {
+	if claim != nil {
+		if err := s.finishMCPTaskClaim(ctx, claim.ID, encoded, false); err != nil {
+			return nil, err
+		}
+	} else if tool.Mutating {
 		record := &model.MCPIdempotencyRecord{
 			ID: uuid.NewString(), PrincipalKey: principalKey, Key: idempotencyKey,
 			ToolName: name, RequestHash: requestHash, Result: encoded,
@@ -99,6 +136,24 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 	s.auditToolSuccess(ctx, effective, name, cleanArguments, encoded, time.Since(started))
 	return result, nil
+}
+
+// Creating a task for a conversation also writes its Support link.
+func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) (string, error) {
+	var input struct {
+		ConversationID string `json:"support_conversation_id"`
+	}
+	if err := decodeMCPArguments(arguments, &input); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(input.ConversationID) == "" {
+		return "", nil
+	}
+	link, ok := s.tools["link_support_conversation_task"]
+	if !ok || !s.canUseTool(ctx, principal, actor, link) {
+		return "", ErrMCPForbidden
+	}
+	return strings.TrimSpace(input.ConversationID), nil
 }
 
 func (s *MCPService) validateMCPToolArguments(toolName string, arguments json.RawMessage) error {
@@ -186,9 +241,10 @@ func (s *MCPService) executeAuthorizedMCPTool(
 			taskContextInput = &input
 		}
 		output, err := s.commands.Execute(ctx, model.InternalCommandContext{
-			WorkspaceID: principal.WorkspaceID,
-			ActorID:     principal.UserID,
-			ActorRole:   actor.Role,
+			WorkspaceID:              principal.WorkspaceID,
+			ActorID:                  principal.UserID,
+			ActorRole:                actor.Role,
+			PreserveConversationTask: tool.Name == "create_task" || tool.Name == "link_support_conversation_task",
 		}, tool.CommandName, arguments)
 		if err != nil {
 			return nil, mcpCommandError(err)
@@ -743,10 +799,16 @@ func (s *MCPService) executeSpecialMCPTool(
 
 	case "list_support_conversations":
 		var input struct {
-			Status string `json:"status"`
-			Search string `json:"search"`
-			Limit  int    `json:"limit"`
-			Offset int    `json:"offset"`
+			View            string   `json:"view"`
+			AssignedTo      string   `json:"assigned_to"`
+			Priority        string   `json:"priority"`
+			TagIDs          []string `json:"tag_ids"`
+			NeedsHumanReply *bool    `json:"needs_human_reply"`
+			InboxID         string   `json:"inbox_id"`
+			Status          string   `json:"status"`
+			Search          string   `json:"search"`
+			Limit           int      `json:"limit"`
+			Offset          int      `json:"offset"`
 		}
 		if err := decodeMCPArguments(arguments, &input); err != nil {
 			return nil, err
@@ -755,14 +817,116 @@ func (s *MCPService) executeSpecialMCPTool(
 		if input.Offset < 0 {
 			return nil, fmt.Errorf("offset must be zero or greater")
 		}
-		items, total, err := s.support.ListConversations(ctx, principal.WorkspaceID, input.Status, "", model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset}, input.Search)
+		params := SupportConversationListParams{
+			WorkspaceID: principal.WorkspaceID, Status: input.Status, Search: input.Search,
+			Priority: input.Priority, TagIDs: input.TagIDs,
+			NeedsHumanReply: input.NeedsHumanReply,
+			Pagination:      model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
+		}
+		switch input.AssignedTo {
+		case "":
+		case "unassigned":
+			params.AssignedTo = "unassigned"
+		case "me":
+			if principal.Kind != model.MCPPrincipalKindUser || principal.UserID == "" {
+				return nil, fmt.Errorf("%w: assigned_to=me requires a user connection", ErrMCPInvalidArguments)
+			}
+			params.AssignedTo = "me"
+			params.UserID = principal.UserID
+		default:
+			userID, err := uuid.Parse(input.AssignedTo)
+			if err != nil {
+				return nil, fmt.Errorf("%w: assigned_to must be me, unassigned, or a member user_id", ErrMCPInvalidArguments)
+			}
+			params.AssignedUserID = userID.String()
+		}
+		if input.InboxID != "" {
+			id := strings.TrimSpace(input.InboxID)
+			if id == "" {
+				return nil, ErrMCPInvalidArguments
+			}
+			if id == "shared" {
+				id = ""
+			}
+			params.MailboxID = &id
+		}
+		items, total, err := s.support.ListConversations(ctx, params)
 		if err != nil {
 			return nil, err
 		}
 		paging := commandPaginationOutput(total, input.Offset, input.Limit, len(items))
 		paging["items"] = items
+		if input.View == "summary" {
+			rows := make([]map[string]any, 0, len(items))
+			for _, item := range items {
+				rows = append(rows, map[string]any{
+					"id": item.ID, "subject": item.Subject, "status": item.Status,
+					"mailbox_id": item.MailboxID, "mailbox_name": item.MailboxName,
+					"assigned_user_id": item.AssignedUserID, "assigned_agent_id": item.AssignedAgentID,
+					"priority": item.Priority, "needs_human_reply": item.NeedsHumanReply,
+					"list_last_activity_at": item.ListLastActivityAt,
+				})
+			}
+			paging["items"] = rows
+		}
 		return &MCPToolResult{Summary: fmt.Sprintf("Returned %d of %d support conversations.", len(items), total), Data: paging}, nil
 
+	case "list_support_conversation_tasks":
+		var input struct {
+			ConversationID string `json:"conversation_id"`
+			Query          string `json:"query"`
+			Limit          int    `json:"limit"`
+			Offset         int    `json:"offset"`
+		}
+		if err := decodeMCPArguments(arguments, &input); err != nil {
+			return nil, err
+		}
+		conversation, err := s.support.loadConversationAccessible(ctx, principal.WorkspaceID, input.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if conversation == nil {
+			return nil, ErrMCPNotFound
+		}
+		limit := normalizeMCPLimit(input.Limit)
+		items, err := s.support.conversationRepo.ListLinkedTasks(ctx, principal.WorkspaceID, conversation.ID, accessibleTeamIDs(ctx), strings.TrimSpace(input.Query), limit+1, input.Offset)
+		if err != nil {
+			return nil, err
+		}
+		var next *int
+		if len(items) > limit {
+			items = items[:limit]
+			offset := input.Offset + limit
+			next = &offset
+		}
+		data := map[string]any{"conversation_id": conversation.ID, "subject": conversation.Subject, "items": items, "next_offset": next}
+		if strings.TrimSpace(input.Query) != "" && input.Offset == 0 {
+			switch {
+			case next != nil:
+				data["title_match"] = "multiple"
+				data["next_action"] = "read_next_page"
+			case len(items) > 1:
+				data["title_match"] = "multiple"
+				data["next_action"] = "ask_user"
+				if len(items) <= 5 {
+					options := make([]string, len(items))
+					for i, item := range items {
+						options[i] = linkedTaskLabel(item)
+					}
+					data["suggested_reply"] = "Which linked task should we use: " + strings.Join(options, " or ") + "?"
+				} else {
+					data["suggested_reply"] = fmt.Sprintf("%d visible linked tasks match. Which task key or more specific title should I use?", len(items))
+				}
+			case len(items) == 1:
+				data["title_match"] = "single"
+				data["next_action"] = "report_already_linked"
+				data["suggested_reply"] = linkedTaskLabel(items[0]) + " is already linked to this conversation."
+			default:
+				data["title_match"] = "none"
+				data["next_action"] = "read_unfiltered_links"
+			}
+		}
+		return &MCPToolResult{Summary: fmt.Sprintf("Returned %d linked tasks.", len(items)), Data: data}, nil
 	case "get_support_conversation":
 		var input struct {
 			ConversationID string `json:"conversation_id"`
@@ -915,6 +1079,10 @@ func decodeMCPArguments(arguments json.RawMessage, output any) error {
 		return fmt.Errorf("invalid tool arguments: %w", err)
 	}
 	return nil
+}
+
+func linkedTaskLabel(task model.SupportLinkedTask) string {
+	return fmt.Sprintf("%s (%s)", task.TaskKey, strings.Join(strings.Fields(task.Name), " "))
 }
 
 func normalizeMCPLimit(limit int) int {
