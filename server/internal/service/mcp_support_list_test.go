@@ -78,7 +78,17 @@ func TestMCPSupportInboxFilter(t *testing.T) {
 		})
 	}
 
-	_, err := svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(`{"assigned_to":"me"}`))
+	summary, err := svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(`{"view":"summary","inbox_id":"billing","search":"Refund","status":"open","limit":1,"offset":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := summary.Data.(map[string]any)
+	rows := page["items"].([]map[string]any)
+	if page["total"] != int64(2) || len(rows) != 1 || rows[0]["id"] != "a" || len(rows[0]) != 10 {
+		t.Fatalf("unexpected summary page: %v", page)
+	}
+
+	_, err = svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(`{"assigned_to":"me"}`))
 	if !errors.Is(err, ErrMCPInvalidArguments) {
 		t.Fatalf("service account using me: %v", err)
 	}

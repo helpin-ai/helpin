@@ -6344,6 +6344,19 @@
               "type": "array"
             },
             "style": "form"
+          },
+          {
+            "description": "Use summary for compact triage rows. Defaults to full.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": [
+                "summary",
+                "full"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
