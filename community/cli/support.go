@@ -140,10 +140,13 @@ func (a *app) supportAPI() (supportAPI, error) {
 	return supportAPI{base, token, &client}, nil
 }
 
+const replyQueueExample = "Conversations needing a reply:\n  helpin support conversations list --needs-human-reply --json"
+
 func (a *app) support(args []string) error {
 	const usage = "Usage: helpin support conversations list [options] | tasks <conversation-id> [options]"
-	if len(args) == 0 || args[0] == "--help" {
-		fmt.Fprintln(a.out, usage)
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" ||
+		(len(args) == 2 && args[0] == "conversations" && (args[1] == "--help" || args[1] == "-h")) {
+		fmt.Fprintln(a.out, usage+"\n\n"+replyQueueExample)
 		return nil
 	}
 	if len(args) >= 2 && args[0] == "conversations" && args[1] == "tasks" {
@@ -155,7 +158,7 @@ func (a *app) support(args []string) error {
 	fs := flag.NewFlagSet("support conversations list", flag.ContinueOnError)
 	fs.SetOutput(a.out)
 	fs.Usage = func() {
-		fmt.Fprintln(a.out, usage+"\nSet HELPIN_API_TOKEN to a workspace-scoped public API bearer token. HELPIN_API_BASE_URL overrides the hosted /public/v1 endpoint.")
+		fmt.Fprintln(a.out, "Usage: helpin support conversations list [options]\n\n"+replyQueueExample+"\n\nSet HELPIN_API_TOKEN to a workspace-scoped public API bearer token. HELPIN_API_BASE_URL overrides the hosted /public/v1 endpoint.")
 		fs.PrintDefaults()
 	}
 	inbox := fs.String("inbox", "", "Inbox name")
@@ -168,7 +171,7 @@ func (a *app) support(args []string) error {
 	priority := fs.String("priority", "", "low, medium, high, or urgent")
 	status := fs.String("status", "", "Conversation status")
 	search := fs.String("search", "", "Conversation search text")
-	reply := fs.Bool("needs-human-reply", false, "Filter by reply flag (also accepts =false)")
+	reply := fs.Bool("needs-human-reply", false, "Only conversations waiting for a human reply (use =false for the opposite)")
 	view := fs.String("view", "summary", "summary or full")
 	asJSON := fs.Bool("json", false, "Print the complete JSON response")
 	limit := fs.Int("limit", 25, "Page size (1–100)")
