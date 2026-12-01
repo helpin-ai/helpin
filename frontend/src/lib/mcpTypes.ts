@@ -20,6 +20,7 @@ export type MCPConnection = {
   toolsets: string[];
   read_only: boolean;
   effective_read_only?: boolean;
+  can_reply_to_support?: boolean;
   status: 'active' | 'revoked';
   last_used_at?: string;
   revoked_at?: string;
@@ -37,6 +38,7 @@ export type MCPServicePrincipal = {
   toolsets: string[];
   read_only: boolean;
   effective_read_only?: boolean;
+  can_reply_to_support?: boolean;
   status: 'active' | 'revoked';
   expires_at?: string;
   last_used_at?: string;

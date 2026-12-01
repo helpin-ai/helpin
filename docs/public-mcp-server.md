@@ -52,7 +52,7 @@ Typical outcomes include:
 - review which AI clients have access and revoke them immediately
 - create narrowly scoped service credentials for approved headless automation
 
-The server intentionally does not expose broad administrative or customer-visible actions. See [Deliberately excluded capabilities](#16-deliberately-excluded-capabilities).
+The server requires separate scopes for customer replies and Help Center publishing. See [Deliberately excluded capabilities](#16-deliberately-excluded-capabilities).
 
 ## 3. Architecture
 
@@ -519,12 +519,9 @@ These tools expose existing Helpin commands that in-app agents already use, with
 | CRM | `list_crm_companies`, `describe_crm_fields`, `list_crm_pipelines`, `list_crm_associations` | `add_crm_activity`, `update_crm_contact`, `update_crm_company`, `update_crm_deal`, `link_crm_objects`, `unlink_crm_association`, `set_primary_contact_company` |
 | Support | `list_support_inboxes`, `list_support_tags`, `list_support_assignees`, `list_support_sla_tiers`, `list_support_request_types` | `assign_support_conversation`, `move_support_conversation`, `add_support_conversation_tag`, `remove_support_conversation_tag`, `link_support_conversation_task`, `link_support_conversation_contact`, `update_support_conversation_subject`, `set_support_conversation_status`, `set_support_conversation_priority`, `set_support_conversation_fields`, `snooze_support_conversation`, `unsnooze_support_conversation`, `add_support_conversation_note` (`helpin.support.write` + `support.edit`); `set_company_sla_tier` (`helpin.support.write` + `support.admin`); `reply_to_support_conversation`, `create_support_conversation` (`helpin.support.reply` + `support.edit`) |
 
-Customer-visible sends need `helpin.support.reply`. It is never granted with
-`helpin.support.write`: a workspace manager allows it under **Permissions**,
-and a service account gets it only when **Allow sending replies** is on.
-Replies and notes are attributed to the authenticated person (for an
-service account, the teammate who created it) and are delivered exactly as
-replies from the inbox.
+To check an existing grant, open **Settings → API & MCP access → Connections** (or **Service accounts** for a token). Grants with the Support toolset show whether customer replies are currently allowed. In the connected client, use `tools/list` to verify that `reply_to_support_conversation` is available on the endpoint you are using.
+
+Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager selects **Allow sending replies** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
 
 Not exposed: CRM enrichment and deleting records.
 
@@ -707,7 +704,7 @@ The bundled Skills are:
 
 ## 12. Helpin UI
 
-Workspace members with `workspace.read` can open **Settings → AI Clients**.
+Workspace members with `workspace.read` can open **Settings → API & MCP access**.
 
 ### 12.1 Setup
 
@@ -892,7 +889,7 @@ For an individual user:
 For headless automation:
 
 1. A workspace manager enables service accounts in MCP policy.
-2. Create a named service principal in **Settings → AI Clients → Service accounts**.
+2. Create a named service principal in **Settings → API & MCP access → Service accounts**.
 3. Select the smallest required scopes and toolsets.
 4. Set an expiration when practical.
 5. Copy the token from the one-time secret dialog.

@@ -260,6 +260,11 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
   );
 }
 
+function SupportReplyAccess({ grant }: { grant: { toolsets: string[]; can_reply_to_support?: boolean } }) {
+  if (!grant.toolsets.includes('support') || grant.can_reply_to_support === undefined) return null;
+  return <p className="mt-1 text-xs text-muted-foreground">Customer replies {grant.can_reply_to_support ? 'allowed' : 'unavailable'}</p>;
+}
+
 function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
@@ -346,6 +351,7 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
                       <TableCell><div className="font-medium">{connection.client_name}</div><div className="text-xs text-muted-foreground">Connected {relativeDate(connection.created_at)}</div></TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1"><Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS}>{connectionHasWrites ? 'Bounded writes' : 'Read-only'}</Badge>{connection.toolsets.map((item) => <Badge key={item} variant="secondary">{TOOLSET_LABELS[item] ?? item}</Badge>)}</div>
+                        <SupportReplyAccess grant={connection} />
                         {accessNote ? <p className="mt-1 text-xs text-muted-foreground">{accessNote}</p> : null}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{connection.last_used_at ? relativeDate(connection.last_used_at) : 'Never'}</TableCell>
@@ -407,7 +413,12 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
-                    <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Bounded writes'}</Badge></TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>
+                        {principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Bounded writes'}
+                      </Badge>
+                      <SupportReplyAccess grant={principal} />
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? relativeDate(principal.last_used_at) : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell><div className="flex justify-end gap-1">{principal.status === 'active' ? <><Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button><Button variant="ghost" size="icon-sm" onClick={() => void handleRevoke(principal)}><Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span></Button></> : null}</div></TableCell>
