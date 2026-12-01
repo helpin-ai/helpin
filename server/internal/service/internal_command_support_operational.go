@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
@@ -305,6 +306,8 @@ func (s *InternalCommandService) executeSupportLinkConversationTask(ctx context.
 	var req struct {
 		ConversationID string  `json:"conversation_id"`
 		TaskID         *string `json:"task_id"`
+		Related        bool    `json:"related"`
+		ReplacePrimary string  `json:"replace_primary"`
 		Clear          bool    `json:"clear"`
 	}
 	if err := json.Unmarshal(input, &req); err != nil {
@@ -324,6 +327,10 @@ func (s *InternalCommandService) executeSupportLinkConversationTask(ctx context.
 	if !req.Clear && taskID == nil {
 		return nil, errCommandInput("task_id or clear is required")
 	}
+	req.ReplacePrimary = strings.TrimSpace(req.ReplacePrimary)
+	if req.ReplacePrimary != "" && (req.Related || req.Clear) || req.Related && req.Clear {
+		return nil, errCommandInput("choose one of related, replace_primary, or clear")
+	}
 	if taskID != nil {
 		if s.taskService == nil {
 			return nil, fmt.Errorf("task service is not configured")
@@ -332,8 +339,37 @@ func (s *InternalCommandService) executeSupportLinkConversationTask(ctx context.
 		if loadErr != nil || detail == nil || detail.Task.WorkspaceID != meta.WorkspaceID {
 			return nil, errCommandNotFound("task")
 		}
+		if err := requireCommandAgentTeam(meta, detail.Task.TeamID); err != nil {
+			return nil, err
+		}
+		taskID = &detail.Task.ID
 	}
-	if err := s.supportInboxService.UpdateConversationLinkedTask(s.supportOperationalContext(ctx, meta), meta.WorkspaceID, id, taskID, fallbackActor(meta)); err != nil {
+	supportCtx := s.supportOperationalContext(ctx, meta)
+	if taskID != nil && (req.Related || meta.PreserveConversationTask && req.ReplacePrimary == "") {
+		conversation, err := s.supportInboxService.loadConversationAccessible(supportCtx, meta.WorkspaceID, id)
+		if err != nil {
+			return nil, err
+		}
+		if conversation == nil {
+			return nil, errCommandNotFound("support conversation")
+		}
+		added, primary, err := s.supportInboxService.conversationRepo.LinkTaskForHandoff(ctx, meta.WorkspaceID, conversation.ID, *taskID, req.Related)
+		if err != nil {
+			return nil, err
+		}
+		if added {
+			actorID := fallbackActor(meta)
+			if primary && s.supportInboxService.activitySvc != nil {
+				if err := s.supportInboxService.activitySvc.Log(supportCtx, meta.WorkspaceID, "support_conversation", conversation.ID, &actorID, "updated", strPtr("linked_task_id"), nil, taskID, nil); err != nil {
+					slog.ErrorContext(ctx, "record support conversation task link activity", "conversation_id", conversation.ID, "error", err)
+				}
+			}
+			publishWorkspaceEvent(s.supportInboxService.wsPublisher, "updated", "support_conversation", conversation.ID, meta.WorkspaceID, actorID)
+			s.supportInboxService.emitTaskLinkSystemMessage(supportCtx, meta.WorkspaceID, conversation.ID, actorID, model.SystemEventTaskLinked, *taskID)
+		}
+		return mustJSON(map[string]any{"conversation_id": conversation.ID, "task_id": taskID, "added": added, "is_primary": primary}), nil
+	}
+	if err := s.supportInboxService.updateConversationLinkedTask(supportCtx, meta.WorkspaceID, id, taskID, fallbackActor(meta), taskLinkCondition{replacePrimary: req.ReplacePrimary}); err != nil {
 		return nil, err
 	}
 	return mustJSON(map[string]any{"conversation_id": id, "task_id": taskID}), nil

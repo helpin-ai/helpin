@@ -923,7 +923,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.link_conversation_task",
 		Alias:       "link_support_conversation_task",
 		Category:    "Support / Triage",
-		Description: "Link or unlink an existing PM task from a support conversation.",
+		Description: "Link an existing task. For public handoffs, repeated links preserve their role and additional tasks are related. To explicitly select a primary, pass replace_primary with the current primary task ID, or none if there is no primary. Use related=true to add a related task even on an empty conversation. Use clear=true to clear the primary.",
 		InputSchema: supportAssociationUpdateSchema("task_id", "Existing PM task ID to link."),
 	},
 	{
@@ -2038,11 +2038,16 @@ func linkCRMObjectsSchema() map[string]any {
 }
 
 func supportAssociationUpdateSchema(field, description string) map[string]any {
-	return closedObjectSchema(map[string]any{
+	properties := map[string]any{
 		"conversation_id": optionalIDSchema("Support conversation ID."),
 		field:             optionalIDSchema(description),
 		"clear":           map[string]any{"type": "boolean", "description": "Set true to remove the current association."},
-	}, []string{"conversation_id"})
+	}
+	if field == "task_id" {
+		properties["replace_primary"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 80, "description": "Explicit promotion only. Use the current primary task_id from the unfiltered linked-task list, or the literal none when no primary is set."}
+		properties["related"] = map[string]any{"type": "boolean", "description": "Add a related task without selecting a primary. Requires task_id."}
+	}
+	return closedObjectSchema(properties, []string{"conversation_id"})
 }
 
 func supportTagMutationSchema() map[string]any {

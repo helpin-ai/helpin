@@ -118,6 +118,7 @@ var Routes = []Route{
 	{"GET", "/support/conversations", "list_support_conversations", "Support", "List conversations", 0},
 	{"GET", "/support/conversations/{conversation_id}", "get_support_conversation", "Support", "Get a conversation", 0},
 	{"PATCH", "/support/conversations/{conversation_id}", "update_support_conversation_subject", "Support", "Rename a conversation", 0},
+	{"GET", "/support/conversations/{conversation_id}/tasks", "list_support_conversation_tasks", "Support", "List linked conversation tasks", 0},
 	{"GET", "/support/conversations/{conversation_id}/messages", "list_conversation_messages", "Support", "List public messages", 0},
 	{"PUT", "/support/conversations/{conversation_id}/assignee", "assign_support_conversation", "Support", "Assign or unassign a conversation", 0},
 	{"PUT", "/support/conversations/{conversation_id}/inbox", "move_support_conversation", "Support", "Move a conversation to another inbox", 0},

@@ -16,4 +16,7 @@ type InternalCommandContext struct {
 	Subtask    bool   `json:"subtask,omitempty"`
 	TargetType string `json:"target_type,omitempty"`
 	TargetID   string `json:"target_id,omitempty"`
+
+	// PreserveConversationTask protects existing conversation task links during public handoffs.
+	PreserveConversationTask bool `json:"-"`
 }

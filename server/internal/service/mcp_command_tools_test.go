@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
@@ -198,4 +199,94 @@ func TestMCPCommandError(t *testing.T) {
 			t.Fatalf("got %v", got)
 		}
 	})
+}
+
+func TestMCPCreateTaskSupportLinkAccess(t *testing.T) {
+	s := &MCPService{
+		config: MCPServiceConfig{SupportEnabled: true},
+		authz:  authorization.NewAuthzService(nil, nil, nil),
+		tools:  map[string]MCPToolDefinition{},
+	}
+	for _, tool := range PublicToolCatalog() {
+		s.tools[tool.Name] = tool
+	}
+	actor := &authorization.Actor{Role: model.RoleAdmin}
+	for _, tc := range []struct {
+		name, input string
+		scopes      []string
+		allowed     bool
+	}{
+		{"ordinary task", `{"name":"Investigate"}`, []string{MCPScopePMWrite}, true},
+		{"support read", `{"support_conversation_id":"conversation"}`, []string{MCPScopePMWrite, MCPScopeSupportRead}, false},
+		{"support write", `{"support_conversation_id":"conversation"}`, []string{MCPScopePMWrite, MCPScopeSupportWrite}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			principal := &model.MCPPrincipal{Toolsets: []string{MCPToolsetPM, MCPToolsetSupport}, Scopes: tc.scopes}
+			_, err := s.requireMCPTaskLinkAccess(t.Context(), principal, actor, json.RawMessage(tc.input))
+			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, ErrMCPForbidden) {
+				t.Fatalf("allowed=%v, error=%v", tc.allowed, err)
+			}
+		})
+	}
+}
+
+func TestMCPReportsCreatedTaskWhenSupportLinkFails(t *testing.T) {
+	err := fmt.Errorf("command failed: %w", &taskCreatedLinkError{taskKey: "PM-123", cause: errors.New("internal database detail")})
+	assertMCPToolError(t, mcpCommandError(err), "TASK_CREATED_LINK_FAILED", "Task PM-123 was created. Check the conversation and link this task if the primary link is still empty.")
+}
+
+func TestMCPLinkedTaskReplayPreservesPartialFailure(t *testing.T) {
+	record := &model.MCPIdempotencyRecord{ToolName: "create_task", RequestHash: "same", IsError: true,
+		Result: json.RawMessage(`{"Code":"TASK_CREATED_LINK_FAILED","Message":"Task ENG-1 was created."}`)}
+	result, err := replayMCPToolResult(record, "create_task", "same")
+	if result != nil {
+		t.Fatalf("partial failure returned a success receipt: %+v", result)
+	}
+	assertMCPToolError(t, err, mcpTaskCreatedLinkFailed, "Task ENG-1 was created.")
+	if _, err := replayMCPToolResult(record, "create_task", "changed"); !errors.Is(err, ErrMCPConflict) {
+		t.Fatalf("changed request reused a receipt: %v", err)
+	}
+	record.IsError = false
+	record.Result = json.RawMessage(`{"summary":"Task created","data":{"task_key":"ENG-1"}}`)
+	result, err = replayMCPToolResult(record, "create_task", "same")
+	if err != nil || result.Summary != "Task created" {
+		t.Fatalf("existing success receipt failed to replay: %+v, %v", result, err)
+	}
+}
+
+func TestMCPCreateForLinkedConversationReturnsVisibleTask(t *testing.T) {
+	env := newConversationTaskTestEnv(t)
+	task := env.createTask(t, "Investigate")
+	ctx := t.Context()
+	if err := env.svc.LinkConversationTask(ctx, env.wsID, env.conversation.ID, task.Task.ID, env.userID); err != nil {
+		t.Fatal(err)
+	}
+	s := &MCPService{
+		support: env.svc, tasks: env.taskTestEnv.svc,
+		authz:  authorization.NewAuthzService(nil, nil, nil),
+		config: MCPServiceConfig{SupportEnabled: true}, tools: map[string]MCPToolDefinition{},
+	}
+	for _, def := range PublicToolCatalog() {
+		s.tools[def.Name] = def
+	}
+	actor := &authorization.Actor{WorkspaceID: env.wsID, UserID: env.userID, Role: model.RoleAdmin}
+	ctx = authorization.WithActor(ctx, actor)
+	for _, tc := range []struct {
+		name    string
+		scopes  []string
+		visible bool
+	}{
+		{"both read grants", []string{MCPScopePMRead, MCPScopeSupportRead}, true},
+		{"support read only", []string{MCPScopeSupportRead}, false},
+		{"task read only", []string{MCPScopePMRead}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			principal := &model.MCPPrincipal{WorkspaceID: env.wsID, Toolsets: []string{MCPToolsetPM, MCPToolsetSupport}, Scopes: tc.scopes}
+			_, err := s.createMCPConversationTask(ctx, principal, actor, s.tools["create_task"], nil, env.conversation.ID)
+			var public *MCPToolError
+			if !errors.As(err, &public) || public.Code != mcpTaskAlreadyLinked || strings.Contains(public.Message, task.Task.TaskKey) != tc.visible || !mcpTaskRejectedBeforeCreation(err) {
+				t.Fatalf("unexpected existing-link response: %v", err)
+			}
+		})
+	}
 }
