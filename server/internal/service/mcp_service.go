@@ -425,6 +425,8 @@ func (s *MCPService) RevokeConnection(ctx context.Context, workspaceID, userID, 
 		return err
 	}
 	principal := connectionPrincipal(connection)
+	principal.UserID = userID
+	principal.AccessRoute = "settings"
 	s.audit(ctx, principal, "connection.revoked", "", "success", "", nil, nil)
 	return nil
 }
@@ -746,11 +748,12 @@ func (s *MCPService) audit(ctx context.Context, principal *model.MCPPrincipal, e
 		return
 	}
 	event := &model.MCPAuditEvent{
-		ID:          uuid.NewString(),
-		WorkspaceID: principal.WorkspaceID,
-		ClientName:  principal.ClientName,
-		EventType:   eventType,
-		Outcome:     outcome,
+		MCPRequestSource: principal.MCPRequestSource,
+		ID:               uuid.NewString(),
+		WorkspaceID:      principal.WorkspaceID,
+		ClientName:       principal.ClientName,
+		EventType:        eventType,
+		Outcome:          outcome,
 	}
 	if principal.ConnectionID != "" {
 		event.ConnectionID = &principal.ConnectionID

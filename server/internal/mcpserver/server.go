@@ -57,6 +57,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	principal = principal.WithRequestSource(model.MCPRouteProtocol, r.UserAgent())
 	if !h.limiter.Allow(r.Context(), principal) {
 		h.service.RecordProtocolEvent(r.Context(), principal, "rate_limit", "denied", "general_request_limit")
 		w.Header().Set("Retry-After", "60")

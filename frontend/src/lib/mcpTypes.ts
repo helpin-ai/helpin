@@ -68,6 +68,9 @@ export type MCPAuditEvent = {
   service_principal_id?: string;
   user_id?: string;
   client_name: string;
+  access_route?: 'mcp' | 'rest' | 'settings';
+  request_client?: string;
+  used_by?: string;
   event_type: string;
   tool_name?: string;
   outcome: 'success' | 'denied' | 'error';

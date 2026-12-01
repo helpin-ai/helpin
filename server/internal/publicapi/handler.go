@@ -119,6 +119,7 @@ func (h *Handler) authenticate(next http.Handler) http.Handler {
 			writeError(w, http.StatusInternalServerError, "internal_error", "Authentication could not be completed.")
 			return
 		}
+		principal = principal.WithRequestSource(model.MCPRouteREST, r.UserAgent())
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
 	})
 }

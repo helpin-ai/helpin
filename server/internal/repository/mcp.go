@@ -462,11 +462,11 @@ func (r *MCPRepository) RevokeServiceToken(ctx context.Context, principalID, tok
 // TouchServiceUse updates last-used timestamps for a token and principal.
 func (r *MCPRepository) TouchServiceUse(ctx context.Context, tokenID, principalID string, now time.Time) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&model.MCPServiceToken{}).Where("id = ?", tokenID).
+		if err := tx.Model(&model.MCPServiceToken{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", tokenID, now).
 			Update("last_used_at", now).Error; err != nil {
 			return fmt.Errorf("touch MCP service token: %w", err)
 		}
-		if err := tx.Model(&model.MCPServicePrincipal{}).Where("id = ?", principalID).
+		if err := tx.Model(&model.MCPServicePrincipal{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", principalID, now).
 			Update("last_used_at", now).Error; err != nil {
 			return fmt.Errorf("touch MCP service principal: %w", err)
 		}
@@ -488,8 +488,17 @@ func (r *MCPRepository) ListAuditEvents(ctx context.Context, workspaceID string,
 		limit = 50
 	}
 	var events []model.MCPAuditEvent
-	if err := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID).
-		Order("created_at DESC").Limit(limit).Find(&events).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.MCPAuditEvent{}).
+		Select(`mcp_audit_events.*, CASE
+			WHEN mcp_audit_events.service_principal_id IS NOT NULL AND event_type <> 'service_principal.created'
+				THEN mcp_audit_events.client_name
+			WHEN event_type = 'connection.revoked' AND COALESCE(access_route, '') = '' THEN ''
+			ELSE COALESCE(NULLIF(wm.display_name, ''), u.full_name, '')
+		END AS used_by`).
+		Joins("LEFT JOIN workspace_members wm ON wm.workspace_id = mcp_audit_events.workspace_id AND wm.user_id = mcp_audit_events.user_id").
+		Joins("LEFT JOIN users u ON u.id = mcp_audit_events.user_id").
+		Where("mcp_audit_events.workspace_id = ?", workspaceID).
+		Order("mcp_audit_events.created_at DESC").Limit(limit).Find(&events).Error; err != nil {
 		return nil, fmt.Errorf("list MCP audit events: %w", err)
 	}
 	return events, nil

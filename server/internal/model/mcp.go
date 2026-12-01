@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -145,6 +146,8 @@ func (MCPServiceToken) TableName() string { return "mcp_service_tokens" }
 
 // MCPAuditEvent is a sanitized record of an MCP security or tool event.
 type MCPAuditEvent struct {
+	MCPRequestSource
+	UsedBy             string    `json:"used_by,omitempty" gorm:"->;-:migration"`
 	ID                 string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID        string    `json:"workspace_id" gorm:"type:uuid;not null;index"`
 	ConnectionID       *string   `json:"connection_id,omitempty" gorm:"type:uuid;index"`
@@ -195,6 +198,7 @@ func (MCPAgentRunAttribution) TableName() string { return "mcp_agent_run_attribu
 
 // MCPPrincipal is the resolved external execution identity used by policy and tools.
 type MCPPrincipal struct {
+	MCPRequestSource   `json:"-"`
 	Kind               string   `json:"kind"`
 	WorkspaceID        string   `json:"workspace_id"`
 	UserID             string   `json:"user_id,omitempty"`
@@ -206,6 +210,29 @@ type MCPPrincipal struct {
 	Toolsets           []string `json:"toolsets"`
 	ReadOnly           bool     `json:"read_only"`
 	TokenVersion       int      `json:"-"`
+}
+
+// MCPRequestSource describes how a request reached the public tool handlers.
+type MCPRequestSource struct {
+	AccessRoute   string `json:"access_route,omitempty"`
+	RequestClient string `json:"request_client,omitempty"`
+}
+
+const (
+	MCPRouteProtocol = "mcp"
+	MCPRouteREST     = "rest"
+)
+
+// WithRequestSource keeps transport metadata local to this request. Only known
+// product identifiers become labels, so arbitrary header text is never stored.
+func (p MCPPrincipal) WithRequestSource(route, userAgent string) *MCPPrincipal {
+	p.AccessRoute = route
+	product, _, _ := strings.Cut(strings.ToLower(userAgent), "/")
+	switch product {
+	case "helpin-cli", "curl", "httpie":
+		p.RequestClient = "CLI"
+	}
+	return &p
 }
 
 // UpdateMCPWorkspacePolicyRequest changes workspace-level MCP exposure.

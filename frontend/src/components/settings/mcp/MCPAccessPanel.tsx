@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -35,12 +35,14 @@ import {
 } from '@/hooks/queries/useMCP';
 import type {
   CreateMCPServicePrincipalRequest,
+  MCPAuditEvent,
   MCPDashboard,
   MCPServicePrincipal,
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
 import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteScope, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
@@ -79,15 +81,15 @@ export function MCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
 }
 
 function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelProps) {
-  const dashboardQuery = useMCPDashboard(workspaceId);
-  const dashboard = dashboardQuery.data;
   const [tab, setTab] = useState('setup');
+  const dashboardQuery = useMCPDashboard(workspaceId, tab === 'service-accounts');
+  const dashboard = dashboardQuery.data;
   const activityQuery = useMCPActivity(workspaceId, tab === 'activity' && Boolean(dashboard?.can_view_activity));
 
   if (dashboardQuery.isLoading) {
     return <MCPSettingsSkeleton />;
   }
-  if (dashboardQuery.isError || !dashboard) {
+  if (!dashboard) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not load MCP settings</AlertTitle>
@@ -114,7 +116,10 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
         </Alert>
       ) : null}
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(next) => {
+        setTab(next);
+        if (next === 'service-accounts') void dashboardQuery.refetch();
+      }}>
         <TabsList variant="line" className="max-w-full overflow-x-auto">
           <TabsTrigger value="setup">Setup</TabsTrigger>
           <TabsTrigger value="connections">Connections</TabsTrigger>
@@ -136,7 +141,9 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
         ) : null}
         {dashboard.can_view_activity ? (
           <TabsContent value="activity" className="mt-4">
-            <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />
+            {activityQuery.isError && !activityQuery.data ? (
+              <Alert variant="destructive"><AlertTitle>Could not load activity</AlertTitle><AlertDescription>{activityQuery.error.message}</AlertDescription></Alert>
+            ) : <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />}
           </TabsContent>
         ) : null}
         {dashboard.can_manage ? (
@@ -343,12 +350,12 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
                         : 'Writes are currently restricted by role, module access, or a platform setting.';
                   return (
                     <TableRow key={connection.id}>
-                      <TableCell><div className="font-medium">{connection.client_name}</div><div className="text-xs text-muted-foreground">Connected {relativeDate(connection.created_at)}</div></TableCell>
+                      <TableCell><div className="font-medium">{connection.client_name}</div><div className="text-xs text-muted-foreground">Connected <UsageTime value={connection.created_at} /></div></TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1"><Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS}>{connectionHasWrites ? 'Bounded writes' : 'Read-only'}</Badge>{connection.toolsets.map((item) => <Badge key={item} variant="secondary">{TOOLSET_LABELS[item] ?? item}</Badge>)}</div>
                         {accessNote ? <p className="mt-1 text-xs text-muted-foreground">{accessNote}</p> : null}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{connection.last_used_at ? relativeDate(connection.last_used_at) : 'Never'}</TableCell>
+                      <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
                       <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
                       <TableCell>
                         {connection.status === 'active' ? (
@@ -402,13 +409,13 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
             <EmptyState title="No service accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
           ) : (
             <Table>
-              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
                     <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Bounded writes'}</Badge></TableCell>
-                    <TableCell className="text-muted-foreground">{principal.last_used_at ? relativeDate(principal.last_used_at) : 'Never'}</TableCell>
+                    <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell><div className="flex justify-end gap-1">{principal.status === 'active' ? <><Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button><Button variant="ghost" size="icon-sm" onClick={() => void handleRevoke(principal)}><Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span></Button></> : null}</div></TableCell>
                   </TableRow>
@@ -425,17 +432,45 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   );
 }
 
-function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: import('@/lib/mcpTypes').MCPAuditEvent[]; loading: boolean }) {
+function clientRoute(event: MCPAuditEvent) {
+  if (event.access_route === 'settings' || ['service_principal.created', 'policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
+    return 'Helpin settings';
+  }
+  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
+  if (event.event_type.startsWith('token.') || event.event_type === 'connection.authorized') {
+    return client ? `${client} via OAuth` : 'OAuth';
+  }
+  const route = event.access_route === 'rest' ? 'REST API' : event.access_route === 'mcp' ? 'MCP' : undefined;
+  if (route) return client ? `${client} via ${route}` : route;
+  return client ? `${client} · Route unknown` : 'Route unknown';
+}
+
+function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: MCPAuditEvent[]; loading: boolean }) {
   return (
     <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">AI tool activity</CardTitle><CardDescription>Review what connected tools have done in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
       <CardContent className="p-0">
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
-          <EmptyState title="No AI tool activity" description={dashboard.policy.enabled ? 'Actions will appear here after a connected tool uses Helpin.' : 'Allow AI tools before they can create activity.'} />
+          <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
         ) : (
           <Table>
-            <TableHeader><TableRow><TableHead>Event</TableHead><TableHead>Tool or automation</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
-            <TableBody>{events.map((event) => <TableRow key={event.id}><TableCell><div className="font-medium">{event.tool_name || event.event_type}</div>{event.reason_code ? <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div> : null}</TableCell><TableCell>{event.client_name || 'Unknown tool'}</TableCell><TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell><TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell><TableCell className="text-muted-foreground">{relativeDate(event.created_at)}</TableCell></TableRow>)}</TableBody>
+            <TableHeader><TableRow><TableHead>Activity</TableHead><TableHead>Client / route</TableHead><TableHead>Used by</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
+            <TableBody>{events.map((event) => (
+              <TableRow key={event.id}>
+                <TableCell>
+                  <div className="font-medium">{event.tool_name || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
+                  {(event.event_type === 'service_principal.created' || event.event_type === 'connection.revoked') && event.client_name && (
+                    <div className="text-xs text-muted-foreground">{event.client_name}</div>
+                  )}
+                  {event.reason_code && <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div>}
+                </TableCell>
+                <TableCell>{clientRoute(event)}</TableCell>
+                <TableCell>{event.used_by || 'Unknown'}</TableCell>
+                <TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell>
+                <TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell>
+                <TableCell className="text-muted-foreground"><UsageTime value={event.created_at} /></TableCell>
+              </TableRow>
+            ))}</TableBody>
           </Table>
         )}
       </CardContent>
@@ -670,7 +705,9 @@ function MCPSettingsSkeleton() {
   return <div className="space-y-4"><Skeleton className="h-8 w-56" /><Skeleton className="h-9 w-96 max-w-full" /><div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div></div>;
 }
 
-function relativeDate(value: string) {
+function UsageTime({ value }: { value: string }) {
+  const now = useNow();
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : formatDistanceToNow(date, { addSuffix: true });
+  if (Number.isNaN(date.getTime())) return <>Unknown</>;
+  return <time dateTime={value} title={date.toLocaleString()}>{formatDistance(date, now, { addSuffix: true })}</time>;
 }
