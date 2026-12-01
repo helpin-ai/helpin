@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -231,7 +231,7 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
           </CardContent>
         </Card>
 
-        <Card className={`${LINEAR_CARD_CLASS} lg:self-start`}>
+        <Card className={LINEAR_CARD_CLASS}>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-1.5 text-base">
               <LockIcon className="h-4 w-4 text-muted-foreground" />
@@ -250,20 +250,22 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 {allowsWrites ? 'Read & write' : 'Read-only'}
               </Badge>
             </div>
-            <div className="pt-0.5">
-              <p className="mb-1.5 text-sm text-muted-foreground">Allowed product areas</p>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-start justify-between gap-3">
+              <span className="max-w-[45%] text-sm text-muted-foreground">Allowed product areas</span>
+              <div className="flex flex-1 flex-wrap justify-end gap-1.5">
                 {dashboard.policy.allowed_toolsets.map((toolset) => (
                   <Badge key={toolset} variant="outline">{TOOLSET_LABELS[toolset] ?? toolset}</Badge>
                 ))}
               </div>
-              {onManagePermissions ? (
-                <button type="button" className="mt-2.5 text-sm text-primary hover:underline" onClick={onManagePermissions}>
-                  Manage permissions →
-                </button>
-              ) : null}
             </div>
           </CardContent>
+          {onManagePermissions ? (
+            <CardFooter className="mt-auto justify-center">
+              <Button type="button" variant="secondary" size="sm" onClick={onManagePermissions}>
+                Manage permissions
+              </Button>
+            </CardFooter>
+          ) : null}
         </Card>
       </div>
     </div>
