@@ -246,10 +246,20 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 {contextAllowed ? (
                   <>
                     <p className="text-muted-foreground">Run this prompt in the connected tool. Check that the returned workspace matches {workspaceName || 'this workspace'}. On the Connections tab, refresh and hover over the status pill to see when the check succeeded.</p>
-                    <p>{checkPrompt}</p>
-                    <Button type="button" variant="outline" size="sm" onClick={() => void copy(checkPrompt, 'Check prompt copied')}>
-                      Copy check prompt
-                    </Button>
+                    <div className="flex items-start gap-2">
+                      <Textarea
+                        aria-label="Connection check prompt"
+                        value={checkPrompt}
+                        readOnly
+                        className="min-h-9 min-w-0 cursor-pointer rounded-3xl py-2 font-mono text-xs"
+                        title="Click to copy"
+                        onClick={() => void copy(checkPrompt, 'Check prompt copied')}
+                      />
+                      <Button type="button" variant="outline" size="icon" onClick={() => void copy(checkPrompt, 'Check prompt copied')}>
+                        <Copy01Icon className="h-4 w-4" />
+                        <span className="sr-only">Copy check prompt</span>
+                      </Button>
+                    </div>
                     <p className="text-xs text-muted-foreground">If the tool is missing, reconnect with Read workspace context selected.</p>
                   </>
                 ) : (
