@@ -1270,7 +1270,8 @@ func mcpReasonCode(err error) string {
 
 func (s *MCPService) auditToolSuccess(ctx context.Context, principal *model.MCPPrincipal, tool string, request, result []byte, duration time.Duration) {
 	event := &model.MCPAuditEvent{
-		ID: uuid.NewString(), WorkspaceID: principal.WorkspaceID, ClientName: principal.ClientName,
+		MCPRequestSource: principal.MCPRequestSource,
+		ID:               uuid.NewString(), WorkspaceID: principal.WorkspaceID, ClientName: principal.ClientName,
 		EventType: "tool.call", ToolName: &tool, Outcome: "success",
 		RequestHash: mcpStringPointer(mcpHashBytes(request)), ResultHash: mcpStringPointer(mcpHashBytes(result)),
 		DurationMS: mcpInt64Pointer(duration.Milliseconds()),

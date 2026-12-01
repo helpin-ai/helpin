@@ -14,6 +14,7 @@ export type MCPConnection = {
   id: string;
   workspace_id: string;
   user_id: string;
+  connected_by_name?: string;
   client_id: string;
   client_name: string;
   scopes: string[];
@@ -71,6 +72,9 @@ export type MCPAuditEvent = {
   service_principal_id?: string;
   user_id?: string;
   client_name: string;
+  access_route?: 'mcp' | 'rest' | 'settings';
+  request_client?: string;
+  used_by?: string;
   event_type: string;
   tool_name?: string;
   outcome: 'success' | 'denied' | 'error';

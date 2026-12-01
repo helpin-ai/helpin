@@ -19,12 +19,13 @@ import (
 )
 
 type fakeBackend struct {
-	principal *model.MCPPrincipal
-	authErr   error
-	execErr   error
-	tool      string
-	args      map[string]any
-	calls     int
+	principal     *model.MCPPrincipal
+	authErr       error
+	execErr       error
+	requestSource model.MCPRequestSource
+	tool          string
+	args          map[string]any
+	calls         int
 }
 
 func (f *fakeBackend) AuthenticateBearer(_ context.Context, bearer string) (*model.MCPPrincipal, error) {
@@ -37,7 +38,8 @@ func (f *fakeBackend) AuthenticateBearer(_ context.Context, bearer string) (*mod
 	return f.principal, nil
 }
 
-func (f *fakeBackend) ExecuteTool(_ context.Context, _ *model.MCPPrincipal, name string, arguments json.RawMessage) (*service.MCPToolResult, error) {
+func (f *fakeBackend) ExecuteTool(_ context.Context, principal *model.MCPPrincipal, name string, arguments json.RawMessage) (*service.MCPToolResult, error) {
+	f.requestSource = principal.MCPRequestSource
 	f.calls++
 	f.tool = name
 	f.args = nil
@@ -112,6 +114,17 @@ func TestSpecIsPublicWithoutAuth(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"openapi": "3.1.0"`) {
 		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func TestRESTActivitySource(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	for agent, wantClient := range map[string]string{"curl/8.0": "CLI", "custom/1.0": ""} {
+		rec := do(handler, http.MethodGet, "/tasks", "", map[string]string{"User-Agent": agent})
+		if rec.Code != http.StatusOK || backend.requestSource.AccessRoute != "rest" || backend.requestSource.RequestClient != wantClient {
+			t.Errorf("%s: status = %d, source = %+v", agent, rec.Code, backend.requestSource)
+		}
 	}
 }
 

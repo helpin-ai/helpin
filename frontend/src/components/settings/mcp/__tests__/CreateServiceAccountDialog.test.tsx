@@ -113,7 +113,7 @@ describe('CreateServiceAccountDialog', () => {
   it('disables updates and explains why when the policy enforces read-only', async () => {
     render(dashboard({ enforce_read_only: true }));
     expect(writeSwitch().disabled).toBe(true);
-    expect(document.body.textContent).toContain('Turn on bounded writes under Permissions');
+    expect(document.body.textContent).toContain('Enable “Allow writes” under Permissions');
     typeName('Reporting');
     await clickCreate();
     expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({ read_only: true }));

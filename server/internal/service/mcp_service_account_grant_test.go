@@ -29,7 +29,7 @@ func TestServiceAccountWriteGrantIsRefusedInsteadOfDowngraded(t *testing.T) {
 		wantReadOnly bool
 	}{
 		{name: "write request on a writable policy keeps write access", policy: writable},
-		{name: "write request under enforced read-only is refused", policy: &enforced, wantErr: "turn on bounded writes"},
+		{name: "write request under enforced read-only is refused", policy: &enforced, wantErr: "enable “Allow writes”"},
 		{name: "write request without an allowed write scope is refused", policy: noWriteScope, wantErr: "write scope"},
 		{name: "read-only request under enforced read-only is fine", policy: &enforced, readOnly: true, wantReadOnly: true},
 	}

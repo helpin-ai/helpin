@@ -427,6 +427,8 @@ func (s *MCPService) RevokeConnection(ctx context.Context, workspaceID, userID, 
 		return err
 	}
 	principal := connectionPrincipal(connection)
+	principal.UserID = userID
+	principal.AccessRoute = "settings"
 	s.audit(ctx, principal, "connection.revoked", "", "success", "", nil, nil)
 	return nil
 }
@@ -754,11 +756,12 @@ func (s *MCPService) audit(ctx context.Context, principal *model.MCPPrincipal, e
 		return
 	}
 	event := &model.MCPAuditEvent{
-		ID:          uuid.NewString(),
-		WorkspaceID: principal.WorkspaceID,
-		ClientName:  principal.ClientName,
-		EventType:   eventType,
-		Outcome:     outcome,
+		MCPRequestSource: principal.MCPRequestSource,
+		ID:               uuid.NewString(),
+		WorkspaceID:      principal.WorkspaceID,
+		ClientName:       principal.ClientName,
+		EventType:        eventType,
+		Outcome:          outcome,
 	}
 	if principal.ConnectionID != "" {
 		event.ConnectionID = &principal.ConnectionID
@@ -946,7 +949,7 @@ func serviceAccountWriteGrantError(requestedReadOnly, grantedReadOnly bool, poli
 		return nil
 	}
 	if policy.EnforceReadOnly {
-		return fmt.Errorf("write access is not allowed: turn on bounded writes in the workspace MCP policy, or create a read-only account")
+		return fmt.Errorf("write access is not allowed: enable “Allow writes” in the workspace MCP policy, or create a read-only account")
 	}
 	return fmt.Errorf("write access needs a write scope that the workspace MCP policy allows for one of the selected toolsets")
 }
