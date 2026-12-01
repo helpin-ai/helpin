@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -269,6 +270,19 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
   );
 }
 
+function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <QuickTooltip label={label}>
+      <Button
+        type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}
+        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive dark:hover:bg-destructive/20"
+      >
+        <Delete01Icon aria-hidden="true" className="size-4" />
+      </Button>
+    </QuickTooltip>
+  );
+}
+
 function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
@@ -318,7 +332,7 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
         <div className="flex items-start justify-between gap-4">
           <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
           {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-            <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+            <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
           ) : null}
         </div>
       </CardHeader>
@@ -367,9 +381,11 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
                     <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
                     <TableCell>
                       {connection.status === 'active' ? (
-                        <Button type="button" variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(connection.id, connection.client_name)}>
-                          <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke {connection.client_name}</span>
-                        </Button>
+                        <RevokeRowButton
+                          label={`Revoke ${connection.client_name} connection`}
+                          disabled={revoke.isPending}
+                          onClick={() => void handleRevoke(connection.id, connection.client_name)}
+                        />
                       ) : null}
                     </TableCell>
                   </TableRow>
@@ -424,7 +440,14 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                     <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}</Badge></TableCell>
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
-                    <TableCell><div className="flex justify-end gap-1">{principal.status === 'active' ? <><Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button><Button variant="ghost" size="icon-sm" onClick={() => void handleRevoke(principal)}><Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span></Button></> : null}</div></TableCell>
+                    <TableCell>
+                      {principal.status === 'active' && (
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button>
+                          <RevokeRowButton label={`Revoke ${principal.name} account`} disabled={revoke.isPending} onClick={() => void handleRevoke(principal)} />
+                        </div>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
