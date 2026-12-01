@@ -743,11 +743,12 @@ func (s *MCPService) executeSpecialMCPTool(
 
 	case "list_support_conversations":
 		var input struct {
-			InboxID string `json:"inbox_id"`
-			Status  string `json:"status"`
-			Search  string `json:"search"`
-			Limit   int    `json:"limit"`
-			Offset  int    `json:"offset"`
+			NeedsHumanReply *bool  `json:"needs_human_reply"`
+			InboxID         string `json:"inbox_id"`
+			Status          string `json:"status"`
+			Search          string `json:"search"`
+			Limit           int    `json:"limit"`
+			Offset          int    `json:"offset"`
 		}
 		if err := decodeMCPArguments(arguments, &input); err != nil {
 			return nil, err
@@ -758,7 +759,8 @@ func (s *MCPService) executeSpecialMCPTool(
 		}
 		params := SupportConversationListParams{
 			WorkspaceID: principal.WorkspaceID, Status: input.Status, Search: input.Search,
-			Pagination: model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
+			NeedsHumanReply: input.NeedsHumanReply,
+			Pagination:      model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
 		}
 		if input.InboxID != "" {
 			id := strings.TrimSpace(input.InboxID)

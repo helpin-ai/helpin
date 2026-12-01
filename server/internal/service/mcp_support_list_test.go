@@ -23,6 +23,7 @@ func TestMCPSupportInboxFilter(t *testing.T) {
         ('e','ws','sales',5,'Refund sales','open'), ('f','ws',NULL,6,'Refund shared','open'),
         ('g','other',NULL,7,'Refund elsewhere','open')`)
 	mustExec(t, db, `UPDATE support_conversations SET created_at = datetime('2026-01-01', '+' || display_id || ' days')`)
+	mustExec(t, db, `UPDATE support_conversations SET needs_human_reply = id IN ('a','b','e','g')`)
 	svc := &MCPService{support: &SupportInboxService{conversationRepo: repository.NewSupportConversationRepository(db)}}
 	actor := &authorization.Actor{WorkspaceID: "ws", WorkspaceMemberID: "member", Role: model.RoleMember}
 	ctx := authorization.WithActor(context.Background(), actor)
@@ -33,6 +34,9 @@ func TestMCPSupportInboxFilter(t *testing.T) {
 	}{
 		{"accessible across inboxes", `{"search":"Refund","status":"open"}`, 3, []string{"f", "b", "a"}},
 		{"filtered second page", `{"inbox_id":"billing","search":"Refund","status":"open","limit":1,"offset":1}`, 2, []string{"a"}},
+		{"needs reply across accessible inboxes", `{"needs_human_reply":true}`, 2, []string{"b", "a"}},
+		{"needs reply second page", `{"inbox_id":"billing","needs_human_reply":true,"status":"open","search":"Refund","limit":1,"offset":1}`, 2, []string{"a"}},
+		{"does not need reply", `{"inbox_id":"billing","needs_human_reply":false}`, 2, []string{"d", "c"}},
 		{"private inbox", `{"inbox_id":"sales"}`, 0, nil},
 		{"unknown inbox", `{"inbox_id":"missing"}`, 0, nil},
 		{"shared only", `{"inbox_id":"shared"}`, 1, []string{"f"}},

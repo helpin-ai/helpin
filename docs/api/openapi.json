@@ -6234,7 +6234,7 @@
     },
     "/support/conversations": {
       "get": {
-        "description": "List support conversations with optional inbox, status and search filters.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "List support conversations with optional inbox, reply, status and search filters.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversations",
         "parameters": [
           {
@@ -6257,6 +6257,15 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Filter by whether a conversation needs a human reply. Omit for either value.",
+            "in": "query",
+            "name": "needs_human_reply",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
