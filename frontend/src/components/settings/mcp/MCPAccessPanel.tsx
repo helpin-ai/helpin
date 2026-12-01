@@ -260,7 +260,7 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                         <span className="sr-only">Copy check prompt</span>
                       </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">If the tool is missing, reconnect with Read workspace context selected.</p>
+                    <p className="text-xs text-muted-foreground">If <code>get_current_context</code> is missing, reconnect Helpin from your app and select <strong className="font-medium">Read workspace context</strong>.</p>
                   </>
                 ) : (
                   <p className="text-muted-foreground">Workspace permissions exclude the context check. Test this connection with a read tool available in your client.</p>
