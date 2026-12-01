@@ -242,7 +242,7 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 | `read_task_attachment` | Read | Returns Markdown, logs, and other UTF-8 text in 24 KiB chunks. PDFs and DOCX files up to 8 MiB return extracted text (up to 500 pages for PDFs). Follow `next_offset` for more text, use `raw: true` for original bytes, or fetch the signed `download_url`. Scans and unreadable documents include a notice. | `PermPMRead` + PM module |
 | `analyze_task_attachment` | Read | Takes a task ID or key, attachment ID, and question. Sends one supported image, video, or PDF up to 20 MiB to the workspace’s configured vision provider and returns its answer. An interrupted or empty answer returns `INCOMPLETE_OUTPUT`. This uses workspace AI usage only when called. | `PermPMRead` + PM module |
 | `list_task_checklist` | Read | Lists checklist items for an accessible task | `PermPMRead` + PM module |
-| `create_task` | Write | Creates a task through the canonical Helpin command layer | `PermPMEdit` + PM module |
+| `create_task` | Write | Creates a task. Pass `support_conversation_id` to create it with a link to the source conversation. If the link fails after creation, `TASK_CREATED_LINK_FAILED` identifies the existing task to link. | `PermPMEdit` + PM module. Linking also requires access to `link_support_conversation_task`, including `helpin.support.write` and Support edit permission. |
 | `create_task_batch` | Write | Creates up to 50 implementation-ready tasks in one accessible epic | `PermPMEdit` + PM module |
 | `update_task` | Write | Updates bounded editable task fields without deleting or archiving the task | `PermPMEdit` + PM module |
 | `add_task_comment` | Write | Adds a task comment with normal Helpin activity behavior | `PermPMEdit` + PM module |
@@ -710,7 +710,7 @@ Workspace members with `workspace.read` can open **Settings → API & MCP access
 
 - shows the hosted MCP URL
 - provides copyable JSON client configuration
-- explains the OAuth connection steps
+- explains the OAuth connection steps and provides a prompt for the connected client to read its workspace identity
 - shows effective workspace status, default mode, and allowed toolsets
 - distinguishes workspace enablement from the platform rollout switch
 
@@ -718,6 +718,7 @@ Workspace members with `workspace.read` can open **Settings → API & MCP access
 
 - lists the user's connections, or all workspace connections for managers
 - shows client name, connected time, toolsets, read-only/write mode, last use, and status
+- shows the latest successful `get_current_context` call recorded for each connection in the retained audit history. After running the setup prompt, choose **Refresh** to see its timestamp.
 - allows immediate revocation
 - provides a manager-only **Revoke all** action
 

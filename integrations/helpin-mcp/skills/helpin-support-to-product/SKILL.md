@@ -5,11 +5,10 @@ description: Investigate Helpin support evidence, connect it to existing product
 
 # Support to Product
 
-1. Call `get_current_context`, then load the named conversation with `get_support_conversation` and `list_conversation_messages`.
-2. Minimize customer data in summaries. Do not repeat unrelated message content, attachment URLs, or personal details.
-3. Call `search_workspace`, `list_tasks`, and `list_documents` to find known issues, fixes, and documentation before proposing new work.
-4. Separate customer impact, observed evidence, likely root cause, documentation gaps, and product follow-up. Label uncertain conclusions.
-5. Create a task only after user approval and only with an available PM write scope. Use a stable idempotency key and link the source context by ID without copying the full transcript.
-6. Return the investigation summary and a receipt for any Helpin work created.
+1. Confirm the workspace with `get_current_context`. Read the conversation with `get_support_conversation`. Use `list_conversation_messages` for customer evidence, paging only as far as the investigation requires. Keep unrelated personal information, internal notes, and attachment URLs out of the handoff.
+2. Check `linked_task_id` first. If present, inspect that task and reuse it when it covers the issue. If it covers different work, ask before replacing the link. For an unlinked conversation, search accessible tasks by symptom and affected feature. Search Docs when the investigation calls for documentation. Ask the user to choose if several tasks plausibly match.
+3. For an authorized handoff, link a matching task with `link_support_conversation_task`. If a new task is needed, call `create_task` with `support_conversation_id`. A successful call creates and links the task. Use a distinct, stable idempotency key for each mutation. With read-only access or an investigation-only request, return the matching task or proposed task and the next action.
+4. If creation reports that the task was created but linking failed, resolve the returned task key with `get_task`. Recheck the conversation and finish the missing link using the existing task ID. After an ambiguous timeout, check the conversation and search for the task before retrying. Reuse the original key and arguments for a retry of the same operation.
+5. Report customer impact, observed evidence, and any uncertainty about cause. Include the conversation and task references and say whether the task was already linked, newly linked, or still needs linking.
 
-Never send a customer reply, change conversation status or assignment, merge conversations, or expose internal notes. If support tools are absent, ask for a Helpin conversation link or stop.
+Keep customer replies, status and assignment changes, and conversation merges outside this workflow.

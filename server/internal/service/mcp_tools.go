@@ -41,6 +41,12 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
 		return nil, err
 	}
+	if name == "create_task" {
+		if err := s.requireMCPTaskLinkAccess(ctx, effective, actor, arguments); err != nil {
+			s.audit(ctx, effective, "tool.call", name, "denied", mcpReasonCode(err), arguments, nil)
+			return nil, err
+		}
+	}
 	cleanArguments, idempotencyKey, err := prepareMCPArguments(arguments, tool.Mutating)
 	if err != nil {
 		s.audit(ctx, effective, "tool.call", name, "error", "invalid_arguments", arguments, nil)
@@ -99,6 +105,24 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 	s.auditToolSuccess(ctx, effective, name, cleanArguments, encoded, time.Since(started))
 	return result, nil
+}
+
+// Creating a task for a conversation also writes its Support link.
+func (s *MCPService) requireMCPTaskLinkAccess(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, arguments json.RawMessage) error {
+	var input struct {
+		ConversationID string `json:"support_conversation_id"`
+	}
+	if err := decodeMCPArguments(arguments, &input); err != nil {
+		return err
+	}
+	if strings.TrimSpace(input.ConversationID) == "" {
+		return nil
+	}
+	link, ok := s.tools["link_support_conversation_task"]
+	if !ok || !s.canUseTool(ctx, principal, actor, link) {
+		return ErrMCPForbidden
+	}
+	return nil
 }
 
 func (s *MCPService) validateMCPToolArguments(toolName string, arguments json.RawMessage) error {

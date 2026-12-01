@@ -199,3 +199,37 @@ func TestMCPCommandError(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPCreateTaskSupportLinkAccess(t *testing.T) {
+	s := &MCPService{
+		config: MCPServiceConfig{SupportEnabled: true},
+		authz:  authorization.NewAuthzService(nil, nil, nil),
+		tools:  map[string]MCPToolDefinition{},
+	}
+	for _, tool := range PublicToolCatalog() {
+		s.tools[tool.Name] = tool
+	}
+	actor := &authorization.Actor{Role: model.RoleAdmin}
+	for _, tc := range []struct {
+		name, input string
+		scopes      []string
+		allowed     bool
+	}{
+		{"ordinary task", `{"name":"Investigate"}`, []string{MCPScopePMWrite}, true},
+		{"support read", `{"support_conversation_id":"conversation"}`, []string{MCPScopePMWrite, MCPScopeSupportRead}, false},
+		{"support write", `{"support_conversation_id":"conversation"}`, []string{MCPScopePMWrite, MCPScopeSupportWrite}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			principal := &model.MCPPrincipal{Toolsets: []string{MCPToolsetPM, MCPToolsetSupport}, Scopes: tc.scopes}
+			err := s.requireMCPTaskLinkAccess(t.Context(), principal, actor, json.RawMessage(tc.input))
+			if tc.allowed && err != nil || !tc.allowed && !errors.Is(err, ErrMCPForbidden) {
+				t.Fatalf("allowed=%v, error=%v", tc.allowed, err)
+			}
+		})
+	}
+}
+
+func TestMCPReportsCreatedTaskWhenSupportLinkFails(t *testing.T) {
+	err := fmt.Errorf("command failed: %w", &taskCreatedLinkError{taskKey: "PM-123", cause: errors.New("internal database detail")})
+	assertMCPToolError(t, mcpCommandError(err), "TASK_CREATED_LINK_FAILED", "Task PM-123 was created. Check the conversation and link the existing task.")
+}
