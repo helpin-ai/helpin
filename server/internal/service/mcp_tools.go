@@ -743,6 +743,7 @@ func (s *MCPService) executeSpecialMCPTool(
 
 	case "list_support_conversations":
 		var input struct {
+			AssignedTo      string   `json:"assigned_to"`
 			Priority        string   `json:"priority"`
 			TagIDs          []string `json:"tag_ids"`
 			NeedsHumanReply *bool    `json:"needs_human_reply"`
@@ -764,6 +765,23 @@ func (s *MCPService) executeSpecialMCPTool(
 			Priority: input.Priority, TagIDs: input.TagIDs,
 			NeedsHumanReply: input.NeedsHumanReply,
 			Pagination:      model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
+		}
+		switch input.AssignedTo {
+		case "":
+		case "unassigned":
+			params.AssignedTo = "unassigned"
+		case "me":
+			if principal.Kind != model.MCPPrincipalKindUser || principal.UserID == "" {
+				return nil, fmt.Errorf("%w: assigned_to=me requires a user connection", ErrMCPInvalidArguments)
+			}
+			params.AssignedTo = "me"
+			params.UserID = principal.UserID
+		default:
+			userID, err := uuid.Parse(input.AssignedTo)
+			if err != nil {
+				return nil, fmt.Errorf("%w: assigned_to must be me, unassigned, or a member user_id", ErrMCPInvalidArguments)
+			}
+			params.AssignedUserID = userID.String()
 		}
 		if input.InboxID != "" {
 			id := strings.TrimSpace(input.InboxID)

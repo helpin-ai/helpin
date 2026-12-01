@@ -150,6 +150,26 @@ func TestPMCommandListWorkspaceMembers(t *testing.T) {
 	}
 }
 
+func TestPMCommandSearchWorkspaceMembers(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	out, err := env.service.Execute(context.Background(), env.meta("workspace", env.workspaceID), "workspace.list_members", json.RawMessage(`{"search":" sECo ","limit":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Total   int
+		Members []struct {
+			UserID string `json:"user_id"`
+		}
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Total != 1 || len(result.Members) != 1 || result.Members[0].UserID != "user-2" {
+		t.Fatalf("unexpected search result: %s", out)
+	}
+}
+
 func TestPMCommandListWorkspaceMembersSupportsOffsetPagination(t *testing.T) {
 	env := newPMCommandTestEnv(t)
 	out, err := env.service.Execute(context.Background(), env.meta("workspace", env.workspaceID), "workspace.list_members", json.RawMessage(`{"limit":1,"offset":1}`))

@@ -160,7 +160,10 @@ func (s *InternalCommandService) executeListWorkspaceMembers(ctx context.Context
 	if s.workspaceRepo == nil {
 		return nil, fmt.Errorf("workspace repository is not configured")
 	}
-	var req pmCommandPage
+	var req struct {
+		pmCommandPage
+		Search string `json:"search"`
+	}
 	if len(input) > 0 {
 		if err := json.Unmarshal(input, &req); err != nil {
 			return nil, fmt.Errorf("parse list workspace members input: %w", err)
@@ -175,7 +178,11 @@ func (s *InternalCommandService) executeListWorkspaceMembers(ctx context.Context
 		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(members))
+	name := strings.ToLower(strings.TrimSpace(req.Search))
 	for _, member := range members {
+		if name != "" && !strings.Contains(strings.ToLower(member.DisplayName), name) {
+			continue
+		}
 		if member.Status != model.WorkspaceMemberStatusActive || member.UserID == nil || strings.TrimSpace(*member.UserID) == "" {
 			continue
 		}
