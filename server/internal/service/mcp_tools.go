@@ -244,7 +244,7 @@ func (s *MCPService) executeAuthorizedMCPTool(
 			WorkspaceID:              principal.WorkspaceID,
 			ActorID:                  principal.UserID,
 			ActorRole:                actor.Role,
-			PreserveConversationTask: tool.Name == "create_task",
+			PreserveConversationTask: tool.Name == "create_task" || tool.Name == "link_support_conversation_task",
 		}, tool.CommandName, arguments)
 		if err != nil {
 			return nil, mcpCommandError(err)
@@ -871,6 +871,49 @@ func (s *MCPService) executeSpecialMCPTool(
 		}
 		return &MCPToolResult{Summary: fmt.Sprintf("Returned %d of %d support conversations.", len(items), total), Data: paging}, nil
 
+	case "list_support_conversation_tasks":
+		var input struct {
+			ConversationID string `json:"conversation_id"`
+			Query          string `json:"query"`
+			Limit          int    `json:"limit"`
+			Offset         int    `json:"offset"`
+		}
+		if err := decodeMCPArguments(arguments, &input); err != nil {
+			return nil, err
+		}
+		conversation, err := s.support.loadConversationAccessible(ctx, principal.WorkspaceID, input.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if conversation == nil {
+			return nil, ErrMCPNotFound
+		}
+		limit := normalizeMCPLimit(input.Limit)
+		items, err := s.support.conversationRepo.ListLinkedTasks(ctx, principal.WorkspaceID, conversation.ID, accessibleTeamIDs(ctx), strings.TrimSpace(input.Query), limit+1, input.Offset)
+		if err != nil {
+			return nil, err
+		}
+		var next *int
+		if len(items) > limit {
+			items = items[:limit]
+			offset := input.Offset + limit
+			next = &offset
+		}
+		data := map[string]any{"conversation_id": conversation.ID, "subject": conversation.Subject, "items": items, "next_offset": next}
+		if strings.TrimSpace(input.Query) != "" && input.Offset == 0 {
+			switch {
+			case next != nil || len(items) > 1:
+				data["title_match"] = "multiple"
+				data["next_action"] = "Use the issue details to distinguish the matching tasks. If several still fit, ask the user to choose by key and title."
+			case len(items) == 1:
+				data["title_match"] = "single"
+				data["next_action"] = "If the title covers the issue, report its task_key as already linked. The handoff needs no write."
+			default:
+				data["title_match"] = "none"
+				data["next_action"] = "Read the unfiltered linked tasks before searching for other work."
+			}
+		}
+		return &MCPToolResult{Summary: fmt.Sprintf("Returned %d linked tasks.", len(items)), Data: data}, nil
 	case "get_support_conversation":
 		var input struct {
 			ConversationID string `json:"conversation_id"`

@@ -1,7 +1,7 @@
 # Triage a customer issue
 
-Read the conversation and the public messages needed to establish impact. Check `linked_task_id` before searching for related tasks. If a link points to different work or several tasks match, confirm the intended task. Search documentation when it could resolve an open question.
+Start with `list_support_conversation_tasks`. Review the subject and all pages of visible linked tasks. Reuse a matching primary or related task and report its key. If several cover the same issue, present their keys and titles for a choice. Read relevant public messages when more evidence is needed.
 
-When the user requests product follow-up and the connection permits it, use `link_support_conversation_task` for an existing match or `create_task` with `support_conversation_id` for new work. Successful creation includes the link. If the task was created but linking failed, resolve its task key and finish linking that task. After a timeout, check for the task and link before retrying with the same idempotency key and arguments.
+Search existing tasks before creating work. For an authorized addition, use `link_support_conversation_task` with `related: true`. Create a separate task first if needed. Use `create_task` with `support_conversation_id` for the first task on an unlinked conversation. Change the primary only on explicit request with `replace_primary` set to the current primary task ID (or `none` if unset). After a partial failure or timeout, check the linked tasks and repair the missing link with the existing task. Retry the same operation with its original key and arguments.
 
-Summarize the evidence, uncertainties, and resulting task and link status. For a read-only investigation, give the proposed next action. Omit unrelated personal data and keep customer replies outside this workflow.
+Report evidence, uncertainty, and link status. On read-only connections, propose the next action. Keep customer replies outside this workflow.

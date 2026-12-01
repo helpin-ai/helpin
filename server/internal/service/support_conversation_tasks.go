@@ -21,6 +21,12 @@ type supportTaskLinkChange struct {
 	unlinked string
 }
 
+// A zero condition retains the interactive inbox's explicit set/clear behavior.
+type taskLinkCondition struct {
+	initial        bool
+	replacePrimary string
+}
+
 // LinkConversationTask links a conversation to a task.
 func (s *SupportInboxService) LinkConversationTask(ctx context.Context, workspaceID, ticketID, taskID, actorID string) error {
 	trimmed := strings.TrimSpace(taskID)
@@ -33,7 +39,11 @@ func (s *SupportInboxService) LinkConversationTask(ctx context.Context, workspac
 // UpdateConversationLinkedTask sets or clears the conversation's main task and
 // notes the change in the thread. Other tasks linked to the conversation stay.
 func (s *SupportInboxService) UpdateConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string) error {
-	_, change, err := s.setConversationLinkedTask(ctx, workspaceID, ticketID, taskID, actorID, false)
+	return s.updateConversationLinkedTask(ctx, workspaceID, ticketID, taskID, actorID, taskLinkCondition{})
+}
+
+func (s *SupportInboxService) updateConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string, condition taskLinkCondition) error {
+	_, change, err := s.setConversationLinkedTask(ctx, workspaceID, ticketID, taskID, actorID, condition)
 	if err != nil {
 		return err
 	}
@@ -54,7 +64,7 @@ func (s *SupportInboxService) LinkCreatedConversationTask(ctx context.Context, w
 }
 
 func (s *SupportInboxService) linkCreatedConversationTask(ctx context.Context, workspaceID, conversationID, taskID, actorID string, onlyIfUnlinked bool) error {
-	conversation, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID, onlyIfUnlinked)
+	conversation, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID, taskLinkCondition{initial: onlyIfUnlinked})
 	if err != nil {
 		return err
 	}
@@ -88,7 +98,7 @@ func (s *SupportInboxService) RecordConversationTaskLink(ctx context.Context, wo
 
 // setConversationLinkedTask sets or clears the conversation's main task and its
 // association row without writing to the thread.
-func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string, onlyIfUnlinked bool) (*model.SupportConversation, supportTaskLinkChange, error) {
+func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string, condition taskLinkCondition) (*model.SupportConversation, supportTaskLinkChange, error) {
 	var change supportTaskLinkChange
 	if s.assocRepo == nil {
 		return nil, change, fmt.Errorf("CRM association repository is unavailable")
@@ -126,9 +136,16 @@ func (s *SupportInboxService) setConversationLinkedTask(ctx context.Context, wor
 	}
 
 	ticket.LinkedTaskID = next
-	if onlyIfUnlinked {
+	switch {
+	case condition.initial:
 		err = s.conversationRepo.SetInitialLinkedTask(ctx, ticket, *next)
-	} else {
+	case condition.replacePrimary != "":
+		matched, updateErr := s.conversationRepo.ReplacePrimaryTask(ctx, ticket, *next, condition.replacePrimary)
+		if updateErr == nil && !matched {
+			return nil, change, errCommandInput("the primary task changed or did not match replace_primary. Review the current linked tasks before selecting a primary")
+		}
+		err = updateErr
+	default:
 		err = s.conversationRepo.Update(ctx, ticket)
 	}
 	if err != nil {

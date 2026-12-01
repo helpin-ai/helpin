@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,13 +76,7 @@ const (
 	mcpConversationTaskPending = "CONVERSATION_TASK_PENDING"
 )
 
-type conversationAlreadyLinkedError struct {
-	taskID string
-}
-
-func (e *conversationAlreadyLinkedError) Error() string {
-	return "conversation already has a primary task"
-}
+var errConversationAlreadyLinked = errors.New("conversation already has linked tasks")
 
 // Each request has its own replay receipt. Hold a separate, workspace-wide claim
 // while creating for an unlinked conversation, including across API replicas.
@@ -96,7 +89,7 @@ func (s *MCPService) createMCPConversationTask(ctx context.Context, principal *m
 		return nil, ErrMCPNotFound
 	}
 	if conversation.LinkedTaskID != nil {
-		return nil, s.mcpAlreadyLinked(ctx, principal, actor, *conversation.LinkedTaskID)
+		return nil, s.mcpAlreadyLinked(ctx, principal, actor, conversation.ID)
 	}
 	// Use the canonical database ID so alternate UUID spellings share one claim.
 	// An abandoned conversation claim expires shortly after the creation deadline.
@@ -119,19 +112,20 @@ func (s *MCPService) createMCPConversationTask(ctx context.Context, principal *m
 		}
 	}()
 	result, err := s.executeAuthorizedMCPTool(createCtx, principal, actor, tool, args)
-	var linked *conversationAlreadyLinkedError
-	if errors.As(err, &linked) {
-		return nil, s.mcpAlreadyLinked(ctx, principal, actor, linked.taskID)
+	if errors.Is(err, errConversationAlreadyLinked) {
+		return nil, s.mcpAlreadyLinked(ctx, principal, actor, conversation.ID)
 	}
 	return result, err
 }
 
-func (s *MCPService) mcpAlreadyLinked(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, taskID string) error {
-	message := "This conversation already has a primary task. No task was created."
-	if s.canUseTool(ctx, principal, actor, s.tools["get_support_conversation"]) && s.canUseTool(ctx, principal, actor, s.tools["get_task"]) {
-		task, err := s.accessibleMCPTask(ctx, principal, taskID)
-		if err == nil && task != nil && strings.TrimSpace(task.Task.TaskKey) != "" {
-			message = "This conversation is already linked to task " + task.Task.TaskKey + ". Inspect that task for the handoff. No task was created."
+func (s *MCPService) mcpAlreadyLinked(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, conversationID string) error {
+	message := "This conversation already has linked work. No task was created."
+	if s.canUseTool(ctx, principal, actor, s.tools["list_support_conversation_tasks"]) {
+		tasks, err := s.support.conversationRepo.ListLinkedTasks(ctx, principal.WorkspaceID, conversationID, accessibleTeamIDs(ctx), "", 2, 0)
+		if err == nil && len(tasks) == 1 {
+			message = "This conversation is already linked to task " + tasks[0].TaskKey + ". No task was created."
+		} else if err == nil && len(tasks) > 1 {
+			message = "This conversation has multiple linked tasks. Use list_support_conversation_tasks with a title query to identify the relevant task. No task was created."
 		}
 	}
 	return newMCPToolError(mcpTaskAlreadyLinked, message)

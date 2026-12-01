@@ -17,6 +17,6 @@ type InternalCommandContext struct {
 	TargetType string `json:"target_type,omitempty"`
 	TargetID   string `json:"target_id,omitempty"`
 
-	// PreserveConversationTask makes creation with a source conversation conditional on an empty primary link.
+	// PreserveConversationTask protects existing conversation task links during public handoffs.
 	PreserveConversationTask bool `json:"-"`
 }

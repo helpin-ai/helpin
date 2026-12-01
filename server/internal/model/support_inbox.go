@@ -2191,3 +2191,11 @@ func (m SupportMessage) IsImported() bool {
 	}
 	return json.Unmarshal([]byte(m.Metadata), &meta) == nil && meta.ImportedFrom != ""
 }
+
+// SupportLinkedTask identifies a visible task already linked to a support conversation.
+type SupportLinkedTask struct {
+	TaskID    string `json:"task_id"`
+	TaskKey   string `json:"task_key" gorm:"-"`
+	Name      string `json:"name"`
+	IsPrimary bool   `json:"is_primary"`
+}

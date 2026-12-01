@@ -805,8 +805,18 @@ func (s *InternalCommandService) checkSupportTaskLink(ctx context.Context, meta 
 	if conversation == nil {
 		return errCommandNotFound("support conversation")
 	}
-	if meta.PreserveConversationTask && conversation.LinkedTaskID != nil {
-		return &conversationAlreadyLinkedError{taskID: *conversation.LinkedTaskID}
+	if meta.PreserveConversationTask {
+		if conversation.LinkedTaskID != nil {
+			return errConversationAlreadyLinked
+		}
+		// Existence guards the mutation. The MCP boundary separately checks which references the caller may see.
+		linked, err := s.supportInboxService.conversationRepo.ListLinkedTasks(ctx, meta.WorkspaceID, conversation.ID, nil, "", 1, 0)
+		if err != nil {
+			return err
+		}
+		if len(linked) > 0 {
+			return errConversationAlreadyLinked
+		}
 	}
 	return nil
 }

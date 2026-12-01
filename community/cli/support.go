@@ -122,11 +122,32 @@ func (api supportAPI) resolve(path, key, value string) (string, error) {
 	return "", fmt.Errorf("ambiguous %s %q; choose an ID: %s", key, value, strings.Join(options, ", "))
 }
 
+func (a *app) supportAPI() (supportAPI, error) {
+	base := strings.TrimRight(os.Getenv("HELPIN_API_BASE_URL"), "/")
+	if base == "" {
+		base = "https://api.helpin.ai/public/v1"
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return supportAPI{}, errors.New("expected an HTTPS API base URL or HTTP loopback URL")
+	}
+	token := os.Getenv("HELPIN_API_TOKEN")
+	if token == "" {
+		return supportAPI{}, errors.New("set HELPIN_API_TOKEN to a workspace-scoped public API bearer token")
+	}
+	client := *a.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return supportAPI{base, token, &client}, nil
+}
+
 func (a *app) support(args []string) error {
-	const usage = "Usage: helpin support conversations list [options]"
+	const usage = "Usage: helpin support conversations list [options] | tasks <conversation-id> [options]"
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.Fprintln(a.out, usage)
 		return nil
+	}
+	if len(args) >= 2 && args[0] == "conversations" && args[1] == "tasks" {
+		return a.supportConversationTasks(args[2:])
 	}
 	if len(args) < 2 || args[0] != "conversations" || args[1] != "list" {
 		return errors.New(usage)
@@ -164,21 +185,10 @@ func (a *app) support(args []string) error {
 	if (*inbox != "" && *inboxID != "") || (*owner != "" && *ownerID != "") {
 		return errors.New("specify either a name or its ID")
 	}
-	base := strings.TrimRight(os.Getenv("HELPIN_API_BASE_URL"), "/")
-	if base == "" {
-		base = "https://api.helpin.ai/public/v1"
+	api, err := a.supportAPI()
+	if err != nil {
+		return err
 	}
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
-		return errors.New("expected an HTTPS API base URL or HTTP loopback URL")
-	}
-	token := os.Getenv("HELPIN_API_TOKEN")
-	if token == "" {
-		return errors.New("set HELPIN_API_TOKEN to a workspace-scoped public API bearer token")
-	}
-	client := *a.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	api := supportAPI{base, token, &client}
 	if *inbox != "" {
 		*inboxID, err = api.resolve("/support/inboxes", "inboxes", *inbox)
 		if err != nil {
@@ -238,18 +248,11 @@ func printSupportTable(out io.Writer, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return err
 	}
-	clean := func(s string) string {
-		return strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return ' '
-			}
-			return r
-		}, s)
-	}
+
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tPRIORITY\tSTATUS\tNEEDS REPLY\tSUBJECT")
 	for _, row := range result.Data.Items {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n", clean(row.ID), clean(row.Priority), clean(row.Status), row.NeedsReply, clean(row.Subject))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n", supportTableCell(row.ID), supportTableCell(row.Priority), supportTableCell(row.Status), row.NeedsReply, supportTableCell(row.Subject))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -259,5 +262,93 @@ func printSupportTable(out io.Writer, raw json.RawMessage) error {
 		fmt.Fprintf(out, " (next --offset %d)", *result.Data.Next)
 	}
 	_, err := fmt.Fprintln(out)
+	return err
+}
+
+func supportTableCell(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func (a *app) supportConversationTasks(args []string) error {
+	const usage = "Usage: helpin support conversations tasks <conversation-id> [--query text] [--json] [--limit N] [--offset N]"
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(a.out, usage)
+		return nil
+	}
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	id := strings.TrimSpace(args[0])
+	if id == "" || strings.HasPrefix(id, "-") || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return errors.New(usage)
+	}
+	fs := flag.NewFlagSet("support conversations tasks", flag.ContinueOnError)
+	fs.SetOutput(a.out)
+	fs.Usage = func() { fmt.Fprintln(a.out, usage); fs.PrintDefaults() }
+	query := fs.String("query", "", "Literal text in the task title")
+	asJSON := fs.Bool("json", false, "Print the complete JSON response")
+	limit := fs.Int("limit", 25, "Page size (1–100)")
+	offset := fs.Int("offset", 0, "Zero-based offset")
+	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 || *limit < 1 || *limit > 100 || *offset < 0 {
+		return errors.New(usage)
+	}
+	api, err := a.supportAPI()
+	if err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	q := url.Values{"limit": {strconv.Itoa(*limit)}, "offset": {strconv.Itoa(*offset)}}
+	if strings.TrimSpace(*query) != "" {
+		q.Set("query", strings.TrimSpace(*query))
+	}
+	if err := api.get("/support/conversations/"+url.PathEscape(id)+"/tasks", q, &raw); err != nil {
+		return err
+	}
+	if *asJSON {
+		return json.NewEncoder(a.out).Encode(raw)
+	}
+	var result struct {
+		Data struct {
+			Items []struct {
+				Key     string `json:"task_key"`
+				Name    string
+				Primary bool `json:"is_primary"`
+			}
+			Next *int `json:"next_offset"`
+		}
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if len(result.Data.Items) == 0 {
+		_, err := fmt.Fprintln(a.out, "No visible linked tasks on this page.")
+		return err
+	}
+	w := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "TASK\tLINK\tTITLE")
+	for _, row := range result.Data.Items {
+		role := "related"
+		if row.Primary {
+			role = "primary"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", supportTableCell(row.Key), role, supportTableCell(row.Name))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if result.Data.Next != nil {
+		_, err = fmt.Fprintf(a.out, "Next page: --offset %d\n", *result.Data.Next)
+	}
 	return err
 }

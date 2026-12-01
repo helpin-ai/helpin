@@ -6,6 +6,18 @@ manages the Docker Compose services. It does not require host Go or Node.js.
 The download flow requires a published Community release containing CLI assets;
 source availability alone does not make the public installer usable.
 
+## Look up tasks linked to a support conversation
+
+Set `HELPIN_API_TOKEN` to a workspace token with Support and PM read access. For self-hosted Helpin, set `HELPIN_API_BASE_URL` to the instance's `/public/v1` endpoint. Use the conversation ID from `helpin support conversations list`.
+
+```sh
+helpin support conversations tasks <conversation-id>
+helpin support conversations tasks <conversation-id> --query "archived invoice"
+helpin support conversations tasks <conversation-id> --limit 25 --offset 0 --json
+```
+
+The table shows each visible task's key, title, and primary or related link. JSON includes the conversation subject and `next_offset` for pagination.
+
 ## Requirements
 
 Use Linux or macOS on amd64 or arm64, with Docker Engine or Docker Desktop,

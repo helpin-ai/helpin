@@ -638,6 +638,9 @@ func (s *MCPService) resolveEffectivePrincipal(ctx context.Context, principal *m
 }
 
 func (s *MCPService) canUseTool(ctx context.Context, principal *model.MCPPrincipal, actor *authorization.Actor, tool MCPToolDefinition) bool {
+	if tool.Name == "list_support_conversation_tasks" && !s.canUseTool(ctx, principal, actor, s.tools["get_task"]) {
+		return false
+	}
 	if !s.platformToolEnabled(tool) || !s.extensionToolAvailable(tool.Name, principal.WorkspaceID) {
 		return false
 	}

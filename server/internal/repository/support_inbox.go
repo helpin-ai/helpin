@@ -2234,21 +2234,6 @@ func (r *SupportConversationRepository) Update(ctx context.Context, conversation
 	return nil
 }
 
-// SetInitialLinkedTask preserves a primary link chosen while the task was being created.
-func (r *SupportConversationRepository) SetInitialLinkedTask(ctx context.Context, conversation *model.SupportConversation, taskID string) error {
-	result := r.db.WithContext(ctx).Model(&model.SupportConversation{}).
-		Where("id = ? AND workspace_id = ? AND ai_control_version = ? AND merged_into_id IS NULL AND linked_task_id IS NULL",
-			conversation.ID, conversation.WorkspaceID, conversation.AIControlVersion).
-		Update("linked_task_id", taskID)
-	if result.Error != nil {
-		return fmt.Errorf("set initial linked task: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return ErrSupportAIControlConflict
-	}
-	return nil
-}
-
 // ClearLinkedTask clears the conversation's main task when it is taskID, and
 // reports whether it did.
 func (r *SupportConversationRepository) ClearLinkedTask(ctx context.Context, workspaceID, conversationID, taskID string) (bool, error) {
