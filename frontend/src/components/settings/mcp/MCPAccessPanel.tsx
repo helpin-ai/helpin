@@ -343,7 +343,7 @@ function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPane
             <div>
               <p className="font-medium">Let a read-only app make changes</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-                <li>In the app, disconnect Helpin and connect it again.</li>
+                <li>Open the connected app (for example, Claude or ChatGPT). In its settings, disconnect Helpin and reconnect it.</li>
                 <li>When Helpin asks for permission, turn off <strong className="font-medium">Read-only connection</strong> and select <strong className="font-medium">Authorize {workspaceName || 'workspace'}</strong>.</li>
               </ol>
             </div>
