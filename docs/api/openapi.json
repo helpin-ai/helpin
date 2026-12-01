@@ -4826,6 +4826,16 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "description": "Case-insensitive partial display name. Multiple members may match.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6234,9 +6244,19 @@
     },
     "/support/conversations": {
       "get": {
-        "description": "List support conversations with optional inbox, status and search filters.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "List support conversations with optional inbox, assignment, reply, status, priority, tag and search filters.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversations",
         "parameters": [
+          {
+            "description": "Use me (user connections), unassigned (no human or AI owner), or an active member user_id from list_workspace_members.",
+            "in": "query",
+            "name": "assigned_to",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
           {
             "description": "ID from list_support_inboxes, including shared. Omit for all accessible inboxes.",
             "in": "query",
@@ -6260,12 +6280,35 @@
             }
           },
           {
+            "description": "Filter by whether a conversation needs a human reply. Omit for either value.",
+            "in": "query",
+            "name": "needs_human_reply",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "urgent"
+              ],
+              "type": "string"
             }
           },
           {
@@ -6282,6 +6325,36 @@
             "name": "status",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match any of these workspace tag IDs from list_support_tags.",
+            "explode": false,
+            "in": "query",
+            "name": "tag_ids",
+            "required": false,
+            "schema": {
+              "items": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Use summary for compact triage rows. Defaults to full.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": [
+                "summary",
+                "full"
+              ],
               "type": "string"
             }
           }
