@@ -133,7 +133,7 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <MCPSetup dashboard={dashboard} workspaceName={workspaceName} onManagePermissions={dashboard.can_manage ? () => setTab('policy') : undefined} />
         </TabsContent>
         <TabsContent value="connections" className="mt-4">
-          <MCPConnections workspaceId={workspaceId} dashboard={dashboard} />
+          <MCPConnections workspaceId={workspaceId} workspaceName={workspaceName} dashboard={dashboard} />
         </TabsContent>
         {dashboard.can_manage ? (
           <TabsContent value="service-accounts" className="mt-4">
@@ -283,7 +283,7 @@ function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled
   );
 }
 
-function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
+function MCPConnections({ workspaceId, workspaceName, dashboard }: MCPAccessPanelProps & { dashboard: MCPDashboard }) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
   const confirm = useConfirm();
@@ -340,7 +340,13 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
         {policyAllowsWrites && activeConnectionNeedsReconnect && (
           <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
             <InformationCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <p>To let a read-only app make changes, remove and re-add its connection. Turn off <strong className="font-medium">Read-only connection</strong> and approve access.</p>
+            <div>
+              <p className="font-medium">Let a read-only app make changes</p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                <li>In the app, disconnect Helpin and connect it again.</li>
+                <li>When Helpin asks for permission, turn off <strong className="font-medium">Read-only connection</strong> and select <strong className="font-medium">Authorize {workspaceName || 'workspace'}</strong>.</li>
+              </ol>
+            </div>
           </div>
         )}
         {dashboard.connections.length === 0 ? (
