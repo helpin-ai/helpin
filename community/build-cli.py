@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build versioned standalone CLIs and checksums for the Community candidate."""
+import argparse
 import hashlib
 import json
 import os
@@ -8,10 +9,18 @@ import re
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--cli-tag', help='build standalone CLI binaries and checksums only')
+parser.add_argument('--output', type=Path, default=root / 'release-artifacts')
+args = parser.parse_args()
 tag = os.environ.get('COMMUNITY_RELEASE_TAG', '')
-if not re.fullmatch(r'community-v0\.\d+\.\d+(?:-[a-z0-9.]+)?', tag):
+if args.cli_tag is not None:
+    tag = args.cli_tag
+    if not re.fullmatch(r'cli-v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag):
+        raise SystemExit('Invalid CLI release tag')
+elif not re.fullmatch(r'community-v0\.\d+\.\d+(?:-[a-z0-9.]+)?', tag):
     raise SystemExit('Invalid Community release tag')
-output = root / 'release-artifacts'
+output = args.output.resolve()
 output.mkdir(exist_ok=True)
 assets = {}
 for system in ('linux', 'darwin'):
@@ -23,6 +32,10 @@ for system in ('linux', 'darwin'):
         digest = hashlib.sha256((output / name).read_bytes()).hexdigest()
         (output / (name + '.sha256')).write_text(f'{digest}  {name}\n')
         assets[name] = digest
+if args.cli_tag is not None:
+    (output / 'SHA256SUMS').write_text(''.join(f'{digest}  {name}\n' for name, digest in assets.items()))
+    raise SystemExit(0)
+
 installer = (root / 'community/install.sh').read_bytes()
 if installer != (root / 'website/public/install.sh').read_bytes():
     raise SystemExit('Website bootstrap differs from community/install.sh')

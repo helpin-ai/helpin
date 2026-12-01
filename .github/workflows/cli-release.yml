@@ -1,0 +1,58 @@
+name: Standalone CLI Release
+on:
+  push:
+    tags: ['cli-v*']
+permissions:
+  contents: write
+concurrency: cli-release-${{ github.ref }}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GOWORK: off
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Test and build the tagged CLI
+        run: |
+          (cd community/cli && go test -race ./... && go vet ./...)
+          python3 community/build-cli.py --cli-tag "$TAG" --output "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          sha256sum --check SHA256SUMS
+          test "$(./helpin-linux-amd64 version)" = "Helpin $TAG"
+      - name: Prepare distribution notices
+        run: |
+          out="$RUNNER_TEMP/cli"
+          cp LICENSE-AGPL-3.0 "$out/"
+          goroot=$(go env GOROOT)
+          (cd "$goroot" && find LICENSE PATENTS src -type f \( -name LICENSE -o -name PATENTS -o -name NOTICE \) -print0 | sort -z | tar --null -T - -czf "$out/go-notices.tar.gz")
+      - name: Publish binaries and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/cli"
+          args=(--repo "$GITHUB_REPOSITORY")
+          if ! gh release view "$TAG" "${args[@]}" >/dev/null 2>&1; then
+            gh release create "$TAG" "${args[@]}" --verify-tag --draft --latest=false --title "Helpin CLI ${TAG#cli-v}" \
+              --notes "Download the binary for your OS and architecture and verify its SHA-256 against SHA256SUMS. On macOS or Linux, make the binary executable and run it with the version argument. CLI source is in community/cli at this tag. Helpin AI and contributors license it under AGPL-3.0-only. Go notices are attached."
+          fi
+          if [[ $(gh release view "$TAG" "${args[@]}" --json isDraft --jq .isDraft) == true ]]; then
+            gh release upload "$TAG" "${args[@]}" --clobber helpin-{linux,darwin}-{amd64,arm64} SHA256SUMS LICENSE-AGPL-3.0 go-notices.tar.gz
+            gh release edit "$TAG" "${args[@]}" --draft=false --latest=false
+          fi
+      - name: Verify public downloads
+        run: |
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          mkdir "$RUNNER_TEMP/downloads"
+          cd "$RUNNER_TEMP/downloads"
+          for file in SHA256SUMS helpin-{linux,darwin}-{amd64,arm64}; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/$file" --output "$file"
+          done
+          cmp SHA256SUMS "$RUNNER_TEMP/cli/SHA256SUMS"
+          sha256sum --check SHA256SUMS
