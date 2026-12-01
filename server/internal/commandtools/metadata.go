@@ -275,7 +275,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		Alias:       "list_workspace_members",
 		Category:    "Workspace",
 		Description: "List active assignable workspace members with stable member and user IDs, display names, and team IDs. Email addresses are not returned.",
-		InputSchema: boundedListSchema(nil),
+		InputSchema: boundedListSchema(map[string]any{"search": map[string]any{"type": "string", "maxLength": 200, "description": "Case-insensitive partial display name. Multiple members may match."}}),
 	},
 	{
 		CommandName: "docs.ensure_spec_doc",
