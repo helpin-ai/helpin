@@ -9,7 +9,7 @@ import {
   Tick01Icon,
 } from '@/lib/icons'
 import { Button } from '@/components/ui/button'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { buildMarkdownDiff } from '@/lib/markdownDiff'
 import type { DocsChangeProposal } from '@/lib/docsTypes'
 
@@ -76,8 +76,6 @@ export function ProposalReviewView({
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <MagicWand01Icon className="h-4 w-4 text-primary" />
               <ProposalByline proposal={proposal} authorNames={authorNames} />
-              <span>·</span>
-              <span>{timeAgo(proposal.created_at)}</span>
             </div>
             <h1 ref={titleRef} tabIndex={-1} className="mt-2 text-xl font-semibold leading-tight text-foreground outline-none">
               {proposal.summary}

@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { NwdiagBlock } from '@/components/editor/NwdiagBlock'
 import { MermaidBlock } from '@/components/editor/MermaidBlock'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { buildMarkdownDiff } from '@/lib/markdownDiff'
 import { parseHelpinReference } from '@/lib/helpinReferences'
 import { automationService } from '@/lib/services/automationService'
@@ -207,8 +207,6 @@ function InlineProposalCard({
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <MagicWand01Icon className="h-3.5 w-3.5 text-primary" />
             <ProposalByline proposal={proposal} authorNames={authorNames} />
-            <span>·</span>
-            <span>{timeAgo(proposal.created_at)}</span>
           </div>
           <p className="mt-1 text-sm font-medium text-foreground">{proposal.summary}</p>
         </div>
