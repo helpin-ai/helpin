@@ -522,7 +522,7 @@ export function ConversationList({
   ]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-muted/30 md:w-[300px] md:border-r dark:border-sidebar-border"
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-muted/30 md:border-r dark:border-sidebar-border"
       onKeyDownCapture={(event) => {
         // Menus and dialogs handle their own Escape; a tooltip on a toolbar
         // button must not swallow the shortcut for clearing row selection.
