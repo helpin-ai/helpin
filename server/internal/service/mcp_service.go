@@ -39,6 +39,9 @@ var (
 	ErrMCPRateLimited = errors.New("MCP rate limit reached")
 )
 
+// MCPServerVersion is the implementation version advertised during initialization and context reads.
+const MCPServerVersion = "1.3.0"
+
 const (
 	_mcpRefreshTokenTTL = 30 * 24 * time.Hour
 	_mcpCodeTTL         = 5 * time.Minute
@@ -145,6 +148,7 @@ type MCPService struct {
 	config           MCPServiceConfig
 	tools            map[string]MCPToolDefinition
 	toolSchemas      map[string]*jsonschema.Resolved
+	catalogRevision  string
 	// extensions holds tools added by RegisterToolExtensions, by name.
 	extensions map[string]MCPToolExtension
 }
@@ -201,6 +205,7 @@ func NewMCPService(
 			service.toolSchemas[tool.Name] = resolved
 		}
 	}
+	service.updateCatalogRevision()
 	return service
 }
 
@@ -264,6 +269,9 @@ func (s *MCPService) EffectiveTools(ctx context.Context, principal *model.MCPPri
 	tools := make([]MCPToolDefinition, 0, len(s.tools))
 	for _, tool := range s.tools {
 		if s.canUseTool(ctx, effective, actor, tool) {
+			if tool.Name == "get_current_context" {
+				tool.Description += " Tool catalog revision: " + s.catalogRevision + "."
+			}
 			tools = append(tools, tool)
 		}
 	}
