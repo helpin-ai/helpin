@@ -23,6 +23,7 @@ type fakeBackend struct {
 	execErr   error
 	tool      string
 	args      map[string]any
+	source    string
 	calls     int
 }
 
@@ -36,7 +37,8 @@ func (f *fakeBackend) AuthenticateBearer(_ context.Context, bearer string) (*mod
 	return f.principal, nil
 }
 
-func (f *fakeBackend) ExecuteTool(_ context.Context, _ *model.MCPPrincipal, name string, arguments json.RawMessage) (*service.MCPToolResult, error) {
+func (f *fakeBackend) ExecuteTool(ctx context.Context, _ *model.MCPPrincipal, name string, arguments json.RawMessage) (*service.MCPToolResult, error) {
+	f.source = model.MCPClientName(ctx)
 	f.calls++
 	f.tool = name
 	f.args = nil
@@ -159,6 +161,9 @@ func TestCRMRoutesMapPathsBodiesAndMethods(t *testing.T) {
 	handler := newTestHandler(t, backend, nil)
 
 	rec := do(handler, http.MethodPost, "/crm/records/upsert", `{"object_type":"company","records":[{"fields":{"name":"Acme","domain":"acme.com"}}]}`, map[string]string{"Idempotency-Key": "batch-0001"})
+	if backend.source != "API" {
+		t.Fatalf("REST write source = %q, want API", backend.source)
+	}
 	records, _ := backend.args["records"].([]any)
 	if rec.Code != http.StatusOK || backend.tool != "upsert_crm_records" || len(records) != 1 || backend.args["idempotency_key"] != "batch-0001" {
 		t.Fatalf("upsert status %d tool %q args %#v", rec.Code, backend.tool, backend.args)

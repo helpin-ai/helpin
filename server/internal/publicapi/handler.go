@@ -157,6 +157,9 @@ func (h *Handler) operation(route Route) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestDeadline)
 		defer cancel()
+		if tool.Mutating && principal.Kind == model.MCPPrincipalKindService {
+			ctx = model.WithMCPClientName(ctx, "API")
+		}
 		result, err := h.backend.ExecuteTool(ctx, principal, route.Tool, args)
 		if err != nil {
 			code, httpStatus, message := classify(err)

@@ -7,7 +7,7 @@ import (
 
 type mcpClientNameKey struct{}
 
-// WithMCPClientName carries the authenticated calling application's display name.
+// WithMCPClientName carries the activity label for the calling app or protocol.
 func WithMCPClientName(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, mcpClientNameKey{}, strings.TrimSpace(name))
 }

@@ -127,7 +127,15 @@ func (s *MCPService) executeAuthorizedMCPTool(
 	arguments json.RawMessage,
 ) (*MCPToolResult, error) {
 	if tool.Mutating {
-		ctx = model.WithMCPClientName(ctx, principal.ClientName)
+		source := principal.ClientName
+		if principal.Kind == model.MCPPrincipalKindService {
+			// A service credential identifies an account, not the calling app.
+			source = model.MCPClientName(ctx)
+			if source == "" {
+				source = "MCP"
+			}
+		}
+		ctx = model.WithMCPClientName(ctx, source)
 	}
 	if tool.CommandName != "" {
 		if err := s.requireMCPCommandDocumentAccess(ctx, principal, actor, tool, arguments); err != nil {
