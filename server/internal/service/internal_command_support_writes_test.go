@@ -131,3 +131,38 @@ func TestSupportWriteCommandsAreRegistered(t *testing.T) {
 		t.Error("the reply scope must count as a write scope, so read-only tokens refuse it")
 	}
 }
+
+func TestMCPSupportAttributionSurvivesReload(t *testing.T) {
+	f := newSupportActionsFixture(t)
+	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	commands.supportInboxService = f.inbox
+	id := f.conversation(t, 1)
+	mustExec(t, f.db, `UPDATE support_conversations SET anonymous_id = 'visitor-1' WHERE id = ?`, id)
+	for _, tc := range []struct{ tool, args, where string }{
+		{"add_support_conversation_note", `"content":"Private context"`, "message_type = 'note'"},
+		{"reply_to_support_conversation", `"content":"Hello","delivery_mode":"chat_only"`, "message_type = 'reply'"},
+		{"set_support_conversation_status", `"status":"resolved"`, "system_event_type = 'resolved'"},
+	} {
+		_, err := executeMCPCommandTool(t, commands, f.workspaceID, f.userID, tc.tool, `{"conversation_id":"`+id+`",`+tc.args+`}`)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.tool, err)
+		}
+		var msg model.SupportMessage
+		if err := f.db.Where("conversation_id = ?", id).Where(tc.where).Take(&msg).Error; err != nil {
+			t.Fatal(err)
+		}
+		var metadata map[string]any
+		if err := json.Unmarshal([]byte(msg.Metadata), &metadata); err != nil {
+			t.Fatal(err)
+		}
+		if metadata["mcp_client_name"] != "Claude" || msg.SenderUserID == nil || *msg.SenderUserID != f.userID {
+			t.Errorf("%s reloaded author = %v, metadata = %s", tc.tool, msg.SenderUserID, msg.Metadata)
+		}
+		if msg.MessageType == "reply" {
+			public := model.PublicWidgetMessage(&msg)
+			if public == nil || public.Content != "Hello" || strings.Contains(public.Metadata, "Claude") {
+				t.Errorf("unexpected customer reply: %+v", public)
+			}
+		}
+	}
+}

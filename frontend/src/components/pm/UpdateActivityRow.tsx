@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { UserAvatar } from '@/components/pm/UserAvatar';
 import { compactUpdateTime } from '@/components/pm/updateActivityTime';
@@ -25,6 +26,7 @@ interface UpdateActivityRowProps {
   occurredAt: string;
   emphasizedValues?: string[];
   detail?: string;
+  clientName?: unknown;
   humanActor?: UpdateActivityActor;
   agent?: UpdateActivityAgent;
   fallbackIcon?: ReactNode;
@@ -53,6 +55,7 @@ export function UpdateActivityRow({
   occurredAt,
   emphasizedValues = [],
   detail,
+  clientName,
   humanActor,
   agent,
   fallbackIcon,
@@ -99,13 +102,16 @@ export function UpdateActivityRow({
     </>
   );
 
-  if (onClick) {
-    return (
-      <button type="button" className={`${rowClassName} hover:bg-muted/30`} onClick={onClick}>
-        {content}
-      </button>
-    );
-  }
-
-  return <div className={rowClassName}>{content}</div>;
+  const row = onClick ? (
+    <button type="button" className={`${rowClassName} hover:bg-muted/30`} onClick={onClick}>
+      {content}
+    </button>
+  ) : <div className={rowClassName}>{content}</div>;
+  if (typeof clientName !== 'string' || !clientName) return row;
+  return (
+    <div>
+      {row}
+      <div className="-mt-2 mb-2 pl-11"><ClientSourceLabel name={clientName} /></div>
+    </div>
+  );
 }

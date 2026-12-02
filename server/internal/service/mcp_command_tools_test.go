@@ -31,7 +31,7 @@ func executeMCPCommandToolWith(t *testing.T, service *MCPService, workspaceID, u
 	if tool.CommandName == "" {
 		t.Fatalf("tool %q is not command-backed", toolName)
 	}
-	principal := &model.MCPPrincipal{WorkspaceID: workspaceID, UserID: userID}
+	principal := &model.MCPPrincipal{WorkspaceID: workspaceID, UserID: userID, ClientName: "Claude"}
 	actor := &authorization.Actor{WorkspaceID: workspaceID, UserID: userID, Role: model.RoleAdmin}
 	ctx := authorization.WithActor(context.Background(), actor)
 	return service.executeAuthorizedMCPTool(ctx, principal, actor, tool, json.RawMessage(arguments))
@@ -44,9 +44,34 @@ func TestMCPAddTaskCommentWithoutRunContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add_task_comment error = %v", err)
 	}
+	var comment model.PMComment
+	if err := env.db.Where("entity_id = ?", "task-a").Take(&comment).Error; err != nil {
+		t.Fatal(err)
+	}
+	if comment.AuthorID != env.actorID || comment.MCPClientName != "Claude" {
+		t.Fatalf("reloaded comment author = %q, client = %q", comment.AuthorID, comment.MCPClientName)
+	}
 	encoded, _ := json.Marshal(result.Data)
 	if !jsonContains(encoded, `"comment_id"`) {
 		t.Fatalf("result = %s", encoded)
+	}
+}
+
+func TestMCPTaskStateChangeAttribution(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	seedPMCommandTask(t, env.db, "task-a", env.workspaceID, "team-a", "wf-a", "state-a", "", "", 1)
+	mustExec(t, env.db, `INSERT INTO pm_workflow_states (id, workflow_id, name, state_type, position, is_default) VALUES ('next', 'wf-a', 'In progress', 'started', 1, false)`)
+	_, err := executeMCPCommandTool(t, env.service, env.workspaceID, env.actorID, "update_task_state", `{"task_id":"task-a","state_id":"next"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activity model.PMActivityLog
+	if err := env.db.Where("entity_id = ? AND actor_id = ?", "task-a", env.actorID).Take(&activity).Error; err != nil {
+		t.Fatal(err)
+	}
+	var metadata map[string]any
+	if err := json.Unmarshal(activity.Metadata, &metadata); err != nil || metadata["mcp_client_name"] != "Claude" {
+		t.Fatalf("reloaded task change metadata = %s, error = %v", activity.Metadata, err)
 	}
 }
 

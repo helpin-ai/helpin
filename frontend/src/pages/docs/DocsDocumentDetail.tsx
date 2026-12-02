@@ -88,7 +88,7 @@ import {
 } from '@/components/design-system/quiet'
 import { isAgentAvailableForTarget } from '@/lib/agentAccess'
 import { MemberPickerPopover } from '@/components/pm/MemberPickerPopover'
-import { formatAssignableMemberName } from '@/lib/assignableMembers'
+import { buildAssignableMemberNameMap, formatAssignableMemberName } from '@/lib/assignableMembers'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -485,6 +485,11 @@ export function DocsDocumentDetail({
     })),
     [accessibleTeamIds, doc?.team_id, isAdmin, workspaceAgents],
   )
+  const proposalAuthorNames = useMemo(() => {
+    const names = buildAssignableMemberNameMap(members)
+    for (const agent of workspaceAgents) names.set(agent.id, agent.name)
+    return names
+  }, [members, workspaceAgents])
   const focusedBlockId = useFocusedDocsBlockId(editorInstance)
   const focusedBlock = useMemo(
     () => blocks.find((block) => block.id === focusedBlockId) ?? null,
@@ -735,7 +740,7 @@ export function DocsDocumentDetail({
       ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
       : activeReviewProposal ?? visibleChangeProposal
     if (!proposal) return
-    if (!window.confirm("Discard Quill's proposal? You'll lose this draft.")) return
+    if (!window.confirm("Discard this proposal? You'll lose this draft.")) return
     try {
       await discardChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
       toast.success('Proposal discarded')
@@ -1733,6 +1738,7 @@ export function DocsDocumentDetail({
         ) : (
           <ProposalReviewView
             proposal={activeReviewProposal}
+            authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
             currentText={
               activeReviewProposal.scope === 'block'
@@ -1781,6 +1787,7 @@ export function DocsDocumentDetail({
           />
           {!previewVersion && (
             <InlineProposalReview
+              authorNames={proposalAuthorNames}
               editor={editorInstance}
               proposals={changeProposals}
               blocks={blocks}

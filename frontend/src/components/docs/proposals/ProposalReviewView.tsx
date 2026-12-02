@@ -1,3 +1,4 @@
+import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
 import { useEffect, useMemo, useRef } from 'react'
 import {
   ArrowLeft02Icon,
@@ -22,6 +23,7 @@ function proposalSourceHref(source: NonNullable<DocsChangeProposal['sources']>[n
 
 export function ProposalReviewView({
   proposal,
+  authorNames,
   pendingProposals,
   currentText,
   canEdit,
@@ -34,6 +36,7 @@ export function ProposalReviewView({
   onSelectProposal,
 }: {
   proposal: DocsChangeProposal
+  authorNames: ReadonlyMap<string, string>
   pendingProposals: DocsChangeProposal[]
   currentText: string
   canEdit: boolean
@@ -72,7 +75,7 @@ export function ProposalReviewView({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <MagicWand01Icon className="h-4 w-4 text-primary" />
-              <span>Quill proposed an update</span>
+              <ProposalByline proposal={proposal} authorNames={authorNames} />
               <span>·</span>
               <span>{timeAgo(proposal.created_at)}</span>
             </div>

@@ -351,6 +351,7 @@ func (DocsAISectionCandidate) TableName() string { return "docs_ai_section_candi
 // DocsChangeProposal stores an agent-authored document or block replacement
 // for review inside Docs. The document aggregate is unchanged until applied.
 type DocsChangeProposal struct {
+	MCPClientName   string          `json:"mcp_client_name,omitempty" gorm:"<-:create"`
 	ID              string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID     string          `json:"workspace_id" gorm:"type:uuid;not null;index;index:idx_docs_change_proposals_ws_doc_status,priority:1"`
 	DocumentID      string          `json:"document_id" gorm:"type:uuid;not null;index:idx_docs_change_proposals_doc_status_created,priority:1;index:idx_docs_change_proposals_ws_doc_status,priority:2"`

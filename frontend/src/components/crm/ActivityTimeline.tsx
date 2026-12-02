@@ -1,3 +1,4 @@
+import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
@@ -197,6 +198,7 @@ function ContentTimelineEntry({
           ) : null}
         </div>
 
+        {item.mcp_client_name && <ClientSourceLabel name={item.mcp_client_name} />}
         {canExpand && (
           <button
             type="button"
@@ -456,6 +458,7 @@ export function ActivityTimeline({
                   <div key={item.id} className={cn(borderless && 'px-2 sm:px-4 lg:px-8')}>
                     <UpdateActivityRow
                       label={itemPresentation.label}
+                      clientName={item.mcp_client_name}
                       occurredAt={item.occurred_at}
                       emphasizedValues={itemPresentation.emphasizedValues}
                       fallbackIcon={<Icon className="h-3.5 w-3.5" />}
@@ -488,6 +491,7 @@ export function ActivityTimeline({
                           </div>
                         )}
                       </div>
+                      {activity.mcp_client_name && <ClientSourceLabel name={activity.mcp_client_name} />}
                       {activity.subject && <p className="mt-0.5 text-sm">{activity.subject}</p>}
                       {activity.body && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{activity.body}</p>}
                     </div>

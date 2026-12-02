@@ -126,6 +126,9 @@ func (s *MCPService) executeAuthorizedMCPTool(
 	tool MCPToolDefinition,
 	arguments json.RawMessage,
 ) (*MCPToolResult, error) {
+	if tool.Mutating {
+		ctx = model.WithMCPClientName(ctx, principal.ClientName)
+	}
 	if tool.CommandName != "" {
 		if err := s.requireMCPCommandDocumentAccess(ctx, principal, actor, tool, arguments); err != nil {
 			return nil, err

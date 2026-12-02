@@ -16,6 +16,7 @@ func setupCRMRecordUpsertTest(t *testing.T) (*gorm.DB, *CRMRecordUpsertService) 
 	t.Helper()
 	db := newTestDB(t)
 	if err := db.Exec(`CREATE TABLE crm_activities (
+		mcp_client_name TEXT,
 		id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 		workspace_id TEXT NOT NULL,
 		activity_type TEXT NOT NULL DEFAULT 'note',

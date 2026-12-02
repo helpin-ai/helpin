@@ -155,6 +155,7 @@ func TestCRMSummaryService_RefreshCompanySummaryNowGeneratesSparseAccountSummary
 	db := setupCRMSummaryTestDB(t)
 	ctx := context.Background()
 	mustExecSummary(t, db, `CREATE TABLE crm_activities (
+		mcp_client_name TEXT,
 		id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, activity_type TEXT NOT NULL,
 		contact_id TEXT, company_id TEXT, deal_id TEXT, owner_member_id TEXT,
 		subject TEXT, body TEXT, occurred_at DATETIME NOT NULL, metadata BLOB

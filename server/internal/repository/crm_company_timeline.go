@@ -31,6 +31,7 @@ type crmCompanyTimelineRow struct {
 	Description     *string
 	OccurredAt      sql.NullTime
 	ActorID         *string
+	MCPClientName   string
 	ActorName       *string
 	ContactID       *string
 	ContactName     *string
@@ -174,8 +175,8 @@ WITH timeline_contacts AS (
       COALESCE(NULLIF(a.subject, ''), INITCAP(a.activity_type)) AS title,
       NULLIF(a.body, '') AS description,
       a.occurred_at,
-      COALESCE(wm.id::text, eu.id::text) AS actor_id,
-      COALESCE(NULLIF(wm.display_name, ''), NULLIF(eu.full_name, '')) AS actor_name,
+      CASE WHEN NULLIF(a.mcp_client_name, '') IS NOT NULL THEN eu.id::text ELSE COALESCE(wm.id::text, eu.id::text) END AS actor_id,
+      CASE WHEN NULLIF(a.mcp_client_name, '') IS NOT NULL THEN COALESCE(NULLIF(eu.full_name, ''), eu.email) ELSE COALESCE(NULLIF(wm.display_name, ''), NULLIF(eu.full_name, '')) END AS actor_name,
       c.id::text AS contact_id,
       NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), '') AS contact_name,
       CASE WHEN COALESCE(a.metadata->>'meeting_id', '') <> '' THEN 'meeting' END AS entity_type,
@@ -187,7 +188,8 @@ WITH timeline_contacts AS (
       CASE
         WHEN COALESCE(a.metadata->>'event_type', '') = 'crm_enrichment_applied' THEN 'system'
         ELSE a.activity_type
-      END AS filter_key
+      END AS filter_key,
+      a.mcp_client_name AS mcp_client_name
     FROM crm_activities a
     LEFT JOIN crm_contacts c ON c.id = a.contact_id
     LEFT JOIN workspace_members wm ON wm.id = a.owner_member_id
@@ -224,7 +226,8 @@ WITH timeline_contacts AS (
       NULL::text,
       false,
       false,
-      'email'
+      'email',
+      NULL::text
     FROM crm_email_messages m
     LEFT JOIN crm_email_message_contacts mc ON mc.message_id = m.id AND mc.workspace_id = m.workspace_id
     LEFT JOIN timeline_contacts cc ON cc.id = mc.contact_id
@@ -257,7 +260,8 @@ WITH timeline_contacts AS (
       NULL::text,
       false,
       false,
-      'meeting'
+      'meeting',
+      NULL::text
     FROM crm_calendar_events ce
     LEFT JOIN timeline_contacts cc ON jsonb_exists(ce.contact_ids, cc.id::text)
     LEFT JOIN crm_contacts c ON c.id = cc.id
@@ -301,7 +305,8 @@ WITH timeline_contacts AS (
       COALESCE(NULLIF(w.workspace_key, ''), 'TASK') || '-' || pt.display_id::text,
       false,
       false,
-      'task'
+      'task',
+      pal.metadata->>'mcp_client_name'
     FROM pm_activity_log pal
     JOIN related_tasks rt ON rt.id = pal.entity_id
     JOIN pm_tasks pt ON pt.id = pal.entity_id
@@ -337,7 +342,8 @@ WITH timeline_contacts AS (
       d.display_id,
       false,
       false,
-      'deal'
+      'deal',
+      pal.metadata->>'mcp_client_name'
     FROM pm_activity_log pal
     JOIN related_deals rd ON rd.id = pal.entity_id
     JOIN crm_deals d ON d.id = pal.entity_id
@@ -382,7 +388,8 @@ WITH timeline_contacts AS (
       d.display_id,
       false,
       false,
-      'deal'
+      'deal',
+      NULL::text
     FROM related_deals rd
     JOIN crm_deals d ON d.id = rd.id AND d.workspace_id = @workspace_id
     LEFT JOIN crm_pipeline_stages s ON s.id = d.stage_id
@@ -424,7 +431,8 @@ WITH timeline_contacts AS (
       sc.display_id::text,
       false,
       false,
-      'support'
+      'support',
+      NULL::text
     FROM support_events se
     JOIN related_support rs ON rs.id = se.conversation_id
     JOIN support_conversations sc ON sc.id = se.conversation_id
@@ -456,7 +464,8 @@ WITH timeline_contacts AS (
       sc.display_id::text,
       false,
       false,
-      'support'
+      'support',
+      NULL::text
     FROM related_support rs
     JOIN support_conversations sc ON sc.id = rs.id AND sc.workspace_id = @workspace_id
     LEFT JOIN crm_contacts c ON c.id = sc.crm_contact_id
@@ -470,7 +479,7 @@ WITH timeline_contacts AS (
 )
 SELECT id, kind, event_type, source_type, source_id, title, description, occurred_at,
        actor_id, actor_name, contact_id, contact_name, entity_type, entity_id,
-       entity_name, entity_display_id, can_edit, can_delete
+       entity_name, entity_display_id, can_edit, can_delete, mcp_client_name
 FROM candidates
 WHERE (@filter = 'all' OR filter_key = @filter)
   AND (` + crmCompanyTimelineCursorClause + `
@@ -507,7 +516,8 @@ func mapCRMCompanyTimelineRows(rows []crmCompanyTimelineRow) []model.CRMCompanyT
 		item := model.CRMCompanyTimelineItem{
 			ID: row.ID, Kind: row.Kind, EventType: row.EventType,
 			SourceType: row.SourceType, SourceID: row.SourceID,
-			Title: row.Title, Description: row.Description, OccurredAt: row.OccurredAt.Time,
+			MCPClientName: row.MCPClientName,
+			Title:         row.Title, Description: row.Description, OccurredAt: row.OccurredAt.Time,
 			CanEdit: row.CanEdit, CanDelete: row.CanDelete,
 		}
 		if row.ActorID != nil || row.ActorName != nil {
@@ -582,7 +592,8 @@ func (r *CRMCompanyTimelineRepository) listPortable(
 		items = append(items, model.CRMCompanyTimelineItem{
 			ID: "activity:" + activity.ID, Kind: kind, EventType: eventType,
 			SourceType: "crm_activity", SourceID: activity.ID,
-			Title: timelineStringValue(activity.Subject), Description: activity.Body,
+			MCPClientName: activity.MCPClientName,
+			Title:         timelineStringValue(activity.Subject), Description: activity.Body,
 			OccurredAt: activity.OccurredAt, CanEdit: !immutable, CanDelete: !immutable,
 		})
 	}

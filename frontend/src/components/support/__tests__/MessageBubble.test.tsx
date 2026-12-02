@@ -62,6 +62,18 @@ function renderBubble(
 }
 
 describe('MessageBubble', () => {
+  it.each(['reply', 'note', 'system'] as const)('shows the calling app on a teammate %s', (messageType) => {
+    const rendered = renderBubble({
+      id: 'm', workspace_id: 'ws', conversation_id: 'c', sender_type: 'user', sender_display_name: 'Ada',
+      message_type: messageType, system_event_type: messageType === 'system' ? 'resolved' : undefined,
+      is_internal: messageType === 'note', content: 'Updated', metadata: JSON.stringify({ mcp_client_name: 'ChatGPT' }),
+      created_at: '2026-09-24T10:00:00Z', updated_at: '2026-09-24T10:00:00Z',
+    });
+    try {
+      expect(rendered.container.textContent).toContain('via ChatGPT');
+    } finally { rendered.cleanup(); }
+  });
+
   it('attributes a private Telegram message to its own channel after a merge', () => {
     const rendered = renderBubble({
       id: 'telegram-dm', workspace_id: 'ws', conversation_id: 'merged', via_channel: 'telegram',

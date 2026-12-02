@@ -43,16 +43,20 @@ function TaskSystemUpdateRow({
   const agentActivity = taskUpdateAgentPresentation(entry, linkedRun);
   const label = agentActivity?.title ?? taskUpdateEventLabel(entry, linkedRun);
   const fromSlack = entry.activity?.metadata?.via === 'slack';
-  const showActor = fromSlack || (agentActivity && !agentActivity.automated && entry.kind === 'change');
+  const sourceName = entry.activity?.metadata?.mcp_client_name;
+  const clientName = typeof sourceName === 'string' ? sourceName : undefined;
+  const hasSource = fromSlack || !!clientName;
+  const showActor = hasSource || (agentActivity && !agentActivity.automated && entry.kind === 'change');
   const humanActor = showActor ? entry.actor : undefined;
   const humanActorName = humanActor?.full_name?.trim() || humanActor?.email?.trim() || '';
   return (
     <div>
       <UpdateActivityRow
-        label={fromSlack && humanActorName ? `${humanActorName} · ${label}` : label}
+        label={hasSource && humanActorName ? `${humanActorName} · ${label}` : label}
         occurredAt={entry.occurred_at}
         emphasizedValues={[humanActorName, agentActivity?.agentName ?? '']}
         detail={agentActivity?.detail}
+        clientName={clientName}
         humanActor={humanActor}
         agent={agentActivity ? { name: agentActivity.agentName, presetKey: agentActivity.agentPresetKey } : undefined}
         fallbackIcon={entry.kind === 'git' ? <GitBranchIcon className="h-3.5 w-3.5" /> : undefined}
