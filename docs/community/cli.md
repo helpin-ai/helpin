@@ -18,6 +18,15 @@ This lists up to five conversations you can access. For an AI assistant or scrip
 
 If the executable is outside your `PATH`, use the command printed by the downloader.
 
+### Check for a newer CLI
+
+Run `helpin version --check` to compare your installed binary with the latest
+published standalone CLI release. AI assistants can run
+`helpin version --check --json` and look for `"status":"update_available"`.
+Use the returned `release_url` to download the binary and verify its checksum.
+Ordinary `helpin version` works offline. Source builds and Community bundle
+builds report `unknown` when checked against standalone CLI releases.
+
 ## Look up tasks linked to a support conversation
 
 For linked tasks, your token also needs PM read access. Use a conversation ID from the list.
