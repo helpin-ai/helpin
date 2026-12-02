@@ -33,27 +33,39 @@ func (a *app) latestReleaseTag(requested string) (string, error) {
 		}
 		return requested, nil
 	}
-	resp, err := a.client.Get("https://api.github.com/repos/helpin-ai/helpin/releases?per_page=100")
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("cannot discover a published Community release (HTTP %d); use --version", resp.StatusCode)
-	}
-	var releases []struct {
-		Tag   string `json:"tag_name"`
-		Draft bool   `json:"draft"`
-	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&releases); err != nil {
-		return "", err
-	}
-	for _, release := range releases {
-		if !release.Draft && tagPattern.MatchString(release.Tag) {
-			return release.Tag, nil
+	return a.findPublishedRelease("Community", tagPattern.MatchString)
+}
+
+// GitHub interleaves releases for several Helpin products on the same feed.
+func (a *app) findPublishedRelease(product string, matches func(string) bool) (string, error) {
+	const feed = "https://api.github.com/repos/helpin-ai/helpin/releases?per_page=100"
+	for page := 1; ; page++ {
+		resp, err := a.client.Get(feed + "&page=" + strconv.Itoa(page))
+		if err != nil {
+			return "", err
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return "", fmt.Errorf("cannot discover a published %s release (HTTP %d)", product, resp.StatusCode)
+		}
+		var releases []struct {
+			Tag   string `json:"tag_name"`
+			Draft bool   `json:"draft"`
+		}
+		err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&releases)
+		resp.Body.Close()
+		if err != nil {
+			return "", err
+		}
+		for _, release := range releases {
+			if !release.Draft && matches(release.Tag) {
+				return release.Tag, nil
+			}
+		}
+		if !strings.Contains(resp.Header.Get("Link"), `rel="next"`) {
+			return "", fmt.Errorf("no published %s release is available", product)
 		}
 	}
-	return "", errors.New("no published Community release is available yet; see the Community source-build guide")
 }
 
 func download(client *http.Client, url, destination string, limit int64) error {
