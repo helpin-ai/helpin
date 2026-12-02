@@ -64,7 +64,7 @@ func (h *NotificationHandler) GetUnreadCount(w http.ResponseWriter, r *http.Requ
 	userID := middleware.GetUserID(r.Context())
 	workspaceID := getWorkspaceID(r)
 
-	count, err := h.notifService.UnreadCount(r.Context(), userID, workspaceID, r.URL.Query().Get("timezone"))
+	count, err := h.notifService.UnreadCount(r.Context(), userID, workspaceID, timezoneHint(r))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to get unread count")
 		return
@@ -234,4 +234,14 @@ func (h *NotificationHandler) IsFollowing(w http.ResponseWriter, r *http.Request
 	}
 
 	writeJSON(w, http.StatusOK, map[string]bool{"following": following})
+}
+
+// timezoneHint returns the browser timezone used to initialize a user's
+// notification settings. A "view as user" session sends the operator's
+// timezone, so it never initializes the customer's settings.
+func timezoneHint(r *http.Request) string {
+	if middleware.IsImpersonating(r.Context()) {
+		return ""
+	}
+	return r.URL.Query().Get("timezone")
 }

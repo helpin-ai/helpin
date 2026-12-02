@@ -1,3 +1,4 @@
+import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor as TiptapEditor } from '@tiptap/react'
@@ -10,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { NwdiagBlock } from '@/components/editor/NwdiagBlock'
 import { MermaidBlock } from '@/components/editor/MermaidBlock'
-import { cn, timeAgo } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { buildMarkdownDiff } from '@/lib/markdownDiff'
 import { parseHelpinReference } from '@/lib/helpinReferences'
 import { automationService } from '@/lib/services/automationService'
@@ -172,6 +173,7 @@ function TextDiff({ baseText, proposedText }: { baseText: string; proposedText: 
 
 function InlineProposalCard({
   proposal,
+  authorNames,
   block,
   canEdit,
   applying,
@@ -181,6 +183,7 @@ function InlineProposalCard({
   onDiscard,
 }: {
   proposal: DocsChangeProposal
+  authorNames: ReadonlyMap<string, string>
   block: DocsBlock | undefined
   canEdit: boolean
   applying: boolean
@@ -203,9 +206,7 @@ function InlineProposalCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <MagicWand01Icon className="h-3.5 w-3.5 text-primary" />
-            <span>Quill proposed an update</span>
-            <span>·</span>
-            <span>{timeAgo(proposal.created_at)}</span>
+            <ProposalByline proposal={proposal} authorNames={authorNames} />
           </div>
           <p className="mt-1 text-sm font-medium text-foreground">{proposal.summary}</p>
         </div>
@@ -255,6 +256,7 @@ function InlineProposalCard({
 export function InlineProposalReview({
   editor,
   proposals,
+  authorNames,
   blocks,
   canEdit,
   applyingProposalId,
@@ -265,6 +267,7 @@ export function InlineProposalReview({
 }: {
   editor: TiptapEditor | null
   proposals: DocsChangeProposal[]
+  authorNames: ReadonlyMap<string, string>
   blocks: DocsBlock[]
   canEdit: boolean
   applyingProposalId: string | null
@@ -320,6 +323,7 @@ export function InlineProposalReview({
         createPortal(
           <InlineProposalCard
             proposal={proposal}
+            authorNames={authorNames}
             block={blocksById.get(anchor.blockId)}
             canEdit={canEdit}
             applying={applyingProposalId === proposal.id}

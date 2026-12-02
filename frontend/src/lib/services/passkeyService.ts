@@ -13,6 +13,7 @@ import type {
   PasskeyListResponse,
   PasskeyOptionsResponse,
 } from '@/lib/types';
+import { impersonationRequestInit } from '@helpin-ai/support-core';
 
 type ApiResult<T> = {
   data: T | null;
@@ -33,14 +34,14 @@ function unwrapPublicKeyOptions<T>(options: unknown): T {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<ApiResult<T>> {
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await fetch(`${API_BASE}${path}`, impersonationRequestInit({
       ...options,
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...options.headers,
       },
-    });
+    }));
 
     if (!response.ok) {
       const payload = await response.json().catch(() => ({ error: response.statusText }));

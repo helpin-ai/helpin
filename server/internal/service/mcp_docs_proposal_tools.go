@@ -318,6 +318,9 @@ func mcpProposalState(proposal *model.DocsChangeProposal, includeContent bool) m
 		"created_by":  proposal.CreatedBy,
 		"created_at":  proposal.CreatedAt,
 	}
+	if proposal.MCPClientName != "" {
+		state["mcp_client_name"] = proposal.MCPClientName
+	}
 	if proposal.BlockID != nil {
 		state["block_id"] = *proposal.BlockID
 		state["revision"] = proposal.Revision

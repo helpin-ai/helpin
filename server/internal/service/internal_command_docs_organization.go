@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/commandtools"
@@ -55,7 +56,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			if err := json.Unmarshal(input, &req); err != nil {
 				return nil, fmt.Errorf("parse create collection input: %w", err)
 			}
-			space, err := s.docsSpaceService.GetUnfiltered(ctx, strings.TrimSpace(req.SpaceID))
+			space, err := s.docsSpaceService.Get(ctx, strings.TrimSpace(req.SpaceID), commandDocsActor(meta))
 			if err != nil {
 				return nil, err
 			}
@@ -90,7 +91,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			if err := json.Unmarshal(input, &req); err != nil {
 				return nil, fmt.Errorf("parse update space input: %w", err)
 			}
-			space, err := s.docsSpaceService.GetUnfiltered(ctx, strings.TrimSpace(req.SpaceID))
+			space, err := s.docsSpaceService.Get(ctx, strings.TrimSpace(req.SpaceID), commandDocsActor(meta))
 			if err != nil {
 				return nil, err
 			}
@@ -133,7 +134,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 				if s.docsSpaceService == nil {
 					return nil, fmt.Errorf("docs space service is not available")
 				}
-				space, err := s.docsSpaceService.GetUnfiltered(ctx, collection.SpaceID)
+				space, err := s.docsSpaceService.Get(ctx, collection.SpaceID, commandDocsActor(meta))
 				if err != nil {
 					return nil, err
 				}
@@ -177,7 +178,14 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			if document == nil || document.WorkspaceID != meta.WorkspaceID {
 				return nil, errCommandNotFound("document")
 			}
-			space, err := s.docsSpaceService.GetUnfiltered(ctx, strings.TrimSpace(req.SpaceID))
+			source, err := s.docsSpaceService.Get(ctx, document.SpaceID, commandDocsActor(meta))
+			if err != nil {
+				return nil, err
+			}
+			if source == nil {
+				return nil, errCommandNotFound("document")
+			}
+			space, err := s.docsSpaceService.Get(ctx, strings.TrimSpace(req.SpaceID), commandDocsActor(meta))
 			if err != nil {
 				return nil, err
 			}
@@ -195,6 +203,9 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 				if collection == nil || collection.WorkspaceID != meta.WorkspaceID || collection.SpaceID != space.ID {
 					return nil, fmt.Errorf("collection not found in target space")
 				}
+			}
+			if actor := commandDocsActor(meta); actor != nil {
+				ctx = authorization.WithActor(ctx, actor)
 			}
 			updated, err := s.docsDocumentService.Move(ctx, document.ID, model.MoveDocsDocumentRequest{SpaceID: space.ID, CollectionID: req.CollectionID})
 			if err != nil {
@@ -232,13 +243,19 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 				Name       string   `json:"name"`
 				Slug       string   `json:"slug"`
 				Type       string   `json:"type"`
+				Audience   string   `json:"helpcenter_audience,omitempty"`
 				Visibility string   `json:"visibility"`
 				IsSystem   bool     `json:"is_system,omitempty"`
 				TeamIDs    []string `json:"team_ids,omitempty"`
 			}
 			rows := make([]spaceRow, 0, len(spaces))
 			for _, space := range spaces {
+				var audience string
+				if space.Type == model.SpaceTypeExternalCapable {
+					audience = space.HelpcenterAudience
+				}
 				rows = append(rows, spaceRow{
+					Audience:   audience,
 					ID:         space.ID,
 					Name:       space.Name,
 					Slug:       space.Slug,
@@ -295,7 +312,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			}
 			rows := make([]collectionRow, 0, len(collections))
 			for _, collection := range collections {
-				if spaceID != "" && collection.SpaceID != spaceID {
+				if (spaceID != "" && collection.SpaceID != spaceID) || !slackDocsScopeFrom(ctx).hasSpace(collection.SpaceID) {
 					continue
 				}
 				rows = append(rows, collectionRow{

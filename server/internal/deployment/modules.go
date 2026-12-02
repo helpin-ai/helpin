@@ -34,6 +34,10 @@ func ParseModules(raw string) ([]model.ModuleID, error) {
 // APIModule classifies product endpoints, including the existing PM agent API.
 // Internal callbacks and shared account settings have no deployment-module gate.
 func APIModule(path string) model.ModuleID {
+	// Admin playground endpoints expose a subset of the same workspace operations.
+	if productPath, ok := strings.CutPrefix(path, "/api/admin/playground/"); ok {
+		path = "/api/" + productPath
+	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(path, "/api/"), "/"), "/")
 	if len(parts) == 0 {
 		return ""

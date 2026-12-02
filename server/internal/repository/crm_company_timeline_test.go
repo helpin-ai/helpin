@@ -75,6 +75,7 @@ func TestCRMCompanyTimelinePortableOrderingFilteringAndCursor(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 	if err := db.Exec(`CREATE TABLE crm_activities (
+        mcp_client_name TEXT,
         id TEXT PRIMARY KEY,
         workspace_id TEXT NOT NULL,
         activity_type TEXT NOT NULL,
@@ -100,12 +101,13 @@ func TestCRMCompanyTimelinePortableOrderingFilteringAndCursor(t *testing.T) {
 	for index := range subjects {
 		subject := subjects[index]
 		activity := model.CRMActivity{
-			ID:           string(rune('a' + index)),
-			WorkspaceID:  workspaceID,
-			CompanyID:    &companyID,
-			ActivityType: types[index],
-			Subject:      &subject,
-			OccurredAt:   base.Add(-time.Duration(index) * time.Hour),
+			MCPClientName: "Codex",
+			ID:            string(rune('a' + index)),
+			WorkspaceID:   workspaceID,
+			CompanyID:     &companyID,
+			ActivityType:  types[index],
+			Subject:       &subject,
+			OccurredAt:    base.Add(-time.Duration(index) * time.Hour),
 		}
 		if err := db.Create(&activity).Error; err != nil {
 			t.Fatalf("create activity: %v", err)
@@ -117,7 +119,7 @@ func TestCRMCompanyTimelinePortableOrderingFilteringAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list first page: %v", err)
 	}
-	if len(first) != 2 || first[0].Title != "Newest note" || first[1].Title != "Call" {
+	if len(first) != 2 || first[0].MCPClientName != "Codex" || first[0].Title != "Newest note" || first[1].Title != "Call" {
 		t.Fatalf("unexpected first page: %#v", first)
 	}
 
@@ -147,6 +149,7 @@ func TestCRMCompanyTimelinePortableIncludesLinkedContactAndDealActivity(t *testi
 		t.Fatalf("open database: %v", err)
 	}
 	if err := db.Exec(`CREATE TABLE crm_activities (
+		mcp_client_name TEXT,
 		id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, activity_type TEXT NOT NULL,
 		contact_id TEXT, company_id TEXT, deal_id TEXT, owner_member_id TEXT,
 		subject TEXT, body TEXT, occurred_at DATETIME NOT NULL, metadata TEXT,
@@ -194,6 +197,7 @@ func TestCRMContactTimelinePortableScopesActivitiesDirectlyToContact(t *testing.
 		t.Fatalf("open database: %v", err)
 	}
 	if err := db.Exec(`CREATE TABLE crm_activities (
+        mcp_client_name TEXT,
         id TEXT PRIMARY KEY,
         workspace_id TEXT NOT NULL,
         activity_type TEXT NOT NULL,
@@ -245,6 +249,7 @@ func TestCRMDealTimelinePortableScopesActivitiesDirectlyToDeal(t *testing.T) {
 		t.Fatalf("open database: %v", err)
 	}
 	if err := db.Exec(`CREATE TABLE crm_activities (
+        mcp_client_name TEXT,
         id TEXT PRIMARY KEY,
         workspace_id TEXT NOT NULL,
         activity_type TEXT NOT NULL,

@@ -1,4 +1,4 @@
-import { HelpCircleIcon, Logout01Icon, Setting07Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
+import { HelpCircleIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
@@ -40,6 +40,8 @@ type SidebarAccountMenuProps = {
   onWorkspaces: () => void;
   onGetHelp?: () => void;
   onSignOut: () => void;
+  /** Admin console URL; shown only to platform admins on deployments that have one. */
+  adminConsoleUrl?: string;
 };
 
 function getPresenceColor(status: SupportPresence['status']) {
@@ -59,6 +61,7 @@ export function SidebarAccountMenu({
   onWorkspaces,
   onGetHelp,
   onSignOut,
+  adminConsoleUrl,
 }: SidebarAccountMenuProps) {
   const avatarSrc = resolveTeamMemberAvatarSrc({
     avatarUrl: user?.avatar_url,
@@ -154,6 +157,14 @@ export function SidebarAccountMenu({
           <UserGroupIcon className="h-4 w-4" />
           <span>All Workspaces</span>
         </DropdownMenuItem>
+        {adminConsoleUrl && (
+          <DropdownMenuItem asChild>
+            <a href={adminConsoleUrl} target="_blank" rel="noopener noreferrer">
+              <Shield01Icon className="h-4 w-4" />
+              <span>Admin console</span>
+            </a>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {onGetHelp && <DropdownMenuItem onClick={onGetHelp}>
           <HelpCircleIcon className="h-4 w-4" />

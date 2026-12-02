@@ -111,7 +111,8 @@ func seedMCPAgentRunTargetAgent(t *testing.T, db *gorm.DB, id, name, presetKey s
 
 func (e *mcpAgentRunTargetEnv) start(arguments string) (*MCPToolResult, error) {
 	e.t.Helper()
-	return e.service.executeSpecialMCPTool(context.Background(), e.principal, e.actor, "start_agent_run", json.RawMessage(arguments))
+	return e.service.executeAuthorizedMCPTool(context.Background(), e.principal, e.actor,
+		MCPToolDefinition{Name: "start_agent_run", Mutating: true}, json.RawMessage(arguments))
 }
 
 func mcpToolErrorCode(err error) string {
@@ -158,6 +159,25 @@ func TestMCPStartAgentRunTaskAndEpicTargets(t *testing.T) {
 				t.Fatalf("start_agent_run data = %#v, want a run_id", result.Data)
 			}
 		})
+	}
+}
+
+func TestMCPServiceAccountAgentRunSource(t *testing.T) {
+	env := setupMCPAgentRunTargetTest(t)
+	env.principal.Kind = model.MCPPrincipalKindService
+	env.principal.ConnectionID = ""
+	env.principal.ServicePrincipalID = "service-1"
+	env.principal.ClientName = "Workflow account"
+	_, err := env.start(`{"agent_id":"agent-sub","target_type":"task","target_id":"task-1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attribution model.MCPAgentRunAttribution
+	if err := env.db.Where("service_principal_id = ?", env.principal.ServicePrincipalID).Take(&attribution).Error; err != nil {
+		t.Fatal(err)
+	}
+	if attribution.ClientName != "MCP" {
+		t.Errorf("run source = %q, want MCP", attribution.ClientName)
 	}
 }
 

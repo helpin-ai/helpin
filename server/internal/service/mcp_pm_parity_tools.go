@@ -122,6 +122,9 @@ func mcpCommentView(comment model.CommentWithAuthor) map[string]any {
 		"resolved_at": comment.Comment.ResolvedAt,
 		"created_at":  comment.Comment.CreatedAt,
 	}
+	if comment.Comment.MCPClientName != "" {
+		view["mcp_client_name"] = comment.Comment.MCPClientName
+	}
 	if comment.Comment.AgentName != "" {
 		view["agent_name"] = comment.Comment.AgentName
 	}

@@ -45,6 +45,7 @@ import type {
   UpdateWorkspaceSkillRequest,
   WorkspaceSkillResponse,
 } from '../pmTypes';
+import { impersonationRequestInit } from '@helpin-ai/support-core';
 
 const qs = (workspaceId: string) => `?workspace_id=${encodeURIComponent(workspaceId)}`;
 
@@ -122,11 +123,11 @@ export const automationService = {
     formData.append('archive', file);
     if (sourceRuntime) formData.append('source_runtime', sourceRuntime);
     try {
-      const res = await fetch(`${API_BASE}/automation/library/skills/import${qs(workspaceId)}`, {
+      const res = await fetch(`${API_BASE}/automation/library/skills/import${qs(workspaceId)}`, impersonationRequestInit({
         method: 'POST',
         credentials: 'include',
         body: formData,
-      });
+      }));
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
         return { data: null, error: err.error || res.statusText };

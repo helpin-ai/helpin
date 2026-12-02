@@ -184,6 +184,10 @@ func (g *fakeBillingGateway) EnsureCustomer(ctx context.Context, orgID, email st
 	return "cus_test", nil
 }
 
+func (g *fakeBillingGateway) SyncCustomerEmail(ctx context.Context, customerID string, oldEmails []string, newEmail string) (bool, error) {
+	return false, nil
+}
+
 func (g *fakeBillingGateway) ListPaymentMethods(ctx context.Context, customerID string) ([]StripePaymentMethod, error) {
 	return nil, nil
 }

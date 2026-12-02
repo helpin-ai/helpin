@@ -1,0 +1,8 @@
+/admin/chat-playground /chat-playground 301
+/admin/email-queue /email/inbound 301
+/admin/webhook-events /email/webhooks 301
+/admin/email-diagnostics /email/diagnostics 301
+/admin/login /sign-in 301
+/admin / 301
+/admin/ / 301
+/* /admin.html 200

@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,9 @@ type fakeBillingGateway struct {
 	resumes          []BillingSubscriptionCancelInput
 	checkoutSession  *BillingCheckoutSession
 	cancelErr        error
+	// customerEmails holds each fake Stripe customer's email by id.
+	customerEmails   map[string]string
+	customerEmailErr map[string]error
 }
 
 func (g *fakeBillingGateway) CreateCheckoutSession(ctx context.Context, input BillingCheckoutInput) (string, error) {
@@ -83,6 +87,17 @@ func (g *fakeBillingGateway) ResumeSubscription(ctx context.Context, input Billi
 
 func (g *fakeBillingGateway) EnsureCustomer(ctx context.Context, orgID, email string) (string, error) {
 	return "cus_test", nil
+}
+
+func (g *fakeBillingGateway) SyncCustomerEmail(ctx context.Context, customerID string, oldEmails []string, newEmail string) (bool, error) {
+	if g.customerEmailErr[customerID] != nil {
+		return false, g.customerEmailErr[customerID]
+	}
+	if g.customerEmails == nil || !slices.ContainsFunc(oldEmails, func(source string) bool { return strings.EqualFold(g.customerEmails[customerID], source) }) {
+		return false, nil
+	}
+	g.customerEmails[customerID] = newEmail
+	return true, nil
 }
 
 func (g *fakeBillingGateway) ListPaymentMethods(ctx context.Context, customerID string) ([]StripePaymentMethod, error) {

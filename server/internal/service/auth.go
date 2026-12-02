@@ -300,17 +300,32 @@ func (s *AuthService) SignInWithGoogle(ctx context.Context, identity GoogleIdent
 			s.customerIOIdentity.TrackUserSignedUp(ctx, user, "google")
 		}
 	} else {
-		if user.GoogleSubject == nil || *user.GoogleSubject == "" {
-			user, err = s.userRepo.LinkGoogleSubject(ctx, user.ID, subject)
+		err = s.userRepo.WithTx(ctx, func(repo *repository.UserRepository, _ *gorm.DB) error {
+			current, err := repo.GetByIDForUpdate(ctx, user.ID)
 			if err != nil {
-				return nil, err
+				return err
 			}
-		}
-		if user.EmailVerifiedAt == nil {
-			user, err = s.userRepo.MarkEmailVerified(ctx, user.ID, now)
-			if err != nil {
-				return nil, err
+			if err := checkUserActive(current); err != nil {
+				return err
 			}
+			if !strings.EqualFold(current.Email, email) {
+				return ErrInvalidCredentials
+			}
+			if current.EmailVerifiedAt == nil {
+				return ErrEmailVerificationPending
+			}
+			if current.GoogleSubject != nil && *current.GoogleSubject != "" {
+				if *current.GoogleSubject != subject {
+					return ErrInvalidCredentials
+				}
+				user = current
+				return nil
+			}
+			user, err = repo.LinkGoogleSubject(ctx, current.ID, subject)
+			return err
+		})
+		if err != nil {
+			return nil, err
 		}
 		if s.customerIOIdentity != nil {
 			s.customerIOIdentity.SyncUser(ctx, user)
@@ -332,12 +347,13 @@ func (s *AuthService) SignInWithGoogle(ctx context.Context, identity GoogleIdent
 // CreateOAuthMobileHandoff creates a short-lived, single-use code for moving
 // an authenticated OAuth result from the system browser into the native app.
 // Only the raw code leaves the service; the database stores its SHA-256 hash.
-func (s *AuthService) CreateOAuthMobileHandoff(ctx context.Context, userID string) (string, error) {
+func (s *AuthService) CreateOAuthMobileHandoff(ctx context.Context, accessToken string) (string, error) {
 	if s.oauthMobileHandoffRepo == nil {
 		return "", fmt.Errorf("oauth mobile handoff is not configured")
 	}
-	if strings.TrimSpace(userID) == "" {
-		return "", fmt.Errorf("%w: user_id is required", ErrBadRequest)
+	claims, err := s.jwtManager.ValidateToken(accessToken)
+	if err != nil || !claims.IsAppToken() || claims.TokenUse != auth.TokenUseAccess {
+		return "", ErrInvalidOAuthHandoff
 	}
 
 	rawCode, codeHash, err := generateOAuthMobileHandoffCode()
@@ -345,10 +361,17 @@ func (s *AuthService) CreateOAuthMobileHandoff(ctx context.Context, userID strin
 		return "", err
 	}
 	now := time.Now().UTC()
-	if err := s.oauthMobileHandoffRepo.Create(ctx, &model.OAuthMobileHandoff{
-		UserID:    userID,
-		CodeHash:  codeHash,
-		ExpiresAt: now.Add(oauthMobileHandoffTTL),
+	if err := s.userRepo.WithTx(ctx, func(repo *repository.UserRepository, tx *gorm.DB) error {
+		user, err := repo.GetByIDForUpdate(ctx, claims.UserID)
+		if err != nil {
+			return err
+		}
+		if user == nil || user.SuspendedAt != nil || claims.RevokedBy(user.SessionsRevokedAt) {
+			return ErrInvalidOAuthHandoff
+		}
+		return repository.NewOAuthMobileHandoffRepository(tx).Create(ctx, &model.OAuthMobileHandoff{
+			UserID: user.ID, MFASatisfied: claims.MFASatisfied, CodeHash: codeHash, CreatedAt: now, ExpiresAt: now.Add(oauthMobileHandoffTTL),
+		})
 	}); err != nil {
 		return "", err
 	}
@@ -359,8 +382,7 @@ func (s *AuthService) CreateOAuthMobileHandoff(ctx context.Context, userID strin
 }
 
 // ExchangeOAuthMobileHandoff consumes a native OAuth handoff and issues a
-// regular session. Google authentication satisfies MFA in the same way as the
-// existing browser callback.
+// regular session with the assurance established by the original sign-in.
 func (s *AuthService) ExchangeOAuthMobileHandoff(ctx context.Context, rawCode string) (*model.AuthResponse, error) {
 	if s.oauthMobileHandoffRepo == nil {
 		return nil, fmt.Errorf("oauth mobile handoff is not configured")
@@ -382,11 +404,11 @@ func (s *AuthService) ExchangeOAuthMobileHandoff(ctx context.Context, rawCode st
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
+	if user == nil || (user.SessionsRevokedAt != nil && !handoff.CreatedAt.After(*user.SessionsRevokedAt)) {
 		return nil, ErrInvalidOAuthHandoff
 	}
 
-	accessToken, refreshToken, err := s.generateTokenPairForUser(user, true, true)
+	accessToken, refreshToken, err := s.generateTokenPairForUser(user, true, handoff.MFASatisfied)
 	if err != nil {
 		return nil, fmt.Errorf("generate oauth mobile session: %w", err)
 	}
@@ -465,6 +487,10 @@ func (s *AuthService) Signin(ctx context.Context, req model.SigninRequest) (*mod
 		s.logger.InfoContext(ctx, "signin failed invalid password", "user_id", user.ID, "email", req.Email)
 		return nil, ErrInvalidCredentials
 	}
+	if err := checkUserActive(user); err != nil {
+		s.logger.InfoContext(ctx, "signin refused for suspended account", "user_id", user.ID)
+		return nil, err
+	}
 	if user.SignupVerificationPending && user.EmailVerifiedAt == nil {
 		// The password proves this is the account holder, so a fresh link is
 		// safe to send.
@@ -484,7 +510,7 @@ func (s *AuthService) Signin(ctx context.Context, req model.SigninRequest) (*mod
 			return nil, ErrTwoFAUnavailable
 		}
 
-		twoFAToken, err := s.jwtManager.Generate2FAToken(user.ID, user.Email, req.RememberMe)
+		twoFAToken, err := s.jwtManager.Generate2FAToken(user.ID, user.Email, req.RememberMe, user.SessionVersion())
 		if err != nil {
 			s.logger.ErrorContext(ctx, "failed to generate 2fa token after signin", "user_id", user.ID, "error", err)
 			return nil, fmt.Errorf("generate 2fa token: %w", err)
@@ -534,6 +560,14 @@ func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) (*model.
 		if tokenRow == nil {
 			return fmt.Errorf("verification link is invalid or has expired")
 		}
+		txUserRepo := repository.NewUserRepository(tx)
+		account, err := txUserRepo.GetByIDForUpdate(ctx, tokenRow.UserID)
+		if err != nil {
+			return err
+		}
+		if account == nil || account.SessionVersion() != tokenRow.AccountVersion {
+			return fmt.Errorf("verification link is invalid or has expired")
+		}
 		used, err := txRepo.MarkUsed(ctx, tokenRow.ID, now)
 		if err != nil {
 			return err
@@ -541,12 +575,11 @@ func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) (*model.
 		if !used {
 			return fmt.Errorf("verification link is invalid or has expired")
 		}
-		txUserRepo := repository.NewUserRepository(tx)
 		user, err = txUserRepo.MarkEmailVerified(ctx, tokenRow.UserID, now)
 		if err != nil {
 			return err
 		}
-		return txRepo.InvalidateAllForUser(ctx, tokenRow.UserID, now)
+		return txRepo.InvalidateAllForUser(ctx, tokenRow.UserID, tokenRow.AccountVersion, now)
 	})
 	if err != nil {
 		return nil, err
@@ -810,11 +843,11 @@ func (s *AuthService) Verify2FASignin(ctx context.Context, req model.TwoFASignin
 
 	var user *model.User
 	if err := s.userRepo.WithTx(ctx, func(txRepo *repository.UserRepository, tx *gorm.DB) error {
-		loadedUser, err := txRepo.GetByID(ctx, claims.UserID)
+		loadedUser, err := txRepo.GetByIDForUpdate(ctx, claims.UserID)
 		if err != nil {
 			return fmt.Errorf("get user: %w", err)
 		}
-		if loadedUser == nil || !loadedUser.TOTPVerified || loadedUser.TOTPSecretEncrypted == nil || strings.TrimSpace(*loadedUser.TOTPSecretEncrypted) == "" {
+		if loadedUser == nil || loadedUser.SessionVersion() != claims.SessionVersion || !loadedUser.TOTPVerified || loadedUser.TOTPSecretEncrypted == nil || strings.TrimSpace(*loadedUser.TOTPSecretEncrypted) == "" {
 			return fmt.Errorf("invalid two-factor token")
 		}
 
@@ -1058,7 +1091,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*m
 		s.logger.ErrorContext(ctx, "invalid refresh token", "error", err)
 		return nil, fmt.Errorf("invalid refresh token: %w", err)
 	}
-	if !claimsUsableForRefresh(claims) {
+	if !claimsUsableForRefresh(claims) || !claims.IsAppToken() {
 		s.logger.WarnContext(ctx, "non-refresh token rejected during refresh", "user_id", claims.UserID, "token_use", claims.TokenUse)
 		return nil, fmt.Errorf("invalid refresh token")
 	}
@@ -1071,6 +1104,13 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*m
 	if user == nil {
 		s.logger.ErrorContext(ctx, "user not found during token refresh", "user_id", claims.UserID)
 		return nil, fmt.Errorf("user not found")
+	}
+	if claims.RevokedBy(user.SessionsRevokedAt) {
+		s.logger.InfoContext(ctx, "revoked refresh token rejected", "user_id", user.ID)
+		return nil, fmt.Errorf("invalid refresh token: session was revoked")
+	}
+	if err := checkUserActive(user); err != nil {
+		return nil, err
 	}
 
 	// Refresh tokens are stateless JWTs, so issuing a new cookie extends active
@@ -1157,6 +1197,29 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req model.ForgotPasswo
 		s.logger.InfoContext(ctx, "forgot password requested for unknown email", "email", emailAddr)
 		return nil
 	}
+	err = s.sendPasswordReset(ctx, user)
+	if errors.Is(err, errPasswordResetDelivery) {
+		return nil
+	} // Public requests must not disclose whether delivery was attempted.
+	return err
+}
+
+var errPasswordResetDelivery = errors.New("password reset email could not be delivered")
+
+// SendPasswordResetForUser reports delivery errors to an authenticated operator.
+func (s *AuthService) SendPasswordResetForUser(ctx context.Context, userID, expectedEmail string) error {
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user == nil || !strings.EqualFold(user.Email, expectedEmail) {
+		return errPasswordResetDelivery
+	}
+	return s.sendPasswordReset(ctx, user)
+}
+
+func (s *AuthService) sendPasswordReset(ctx context.Context, user *model.User) error {
+	emailAddr := user.Email
 	if s.passwordResetRepo == nil {
 		s.logger.ErrorContext(ctx, "password reset repository not configured", "user_id", user.ID)
 		return fmt.Errorf("password reset is not configured")
@@ -1170,14 +1233,14 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req model.ForgotPasswo
 
 	now := time.Now().UTC()
 	resetToken := &model.PasswordResetToken{
-		UserID:    user.ID,
-		TokenHash: tokenHash,
-		ExpiresAt: now.Add(passwordResetTTL),
+		AccountVersion: user.SessionVersion(),
+		UserID:         user.ID,
+		TokenHash:      tokenHash,
+		ExpiresAt:      now.Add(passwordResetTTL),
 	}
 
 	if !appEmailReady(s.emailClient) {
-		s.logger.WarnContext(ctx, "password reset requested but email client not configured", "user_id", user.ID, "email", emailAddr)
-		return nil
+		return errPasswordResetDelivery
 	}
 
 	if err := s.passwordResetRepo.Create(ctx, resetToken); err != nil {
@@ -1193,10 +1256,10 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req model.ForgotPasswo
 		} else if !used {
 			s.logger.WarnContext(ctx, "undelivered reset token was already inactive", "user_id", user.ID, "token_id", resetToken.ID)
 		}
-		return nil
+		return errPasswordResetDelivery
 	}
 
-	if err := s.passwordResetRepo.InvalidateOtherTokensForUser(ctx, user.ID, resetToken.ID, now); err != nil {
+	if err := s.passwordResetRepo.InvalidateOtherTokensForUser(ctx, user.ID, resetToken.ID, resetToken.AccountVersion, now); err != nil {
 		s.logger.ErrorContext(ctx, "failed to invalidate older reset tokens after email send", "user_id", user.ID, "token_id", resetToken.ID, "error", err)
 	}
 
@@ -1252,12 +1315,12 @@ func (s *AuthService) ResetPassword(ctx context.Context, req model.ResetPassword
 		}
 
 		userRepo := repository.NewUserRepository(txDB)
-		user, err := userRepo.GetByID(ctx, tokenRow.UserID)
+		user, err := userRepo.GetByIDForUpdate(ctx, tokenRow.UserID)
 		if err != nil {
 			return fmt.Errorf("get user: %w", err)
 		}
-		if user == nil {
-			return fmt.Errorf("user not found")
+		if user == nil || user.SessionVersion() != tokenRow.AccountVersion {
+			return fmt.Errorf("password reset link is invalid or has expired")
 		}
 
 		hash, err := auth.HashPassword(req.Password)
@@ -1277,10 +1340,10 @@ func (s *AuthService) ResetPassword(ctx context.Context, req model.ResetPassword
 			return fmt.Errorf("password reset link is invalid or has expired")
 		}
 
-		if err := userRepo.UpdatePassword(ctx, user.ID, hash); err != nil {
+		if err := userRepo.ResetPasswordAndRevoke(ctx, user.ID, hash, time.Now().UTC()); err != nil {
 			return fmt.Errorf("update password: %w", err)
 		}
-		if err := txRepo.InvalidateOtherTokensForUser(ctx, user.ID, tokenRow.ID, now); err != nil {
+		if err := txRepo.InvalidateOtherTokensForUser(ctx, user.ID, tokenRow.ID, tokenRow.AccountVersion, now); err != nil {
 			return err
 		}
 
@@ -1311,13 +1374,7 @@ func toUserProfile(u *model.User) model.UserProfile {
 }
 
 func (s *AuthService) generateTokenPairForUser(user *model.User, rememberMe bool, mfaSatisfied bool) (string, string, error) {
-	return s.jwtManager.GenerateTokenPair(
-		user.ID,
-		user.Email,
-		rememberMe,
-		auth.WithMFASatisfied(mfaSatisfied),
-		auth.WithPlatformAdmin(user.IsPlatformAdmin),
-	)
+	return issueUserSession(s.jwtManager, user, rememberMe, mfaSatisfied)
 }
 
 func claimsUsableForRefresh(claims *auth.Claims) bool {
@@ -1439,13 +1496,14 @@ func (s *AuthService) sendEmailVerification(ctx context.Context, user *model.Use
 		return err
 	}
 	now := time.Now().UTC()
-	if err := s.emailVerificationRepo.InvalidateAllForUser(ctx, user.ID, now); err != nil {
+	if err := s.emailVerificationRepo.InvalidateAllForUser(ctx, user.ID, user.SessionVersion(), now); err != nil {
 		return err
 	}
 	if err := s.emailVerificationRepo.Create(ctx, &model.EmailVerificationToken{
-		UserID:    user.ID,
-		TokenHash: tokenHash,
-		ExpiresAt: now.Add(emailVerificationTTL),
+		AccountVersion: user.SessionVersion(),
+		UserID:         user.ID,
+		TokenHash:      tokenHash,
+		ExpiresAt:      now.Add(emailVerificationTTL),
 	}); err != nil {
 		return err
 	}

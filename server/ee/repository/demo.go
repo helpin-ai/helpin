@@ -100,6 +100,26 @@ func (r *DemoRepository) GetByID(ctx context.Context, homeWorkspaceID, id string
 	return r.first(ctx, "home_workspace_id = ? AND id = ?", homeWorkspaceID, id)
 }
 
+// GetAnyByID returns a build by its ID from any home workspace, or nil. Only
+// the admin console looks demos up without a home workspace.
+func (r *DemoRepository) GetAnyByID(ctx context.Context, id string) (*DemoWorkspace, error) {
+	return r.first(ctx, "id = ?", id)
+}
+
+// ListAll returns builds from every home workspace newest first, optionally
+// only those with status, starting after the cursor row.
+func (r *DemoRepository) ListAll(ctx context.Context, status string, after *AdminCursor, limit int) ([]DemoWorkspace, error) {
+	query := r.db.WithContext(ctx).Model(&DemoWorkspace{})
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	var demos []DemoWorkspace
+	if err := afterCursor(query, "demo_workspaces", after).Order("created_at DESC, id DESC").Limit(limit).Find(&demos).Error; err != nil {
+		return nil, fmt.Errorf("list demo workspaces: %w", err)
+	}
+	return demos, nil
+}
+
 // GetByCompany returns the build for a company, or nil.
 func (r *DemoRepository) GetByCompany(ctx context.Context, homeWorkspaceID, companyID string) (*DemoWorkspace, error) {
 	return r.first(ctx, "home_workspace_id = ? AND company_id = ?", homeWorkspaceID, companyID)

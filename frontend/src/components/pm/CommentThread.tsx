@@ -1,3 +1,4 @@
+import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { SlackSourceLabel } from '@/components/support/SlackMessageSource';
 import { slackChannelLabel } from '@/lib/supportChannels';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
@@ -188,7 +189,9 @@ function CommentAttachments({
   });
   if (visibleAttachments.length === 0) return null;
 
-  const resolveUrl = (a: AttachmentResponse) => a.public_url || a.url;
+  const resolveUrl = (a: AttachmentResponse) => a.url?.startsWith('/api/pm/attachments/')
+    ? pmAttachmentService.contentUrl(a.attachment.id)
+    : a.public_url || a.url;
   const previewAttachments = visibleAttachments.filter((entry) => {
     const { attachment } = entry;
     return Boolean(resolveUrl(entry)) && (
@@ -1090,7 +1093,10 @@ export function CommentThread({
                       <span>(via {agentName})</span>
                     </span>
                   )}
-                  <span className="text-[11px] text-muted-foreground">{formatRelativeTimeAgo(entry.comment.created_at)}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {formatRelativeTimeAgo(entry.comment.created_at)}
+                    {entry.comment.mcp_client_name && <> <ClientSourceLabel name={entry.comment.mcp_client_name} /></>}
+                  </span>
                 </div>
                 <div className={cn(
                   'mt-0.5',

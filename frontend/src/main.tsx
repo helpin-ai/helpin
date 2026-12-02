@@ -1,3 +1,5 @@
+// Must stay first: strips a view-as code from the URL before anything else loads.
+import '@/lib/impersonationEntry'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { configureSessionStorage, createCookieSessionStorage } from '@helpin-ai/support-core'
@@ -15,9 +17,10 @@ if (import.meta.hot) import.meta.hot.dispose(removeAppLoadRecovery)
 initializeAppAnalytics()
 
 if (isLogoutPath) {
-  void clearClientSession().finally(() => {
-    window.location.replace('/login')
-  })
+  void clearClientSession().then(
+    () => window.location.replace('/login'),
+    () => window.location.replace('/'), // Return to the view-as banner to retry.
+  )
 }
 
 if (!isLogoutPath) {

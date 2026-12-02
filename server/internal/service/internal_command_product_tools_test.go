@@ -853,6 +853,7 @@ func TestPublishDocumentChangeProposalCommandCreatesPendingProposal(t *testing.T
 			updated_at DATETIME
 		)`,
 		`CREATE TABLE docs_change_proposals (
+			mcp_client_name TEXT,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
 			document_id TEXT NOT NULL,

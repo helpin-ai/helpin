@@ -27,6 +27,14 @@ var legacyPortalVersions = map[string]string{
 	"20260927000101": "202609270001",
 }
 
+// These admin branch migrations collided with the MCP migrations on develop.
+var legacyAdminVersions = map[string]string{
+	"20261201000101": "202612010001",
+	"20261201000201": "202612010002",
+	"20261201000301": "202612010003",
+	"20261202000101": "202612020001",
+}
+
 type migrationVersionMove struct {
 	from string
 	to   Migration
@@ -38,6 +46,9 @@ func legacyVersionMoves(migrations []Migration, applied map[string]appliedMigrat
 		oldVersion, known := legacyNativeVersions[migration.Version]
 		if portalVersion, portalKnown := legacyPortalVersions[migration.Version]; portalKnown {
 			oldVersion, known = portalVersion, true
+		}
+		if adminVersion, ok := legacyAdminVersions[migration.Version]; ok {
+			oldVersion, known = adminVersion, true
 		}
 		// The local pre-release fix briefly occupied the original CRM version.
 		// Its unchanged SQL now has its own version; preserve that applied row

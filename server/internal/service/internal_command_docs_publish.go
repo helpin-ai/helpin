@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/helpin-ai/helpin/server/internal/agentcontract"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/commandtools"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
@@ -19,6 +21,7 @@ import (
 // registerDocsRuntimeToolCommands registers command-backed variants of the
 // native docs search and product publish tools.
 func (s *InternalCommandService) registerDocsRuntimeToolCommands() {
+	s.registerPublishDocumentCommand()
 	s.register(InternalCommandDefinition{
 		Name: "docs.edit_document", Module: "docs", Mutating: true,
 		Tool: mustCommandToolMetadata("docs.edit_document"), Execute: s.executeEditDocument,
@@ -339,24 +342,45 @@ func (s *InternalCommandService) executeSearchDocuments(ctx context.Context, met
 	if s.docsSearchRepo == nil {
 		return nil, fmt.Errorf("docs search is not available")
 	}
-	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, req.Offset+req.Limit+1)
+	var spaces []string
+	if actor := commandDocsActor(meta); actor != nil {
+		if s.docsSpaceService == nil {
+			return nil, fmt.Errorf("docs space service is not available")
+		}
+		var err error
+		spaces, err = s.docsSpaceService.AccessibleSpaceIDs(ctx, meta.WorkspaceID, actor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var draftViewer string
+	if scope := slackDocsScopeFrom(ctx); scope != nil {
+		draftViewer = scope.draftViewer
+		if spaces == nil {
+			spaces = scope.spaces
+		} else {
+			spaces = slices.DeleteFunc(spaces, func(id string) bool { return !scope.hasSpace(id) })
+		}
+	}
+	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, spaces, draftViewer, req.Limit+1, req.Offset)
 	if err != nil {
 		return nil, fmt.Errorf("search documents: %w", err)
 	}
 	type docsSearchHit struct {
-		ID           string `json:"id"`
-		MarkdownLink string `json:"markdown_link"`
-		Title        string `json:"title"`
-		MatchBlockID string `json:"match_block_id,omitempty"`
-		MatchText    string `json:"match_text,omitempty"`
+		SpaceID      string  `json:"space_id"`
+		CollectionID *string `json:"collection_id,omitempty"`
+		ID           string  `json:"id"`
+		MarkdownLink string  `json:"markdown_link"`
+		Title        string  `json:"title"`
+		MatchBlockID string  `json:"match_block_id,omitempty"`
+		MatchText    string  `json:"match_text,omitempty"`
 	}
-	start := min(req.Offset, len(results))
-	end := min(start+req.Limit, len(results))
-	hits := make([]docsSearchHit, 0, end-start)
-	for _, result := range results[start:end] {
-		hits = append(hits, docsSearchHit{ID: result.ID, MarkdownLink: helpinMarkdownLink(truncateCommandBarText(result.Title, 500), "documents", result.ID), Title: truncateCommandBarText(result.Title, 500), MatchBlockID: result.MatchBlockID, MatchText: truncateCommandBarText(strings.NewReplacer("<b>", "", "</b>", "").Replace(result.MatchText), 500)})
+	end := min(req.Limit, len(results))
+	hits := make([]docsSearchHit, 0, end)
+	for _, result := range results[:end] {
+		hits = append(hits, docsSearchHit{SpaceID: result.SpaceID, CollectionID: result.CollectionID, ID: result.ID, MarkdownLink: helpinMarkdownLink(truncateCommandBarText(result.Title, 500), "documents", result.ID), Title: truncateCommandBarText(result.Title, 500), MatchBlockID: result.MatchBlockID, MatchText: truncateCommandBarText(strings.NewReplacer("<b>", "", "</b>", "").Replace(result.MatchText), 500)})
 	}
-	response := commandPaginationOutput(int64(len(results)), req.Offset, req.Limit, len(hits))
+	response := commandPaginationOutput(int64(req.Offset)+int64(len(results)), req.Offset, req.Limit, len(hits))
 	response["documents"] = hits
 	response["_agent_runtime_compaction"] = map[string]any{"exempt": true, "max_runes": documentOutputBudget}
 	return marshalBoundedDocument(response)
@@ -721,4 +745,49 @@ func commandDocumentChangeProposalSchema() map[string]any {
 		"required":             []string{"scope", "document_id", "content", "summary"},
 		"additionalProperties": false,
 	}
+}
+
+func (s *InternalCommandService) registerPublishDocumentCommand() {
+	s.register(InternalCommandDefinition{
+		Name: "docs.publish_document", Module: "docs", Mutating: true,
+		RequiredPermissionsAll: []authorization.Permission{authorization.PermDocsPublish},
+		Tool:                   mustCommandToolMetadata("docs.publish_document"),
+		Execute: func(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
+			var req struct {
+				DocumentID string `json:"document_id"`
+			}
+			if err := decodeStrictInternalCommandInput(input, &req); err != nil {
+				return nil, err
+			}
+			if s.docsDocumentService == nil || s.docsSpaceService == nil {
+				return nil, errors.New("Docs publishing is unavailable")
+			}
+			doc, err := s.docsDocumentService.Get(ctx, strings.TrimSpace(req.DocumentID))
+			if err != nil {
+				return nil, err
+			}
+			if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !slackDocsScopeFrom(ctx).canRead(doc) {
+				return nil, errCommandNotFound("document")
+			}
+			space, err := s.docsSpaceService.Get(ctx, doc.SpaceID, internalCommandActor(meta))
+			if err != nil {
+				return nil, err
+			}
+			if space == nil || space.WorkspaceID != meta.WorkspaceID {
+				return nil, errCommandNotFound("space")
+			}
+			if doc.Status == model.DocStatusArchived {
+				return nil, errCommandInput("restore the document before publishing it")
+			}
+			external := space.Type == model.SpaceTypeExternalCapable
+			if external && s.docsDocumentService.helpcenterSvc == nil {
+				return nil, errors.New("Help Center publishing is unavailable")
+			}
+			published, err := publishDocsArticle(ctx, s.docsDocumentService, s.docsDocumentService.helpcenterSvc, external, doc.ID, "")
+			if err != nil {
+				return nil, err
+			}
+			return mustJSON(map[string]any{"document_id": doc.ID, "status": published.Status, "help_center_published": external, "markdown_link": helpinMarkdownLink(doc.Title, "documents", doc.ID)}), nil
+		},
+	})
 }

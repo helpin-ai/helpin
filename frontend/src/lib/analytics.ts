@@ -1,6 +1,8 @@
 import { APP_ANALYTICS_HOST, USERMAVEN_KEY, CUSTOMER_IO_WRITE_KEY } from '@edition/config';
 export { APP_ANALYTICS_HOST, USERMAVEN_KEY, CUSTOMER_IO_WRITE_KEY } from '@edition/config';
 import type { UsermavenOptions } from '@usermaven/sdk-js';
+import { isImpersonating } from '@helpin-ai/support-core';
+import { isImpersonationEntry } from './impersonationEntry';
 import type { OrganizationWithRole, User, Workspace, WorkspaceAccess } from './types';
 
 
@@ -162,6 +164,8 @@ export function getUsermavenAnonymousId() {
 }
 
 export function shouldEnableAppAnalytics(hostname = currentHostname()) {
+  // A view-as tab must not be recorded as the customer.
+  if (isImpersonating() || isImpersonationEntry) return false;
   return Boolean(APP_ANALYTICS_HOST) && hostname === APP_ANALYTICS_HOST;
 }
 

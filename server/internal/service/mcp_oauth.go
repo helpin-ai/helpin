@@ -336,6 +336,9 @@ func (s *MCPService) RefreshAccessToken(ctx context.Context, raw, clientID strin
 	if connection == nil || connection.Status != model.MCPConnectionStatusActive || connection.ClientID != clientID {
 		return nil, ErrMCPUnauthorized
 	}
+	if err := s.connectionUserActive(ctx, connection); err != nil {
+		return nil, err
+	}
 	principal, _, err := s.resolveEffectivePrincipal(ctx, connectionPrincipal(connection))
 	if err != nil {
 		return nil, err
@@ -432,6 +435,9 @@ func (s *MCPService) AuthorizationFrontendURL(rawQuery string) string {
 }
 
 func (s *MCPService) issueTokenPair(ctx context.Context, connection *model.MCPConnection, familyID string) (*MCPTokenResponse, error) {
+	if err := s.connectionUserActive(ctx, connection); err != nil {
+		return nil, err
+	}
 	principal, _, err := s.resolveEffectivePrincipal(ctx, connectionPrincipal(connection))
 	if err != nil {
 		return nil, err

@@ -43,6 +43,11 @@ func newTestDB(t *testing.T) *gorm.DB {
 			recovery_codes_encrypted TEXT,
 			is_platform_admin BOOLEAN NOT NULL DEFAULT 0,
 			is_server_admin BOOLEAN NOT NULL DEFAULT 0,
+			sessions_revoked_at DATETIME,
+			platform_role TEXT,
+			suspended_at DATETIME,
+			admin_sessions_revoked_at DATETIME,
+			admin_totp_last_step INTEGER,
 			signup_verification_pending BOOLEAN NOT NULL DEFAULT 0,
 			created_at DATETIME,
 			updated_at DATETIME
@@ -63,6 +68,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 			updated_at DATETIME
 		)`,
 		`CREATE TABLE password_reset_tokens (
+account_version INTEGER NOT NULL DEFAULT 0,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			user_id TEXT NOT NULL,
 			token_hash TEXT NOT NULL UNIQUE,
@@ -72,6 +78,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 			updated_at DATETIME
 		)`,
 		`CREATE TABLE email_verification_tokens (
+account_version INTEGER NOT NULL DEFAULT 0,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			user_id TEXT NOT NULL,
 			token_hash TEXT NOT NULL UNIQUE,
@@ -81,6 +88,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 			updated_at DATETIME
 		)`,
 		`CREATE TABLE oauth_mobile_handoffs (
+mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			user_id TEXT NOT NULL,
 			code_hash TEXT NOT NULL UNIQUE,
@@ -477,6 +485,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 			created_at DATETIME
 		)`,
 		`CREATE TABLE pm_comments (
+			mcp_client_name TEXT,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT,
 			entity_type TEXT NOT NULL,

@@ -158,6 +158,9 @@ type Config struct {
 	PostmarkRouteInboundWebhookSecret string
 	SupportEmailRouteDomain           string
 	AppBaseURL                        string
+	// AdminBaseURL is the admin console origin (EE), such as https://admin.helpin.ai.
+	// The admin API answers only on this host; empty disables the console.
+	AdminBaseURL string
 	// AppIndexURL is the fixed SPA shell used by the Community metadata proxy.
 	// Empty uses APP_BASE_URL/index.html; it must not point to a rewritten app route.
 	AppIndexURL string
@@ -216,6 +219,9 @@ type Config struct {
 	WebAuthnRPID                   string
 	WebAuthnRPOrigins              []string
 	PlatformAdminEmails            []string
+	// PlatformSupportEmails (PLATFORM_SUPPORT_EMAILS) get the narrower
+	// support role in the admin console.
+	PlatformSupportEmails []string
 	// ServerAdminEmails (HELPIN_ADMIN_EMAILS) designates self-hosted server
 	// admins by email (Community only).
 	ServerAdminEmails []string
@@ -549,6 +555,7 @@ func Load() (*Config, error) {
 		PostmarkRouteInboundWebhookSecret:  strings.TrimSpace(firstNonEmpty(os.Getenv("POSTMARK_ROUTE_INBOUND_WEBHOOK_SECRET"), os.Getenv("POSTMARK_INBOUND_WEBHOOK_SECRET"))),
 		SupportEmailRouteDomain:            strings.TrimSpace(firstNonEmpty(os.Getenv("SUPPORT_EMAIL_ROUTE_DOMAIN"), os.Getenv("SUPPORT_EMAIL_REPLY_DOMAIN"), deployment.DefaultRouteDomain)),
 		AppBaseURL:                         appBaseURL,
+		AdminBaseURL:                       strings.TrimRight(strings.TrimSpace(os.Getenv("ADMIN_BASE_URL")), "/"),
 		AppIndexURL:                        strings.TrimSpace(os.Getenv("APP_INDEX_URL")),
 		HelpcenterHostedDomain:             normalizeHostedDomain(os.Getenv("HELPCENTER_HOSTED_DOMAIN")),
 		HelpcenterCustomDomainTarget:       normalizeHostedDomain(firstNonEmpty(os.Getenv("HELPCENTER_CUSTOM_DOMAIN_TARGET"), os.Getenv("HELPCENTER_HOSTED_DOMAIN"))),
@@ -589,6 +596,7 @@ func Load() (*Config, error) {
 		WebAuthnRPID:                           webAuthnRPID,
 		WebAuthnRPOrigins:                      webAuthnRPOrigins,
 		PlatformAdminEmails:                    parseCSV(os.Getenv("PLATFORM_ADMIN_EMAILS")),
+		PlatformSupportEmails:                  parseCSV(os.Getenv("PLATFORM_SUPPORT_EMAILS")),
 		ServerAdminEmails:                      parseCSV(os.Getenv("HELPIN_ADMIN_EMAILS")),
 		OpsAlertEmails:                         parseCSV(os.Getenv("OPS_ALERT_EMAILS")),
 		GoogleAuthClientID:                     strings.TrimSpace(os.Getenv("GOOGLE_AUTH_CLIENT_ID")),

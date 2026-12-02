@@ -122,7 +122,7 @@ func (r *SupportMessageRepository) create(ctx context.Context, message *model.Su
 	if message == nil {
 		return gorm.ErrInvalidData
 	}
-	if link, ok := model.SlackSource(ctx); ok && (message.MessageType == "system" || message.SenderType == "user") {
+	if source := model.ActionSourceMetadata(ctx); source != nil && (message.MessageType == "system" || message.SenderType == "user") {
 		metadata := map[string]any{}
 		if message.Metadata != "" {
 			if err := json.Unmarshal([]byte(message.Metadata), &metadata); err != nil {
@@ -132,10 +132,7 @@ func (r *SupportMessageRepository) create(ctx context.Context, message *model.Su
 		if metadata == nil {
 			metadata = map[string]any{}
 		}
-		metadata["via"] = "slack"
-		if link != "" {
-			metadata["slack_permalink"] = link
-		}
+		maps.Copy(metadata, source)
 		data, err := json.Marshal(metadata)
 		if err != nil {
 			return err

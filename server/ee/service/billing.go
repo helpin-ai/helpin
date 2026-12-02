@@ -36,6 +36,7 @@ type BillingStripeGateway interface {
 	CancelSubscriptionImmediately(ctx context.Context, input BillingSubscriptionCancelInput) error
 	ResumeSubscription(ctx context.Context, input BillingSubscriptionCancelInput) error
 	EnsureCustomer(ctx context.Context, orgID, email string) (string, error)
+	SyncCustomerEmail(ctx context.Context, customerID string, oldEmails []string, newEmail string) (bool, error)
 	ListPaymentMethods(ctx context.Context, customerID string) ([]StripePaymentMethod, error)
 	DetachPaymentMethod(ctx context.Context, paymentMethodID string) error
 	SetDefaultPaymentMethod(ctx context.Context, customerID, paymentMethodID string) error

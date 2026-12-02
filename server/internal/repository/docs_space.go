@@ -85,6 +85,18 @@ func (r *DocsSpaceRepository) GetByID(ctx context.Context, id string) (*model.Do
 	return &space, nil
 }
 
+// GetByIDIncludeDeleted returns a space by ID, including soft-deleted.
+func (r *DocsSpaceRepository) GetByIDIncludeDeleted(ctx context.Context, id string) (*model.DocsSpace, error) {
+	var space model.DocsSpace
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&space).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get docs space (include deleted): %w", err)
+	}
+	return &space, nil
+}
+
 // GetBySlug returns a space by workspace_id + slug.
 func (r *DocsSpaceRepository) GetBySlug(ctx context.Context, workspaceID, slug string) (*model.DocsSpace, error) {
 	var space model.DocsSpace
@@ -182,8 +194,8 @@ func (r *DocsSpaceRepository) ListPublicByWorkspace(ctx context.Context, workspa
 // workspace_wide spaces are accessible to everyone.
 // team_only spaces are accessible if the user is a member of at least one associated team.
 func (r *DocsSpaceRepository) AccessibleSpaceIDs(ctx context.Context, workspaceID string, teamIDs []string) ([]string, error) {
-	// workspace_wide spaces are always accessible
-	var ids []string
+	// An empty result restricts search to zero spaces. Nil means unrestricted.
+	ids := []string{}
 	query := r.db.WithContext(ctx).
 		Model(&model.DocsSpace{}).
 		Select("id").

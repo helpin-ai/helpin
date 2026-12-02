@@ -33,19 +33,20 @@ type CRMTimelineReference struct {
 
 // CRMTimelineItem is the normalized read model for a CRM record timeline event.
 type CRMTimelineItem struct {
-	ID          string                `json:"id"`
-	Kind        string                `json:"kind"`
-	EventType   string                `json:"event_type"`
-	SourceType  string                `json:"source_type"`
-	SourceID    string                `json:"source_id"`
-	Title       string                `json:"title"`
-	Description *string               `json:"description,omitempty"`
-	OccurredAt  time.Time             `json:"occurred_at"`
-	Actor       *CRMTimelineReference `json:"actor,omitempty"`
-	Contact     *CRMTimelineReference `json:"contact,omitempty"`
-	Entity      *CRMTimelineReference `json:"entity,omitempty"`
-	CanEdit     bool                  `json:"can_edit"`
-	CanDelete   bool                  `json:"can_delete"`
+	MCPClientName string                `json:"mcp_client_name,omitempty"`
+	ID            string                `json:"id"`
+	Kind          string                `json:"kind"`
+	EventType     string                `json:"event_type"`
+	SourceType    string                `json:"source_type"`
+	SourceID      string                `json:"source_id"`
+	Title         string                `json:"title"`
+	Description   *string               `json:"description,omitempty"`
+	OccurredAt    time.Time             `json:"occurred_at"`
+	Actor         *CRMTimelineReference `json:"actor,omitempty"`
+	Contact       *CRMTimelineReference `json:"contact,omitempty"`
+	Entity        *CRMTimelineReference `json:"entity,omitempty"`
+	CanEdit       bool                  `json:"can_edit"`
+	CanDelete     bool                  `json:"can_delete"`
 }
 
 // CRMTimelinePage is one cursor-paginated CRM record timeline response.

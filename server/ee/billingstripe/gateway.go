@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -475,6 +476,30 @@ func (g *Gateway) EnsureCustomer(ctx context.Context, orgID, email string) (stri
 		return "", fmt.Errorf("ensure stripe customer: %w", err)
 	}
 	return created.ID, nil
+}
+
+// SyncCustomerEmail moves a customer to newEmail only while its email still
+// equals oldEmail, so an address someone set on purpose (a billing inbox) is
+// left alone. It reports whether Stripe was updated.
+func (g *Gateway) SyncCustomerEmail(ctx context.Context, customerID string, oldEmails []string, newEmail string) (bool, error) {
+	params := &stripe.CustomerParams{Params: stripe.Params{Context: ctx}}
+	if g == nil {
+		return false, fmt.Errorf("stripe is not configured")
+	}
+	current, err := customer.Get(customerID, params)
+	if err != nil {
+		return false, fmt.Errorf("get stripe customer: %w", err)
+	}
+	if current.Deleted || strings.EqualFold(strings.TrimSpace(current.Email), newEmail) || !slices.ContainsFunc(oldEmails, func(source string) bool { return strings.EqualFold(strings.TrimSpace(current.Email), source) }) {
+		return false, nil
+	}
+	// Reading first makes a repeat harmless, so no idempotency key: Stripe would
+	// replay a cached failure instead of retrying.
+	params.Email = stripe.String(strings.TrimSpace(newEmail))
+	if _, err := customer.Update(customerID, params); err != nil {
+		return false, fmt.Errorf("update stripe customer email: %w", err)
+	}
+	return true, nil
 }
 
 // ListPaymentMethods returns the saved cards for a customer.

@@ -10,6 +10,7 @@ describe('UpdateActivityRow', () => {
         label="Amad moved this epic from To Do to In Progress"
         occurredAt="2026-08-14T12:00:00Z"
         emphasizedValues={['Amad', 'To Do', 'In Progress']}
+        clientName="Codex"
         humanActor={{
           email: 'amad@example.com',
           full_name: 'Amad',
@@ -24,6 +25,7 @@ describe('UpdateActivityRow', () => {
     expect(markup).toContain('min-w-0 flex-1 truncate text-foreground/70');
     expect(markup.match(/font-semibold text-foreground\/90/g)).toHaveLength(3);
     expect(markup).toContain('>A</span>');
+    expect(markup).toContain('via Codex');
     expect(markup).not.toContain('block truncate font-medium');
   });
 

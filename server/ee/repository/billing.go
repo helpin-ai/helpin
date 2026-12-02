@@ -498,6 +498,31 @@ func (r *BillingRepository) GetOrganizationBilling(ctx context.Context, orgID st
 	return &ob, nil
 }
 
+// StripeCustomerIDsOwnedBy returns the Stripe customers of every workspace and
+// organization the user owns (as recorded owner or with the owner role).
+func (r *BillingRepository) StripeCustomerIDsOwnedBy(ctx context.Context, userID string) ([]string, error) {
+	var ids []string
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT wb.stripe_customer_id FROM workspace_billing wb
+		JOIN workspaces w ON w.id = wb.workspace_id
+		WHERE wb.stripe_customer_id IS NOT NULL AND wb.stripe_customer_id <> '' AND (
+			w.owner_id = ?
+			OR EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = w.id AND wm.user_id = ? AND wm.role = ?)
+			OR EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = w.organization_id AND om.user_id = ? AND om.role = ?))
+		UNION
+		SELECT ob.stripe_customer_id FROM organization_billing ob
+		JOIN organizations o ON o.id = ob.organization_id
+		WHERE ob.stripe_customer_id IS NOT NULL AND ob.stripe_customer_id <> '' AND (
+			o.owner_id = ?
+			OR EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = o.id AND om.user_id = ? AND om.role = ?))`,
+		userID, userID, model.RoleOwner, userID, model.RoleOwner, userID, userID, model.RoleOwner,
+	).Scan(&ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("list owned stripe customers: %w", err)
+	}
+	return ids, nil
+}
+
 // UpsertOrganizationBilling inserts or updates the org billing row keyed on
 // organization_id.
 func (r *BillingRepository) UpsertOrganizationBilling(ctx context.Context, ob *model.OrganizationBilling) error {

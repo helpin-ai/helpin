@@ -33,6 +33,9 @@ export const BillingPreviewRoute = lazy(() =>
     default: m.BillingPreviewRoute,
   })),
 );
+export const ImpersonateRoute = lazy(() =>
+  import("@/ee/pages/ImpersonateRoute"),
+);
 
 export { workspaceBillingBadge } from "@/ee/lib/workspaceBadge";
 export {

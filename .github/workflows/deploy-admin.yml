@@ -10,8 +10,8 @@ on:
     branches: [main]
     paths:
       - ".node-version"
-      - "apps/admin/**"
-      - "frontend/src/index.css"
+      - "frontend/**"
+      - "packages/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/deploy-admin.yml"
@@ -28,10 +28,6 @@ permissions:
 concurrency:
   group: admin-deploy-${{ github.ref_name }}
   cancel-in-progress: true
-
-env:
-  VITE_API_URL: https://api.helpin.ai/api
-  VITE_MAIN_APP_URL: https://app.helpin.ai
 
 jobs:
   build:
@@ -52,26 +48,26 @@ jobs:
           version: 10.32.1
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Build admin app
-        run: pnpm --dir apps/admin run build
+        run: |
+          pnpm --filter @helpin-ai/widget-core build
+          pnpm --dir frontend run build:admin
 
       - name: Prepare Cloudflare Pages artifact
         run: |
-          rm -rf admin-pages-dist
-          mkdir -p admin-pages-dist/admin
-          cp -R apps/admin/dist/. admin-pages-dist/admin/
-          printf '/ /admin/ 302\n/admin/* /admin/index.html 200\n' > admin-pages-dist/_redirects
+          cp frontend/src/ee/admin/hosting/_{headers,redirects} frontend/dist-admin/
 
       - name: Upload build artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: admin-pages-dist
-          path: admin-pages-dist
+          path: frontend/dist-admin
 
   deploy-production:
     name: Deploy to Production (ctrl.helpin.ai)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     needs: build
     steps:
@@ -90,6 +86,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify the production admin API on the same origin
+        run: |
+          status=$(curl --silent --show-error --output response.json --write-out '%{http_code}' https://ctrl.helpin.ai/api/admin/me)
+          test "$status" = 401
+          jq -e '.code == "admin_session_required"' response.json
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4.0.0

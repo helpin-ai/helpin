@@ -231,12 +231,16 @@ func (s *PasskeyService) FinishAuthentication(ctx context.Context, req model.Pas
 		return nil, fmt.Errorf("update passkey usage: %w", err)
 	}
 
+	if err := checkUserActive(user); err != nil {
+		return nil, err
+	}
+
 	if user.TOTPVerified && !credential.Flags.UserVerified {
 		if len(s.encryptionKey) != 32 || user.TOTPSecretEncrypted == nil || strings.TrimSpace(*user.TOTPSecretEncrypted) == "" {
 			return nil, fmt.Errorf("two-factor authentication is not available")
 		}
 
-		twoFAToken, err := s.jwtManager.Generate2FAToken(user.ID, user.Email, req.RememberMe)
+		twoFAToken, err := s.jwtManager.Generate2FAToken(user.ID, user.Email, req.RememberMe, user.SessionVersion())
 		if err != nil {
 			return nil, fmt.Errorf("generate 2fa token: %w", err)
 		}
@@ -248,14 +252,11 @@ func (s *PasskeyService) FinishAuthentication(ctx context.Context, req model.Pas
 	}
 
 	mfaSatisfied := credential.Flags.UserVerified
-	accessToken, refreshToken, err := s.jwtManager.GenerateTokenPair(
-		user.ID,
-		user.Email,
-		req.RememberMe,
-		auth.WithMFASatisfied(mfaSatisfied),
-		auth.WithPlatformAdmin(user.IsPlatformAdmin),
-	)
+	accessToken, refreshToken, err := issueUserSession(s.jwtManager, user, req.RememberMe, mfaSatisfied)
 	if err != nil {
+		if errors.Is(err, ErrAccountSuspended) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("generate auth tokens: %w", err)
 	}
 

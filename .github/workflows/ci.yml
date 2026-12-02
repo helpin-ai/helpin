@@ -483,7 +483,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build admin
-        run: pnpm --dir apps/admin run build
+        run: |
+          pnpm --filter @helpin-ai/widget-core build
+          pnpm --dir frontend run build:admin
+          pnpm --dir frontend run test:ee src/ee/admin
 
   # ------------------- Support Desktop (Tauri) --------------
   # The desktop app reuses frontend/src via the `@` alias, so a web change can

@@ -1,3 +1,4 @@
+import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { SupportCSATEvent } from './SupportCSATEvent';
 import { parseSupportCSATEvent } from './supportCSAT';
@@ -30,7 +31,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
 import type { AIMessageMetadata, SupportForwardedAttribution, SupportLinkPreview, SupportLinkSecurity, SupportMessage, TicketSource } from '@/lib/pmTypes';
 import { EmailBodyRenderer } from './EmailBodyRenderer';
-import { findSupportLinkSecurity, formatMessageTime, formatTimestamp, getInitial, getAvatarColor, getCustomerAvatarSeed, getEffectiveSenderType, HELPIN_AI_DISPLAY_NAME, parseAIMessageMetadata, parseSupportLinkPreviews, parseSupportLinkSecurity, type SupportReceiptStatus } from './helpers';
+import { findSupportLinkSecurity, formatMessageTime, formatTimestamp, getInitial, getAvatarColor, getCustomerAvatarSeed, getEffectiveSenderType, HELPIN_AI_DISPLAY_NAME, parseAIMessageMetadata, parseSupportLinkPreviews, parseSupportLinkSecurity, supportMetadataString, type SupportReceiptStatus } from './helpers';
 import { getReplyDestination, getReplyEmailSubject, getReplyDeliveryMode, REPLY_DELIVERY_LABELS } from './replyDelivery';
 import { cleanForwardedDisplayContent, hasForwardedHeaderMarker } from './forwardedEmailDisplay';
 import { timeAgo } from '@/lib/utils';
@@ -124,7 +125,7 @@ function supportSystemEventDisplayContent(eventType: string | undefined, content
 }
 
 function renderAssignedSystemEventContent(content: string): ReactNode {
-  const match = content.match(/^(.*\bassigned this conversation to\s+)([^.]+)(\.)$/);
+  const match = content.match(/^(.*\bassigned this conversation to\s+)(.+?)(\.?)$/);
   if (!match) return content;
 
   const [, prefix, targetName, suffix] = match;
@@ -178,16 +179,6 @@ function supportSnoozedEventText(metadata: string | undefined, senderName: strin
 }
 
 const SUPPORT_TASK_EVENT_TYPES: ReadonlySet<string> = new Set(['task_created', 'task_linked', 'task_unlinked']);
-
-function supportMetadataString(metadata: string | undefined, key: string): string | null {
-  if (!metadata?.trim()) return null;
-  try {
-    const value = (JSON.parse(metadata) as Record<string, unknown>)[key];
-    return typeof value === 'string' && value.trim() ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
 
 function renderSupportAuditSystemEventContent(
   eventType: string | undefined,
@@ -445,9 +436,10 @@ export const MessageBubble = memo(function MessageBubble({
   const notePlugins = useMemo(() => fromSlack
     ? [() => rehypeNoteMentions(slackMessageOrigin(slackPermalink) ?? null)]
     : NOTE_REHYPE_PLUGINS, [fromSlack, slackPermalink]);
-  const slackAttribution = fromSlack
+  const clientName = supportMetadataString(message.metadata, 'mcp_client_name');
+  const sourceAttribution = fromSlack
     ? <SlackSourceLabel href={slackPermalink} />
-    : null;
+    : clientName && <ClientSourceLabel name={clientName} className={isInternal && message.message_type !== 'system' ? 'text-inherit' : undefined} />;
   const visitorFeedback = useMemo<boolean | undefined>(() => {
     if (!isAI || isInternal) return undefined;
     try {
@@ -533,7 +525,7 @@ export const MessageBubble = memo(function MessageBubble({
   const imageAttachments = message.attachments?.filter(a => a.file_type.startsWith('image/')) ?? [];
   const fileAttachments = message.attachments?.filter(a => !a.file_type.startsWith('image/')) ?? [];
   const hasDisplayContent = visibleContent.trim().length > 0;
-  const showBubble = !!visibleContent || fileAttachments.length > 0 || imageAttachments.length > 0 || linkPreviews.length > 0 || !!slackAttribution;
+  const showBubble = !!visibleContent || fileAttachments.length > 0 || imageAttachments.length > 0 || linkPreviews.length > 0 || !!sourceAttribution;
   const hasEmailBody = translatedContent === undefined && message.via_channel === 'email' && !!message.html_body;
   const renderEmailBodyAsForwardedText = hasEmailBody && !!forwardedDisplayContent;
 
@@ -725,11 +717,14 @@ export const MessageBubble = memo(function MessageBubble({
       : null;
     const viaAgent = isTaskEvent ? supportMetadataString(message.metadata, 'via_agent') : null;
     const taskHref = taskID && workspaceSlug ? buildTaskPath(workspaceSlug, taskID) : null;
-    const systemDisplayNode = renderSupportAuditSystemEventContent(eventType, systemDisplayContent, taskHref, taskID);
-
-    const sourceLabel = supportMetadataString(message.metadata, 'via') === 'slack'
-      ? <SlackSourceLabel href={supportMetadataString(message.metadata, 'slack_permalink')} />
-      : null;
+    const inlineAssignmentSource = !fromSlack && !!clientName && (eventType === 'assigned'
+      || (!eventType && /\bassigned this conversation to\s/i.test(systemDisplayContent)));
+    const systemDisplayNode = renderSupportAuditSystemEventContent(
+      eventType,
+      inlineAssignmentSource ? systemDisplayContent.trimEnd().replace(/\.$/, '') : systemDisplayContent,
+      taskHref,
+      taskID,
+    );
 
     let isRoutingEvent: boolean;
     let stateEventKind: 'resolved' | 'reopened' | 'closed' | null;
@@ -813,7 +808,10 @@ export const MessageBubble = memo(function MessageBubble({
                     {getInitial(resolvedSenderName)}
                   </div>
                 )}
-                <span className="min-w-0 max-w-full">{systemDisplayNode}</span>
+                <span className="min-w-0 max-w-full">
+                  {systemDisplayNode}
+                  {inlineAssignmentSource && <> {sourceAttribution}</>}
+                </span>
                 {viaAgent ? <span data-task-via-agent className="shrink-0 whitespace-nowrap">via {viaAgent}</span> : null}
               </div>
             </TooltipTrigger>
@@ -821,7 +819,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div className="text-xs">{fullTimestamp}</div>
             </TooltipContent>
           </Tooltip>
-          {sourceLabel}
+          {!inlineAssignmentSource && sourceAttribution}
         </div>
       );
     }
@@ -843,7 +841,7 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           </TooltipContent>
         </Tooltip>
-          {sourceLabel}
+        {sourceAttribution}
       </div>
     );
   }
@@ -952,7 +950,7 @@ export const MessageBubble = memo(function MessageBubble({
                   {renderFileAttachments('note', hasDisplayContent ? 'mt-2' : 'mt-1.5')}
                   {renderImageAttachments(hasDisplayContent || fileAttachments.length > 0 ? 'mt-2' : 'mt-1.5')}
                   <span className="float-right ml-2 mt-1 inline-flex items-center gap-1 text-[10px] text-amber-700/70 dark:text-amber-300/70">
-                    {slackAttribution}
+                    {sourceAttribution}
                     {noteEditedAt && <><Tooltip><TooltipTrigger asChild><span tabIndex={0}>Edited</span></TooltipTrigger><TooltipContent>Edited {formatTimestamp(noteEditedAt)}</TooltipContent></Tooltip><span>·</span></>}
                     {renderBubbleTime()}
                   </span>
@@ -990,9 +988,9 @@ export const MessageBubble = memo(function MessageBubble({
   const showTelegramSource = isCustomer && !message.is_internal && message.via_channel === 'telegram';
   const hasStatusBelow = !!delivery || aiConfidence !== null || !!aiMeta?.ai_sources?.length || showStandaloneEmailBadge || showSlackSource || showTelegramSource;
   const timePosition = translationFooter ? 'ml-auto shrink-0' : 'float-right ml-2 mt-1';
-  const replyTimestamp = slackAttribution ? (
-    <span className={`${timePosition} inline-flex items-center gap-1 whitespace-nowrap leading-4 text-muted-foreground`}>
-      {slackAttribution}
+  const replyTimestamp = sourceAttribution ? (
+    <span className={`${timePosition} inline-flex max-w-full items-center gap-1 leading-4 text-muted-foreground`}>
+      {sourceAttribution}
       {renderBubbleTime()}
     </span>
   ) : renderBubbleTime(`${timePosition} text-muted-foreground`);

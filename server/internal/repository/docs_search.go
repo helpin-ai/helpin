@@ -31,7 +31,11 @@ func NewDocsSearchRepository(db *gorm.DB) *DocsSearchRepository {
 
 // DocsSearchResult is a search result with rank score.
 type DocsSearchResult struct {
-	model.DocsDocument
+	SpaceID      string  `json:"-"`
+	CollectionID *string `json:"-"`
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	HCSlug       string  `json:"hc_slug,omitempty"`
 	Rank         float64 `json:"rank"`
 	MatchBlockID string  `json:"match_block_id"`
 	MatchText    string  `json:"match_text"`
@@ -39,6 +43,13 @@ type DocsSearchResult struct {
 
 // Search performs a Postgres full-text search across document titles and content.
 func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query string, spaceIDs []string, status *string, limit int) ([]DocsSearchResult, error) {
+	return r.search(ctx, workspaceID, query, spaceIDs, status, "", limit, 0)
+}
+
+func (r *DocsSearchRepository) search(ctx context.Context, workspaceID, query string, spaceIDs []string, status *string, draftViewer string, limit, offset int) ([]DocsSearchResult, error) {
+	if spaceIDs != nil && len(spaceIDs) == 0 {
+		return []DocsSearchResult{}, nil
+	}
 	if query == "" {
 		return nil, nil
 	}
@@ -50,12 +61,13 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 	tsQuery := toTSQuery(query)
 
 	sql := `
-		SELECT d.*, ts_rank(
+		SELECT d.id, d.space_id, d.collection_id, d.title, COALESCE(a.slug, '') AS hc_slug, ts_rank(
 			setweight(to_tsvector('english', COALESCE(d.title, '')), 'A') ||
 			setweight(to_tsvector('english', COALESCE(c.content_text, '')), 'B'),
 			to_tsquery('english', ?)
 		) AS rank
 		FROM docs_documents d
+		LEFT JOIN docs_helpcenter_articles a ON a.document_id = d.id
 		LEFT JOIN docs_contents c ON c.document_id = d.id
 		WHERE d.workspace_id = ?
 		  AND d.deleted_at IS NULL
@@ -70,6 +82,10 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 		sql += " AND d.space_id IN (?)"
 		args = append(args, spaceIDs)
 	}
+	if draftViewer != "" {
+		sql += " AND (d.status != 'draft' OR d.created_by = ?)"
+		args = append(args, draftViewer)
+	}
 	if status != nil && *status != "" {
 		sql += " AND d.status = ?"
 		args = append(args, *status)
@@ -78,8 +94,8 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 		sql += " AND d.status != 'archived'"
 	}
 
-	sql += " ORDER BY rank DESC LIMIT ?"
-	args = append(args, limit)
+	sql += " ORDER BY rank DESC, d.id LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
 
 	var results []DocsSearchResult
 	if err := r.db.WithContext(ctx).Raw(sql, args...).Scan(&results).Error; err != nil {
@@ -90,8 +106,8 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 
 // SearchWithContext enriches only the ranked result set, avoiding block scans for
 // every document considered by workspace search.
-func (r *DocsSearchRepository) SearchWithContext(ctx context.Context, workspaceID, query string, limit int) ([]DocsSearchResult, error) {
-	results, err := r.Search(ctx, workspaceID, query, nil, nil, limit)
+func (r *DocsSearchRepository) SearchWithContext(ctx context.Context, workspaceID, query string, spaceIDs []string, draftViewer string, limit, offset int) ([]DocsSearchResult, error) {
+	results, err := r.search(ctx, workspaceID, query, spaceIDs, nil, draftViewer, limit, offset)
 	if err != nil || len(results) == 0 {
 		return results, err
 	}

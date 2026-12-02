@@ -7,7 +7,7 @@ export default {
   workspaces: {
     '.': { entry: ['scripts/**/*.{js,mjs,cjs,ts}'], project: ['scripts/**/*.{js,mjs,cjs,ts}'] },
     frontend: {
-      entry: ['src/main.tsx', 'src/portal/main.tsx', 'src/routes/**/*.{ts,tsx}'],
+      entry: ['src/main.tsx', 'src/portal/main.tsx', ...(enterprise ? ['src/ee/admin/main.tsx'] : []), 'src/routes/**/*.{ts,tsx}'],
       project: ['src/**/*.{ts,tsx}', ...(!enterprise ? ['!src/ee/**'] : [])],
       paths: {
         '@/*': ['./src/*'],
@@ -22,7 +22,6 @@ export default {
       paths: { '@edition': [`../../frontend/${edition}`], '@edition/*': [`../../frontend/${edition}/*`] },
     },
     'apps/support-mobile': { entry: ['src/main.tsx'], project: ['src/**/*.{ts,tsx}'] },
-    'apps/admin': { entry: ['src/main.tsx'], project: ['src/**/*.{ts,tsx}'] },
     'apps/email-notice': {},
     'help-center': { entry: ['src/client.tsx', 'src/routes/**/*.{ts,tsx}'], project: ['src/**/*.{ts,tsx}'] },
     website: {

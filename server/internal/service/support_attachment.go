@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/storage"
@@ -292,6 +294,11 @@ func (s *SupportAttachmentService) DownloadContent(ctx context.Context, attachme
 
 // HydrateMessages populates the Attachments field on each message.
 func (s *SupportAttachmentService) HydrateMessages(ctx context.Context, messages []model.SupportMessage) error {
+	if middleware.IsImpersonating(ctx) {
+		for i := range messages {
+			messages[i].Attachments = nil
+		}
+	}
 	if len(messages) == 0 {
 		return nil
 	}
@@ -330,7 +337,11 @@ func (s *SupportAttachmentService) PayloadsByMessage(ctx context.Context, messag
 			continue
 		}
 		attachmentURL := a.PublicURL
-		if s.s3Client != nil && a.IsUploaded && a.StorageKey != "" {
+		key := a.StorageKey
+		if middleware.IsImpersonating(ctx) {
+			attachmentURL = ""
+			key = ""
+		} else if s.s3Client != nil && a.IsUploaded && a.StorageKey != "" {
 			attachmentURL, err = s.s3Client.GeneratePresignedInlineGetURL(a.StorageKey)
 			if err != nil {
 				return nil, fmt.Errorf("sign support attachment: %w", err)
@@ -339,7 +350,7 @@ func (s *SupportAttachmentService) PayloadsByMessage(ctx context.Context, messag
 		byMsg[*a.MessageID] = append(byMsg[*a.MessageID], model.SupportAttachmentPayload{
 			ID:               a.ID,
 			ProcessingStatus: a.ProcessingStatus, ProcessingError: a.ProcessingError, ContentID: a.ContentID,
-			FileKey:  a.StorageKey,
+			FileKey:  key,
 			FileName: a.FileName,
 			FileType: a.ContentType,
 			FileSize: a.FileSize,

@@ -85,6 +85,7 @@ function EpicActivityRow({ entry }: { entry: ActivityLogEntry }) {
       occurredAt={entry.activity.created_at}
       emphasizedValues={presentation.emphasizedValues}
       detail={presentation.detail}
+      clientName={entry.activity.metadata?.mcp_client_name}
       humanActor={humanActor}
       agent={presentation.agent ? {
         name: presentation.agent.agentName,

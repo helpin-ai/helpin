@@ -12,4 +12,18 @@ type EditionRoutes interface {
 	RegisterAuthenticated(chi.Router)
 	RegisterWorkspace(chi.Router)
 	RequireActiveWorkspace(http.Handler) http.Handler
+	// RegisterAdmin may take over /api/admin with its own session gate. It
+	// receives the shared email-ops routes to mount behind that gate and
+	// returns false to leave the legacy platform-admin gate in place.
+	RegisterAdmin(r chi.Router, shared AdminSharedRoutes) bool
+}
+
+// AdminSharedRoutes are the admin endpoints that live in shared code.
+type AdminSharedRoutes struct {
+	// EmailOpsRead mounts the read-only email queue, inbound email, webhook
+	// and diagnostics routes.
+	EmailOpsRead func(chi.Router)
+	Playground   func(chi.Router)
+	// RecoverInbound handles POST /inbound-emails/{id}/recover, the one write.
+	RecoverInbound http.HandlerFunc
 }

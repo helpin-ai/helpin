@@ -5,6 +5,8 @@ package edition
 import (
 	"context"
 
+	"github.com/helpin-ai/helpin/server/internal/auth"
+	"github.com/helpin-ai/helpin/server/internal/email"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/router"
@@ -37,6 +39,12 @@ type Extension struct {
 	ContentSources         *service.SupportContentSourceService
 	AgentContentSources    *service.AgentContentSourceService
 	SupportPreview         *service.SupportPreviewService
+	// Auth, JWT, TOTPKey and AppEmail let the edition run its own sign-in
+	// (the EE admin console) on the product's accounts and mail sender.
+	Auth     *service.AuthService
+	JWT      *auth.JWTManager
+	TOTPKey  []byte
+	AppEmail email.AppSender
 }
 
 type Services struct {

@@ -50,11 +50,11 @@ func (r *EmailVerificationTokenRepository) MarkUsed(ctx context.Context, id stri
 	return result.RowsAffected == 1, nil
 }
 
-func (r *EmailVerificationTokenRepository) InvalidateAllForUser(ctx context.Context, userID string, usedAt time.Time) error {
+func (r *EmailVerificationTokenRepository) InvalidateAllForUser(ctx context.Context, userID string, accountVersion int64, usedAt time.Time) error {
 	if err := r.db.WithContext(ctx).
 		Model(&model.EmailVerificationToken{}).
 		Where("user_id = ? AND used_at IS NULL", userID).
-		Update("used_at", usedAt).Error; err != nil {
+		Where("account_version = ?", accountVersion).Update("used_at", usedAt).Error; err != nil {
 		return fmt.Errorf("invalidate email verification tokens: %w", err)
 	}
 	return nil
