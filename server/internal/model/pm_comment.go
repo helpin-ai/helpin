@@ -7,6 +7,7 @@ import (
 
 // PMComment represents comments for tasks/epics/docs.
 type PMComment struct {
+	MCPClientName          string     `json:"mcp_client_name,omitempty" gorm:"<-:create"`
 	SlackPermalink         *string    `json:"slack_permalink,omitempty" gorm:"<-:create"`
 	SlackDiscussionChannel *string    `json:"slack_discussion_channel,omitempty" gorm:"->"`
 	SlackSourceKey         *string    `json:"-" gorm:"<-:create"`

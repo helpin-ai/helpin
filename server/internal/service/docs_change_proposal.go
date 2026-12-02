@@ -101,6 +101,7 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 		sources = normalizedSources
 	}
 	proposal := &model.DocsChangeProposal{
+		MCPClientName:   model.MCPClientName(ctx),
 		WorkspaceID:     workspaceID,
 		DocumentID:      documentID,
 		BlockID:         blockID,

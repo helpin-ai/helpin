@@ -408,6 +408,7 @@ func setupGuardedCRMEnrichmentTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("create crm_enrichment_results: %v", err)
 	}
 	if err := db.Exec(`CREATE TABLE crm_activities (
+		mcp_client_name TEXT,
 		id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 		workspace_id TEXT NOT NULL,
 		activity_type TEXT NOT NULL DEFAULT 'note',

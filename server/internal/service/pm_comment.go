@@ -137,6 +137,7 @@ func (s *PMCommentService) Create(ctx context.Context, req model.CreateCommentRe
 
 	url, _ := model.SlackSource(ctx)
 	comment := &model.PMComment{
+		MCPClientName:  model.MCPClientName(ctx),
 		SlackPermalink: nilIfEmpty(url),
 		SlackSourceKey: req.SlackSourceKey,
 		EntityType:     req.EntityType,

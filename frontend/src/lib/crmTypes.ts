@@ -348,6 +348,7 @@ export interface CRMAssociationEnriched extends CRMAssociation {
 }
 
 export interface CRMActivity {
+  mcp_client_name?: string;
   id: string;
   workspace_id: string;
   activity_type: CRMActivityType;
@@ -381,6 +382,7 @@ export interface CRMTimelineReference {
 }
 
 export interface CRMTimelineItem {
+  mcp_client_name?: string;
   id: string;
   kind: CRMActivityType | "task" | "deal" | "support" | "enrichment";
   event_type: string;

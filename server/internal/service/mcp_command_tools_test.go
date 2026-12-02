@@ -23,19 +23,22 @@ func executeMCPCommandTool(t *testing.T, commands *InternalCommandService, works
 
 func executeMCPCommandToolWith(t *testing.T, service *MCPService, workspaceID, userID, toolName, arguments string) (*MCPToolResult, error) {
 	t.Helper()
-	var tool MCPToolDefinition
-	for _, candidate := range service.buildToolCatalog() {
-		if candidate.Name == toolName {
-			tool = candidate
-		}
-	}
-	if tool.CommandName == "" {
-		t.Fatalf("tool %q is not command-backed", toolName)
-	}
-	principal := &model.MCPPrincipal{WorkspaceID: workspaceID, UserID: userID}
+	tool := commandToolByName(t, service, toolName)
+	principal := &model.MCPPrincipal{WorkspaceID: workspaceID, UserID: userID, ClientName: "Claude"}
 	actor := &authorization.Actor{WorkspaceID: workspaceID, UserID: userID, Role: model.RoleAdmin}
 	ctx := authorization.WithActor(context.Background(), actor)
 	return service.executeAuthorizedMCPTool(ctx, principal, actor, tool, json.RawMessage(arguments))
+}
+
+func commandToolByName(t *testing.T, service *MCPService, name string) MCPToolDefinition {
+	t.Helper()
+	for _, tool := range service.buildToolCatalog() {
+		if tool.Name == name && tool.CommandName != "" {
+			return tool
+		}
+	}
+	t.Fatalf("no command-backed tool %q", name)
+	return MCPToolDefinition{}
 }
 
 func TestMCPAddTaskCommentWithoutRunContext(t *testing.T) {
@@ -45,9 +48,72 @@ func TestMCPAddTaskCommentWithoutRunContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add_task_comment error = %v", err)
 	}
+	var comment model.PMComment
+	if err := env.db.Where("entity_id = ?", "task-a").Take(&comment).Error; err != nil {
+		t.Fatal(err)
+	}
+	if comment.AuthorID != env.actorID || comment.MCPClientName != "Claude" {
+		t.Fatalf("reloaded comment author = %q, client = %q", comment.AuthorID, comment.MCPClientName)
+	}
 	encoded, _ := json.Marshal(result.Data)
 	if !jsonContains(encoded, `"comment_id"`) {
 		t.Fatalf("result = %s", encoded)
+	}
+}
+
+func TestServiceAccountTaskCommentAttribution(t *testing.T) {
+	for _, tt := range []struct {
+		name, route, want string
+	}{
+		{name: "MCP", route: model.MCPRouteProtocol, want: "MCP"},
+		{name: "REST", route: model.MCPRouteREST, want: "API"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newPMCommandTestEnv(t)
+			seedPMCommandTask(t, env.db, "task-a", env.workspaceID, "team-a", "wf-a", "state-a", "", "", 1)
+			svc := &MCPService{commands: env.service}
+			principal := &model.MCPPrincipal{
+				Kind: model.MCPPrincipalKindService, WorkspaceID: env.workspaceID,
+				UserID: env.actorID, ServicePrincipalID: "service-a", ClientName: "Workflow account",
+			}
+			actor := &authorization.Actor{WorkspaceID: env.workspaceID, UserID: env.actorID, Role: model.RoleAdmin}
+			ctx := authorization.WithActor(context.Background(), actor)
+			principal = principal.WithRequestSource(tt.route, "")
+			_, err := svc.executeAuthorizedMCPTool(ctx, principal, actor,
+				commandToolByName(t, svc, "add_task_comment"),
+				json.RawMessage(`{"task_id":"task-a","content":"Ready for review"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var comment model.PMComment
+			if err := env.db.Where("entity_id = ?", "task-a").Take(&comment).Error; err != nil {
+				t.Fatal(err)
+			}
+			if comment.MCPClientName != tt.want || comment.AuthorID != env.actorID {
+				t.Errorf("stored source = %q, author = %q", comment.MCPClientName, comment.AuthorID)
+			}
+			if principal.ClientName != "Workflow account" {
+				t.Errorf("audit principal name = %q", principal.ClientName)
+			}
+		})
+	}
+}
+
+func TestMCPTaskStateChangeAttribution(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	seedPMCommandTask(t, env.db, "task-a", env.workspaceID, "team-a", "wf-a", "state-a", "", "", 1)
+	mustExec(t, env.db, `INSERT INTO pm_workflow_states (id, workflow_id, name, state_type, position, is_default) VALUES ('next', 'wf-a', 'In progress', 'started', 1, false)`)
+	_, err := executeMCPCommandTool(t, env.service, env.workspaceID, env.actorID, "update_task_state", `{"task_id":"task-a","state_id":"next"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activity model.PMActivityLog
+	if err := env.db.Where("entity_id = ? AND actor_id = ?", "task-a", env.actorID).Take(&activity).Error; err != nil {
+		t.Fatal(err)
+	}
+	var metadata map[string]any
+	if err := json.Unmarshal(activity.Metadata, &metadata); err != nil || metadata["mcp_client_name"] != "Claude" {
+		t.Fatalf("reloaded task change metadata = %s, error = %v", activity.Metadata, err)
 	}
 }
 

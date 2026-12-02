@@ -733,6 +733,21 @@ describe('CommentThread attachment uploads', () => {
     act(() => root.unmount())
   })
 
+  it('credits the teammate and the calling app on a task comment', () => {
+    const comment = existingCommentByCurrentUser('comment-from-client')
+    comment.comment.mcp_client_name = 'Claude'
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    act(() => {
+      root.render(<CommentThread workspaceId={workspaceId} entityType="task" entityId="task-1"
+        comments={[comment]} currentUserId="user-1" commentService={createCommentService()} />)
+    })
+    expect(container.textContent).toContain('Test User')
+    expect(container.textContent).toContain('via Claude')
+    expect(container.querySelector('[aria-label="AI agent comment"]')).toBeNull()
+    act(() => root.unmount())
+  })
+
   it('identifies comments created through a named AI agent', () => {
     const comment = existingCommentByCurrentUser('comment-agent')
     comment.comment.agent_id = 'agent-1'

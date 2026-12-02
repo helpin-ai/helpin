@@ -76,7 +76,7 @@ test('gives internal notes a distinct sender label and timestamp', () => {
 test('shows email and read state below an outbound bubble', () => {
   render(
     <MessageBubble
-      message={message({ sender_type: 'user', via_channel: 'email' })}
+      message={message({ sender_type: 'user', via_channel: 'email', metadata: JSON.stringify({ mcp_client_name: 'Codex' }) })}
       align="right"
       receiptStatus="read_email"
     />,
@@ -84,6 +84,7 @@ test('shows email and read state below an outbound bubble', () => {
 
   const bubble = screen.getByTestId('message-bubble')
   const meta = screen.getByTestId('message-meta')
+  expect(meta.textContent).toContain('via Codex')
   expect(meta.textContent).toContain('Read via email')
   expect(bubble.contains(meta)).toBe(false)
 })

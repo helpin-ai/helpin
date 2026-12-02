@@ -1504,6 +1504,7 @@ func createImportTestSchema(t *testing.T, db *gorm.DB) {
 			updated_at DATETIME
 		)`,
 		`CREATE TABLE pm_comments (
+			mcp_client_name TEXT,
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT,
 			entity_type TEXT NOT NULL,

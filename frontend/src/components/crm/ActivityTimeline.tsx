@@ -1,3 +1,4 @@
+import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
@@ -128,6 +129,12 @@ function ContentTimelineEntry({
   }, [expanded, isEmailPreview, presentation.contentBody, presentation.contentTitle]);
 
   const interactive = Boolean(onOpen);
+  const eventLabel = (
+    <>
+      <EmphasizedActivityLabel label={presentation.label} values={presentation.emphasizedValues} />
+      {item.mcp_client_name && <> <ClientSourceLabel name={item.mcp_client_name} /></>}
+    </>
+  );
 
   return (
     <div className={cn('group grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3 py-3.5', borderless && (isEmailPreview ? 'pl-4 pr-2 sm:pl-6 sm:pr-3 lg:pl-10 lg:pr-4' : 'px-4 sm:px-6 lg:px-10'))}>
@@ -141,11 +148,11 @@ function ContentTimelineEntry({
         <div className="flex min-w-0 items-center gap-2">
           {interactive ? (
             <button type="button" className="min-w-0 flex-1 truncate text-left text-[13px] text-foreground/70 transition-colors hover:text-foreground" onClick={onOpen}>
-              <EmphasizedActivityLabel label={presentation.label} values={presentation.emphasizedValues} />
+              {eventLabel}
             </button>
           ) : (
             <span className="min-w-0 flex-1 truncate text-[13px] text-foreground/70">
-              <EmphasizedActivityLabel label={presentation.label} values={presentation.emphasizedValues} />
+              {eventLabel}
             </span>
           )}
           {presentation.attribution && (
@@ -456,6 +463,7 @@ export function ActivityTimeline({
                   <div key={item.id} className={cn(borderless && 'px-2 sm:px-4 lg:px-8')}>
                     <UpdateActivityRow
                       label={itemPresentation.label}
+                      clientName={item.mcp_client_name}
                       occurredAt={item.occurred_at}
                       emphasizedValues={itemPresentation.emphasizedValues}
                       fallbackIcon={<Icon className="h-3.5 w-3.5" />}
@@ -474,7 +482,10 @@ export function ActivityTimeline({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium capitalize">{activity.activity_type}</span>
+                        <span className="text-sm">
+                          <span className="font-medium capitalize">{activity.activity_type}</span>
+                          {activity.mcp_client_name && <> <ClientSourceLabel name={activity.mcp_client_name} /></>}
+                        </span>
                         <span className="text-xs text-muted-foreground">
                           {formatDistanceToNow(new Date(activity.occurred_at), {
                             addSuffix: true,

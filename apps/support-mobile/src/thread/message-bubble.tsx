@@ -1,3 +1,4 @@
+import { supportMetadataString } from '@/components/support/helpers'
 import { useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { Bot, CheckCheck, CheckCircle2, Mail, MoreHorizontal, Paperclip, StickyNote, User, XCircle, Zap } from 'lucide-react'
@@ -87,6 +88,7 @@ function SystemEventBubble({
   senderName: string
   senderMember?: AssignableMember
 }) {
+  const clientName = supportMetadataString(message.metadata, 'mcp_client_name')
   const eventType = message.system_event_type
   const text = getSupportSystemEventText(eventType, message.content, senderName)
   const segments = toSupportSystemEventSegments(eventType, text, { extended: true })
@@ -161,9 +163,11 @@ function SystemEventBubble({
           )}
         </span>
       </div>
-      {time && (
-        <span data-testid="system-event-time" className="mt-1 text-[10px] text-muted-foreground/65">
-          {time}
+      {(time || clientName) && (
+        <span className="mt-1 max-w-[92%] text-center text-[10px] text-muted-foreground/65 [overflow-wrap:anywhere]">
+          {time && <span data-testid="system-event-time">{time}</span>}
+          {time && clientName && ' '}
+          {clientName && <span>via {clientName}</span>}
         </span>
       )}
     </div>
@@ -261,6 +265,7 @@ export function MessageBubble({ message, align, receiptStatus, onMessageActions,
   const isCustomer = message.sender_type === 'customer'
   const senderName = messageSenderName(message)
 
+  const clientName = supportMetadataString(message.metadata, 'mcp_client_name')
   let content: ReactNode
 
   // System events (assigned, resolved, escalated, routed, ...) are narration,
@@ -297,6 +302,7 @@ export function MessageBubble({ message, align, receiptStatus, onMessageActions,
           <AttachmentRows attachments={fileAttachments} tone="note" />
         </div>
         <div data-testid="message-meta" className="mt-0.5 flex items-center justify-end gap-0.5 px-1 text-[11px] text-amber-700/70 dark:text-amber-300/70">
+          {clientName && <span className="break-all">via {clientName} · </span>}
           <span>{formatMessageTime(message.created_at)}</span>
           {onMessageActions && (
             <button
@@ -340,6 +346,7 @@ export function MessageBubble({ message, align, receiptStatus, onMessageActions,
             align === 'right' ? 'justify-end' : 'justify-start',
           )}
         >
+          {clientName && <span className="break-all">via {clientName} · </span>}
           <span>{formatMessageTime(message.created_at)}</span>
           {onMessageActions && (
             <button

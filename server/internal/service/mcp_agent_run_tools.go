@@ -82,7 +82,7 @@ func (s *MCPService) startMCPAgentRun(
 		return nil, newMCPToolError(MCPErrorCodeRunNotOwned,
 			"Another private run is already active for this agent and target. Wait for it to finish or choose another target.")
 	}
-	attribution := &model.MCPAgentRunAttribution{RunID: run.ID, WorkspaceID: principal.WorkspaceID, ClientName: principal.ClientName}
+	attribution := &model.MCPAgentRunAttribution{RunID: run.ID, WorkspaceID: principal.WorkspaceID, ClientName: model.MCPClientName(ctx)}
 	if principal.ConnectionID != "" {
 		attribution.ConnectionID = &principal.ConnectionID
 	}

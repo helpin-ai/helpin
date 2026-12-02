@@ -64,15 +64,12 @@ func (s *PMActivityService) log(ctx context.Context, workspaceID, entityType, en
 		return fmt.Errorf("workspace_id, entity_type, entity_id, and action are required")
 	}
 
-	if link, ok := model.SlackSource(ctx); ok {
+	if source := model.ActionSourceMetadata(ctx); source != nil {
 		metadata = maps.Clone(metadata)
 		if metadata == nil {
 			metadata = map[string]any{}
 		}
-		metadata["via"] = "slack"
-		if link != "" {
-			metadata["slack_permalink"] = link
-		}
+		maps.Copy(metadata, source)
 	}
 	rawMetadata := json.RawMessage(`{}`)
 	if metadata != nil {
