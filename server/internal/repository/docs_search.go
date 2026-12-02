@@ -31,6 +31,8 @@ func NewDocsSearchRepository(db *gorm.DB) *DocsSearchRepository {
 
 // DocsSearchResult is a search result with rank score.
 type DocsSearchResult struct {
+	SpaceID      string  `json:"-"`
+	CollectionID *string `json:"-"`
 	ID           string  `json:"id"`
 	Title        string  `json:"title"`
 	HCSlug       string  `json:"hc_slug,omitempty"`
@@ -59,7 +61,7 @@ func (r *DocsSearchRepository) search(ctx context.Context, workspaceID, query st
 	tsQuery := toTSQuery(query)
 
 	sql := `
-		SELECT d.id, d.title, COALESCE(a.slug, '') AS hc_slug, ts_rank(
+		SELECT d.id, d.space_id, d.collection_id, d.title, COALESCE(a.slug, '') AS hc_slug, ts_rank(
 			setweight(to_tsvector('english', COALESCE(d.title, '')), 'A') ||
 			setweight(to_tsvector('english', COALESCE(c.content_text, '')), 'B'),
 			to_tsquery('english', ?)
