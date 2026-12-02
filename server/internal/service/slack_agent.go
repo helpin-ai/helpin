@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -27,8 +29,16 @@ func slackDirect(m slack.Message) bool {
 	return m.Type == "message" && m.ChannelType == "im" && strings.HasPrefix(m.Channel, "D")
 }
 
+var slackDraftObject = regexp.MustCompile(`(?i)\b(tasks?|bugs?|docs?|documents?|articles?|runbooks?|guides?)\b`)
+var slackDocURL = regexp.MustCompile(`(?:helpin://documents/|/docs/documents/)[a-fA-F0-9-]{36}\b`)
+var slackDocDeepLink = regexp.MustCompile(`helpin://documents/([a-fA-F0-9-]{36})\b`)
+
 func slackDraftRequest(text, handle string) bool {
 	q := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(text, "<@"+handle+">", "")))
+	object := slackDraftObject.FindString(q)
+	if object != "" && !strings.HasPrefix(object, "task") && !strings.HasPrefix(object, "bug") {
+		return false
+	}
 	return (strings.HasPrefix(q, "create ") || strings.HasPrefix(q, "draft ") || strings.HasPrefix(q, "make ") || strings.HasPrefix(q, "file ")) && (strings.Contains(q, "task") || strings.Contains(q, "bug"))
 }
 
@@ -37,21 +47,32 @@ func slackHelp(text, handle string) bool {
 	return q == "" || q == "help" || q == "what can you do" || q == "how can you help"
 }
 
-type slackAccess struct{ PM, Support bool }
+type slackAccess struct{ PM, Support, Docs, DocsEdit, DocsPublish bool }
 
 func slackMemberAccess(ctx context.Context, authz *authorization.AuthzService, actor *authorization.Actor) (slackAccess, error) {
-	pm, err := authz.CanAccessModule(ctx, actor, model.ModulePM)
+	modules, err := authz.AccessibleModules(ctx, actor)
 	if err != nil {
 		return slackAccess{}, err
 	}
-	support, err := authz.CanAccessModule(ctx, actor, model.ModuleSupport)
-	return slackAccess{pm && authz.Can(actor, authorization.PermPMRead), support && authz.Can(actor, authorization.PermSupportRead)}, err
+	docs := slices.Contains(modules, model.ModuleDocs) && authz.Can(actor, authorization.PermDocsRead)
+	return slackAccess{
+		PM:      slices.Contains(modules, model.ModulePM) && authz.Can(actor, authorization.PermPMRead),
+		Support: slices.Contains(modules, model.ModuleSupport) && authz.Can(actor, authorization.PermSupportRead),
+		Docs:    docs, DocsEdit: docs && authz.Can(actor, authorization.PermDocsEdit),
+		DocsPublish: docs && authz.Can(actor, authorization.PermDocsPublish),
+	}, nil
 }
 
 func (access slackAccess) chatID(account string, m slack.Message, actor *authorization.Actor) string {
 	teams := actor.TeamIDs()
 	sort.Strings(teams)
-	return inboundStableID(fmt.Sprintf("slack-chat:%s:%s:%s:%s:%s:%s:%s:%t:%t", account, m.Channel, m.Root(), actor.UserID, actor.WorkspaceMemberID, actor.Role, strings.Join(teams, ","), access.PM, access.Support))
+	// The role already captures edit and publish permissions. Keep existing
+	// Slack threads when Docs is available and isolate history if it is disabled.
+	key := fmt.Sprintf("slack-chat:%s:%s:%s:%s:%s:%s:%s:%t:%t", account, m.Channel, m.Root(), actor.UserID, actor.WorkspaceMemberID, actor.Role, strings.Join(teams, ","), access.PM, access.Support)
+	if !access.Docs {
+		key += ":without-docs"
+	}
+	return inboundStableID(key)
 }
 
 func (access slackAccess) help(edit, ai bool) string {
@@ -77,8 +98,15 @@ func (access slackAccess) help(edit, ai bool) string {
 		}
 		sections = append(sections, "*Turn a discussion into a task*\n"+where+", mention @Helpin and say, “Create a task from this thread.” Review the draft before saving.")
 	}
+	if access.Docs && ai {
+		docs := "*Find documents*\nAsk me to find a space, collection, or article by name."
+		if access.DocsEdit {
+			docs += "\nAsk me to draft an internal document or update a Help Center article."
+		}
+		sections = append(sections, docs)
+	}
 	if len(sections) == 0 {
-		return "Your Helpin account needs access to PM or Support to ask about workspace records."
+		return "Your Helpin account needs access to Docs, PM, or Support to ask about workspace records."
 	}
 	if ai {
 		sections = append(sections, "For a follow-up, mention @Helpin in the same channel thread or reply directly in a DM.")
@@ -89,7 +117,7 @@ func (access slackAccess) help(edit, ai bool) string {
 func slackUnlinkedWelcome(ai bool) string {
 	const intro = "👋 *Welcome to Helpin!*\nHere are a few things you can try, depending on your workspace access."
 	const pairing = "Send your first request here and I’ll help you link your account."
-	return strings.Join([]string{intro, (slackAccess{PM: true, Support: true}).help(true, ai), pairing}, "\n\n")
+	return strings.Join([]string{intro, (slackAccess{PM: true, Support: true, Docs: true, DocsEdit: true}).help(true, ai), pairing}, "\n\n")
 }
 
 func (s *SlackService) welcome(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message) error {
@@ -134,8 +162,18 @@ var slackPMReadTools = []string{"list_workspace_members", "list_tasks", "get_tas
 var slackPMWriteTools = []string{"update_task", "update_task_state"}
 var slackSupportWriteTools = []string{"assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority"}
 
+var slackDocsReadTools = []string{"list_spaces", "list_collections", "search_documents", "read_document", "get_document_blocks"}
+var slackDocsWriteTools = []string{"create_document", "edit_document", "publish_document"}
+
+func (access slackAccess) allowsDocsTool(tool string) bool {
+	if tool == "publish_document" {
+		return access.DocsPublish
+	}
+	return (access.Docs && slices.Contains(slackDocsReadTools, tool)) || (access.DocsEdit && slices.Contains(slackDocsWriteTools, tool))
+}
+
 func slackRuntimeTools() []string {
-	return appendPresetTools(slackPMReadTools, slackPMWriteTools, safeSupportDiscoveryToolAliases, slackSupportWriteTools)
+	return appendPresetTools(slackPMReadTools, slackPMWriteTools, safeSupportDiscoveryToolAliases, slackSupportWriteTools, slackDocsReadTools, slackDocsWriteTools)
 }
 
 func (s *DockChatService) slackAgentTools(ctx context.Context, chat *model.DockChat, userID string, agent *model.Agent) ([]string, error) {
@@ -148,7 +186,7 @@ func (s *DockChatService) slackAgentTools(ctx context.Context, chat *model.DockC
 		return nil, err
 	}
 	projection := *agent
-	projection.AllowedTools = mustJSONStringSlice(appendPresetTools(parseJSONStringSlice(agent.AllowedTools), slackSupportWriteTools))
+	projection.AllowedTools = mustJSONStringSlice(appendPresetTools(parseJSONStringSlice(agent.AllowedTools), slackSupportWriteTools, slackDocsReadTools, slackDocsWriteTools))
 	scoped, err := s.scopedChatTools(ctx, chat.WorkspaceID, userID, &projection)
 	if err != nil {
 		return nil, err
@@ -157,7 +195,7 @@ func (s *DockChatService) slackAgentTools(ctx context.Context, chat *model.DockC
 	for _, tool := range scoped {
 		pm := access.PM && (slices.Contains(slackPMReadTools, tool) || (s.authz.Can(actor, authorization.PermPMEdit) && slices.Contains(slackPMWriteTools, tool)))
 		support := access.Support && (slices.Contains(safeSupportDiscoveryToolAliases, tool) || (s.authz.Can(actor, authorization.PermSupportEdit) && slices.Contains(slackSupportWriteTools, tool)))
-		if pm || support {
+		if pm || support || access.allowsDocsTool(tool) {
 			allowed = append(allowed, tool)
 		}
 	}
@@ -234,6 +272,24 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content}
 	if len(records) > 0 {
 		req.PageContext = map[string]any{"referenced_records": records}
+	}
+	if access.Docs && m.ThreadTS != "" && strings.Contains(strings.ToLower(content), "thread") {
+		history, notice := s.draftThreadHistory(ctx, token, m)
+		var thread strings.Builder
+		for _, message := range history {
+			thread.WriteString(message.Content)
+			thread.WriteByte('\n')
+			if thread.Len() >= 16000 {
+				break
+			}
+		}
+		if req.PageContext == nil {
+			req.PageContext = map[string]any{}
+		}
+		req.PageContext["slack_thread_messages"] = truncate(thread.String(), 16000)
+		if notice != "" {
+			req.PageContext["slack_history_notice"] = notice
+		}
 	}
 	ctx = model.WithSlackSource(ctx, s.sourceURL(ctx, token, m.Destination(), m.Root()))
 	detail, err := s.dock.SendMessage(ctx, a.WorkspaceID, actor.UserID, chatID, req)
@@ -313,6 +369,17 @@ func (s *SlackService) deliverAgentAnswer(ctx context.Context, job *model.Suppor
 		return err
 	}
 	if strings.TrimSpace(answer) != "" {
+		if slackDocDeepLink.MatchString(answer) && s.appURL != "" && s.channels.inbox != nil && s.channels.inbox.workspaceRepo != nil {
+			ws, err := s.channels.inbox.workspaceRepo.GetByID(ctx, a.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			if ws != nil {
+				answer = slackDocDeepLink.ReplaceAllStringFunc(answer, func(link string) string {
+					return buildEntityURL(s.appURL, ws.Slug, "doc", strings.TrimPrefix(link, "helpin://documents/"), nil)
+				})
+			}
+		}
 		blocks := []any{slackMarkdown(answer)}
 		recordCtx := authorization.WithActor(ctx, actor)
 		var buttons []any
@@ -385,7 +452,7 @@ func slackFailureReason(err error, fallback string) string {
 		strings.Contains(detail, "run allowed_tools do not overlap"):
 		return "Helpin’s Slack agent is missing a tool it needs. Share this thread with Helpin support so they can fix the setup."
 	case strings.Contains(detail, "no permitted slack agent tools"):
-		return "Your linked Helpin account needs access to PM or Support. Ask a workspace admin to check your access."
+		return "Your linked Helpin account needs access to Docs, PM, or Support. Ask a workspace admin to check your access."
 	case strings.Contains(detail, "actor does not have permission to run command"), strings.Contains(detail, "slack action unavailable for this member"):
 		return "Your linked Helpin account doesn’t have permission for this action. Ask a workspace admin to check your access."
 	case matches(ErrExternalMCPReauthorize):
