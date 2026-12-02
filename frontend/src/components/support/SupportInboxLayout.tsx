@@ -471,8 +471,8 @@ export function SupportInboxLayout() {
 
       {/* Three-panel layout */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Panel 1: Conversation list */}
-        <div className="flex min-h-0 w-full md:w-auto">
+        {/* Size the list from the space left after the details or agent sidebar. */}
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[clamp(300px,35%,420px)_minmax(0,1fr)]">
           <ConversationList
             workspaceId={workspaceId}
             userId={user?.id}
@@ -502,19 +502,18 @@ export function SupportInboxLayout() {
             canCreateSharedViews={isAdmin}
             canEditConversations={access?.permissions?.includes('support.edit') ?? false}
           />
-        </div>
 
-        {/* Panel 2: Message thread */}
-        <div className="hidden min-h-0 min-w-0 flex-1 md:flex">
-          <MessageThread
-            workspaceId={workspaceId}
-            conversationId={selectedConversationId}
-            linkedMessageId={isMultiPanel && selectedConversationId === routeConversationId ? linkedMessageId : undefined}
-            onBackToInbox={handleBackToInbox}
-            inboxEmptyState={inboxEmptyState}
-            onWidgetSettingsClick={handleWidgetSettingsClick}
-            onCreateConversationClick={() => setCreateDialogOpen(true)}
-          />
+          <div className="hidden min-h-0 min-w-0 md:flex">
+            <MessageThread
+              workspaceId={workspaceId}
+              conversationId={selectedConversationId}
+              linkedMessageId={isMultiPanel && selectedConversationId === routeConversationId ? linkedMessageId : undefined}
+              onBackToInbox={handleBackToInbox}
+              inboxEmptyState={inboxEmptyState}
+              onWidgetSettingsClick={handleWidgetSettingsClick}
+              onCreateConversationClick={() => setCreateDialogOpen(true)}
+            />
+          </div>
         </div>
 
         {/* Panel 3: Detail sidebar - hidden on mobile & tablet */}
