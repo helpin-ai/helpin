@@ -68,6 +68,16 @@ type MCPToolDefinition struct {
 	IdempotentHint bool
 }
 
+// updateCatalogRevision fingerprints the sorted catalog at startup. Keep the stamp
+// outside the stored definitions so repeated registration produces the same digest.
+func (s *MCPService) updateCatalogRevision() {
+	encoded, err := json.Marshal(s.ToolCatalog())
+	if err != nil {
+		panic("encode MCP tool catalog: " + err.Error())
+	}
+	s.catalogRevision = mcpHashBytes(encoded)[:16]
+}
+
 // AllMCPToolsets returns the stable public toolset identifiers.
 func AllMCPToolsets() []string { return append([]string(nil), _allMCPToolsets...) }
 
@@ -180,7 +190,9 @@ func specialMCPToolDefinitions() []MCPToolDefinition {
 		"dependency_refs":     identifierArray(50),
 	}, "name")
 	return []MCPToolDefinition{
-		{Name: "get_current_context", Title: "Get current Helpin context", Description: "Return the connected user or service identity, workspace, role, scopes, toolsets, modules, and Helpin URL.", InputSchema: object(map[string]any{}), Toolset: MCPToolsetContext, Scope: MCPScopeContextRead, Permission: authorization.PermWorkspaceRead},
+		{Name: "get_current_context", Title: "Get current Helpin context", Description: "Return the connected user or service identity, workspace, role, scopes, toolsets, modules, and Helpin URL.", InputSchema: object(map[string]any{
+			"known_catalog_revision": map[string]any{"type": "string", "maxLength": 64, "description": "Pass the revision shown in this tool’s description, if present, to check for updated tools."},
+		}), Toolset: MCPToolsetContext, Scope: MCPScopeContextRead, Permission: authorization.PermWorkspaceRead},
 		{Name: "search_workspace", Title: "Search Helpin", Description: "Search accessible workspace tasks, planning objects, documents, members, CRM records, and support conversations.", InputSchema: mustCommandToolMetadata("workspace.search").InputSchema, Toolset: MCPToolsetContext, Scope: MCPScopeContextRead, Permission: authorization.PermSearchRead, CommandName: "workspace.search"},
 		{Name: "get_task", Title: "Get task", Description: "Get one Helpin task by ID or task key. Includes uploaded task and comment file metadata. Use read_task_attachment for content.", InputSchema: object(map[string]any{"task_id": map[string]any{"type": "string"}}, "task_id"), Toolset: MCPToolsetPM, Scope: MCPScopePMRead, Permission: authorization.PermPMRead, Module: model.ModulePM},
 		{Name: "update_task", Title: "Update task", Description: "Update bounded editable fields on one task without deleting, archiving, or moving it between teams.", InputSchema: withMCPIdempotencyKey(object(map[string]any{"task_id": map[string]any{"type": "string"}, "name": map[string]any{"type": "string", "minLength": 1, "maxLength": 500}, "description": map[string]any{"type": "string", "maxLength": 100000}, "task_type": map[string]any{"type": "string", "enum": []string{model.PMTaskTypeFeature, model.PMTaskTypeBug, model.PMTaskTypeChore}}, "epic_id": map[string]any{"type": "string"}, "sprint_id": map[string]any{"type": "string"}, "owner_member_ids": identifierArray(50), "estimate": map[string]any{"type": "integer", "minimum": -1, "maximum": 1000}, "priority": map[string]any{"type": "string", "enum": []string{model.PMTaskPriorityNone, model.PMTaskPriorityLow, model.PMTaskPriorityMedium, model.PMTaskPriorityHigh, model.PMTaskPriorityUrgent}}, "severity": map[string]any{"type": "string", "enum": []string{model.PMTaskSeverityNone, model.PMTaskSeverityMinor, model.PMTaskSeverityMajor, model.PMTaskSeverityCritical}}, "blocked": map[string]any{"type": "boolean"}, "blocker": map[string]any{"type": "string", "maxLength": 10000}, "label_ids": identifierArray(100)}, "task_id")), Toolset: MCPToolsetPM, Scope: MCPScopePMWrite, Permission: authorization.PermPMEdit, Module: model.ModulePM, Mutating: true, IdempotentHint: true},

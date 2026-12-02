@@ -221,6 +221,19 @@ member's `docs.publish` permission.
 
 The [catalog](../server/internal/service/mcp_catalog.go) defines the available tools; the [catalog regression tests](../server/internal/service/mcp_oauth_test.go) verify required operations and their access classifications. The tables below list the primary tools by toolset. `tools/list` returns only the subset currently allowed for the principal.
 
+### MCP release notes
+
+**1.3.0** adds update detection to `get_current_context`. When calling it,
+an AI assistant can pass the `known_catalog_revision` from its cached tool
+description. If the deployed catalog differs, the response sets `refresh_tools`
+to `true` and asks the assistant to refresh its Helpin tool list. Calls without
+a revision still return the current `server_version` and `catalog_revision`.
+Assistants with an older tool description can refresh once to get the revision.
+
+The revision tracks registered tool definitions. Each connection still sees the
+tools its current grant and workspace permissions allow. Refreshing reuses the
+connection. Approving additional scopes requires a new Helpin authorization.
+
 ### 7.1 Workspace context and search
 
 | Tool | Mode | What it does | Helpin check |

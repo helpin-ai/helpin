@@ -20,9 +20,8 @@ import (
 )
 
 const (
-	_serverName    = "helpin"
-	_serverVersion = "1.2.0"
-	_maxBodyBytes  = 1024 * 1024
+	_serverName   = "helpin"
+	_maxBodyBytes = 1024 * 1024
 )
 
 // Handler serves authenticated, stateless Streamable HTTP MCP requests.
@@ -79,10 +78,10 @@ func (h *Handler) serverForRequest(r *http.Request) *mcp.Server {
 		return nil
 	}
 	server := mcp.NewServer(&mcp.Implementation{
-		Name: _serverName, Title: "Helpin", Version: _serverVersion,
+		Name: _serverName, Title: "Helpin", Version: service.MCPServerVersion,
 		WebsiteURL: h.service.Config().AppBaseURL,
 	}, &mcp.ServerOptions{
-		Instructions: "Use Helpin tools only in the connected workspace. Read current context first. Respect read-only mode, use idempotency keys for mutations, and poll agent runs with get_agent_run.",
+		Instructions: "Use Helpin tools only in the connected workspace. Read current context first. If it returns refresh_tools, refresh the tool list or ask the user to refresh it. Respect read-only mode, use idempotency keys for mutations, and poll agent runs with get_agent_run.",
 		PageSize:     100,
 		Capabilities: &mcp.ServerCapabilities{},
 	})

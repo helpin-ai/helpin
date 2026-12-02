@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"gorm.io/driver/sqlite"
@@ -418,6 +419,55 @@ func TestPublicMCPToolTitlesAreSentenceCase(t *testing.T) {
 	} {
 		if got := mcpToolTitle(name); got != want {
 			t.Errorf("mcpToolTitle(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestMCPContextReportsCatalogChanges(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT, slug TEXT)",
+		"INSERT INTO workspaces VALUES ('ws', 'Example', 'example')",
+		"CREATE TABLE users (id TEXT PRIMARY KEY, full_name TEXT)",
+		"INSERT INTO users VALUES ('u', 'Member')",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newMCPExtensionTestService()
+	s.userRepo = repository.NewUserRepository(db)
+	s.workspaceRepo = repository.NewWorkspaceRepository(db)
+	s.authz = &authorization.AuthzService{}
+	s.updateCatalogRevision()
+	before := s.catalogRevision
+	if err := s.RegisterToolExtensions(mcpTestExtension("create_thing")); err != nil {
+		t.Fatal(err)
+	}
+	current := s.catalogRevision
+	s.updateCatalogRevision()
+	if current == before || current != s.catalogRevision {
+		t.Fatal("catalog revision must change on registration and remain stable on recomputation")
+	}
+	principal := &model.MCPPrincipal{UserID: "u", WorkspaceID: "ws", ReadOnly: true}
+	for _, known := range []string{"", current, before} {
+		args := map[string]string{}
+		if known != "" {
+			args["known_catalog_revision"] = known
+		}
+		result, err := s.executeSpecialMCPTool(t.Context(), principal, &authorization.Actor{Role: model.RoleAdmin}, "get_current_context", mustMCPJSON(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := result.Data.(map[string]any)
+		if data["catalog_revision"] != current || data["server_version"] != MCPServerVersion || data["read_only"] != true || result.Links["release_notes"] == "" {
+			t.Fatalf("unexpected context: %+v", result)
+		}
+		if (data["refresh_tools"] == true) != (known == before) {
+			t.Errorf("known revision %q: unexpected refresh hint %v", known, data["refresh_tools"])
 		}
 	}
 }

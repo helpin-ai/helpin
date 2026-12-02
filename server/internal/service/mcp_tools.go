@@ -271,6 +271,12 @@ func (s *MCPService) executeSpecialMCPTool(
 	case "get_workspace_setup":
 		return s.getMCPWorkspaceSetup(ctx, principal, actor)
 	case "get_current_context":
+		var input struct {
+			KnownCatalogRevision string `json:"known_catalog_revision"`
+		}
+		if err := decodeMCPArguments(arguments, &input); err != nil {
+			return nil, err
+		}
 		workspace, err := s.workspaceRepo.GetByID(ctx, principal.WorkspaceID)
 		if err != nil || workspace == nil {
 			return nil, fmt.Errorf("get connected workspace: %w", err)
@@ -289,9 +295,21 @@ func (s *MCPService) executeSpecialMCPTool(
 			"actor":          map[string]any{"id": user.ID, "name": user.FullName, "email": user.Email, "role": actor.Role},
 			"client":         map[string]any{"id": principal.ClientID, "name": principal.ClientName},
 			"scopes":         principal.Scopes, "toolsets": principal.Toolsets, "read_only": principal.ReadOnly,
-			"modules": modules,
+			"modules": modules, "server_version": MCPServerVersion, "catalog_revision": s.catalogRevision,
 		}
-		return &MCPToolResult{Summary: "Connected to " + workspace.Name + " as " + user.FullName + ".", Data: data, Links: map[string]string{"workspace": s.config.AppBaseURL + "/w/" + workspace.Slug}}, nil
+		result := &MCPToolResult{
+			Summary: "Connected to " + workspace.Name + " as " + user.FullName + ".",
+			Data:    data,
+			Links: map[string]string{
+				"workspace":     s.config.AppBaseURL + "/w/" + workspace.Slug,
+				"release_notes": "https://github.com/helpin-ai/helpin/blob/main/docs/public-mcp-server.md#mcp-release-notes",
+			},
+		}
+		if input.KnownCatalogRevision != "" && input.KnownCatalogRevision != s.catalogRevision {
+			data["refresh_tools"] = true
+			result.Summary += " Helpin’s tool catalog changed. Refresh the Helpin tool list in your AI assistant."
+		}
+		return result, nil
 
 	case "search_icons":
 		var input struct {
