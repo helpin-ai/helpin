@@ -163,10 +163,11 @@ function SystemEventBubble({
           )}
         </span>
       </div>
-      {clientName && <span className="text-[11px] text-muted-foreground break-all">via {clientName}</span>}
-      {time && (
-        <span data-testid="system-event-time" className="mt-1 text-[10px] text-muted-foreground/65">
-          {time}
+      {(time || clientName) && (
+        <span className="mt-1 max-w-[92%] text-center text-[10px] text-muted-foreground/65 [overflow-wrap:anywhere]">
+          {time && <span data-testid="system-event-time">{time}</span>}
+          {time && clientName && ' '}
+          {clientName && <span>via {clientName}</span>}
         </span>
       )}
     </div>

@@ -1091,7 +1091,10 @@ export function CommentThread({
                       <span>(via {agentName})</span>
                     </span>
                   )}
-                  <span className="text-[11px] text-muted-foreground">{formatRelativeTimeAgo(entry.comment.created_at)}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {formatRelativeTimeAgo(entry.comment.created_at)}
+                    {entry.comment.mcp_client_name && <> <ClientSourceLabel name={entry.comment.mcp_client_name} /></>}
+                  </span>
                 </div>
                 <div className={cn(
                   'mt-0.5',
@@ -1105,7 +1108,6 @@ export function CommentThread({
                     className="[&_p:first-child]:mt-0 [&_p:last-child]:mb-0"
                   />
                 </div>
-                {entry.comment.mcp_client_name && <div><ClientSourceLabel name={entry.comment.mcp_client_name} /></div>}
                 {(entry.comment.slack_discussion_channel || entry.comment.slack_permalink) && (
                   <div className="mt-1.5">
                     <SlackSourceLabel href={entry.comment.slack_permalink} label={entry.comment.slack_discussion_channel ? `Replies sync to ${slackChannelLabel(entry.comment.slack_discussion_channel)}` : 'via Slack'} />

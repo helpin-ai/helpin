@@ -125,7 +125,7 @@ function supportSystemEventDisplayContent(eventType: string | undefined, content
 }
 
 function renderAssignedSystemEventContent(content: string): ReactNode {
-  const match = content.match(/^(.*\bassigned this conversation to\s+)([^.]+)(\.)$/);
+  const match = content.match(/^(.*\bassigned this conversation to\s+)(.+?)(\.?)$/);
   if (!match) return content;
 
   const [, prefix, targetName, suffix] = match;
@@ -439,7 +439,7 @@ export const MessageBubble = memo(function MessageBubble({
   const clientName = supportMetadataString(message.metadata, 'mcp_client_name');
   const sourceAttribution = fromSlack
     ? <SlackSourceLabel href={slackPermalink} />
-    : clientName && <ClientSourceLabel name={clientName} />;
+    : clientName && <ClientSourceLabel name={clientName} className={isInternal && message.message_type !== 'system' ? 'text-inherit' : undefined} />;
   const visitorFeedback = useMemo<boolean | undefined>(() => {
     if (!isAI || isInternal) return undefined;
     try {
@@ -717,7 +717,14 @@ export const MessageBubble = memo(function MessageBubble({
       : null;
     const viaAgent = isTaskEvent ? supportMetadataString(message.metadata, 'via_agent') : null;
     const taskHref = taskID && workspaceSlug ? buildTaskPath(workspaceSlug, taskID) : null;
-    const systemDisplayNode = renderSupportAuditSystemEventContent(eventType, systemDisplayContent, taskHref, taskID);
+    const inlineAssignmentSource = !fromSlack && !!clientName && (eventType === 'assigned'
+      || (!eventType && /\bassigned this conversation to\s/i.test(systemDisplayContent)));
+    const systemDisplayNode = renderSupportAuditSystemEventContent(
+      eventType,
+      inlineAssignmentSource ? systemDisplayContent.trimEnd().replace(/\.$/, '') : systemDisplayContent,
+      taskHref,
+      taskID,
+    );
 
     let isRoutingEvent: boolean;
     let stateEventKind: 'resolved' | 'reopened' | 'closed' | null;
@@ -801,7 +808,10 @@ export const MessageBubble = memo(function MessageBubble({
                     {getInitial(resolvedSenderName)}
                   </div>
                 )}
-                <span className="min-w-0 max-w-full">{systemDisplayNode}</span>
+                <span className="min-w-0 max-w-full">
+                  {systemDisplayNode}
+                  {inlineAssignmentSource && <> {sourceAttribution}</>}
+                </span>
                 {viaAgent ? <span data-task-via-agent className="shrink-0 whitespace-nowrap">via {viaAgent}</span> : null}
               </div>
             </TooltipTrigger>
@@ -809,7 +819,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div className="text-xs">{fullTimestamp}</div>
             </TooltipContent>
           </Tooltip>
-          {sourceAttribution}
+          {!inlineAssignmentSource && sourceAttribution}
         </div>
       );
     }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { ArrowRight01Icon } from '@/lib/icons';
 import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { UserAvatar } from '@/components/pm/UserAvatar';
@@ -41,13 +42,20 @@ function escapeRegExp(value: string) {
 export function EmphasizedActivityLabel({ label, values = [] }: { label: string; values?: string[] }) {
   const emphasizedValues = [...new Set(values.map((value) => value.trim()).filter((value) => value && value !== 'Agent'))]
     .sort((left, right) => right.length - left.length);
-  if (emphasizedValues.length === 0) return label;
+  const separator = ' → ';
+  if (emphasizedValues.length === 0 && !label.includes(separator)) return label;
 
   const valueSet = new Set(emphasizedValues);
-  const parts = label.split(new RegExp(`(${emphasizedValues.map(escapeRegExp).join('|')})`, 'g'));
-  return parts.map((part, index) => valueSet.has(part)
-    ? <span key={`${part}-${index}`} className="font-semibold text-foreground/90">{part}</span>
-    : part);
+  const parts = label.split(new RegExp(`(${[...emphasizedValues, separator].map(escapeRegExp).join('|')})`, 'g'));
+  return parts.map((part, index) => {
+    if (part === separator) {
+      return <span key={index}> <span className="inline-flex h-[1lh] items-center align-top">
+        <span aria-hidden="true"><ArrowRight01Icon className="size-3" /></span>
+        <span className="sr-only">→</span>
+      </span> </span>;
+    }
+    return valueSet.has(part) ? <span key={index} className="font-semibold text-foreground/90">{part}</span> : part;
+  });
 }
 
 export function UpdateActivityRow({
@@ -94,6 +102,7 @@ export function UpdateActivityRow({
       <span className="min-w-0 flex-1 truncate text-foreground/70">
         <EmphasizedActivityLabel label={label} values={emphasizedValues} />
         {detail ? <span className="text-muted-foreground"> — {detail}</span> : null}
+        {typeof clientName === 'string' && clientName && <> <ClientSourceLabel name={clientName} /></>}
       </span>
       {actionLabel ? <span className="shrink-0 text-xs text-muted-foreground">{actionLabel}</span> : null}
       <time className="w-16 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
@@ -102,16 +111,9 @@ export function UpdateActivityRow({
     </>
   );
 
-  const row = onClick ? (
+  return onClick ? (
     <button type="button" className={`${rowClassName} hover:bg-muted/30`} onClick={onClick}>
       {content}
     </button>
   ) : <div className={rowClassName}>{content}</div>;
-  if (typeof clientName !== 'string' || !clientName) return row;
-  return (
-    <div>
-      {row}
-      <div className="-mt-2 mb-2 pl-11"><ClientSourceLabel name={clientName} /></div>
-    </div>
-  );
 }

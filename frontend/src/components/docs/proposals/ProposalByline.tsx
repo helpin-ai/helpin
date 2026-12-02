@@ -7,9 +7,9 @@ export function ProposalByline({ proposal, authorNames }: {
 }) {
   const author = authorNames.get(proposal.agent_id || proposal.created_by)
   return (
-    <>
-      <span>{author ? `${author} proposed an update` : 'Proposed update'}</span>
-      {proposal.mcp_client_name && <ClientSourceLabel name={proposal.mcp_client_name} />}
-    </>
+    <span>
+      {author ? `${author} proposed an update` : 'Proposed update'}
+      {proposal.mcp_client_name && <> <ClientSourceLabel name={proposal.mcp_client_name} /></>}
+    </span>
   )
 }
