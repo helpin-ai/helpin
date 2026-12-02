@@ -478,7 +478,7 @@ export function SprintDetailPage() {
                   content={form.description}
                   onChange={(html) => updateField('description', html, { description: html })}
                   placeholder="Add a description..."
-                  uploadConfig={{ workspaceId: workspaceId!, entityType: 'editor_upload', entityId: workspaceId! }}
+                  uploadConfig={{ workspaceId: workspaceId!, entityType: 'sprint', entityId: sprintId! }}
                   onUploadStateChange={setDescriptionPendingUploads}
                   className="border-transparent shadow-none"
                   teams={mentionTeams}

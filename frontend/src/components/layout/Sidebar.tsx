@@ -376,6 +376,7 @@ export function Sidebar() {
                   openHelpin();
                 } : undefined}
                 onSignOut={signOut}
+                adminConsoleUrl={user?.is_platform_admin ? import.meta.env.VITE_ADMIN_URL || undefined : undefined}
               />
             )}
           />

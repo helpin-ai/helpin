@@ -56,7 +56,16 @@ type CLIService struct {
 	config         CLIConfig
 	validateNative func(context.Context, *model.AgentRun) error
 	generate       func(context.Context, *model.AgentRun, model.CLINativeRequest) (*model.CLINativeResponse, error)
+	users          cliUserReader
 }
+
+type cliUserReader interface {
+	GetByID(ctx context.Context, id string) (*model.User, error)
+}
+
+// SetUserReader lets CLI tokens stop working for suspended accounts and after
+// "sign out everywhere".
+func (s *CLIService) SetUserReader(users cliUserReader) { s.users = users }
 
 // NewCLIService constructs the separately gated CLI API.
 func NewCLIService(repo *repository.CLIRepository, workspaces cliWorkspaceLister, authz cliAuthorizer, agents *AgentService, cfg CLIConfig) (*CLIService, error) {
@@ -150,6 +159,16 @@ func (s *CLIService) connection(ctx context.Context, id string) (*model.CLIConne
 	}
 	if c == nil || c.RevokedAt != nil || c.ClientID != cliClientID || c.Resource != s.resource() || c.Scope != cliScope {
 		return nil, ErrCLIUnauthorized
+	}
+	if s.users != nil {
+		user, err := s.users.GetByID(ctx, c.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if user == nil || user.SuspendedAt != nil ||
+			(user.SessionsRevokedAt != nil && !c.CreatedAt.After(*user.SessionsRevokedAt)) {
+			return nil, ErrCLIUnauthorized
+		}
 	}
 	if err = s.requireMFA(ctx, c.WorkspaceID, c.UserID, c.MFASatisfied); err != nil {
 		return nil, err

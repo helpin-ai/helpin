@@ -230,11 +230,117 @@ func (h *DocsHandler) requireDocumentInWorkspace(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return nil, false
 	}
-	if doc == nil || doc.WorkspaceID != getWorkspaceID(r) {
+	visible := false
+	if doc != nil {
+		visible, err = h.inVisibleSpace(r, doc.WorkspaceID, doc.SpaceID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return nil, false
+		}
+	}
+	if !visible {
 		writeError(w, http.StatusNotFound, "document not found")
 		return nil, false
 	}
 	return doc, true
+}
+
+// docsObjectParams maps the docs URL params that name an object to the kind
+// RequireObjectAccess checks.
+var docsObjectParams = []struct{ param, kind string }{
+	{"docId", "document"},
+	{"collectionId", "collection"},
+	{"referenceId", "API reference"},
+	{"spaceId", "space"},
+	{"linkId", "link"},
+}
+
+// RequireObjectAccess answers 404 when a docs URL param names an object
+// outside the selected workspace or in a team_only space the actor is not
+// on. 404, not 403, so foreign IDs are not confirmed. Mount it on a chi
+// Group so URL params are already resolved.
+func (h *DocsHandler) RequireObjectAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range docsObjectParams {
+			id := chi.URLParam(r, p.param)
+			if id == "" {
+				continue
+			}
+			visible, err := h.docsObjectVisible(r, p.kind, id)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if !visible {
+				writeError(w, http.StatusNotFound, p.kind+" not found")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// docsObjectVisible reports whether the object (soft-deleted ones included,
+// so restore works) is in the selected workspace and in a space the actor
+// can see.
+func (h *DocsHandler) docsObjectVisible(r *http.Request, kind, id string) (bool, error) {
+	ctx := r.Context()
+	switch kind {
+	case "document":
+		doc, err := h.documentSvc.GetIncludeDeleted(ctx, id)
+		if err != nil || doc == nil {
+			return false, err
+		}
+		return h.inVisibleSpace(r, doc.WorkspaceID, doc.SpaceID)
+	case "collection":
+		coll, err := h.collectionSvc.GetIncludeDeleted(ctx, id)
+		if err != nil || coll == nil {
+			return false, err
+		}
+		return h.inVisibleSpace(r, coll.WorkspaceID, coll.SpaceID)
+	case "API reference":
+		if h.apiReferenceSvc == nil {
+			return true, nil // the handler answers 503 itself
+		}
+		ref, err := h.apiReferenceSvc.Lookup(ctx, id)
+		if err != nil || ref == nil {
+			return false, err
+		}
+		return h.inVisibleSpace(r, ref.WorkspaceID, ref.SpaceID)
+	case "space":
+		return h.inVisibleSpace(r, middleware.GetWorkspaceID(ctx), id)
+	case "link":
+		link, err := h.linkSvc.Get(ctx, id)
+		if err != nil || link == nil || link.WorkspaceID != middleware.GetWorkspaceID(ctx) {
+			return false, err
+		}
+		return h.docsObjectVisible(r, "document", link.DocumentID)
+	}
+	return false, nil
+}
+
+// inVisibleSpace reports whether an object of workspaceID in spaceID is
+// visible to the request: same workspace as selected, and the team_only rule.
+func (h *DocsHandler) inVisibleSpace(r *http.Request, workspaceID, spaceID string) (bool, error) {
+	ctx := r.Context()
+	selected := middleware.GetWorkspaceID(ctx)
+	if selected == "" || workspaceID != selected {
+		return false, nil
+	}
+	return h.spaceSvc.CanAccess(ctx, selected, spaceID, authorization.GetActor(ctx))
+}
+
+// hideShareTokens blanks the reusable public share link on documents sent to
+// a view-as-user session, which must not leave with a credential.
+func hideShareTokens(r *http.Request, docs ...*model.DocsDocument) {
+	if !middleware.IsImpersonating(r.Context()) {
+		return
+	}
+	for _, doc := range docs {
+		if doc != nil {
+			doc.ShareToken = nil
+		}
+	}
 }
 
 func (h *DocsHandler) requireDocsComment(w http.ResponseWriter, r *http.Request, commentID string) (*model.PMComment, bool) {
@@ -351,13 +457,24 @@ func (h *DocsHandler) ListCollections(w http.ResponseWriter, r *http.Request) {
 
 // ListAllCollections returns all collections across all spaces in a workspace.
 func (h *DocsHandler) ListAllCollections(w http.ResponseWriter, r *http.Request) {
-	wsID := r.URL.Query().Get("workspace_id")
+	wsID := middleware.GetWorkspaceID(r.Context())
 	colls, err := h.collectionSvc.ListByWorkspace(r.Context(), wsID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, colls)
+	visible, err := h.visibleSpaceIDs(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	shown := colls[:0]
+	for _, c := range colls {
+		if visible[c.SpaceID] {
+			shown = append(shown, c)
+		}
+	}
+	writeJSON(w, http.StatusOK, shown)
 }
 
 func (h *DocsHandler) CreateCollection(w http.ResponseWriter, r *http.Request) {
@@ -469,6 +586,19 @@ func (h *DocsHandler) ListDocuments(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	visible, err := h.visibleSpaceIDs(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	shown := docs[:0]
+	for i := range docs {
+		if visible[docs[i].SpaceID] {
+			hideShareTokens(r, &docs[i])
+			shown = append(shown, docs[i])
+		}
+	}
+	docs = shown
 
 	slog.Info("[DEBUG] ListDocuments result",
 		"status_filter", statusVal,
@@ -476,6 +606,19 @@ func (h *DocsHandler) ListDocuments(w http.ResponseWriter, r *http.Request) {
 	)
 
 	writeJSON(w, http.StatusOK, docs)
+}
+
+// visibleSpaceIDs returns the selected workspace's spaces the actor can see.
+func (h *DocsHandler) visibleSpaceIDs(r *http.Request) (map[string]bool, error) {
+	spaces, err := h.spaceSvc.List(r.Context(), middleware.GetWorkspaceID(r.Context()), authorization.GetActor(r.Context()))
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(spaces))
+	for _, sp := range spaces {
+		ids[sp.ID] = true
+	}
+	return ids, nil
 }
 
 func (h *DocsHandler) CreateDocument(w http.ResponseWriter, r *http.Request) {
@@ -493,9 +636,14 @@ func (h *DocsHandler) CreateDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	doc, err := h.documentSvc.Create(r.Context(), wsID, req, userID)
 	if err != nil {
+		if errors.Is(err, service.ErrDocsSpaceNotFound) || errors.Is(err, service.ErrDocsCollectionNotFound) {
+			writeDocsError(w, err)
+			return
+		}
 		writeBillingAwareError(w, http.StatusBadRequest, err)
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusCreated, doc)
 }
 
@@ -514,6 +662,7 @@ func (h *DocsHandler) GetDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -534,6 +683,7 @@ func (h *DocsHandler) UpdateDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -559,6 +709,7 @@ func (h *DocsHandler) RestoreDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -577,6 +728,7 @@ func (h *DocsHandler) UnpublishDocument(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.queueEmbeddingSync(r.Context(), docID)
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -595,6 +747,7 @@ func (h *DocsHandler) ArchiveDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.queueEmbeddingSync(r.Context(), docID)
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -604,6 +757,7 @@ func (h *DocsHandler) UnarchiveDocument(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -617,6 +771,10 @@ func (h *DocsHandler) MoveDocument(w http.ResponseWriter, r *http.Request) {
 
 	doc, err := h.documentSvc.Move(r.Context(), docID, req)
 	if err != nil {
+		if errors.Is(err, service.ErrDocsSpaceNotFound) || errors.Is(err, service.ErrDocsCollectionNotFound) {
+			writeDocsError(w, err)
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -628,6 +786,7 @@ func (h *DocsHandler) MoveDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	h.queueEmbeddingSync(r.Context(), docID)
 
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -648,7 +807,7 @@ func (h *DocsHandler) GetContent(w http.ResponseWriter, r *http.Request) {
 
 // UpdateArticleSlug changes a help center article's slug and creates a redirect.
 func (h *DocsHandler) UpdateArticleSlug(w http.ResponseWriter, r *http.Request) {
-	wsID := r.URL.Query().Get("workspace_id")
+	wsID := middleware.GetWorkspaceID(r.Context())
 	docID := chi.URLParam(r, "docId")
 	var body struct {
 		Slug string `json:"slug"`
@@ -666,7 +825,7 @@ func (h *DocsHandler) UpdateArticleSlug(w http.ResponseWriter, r *http.Request) 
 
 // ReorderSpaces reorders spaces within a section.
 func (h *DocsHandler) ReorderSpaces(w http.ResponseWriter, r *http.Request) {
-	wsID := r.URL.Query().Get("workspace_id")
+	wsID := middleware.GetWorkspaceID(r.Context())
 	var req model.ReorderDocsSpacesRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -735,7 +894,26 @@ func (h *DocsHandler) MoveItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	// The item and its new parent come from the body, not the URL, so
+	// RequireObjectAccess cannot see them.
+	kind := "collection"
+	if req.Item.Type == "doc" {
+		kind = "document"
+	}
+	visible, err := h.docsObjectVisible(r, kind, req.Item.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "move failed")
+		return
+	}
+	if !visible {
+		writeError(w, http.StatusNotFound, kind+" not found")
+		return
+	}
 	if err := h.documentSvc.MoveItem(r.Context(), wsID, req); err != nil {
+		if errors.Is(err, service.ErrDocsSpaceNotFound) || errors.Is(err, service.ErrDocsCollectionNotFound) {
+			writeDocsError(w, err)
+			return
+		}
 		if errors.Is(err, service.ErrCrossSpaceMove) {
 			writeError(w, http.StatusBadRequest, "cross-space moves not supported")
 			return
@@ -752,7 +930,7 @@ func (h *DocsHandler) MoveItem(w http.ResponseWriter, r *http.Request) {
 
 // GeneratePreviewToken creates a short-lived JWT for previewing a document in the help center app.
 func (h *DocsHandler) GeneratePreviewToken(w http.ResponseWriter, r *http.Request) {
-	wsID := r.URL.Query().Get("workspace_id")
+	wsID := middleware.GetWorkspaceID(r.Context())
 	docID := chi.URLParam(r, "docId")
 
 	doc, err := h.documentSvc.Get(r.Context(), docID)
@@ -1328,7 +1506,7 @@ func (h *DocsHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if version == nil {
+	if version == nil || version.DocumentID != chi.URLParam(r, "docId") {
 		writeError(w, http.StatusNotFound, "version not found")
 		return
 	}
@@ -1342,7 +1520,7 @@ func (h *DocsHandler) UpdateVersionLabel(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	version, err := h.versionSvc.UpdateLabel(r.Context(), versionID, req.SnapshotLabel)
+	version, err := h.versionSvc.UpdateLabel(r.Context(), chi.URLParam(r, "docId"), versionID, req.SnapshotLabel)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1420,6 +1598,7 @@ func (h *DocsHandler) PublishDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -1782,7 +1961,7 @@ func (h *DocsHandler) SubmitArticleFeedback(w http.ResponseWriter, r *http.Reque
 
 // ListRedirects handles GET /api/docs/redirects.
 func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
-	workspaceID := r.URL.Query().Get("workspace_id")
+	workspaceID := middleware.GetWorkspaceID(r.Context())
 	if workspaceID == "" {
 		writeError(w, http.StatusBadRequest, "workspace_id is required")
 		return
@@ -1811,7 +1990,7 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 
 // CreateRedirect handles POST /api/docs/redirects.
 func (h *DocsHandler) CreateRedirect(w http.ResponseWriter, r *http.Request) {
-	workspaceID := r.URL.Query().Get("workspace_id")
+	workspaceID := middleware.GetWorkspaceID(r.Context())
 	if workspaceID == "" {
 		writeError(w, http.StatusBadRequest, "workspace_id is required")
 		return
@@ -1838,7 +2017,11 @@ func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	redirect, err := h.helpcenterSvc.UpdateRedirect(r.Context(), id, req)
+	redirect, err := h.helpcenterSvc.UpdateRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id, req)
+	if errors.Is(err, service.ErrDocsRedirectNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1848,7 +2031,11 @@ func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 
 func (h *DocsHandler) DeleteRedirect(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	if err := h.helpcenterSvc.DeleteRedirect(r.Context(), id); err != nil {
+	if err := h.helpcenterSvc.DeleteRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id); err != nil {
+		if errors.Is(err, service.ErrDocsRedirectNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -2379,6 +2566,7 @@ func (h *DocsHandler) ToggleDocShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 
@@ -2400,6 +2588,7 @@ func (h *DocsHandler) ToggleDocLock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	hideShareTokens(r, doc)
 	writeJSON(w, http.StatusOK, doc)
 }
 

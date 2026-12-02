@@ -187,6 +187,12 @@ export default function Login() {
         </CardHeader>
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
+            {new URLSearchParams(window.location.search).get('error') === 'email_verification_pending' && (
+              <p role="alert" className="text-sm text-destructive">
+                Google sign-in is blocked because an unverified Helpin account already uses this email.
+                If you created that account, verify its email first. Otherwise, contact support.
+              </p>
+            )}
             {twoFaToken ? (
               <>
                 <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">

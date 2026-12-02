@@ -138,6 +138,11 @@ func (s *DocsAPIReferenceService) List(
 	return result, nil
 }
 
+// Lookup returns the bare reference row, or nil, without a workspace check.
+func (s *DocsAPIReferenceService) Lookup(ctx context.Context, id string) (*model.DocsAPIReference, error) {
+	return s.referenceRepo.GetByID(ctx, id)
+}
+
 // Get returns a reference and both current revision snapshots.
 func (s *DocsAPIReferenceService) Get(
 	ctx context.Context,

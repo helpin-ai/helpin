@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
@@ -101,7 +102,7 @@ func (s *PMTaskTemplateService) Create(ctx context.Context, req model.CreateTask
 		return nil, err
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "task_template", tmpl.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, tmpl.WorkspaceID, middleware.GetUserID(ctx), req.AttachmentIDs, "task_template", tmpl.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to task template", "error", err, "template_id", tmpl.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}
@@ -196,7 +197,7 @@ func (s *PMTaskTemplateService) Update(ctx context.Context, id string, req model
 		return nil, err
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "task_template", tmpl.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, tmpl.WorkspaceID, middleware.GetUserID(ctx), req.AttachmentIDs, "task_template", tmpl.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to task template", "error", err, "template_id", tmpl.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}

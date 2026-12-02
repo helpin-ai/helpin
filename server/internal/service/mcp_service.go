@@ -242,6 +242,9 @@ func (s *MCPService) AuthenticateBearer(ctx context.Context, bearer string) (*mo
 		connection.UserID != claims.UserID || connection.ClientID != claims.ClientID {
 		return nil, ErrMCPUnauthorized
 	}
+	if err := s.connectionUserActive(ctx, connection); err != nil {
+		return nil, err
+	}
 	principal := connectionPrincipal(connection)
 	if _, _, err := s.resolveEffectivePrincipal(ctx, principal); err != nil {
 		return nil, err
@@ -592,6 +595,17 @@ func (s *MCPService) authenticateServiceToken(ctx context.Context, raw string) (
 		(servicePrincipal.ExpiresAt != nil && !servicePrincipal.ExpiresAt.After(now)) {
 		return nil, ErrMCPUnauthorized
 	}
+	// A service token acts as its actor, so it stops when the actor is
+	// suspended.
+	if s.userRepo != nil {
+		actor, err := s.userRepo.GetByID(ctx, servicePrincipal.ActorUserID)
+		if err != nil {
+			return nil, err
+		}
+		if actor == nil || actor.SuspendedAt != nil {
+			return nil, ErrMCPUnauthorized
+		}
+	}
 	principal := &model.MCPPrincipal{
 		Kind:               model.MCPPrincipalKindService,
 		WorkspaceID:        servicePrincipal.WorkspaceID,
@@ -609,6 +623,23 @@ func (s *MCPService) authenticateServiceToken(ctx context.Context, raw string) (
 		return nil, err
 	}
 	return principal, nil
+}
+
+// connectionUserActive refuses a connection whose user is suspended or whose
+// sessions were revoked ("sign out everywhere") after it was created.
+func (s *MCPService) connectionUserActive(ctx context.Context, connection *model.MCPConnection) error {
+	if s.userRepo == nil || connection == nil {
+		return nil
+	}
+	user, err := s.userRepo.GetByID(ctx, connection.UserID)
+	if err != nil {
+		return err
+	}
+	if user == nil || user.SuspendedAt != nil ||
+		(user.SessionsRevokedAt != nil && !connection.CreatedAt.After(*user.SessionsRevokedAt)) {
+		return ErrMCPUnauthorized
+	}
+	return nil
 }
 
 func (s *MCPService) resolveEffectivePrincipal(ctx context.Context, principal *model.MCPPrincipal) (*model.MCPPrincipal, *authorization.Actor, error) {

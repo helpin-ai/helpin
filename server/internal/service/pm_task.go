@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
@@ -487,17 +488,17 @@ func (s *PMTaskService) create(ctx context.Context, req model.CreateTaskRequest,
 		s.inheritEpicDeliveryTarget(ctx, newTask.WorkspaceID, newTask.ID, strings.TrimSpace(*newTask.EpicID), actorID)
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "task", newTask.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, newTask.WorkspaceID, actorID, req.AttachmentIDs, "task", newTask.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to task", "error", err, "task_id", newTask.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}
 	if req.TemplateID != nil && strings.TrimSpace(*req.TemplateID) != "" && s.attachmentRepo != nil {
-		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, "task_template", strings.TrimSpace(*req.TemplateID), "task", newTask.ID)
+		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, newTask.WorkspaceID, "task_template", strings.TrimSpace(*req.TemplateID), "task", newTask.ID)
 		if err != nil {
 			s.logger.ErrorContext(ctx, "failed to clone template attachments to task", "error", err, "task_id", newTask.ID, "template_id", *req.TemplateID)
 		} else {
 			if missingInlineIDs := missingInlineAttachmentIDs(newTask.Description, attachmentIDRewriteMap(attachmentClones)); len(missingInlineIDs) > 0 {
-				inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, missingInlineIDs, "task", newTask.ID)
+				inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, newTask.WorkspaceID, actorID, missingInlineIDs, "task", newTask.ID)
 				if err != nil {
 					s.logger.ErrorContext(ctx, "failed to clone inline template attachments to task", "error", err, "task_id", newTask.ID, "template_id", *req.TemplateID)
 				} else {
@@ -814,12 +815,12 @@ func (s *PMTaskService) SaveAsTemplate(ctx context.Context, taskID string, req m
 		return nil, err
 	}
 	if s.attachmentRepo != nil {
-		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, "task", task.ID, "task_template", tmpl.ID)
+		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, tmpl.WorkspaceID, "task", task.ID, "task_template", tmpl.ID)
 		if err != nil {
 			return nil, err
 		}
 		if missingInlineIDs := missingInlineAttachmentIDs(tmpl.Description, attachmentIDRewriteMap(attachmentClones)); len(missingInlineIDs) > 0 {
-			inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, missingInlineIDs, "task_template", tmpl.ID)
+			inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, tmpl.WorkspaceID, middleware.GetUserID(ctx), missingInlineIDs, "task_template", tmpl.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -1179,12 +1180,12 @@ func (s *PMTaskService) Duplicate(ctx context.Context, taskID, actorID string) (
 	}
 
 	if s.attachmentRepo != nil {
-		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, "task", source.ID, "task", duplicate.Task.ID)
+		attachmentClones, err := s.attachmentRepo.CloneUploadedFromEntityToEntityWithSources(ctx, duplicate.Task.WorkspaceID, "task", source.ID, "task", duplicate.Task.ID)
 		if err != nil {
 			return nil, err
 		}
 		if missingInlineIDs := missingInlineAttachmentIDs(duplicate.Task.Description, attachmentIDRewriteMap(attachmentClones)); len(missingInlineIDs) > 0 {
-			inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, missingInlineIDs, "task", duplicate.Task.ID)
+			inlineClones, err := s.attachmentRepo.CloneUploadedByIDToEntity(ctx, duplicate.Task.WorkspaceID, actorID, missingInlineIDs, "task", duplicate.Task.ID)
 			if err != nil {
 				return nil, err
 			}

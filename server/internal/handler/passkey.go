@@ -123,6 +123,8 @@ func writePasskeyError(w http.ResponseWriter, err error, fallbackStatus int) {
 		writeErrorCode(w, http.StatusNotFound, err.Error(), "passkey_not_found")
 	case errors.Is(err, service.ErrNoPasskeyForAccount):
 		writeErrorCode(w, fallbackStatus, err.Error(), "no_passkey")
+	case errors.Is(err, service.ErrAccountSuspended):
+		writeErrorCode(w, http.StatusForbidden, err.Error(), "account_suspended")
 	default:
 		writeError(w, fallbackStatus, err.Error())
 	}

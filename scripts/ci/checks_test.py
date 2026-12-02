@@ -110,13 +110,13 @@ class ChecksTest(unittest.TestCase):
     def test_unrelated_jobs_are_not_selected(self):
         for paths, expected in (
             (['docs/community/development.md'], set()),
-            (['apps/admin/src/App.tsx'], {'admin'}),
+            (['frontend/src/ee/admin/main.tsx'], {'admin', 'frontend', 'desktop', 'mobile'}),
             (['apps/support-mobile/src/App.tsx'], {'mobile'}),
             (['events-pipeline/src/main.rs'], {'eventpipeline'}),
             (['server/internal/model/user.go'], {'server'}),
             (['community/compose.yaml'], set()),
-            (['frontend/src/pages/support/Inbox.tsx'], {'frontend', 'desktop', 'mobile'}),
-            (['server/internal/model/user.go', 'apps/admin/src/App.tsx'], {'server', 'admin'}),
+            (['frontend/src/pages/support/Inbox.tsx'], {'admin', 'frontend', 'desktop', 'mobile'}),
+            (['server/internal/model/user.go', 'frontend/src/ee/admin/main.tsx'], {'server', 'admin', 'frontend', 'desktop', 'mobile'}),
         ):
             with self.subTest(paths=paths):
                 self.assertEqual({group for group, selected in select(paths).items() if selected}, expected)

@@ -119,3 +119,31 @@ func TestCreateDocumentNormalizesAgentTitleOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestScopedDocsCommandsRespectTeamSpaces(t *testing.T) {
+	db := setupDocsDeletionTestDB(t)
+	space := model.DocsSpace{ID: "private", WorkspaceID: "ws", Name: "Private", Slug: "private", Type: model.SpaceTypeInternal, Visibility: model.SpaceVisibilityTeamOnly, CreatedBy: "owner"}
+	if err := db.Create(&space).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO docs_space_teams (space_id,team_id) VALUES (?,?)", space.ID, "private-team").Error; err != nil {
+		t.Fatal(err)
+	}
+	spaces := repository.NewDocsSpaceRepository(db)
+	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	svc.SetDocsOrganizationServices(NewDocsSpaceService(spaces, nil), nil)
+	svc.SetDocsCreateDependencies(NewDocsDocumentService(repository.NewDocsDocumentRepository(db), spaces, nil, false), nil)
+	svc.SetDocsSearchRepository(repository.NewDocsSearchRepository(db))
+	member := model.InternalCommandContext{WorkspaceID: "ws", ActorID: "member", ActorRole: model.RoleMember, TargetType: "workspace"}
+	_, err := svc.Execute(t.Context(), member, "docs.create_document", json.RawMessage(`{"space_id":"private","title":"draft"}`))
+	if err == nil || !strings.Contains(err.Error(), "space not found") {
+		t.Fatalf("create in restricted space: %v", err)
+	}
+	output, err := svc.Execute(t.Context(), member, "docs.search_documents", json.RawMessage(`{"query":"draft"}`))
+	var result struct {
+		Documents []json.RawMessage `json:"documents"`
+	}
+	if err != nil || json.Unmarshal(output, &result) != nil || result.Documents == nil || len(result.Documents) != 0 {
+		t.Fatalf("expected no accessible search results: %s %v", output, err)
+	}
+}

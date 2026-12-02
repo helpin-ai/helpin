@@ -18,6 +18,11 @@ func TestLegacyVersionMoves(t *testing.T) {
 	for current, legacy := range legacyPortalVersions {
 		versions[current] = legacy
 	}
+	for current, legacy := range legacyAdminVersions {
+		if current != "20261201000201" { // The audit migration exists only in EE.
+			versions[current] = legacy
+		}
+	}
 	for current, legacy := range versions {
 		t.Run(current, func(t *testing.T) {
 			native, crm := byVersion[current], byVersion[legacy]

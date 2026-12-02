@@ -62,10 +62,10 @@ func (r *PMAttachmentRepository) GetByID(ctx context.Context, id string) (*model
 }
 
 // List returns uploaded attachments for a given entity.
-func (r *PMAttachmentRepository) List(ctx context.Context, entityType, entityID string) ([]model.PMAttachment, error) {
+func (r *PMAttachmentRepository) List(ctx context.Context, workspaceID, entityType, entityID string) ([]model.PMAttachment, error) {
 	var attachments []model.PMAttachment
 	if err := r.db.WithContext(ctx).
-		Where("entity_type = ? AND entity_id = ? AND is_uploaded = true", entityType, entityID).
+		Where("workspace_id = ? AND entity_type = ? AND entity_id = ? AND is_uploaded = true", workspaceID, entityType, entityID).
 		Order("created_at ASC").
 		Find(&attachments).Error; err != nil {
 		return nil, fmt.Errorf("list attachments: %w", err)
@@ -196,7 +196,7 @@ func (r *PMAttachmentRepository) ListByWorkspace(ctx context.Context, workspaceI
 }
 
 // ReassignToEntity updates attachments to point to a target entity.
-func (r *PMAttachmentRepository) ReassignToEntity(ctx context.Context, attachmentIDs []string, entityType, entityID string) error {
+func (r *PMAttachmentRepository) ReassignToEntity(ctx context.Context, workspaceID, userID string, attachmentIDs []string, entityType, entityID string) error {
 	if len(attachmentIDs) == 0 {
 		return nil
 	}
@@ -209,36 +209,25 @@ func (r *PMAttachmentRepository) ReassignToEntity(ctx context.Context, attachmen
 		seen[id] = struct{}{}
 		uniqueIDs = append(uniqueIDs, id)
 	}
-	var matchedCount int64
-	if err := r.db.WithContext(ctx).
-		Model(&model.PMAttachment{}).
-		Where("id IN ?", uniqueIDs).
-		Count(&matchedCount).Error; err != nil {
-		return fmt.Errorf("reassign attachments: count attachments: %w", err)
-	}
-	if matchedCount != int64(len(uniqueIDs)) {
-		return fmt.Errorf("reassign attachments: matched %d of %d attachments", matchedCount, len(uniqueIDs))
-	}
-	result := r.db.WithContext(ctx).
-		Model(&model.PMAttachment{}).
-		Where("id IN ?", uniqueIDs).
-		Updates(map[string]interface{}{
-			"entity_type": entityType,
-			"entity_id":   entityID,
-		})
-	if result.Error != nil {
-		return fmt.Errorf("reassign attachments: %w", result.Error)
-	}
-	if result.RowsAffected != int64(len(uniqueIDs)) {
-		return fmt.Errorf("reassign attachments: updated %d of %d attachments", result.RowsAffected, len(uniqueIDs))
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.PMAttachment{}).
+			Where("workspace_id = ? AND id IN ?", workspaceID, uniqueIDs).
+			Where("((entity_type IN ? AND entity_id = ? AND uploaded_by_id = ?) OR (entity_type = ? AND entity_id = ?))", []string{"temporary", "editor_upload"}, workspaceID, userID, entityType, entityID).
+			Updates(map[string]any{"entity_type": entityType, "entity_id": entityID})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != int64(len(uniqueIDs)) {
+			return fmt.Errorf("unavailable attachment")
+		}
+		return nil
+	})
 }
 
 // CloneUploadedFromEntityToEntity creates new attachment records for a target entity
 // while reusing the already-uploaded storage objects from the source entity.
-func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntity(ctx context.Context, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID string) ([]model.PMAttachment, error) {
-	pairs, err := r.CloneUploadedFromEntityToEntityWithSources(ctx, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID)
+func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntity(ctx context.Context, workspaceID, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID string) ([]model.PMAttachment, error) {
+	pairs, err := r.CloneUploadedFromEntityToEntityWithSources(ctx, workspaceID, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID)
 	if err != nil {
 		return nil, err
 	}
@@ -251,8 +240,8 @@ func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntity(ctx context.Con
 
 // CloneUploadedFromEntityToEntityWithSources creates new attachment records for a target
 // entity and returns each source attachment paired with its clone.
-func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntityWithSources(ctx context.Context, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID string) ([]PMAttachmentClone, error) {
-	sourceAttachments, err := r.List(ctx, sourceEntityType, sourceEntityID)
+func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntityWithSources(ctx context.Context, workspaceID, sourceEntityType, sourceEntityID, targetEntityType, targetEntityID string) ([]PMAttachmentClone, error) {
+	sourceAttachments, err := r.List(ctx, workspaceID, sourceEntityType, sourceEntityID)
 	if err != nil {
 		return nil, err
 	}
@@ -261,13 +250,13 @@ func (r *PMAttachmentRepository) CloneUploadedFromEntityToEntityWithSources(ctx 
 
 // CloneUploadedByIDToEntity creates target attachment records from uploaded source IDs,
 // regardless of their current owning entity.
-func (r *PMAttachmentRepository) CloneUploadedByIDToEntity(ctx context.Context, sourceIDs []string, targetEntityType, targetEntityID string) ([]PMAttachmentClone, error) {
+func (r *PMAttachmentRepository) CloneUploadedByIDToEntity(ctx context.Context, workspaceID, userID string, sourceIDs []string, targetEntityType, targetEntityID string) ([]PMAttachmentClone, error) {
 	if len(sourceIDs) == 0 {
 		return []PMAttachmentClone{}, nil
 	}
 	var sourceAttachments []model.PMAttachment
 	if err := r.db.WithContext(ctx).
-		Where("id IN ? AND is_uploaded = true", sourceIDs).
+		Where("workspace_id = ? AND uploaded_by_id = ? AND entity_type = ? AND entity_id = ? AND id IN ? AND is_uploaded = true", workspaceID, userID, "editor_upload", workspaceID, sourceIDs).
 		Find(&sourceAttachments).Error; err != nil {
 		return nil, fmt.Errorf("list attachments by id: %w", err)
 	}

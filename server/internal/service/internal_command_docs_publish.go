@@ -342,12 +342,27 @@ func (s *InternalCommandService) executeSearchDocuments(ctx context.Context, met
 	if s.docsSearchRepo == nil {
 		return nil, fmt.Errorf("docs search is not available")
 	}
-	var spaceIDs []string
+	var spaces []string
+	if actor := commandDocsActor(meta); actor != nil {
+		if s.docsSpaceService == nil {
+			return nil, fmt.Errorf("docs space service is not available")
+		}
+		var err error
+		spaces, err = s.docsSpaceService.AccessibleSpaceIDs(ctx, meta.WorkspaceID, actor)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var draftViewer string
 	if scope := slackDocsScopeFrom(ctx); scope != nil {
-		spaceIDs, draftViewer = scope.spaces, scope.draftViewer
+		draftViewer = scope.draftViewer
+		if spaces == nil {
+			spaces = scope.spaces
+		} else {
+			spaces = slices.DeleteFunc(spaces, func(id string) bool { return !scope.hasSpace(id) })
+		}
 	}
-	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, spaceIDs, draftViewer, req.Limit+1, req.Offset)
+	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, spaces, draftViewer, req.Limit+1, req.Offset)
 	if err != nil {
 		return nil, fmt.Errorf("search documents: %w", err)
 	}

@@ -26,20 +26,21 @@ import type {
   WireGitRepositoriesRequest,
   WireGitRepositoriesResponse,
 } from '../pmTypes';
+import { impersonationRequestInit } from '@helpin-ai/support-core';
 
 const qs = (workspaceId: string) => `?workspace_id=${encodeURIComponent(workspaceId)}`;
 const orgQs = (workspaceId?: string) => workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
 
 async function gitRawRequest<T>(path: string, options: RequestInit = {}) {
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
+    const res = await fetch(`${API_BASE}${path}`, impersonationRequestInit({
       ...options,
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...options.headers,
       },
-    });
+    }));
 
     if (res.status === 204) {
       return { data: null as T, error: null, status: res.status };

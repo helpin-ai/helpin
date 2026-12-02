@@ -50,6 +50,10 @@ export function BillingSettingsPage(_props: {
 export function BillingPreviewRoute() {
   return null;
 }
+// View-as-user tabs are an EE admin console feature; the route is not built here.
+export function ImpersonateRoute() {
+  return null;
+}
 export function canRemoveHelpinBranding(
   _billing: { plan?: string; locked?: boolean } | null | undefined,
 ): boolean {

@@ -187,6 +187,11 @@ func (s *DocsCollectionService) Get(ctx context.Context, id string) (*model.Docs
 	return s.collectionRepo.GetByID(ctx, id)
 }
 
+// GetIncludeDeleted returns a collection by ID, including soft-deleted.
+func (s *DocsCollectionService) GetIncludeDeleted(ctx context.Context, id string) (*model.DocsCollection, error) {
+	return s.collectionRepo.GetByIDIncludeDeleted(ctx, id)
+}
+
 // List returns all collections in a space.
 func (s *DocsCollectionService) List(ctx context.Context, spaceID string) ([]model.DocsCollection, error) {
 	return s.collectionRepo.ListBySpace(ctx, spaceID)

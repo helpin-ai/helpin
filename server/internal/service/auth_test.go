@@ -12,6 +12,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	apptotp "github.com/helpin-ai/helpin/server/internal/totp"
+	"gorm.io/gorm"
 )
 
 // newAuthService is a test helper that creates a fresh AuthService with an
@@ -88,7 +89,7 @@ func TestOAuthMobileHandoffIsSingleUse(t *testing.T) {
 		t.Fatalf("signup: %v", err)
 	}
 
-	code, err := svc.CreateOAuthMobileHandoff(ctx, signup.User.ID)
+	code, err := svc.CreateOAuthMobileHandoff(ctx, signup.AccessToken)
 	if err != nil {
 		t.Fatalf("create handoff: %v", err)
 	}
@@ -109,6 +110,124 @@ func TestOAuthMobileHandoffIsSingleUse(t *testing.T) {
 	}
 }
 
+func TestOAuthMobileHandoffPreservesAssuranceAndHonorsRevocation(t *testing.T) {
+	svc, users := newAuthService(t)
+	ctx := t.Context()
+	user, err := users.Create(ctx, "mobile-proof@example.com", "unused", "Mobile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mfa := range []bool{false, true} {
+		access, _, err := issueUserSession(svc.jwtManager, user, true, mfa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := svc.CreateOAuthMobileHandoff(ctx, access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := svc.ExchangeOAuthMobileHandoff(ctx, code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims, err := svc.jwtManager.ValidateToken(session.AccessToken)
+		if err != nil || claims.MFASatisfied != mfa {
+			t.Fatalf("MFA proof %v lost on exchange: %v", mfa, err)
+		}
+	}
+	access, _, err := issueUserSession(svc.jwtManager, user, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := svc.CreateOAuthMobileHandoff(ctx, access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.WithTx(ctx, func(_ *repository.UserRepository, tx *gorm.DB) error {
+		return tx.Model(user).Update("sessions_revoked_at", time.Now().UTC()).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ExchangeOAuthMobileHandoff(ctx, code); !errors.Is(err, ErrInvalidOAuthHandoff) {
+		t.Fatalf("exchange after revoke: %v", err)
+	}
+	if _, err := svc.CreateOAuthMobileHandoff(ctx, access); !errors.Is(err, ErrInvalidOAuthHandoff) {
+		t.Fatalf("issue after revoke: %v", err)
+	}
+}
+
+func TestGoogleLinkRequiresVerifiedLocalAccount(t *testing.T) {
+	svc, users := newAuthService(t)
+	ctx := t.Context()
+	signup, err := svc.Signup(ctx, model.SignupRequest{Email: "operator@example.com", Password: "strongpassword", FullName: "Operator"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := GoogleIdentity{Subject: "google-id", Email: signup.User.Email, EmailVerified: true}
+	if _, err := svc.SignInWithGoogle(ctx, id); !errors.Is(err, ErrEmailVerificationPending) {
+		t.Fatalf("linked unverified user: %v", err)
+	}
+	before, err := users.GetByID(ctx, signup.User.ID)
+	if err != nil || before.GoogleSubject != nil || before.EmailVerifiedAt != nil {
+		t.Fatal("unverified account changed")
+	}
+	if _, err := users.MarkEmailVerified(ctx, before.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := svc.SignInWithGoogle(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RefreshToken(ctx, signup.RefreshToken); err == nil {
+		t.Fatal("pre-link session survived")
+	}
+	if _, err := svc.RefreshToken(ctx, linked.RefreshToken); err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	id.Subject = "another-id"
+	if _, err := svc.SignInWithGoogle(ctx, id); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong subject: %v", err)
+	}
+}
+
+func TestRecoveryLinksIssuedFromStaleAccountSnapshot(t *testing.T) {
+	svc, db, mail := newAuthSignupTestService(t)
+	svc.passwordResetRepo = repository.NewPasswordResetTokenRepository(db)
+	ctx := t.Context()
+	user, err := svc.userRepo.Create(ctx, "old@example.com", "unused", "Customer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The mail request already loaded the old address when an admin changes it.
+	if err := db.Model(&model.User{}).Where("id = ?", user.ID).Updates(map[string]any{"email": "new@example.com", "sessions_revoked_at": time.Now().UTC()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	resetMail := &stubAuthEmailSender{}
+	svc.emailClient = resetMail
+	if err := svc.sendPasswordReset(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ResetPassword(ctx, model.ResetPasswordRequest{Token: extractResetToken(t, resetMail.resetURL), Password: "changedpassword"}); err == nil {
+		t.Fatal("old mailbox reset password")
+	}
+	svc.emailClient = mail
+	if err := svc.sendEmailVerification(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.VerifyEmail(ctx, extractResetToken(t, mail.verificationURL)); err == nil {
+		t.Fatal("old mailbox verified the new email")
+	}
+	fresh, err := svc.userRepo.GetByID(ctx, user.ID)
+	if err != nil || fresh.EmailVerifiedAt != nil || fresh.PasswordHash != "unused" {
+		t.Fatal("stale links changed the account")
+	}
+	if err := svc.sendEmailVerification(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.VerifyEmail(ctx, extractResetToken(t, mail.verificationURL)); err != nil {
+		t.Fatalf("new mailbox verification: %v", err)
+	}
+}
 func TestOAuthMobileHandoffRejectsExpiredCode(t *testing.T) {
 	svc, _ := newAuthService(t)
 	ctx := context.Background()
@@ -425,6 +544,18 @@ func TestTwoFactorAuthenticationFlow(t *testing.T) {
 			t.Fatalf("signin failed: %v", err)
 		}
 
+		if err := svc.userRepo.WithTx(ctx, func(_ *repository.UserRepository, tx *gorm.DB) error {
+			return tx.Model(&model.User{}).Where("id = ?", signupResp.User.ID).Update("sessions_revoked_at", time.Now().UTC()).Error
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Verify2FASignin(ctx, model.TwoFASigninRequest{TwoFAToken: signinResp.TwoFAToken, RecoveryCode: setupResp.RecoveryCodes[0]}); err == nil {
+			t.Fatal("revoked challenge was accepted")
+		}
+		signinResp, err = svc.Signin(ctx, model.SigninRequest{Email: "recovery@example.com", Password: "password123"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		recoveryCode := setupResp.RecoveryCodes[0]
 		if _, err := svc.Verify2FASignin(ctx, model.TwoFASigninRequest{
 			TwoFAToken:   signinResp.TwoFAToken,
@@ -866,6 +997,62 @@ func TestRefreshToken(t *testing.T) {
 		}
 	})
 
+	t.Run("rejects a token issued before sessions were revoked", func(t *testing.T) {
+		svc, userRepo := newAuthService(t)
+		ctx := context.Background()
+		signupResp, err := svc.Signup(ctx, model.SignupRequest{Email: "revoked@example.com", Password: "password123", FullName: "Revoked"})
+		if err != nil {
+			t.Fatalf("signup failed: %v", err)
+		}
+		user, err := userRepo.GetByEmail(ctx, "revoked@example.com")
+		if err != nil || user == nil {
+			t.Fatalf("load user: %v", err)
+		}
+		if err := userRepo.WithTx(ctx, func(_ *repository.UserRepository, tx *gorm.DB) error {
+			return tx.Model(&model.User{}).Where("id = ?", user.ID).Update("sessions_revoked_at", time.Now().Add(2*time.Second)).Error
+		}); err != nil {
+			t.Fatalf("revoke sessions: %v", err)
+		}
+		if _, err := svc.RefreshToken(ctx, signupResp.RefreshToken); err == nil || !strings.Contains(err.Error(), "revoked") {
+			t.Fatalf("expected revoked refresh token to be rejected, got %v", err)
+		}
+	})
+
+	t.Run("rejects a token issued in the same second as the revocation", func(t *testing.T) {
+		svc, userRepo := newAuthService(t)
+		ctx := context.Background()
+		signupResp, err := svc.Signup(ctx, model.SignupRequest{Email: "racer@example.com", Password: "password123", FullName: "Racer"})
+		if err != nil {
+			t.Fatalf("signup failed: %v", err)
+		}
+		// Revoke immediately: the refresh token's whole-second issue time can't
+		// show it predates this, so it must not survive.
+		if err := userRepo.WithTx(ctx, func(_ *repository.UserRepository, tx *gorm.DB) error {
+			return tx.Model(&model.User{}).Where("id = ?", signupResp.User.ID).Update("sessions_revoked_at", time.Now()).Error
+		}); err != nil {
+			t.Fatalf("revoke sessions: %v", err)
+		}
+		if _, err := svc.RefreshToken(ctx, signupResp.RefreshToken); err == nil || !strings.Contains(err.Error(), "revoked") {
+			t.Fatalf("expected the same-second refresh token to be rejected, got %v", err)
+		}
+	})
+
+	t.Run("rejects admin console refresh tokens", func(t *testing.T) {
+		svc, _ := newAuthService(t)
+		ctx := context.Background()
+		signupResp, err := svc.Signup(ctx, model.SignupRequest{Email: "console@example.com", Password: "password123", FullName: "Console"})
+		if err != nil {
+			t.Fatalf("signup failed: %v", err)
+		}
+		_, adminRefresh, err := svc.jwtManager.GenerateAdminTokenPair(signupResp.User.ID, "console@example.com", time.Now(), time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatalf("generate admin tokens: %v", err)
+		}
+		if _, err := svc.RefreshToken(ctx, adminRefresh); err == nil {
+			t.Fatal("expected admin refresh token to be rejected by app refresh")
+		}
+	})
+
 	t.Run("recomputes platform admin claim from database", func(t *testing.T) {
 		svc, userRepo := newAuthService(t)
 		ctx := context.Background()
@@ -878,7 +1065,11 @@ func TestRefreshToken(t *testing.T) {
 		if err != nil {
 			t.Fatalf("signup failed: %v", err)
 		}
-		if _, err := userRepo.GrantPlatformAdminByEmails(ctx, []string{"ADMIN-REFRESH@example.com"}); err != nil {
+		// Admin grants need a verified address.
+		if _, err := userRepo.MarkEmailVerified(ctx, signupResp.User.ID, time.Now()); err != nil {
+			t.Fatalf("verify email: %v", err)
+		}
+		if _, _, err := userRepo.SyncPlatformAdmins(ctx, []string{"ADMIN-REFRESH@example.com"}, nil); err != nil {
 			t.Fatalf("grant platform admin: %v", err)
 		}
 
@@ -1122,7 +1313,7 @@ func TestForgotAndResetPassword(t *testing.T) {
 		svc, _, _, emailSender := newAuthServiceWithResetEmail(t)
 		ctx := context.Background()
 
-		_, err := svc.Signup(ctx, model.SignupRequest{
+		signup, err := svc.Signup(ctx, model.SignupRequest{
 			Email:    "reset@example.com",
 			Password: "oldpassword1",
 			FullName: "Reset User",
@@ -1150,6 +1341,10 @@ func TestForgotAndResetPassword(t *testing.T) {
 			Password: "newpassword1",
 		}); err != nil {
 			t.Fatalf("reset password failed: %v", err)
+		}
+
+		if _, err := svc.RefreshToken(ctx, signup.RefreshToken); err == nil {
+			t.Fatal("pre-reset refresh token remained valid")
 		}
 
 		if _, err := svc.Signin(ctx, model.SigninRequest{
@@ -1262,7 +1457,7 @@ func TestForgotAndResetPassword(t *testing.T) {
 		svc, _, _, emailSender := newAuthServiceWithResetEmail(t)
 		ctx := context.Background()
 
-		_, err := svc.Signup(ctx, model.SignupRequest{
+		signup, err := svc.Signup(ctx, model.SignupRequest{
 			Email:    "delivery@example.com",
 			Password: "oldpassword1",
 			FullName: "Delivery User",
@@ -1279,6 +1474,9 @@ func TestForgotAndResetPassword(t *testing.T) {
 		emailSender.err = errors.New("smtp unavailable")
 		if err := svc.ForgotPassword(ctx, model.ForgotPasswordRequest{Email: "delivery@example.com"}); err != nil {
 			t.Fatalf("second forgot password failed: %v", err)
+		}
+		if err := svc.SendPasswordResetForUser(ctx, signup.User.ID, signup.User.Email); !errors.Is(err, errPasswordResetDelivery) {
+			t.Fatalf("admin delivery failure was hidden: %v", err)
 		}
 		secondToken := extractResetToken(t, emailSender.resetURL)
 		if firstToken == secondToken {

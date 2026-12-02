@@ -1274,7 +1274,7 @@ func (s *DockChatService) resolveDockChatSourceMediaAttachments(ctx context.Cont
 		if entityType == "document" {
 			entityType = entityTypeEditorUpload
 		}
-		attachments, err := s.pmAttachmentRepo.List(ctx, entityType, item.EntityID)
+		attachments, err := s.pmAttachmentRepo.List(ctx, workspaceID, entityType, item.EntityID)
 		if err != nil {
 			return nil, err
 		}
@@ -1282,7 +1282,7 @@ func (s *DockChatService) resolveDockChatSourceMediaAttachments(ctx context.Cont
 			if attachment.WorkspaceID != workspaceID || !isDockChatMediaType(attachment.ContentType) || isDecorativeDockChatAsset(attachment.FileName, attachment.FileSize) {
 				continue
 			}
-			url, err := s.pmAttachmentService.ContentURL(ctx, attachment.ID)
+			url, err := s.pmAttachmentService.ContentURL(ctx, &attachment)
 			if err != nil {
 				continue
 			}

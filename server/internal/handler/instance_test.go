@@ -44,7 +44,7 @@ func newInstanceHandlerFixture(t *testing.T) *instanceHandlerFixture {
 			email_verified_at DATETIME, google_subject TEXT UNIQUE, avatar_url TEXT, avatar_style TEXT,
 			avatar_seed TEXT, avatar_background_mode TEXT, avatar_background_color TEXT, default_workspace_id TEXT,
 			totp_secret_encrypted TEXT, totp_verified BOOLEAN NOT NULL DEFAULT 0, recovery_codes_encrypted TEXT,
-			is_platform_admin BOOLEAN NOT NULL DEFAULT 0, is_server_admin BOOLEAN NOT NULL DEFAULT 0,
+			is_platform_admin BOOLEAN NOT NULL DEFAULT 0, is_server_admin BOOLEAN NOT NULL DEFAULT 0, sessions_revoked_at DATETIME, platform_role TEXT, suspended_at DATETIME, admin_sessions_revoked_at DATETIME, admin_totp_last_step INTEGER,
 			signup_verification_pending BOOLEAN NOT NULL DEFAULT 0, created_at DATETIME, updated_at DATETIME
 		)`,
 		`CREATE TABLE instance_settings (

@@ -14,6 +14,8 @@ export interface User {
   email_verified_at?: string;
   /** Administers this self-hosted server (Community); always false elsewhere. */
   is_server_admin?: boolean;
+  /** Helpin staff who may use the hosted admin console. */
+  is_platform_admin?: boolean;
   created_at: string;
   updated_at: string;
 }

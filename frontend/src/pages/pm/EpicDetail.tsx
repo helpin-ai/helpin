@@ -976,7 +976,7 @@ export function EpicDetailPage() {
                   variant="divider"
                   contentVariant="pm"
                   className="min-h-[320px] [&_.tiptap]:min-h-[250px] [&_.tiptap]:p-0"
-                  uploadConfig={{ workspaceId: workspaceId!, entityType: 'editor_upload', entityId: workspaceId! }}
+                  uploadConfig={{ workspaceId: workspaceId!, entityType: 'epic', entityId: epicId! }}
                   onUploadStateChange={setDescriptionPendingUploads}
                   onUploadReady={handleDescriptionUploadReady}
                   teams={mentionTeams}

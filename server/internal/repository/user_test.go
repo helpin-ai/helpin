@@ -39,6 +39,11 @@ func setupUserTestDB(t *testing.T) *gorm.DB {
 			recovery_codes_encrypted TEXT,
 			is_platform_admin BOOLEAN NOT NULL DEFAULT 0,
 			is_server_admin BOOLEAN NOT NULL DEFAULT 0,
+			sessions_revoked_at DATETIME,
+			platform_role TEXT,
+			suspended_at DATETIME,
+			admin_sessions_revoked_at DATETIME,
+			admin_totp_last_step INTEGER,
 			signup_verification_pending BOOLEAN NOT NULL DEFAULT 0,
 			created_at DATETIME,
 			updated_at DATETIME
@@ -77,5 +82,110 @@ func TestUserRepository_GetByEmail_CaseInsensitive(t *testing.T) {
 	}
 	if user.FullName != "Mixed Case" {
 		t.Fatalf("full_name = %q, want the existing user", user.FullName)
+	}
+}
+
+func TestUserRepository_SyncPlatformAdmins(t *testing.T) {
+	db := setupUserTestDB(t)
+	repo := NewUserRepository(db)
+	ctx := context.Background()
+	for _, spec := range []struct {
+		email string
+		admin bool
+	}{
+		{"keep@example.com", true},
+		{"Grant@Example.com", false},
+		{"former@example.com", true},
+		{"member@example.com", false},
+		{"support@example.com", false},
+		{"both@example.com", false},
+	} {
+		verified := time.Now()
+		if _, err := repo.CreateUser(ctx, &model.User{Email: spec.email, FullName: spec.email, IsPlatformAdmin: spec.admin, EmailVerifiedAt: &verified}); err != nil {
+			t.Fatalf("CreateUser: %v", err)
+		}
+	}
+
+	changed, revoked, err := repo.SyncPlatformAdmins(ctx,
+		[]string{" KEEP@example.com", "grant@example.com", "grant@example.com", "both@example.com"},
+		[]string{"support@example.com", "BOTH@example.com"})
+	if err != nil {
+		t.Fatalf("SyncPlatformAdmins: %v", err)
+	}
+	if changed != 4 || revoked != 1 {
+		t.Fatalf("changed %d revoked %d, want 4 and 1", changed, revoked)
+	}
+	roles := map[string]string{}
+	var rows []struct {
+		Email           string
+		IsPlatformAdmin bool
+		PlatformRole    *string
+	}
+	db.Model(&model.User{}).Select("lower(email) AS email, is_platform_admin, platform_role").Scan(&rows)
+	for _, row := range rows {
+		role := "-"
+		if row.PlatformRole != nil {
+			role = *row.PlatformRole
+		}
+		roles[row.Email] = fmt.Sprintf("%v/%s", row.IsPlatformAdmin, role)
+	}
+	want := map[string]string{
+		"keep@example.com": "true/operator", "grant@example.com": "true/operator", "both@example.com": "true/operator",
+		"support@example.com": "true/support", "former@example.com": "false/-", "member@example.com": "false/-",
+	}
+	if fmt.Sprint(roles) != fmt.Sprint(want) {
+		t.Fatalf("roles = %v\nwant    %v", roles, want)
+	}
+
+	// Moving someone from operator to support changes their role.
+	if changed, _, err := repo.SyncPlatformAdmins(ctx, []string{"keep@example.com", "both@example.com"}, []string{"grant@example.com", "support@example.com"}); err != nil || changed != 1 {
+		t.Fatalf("demotion: changed %d err %v, want 1", changed, err)
+	}
+	var role string
+	db.Model(&model.User{}).Where("lower(email) = ?", "grant@example.com").Pluck("platform_role", &role)
+	if role != model.PlatformRoleSupport {
+		t.Fatalf("grant@example.com role = %q, want support", role)
+	}
+
+	// Clearing both lists removes even the last grants.
+	if changed, revoked, err := repo.SyncPlatformAdmins(ctx, nil, nil); err != nil || changed != 0 || revoked != 4 {
+		t.Fatalf("empty lists changed admins: changed %d revoked %d err %v", changed, revoked, err)
+	}
+	var count int64
+	db.Model(&model.User{}).Where("is_platform_admin = ?", true).Count(&count)
+	if count != 0 {
+		t.Fatalf("admins after empty sync = %d, want 0", count)
+	}
+}
+
+func TestUserRepository_SyncPlatformAdminsRequiresVerifiedEmail(t *testing.T) {
+	db := setupUserTestDB(t)
+	repo := NewUserRepository(db)
+	ctx := context.Background()
+	verified := time.Now()
+	for _, spec := range []struct {
+		email    string
+		admin    bool
+		verified bool
+	}{
+		{"claimed@example.com", false, true},
+		{"squatter@example.com", false, false}, // signed up with a listed address, never verified
+		{"stale@example.com", true, false},     // an admin whose address is unverified
+	} {
+		user := &model.User{Email: spec.email, FullName: spec.email, IsPlatformAdmin: spec.admin}
+		if spec.verified {
+			user.EmailVerifiedAt = &verified
+		}
+		if _, err := repo.CreateUser(ctx, user); err != nil {
+			t.Fatalf("CreateUser: %v", err)
+		}
+	}
+	if _, _, err := repo.SyncPlatformAdmins(ctx, []string{"claimed@example.com", "squatter@example.com", "stale@example.com"}, nil); err != nil {
+		t.Fatalf("SyncPlatformAdmins: %v", err)
+	}
+	var admins []string
+	db.Model(&model.User{}).Where("is_platform_admin = ?", true).Pluck("email", &admins)
+	if fmt.Sprint(admins) != "[claimed@example.com]" {
+		t.Fatalf("admins = %v, want only the verified address", admins)
 	}
 }

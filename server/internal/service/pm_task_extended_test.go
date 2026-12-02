@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
-	"gorm.io/gorm"
 )
 
 // taskTestEnv bundles the service, DB, and common IDs used across task tests.
@@ -118,7 +120,7 @@ func newTaskTestEnv(t *testing.T) taskTestEnv {
 
 func TestPMTaskService_SaveAsTemplate(t *testing.T) {
 	env := newTaskTestEnv(t)
-	ctx := context.Background()
+	ctx := middleware.WithUserID(context.Background(), env.userID)
 	env.svc.SetTaskTemplateRepository(repository.NewPMTaskTemplateRepository(env.db))
 
 	teamID := "team-template-source"
@@ -270,7 +272,7 @@ func TestPMTaskService_SaveAsTemplate(t *testing.T) {
 		t.Fatalf("external_links = %#v", links)
 	}
 
-	attachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, "task_template", tmpl.ID)
+	attachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, env.wsID, "task_template", tmpl.ID)
 	if err != nil {
 		t.Fatalf("List template attachments: %v", err)
 	}
@@ -305,7 +307,7 @@ func TestPMTaskService_SaveAsTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create from template: %v", err)
 	}
-	taskAttachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, "task", createdFromTemplate.Task.ID)
+	taskAttachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, env.wsID, "task", createdFromTemplate.Task.ID)
 	if err != nil {
 		t.Fatalf("List task attachments: %v", err)
 	}
@@ -524,7 +526,7 @@ func TestPMTaskService_DuplicateCopiesReusableTaskContent(t *testing.T) {
 		t.Fatalf("duplicate external links = %#v", linkRows)
 	}
 
-	attachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, "task", duplicate.Task.ID)
+	attachments, err := repository.NewPMAttachmentRepository(env.db).List(ctx, env.wsID, "task", duplicate.Task.ID)
 	if err != nil {
 		t.Fatalf("List duplicate attachments: %v", err)
 	}
@@ -836,7 +838,7 @@ func TestPMTaskService_Create(t *testing.T) {
 		}
 
 		attachmentRepo := repository.NewPMAttachmentRepository(env.db)
-		taskAttachments, err := attachmentRepo.List(ctx, "task", story.Task.ID)
+		taskAttachments, err := attachmentRepo.List(ctx, env.wsID, "task", story.Task.ID)
 		if err != nil {
 			t.Fatalf("List task attachments: %v", err)
 		}
@@ -846,7 +848,7 @@ func TestPMTaskService_Create(t *testing.T) {
 		if taskAttachments[0].StorageKey != env.wsID+"/template-brief.pdf" {
 			t.Fatalf("storage_key = %q, want template shared key", taskAttachments[0].StorageKey)
 		}
-		templateAttachments, err := attachmentRepo.List(ctx, "task_template", templateID)
+		templateAttachments, err := attachmentRepo.List(ctx, env.wsID, "task_template", templateID)
 		if err != nil {
 			t.Fatalf("List template attachments: %v", err)
 		}

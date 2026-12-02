@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/iconcatalog"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/ordering"
@@ -68,6 +69,36 @@ func (s *DocsDocumentService) SetEntitlementService(entitlementSvc EntitlementPo
 	return s
 }
 
+// destination checks both IDs together so a visible space cannot authorize a different parent.
+func (s *DocsDocumentService) destination(ctx context.Context, workspaceID, spaceID string, parentID *string) (*model.DocsSpace, error) {
+	space, err := s.spaceRepo.GetByID(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	if space == nil || space.WorkspaceID != workspaceID {
+		return nil, ErrDocsSpaceNotFound
+	}
+	if actor := authorization.GetActor(ctx); actor != nil && space.Visibility == model.SpaceVisibilityTeamOnly {
+		teams, err := s.spaceRepo.GetTeamIDs(ctx, spaceID)
+		if err != nil {
+			return nil, err
+		}
+		if !canSeeSpace(actor, space.Visibility, teams) {
+			return nil, ErrDocsSpaceNotFound
+		}
+	}
+	if parentID != nil && *parentID != "" {
+		parent, err := repository.NewDocsCollectionRepository(s.docRepo.DB()).GetByID(ctx, *parentID)
+		if err != nil {
+			return nil, err
+		}
+		if parent == nil || parent.SpaceID != spaceID || parent.WorkspaceID != workspaceID {
+			return nil, ErrDocsCollectionNotFound
+		}
+	}
+	return space, nil
+}
+
 // Create creates a new document.
 func (s *DocsDocumentService) Create(ctx context.Context, workspaceID string, req model.CreateDocsDocumentRequest, userID string) (*model.DocsDocument, error) {
 	if req.Title == "" {
@@ -83,16 +114,9 @@ func (s *DocsDocumentService) Create(ctx context.Context, workspaceID string, re
 		}
 	}
 
-	// Validate space exists and belongs to workspace.
-	space, err := s.spaceRepo.GetByID(ctx, req.SpaceID)
+	space, err := s.destination(ctx, workspaceID, req.SpaceID, req.CollectionID)
 	if err != nil {
 		return nil, err
-	}
-	if space == nil {
-		return nil, errCommandNotFound("space")
-	}
-	if space.WorkspaceID != workspaceID {
-		return nil, fmt.Errorf("space does not belong to this workspace")
 	}
 	normalizedIcon, err := iconcatalog.NormalizeNew(req.Icon)
 	if err != nil {
@@ -158,6 +182,11 @@ func (s *DocsDocumentService) Create(ctx context.Context, workspaceID string, re
 // Get returns a document by ID.
 func (s *DocsDocumentService) Get(ctx context.Context, id string) (*model.DocsDocument, error) {
 	return s.docRepo.GetByID(ctx, id)
+}
+
+// GetIncludeDeleted returns a document by ID, including soft-deleted.
+func (s *DocsDocumentService) GetIncludeDeleted(ctx context.Context, id string) (*model.DocsDocument, error) {
+	return s.docRepo.GetByIDIncludeDeleted(ctx, id)
 }
 
 // List returns documents with optional filters.
@@ -437,15 +466,8 @@ func (s *DocsDocumentService) Move(ctx context.Context, id string, req model.Mov
 		return nil, err
 	}
 
-	targetSpace, err := s.spaceRepo.GetByID(ctx, req.SpaceID)
-	if err != nil {
+	if _, err := s.destination(ctx, doc.WorkspaceID, req.SpaceID, req.CollectionID); err != nil {
 		return nil, err
-	}
-	if targetSpace == nil {
-		return nil, errCommandNotFound("target space")
-	}
-	if targetSpace.WorkspaceID != doc.WorkspaceID {
-		return nil, fmt.Errorf("target space does not belong to this workspace")
 	}
 
 	// Snapshot the old collection before the move so we can emit an
@@ -642,6 +664,10 @@ func (s *DocsDocumentService) MoveItem(ctx context.Context, wsID string, req mod
 	}
 	if req.Item.ID == "" {
 		return errCommandInput("item id is required")
+	}
+
+	if _, err := s.destination(ctx, wsID, req.TargetBucket.SpaceID, req.TargetBucket.ParentCollectionID); err != nil {
+		return err
 	}
 
 	// Resolve the before/after sort_keys.

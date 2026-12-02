@@ -224,6 +224,11 @@ func newAuthHandlerTestFixture(t *testing.T) (*AuthHandler, string) {
 		recovery_codes_encrypted TEXT,
 		is_platform_admin BOOLEAN NOT NULL DEFAULT 0,
 		is_server_admin BOOLEAN NOT NULL DEFAULT 0,
+		sessions_revoked_at DATETIME,
+		platform_role TEXT,
+		suspended_at DATETIME,
+		admin_sessions_revoked_at DATETIME,
+		admin_totp_last_step INTEGER,
 		signup_verification_pending BOOLEAN NOT NULL DEFAULT 0,
 		created_at DATETIME,
 		updated_at DATETIME
