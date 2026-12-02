@@ -63,7 +63,7 @@ func slackCreateSupportRequest(text, handle string) bool {
 func (s *SlackService) supportCommand(ctx context.Context, a *model.SupportChannelAccount, token string, route *model.SlackRoute, m slack.Message, teammate bool) (bool, error) {
 	q := strings.ToLower(m.Text)
 	link := slackCommand(m.Text) == "link"
-	draft := slackDraftRequest(m.Text, a.Handle) || (strings.Contains(q, "creat") && strings.Contains(q, "task"))
+	draft := slackDraftRequest(m.Text, a.Handle) || (strings.Contains(q, "creat") && strings.HasPrefix(slackDraftObject.FindString(q), "task"))
 	summary := strings.Contains(q, "summar") || strings.Contains(q, "recap")
 	update := strings.Contains(q, "update") || strings.Contains(q, "status") || strings.Contains(q, "latest")
 	if slackCreateSupportRequest(m.Text, a.Handle) {

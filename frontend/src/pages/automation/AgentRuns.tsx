@@ -127,7 +127,9 @@ function AgentRunRow({
               </Badge>
               {mcpAttribution ? (
                 <Badge variant="outline" className="text-[10px]">
-                  MCP · {mcpAttribution.client_name || 'AI client'}
+                  {mcpAttribution.service_principal_id
+                    ? `via ${mcpAttribution.client_name || 'MCP'}`
+                    : `MCP · ${mcpAttribution.client_name || 'AI client'}`}
                 </Badge>
               ) : null}
             </div>

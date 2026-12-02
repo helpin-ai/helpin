@@ -90,7 +90,8 @@ func setupDocsChangeProposalServiceTestDB(t *testing.T) *gorm.DB {
 			deleted_at DATETIME
 		)`,
 		`CREATE TABLE docs_change_proposals (
-			id TEXT PRIMARY KEY,
+			mcp_client_name TEXT,
+			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
 			document_id TEXT NOT NULL,
 			block_id TEXT,
@@ -245,7 +246,7 @@ func (r *recordingProposalVersionSnapshotter) SnapshotOnProposalApply(_ context.
 }
 
 func TestDocsChangeProposalServiceCreateCapturesBaseMarkdown(t *testing.T) {
-	ctx := context.Background()
+	ctx := model.WithMCPClientName(context.Background(), "ChatGPT")
 	db := setupDocsChangeProposalServiceTestDB(t)
 	docRepo := repository.NewDocsDocumentRepository(db)
 	proposalRepo := repository.NewDocsChangeProposalRepository(db)
@@ -278,6 +279,10 @@ func TestDocsChangeProposalServiceCreateCapturesBaseMarkdown(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("create proposal: %v", err)
+	}
+	reloaded, err := proposalRepo.GetByID(context.Background(), "ws-1", created.ID)
+	if err != nil || reloaded == nil || reloaded.MCPClientName != "ChatGPT" {
+		t.Fatalf("reloaded proposal = %+v, error = %v", reloaded, err)
 	}
 	if !strings.Contains(created.BaseMarkdown, "## Refunds") || !strings.Contains(created.BaseMarkdown, "Refunds take 5 days.") {
 		t.Fatalf("BaseMarkdown = %q, want current content rendered as markdown", created.BaseMarkdown)

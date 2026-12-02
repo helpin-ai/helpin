@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
@@ -83,6 +85,7 @@ func (s *CRMActivityService) Create(ctx context.Context, req model.CreateCRMActi
 	}
 
 	activity := &model.CRMActivity{
+		MCPClientName: model.MCPClientName(ctx),
 		WorkspaceID:   req.WorkspaceID,
 		ActivityType:  req.ActivityType,
 		ContactID:     req.ContactID,
@@ -93,6 +96,14 @@ func (s *CRMActivityService) Create(ctx context.Context, req model.CreateCRMActi
 		Body:          req.Body,
 		OccurredAt:    occurredAt,
 		Metadata:      model.JSONB(req.Metadata),
+	}
+
+	if actor := authorization.GetActor(ctx); activity.MCPClientName != "" && actor != nil {
+		activity.Metadata = maps.Clone(activity.Metadata)
+		if activity.Metadata == nil {
+			activity.Metadata = model.JSONB{}
+		}
+		activity.Metadata["actor_user_id"] = actor.UserID
 	}
 
 	if err := s.activityRepo.Create(ctx, activity); err != nil {
@@ -144,7 +155,12 @@ func (s *CRMActivityService) Update(ctx context.Context, id string, req model.Up
 		activity.OccurredAt = *req.OccurredAt
 	}
 	if req.Metadata != nil {
-		activity.Metadata = model.JSONB(req.Metadata)
+		metadata := model.JSONB(req.Metadata)
+		if activity.MCPClientName != "" {
+			metadata = maps.Clone(metadata)
+			metadata["actor_user_id"] = activity.Metadata["actor_user_id"]
+		}
+		activity.Metadata = metadata
 	}
 
 	if err := s.activityRepo.Update(ctx, activity); err != nil {

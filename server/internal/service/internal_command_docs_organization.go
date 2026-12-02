@@ -243,13 +243,19 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 				Name       string   `json:"name"`
 				Slug       string   `json:"slug"`
 				Type       string   `json:"type"`
+				Audience   string   `json:"helpcenter_audience,omitempty"`
 				Visibility string   `json:"visibility"`
 				IsSystem   bool     `json:"is_system,omitempty"`
 				TeamIDs    []string `json:"team_ids,omitempty"`
 			}
 			rows := make([]spaceRow, 0, len(spaces))
 			for _, space := range spaces {
+				var audience string
+				if space.Type == model.SpaceTypeExternalCapable {
+					audience = space.HelpcenterAudience
+				}
 				rows = append(rows, spaceRow{
+					Audience:   audience,
 					ID:         space.ID,
 					Name:       space.Name,
 					Slug:       space.Slug,
@@ -306,7 +312,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			}
 			rows := make([]collectionRow, 0, len(collections))
 			for _, collection := range collections {
-				if spaceID != "" && collection.SpaceID != spaceID {
+				if (spaceID != "" && collection.SpaceID != spaceID) || !slackDocsScopeFrom(ctx).hasSpace(collection.SpaceID) {
 					continue
 				}
 				rows = append(rows, collectionRow{

@@ -16,6 +16,7 @@ const (
 
 // CRMActivity represents an activity logged against CRM objects.
 type CRMActivity struct {
+	MCPClientName string    `json:"mcp_client_name,omitempty" gorm:"<-:create"`
 	ID            string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID   string    `json:"workspace_id" gorm:"type:uuid;not null;index"`
 	ActivityType  string    `json:"activity_type" gorm:"not null;default:'note'"`
@@ -49,14 +50,14 @@ type CreateCRMActivityRequest struct {
 
 // UpdateCRMActivityRequest is the payload for updating an activity.
 type UpdateCRMActivityRequest struct {
-	ActivityType  *string                `json:"activity_type"`
-	ContactID     *string                `json:"contact_id"`
-	CompanyID     *string                `json:"company_id"`
-	DealID        *string                `json:"deal_id"`
-	Subject       *string                `json:"subject"`
-	Body          *string                `json:"body"`
-	OccurredAt    *time.Time             `json:"occurred_at"`
-	Metadata      map[string]interface{} `json:"metadata"`
+	ActivityType *string                `json:"activity_type"`
+	ContactID    *string                `json:"contact_id"`
+	CompanyID    *string                `json:"company_id"`
+	DealID       *string                `json:"deal_id"`
+	Subject      *string                `json:"subject"`
+	Body         *string                `json:"body"`
+	OccurredAt   *time.Time             `json:"occurred_at"`
+	Metadata     map[string]interface{} `json:"metadata"`
 }
 
 // CRMActivityListFilters applies filters when listing activities.

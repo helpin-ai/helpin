@@ -89,6 +89,23 @@ func TestCRMOperationalDealAndActivityCommandsValidateWorkspaceObjects(t *testin
 	}
 }
 
+func TestMCPCRMDealNoteAttribution(t *testing.T) {
+	db := setupCRMOperationalCommandTestDB(t)
+	env := newCRMOperationalCommandTestEnv(t, db)
+	meta := env.meta("crm_deal", "deal-1")
+	_, err := executeMCPCommandTool(t, env.commands, meta.WorkspaceID, meta.ActorID, "add_deal_note", `{"deal_id":"deal-1","content":"Follow up"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activity model.CRMActivity
+	if err := db.Where("deal_id = ? AND body = ?", "deal-1", "Follow up").Take(&activity).Error; err != nil {
+		t.Fatal(err)
+	}
+	if activity.MCPClientName != "Claude" || activity.Metadata["actor_user_id"] != meta.ActorID {
+		t.Fatalf("reloaded note client = %q, metadata = %+v", activity.MCPClientName, activity.Metadata)
+	}
+}
+
 func TestCRMCreateDealUsesExplicitPipelineAndStage(t *testing.T) {
 	db := setupCRMOperationalCommandTestDB(t)
 	env := newCRMOperationalCommandTestEnv(t, db)
@@ -280,7 +297,7 @@ func setupCRMOperationalCommandTestDB(t *testing.T) *gorm.DB {
 		`CREATE TABLE crm_pipelines (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, is_default BOOLEAN NOT NULL DEFAULT 0, default_commercial_motion TEXT NOT NULL DEFAULT 'new_business', position INTEGER NOT NULL DEFAULT 0, created_at DATETIME, updated_at DATETIME)`,
 		`CREATE TABLE crm_pipeline_stages (color TEXT NOT NULL DEFAULT '#788596', id TEXT PRIMARY KEY, pipeline_id TEXT NOT NULL, name TEXT NOT NULL, stage_type TEXT NOT NULL DEFAULT 'open', position INTEGER NOT NULL DEFAULT 0, probability INTEGER NOT NULL DEFAULT 0, created_at DATETIME, updated_at DATETIME)`,
 		`CREATE TABLE crm_deals (revenue_type TEXT NOT NULL DEFAULT 'one_time', id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), workspace_id TEXT NOT NULL, display_id TEXT NOT NULL, name TEXT NOT NULL, pipeline_id TEXT NOT NULL, stage_id TEXT NOT NULL, amount REAL, currency TEXT NOT NULL DEFAULT 'USD', close_date DATETIME, owner_member_id TEXT, commercial_motion TEXT, probability INTEGER, custom_properties TEXT NOT NULL DEFAULT '{}', created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE crm_activities (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), workspace_id TEXT NOT NULL, activity_type TEXT NOT NULL DEFAULT 'note', contact_id TEXT, company_id TEXT, deal_id TEXT, owner_member_id TEXT, subject TEXT, body TEXT, occurred_at DATETIME NOT NULL, metadata TEXT NOT NULL DEFAULT '{}', created_at DATETIME, updated_at DATETIME)`,
+		`CREATE TABLE crm_activities (mcp_client_name TEXT, id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), workspace_id TEXT NOT NULL, activity_type TEXT NOT NULL DEFAULT 'note', contact_id TEXT, company_id TEXT, deal_id TEXT, owner_member_id TEXT, subject TEXT, body TEXT, occurred_at DATETIME NOT NULL, metadata TEXT NOT NULL DEFAULT '{}', created_at DATETIME, updated_at DATETIME)`,
 	} {
 		if err := db.Exec(stmt).Error; err != nil {
 			t.Fatalf("create CRM operational table: %v", err)

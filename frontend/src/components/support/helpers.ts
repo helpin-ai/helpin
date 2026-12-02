@@ -59,6 +59,16 @@ export function isSameDay(a: string, b: string): boolean {
   return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
 }
 
+export function supportMetadataString(metadata: string | undefined, key: string): string | null {
+  if (!metadata?.trim()) return null;
+  try {
+    const value = (JSON.parse(metadata) as Record<string, unknown>)[key];
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseAIMessageMetadata(metadata?: string): AIMessageMetadata | null {
   if (!metadata) return null;
   try {

@@ -485,6 +485,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			created_at DATETIME
 		)`,
 		`CREATE TABLE pm_comments (
+			mcp_client_name TEXT,
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT,
 			entity_type TEXT NOT NULL,

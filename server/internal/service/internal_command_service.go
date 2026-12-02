@@ -440,7 +440,7 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 				return nil, err
 			}
 			ctx = model.WithSlackSource(ctx, origin.URL)
-			if def.Mutating {
+			if def.Mutating || def.Module == "docs" {
 				actor := authorization.GetActor(ctx)
 				if actor == nil || actor.UserID != meta.ActorID || s.authz == nil {
 					return nil, errors.New("Slack member access unavailable")
@@ -451,10 +451,16 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 				}
 				pm := access.PM && s.authz.Can(actor, authorization.PermPMEdit) && slices.Contains(slackPMWriteTools, def.toolAlias())
 				support := access.Support && s.authz.Can(actor, authorization.PermSupportEdit) && slices.Contains(slackSupportWriteTools, def.toolAlias())
-				if !pm && !support {
+				if !pm && !support && !access.allowsDocsTool(def.toolAlias()) {
 					return nil, errors.New("Slack action unavailable for this member")
 				}
-				slackMutationAuthorized = true
+				if def.Module == "docs" {
+					ctx, err = s.withSlackDocsScope(ctx, actor)
+					if err != nil {
+						return nil, err
+					}
+				}
+				slackMutationAuthorized = def.Mutating
 				meta.AuditActorID = actor.UserID
 			}
 		}
@@ -1648,6 +1654,11 @@ func (s *InternalCommandService) registerDefaults() {
 			if actor := commandDocsActor(meta); actor != nil {
 				ctx = authorization.WithActor(ctx, actor)
 			}
+			if scope := slackDocsScopeFrom(ctx); scope != nil {
+				if err := s.checkSlackDocsDestination(ctx, scope, req.SpaceID, req.CollectionID); err != nil {
+					return nil, err
+				}
+			}
 			doc, err := s.docsDocumentService.Create(ctx, meta.WorkspaceID, model.CreateDocsDocumentRequest{
 				SpaceID:      req.SpaceID,
 				CollectionID: req.CollectionID,
@@ -1670,10 +1681,11 @@ func (s *InternalCommandService) registerDefaults() {
 			}
 
 			return mustJSON(map[string]any{
-				"id":       doc.ID,
-				"title":    doc.Title,
-				"status":   doc.Status,
-				"space_id": doc.SpaceID,
+				"id":            doc.ID,
+				"markdown_link": helpinMarkdownLink(doc.Title, "documents", doc.ID),
+				"title":         doc.Title,
+				"status":        doc.Status,
+				"space_id":      doc.SpaceID,
 			}), nil
 		},
 	})
@@ -2102,7 +2114,7 @@ func (s *InternalCommandService) requireCommandDocumentInWorkspace(ctx context.C
 	if err != nil {
 		return err
 	}
-	if document == nil || document.WorkspaceID != strings.TrimSpace(workspaceID) {
+	if document == nil || document.WorkspaceID != strings.TrimSpace(workspaceID) || !slackDocsScopeFrom(ctx).canRead(document) {
 		return errCommandNotFound("document")
 	}
 	return nil

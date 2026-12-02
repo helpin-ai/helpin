@@ -236,6 +236,7 @@ export interface DocsChangeProposalSource {
 }
 
 export interface DocsChangeProposal {
+  mcp_client_name?: string;
   id: string;
   workspace_id: string;
   document_id: string;

@@ -181,6 +181,17 @@ func (s *MCPService) executeAuthorizedMCPTool(
 	tool MCPToolDefinition,
 	arguments json.RawMessage,
 ) (*MCPToolResult, error) {
+	if tool.Mutating {
+		source := principal.ClientName
+		if principal.Kind == model.MCPPrincipalKindService {
+			// A service credential identifies an account, not the calling app.
+			source = "MCP"
+			if principal.AccessRoute == model.MCPRouteREST {
+				source = "API"
+			}
+		}
+		ctx = model.WithMCPClientName(ctx, source)
+	}
 	if tool.CommandName != "" {
 		if err := s.requireMCPCommandDocumentAccess(ctx, principal, actor, tool, arguments); err != nil {
 			return nil, err
