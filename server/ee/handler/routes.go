@@ -52,6 +52,7 @@ func (h *Routes) RegisterAdmin(r chi.Router, shared router.AdminSharedRoutes) bo
 		r.Group(func(r chi.Router) {
 			r.Use(gate.RequireAdminSession)
 			r.Get("/me", sessions.Me)
+			r.With(perm(PermAdminPlayground)).Route("/playground", shared.Playground)
 			r.Post("/auth/step-up", sessions.StepUp)
 
 			r.With(perm(PermAdminUsersRead)).Get("/users", console.ListUsers)

@@ -9,6 +9,7 @@ import { AdminLayout } from './components/AdminLayout'
 import { errorMessage } from './lib/format'
 import { adminMeQuery } from './hooks/useAdmin'
 import { AdminApiError } from './lib/adminApi'
+import { ChatPlaygroundPage } from './pages/ChatPlaygroundPage'
 import { AuditPage } from './pages/AuditPage'
 import { DemoDetailPage, DemosPage } from './pages/DemosPages'
 import {
@@ -122,6 +123,7 @@ export function createAdminRouter(queryClient: QueryClient) {
     signInRoute,
     appRoute.addChildren([
       indexRoute,
+      createRoute({ getParentRoute: () => appRoute, path: '/chat-playground', component: ChatPlaygroundPage }),
       usersRoute,
       userRoute,
       organizationsRoute,

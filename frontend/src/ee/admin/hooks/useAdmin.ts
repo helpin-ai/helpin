@@ -94,12 +94,12 @@ export const useOrganizationBilling = (id: string, enabled: boolean) =>
   useQuery({ queryKey: adminKeys.organizationBilling(id), queryFn: () => adminApi.organizationBilling(id), enabled, retry: false })
 
 export const useInboundEmails = (status: string, q: string, page: number) =>
-  useQuery({ queryKey: adminKeys.inboundEmails(status, q, page), queryFn: () => adminApi.inboundEmails(status, q, page) })
-export const useInboundEmail = (id: string) => useQuery({ queryKey: adminKeys.inboundEmail(id), queryFn: () => adminApi.inboundEmail(id) })
-export const useEmailQueue = () => useQuery({ queryKey: adminKeys.emailQueue(), queryFn: adminApi.emailQueue })
-export const useEmailDiagnostics = () => useQuery({ queryKey: adminKeys.emailDiagnostics(), queryFn: adminApi.emailDiagnostics })
+  useQuery({ queryKey: adminKeys.inboundEmails(status, q, page), queryFn: () => adminApi.inboundEmails(status, q, page), refetchInterval: 10_000 })
+export const useInboundEmail = (id: string) => useQuery({ queryKey: adminKeys.inboundEmail(id), queryFn: () => adminApi.inboundEmail(id), refetchInterval: (query) => query.state.data?.status === 'completed' ? false : 2_000 })
+export const useEmailQueue = () => useQuery({ queryKey: adminKeys.emailQueue(), queryFn: adminApi.emailQueue, refetchInterval: 10_000 })
+export const useEmailDiagnostics = () => useQuery({ queryKey: adminKeys.emailDiagnostics(), queryFn: adminApi.emailDiagnostics, refetchInterval: 15_000 })
 export const useConversationDiagnostics = (id: string) =>
-  useQuery({ queryKey: adminKeys.conversationDiagnostics(id), queryFn: () => adminApi.conversationDiagnostics(id), enabled: id !== '' })
+  useQuery({ queryKey: adminKeys.conversationDiagnostics(id), queryFn: () => adminApi.conversationDiagnostics(id), enabled: id !== '', refetchInterval: 15_000 })
 export const useWebhookEvents = (page: number, provider: string, eventType: string) =>
   useQuery({
     queryKey: adminKeys.webhookEvents(page, provider, eventType),

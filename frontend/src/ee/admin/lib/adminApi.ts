@@ -21,6 +21,7 @@ export interface AdminPage<T> {
 }
 
 export interface AdminMe {
+  default_workspace_id?: string
   user_id: string
   email: string
   full_name: string
@@ -149,6 +150,7 @@ export interface AdminAuditEvent {
 
 /** Admin console permissions; /me lists the operator's. */
 export type AdminPermission =
+  | 'admin.playground.use'
   | 'admin.users.read'
   | 'admin.users.write'
   | 'admin.users.password_reset'
@@ -298,6 +300,9 @@ export interface EmailQueue {
     customer_email: string
     subject: string
     status: string
+    customer_name?: string
+    delay_remaining_secs: number
+    messages: Array<{ id: string; created_at: string; sender_display_name?: string; content: string }>
     message_count: number
   }>
   total: number
@@ -363,7 +368,7 @@ function send(method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`${ADMIN_API_BASE}${path}`, init)
 }
 
-export async function adminRequest<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
+export async function adminRequest<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let response = await send(method, path, body)
   if (response.status === 401 && !path.startsWith('/auth/') && (await refreshAdminSession())) {
     response = await send(method, path, body)

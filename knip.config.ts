@@ -22,7 +22,6 @@ export default {
       paths: { '@edition': [`../../frontend/${edition}`], '@edition/*': [`../../frontend/${edition}/*`] },
     },
     'apps/support-mobile': { entry: ['src/main.tsx'], project: ['src/**/*.{ts,tsx}'] },
-    'apps/admin': { entry: ['src/main.tsx'], project: ['src/**/*.{ts,tsx}'] },
     'apps/email-notice': {},
     'help-center': { entry: ['src/client.tsx', 'src/routes/**/*.{ts,tsx}'], project: ['src/**/*.{ts,tsx}'] },
     website: {

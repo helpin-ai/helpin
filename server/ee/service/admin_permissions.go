@@ -9,6 +9,7 @@ type AdminPermission string
 
 // Admin permissions. Every admin route names the one it needs.
 const (
+	PermAdminPlayground         AdminPermission = "admin.playground.use"
 	PermAdminUsersRead          AdminPermission = "admin.users.read"
 	PermAdminUsersWrite         AdminPermission = "admin.users.write" // email, sessions, 2FA reset
 	PermAdminUsersPasswordReset AdminPermission = "admin.users.password_reset"
@@ -27,12 +28,12 @@ const (
 // listed here (including an empty one) gets none.
 var adminRolePermissions = map[string][]AdminPermission{
 	model.PlatformRoleOperator: {
-		PermAdminUsersRead, PermAdminUsersWrite, PermAdminUsersPasswordReset, PermAdminUsersSuspend,
+		PermAdminPlayground, PermAdminUsersRead, PermAdminUsersWrite, PermAdminUsersPasswordReset, PermAdminUsersSuspend,
 		PermAdminImpersonate, PermAdminOrgsRead, PermAdminAuditRead, PermAdminEmailOpsRead,
 		PermAdminEmailOpsWrite, PermAdminBillingRead, PermAdminDemosRead, PermAdminDemosWrite,
 	},
 	model.PlatformRoleSupport: {
-		PermAdminUsersRead, PermAdminUsersPasswordReset, PermAdminImpersonate, PermAdminOrgsRead,
+		PermAdminPlayground, PermAdminUsersRead, PermAdminUsersPasswordReset, PermAdminImpersonate, PermAdminOrgsRead,
 		PermAdminAuditRead, PermAdminEmailOpsRead, PermAdminBillingRead, PermAdminDemosRead,
 	},
 }

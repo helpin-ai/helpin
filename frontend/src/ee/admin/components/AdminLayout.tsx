@@ -24,6 +24,7 @@ import { AdminLink } from './AdminParts'
 type NavItem = { to: string; label: string; icon: typeof UserIcon; permission: AdminPermission }
 
 const navItems: NavItem[] = [
+  { to: '/chat-playground', label: 'Chat Playground', icon: SparklesIcon, permission: 'admin.playground.use' },
   { to: '/users', label: 'Users', icon: UserIcon, permission: 'admin.users.read' },
   { to: '/organizations', label: 'Organizations', icon: Building03Icon, permission: 'admin.orgs.read' },
   { to: '/workspaces', label: 'Workspaces', icon: Briefcase01Icon, permission: 'admin.orgs.read' },

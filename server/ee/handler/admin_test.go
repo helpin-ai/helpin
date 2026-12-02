@@ -133,6 +133,9 @@ func newAdminServer(t *testing.T) *adminServer {
 	r.Route("/api/admin", func(r chi.Router) {
 		r.Use(middleware.AdminAuditLogger(s.jwt))
 		if !routes.RegisterAdmin(r, router.AdminSharedRoutes{
+			Playground: func(r chi.Router) {
+				r.Get("/workspaces", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+			},
 			EmailOpsRead: func(r chi.Router) {
 				r.Get("/email-queue", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 			},
@@ -453,6 +456,7 @@ func TestAdminSupportRolePermissionsOnEveryRoute(t *testing.T) {
 		{http.MethodGet, "/api/admin/demos", true},
 		{http.MethodPost, "/api/admin/demos/x1/refresh", false},
 		{http.MethodGet, "/api/admin/email-queue", true},
+		{http.MethodGet, "/api/admin/playground/workspaces", true},
 		{http.MethodPost, "/api/admin/inbound-emails/x1/recover", false},
 	}
 	for _, route := range routes {

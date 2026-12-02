@@ -214,6 +214,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 	requireModule := func(module model.ModuleID) func(http.Handler) http.Handler {
 		return authorization.RequireProductModule(authz, module)
 	}
+	supportPreview := func(r chi.Router) {
+		r = r.With(requirePerm(authorization.PermSupportAdmin))
+		r.Post("/agents/{id}/support-preview", h.SupportAI.PreviewSupportReply)
+		r.Get("/agents/{id}/support-preview/{runId}", h.SupportAI.GetSupportPreview)
+		r.Delete("/agents/{id}/support-preview/{runId}", h.SupportAI.CancelSupportPreview)
+	}
 	wsAccess := authorization.RequireWorkspaceAccess(authz)
 	wsActive := wsAccess
 	if h.Edition != nil {
@@ -697,6 +703,23 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
 				},
 				RecoverInbound: h.AdminEmailQueue.RecoverInbound,
+				Playground: func(r chi.Router) {
+					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
+						if guard != nil {
+							r.Use(guard)
+						}
+					}
+					r.Use(authorization.RequireDeploymentAccess(authz))
+					r.Get("/workspaces", h.Workspace.List)
+					scoped := r.With(middleware.RequireWorkspaceID, wsActive)
+					scoped.With(requireModule(model.ModuleSupport), requirePerm(authorization.PermSupportRead)).Get("/support/inbox/installations", h.SupportInbox.GetInstallation)
+					scoped.Route("/pm", func(r chi.Router) {
+						r.With(requireModule(model.ModuleAutomation), requirePerm(authorization.PermPMRead)).Get("/agents", h.Agent.ListAgents)
+						if h.SupportAI != nil {
+							supportPreview(r)
+						}
+					})
+				},
 			}
 			// The EE admin console mounts its own sign-in and session gate
 			// here, including the email-ops routes.
@@ -1725,9 +1748,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				if h.SupportAI != nil {
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/knowledge-sources", h.SupportAI.GetKnowledgeSources)
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/knowledge-sources/{sourceId}/indexed-documents", h.SupportAI.ListIndexedKnowledgeDocuments)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Post("/agents/{id}/support-preview", h.SupportAI.PreviewSupportReply)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Get("/agents/{id}/support-preview/{runId}", h.SupportAI.GetSupportPreview)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Delete("/agents/{id}/support-preview/{runId}", h.SupportAI.CancelSupportPreview)
+					supportPreview(r)
 					r.With(requirePerm(authorization.PermPMEdit)).Put("/agents/{id}/knowledge-sources", h.SupportAI.UpdateKnowledgeSources)
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/agents/{id}/knowledge-sources/{spaceId}/reindex", h.SupportAI.ReindexKnowledgeSource)
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/curated-guidance", h.SupportAI.ListCuratedGuidance)

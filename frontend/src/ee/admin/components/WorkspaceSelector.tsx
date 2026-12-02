@@ -9,10 +9,11 @@ interface WorkspaceSelectorProps {
   workspaces: Workspace[]
   value: string
   onChange: (id: string) => void
+  disabled?: boolean
   loading?: boolean
 }
 
-export function WorkspaceSelector({ workspaces, value, onChange, loading }: WorkspaceSelectorProps) {
+export function WorkspaceSelector({ workspaces, value, onChange, disabled, loading }: WorkspaceSelectorProps) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const ref = useRef<HTMLDivElement>(null)
@@ -43,7 +44,7 @@ export function WorkspaceSelector({ workspaces, value, onChange, loading }: Work
         aria-expanded={open}
         className="w-full justify-between font-normal"
         onClick={() => setOpen(!open)}
-        disabled={loading}
+        disabled={disabled || loading}
       >
         <span className="truncate">
           {loading ? 'Loading workspaces...' : (selected?.name ?? 'Select workspace')}

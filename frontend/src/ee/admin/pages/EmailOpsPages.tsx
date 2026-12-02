@@ -152,10 +152,12 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
   const [conversationQuery, setConversationQuery] = useState('')
   const [conversationId, setConversationId] = useState('')
   const [recovering, setRecovering] = useState(false)
+  const canRecover = email && email.status !== 'completed' && email.status !== 'processing' &&
+    !(email.status === 'pending' && email.recovery_requested_at)
   const conversations = useQuery({
     queryKey: [...adminKeys.inboundEmail(inboundId), 'conversations', conversationQuery],
     queryFn: () => adminApi.inboundConversations(inboundId, conversationQuery),
-    enabled: recovering,
+    enabled: recovering && !!email?.requires_destination,
   })
 
   return (
@@ -166,7 +168,7 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
             navigation={<AdminLink to="/email/inbound" className="text-[12.5px] text-quiet-text-tertiary hover:text-quiet-text-primary">← Inbound email</AdminLink>}
             title={email.subject || '(no subject)'}
             description={email.sender_email}
-            actions={can('admin.email_ops.write') ? <AdminAction onClick={() => setRecovering(true)}>Recover</AdminAction> : null}
+            actions={canRecover && can('admin.email_ops.write') ? <AdminAction onClick={() => setRecovering(true)}>Recover</AdminAction> : null}
           />
           <SectionTitle>Details</SectionTitle>
           <Facts
@@ -181,9 +183,25 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
               ['Last error', email.last_error],
               ['Not delivered because', email.not_delivered_reason],
               ['Recovery requested', email.recovery_requested_at ? `${formatDateTime(email.recovery_requested_at)} · ${email.recovery_actor_name ?? ''}` : null],
+              ['Receipt id', mono(email.id)],
+              ['In reply to', mono(email.in_reply_to)],
               ['Provider id', mono(email.provider_id)],
             ]}
           />
+          <AdminAction
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  `Receipt: ${email.id}\nProvider message: ${email.provider_id}\nStatus: ${email.status}\nAttempts: ${email.attempts}\nLast error: ${email.last_error || 'None'}`,
+                )
+                toast.success('Diagnostics copied')
+              } catch {
+                toast.error('Could not copy. Select the receipt ID to copy it manually.')
+              }
+            }}
+          >
+            Copy diagnostics
+          </AdminAction>
           {email.destination ? (
             <>
               <SectionTitle>Destination</SectionTitle>
@@ -224,15 +242,16 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
             }}
             title="Recover inbound email"
             description="Queues this email to be processed again. Pick a conversation to deliver it to, or retry routing."
+            canSubmit={!!canRecover && (!email.requires_destination || !!conversationId)}
             confirmLabel="Recover"
-            onSubmit={(reason) => adminApi.recoverInbound(email.id, reason, conversationId)}
+            onSubmit={(reason) => adminApi.recoverInbound(email.id, reason, email.requires_destination ? conversationId : undefined)}
             onSuccess={() => {
               void queryClient.invalidateQueries({ queryKey: [...adminKeys.all, 'inbound'] })
               void queryClient.invalidateQueries({ queryKey: adminKeys.inboundEmail(inboundId) })
               toast.success('Recovery queued')
             }}
           >
-            <div className="space-y-2">
+            {email.requires_destination && <div className="space-y-2">
               <Label htmlFor="inbound-conversation-search" className="text-sm text-quiet-text-secondary">
                 Find a conversation
               </Label>
@@ -244,10 +263,6 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
               />
               <fieldset className="max-h-48 space-y-1 overflow-auto text-sm">
                 <legend className="sr-only">Destination</legend>
-                <label className="flex items-center gap-2">
-                  <input type="radio" name="inbound-destination" checked={conversationId === ''} onChange={() => setConversationId('')} />
-                  Retry routing (no destination)
-                </label>
                 {(conversations.data ?? []).map((conversation) => (
                   <label key={conversation.id} className="flex items-center gap-2">
                     <input
@@ -262,7 +277,7 @@ export function InboundEmailDetailPage({ inboundId }: { inboundId: string }) {
                   </label>
                 ))}
               </fieldset>
-            </div>
+            </div>}
           </AdminActionDialog>
         </div>
       ) : null}
@@ -295,7 +310,15 @@ export function EmailQueuePage() {
                   <TableCell>
                     <AdminLink to={`/email/diagnostics?conversation=${encodeURIComponent(entry.conversation_id)}`}>{entry.subject || '(no subject)'}</AdminLink>
                   </TableCell>
-                  <TableCell className="tabular-nums">{entry.message_count}</TableCell>
+                  <TableCell>
+                    <details>
+                      <summary>{entry.message_count} queued</summary>
+                      <p>{entry.customer_name} · {entry.workspace_id} · {entry.delay_remaining_secs}s remaining</p>
+                      {(entry.messages ?? []).map((message) => (
+                        <p key={message.id}>{formatDateTime(message.created_at)} · {message.sender_display_name || 'Agent'} · {message.content}</p>
+                      ))}
+                    </details>
+                  </TableCell>
                   <TableCell>{entry.status}</TableCell>
                 </TableRow>
               ))}
@@ -311,14 +334,14 @@ export function EmailQueuePage() {
 
 export function EmailDiagnosticsPage() {
   const initial = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('conversation') ?? ''
-  const { data, isLoading, error } = useEmailDiagnostics()
+  const { data, isLoading, error, refetch, isFetching } = useEmailDiagnostics()
   const [draft, setDraft] = useState(initial)
   const [conversationId, setConversationId] = useState(initial)
   const conversation = useConversationDiagnostics(conversationId)
 
   return (
     <div>
-      <QuietPageHeader title="Email diagnostics" />
+      <QuietPageHeader title="Email diagnostics" actions={<AdminAction disabled={isFetching} onClick={() => void refetch()}>Refresh</AdminAction>} />
       <SectionTitle>Conversation</SectionTitle>
       <form
         role="search"

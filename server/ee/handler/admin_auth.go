@@ -27,6 +27,7 @@ type AdminPermission = eeservice.AdminPermission
 
 // Admin permissions, re-exported for route registration.
 const (
+	PermAdminPlayground         = eeservice.PermAdminPlayground
 	PermAdminUsersRead          = eeservice.PermAdminUsersRead
 	PermAdminUsersWrite         = eeservice.PermAdminUsersWrite
 	PermAdminUsersPasswordReset = eeservice.PermAdminUsersPasswordReset
@@ -46,12 +47,13 @@ const adminStepUpMaxAge = 15 * time.Minute
 
 // Operator is the signed-in admin, placed in the request context.
 type Operator struct {
-	UserID   string
-	Email    string
-	FullName string
-	Role     string
-	Perms    map[AdminPermission]bool
-	Claims   *auth.Claims
+	DefaultWorkspaceID *string
+	UserID             string
+	Email              string
+	FullName           string
+	Role               string
+	Perms              map[AdminPermission]bool
+	Claims             *auth.Claims
 }
 
 type operatorKey struct{}
@@ -143,7 +145,7 @@ func (g *AdminGate) RequireAdminSession(next http.Handler) http.Handler {
 			writeErrorCode(w, http.StatusUnauthorized, "sign in to the admin console", "admin_session_required")
 			return
 		}
-		operator := &Operator{UserID: user.ID, Email: user.Email, FullName: user.FullName, Role: eeservice.PlatformRole(user), Claims: claims, Perms: map[AdminPermission]bool{}}
+		operator := &Operator{DefaultWorkspaceID: user.DefaultWorkspaceID, UserID: user.ID, Email: user.Email, FullName: user.FullName, Role: eeservice.PlatformRole(user), Claims: claims, Perms: map[AdminPermission]bool{}}
 		for _, perm := range eeservice.RolePermissions(operator.Role) {
 			operator.Perms[perm] = true
 		}

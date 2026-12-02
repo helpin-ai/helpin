@@ -41,10 +41,10 @@ describe('AdminLayout', () => {
 
   it('shows only the sections a support user may open, and the role', async () => {
     const { container, nav, unmount } = await renderLayout(
-      ['admin.users.read', 'admin.users.password_reset', 'admin.impersonate', 'admin.orgs.read', 'admin.audit.read', 'admin.email_ops.read', 'admin.billing.read'],
+      ['admin.playground.use', 'admin.users.read', 'admin.users.password_reset', 'admin.impersonate', 'admin.orgs.read', 'admin.audit.read', 'admin.email_ops.read', 'admin.billing.read'],
       'support',
     )
-    expect(nav()).toEqual(['Users', 'Organizations', 'Workspaces', 'View-as sessions', 'Audit log', 'Inbound email', 'Email queue', 'Email diagnostics', 'Email webhooks'])
+    expect(nav()).toEqual(['Chat Playground', 'Users', 'Organizations', 'Workspaces', 'View-as sessions', 'Audit log', 'Inbound email', 'Email queue', 'Email diagnostics', 'Email webhooks'])
     expect(container.textContent).toContain('ops@helpin.test')
     expect(container.textContent).toContain('support')
     expect(container.textContent).toContain('page content')

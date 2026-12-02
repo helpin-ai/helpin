@@ -44,14 +44,15 @@ type adminStepUpRequest struct {
 }
 
 type adminMeResponse struct {
-	UserID           string            `json:"user_id"`
-	Email            string            `json:"email"`
-	FullName         string            `json:"full_name"`
-	Role             string            `json:"role"`
-	Permissions      []AdminPermission `json:"permissions"`
-	AuthTime         time.Time         `json:"auth_time"`
-	StepUpExpiresAt  time.Time         `json:"step_up_expires_at"`
-	SessionExpiresAt time.Time         `json:"session_expires_at"`
+	DefaultWorkspaceID *string           `json:"default_workspace_id,omitempty"`
+	UserID             string            `json:"user_id"`
+	Email              string            `json:"email"`
+	FullName           string            `json:"full_name"`
+	Role               string            `json:"role"`
+	Permissions        []AdminPermission `json:"permissions"`
+	AuthTime           time.Time         `json:"auth_time"`
+	StepUpExpiresAt    time.Time         `json:"step_up_expires_at"`
+	SessionExpiresAt   time.Time         `json:"session_expires_at"`
 }
 
 // SignIn handles POST /api/admin/auth/signin.
@@ -124,7 +125,7 @@ func (h *AdminSessionHandler) SignOut(w http.ResponseWriter, r *http.Request) {
 func (h *AdminSessionHandler) Me(w http.ResponseWriter, r *http.Request) {
 	operator := operatorFrom(r.Context())
 	resp := adminMeResponse{
-		UserID: operator.UserID, Email: operator.Email, FullName: operator.FullName, Role: operator.Role,
+		DefaultWorkspaceID: operator.DefaultWorkspaceID, UserID: operator.UserID, Email: operator.Email, FullName: operator.FullName, Role: operator.Role,
 		Permissions: eeservice.RolePermissions(operator.Role),
 	}
 	if operator.Claims.AuthTime != nil {
@@ -140,7 +141,7 @@ func (h *AdminSessionHandler) Me(w http.ResponseWriter, r *http.Request) {
 func meFromSession(session *eeservice.AdminSession) adminMeResponse {
 	role := eeservice.PlatformRole(session.User)
 	return adminMeResponse{
-		UserID: session.User.ID, Email: session.User.Email, FullName: session.User.FullName, Role: role,
+		DefaultWorkspaceID: session.User.DefaultWorkspaceID, UserID: session.User.ID, Email: session.User.Email, FullName: session.User.FullName, Role: role,
 		Permissions: eeservice.RolePermissions(role), AuthTime: session.AuthTime,
 		StepUpExpiresAt: session.AuthTime.Add(adminStepUpMaxAge), SessionExpiresAt: session.ExpiresAt,
 	}

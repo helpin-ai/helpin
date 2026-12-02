@@ -23,6 +23,7 @@ type AdminSharedRoutes struct {
 	// EmailOpsRead mounts the read-only email queue, inbound email, webhook
 	// and diagnostics routes.
 	EmailOpsRead func(chi.Router)
+	Playground   func(chi.Router)
 	// RecoverInbound handles POST /inbound-emails/{id}/recover, the one write.
 	RecoverInbound http.HandlerFunc
 }

@@ -8,6 +8,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/helpin-ai/helpin/server/internal/auth"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/handler"
+	"github.com/helpin-ai/helpin/server/internal/middleware"
+	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 // adminEdition is an EditionRoutes double that may take over /api/admin.
@@ -24,6 +27,7 @@ func (e *adminEdition) RegisterAdmin(r chi.Router, shared AdminSharedRoutes) boo
 	if !e.takeOver {
 		return false
 	}
+	r.Route("/playground", shared.Playground)
 	e.sawEmailOps = shared.EmailOpsRead != nil && shared.RecoverInbound != nil
 	r.Get("/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return true
@@ -56,5 +60,32 @@ func TestAdminRoutesKeepLegacyGateWhenEditionDeclines(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/email-queue", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy gate status %d, want 401", rec.Code)
+	}
+}
+
+func TestPlaygroundPreservesProductAuthorization(t *testing.T) {
+	authz := authorization.NewAuthzService(nil, roleMemberRepo{}, nil)
+	router := New(Handlers{Edition: &adminEdition{takeOver: true}, SupportAI: &handler.SupportAIHandler{}}, auth.NewJWTManager("test-secret"), authz, nil, nil)
+	const preview = "/api/admin/playground/pm/agents/agent/support-preview"
+	for _, tc := range []struct {
+		user, workspace string
+		want            int
+	}{
+		{"owner", "another-workspace", http.StatusForbidden},
+		{"viewer", "workspace", http.StatusForbidden},
+		{"owner", "", http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, preview+"?workspace_id="+tc.workspace, nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req.WithContext(middleware.WithUserID(req.Context(), tc.user)))
+		if rec.Code != tc.want {
+			t.Errorf("%s/%s: got %d, want %d", tc.user, tc.workspace, rec.Code, tc.want)
+		}
+	}
+	authz.SetDeploymentModules([]model.ModuleID{model.ModuleSupport})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, preview+"?workspace_id=workspace", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("preview available with agents disabled: %d", rec.Code)
 	}
 }

@@ -16,17 +16,22 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { useChatSettings, useSupportAgents } from '@/hooks/queries/useSupport'
-import { useWorkspaces } from '@/hooks/queries/useWorkspaces'
-import { useAuthStore } from '@/stores/authStore'
-import { unwrap } from '@/lib/queryUtils'
-import { agentService } from '@/lib/services/agentService'
-import { WorkspaceSelector } from '@/components/workspace-selector'
+import { useAdminMe } from '../hooks/useAdmin'
+import { adminRequest } from '../lib/adminApi'
+import { WorkspaceSelector } from '../components/WorkspaceSelector'
+import type { Workspace } from '@/lib/types'
 import type {
+  Agent,
+  SupportInstallationResponse,
   MessageSenderType,
   SupportAIPreviewHistoryTurn,
   SupportAIPreviewResponse,
 } from '@/lib/pmTypes'
+
+function previewPath(workspace: string, agent: string, run?: string) {
+  const suffix = run ? `/${encodeURIComponent(run)}` : ''
+  return `/playground/pm/agents/${encodeURIComponent(agent)}/support-preview${suffix}?workspace_id=${encodeURIComponent(workspace)}`
+}
 
 type EditableHistoryTurn = SupportAIPreviewHistoryTurn & { id: string }
 
@@ -56,19 +61,32 @@ function normalizeResponse(data: SupportAIPreviewResponse): SupportAIPreviewResp
 }
 
 export function ChatPlaygroundPage() {
-  const user = useAuthStore((s) => s.user)
-  const { data: workspaces = [], isLoading: workspacesLoading } = useWorkspaces()
+  const { data: user } = useAdminMe()
+  const { data: workspaces = [], isLoading: workspacesLoading, error: workspaceError } = useQuery({
+    queryKey: ['admin', 'playground', 'workspaces'],
+    queryFn: () => adminRequest<Workspace[]>('GET', '/playground/workspaces'),
+  })
   const [workspaceId, setWorkspaceId] = useState('')
 
   useEffect(() => {
-    if (workspaces.length > 0 && !workspaceId) {
-      const defaultWs = workspaces.find((w) => w.id === user?.default_workspace_id)
+    if (user && workspaces.length > 0 && !workspaceId) {
+      const defaultWs = workspaces.find((w) => w.id === user.default_workspace_id)
       setWorkspaceId(defaultWs?.id ?? workspaces[0].id)
     }
-  }, [workspaces, user?.default_workspace_id, workspaceId])
+  }, [workspaces, user, workspaceId])
 
-  const { data: supportAgents = [], isLoading: agentsLoading } = useSupportAgents(workspaceId)
-  const { data: chatSettings } = useChatSettings(workspaceId)
+  const workspaceQuery = `?workspace_id=${encodeURIComponent(workspaceId)}`
+  const { data: supportAgents = [], isLoading: agentsLoading, error: agentsError } = useQuery({
+    queryKey: ['admin', 'playground', workspaceId, 'agents'],
+    queryFn: () => adminRequest<Agent[]>('GET', `/playground/pm/agents${workspaceQuery}`),
+    select: (agents) => agents.filter((agent) => agent.allowed_targets?.includes('support_conversation') || agent.preset_key === 'support_agent'),
+    enabled: !!workspaceId,
+  })
+  const { data: chatSettings, error: settingsError } = useQuery({
+    queryKey: ['admin', 'playground', workspaceId, 'installation'],
+    queryFn: () => adminRequest<SupportInstallationResponse>('GET', `/playground/support/inbox/installations${workspaceQuery}`),
+    enabled: !!workspaceId,
+  })
 
   const configuredAgentId = chatSettings?.settings.ai_agent_id ?? ''
   const [agentId, setAgentId] = useState('')
@@ -88,7 +106,7 @@ export function ChatPlaygroundPage() {
     enabled: activePreview !== null,
     queryFn: async () => {
       if (!activePreview) throw new Error('No active preview')
-      return unwrap(await agentService.getSupportPreview(activePreview.workspaceId, activePreview.agentId, activePreview.runId))
+      return adminRequest<SupportAIPreviewResponse>('GET', previewPath(activePreview.workspaceId, activePreview.agentId, activePreview.runId))
     },
     refetchInterval: (query) => query.state.data?.final_decision === 'pending' || !query.state.data ? 1000 : false,
     retry: 2,
@@ -105,7 +123,7 @@ export function ChatPlaygroundPage() {
 
   const stopPreview = useMutation({
     mutationFn: async () => {
-      if (activePreview) unwrap(await agentService.cancelSupportPreview(activePreview.workspaceId, activePreview.agentId, activePreview.runId))
+      if (activePreview) await adminRequest<void>('DELETE', previewPath(activePreview.workspaceId, activePreview.agentId, activePreview.runId))
     },
     onSuccess: () => { void previewResult.refetch() },
     onError: (error: Error) => toast.error('Could not stop preview', {description:error.message}),
@@ -120,20 +138,18 @@ export function ChatPlaygroundPage() {
         .map((t) => ({ sender_type: t.sender_type, message_type: t.message_type || 'reply', content: t.content.trim() }))
         .filter((t) => t.content.length > 0)
 
-      const data = unwrap(
-        await agentService.previewSupportReply(workspaceId, selectedAgentId, {
-          message: latestMessage.trim(),
-          conversation_id: conversationId.trim() || undefined,
-          history: turns.length > 0 ? turns : undefined,
-          include_answer: includeAnswer,
-          max_results: Math.max(1, Math.min(maxResults || 8, 12)),
-        }),
-      )
-      return {data,workspaceId,agentId:selectedAgentId}
+      const data = await adminRequest<SupportAIPreviewResponse>('POST', previewPath(workspaceId, selectedAgentId), {
+        message: latestMessage.trim(),
+        conversation_id: conversationId.trim() || undefined,
+        history: turns.length > 0 ? turns : undefined,
+        include_answer: includeAnswer,
+        max_results: Math.max(1, Math.min(maxResults || 8, 12)),
+      })
+      return { data, workspaceId, agentId: selectedAgentId }
     },
     onSuccess: ({ data, workspaceId, agentId }) => {
       setResponse(normalizeResponse(data))
-      if (data.run_id && data.final_decision === 'pending') setActivePreview({workspaceId, agentId, runId: data.run_id})
+      if (data.run_id && data.final_decision === 'pending') setActivePreview({ workspaceId, agentId, runId: data.run_id })
     },
     onError: (error: Error) => toast.error('Preview failed', { description: error.message }),
   })
@@ -143,8 +159,8 @@ export function ChatPlaygroundPage() {
 
   const handleWorkspaceChange = (id: string) => {
     setWorkspaceId(id)
+    handleClear()
     setAgentId('')
-    setResponse(null)
   }
 
   const handleClear = () => {
@@ -154,12 +170,14 @@ export function ChatPlaygroundPage() {
     setResponse(null)
   }
 
-
   const retrievalResults = response?.retrieval.results ?? []
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      {/* Form */}
+      <h1 className="text-xl font-semibold">Chat Playground</h1>
+      {(workspaceError || agentsError || settingsError) && (
+        <p role="alert">{(workspaceError || agentsError || settingsError)?.message}</p>
+      )}
       <div className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5">
@@ -169,11 +187,12 @@ export function ChatPlaygroundPage() {
               value={workspaceId}
               onChange={handleWorkspaceChange}
               loading={workspacesLoading}
+              disabled={previewMutation.isPending || !!activePreview}
             />
           </div>
           <div className="space-y-1.5">
             <Label>Agent</Label>
-            <Select value={selectedAgentId} onValueChange={setAgentId} disabled={!workspaceId}>
+            <Select value={selectedAgentId} onValueChange={setAgentId} disabled={!workspaceId || previewMutation.isPending || !!activePreview}>
               <SelectTrigger>
                 <SelectValue placeholder={agentsLoading ? 'Loading...' : 'Select agent'} />
               </SelectTrigger>
@@ -357,7 +376,7 @@ export function ChatPlaygroundPage() {
                       {r.source_type}
                     </Badge>
                   </div>
-                  {r.url && (
+                  {r.url && /^https?:\/\//i.test(r.url) && (
                     <a
                       href={r.url}
                       target="_blank"
