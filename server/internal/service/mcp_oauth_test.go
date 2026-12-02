@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"gorm.io/driver/sqlite"
@@ -279,14 +280,18 @@ func TestPublicMCPToolCatalogIsBoundedAndExcludesDeferredActions(t *testing.T) {
 	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	service := &MCPService{commands: commands}
 	catalog := service.buildToolCatalog()
-	if len(catalog) != 125 {
-		t.Fatalf("buildToolCatalog() returned %d tools, want 125", len(catalog))
+	if len(catalog) != 129 {
+		t.Fatalf("buildToolCatalog() returned %d tools, want 129", len(catalog))
 	}
 	expectedTools := map[string]struct {
 		toolset  string
 		mutating bool
 	}{
+		"list_task_attachments":              {MCPToolsetPM, false},
+		"read_task_attachment":               {MCPToolsetPM, false},
+		"analyze_task_attachment":            {MCPToolsetPM, false},
 		"get_workspace_setup":                {MCPToolsetContext, false},
+		"list_support_conversation_tasks":    {MCPToolsetSupport, false},
 		"list_spaces":                        {MCPToolsetDocs, false},
 		"list_collections":                   {MCPToolsetDocs, false},
 		"search_icons":                       {MCPToolsetDocs, false},
@@ -416,5 +421,42 @@ func TestPublicMCPToolTitlesAreSentenceCase(t *testing.T) {
 		if got := mcpToolTitle(name); got != want {
 			t.Errorf("mcpToolTitle(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestMCPDashboardCustomerReplyAccess(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`CREATE TABLE mcp_workspace_policies (workspace_id TEXT PRIMARY KEY, enabled BOOLEAN, allowed_toolsets BLOB, allowed_scopes BLOB);
+		INSERT INTO mcp_workspace_policies VALUES ('workspace', true, CAST('["support"]' AS BLOB), CAST('["helpin.support.write","helpin.support.reply"]' AS BLOB))`).Error; err != nil {
+		t.Fatal(err)
+	}
+	s := &MCPService{
+		repo:   repository.NewMCPRepository(db),
+		authz:  authorization.NewAuthzService(db, connectionMembers{}, nil),
+		config: MCPServiceConfig{ServerEnabled: true, SupportEnabled: true},
+		tools:  map[string]MCPToolDefinition{},
+	}
+	for _, tool := range PublicToolCatalog() {
+		s.tools[tool.Name] = tool
+	}
+	for _, tc := range []struct {
+		name, scope                               string
+		readOnly, active, wantReadOnly, wantReply bool
+	}{
+		{"internal notes", MCPScopeSupportWrite, false, true, false, false},
+		{"customer replies", MCPScopeSupportReply, false, true, false, true},
+		{"read-only grant", MCPScopeSupportReply, true, true, true, false},
+		{"revoked connection", MCPScopeSupportReply, false, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			principal := &model.MCPPrincipal{WorkspaceID: "workspace", UserID: "owner", Toolsets: []string{MCPToolsetSupport}, Scopes: []string{tc.scope}, ReadOnly: tc.readOnly}
+			readOnly, reply := s.dashboardWriteAccess(t.Context(), principal, tc.active)
+			if readOnly != tc.wantReadOnly || reply != tc.wantReply {
+				t.Fatalf("got readOnly=%v, reply=%v; want %v, %v", readOnly, reply, tc.wantReadOnly, tc.wantReply)
+			}
+		})
 	}
 }

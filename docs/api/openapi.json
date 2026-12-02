@@ -122,14 +122,14 @@
     "securitySchemes": {
       "bearerAuth": {
         "bearerFormat": "Helpin service token (hmp_…)",
-        "description": "A workspace-bound automation-account token created in Settings → MCP access → Service accounts.",
+        "description": "A workspace-bound service-account token created in Settings → API \u0026 MCP access → Service accounts.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "The Helpin API lets you read and change your workspace's tasks, planning, docs, CRM, and support data, and run Helpin agents, from your own code.\n\n## Authentication\n\nCreate an **automation account** in Helpin under **Settings → MCP access → Service accounts** (a workspace manager must first allow automation accounts in the Permissions tab), choose its scopes, toolsets, and whether it is read-only, then create a token and copy it (it starts with `hmp_` and is shown once). Send it on every request:\n\n```\nAuthorization: Bearer hmp_...\n```\n\nA token is bound to one workspace. Each operation lists the scope it needs; a token without that scope, an admin-restricted toolset, or a read-only token receives `403 forbidden`. Workspace roles, product-module access, and workspace policy are enforced on every call, exactly as they are for the Helpin MCP server.\n\n## Idempotency\n\nEvery operation that changes data accepts an `Idempotency-Key` header (8–128 characters). Retrying with the same key and body replays the original result instead of repeating the change; reusing a key with a different body returns `409 idempotency_conflict`. If you omit the header a random key is generated, which means retries are not deduplicated.\n\n## Responses and errors\n\nSuccessful responses are `{ \"data\": …, \"summary\": \"…\", \"links\": {…} }`. Errors are `{ \"error\": { \"code\": \"…\", \"message\": \"…\" } }` with a stable, lowercase `code`.\n\n## Pagination and limits\n\nList endpoints accept `limit` and `offset` where the underlying resource supports them. Requests are rate limited per token; exceeding the limit returns `429` with a `Retry-After` header. Request bodies are limited to 1 MiB and each call has a 30 second deadline.",
+    "description": "The Helpin API lets you read and change your workspace's tasks, planning, docs, CRM, and support data, and run Helpin agents, from your own code.\n\n## Authentication\n\nCreate a **service account** in Helpin under **Settings → API \u0026 MCP access → Service accounts** (a workspace manager must first allow service accounts in the Permissions tab), choose its scopes, toolsets, and whether it is read-only, then create a token and copy it (it starts with `hmp_` and is shown once). Send it on every request:\n\n```\nAuthorization: Bearer hmp_...\n```\n\nA token is bound to one workspace. Each operation lists the scope it needs; a token without that scope, an admin-restricted toolset, or a read-only token receives `403 forbidden`. Workspace roles, product-module access, and workspace policy are enforced on every call, exactly as they are for the Helpin MCP server.\n\n## Idempotency\n\nEvery operation that changes data accepts an `Idempotency-Key` header (8–128 characters). Retrying with the same key and body replays the original result instead of repeating the change; reusing a key with a different body returns `409 idempotency_conflict`. If you omit the header a random key is generated, which means retries are not deduplicated.\n\n## Responses and errors\n\nSuccessful responses are `{ \"data\": …, \"summary\": \"…\", \"links\": {…} }`. Errors are `{ \"error\": { \"code\": \"…\", \"message\": \"…\" } }` with a stable, lowercase `code`.\n\n## Pagination and limits\n\nList endpoints accept `limit` and `offset` where the underlying resource supports them. Requests are rate limited per token; exceeding the limit returns `429` with a `Retry-After` header. Request bodies are limited to 1 MiB and each call has a 30 second deadline.",
     "title": "Helpin API",
     "version": "1.0.0"
   },
@@ -4826,6 +4826,16 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "description": "Case-insensitive partial display name. Multiple members may match.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6234,9 +6244,30 @@
     },
     "/support/conversations": {
       "get": {
-        "description": "List support conversations with optional status and search filters.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "List support conversations with optional inbox, assignment, reply, status, priority, tag and search filters.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversations",
         "parameters": [
+          {
+            "description": "Use me (user connections), unassigned (no human or AI owner), or an active member user_id from list_workspace_members.",
+            "in": "query",
+            "name": "assigned_to",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "ID from list_support_inboxes, including shared. Omit for all accessible inboxes.",
+            "in": "query",
+            "name": "inbox_id",
+            "required": false,
+            "schema": {
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
@@ -6249,12 +6280,35 @@
             }
           },
           {
+            "description": "Filter by whether a conversation needs a human reply. Omit for either value.",
+            "in": "query",
+            "name": "needs_human_reply",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "priority",
+            "required": false,
+            "schema": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "urgent"
+              ],
+              "type": "string"
             }
           },
           {
@@ -6271,6 +6325,36 @@
             "name": "status",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match any of these workspace tag IDs from list_support_tags.",
+            "explode": false,
+            "in": "query",
+            "name": "tag_ids",
+            "required": false,
+            "schema": {
+              "items": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Use summary for compact triage rows. Defaults to full.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "enum": [
+                "summary",
+                "full"
+              ],
               "type": "string"
             }
           }
@@ -7792,6 +7876,106 @@
         "x-helpin-toolset": "support"
       }
     },
+    "/support/conversations/{conversation_id}/tasks": {
+      "get": {
+        "description": "Start a product handoff here. Read the conversation subject and its already-linked tasks, including related tasks and the primary flag. Use query to narrow by a distinctive word or phrase in the task title. Requires helpin.pm.read as well as Support read access. Return the suggested reply to the user on a clear match. If several titles fit, ask the user which key to use and wait.\n\n**Required scope:** `helpin.support.read`.",
+        "operationId": "listSupportConversationTasks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive literal text in the task title.",
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List linked conversation tasks",
+        "tags": [
+          "Support"
+        ],
+        "x-helpin-mcp-tool": "list_support_conversation_tasks",
+        "x-helpin-scope": "helpin.support.read",
+        "x-helpin-toolset": "support"
+      }
+    },
     "/support/inboxes": {
       "get": {
         "description": "List a bounded set of support inboxes available to the current actor.\n\n**Required scope:** `helpin.support.read`.",
@@ -8387,7 +8571,7 @@
         "x-helpin-toolset": "pm"
       },
       "post": {
-        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
+        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
         "operationId": "createTask",
         "parameters": [
           {
@@ -8759,7 +8943,7 @@
     },
     "/tasks/context": {
       "get": {
-        "description": "Load compact task context with optional linked docs, document content, comments, and git links for specific task IDs or human task keys.\n\n**Required scope:** `helpin.pm.read`.",
+        "description": "Load task context including uploaded task and comment attachment metadata. Use read_task_attachment for file content. Optionally include linked docs, document content, comments, and git links for specific task IDs or human task keys.\n\n**Required scope:** `helpin.pm.read`.",
         "operationId": "getTaskContext",
         "parameters": [
           {
@@ -8883,7 +9067,7 @@
     },
     "/tasks/{task_id}": {
       "get": {
-        "description": "Get one Helpin task by ID.\n\n**Required scope:** `helpin.pm.read`.",
+        "description": "Get one Helpin task by ID or task key. Includes uploaded task and comment file metadata. Use read_task_attachment for content.\n\n**Required scope:** `helpin.pm.read`.",
         "operationId": "getTask",
         "parameters": [
           {

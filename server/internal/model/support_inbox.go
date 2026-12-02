@@ -370,12 +370,13 @@ type SupportConversationSearchParams struct {
 
 // SupportMessage represents a message within a support conversation.
 type SupportMessage struct {
-	ExpectedMergeRevision *int64   `json:"-" gorm:"-"`
-	WidgetConversationIDs []string `json:"-" gorm:"-"`
-	MergeParticipantEmail *string  `json:"-" gorm:"-"`
-	TrustedInbound        bool     `json:"-" gorm:"-"`
-	OriginConversationID  *string  `json:"origin_conversation_id,omitempty" gorm:"type:uuid;index"`
-	MergeRevision         int64    `json:"-" gorm:"not null;default:0"`
+	ExpectedMergeRevision     *int64   `json:"-" gorm:"-"`
+	ExpectedLatestPublicReply *string  `json:"-" gorm:"-"`
+	WidgetConversationIDs     []string `json:"-" gorm:"-"`
+	MergeParticipantEmail     *string  `json:"-" gorm:"-"`
+	TrustedInbound            bool     `json:"-" gorm:"-"`
+	OriginConversationID      *string  `json:"origin_conversation_id,omitempty" gorm:"type:uuid;index"`
+	MergeRevision             int64    `json:"-" gorm:"not null;default:0"`
 	// Private execution guard, used only while committing a durable staff send.
 	PendingGuard         *SupportPendingSend `json:"-" gorm:"-"`
 	PendingAttachmentIDs []string            `json:"-" gorm:"-"`
@@ -1060,6 +1061,9 @@ type SupportProviderDestination struct {
 
 // CreateMessageRequest is the payload for creating a support message.
 type CreateMessageRequest struct {
+	SourceSlackThreadID       string   `json:"-"`
+	SlackMentionSource        *string  `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
+	ExpectedLatestPublicReply *string  `json:"-"`
 	ExpectedMergeRevision     *int64   `json:"expected_merge_revision,omitempty"`
 	SendOriginal              bool     `json:"send_original,omitempty"`
 	AutoTranslate             bool     `json:"auto_translate,omitempty"`
@@ -2186,4 +2190,12 @@ func (m SupportMessage) IsImported() bool {
 		ImportedFrom string `json:"imported_from"`
 	}
 	return json.Unmarshal([]byte(m.Metadata), &meta) == nil && meta.ImportedFrom != ""
+}
+
+// SupportLinkedTask identifies a visible task already linked to a support conversation.
+type SupportLinkedTask struct {
+	TaskID    string `json:"task_id"`
+	TaskKey   string `json:"task_key" gorm:"-"`
+	Name      string `json:"name"`
+	IsPrimary bool   `json:"is_primary"`
 }

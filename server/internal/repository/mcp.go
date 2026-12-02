@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -145,13 +146,23 @@ func (r *MCPRepository) GetConnection(ctx context.Context, id string) (*model.MC
 }
 
 // ListConnections lists active and revoked connections in reverse chronological order.
-func (r *MCPRepository) ListConnections(ctx context.Context, workspaceID, userID string, all bool) ([]model.MCPConnection, error) {
-	query := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID)
+func (r *MCPRepository) ListConnections(ctx context.Context, workspaceID, userID string, all bool) ([]model.MCPConnectionSummary, error) {
+	query := r.db.WithContext(ctx).Table("mcp_connections AS c").
+		Select("c.*, COALESCE(NULLIF(wm.display_name, ''), u.full_name, '') AS connected_by_name, verified.created_at AS last_context_check_at").
+		Joins("LEFT JOIN workspace_members wm ON wm.workspace_id = c.workspace_id AND wm.user_id = c.user_id").
+		Joins("LEFT JOIN users u ON u.id = c.user_id").
+		Joins(`LEFT JOIN mcp_audit_events AS verified ON verified.id = (
+			SELECT e.id FROM mcp_audit_events AS e
+			WHERE e.workspace_id = c.workspace_id AND e.connection_id = c.id
+			  AND e.event_type = 'tool.call' AND e.tool_name = 'get_current_context' AND e.outcome = 'success'
+			ORDER BY e.created_at DESC LIMIT 1
+		)`).
+		Where("c.workspace_id = ?", workspaceID)
 	if !all {
-		query = query.Where("user_id = ?", userID)
+		query = query.Where("c.user_id = ?", userID)
 	}
-	var connections []model.MCPConnection
-	if err := query.Order("created_at DESC").Find(&connections).Error; err != nil {
+	var connections []model.MCPConnectionSummary
+	if err := query.Order("c.created_at DESC").Scan(&connections).Error; err != nil {
 		return nil, fmt.Errorf("list MCP connections: %w", err)
 	}
 	return connections, nil
@@ -462,11 +473,11 @@ func (r *MCPRepository) RevokeServiceToken(ctx context.Context, principalID, tok
 // TouchServiceUse updates last-used timestamps for a token and principal.
 func (r *MCPRepository) TouchServiceUse(ctx context.Context, tokenID, principalID string, now time.Time) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&model.MCPServiceToken{}).Where("id = ?", tokenID).
+		if err := tx.Model(&model.MCPServiceToken{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", tokenID, now).
 			Update("last_used_at", now).Error; err != nil {
 			return fmt.Errorf("touch MCP service token: %w", err)
 		}
-		if err := tx.Model(&model.MCPServicePrincipal{}).Where("id = ?", principalID).
+		if err := tx.Model(&model.MCPServicePrincipal{}).Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", principalID, now).
 			Update("last_used_at", now).Error; err != nil {
 			return fmt.Errorf("touch MCP service principal: %w", err)
 		}
@@ -488,8 +499,17 @@ func (r *MCPRepository) ListAuditEvents(ctx context.Context, workspaceID string,
 		limit = 50
 	}
 	var events []model.MCPAuditEvent
-	if err := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID).
-		Order("created_at DESC").Limit(limit).Find(&events).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.MCPAuditEvent{}).
+		Select(`mcp_audit_events.*, CASE
+			WHEN mcp_audit_events.service_principal_id IS NOT NULL AND event_type <> 'service_principal.created'
+				THEN mcp_audit_events.client_name
+			WHEN event_type = 'connection.revoked' AND COALESCE(access_route, '') = '' THEN ''
+			ELSE COALESCE(NULLIF(wm.display_name, ''), u.full_name, '')
+		END AS used_by`).
+		Joins("LEFT JOIN workspace_members wm ON wm.workspace_id = mcp_audit_events.workspace_id AND wm.user_id = mcp_audit_events.user_id").
+		Joins("LEFT JOIN users u ON u.id = mcp_audit_events.user_id").
+		Where("mcp_audit_events.workspace_id = ?", workspaceID).
+		Order("mcp_audit_events.created_at DESC").Limit(limit).Find(&events).Error; err != nil {
 		return nil, fmt.Errorf("list MCP audit events: %w", err)
 	}
 	return events, nil
@@ -593,4 +613,28 @@ func (r *MCPRepository) ListRunAttributions(ctx context.Context, workspaceID str
 		return nil, fmt.Errorf("list MCP run attributions: %w", err)
 	}
 	return attributions, nil
+}
+
+// ClaimTaskCreation fences concurrent linked-task requests using the existing
+// replay key. An expired receipt can be replaced without waiting for cleanup.
+func (r *MCPRepository) ClaimTaskCreation(ctx context.Context, record *model.MCPIdempotencyRecord, now time.Time) (bool, error) {
+	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "principal_key"}, {Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"id", "tool_name", "request_hash", "result", "is_error", "created_at", "expires_at"}),
+		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "mcp_idempotency_records.expires_at <= ?", Vars: []any{now}}}},
+	}).Create(record)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (r *MCPRepository) FinishTaskCreationClaim(ctx context.Context, id string, result json.RawMessage, failed bool) error {
+	update := r.db.WithContext(ctx).Model(&model.MCPIdempotencyRecord{}).Where("id = ?", id).
+		Updates(map[string]any{"result": result, "is_error": failed})
+	if update.Error == nil && update.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return update.Error
+}
+
+func (r *MCPRepository) ReleaseTaskCreationClaim(ctx context.Context, id string) error {
+	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&model.MCPIdempotencyRecord{}).Error
 }

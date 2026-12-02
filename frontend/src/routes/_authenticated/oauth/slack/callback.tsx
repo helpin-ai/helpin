@@ -34,7 +34,7 @@ function SlackCallback() {
       )
       sessionStorage.removeItem('slack-install')
       window.location.replace(
-        '/w/' + encodeURIComponent(pending.slug) + '/settings/external-tools?tab=apps',
+        '/w/' + encodeURIComponent(pending.slug) + '/settings/external-tools?tab=apps' + (pending.initialInbox ? '&slack_inbox=' + encodeURIComponent(pending.initialInbox) : ''),
       )
     }
     void finish().catch((e) =>
@@ -57,7 +57,9 @@ function SlackCallback() {
               )
               setPairing(false)
               setMessage(
-                'Account linked. Return to Slack and repeat your request.',
+                params.get('note') === '1'
+                  ? 'Account linked. Helpin will save your original note. You can return to Slack.'
+                  : 'Account linked. Return to Slack and repeat your request.',
               )
             } catch {
               setMessage(

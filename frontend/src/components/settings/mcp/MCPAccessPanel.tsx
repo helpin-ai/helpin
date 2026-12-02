@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -16,12 +16,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, Key01Icon, Loading01Icon, LockIcon } from '@/lib/icons';
+import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   useCreateMCPServicePrincipal,
@@ -35,12 +37,15 @@ import {
 } from '@/hooks/queries/useMCP';
 import type {
   CreateMCPServicePrincipalRequest,
+  MCPAuditEvent,
+  MCPConnection,
   MCPDashboard,
   MCPServicePrincipal,
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteScope, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
@@ -79,15 +84,15 @@ export function MCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
 }
 
 function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelProps) {
-  const dashboardQuery = useMCPDashboard(workspaceId);
-  const dashboard = dashboardQuery.data;
   const [tab, setTab] = useState('setup');
+  const dashboardQuery = useMCPDashboard(workspaceId, tab === 'service-accounts');
+  const dashboard = dashboardQuery.data;
   const activityQuery = useMCPActivity(workspaceId, tab === 'activity' && Boolean(dashboard?.can_view_activity));
 
   if (dashboardQuery.isLoading) {
     return <MCPSettingsSkeleton />;
   }
-  if (dashboardQuery.isError || !dashboard) {
+  if (!dashboard) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not load MCP settings</AlertTitle>
@@ -114,7 +119,10 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
         </Alert>
       ) : null}
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={(next) => {
+        setTab(next);
+        if (next === 'service-accounts') void dashboardQuery.refetch();
+      }}>
         <TabsList variant="line" className="max-w-full overflow-x-auto">
           <TabsTrigger value="setup">Setup</TabsTrigger>
           <TabsTrigger value="connections">Connections</TabsTrigger>
@@ -127,7 +135,10 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <MCPSetup dashboard={dashboard} workspaceName={workspaceName} onManagePermissions={dashboard.can_manage ? () => setTab('policy') : undefined} />
         </TabsContent>
         <TabsContent value="connections" className="mt-4">
-          <MCPConnections workspaceId={workspaceId} dashboard={dashboard} />
+          <MCPConnections workspaceId={workspaceId} workspaceName={workspaceName} dashboard={dashboard} refreshing={dashboardQuery.isFetching} onRefresh={async () => {
+            const result = await dashboardQuery.refetch();
+            if (result.isError) toast.error(result.error.message);
+          }} />
         </TabsContent>
         {dashboard.can_manage ? (
           <TabsContent value="service-accounts" className="mt-4">
@@ -136,7 +147,9 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
         ) : null}
         {dashboard.can_view_activity ? (
           <TabsContent value="activity" className="mt-4">
-            <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />
+            {activityQuery.isError && !activityQuery.data ? (
+              <Alert variant="destructive"><AlertTitle>Could not load activity</AlertTitle><AlertDescription>{activityQuery.error.message}</AlertDescription></Alert>
+            ) : <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />}
           </TabsContent>
         ) : null}
         {dashboard.can_manage ? (
@@ -149,27 +162,37 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
   );
 }
 
-const READ_ONLY_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300';
+const SETTINGS_TABLE_CLASS = '[&_tr>:first-child]:pl-0 [&_tr>:last-child]:pr-0 [&_tr>:last-child]:text-right';
+
+const GREEN_BADGE_CLASS = 'border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300';
 
 function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard: MCPDashboard; workspaceName: string; onManagePermissions?: () => void }) {
   const [showJson, setShowJson] = useState(false);
   const copy = async (value: string, label: string) => {
-    await navigator.clipboard.writeText(value);
-    toast.success(label);
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(label);
+    } catch {
+      toast.error('Clipboard unavailable. Select the text and copy it manually.');
+    }
   };
   const json = JSON.stringify({ mcpServers: { helpin: { url: dashboard.mcp_url } } }, null, 2);
-  const neverConnected = dashboard.connections.length === 0;
+  const { policy } = dashboard;
+  const allowsWrites = !policy.enforce_read_only && hasMCPWriteGrant(policy.allowed_scopes, policy.allowed_toolsets);
 
+  const contextAllowed = policy.allowed_toolsets.includes('context')
+    && policy.allowed_scopes.includes('helpin.context.read');
+  const checkPrompt = 'Run the Helpin get_current_context tool and show me the workspace name, workspace link, and access granted to this connection.';
   return (
     <div className="space-y-3">
-      {neverConnected ? (
-        <p className="text-sm text-muted-foreground">No AI tools connected yet. It takes about a minute to set up your first one.</p>
+      {dashboard.connections.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No connected apps yet.</p>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
         <Card className={LINEAR_CARD_CLASS}>
           <CardHeader>
-            <CardTitle className="text-base">Connect a tool</CardTitle>
-            <CardDescription>Paste this URL into your AI tool's MCP settings. The first time it connects, you'll sign in, pick a workspace, and approve exactly what it can access.</CardDescription>
+            <CardTitle className="text-base">Connect an app</CardTitle>
+            <CardDescription>Use an app that supports remote MCP over HTTP and OAuth sign-in, such as Claude or ChatGPT.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="space-y-2">
@@ -193,7 +216,7 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <Label>Manual configuration</Label>
-                  <p className="mt-0.5 text-xs text-muted-foreground">For tools that use a JSON config file.</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Example for apps that use <code>mcpServers</code> in a JSON configuration file.</p>
                 </div>
                 <div className="flex items-center gap-1">
                   {showJson ? (
@@ -211,21 +234,49 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5">{json}</pre>
               ) : null}
             </div>
-            <ol className="space-y-2 text-sm text-muted-foreground">
-              <li><span className="mr-2 font-medium text-foreground">1.</span>Add the URL to Claude, ChatGPT, Cursor, VS Code, or any MCP-compatible tool.</li>
-              <li><span className="mr-2 font-medium text-foreground">2.</span>Sign in and choose a workspace when prompted.</li>
-              <li><span className="mr-2 font-medium text-foreground">3.</span>Approve access — everything starts read-only, and you can expand or revoke it anytime.</li>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground marker:font-medium marker:text-foreground">
+              <li>In the app’s MCP settings, add the connection URL above.</li>
+              <li>When prompted, sign in to Helpin and choose the workspace to connect.</li>
+              <li>Review the permissions the app requests. For view-only access, choose <strong className="font-medium">Read-only connection</strong>. Select <strong className="font-medium">Authorize</strong> to connect.</li>
             </ol>
+            <p className="text-sm text-muted-foreground">To add permissions later, reconnect Helpin from the app. To revoke access, open the Connections tab.</p>
+            {dashboard.can_use_mcp && (
+              <div className="space-y-2 border-t pt-4 text-sm">
+                <h3 className="font-medium">Check the connection</h3>
+                {contextAllowed ? (
+                  <>
+                    <p className="text-muted-foreground">Run this prompt in the connected tool. Check that the returned workspace matches {workspaceName || 'this workspace'}. On the Connections tab, refresh and hover over the status pill to see when the check succeeded.</p>
+                    <div className="flex items-start gap-2">
+                      <Textarea
+                        aria-label="Connection check prompt"
+                        value={checkPrompt}
+                        readOnly
+                        className="min-h-9 min-w-0 cursor-pointer rounded-3xl py-2 font-mono text-xs"
+                        title="Click to copy"
+                        onClick={() => void copy(checkPrompt, 'Check prompt copied')}
+                      />
+                      <Button type="button" variant="outline" size="icon" onClick={() => void copy(checkPrompt, 'Check prompt copied')}>
+                        <Copy01Icon className="h-4 w-4" />
+                        <span className="sr-only">Copy check prompt</span>
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">If <code>get_current_context</code> is missing, reconnect Helpin from your app and select <strong className="font-medium">Read workspace context</strong>.</p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">Workspace permissions exclude the context check. Test this connection with a read tool available in your client.</p>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        <Card className={`${LINEAR_CARD_CLASS} lg:self-start`}>
+        <Card className={LINEAR_CARD_CLASS}>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-1.5 text-base">
               <LockIcon className="h-4 w-4 text-muted-foreground" />
-              What connected tools can do
+              Workspace permissions
             </CardTitle>
-            <CardDescription>Tools can never see more than you can. Every request runs with your role and permissions in {workspaceName || 'this workspace'}.</CardDescription>
+            <CardDescription>Apps can request the access listed here. Each connection is limited to the permissions you approve and your role in {workspaceName || 'this workspace'}.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
             <div className="flex items-center justify-between text-sm">
@@ -233,39 +284,91 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
               <Badge variant={dashboard.can_use_mcp ? 'secondary' : 'outline'}>{dashboard.can_use_mcp ? 'Enabled' : 'Disabled'}</Badge>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Default access</span>
-              {dashboard.policy.enforce_read_only ? (
-                <Badge variant="outline" className={READ_ONLY_BADGE_CLASS}>Read-only</Badge>
-              ) : (
-                <Badge variant="outline">Requested access</Badge>
-              )}
+              <span className="text-muted-foreground">Allowed access</span>
+              <Badge variant="outline" className={allowsWrites ? undefined : GREEN_BADGE_CLASS}>
+                {allowsWrites ? 'Read & write' : 'Read-only'}
+              </Badge>
             </div>
-            <div className="pt-0.5">
-              <p className="mb-1.5 text-sm text-muted-foreground">Can use</p>
-              <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-start justify-between gap-3">
+              <span className="max-w-[45%] text-sm text-muted-foreground">Allowed product areas</span>
+              <div className="flex flex-1 flex-wrap justify-end gap-1.5">
                 {dashboard.policy.allowed_toolsets.map((toolset) => (
                   <Badge key={toolset} variant="outline">{TOOLSET_LABELS[toolset] ?? toolset}</Badge>
                 ))}
               </div>
-              {onManagePermissions ? (
-                <button type="button" className="mt-2.5 text-sm text-primary hover:underline" onClick={onManagePermissions}>
-                  Manage permissions →
-                </button>
-              ) : null}
             </div>
           </CardContent>
+          {onManagePermissions ? (
+            <CardFooter className="mt-auto justify-center">
+              <Button type="button" variant="secondary" size="sm" onClick={onManagePermissions}>
+                Manage permissions
+              </Button>
+            </CardFooter>
+          ) : null}
         </Card>
       </div>
     </div>
   );
 }
 
-function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
+function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <QuickTooltip label={label}>
+      <Button
+        type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}
+        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive dark:hover:bg-destructive/20"
+      >
+        <Delete01Icon aria-hidden="true" className="size-4" />
+      </Button>
+    </QuickTooltip>
+  );
+}
+
+function ConnectionStatus({ connection }: { connection: MCPConnection }) {
+  const active = connection.status === 'active';
+  const checkTime = connection.last_context_check_at;
+  const canCheck = active && connection.scopes.includes('helpin.context.read') && connection.toolsets.includes('context');
+  const hasTooltip = Boolean(checkTime) || canCheck;
+  const badge = (
+    <Badge variant="outline" className={active ? GREEN_BADGE_CLASS : undefined} tabIndex={hasTooltip ? 0 : undefined}>
+      {active ? 'Active' : 'Revoked'}
+    </Badge>
+  );
+  if (!hasTooltip) return badge;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
+      <TooltipContent>
+        {checkTime ? <span>Workspace checked <UsageTime value={checkTime} /></span> : 'No workspace check recorded'}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function SupportReplyAccess({ grant, canRequestReplies = false }: {
+  grant: { toolsets: string[]; can_reply_to_support?: boolean };
+  canRequestReplies?: boolean;
+}) {
+  if (!grant.toolsets.includes('support') || grant.can_reply_to_support === undefined) return null;
+  let label = 'Support replies unavailable';
+  if (grant.can_reply_to_support) label = 'Support replies allowed';
+  else if (canRequestReplies) label = 'Support replies off · Reconnect';
+  return <p className="mt-1 text-xs text-muted-foreground">{label}</p>;
+}
+
+function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onRefresh }: MCPAccessPanelProps & {
+  dashboard: MCPDashboard;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
   const revoke = useRevokeMCPConnection(workspaceId);
   const revokeWorkspace = useRevokeMCPWorkspaceAccess(workspaceId);
   const confirm = useConfirm();
   const policyAllowsWrites = !dashboard.policy.enforce_read_only
     && hasMCPWriteScope(dashboard.policy.allowed_scopes);
+  const policyAllowsReplies = dashboard.platform_enabled && dashboard.policy.enabled
+    && !dashboard.policy.enforce_read_only && dashboard.policy.allowed_toolsets.includes('support')
+    && dashboard.policy.allowed_scopes.includes(MCP_SUPPORT_REPLY_SCOPE);
   const activeConnectionNeedsReconnect = dashboard.connections.some((connection) => (
     connection.status === 'active'
     && (connection.read_only || !hasMCPWriteScope(connection.scopes))
@@ -290,7 +393,7 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
   const handleRevokeWorkspace = async () => {
     const accepted = await confirm({
       title: 'Revoke all AI tool access?',
-      description: 'Every connected tool, sign-in session, automation account, and credential in this workspace will stop working immediately.',
+      description: 'Every connected tool, sign-in session, service account, and credential in this workspace will stop working immediately.',
       confirmText: 'Revoke all access',
       variant: 'destructive',
     });
@@ -304,68 +407,91 @@ function MCPConnections({ workspaceId, dashboard }: { workspaceId: string; dashb
   };
 
   return (
-    <div className="space-y-4">
-      {policyAllowsWrites && activeConnectionNeedsReconnect ? (
-        <Alert>
-          <AlertTitle>Reconnect to use write actions</AlertTitle>
-          <AlertDescription>
-            Workspace policy now permits bounded writes, but at least one active connection still has a read-only grant. Remove and add that connection again, then turn off Read-only connection and approve the write permissions during consent.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
+    <Card className={LINEAR_CARD_CLASS}>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-4">
+          <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRefresh}>
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </Button>
             {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-              <Button type="button" variant="outline" size="sm" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+              <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
             ) : null}
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {dashboard.connections.length === 0 ? (
-            <EmptyState title="No connections yet" description="Add the connection URL to an AI tool to start the secure sign-in flow." />
-          ) : (
-            <Table>
-              <TableHeader><TableRow><TableHead>Tool or automation</TableHead><TableHead>Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
-              <TableBody>
-                {dashboard.connections.map((connection) => {
-                  const grantHasWriteScopes = hasMCPWriteScope(connection.scopes);
-                  const connectionHasWrites = !connection.read_only
-                    && grantHasWriteScopes
-                    && connection.effective_read_only !== true;
-                  const accessNote = connectionHasWrites
-                    ? null
-                    : !policyAllowsWrites
-                      ? 'Workspace permissions currently do not allow writes.'
-                      : connection.read_only || !grantHasWriteScopes
-                        ? 'Reconnect and approve write permissions to expand this grant.'
-                        : 'Writes are currently restricted by role, module access, or a platform setting.';
-                  return (
-                    <TableRow key={connection.id}>
-                      <TableCell><div className="font-medium">{connection.client_name}</div><div className="text-xs text-muted-foreground">Connected {relativeDate(connection.created_at)}</div></TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1"><Badge variant="outline" className={connectionHasWrites ? undefined : READ_ONLY_BADGE_CLASS}>{connectionHasWrites ? 'Bounded writes' : 'Read-only'}</Badge>{connection.toolsets.map((item) => <Badge key={item} variant="secondary">{TOOLSET_LABELS[item] ?? item}</Badge>)}</div>
-                        {accessNote ? <p className="mt-1 text-xs text-muted-foreground">{accessNote}</p> : null}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{connection.last_used_at ? relativeDate(connection.last_used_at) : 'Never'}</TableCell>
-                      <TableCell><Badge variant={connection.status === 'active' ? 'secondary' : 'outline'}>{connection.status}</Badge></TableCell>
-                      <TableCell>
-                        {connection.status === 'active' ? (
-                          <Button type="button" variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(connection.id, connection.client_name)}>
-                            <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke {connection.client_name}</span>
-                          </Button>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {policyAllowsWrites && activeConnectionNeedsReconnect && (
+          <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
+            <InformationCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <div>
+              <p className="font-medium">Give an app write access</p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                <li>Choose a <strong className="font-medium">Read-only</strong> connection below. Open the listed app’s settings and reconnect Helpin.</li>
+                <li>On Helpin’s permission screen, turn off <strong className="font-medium">Read-only connection</strong> and select <strong className="font-medium">Authorize {workspaceName || 'workspace'}</strong>.</li>
+              </ol>
+            </div>
+          </div>
+        )}
+        {dashboard.connections.length === 0 ? (
+          <EmptyState title="No connections yet" description="Add the connection URL to an AI tool to start the secure sign-in flow." />
+        ) : (
+          <Table className={SETTINGS_TABLE_CLASS}>
+            <TableHeader><TableRow><TableHead>Connected app</TableHead><TableHead>Connected by</TableHead><TableHead className="w-56">Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-16" /></TableRow></TableHeader>
+            <TableBody>
+              {dashboard.connections.map((connection) => {
+                const grantHasWriteScopes = hasMCPWriteScope(connection.scopes);
+                const connectionHasWrites = !connection.read_only
+                  && grantHasWriteScopes
+                  && connection.effective_read_only !== true;
+                const accessNote = connectionHasWrites
+                  ? null
+                  : !policyAllowsWrites
+                    ? 'Workspace permissions currently do not allow writes.'
+                    : connection.read_only || !grantHasWriteScopes
+                      ? 'Reconnect to request write access.'
+                      : 'Writes are currently restricted by role, module access, or a platform setting.';
+                return (
+                  <TableRow key={connection.id}>
+                    <TableCell className="font-medium">{connection.client_name}</TableCell>
+                    <TableCell>
+                      {connection.connected_by_name || 'Unknown member'}
+                      <span className="text-muted-foreground"> · <UsageTime value={connection.created_at} showExactTime={false} /></span>
+                    </TableCell>
+                    <TableCell className="w-56 max-w-56 whitespace-normal">
+                      <Badge variant="outline" className={connectionHasWrites ? undefined : GREEN_BADGE_CLASS} title={accessNote ?? undefined}>
+                        {connectionHasWrites ? 'Read & write' : 'Read-only'}
+                      </Badge>
+                      {accessNote && <span className="sr-only">{accessNote}</span>}
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {connection.toolsets.map((item) => TOOLSET_LABELS[item] ?? item).join(' · ')}
+                      </div>
+                      <SupportReplyAccess
+                        grant={connection}
+                        canRequestReplies={policyAllowsReplies && connection.status === 'active'
+                          && (connection.read_only || !connection.scopes.includes(MCP_SUPPORT_REPLY_SCOPE))}
+                      />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{connection.last_used_at ? <UsageTime value={connection.last_used_at} /> : 'Never'}</TableCell>
+                    <TableCell><ConnectionStatus connection={connection} /></TableCell>
+                    <TableCell>
+                      {connection.status === 'active' ? (
+                        <RevokeRowButton
+                          label={`Revoke ${connection.client_name} connection`}
+                          disabled={revoke.isPending}
+                          onClick={() => void handleRevoke(connection.id, connection.client_name)}
+                        />
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -377,12 +503,12 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   const confirm = useConfirm();
 
   const handleRevoke = async (principal: MCPServicePrincipal) => {
-    if (!await confirm({ title: `Revoke ${principal.name}?`, description: 'All credentials for this automation account will stop working.', confirmText: 'Revoke automation', variant: 'destructive' })) return;
+    if (!await confirm({ title: `Revoke ${principal.name}?`, description: 'All credentials for this service account will stop working.', confirmText: 'Revoke account', variant: 'destructive' })) return;
     try {
       await revoke.mutateAsync(principal.id);
-      toast.success('Automation account revoked');
+      toast.success('Service account revoked');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not revoke automation account');
+      toast.error(error instanceof Error ? error.message : 'Could not revoke service account');
     }
   };
 
@@ -391,26 +517,38 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
       <Card className={LINEAR_CARD_CLASS}>
         <CardHeader>
           <div className="flex items-start justify-between gap-4">
-            <div><CardTitle className="text-base">Automation accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
-            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!dashboard.policy.service_accounts_enabled}>Create automation account</Button>
+            <div><CardTitle className="text-base">Service accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
+            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!dashboard.policy.service_accounts_enabled}>Create service account</Button>
           </div>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent>
           {!dashboard.policy.service_accounts_enabled ? (
-            <EmptyState title="Automation accounts are disabled" description="Allow them in the Permissions tab before creating a credential." />
+            <EmptyState title="Service accounts are disabled" description="Allow them in the Permissions tab before creating a credential." />
           ) : dashboard.service_principals.length === 0 ? (
-            <EmptyState title="No automation accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
+            <EmptyState title="No service accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
           ) : (
-            <Table>
-              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead>Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
+            <Table className={SETTINGS_TABLE_CLASS}>
+              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
-                    <TableCell><Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? READ_ONLY_BADGE_CLASS : undefined}>{principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Bounded writes'}</Badge></TableCell>
-                    <TableCell className="text-muted-foreground">{principal.last_used_at ? relativeDate(principal.last_used_at) : 'Never'}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? GREEN_BADGE_CLASS : undefined}>
+                        {principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}
+                      </Badge>
+                      <SupportReplyAccess grant={principal} />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
-                    <TableCell><div className="flex justify-end gap-1">{principal.status === 'active' ? <><Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button><Button variant="ghost" size="icon-sm" onClick={() => void handleRevoke(principal)}><Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span></Button></> : null}</div></TableCell>
+                    <TableCell>
+                      {principal.status === 'active' && (
+                        <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button>
+                          <RevokeRowButton label={`Revoke ${principal.name} account`} disabled={revoke.isPending} onClick={() => void handleRevoke(principal)} />
+                        </div>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -425,17 +563,45 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   );
 }
 
-function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: import('@/lib/mcpTypes').MCPAuditEvent[]; loading: boolean }) {
+function clientRoute(event: MCPAuditEvent) {
+  if (event.access_route === 'settings' || ['service_principal.created', 'policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
+    return 'Helpin settings';
+  }
+  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
+  if (event.event_type.startsWith('token.') || event.event_type === 'connection.authorized') {
+    return client ? `${client} via OAuth` : 'OAuth';
+  }
+  const route = event.access_route === 'rest' ? 'REST API' : event.access_route === 'mcp' ? 'MCP' : undefined;
+  if (route) return client ? `${client} via ${route}` : route;
+  return client ? `${client} · Route unknown` : 'Route unknown';
+}
+
+function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: MCPAuditEvent[]; loading: boolean }) {
   return (
     <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">AI tool activity</CardTitle><CardDescription>Review what connected tools have done in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
-      <CardContent className="p-0">
+      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
+      <CardContent>
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
-          <EmptyState title="No AI tool activity" description={dashboard.policy.enabled ? 'Actions will appear here after a connected tool uses Helpin.' : 'Allow AI tools before they can create activity.'} />
+          <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
         ) : (
-          <Table>
-            <TableHeader><TableRow><TableHead>Event</TableHead><TableHead>Tool or automation</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
-            <TableBody>{events.map((event) => <TableRow key={event.id}><TableCell><div className="font-medium">{event.tool_name || event.event_type}</div>{event.reason_code ? <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div> : null}</TableCell><TableCell>{event.client_name || 'Unknown tool'}</TableCell><TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell><TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell><TableCell className="text-muted-foreground">{relativeDate(event.created_at)}</TableCell></TableRow>)}</TableBody>
+          <Table className={SETTINGS_TABLE_CLASS}>
+            <TableHeader><TableRow><TableHead>Activity</TableHead><TableHead>Client / route</TableHead><TableHead>Used by</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
+            <TableBody>{events.map((event) => (
+              <TableRow key={event.id}>
+                <TableCell>
+                  <div className="font-medium">{event.tool_name || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
+                  {(event.event_type === 'service_principal.created' || event.event_type === 'connection.revoked') && event.client_name && (
+                    <div className="text-xs text-muted-foreground">{event.client_name}</div>
+                  )}
+                  {event.reason_code && <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div>}
+                </TableCell>
+                <TableCell>{clientRoute(event)}</TableCell>
+                <TableCell>{event.used_by || 'Unknown'}</TableCell>
+                <TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell>
+                <TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell>
+                <TableCell className="text-muted-foreground"><UsageTime value={event.created_at} /></TableCell>
+              </TableRow>
+            ))}</TableBody>
           </Table>
         )}
       </CardContent>
@@ -464,7 +630,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
     });
   };
 
-  const setBoundedWrites = (enabled: boolean) => {
+  const setWritesAllowed = (enabled: boolean) => {
     setPolicy((current) => ({
       ...current,
       enforce_read_only: !enabled,
@@ -516,14 +682,14 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
     <div className="space-y-3">
       <MCPPolicySection
         title="AI tool access controls"
-        description="Choose whether members can connect tools, approve writes, or create automation accounts."
+        description="Choose whether members can connect tools, approve writes, or create service accounts."
         expanded={expandedSections.has('access-controls')}
         onToggle={() => toggleSection('access-controls')}
       >
         <div className="divide-y">
           <PolicySwitch label="Allow AI tools and automations" description="Let members connect MCP-compatible tools to this workspace. Their Helpin roles and module permissions still apply." checked={policy.enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, enabled: checked }))} />
-          <PolicySwitch label="Allow bounded writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setBoundedWrites} />
-          <PolicySwitch label="Allow automation accounts" description="Let managers create restricted credentials for workflows that run without a person signing in." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
+          <PolicySwitch label="Allow writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setWritesAllowed} />
+          <PolicySwitch label="Allow service accounts" description="Let managers create restricted credentials for workflows that run without a person signing in." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
         </div>
       </MCPPolicySection>
       <MCPPolicySection
@@ -575,13 +741,13 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
       onSecret(result.secret);
       setName(''); setDescription(''); setAllowWrites(false); setAllowReplies(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create automation account');
+      toast.error(error instanceof Error ? error.message : 'Could not create service account');
     }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Create automation account</DialogTitle><DialogDescription>Accounts are read-only unless you allow updates for a workflow that needs to create or change records.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Create service account</DialogTitle><DialogDescription>Accounts are read-only unless you allow updates for a workflow that needs to create or change records.</DialogDescription></DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2"><Label htmlFor="service-name">Name</Label><Input id="service-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Release notes workflow" maxLength={100} /></div>
           <div className="space-y-2"><Label htmlFor="service-description">Description</Label><Textarea id="service-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Where this credential is used" /></div>
@@ -593,7 +759,7 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
                 {canWrite
                   ? `Create and update records in ${writeAreas}. It cannot delete records, publish Help Center content, or start agent runs.`
                   : dashboard.policy.enforce_read_only
-                    ? 'Turn on bounded writes under Permissions to allow updates.'
+                    ? 'Enable “Allow writes” under Permissions to allow updates.'
                     : 'None of the selected toolsets has a write permission allowed under Permissions.'}
               </p>
             </div>
@@ -670,7 +836,9 @@ function MCPSettingsSkeleton() {
   return <div className="space-y-4"><Skeleton className="h-8 w-56" /><Skeleton className="h-9 w-96 max-w-full" /><div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-72" /><Skeleton className="h-72" /></div></div>;
 }
 
-function relativeDate(value: string) {
+function UsageTime({ value, showExactTime = true }: { value: string; showExactTime?: boolean }) {
+  const now = useNow();
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Unknown' : formatDistanceToNow(date, { addSuffix: true });
+  if (Number.isNaN(date.getTime())) return <>Unknown</>;
+  return <time dateTime={value} title={showExactTime ? date.toLocaleString() : undefined}>{formatDistance(date, now, { addSuffix: true })}</time>;
 }

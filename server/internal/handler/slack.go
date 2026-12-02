@@ -45,6 +45,10 @@ func (h *SlackHandler) Event(w http.ResponseWriter, r *http.Request) {
 	challenge, err := h.s.AcceptEvent(r.Context(), r.Header.Get("X-Slack-Request-Timestamp"), r.Header.Get("X-Slack-Signature"), body)
 	slackResponse(w, r, map[string]string{"challenge": challenge}, err)
 }
+func (h *SlackHandler) InboxThread(w http.ResponseWriter, r *http.Request) {
+	link, err := h.s.InboxThreadLink(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"))
+	slackResponse(w, r, map[string]string{"permalink": link}, err)
+}
 func (h *SlackHandler) MessageSource(w http.ResponseWriter, r *http.Request) {
 	link, err := h.s.MessageSource(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"))
 	slackResponse(w, r, map[string]string{"permalink": link}, err)
@@ -112,4 +116,18 @@ func (h *SlackHandler) SetAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slackResponse(w, r, true, h.s.SetAI(r.Context(), getWorkspaceID(r), v.Enabled))
+}
+
+func (h *SlackHandler) NotificationPreferences(w http.ResponseWriter, r *http.Request) {
+	pref, err := h.s.NotificationPreferences(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()))
+	slackResponse(w, r, pref, err)
+}
+
+func (h *SlackHandler) UpdateNotificationPreferences(w http.ResponseWriter, r *http.Request) {
+	var patch model.UpdateSlackNotificationPreferences
+	if err := decodeJSON(r, &patch); err != nil {
+		writeError(w, 400, "Invalid notification preferences")
+		return
+	}
+	slackResponse(w, r, true, h.s.SetNotificationPreferences(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()), patch))
 }

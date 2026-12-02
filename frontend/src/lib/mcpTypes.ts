@@ -14,13 +14,16 @@ export type MCPConnection = {
   id: string;
   workspace_id: string;
   user_id: string;
+  connected_by_name?: string;
   client_id: string;
   client_name: string;
   scopes: string[];
   toolsets: string[];
   read_only: boolean;
   effective_read_only?: boolean;
+  can_reply_to_support?: boolean;
   status: 'active' | 'revoked';
+  last_context_check_at?: string;
   last_used_at?: string;
   revoked_at?: string;
   created_at: string;
@@ -37,6 +40,7 @@ export type MCPServicePrincipal = {
   toolsets: string[];
   read_only: boolean;
   effective_read_only?: boolean;
+  can_reply_to_support?: boolean;
   status: 'active' | 'revoked';
   expires_at?: string;
   last_used_at?: string;
@@ -68,6 +72,9 @@ export type MCPAuditEvent = {
   service_principal_id?: string;
   user_id?: string;
   client_name: string;
+  access_route?: 'mcp' | 'rest' | 'settings';
+  request_client?: string;
+  used_by?: string;
   event_type: string;
   tool_name?: string;
   outcome: 'success' | 'denied' | 'error';

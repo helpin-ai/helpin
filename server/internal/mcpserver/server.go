@@ -57,6 +57,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	principal = principal.WithRequestSource(model.MCPRouteProtocol, r.UserAgent())
 	if !h.limiter.Allow(r.Context(), principal) {
 		h.service.RecordProtocolEvent(r.Context(), principal, "rate_limit", "denied", "general_request_limit")
 		w.Header().Set("Retry-After", "60")
@@ -93,7 +94,11 @@ func (h *Handler) serverForRequest(r *http.Request) *mcp.Server {
 				h.service.RecordProtocolEvent(ctx, principal, "rate_limit", "denied", "tool_class_limit")
 				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "This Helpin tool is temporarily rate limited. Retry after 60 seconds."}}}, nil
 			}
-			callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			timeout := 30 * time.Second
+			if definition.Name == "analyze_task_attachment" {
+				timeout = 4 * time.Minute
+			}
+			callCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			result, err := h.service.ExecuteTool(callCtx, principal, definition.Name, request.Params.Arguments)
 			if err != nil {
@@ -212,7 +217,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "triage_customer_issue", title: "Triage a customer issue",
 			description:  "Investigate a support conversation and create bounded follow-up work without sending a customer reply.",
-			text:         "Load the support conversation and public messages, search Helpin for related work and documentation, then summarize root cause and recommended follow-up. Do not send or publish customer-visible content. Create a task only after the user asks for it.",
+			text:         "Read list_support_conversation_tasks first, including next_offset pages. Reuse a matching linked task, primary or related, and report its key. Ask which task to use if several match the issue. Read public messages for evidence and search accessible tasks for uncovered work. For an authorized addition, use link_support_conversation_task with related=true, creating a separate task first if needed. Change the primary only on explicit request with replace_primary set to the observed primary ID or none. For the first task, create_task with support_conversation_id creates and links it. After a partial failure or timeout, find the created task before repairing the link or retrying with the original idempotency key. Report evidence and link status. Propose next steps on read-only connections. Keep customer replies outside this workflow.",
 			requiredTool: "get_support_conversation",
 		},
 		{
@@ -230,7 +235,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "review_pipeline", title: "Review the CRM pipeline",
 			description:  "Review bounded CRM context and recommend evidence-backed next actions.",
-			text:         "Confirm CRM access, list bounded deal and contact sets, and load only records that affect the review. Identify evidence-backed risks and next actions. Do not send email, enrich, delete, or bulk-change records. Make a bounded write only after explicit confirmation.",
+			text:         "Confirm CRM access, list bounded deal and contact sets, and load only records that affect the review. Identify evidence-backed risks and next actions. Do not send email, enrich, delete, or bulk-change records. Make only the specific change the user explicitly confirms.",
 			requiredTool: "list_deals",
 		},
 	}
@@ -254,7 +259,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 
 func protocolTool(definition service.MCPToolDefinition) *mcp.Tool {
 	destructive := definition.Destructive
-	openWorld := false
+	openWorld := definition.Name == "analyze_task_attachment"
 	return &mcp.Tool{
 		Name: definition.Name, Title: definition.Title, Description: definition.Description,
 		InputSchema: definition.InputSchema,
@@ -331,7 +336,7 @@ func publicToolError(err error) string {
 	case errors.Is(err, service.ErrMCPRateLimited):
 		return "This Helpin operation reached a safety limit. Retry later or wait for an active agent run to finish."
 	case errors.Is(err, context.DeadlineExceeded):
-		return "The Helpin operation exceeded the 30 second synchronous deadline."
+		return "The Helpin operation timed out before it completed."
 	default:
 		return "The Helpin tool could not complete the request. Check the arguments and retry."
 	}
@@ -354,7 +359,7 @@ func (l *requestLimiter) Allow(ctx context.Context, principal *model.MCPPrincipa
 }
 
 func (l *requestLimiter) AllowTool(ctx context.Context, principal *model.MCPPrincipal, tool service.MCPToolDefinition, arguments json.RawMessage) bool {
-	if !tool.Mutating && tool.Name != "search_workspace" {
+	if !tool.Mutating && tool.Name != "search_workspace" && tool.Name != "analyze_task_attachment" {
 		return true
 	}
 	return l.shared.AllowN(ctx, "mcp", principalRateKey(principal), true, service.MCPToolRateCost(tool.Name, arguments))

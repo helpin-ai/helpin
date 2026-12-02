@@ -160,6 +160,8 @@ type NotificationPreference struct {
 	BadgeMode            string     `json:"badge_mode" gorm:"type:varchar(20);default:'all'"`
 	CreatedAt            time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt            time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
+
+	ChannelDefaults map[string]NotificationChannels `json:"channel_defaults,omitempty" gorm:"-"`
 }
 
 func (NotificationPreference) TableName() string { return "notification_preferences" }
@@ -186,6 +188,8 @@ var EventTypeToCategory = map[string]string{
 	"task.created":                          NotifCategorySubscriptions,
 	"task.assigned":                         NotifCategoryAssignments,
 	"task.agent_attention_required":         NotifCategoryAgentAttention,
+	"epic.assigned":                         NotifCategoryAssignments,
+	"checklist.assigned":                    NotifCategoryAssignments,
 	"objective.assigned":                    NotifCategoryAssignments,
 
 	"task.status_changed": NotifCategoryStatusChanges,
@@ -206,6 +210,7 @@ var EventTypeToCategory = map[string]string{
 	"epic.mention":      NotifCategoryMentions,
 	"sprint.mention":    NotifCategoryMentions,
 	"doc.mention":       NotifCategoryMentions,
+	"crm.mention":       NotifCategoryMentions,
 
 	"support_conversation.customer_reply":        NotifCategorySupportReplies,
 	"support_conversation.linked_task_completed": NotifCategorySupportReplies,
@@ -220,6 +225,92 @@ var EventTypeToCategory = map[string]string{
 
 	"sprint.created": NotifCategorySprints,
 	"sprint.updated": NotifCategorySprints,
+}
+
+const WorkflowFailureEvent = "automation_rule.failed"
+const WorkflowFailureCategory = "automation.failures"
+
+// NotificationPreferenceCategory identifies the settings row, including events shared by modules.
+func NotificationPreferenceCategory(eventType string, meta JSONB) string {
+	rule, _ := meta["automation_rule_id"].(string)
+	switch eventType {
+	case "task.assigned":
+		if meta["crm_follow_up"] == true {
+			return "crm.assignments"
+		}
+	case "task.agent_attention_required":
+		if rule != "" {
+			return "automation.attention"
+		}
+	case "agent_run.started", "agent_run.finished":
+		if rule != "" {
+			return "automation.activity"
+		}
+		return "agents.activity"
+	case WorkflowFailureEvent:
+		return WorkflowFailureCategory
+	case "automation_rule.activity":
+		return "automation.activity"
+	case "doc.updated":
+		return "docs.updates"
+	case "support_conversation.assigned":
+		return "support.assignments"
+	case "crm.assigned":
+		return "crm.assignments"
+	case "crm.mention":
+		return "crm.mentions"
+	case "crm.deal_updated":
+		return "crm.updates"
+	}
+	return EventTypeToCategory[eventType]
+}
+
+type NotificationChannels struct {
+	InApp   bool `json:"in_app"`
+	Desktop bool `json:"desktop"`
+	Email   bool `json:"email"`
+}
+
+// WorkspaceNotificationDefaults are inherited per switch and returned separately from saved choices.
+var WorkspaceNotificationDefaults = map[string]NotificationChannels{
+	NotifCategoryAssignments:     {InApp: true, Desktop: true, Email: true},
+	NotifCategoryStatusChanges:   {InApp: true},
+	NotifCategoryComments:        {InApp: true, Email: true},
+	NotifCategoryMentions:        {InApp: true, Desktop: true, Email: true},
+	NotifCategorySubscriptions:   {InApp: true},
+	NotifCategorySprints:         {InApp: true},
+	"docs.updates":               {InApp: true},
+	"support.assignments":        {InApp: true, Desktop: true},
+	NotifCategorySupportReplies:  {InApp: true, Desktop: true},
+	NotifCategorySupportMentions: {InApp: true, Desktop: true, Email: true},
+	"crm.assignments":            {InApp: true, Email: true},
+	"crm.mentions":               {InApp: true, Desktop: true, Email: true},
+	NotifCategoryCRMSignals:      {InApp: true, Email: true},
+	"crm.updates":                {InApp: true},
+	NotifCategoryAgentAttention:  {InApp: true, Desktop: true, Email: true},
+	"agents.activity":            {},
+	"automation.attention":       {InApp: true, Desktop: true, Email: true},
+	WorkflowFailureCategory:      {InApp: true, Desktop: true, Email: true},
+	"automation.activity":        {},
+	NotifCategoryIntegrations:    {InApp: true, Email: true},
+}
+
+func NotificationChannelDefault(category, channel string) bool {
+	row, known := WorkspaceNotificationDefaults[category]
+	if !known {
+		return channel != "desktop"
+	}
+	switch channel {
+	case "in_app":
+		return row.InApp
+	case "desktop":
+		return row.Desktop
+	case "email":
+		return row.Email
+	default:
+		// Personal Slack delivery checks its own installation and per-member preferences.
+		return true
+	}
 }
 
 // IsDNDActive returns true when a notification pause is currently active.
@@ -247,24 +338,27 @@ func (EntityFollower) TableName() string { return "entity_followers" }
 
 // NotificationEventInput is the input to NotificationService.Emit().
 type NotificationEventInput struct {
-	WorkspaceID          string
-	ActorID              string
-	EventType            string // e.g. "task.assigned"
-	EntityType           string // e.g. "task"
-	EntityID             string
-	Title                string
-	Body                 string
-	Category             string // e.g. "assignment", "comment", "status_change"
-	Priority             string // "urgent", "high", "normal", "low"
-	TeamID               string // optional, set when entity belongs to a team
-	Metadata             JSONB
-	ActorSnapshot        JSONB
-	EntitySnapshot       JSONB
-	ParentEntitySnapshot JSONB
-	ExplicitRecipients   []string // Additional recipients beyond followers
-	SkipFollowers        bool     // When true, only ExplicitRecipients are considered
-	SkipEmailDelivery    bool     // When true, only in-app notification delivery is planned
-	DelayedEmailChannel  string   // When set, schedule delayed email delivery on this channel instead of immediate/digest email
+	WorkspaceID            string
+	ActorID                string
+	EventType              string // e.g. "task.assigned"
+	EntityType             string // e.g. "task"
+	EntityID               string
+	Title                  string
+	Body                   string
+	Category               string // e.g. "assignment", "comment", "status_change"
+	Priority               string // "urgent", "high", "normal", "low"
+	TeamID                 string // optional, set when entity belongs to a team
+	Metadata               JSONB
+	ActorSnapshot          JSONB
+	EntitySnapshot         JSONB
+	ParentEntitySnapshot   JSONB
+	ExcludeFollowers       []string // Already received a direct alert for this change.
+	ExplicitRecipients     []string // Additional recipients beyond followers
+	CompleteTitle          bool     // Title is already a complete user-facing message.
+	SlackMentionRecipients []string // When set, excludes recipients reached only through a team handle.
+	SkipFollowers          bool     // When true, only ExplicitRecipients are considered
+	SkipEmailDelivery      bool     // When true, only in-app notification delivery is planned
+	DelayedEmailChannel    string   // When set, schedule delayed email delivery on this channel instead of immediate/digest email
 }
 
 // UpdateNotificationRequest is the payload for updating a notification.
@@ -275,9 +369,10 @@ type UpdateNotificationRequest struct {
 
 // UpdateNotificationPreferenceRequest is the payload for updating workspace-level preferences.
 type UpdateNotificationPreferenceRequest struct {
-	TeamID             *string                `json:"team_id"`
-	MuteWorkspace      *bool                  `json:"mute_workspace"`
-	ChannelPreferences map[string]interface{} `json:"channel_preferences"`
+	TeamID             *string                    `json:"team_id"`
+	MuteWorkspace      *bool                      `json:"mute_workspace"`
+	ChannelPreferences map[string]interface{}     `json:"channel_preferences"`
+	ChannelChanges     map[string]map[string]bool `json:"channel_changes"`
 	// Backward compatibility: account-level fields forwarded to user_notification_settings
 	DoNotDisturb         *bool      `json:"do_not_disturb"`
 	DNDUntil             *time.Time `json:"dnd_until"`

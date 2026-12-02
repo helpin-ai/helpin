@@ -122,6 +122,26 @@ func (r *SupportMessageRepository) create(ctx context.Context, message *model.Su
 	if message == nil {
 		return gorm.ErrInvalidData
 	}
+	if link, ok := model.SlackSource(ctx); ok && (message.MessageType == "system" || message.SenderType == "user") {
+		metadata := map[string]any{}
+		if message.Metadata != "" {
+			if err := json.Unmarshal([]byte(message.Metadata), &metadata); err != nil {
+				return err
+			}
+		}
+		if metadata == nil {
+			metadata = map[string]any{}
+		}
+		metadata["via"] = "slack"
+		if link != "" {
+			metadata["slack_permalink"] = link
+		}
+		data, err := json.Marshal(metadata)
+		if err != nil {
+			return err
+		}
+		message.Metadata = string(data)
+	}
 	if message.PendingGuard != nil {
 		return r.createPendingMessage(ctx, message)
 	}
@@ -1029,6 +1049,10 @@ type ConversationListParams struct {
 	// RequestTypeIDs narrows to these request types; "none" matches
 	// conversations without one.
 	RequestTypeIDs []string
+	// AssignedUserID filters by an active member in the conversation workspace.
+	AssignedUserID string
+	// NeedsHumanReply matches the stored reply flag when provided.
+	NeedsHumanReply *bool
 }
 
 // ConversationRepositoryListParams adds resolved actor access data for repository queries.
@@ -1064,8 +1088,8 @@ func (r *SupportConversationRepository) mentionExistsCondition(alias string, use
 			  AND mention_message.metadata LIKE ?
 			  AND mention_message.metadata LIKE ?
 		)))`, alias, alias, model.SupportRelevanceMention, alias, alias, alias), []any{
-			userID, "%mentioned_user_ids%", "%" + userID + "%",
-		}
+				userID, "%mentioned_user_ids%", "%" + userID + "%",
+			}
 	}
 	filterJSON, _ := json.Marshal(map[string][]string{"mentioned_user_ids": {userID}})
 	return fmt.Sprintf(`(EXISTS (
@@ -1083,9 +1107,9 @@ func (r *SupportConversationRepository) mentionExistsCondition(alias string, use
 		  AND mention_message.deleted_at IS NULL
 		  AND mention_message.metadata::jsonb @> ?::jsonb
 	)))`, alias, alias, model.SupportRelevanceMention, alias, alias, alias), []any{
-		userID,
-		string(filterJSON),
-	}
+			userID,
+			string(filterJSON),
+		}
 }
 
 func (r *SupportConversationRepository) conversationListProjectionSelect() string {
@@ -1376,6 +1400,14 @@ func (r *SupportConversationRepository) applyConversationListParams(query *gorm.
 	query = applyConversationFlowState(query, alias, params.FlowState)
 	query = r.applyConversationSearch(query, strings.TrimSpace(params.Search))
 	query = r.applyConversationListFilter(query, alias, params.Filter, params.UserID)
+	if params.AssignedUserID != "" {
+		activeMember := r.db.Table("workspace_members").Select("user_id").
+			Where("workspace_id = ? AND user_id = ? AND status = ?", params.WorkspaceID, params.AssignedUserID, model.WorkspaceMemberStatusActive)
+		query = query.Where(alias+".assigned_user_id IN (?)", activeMember)
+	}
+	if params.NeedsHumanReply != nil {
+		query = query.Where(alias+".needs_human_reply = ?", *params.NeedsHumanReply)
+	}
 	if !strings.EqualFold(strings.TrimSpace(params.Filter), model.SupportConversationListFilterSnoozed) {
 		// Snoozed conversations appear only in the Snoozed view until they wake.
 		query = query.Where("NOT " + conversationSnoozedCondition(alias))
@@ -2161,6 +2193,11 @@ func (r *SupportConversationRepository) GetByIDForUser(ctx context.Context, work
 
 // Create creates a new conversation with auto-allocated display_id.
 func (r *SupportConversationRepository) Create(ctx context.Context, conversation *model.SupportConversation) error {
+	return r.CreateWithOpeningNote(ctx, conversation, nil)
+}
+
+// CreateWithOpeningNote commits a staff-created ticket and its source note together.
+func (r *SupportConversationRepository) CreateWithOpeningNote(ctx context.Context, conversation *model.SupportConversation, note *model.SupportMessage) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Advisory lock on workspace to prevent duplicate display_id under concurrency.
 		r.maybeAcquireWorkspaceDisplayIDLock(tx, conversation.WorkspaceID)
@@ -2172,6 +2209,10 @@ func (r *SupportConversationRepository) Create(ctx context.Context, conversation
 
 		if err := tx.Create(conversation).Error; err != nil {
 			return fmt.Errorf("create conversation: %w", err)
+		}
+		if note != nil {
+			note.WorkspaceID, note.ConversationID = conversation.WorkspaceID, conversation.ID
+			return NewSupportMessageRepository(tx).Create(ctx, note)
 		}
 		return nil
 	})

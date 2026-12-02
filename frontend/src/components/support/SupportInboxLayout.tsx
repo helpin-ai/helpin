@@ -1,7 +1,7 @@
 import { AppLoadBoundary } from '@/components/layout/AppLoadError';
 import { useNotificationView } from '@/hooks/useNotificationView';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -106,7 +106,7 @@ export function SupportInboxLayout() {
   const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
   const { data: routingUsage } = useSupportRoutingUsage(workspaceId);
   const { data: inboxScopes, isFetched: inboxScopesFetched } = useInboxScopes(workspaceId);
-  const { data: selectedConversationData, error: selectedConversationError } = useConversation(workspaceId, selectedConversationId);
+  const { data: selectedConversationData, error: selectedConversationError, isFetching: conversationFetching } = useConversation(workspaceId, selectedConversationId);
   const selectedConversationUnavailable = isConversationUnavailableError(selectedConversationError);
   // Never reveal cached detail for a conversation the viewer was just denied.
   const selectedConversation = selectedConversationUnavailable ? undefined : selectedConversationData;
@@ -120,8 +120,12 @@ export function SupportInboxLayout() {
   const [inboxEmptyState, setInboxEmptyState] = useState<SupportInboxEmptyState>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  // Read both the inbox and conversation from the committed match. While a
+  // navigation is pending, location.search can already point to the next inbox.
+  const matchedSearch = useSearch({ strict: false });
   const params = useParams({ strict: false }) as { conversationId?: string };
   const routeConversationId = params.conversationId ?? null;
+  const linkedMessageId = /^message-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(location.hash)?.[1];
   const isMultiPanel = useMinWidth(768);
   useNotificationView(workspaceId, 'support_conversation', isMultiPanel ? selectedConversationId : routeConversationId);
   const showDetailSidebar = useMinWidth(1280) && !!selectedConversationId && !selectedConversationUnavailable;
@@ -132,8 +136,8 @@ export function SupportInboxLayout() {
   const mobileOpenedFromInboxRef = useRef(false);
   const previousRouteConversationIdRef = useRef(routeConversationId);
   const routeSearch = useMemo(
-    () => normalizeSupportInboxRouteSearch(location.search as Record<string, unknown>),
-    [location.search],
+    () => normalizeSupportInboxRouteSearch(matchedSearch),
+    [matchedSearch],
   );
   const { data: routeCustomViews } = useSupportInboxViews(workspaceId, !!routeSearch.custom_view);
   const handleWidgetSettingsClick = useCallback(() => {
@@ -397,45 +401,44 @@ export function SupportInboxLayout() {
     }
   }, [isMultiPanel, routeConversationId, selectedConversationId, slug, supportRouteSearch, navigate]);
 
-  // A routed conversation can live in another inbox than the URL hint or the
-  // selected team inbox (it moved, or the link carries a stale team_inbox).
-  // Keep the same conversation open and switch the inbox context to where it
-  // lives now, or to the general inbox when that mailbox is not selectable.
-  // Only the first resolution of a routed ID is corrected; a later mismatch
-  // (moved in-session, or an explicit inbox switch) keeps the old behaviour of
-  // closing the thread beside the selected inbox.
-  const routeReconcileRef = useRef<{ conversationId: string; pendingMailboxId: string | null } | null>(null);
+  // On entry, keep the linked thread open in the view that contains it.
+  // Later moves out of the selected mailbox still close the open thread.
+  const routeResolution = useRef<'redirecting' | 'settled' | null>(null);
   useEffect(() => {
-    if (!slug || !routeConversationId || !inboxScopesFetched) return;
+    routeResolution.current = null;
+  }, [routeConversationId, routeSearch]);
+
+  useEffect(() => {
+    if (!slug || !routeConversationId || routeResolution.current === 'redirecting') return;
     // Read the store directly: the URL sync above may have just updated it.
     const current = useSupportInboxStore.getState();
     if (current.selectedConversationId !== routeConversationId) return;
     if (!selectedConversation || selectedConversation.id !== routeConversationId) return;
-    const reconciled = routeReconcileRef.current;
-    if (reconciled?.conversationId === routeConversationId) {
-      // Wait until the correction's navigation has reached the store.
-      if (reconciled.pendingMailboxId !== null) {
-        if (current.selectedMailboxId !== reconciled.pendingMailboxId) return;
-        reconciled.pendingMailboxId = null;
-      }
+    if (routeResolution.current === 'settled') {
       if (!shouldClearConversationForMailbox(current.selectedMailboxId, selectedConversation.mailbox_id)) return;
       selectConversation(null);
       void navigate({ to: '/w/$slug/support', params: { slug }, search: supportRouteSearch, replace: true });
       return;
     }
-    const nextMailboxId = mailboxContextForRoutedConversation(
+    if (conversationFetching) return;
+    const needsSpamView = selectedConversation.status === 'spam' &&
+      !routeSearch.custom_view && !routeSearch.states?.split(',').includes('spam') &&
+      (current.navFilter !== 'spam' || current.selectedMailboxId !== 'all');
+    if (!needsSpamView && !inboxScopesFetched) return;
+    const nextMailboxId = needsSpamView ? 'all' : mailboxContextForRoutedConversation(
       current.selectedMailboxId,
       selectedConversation.mailbox_id,
       inboxScopes?.mailboxes ?? [],
     );
-    routeReconcileRef.current = { conversationId: routeConversationId, pendingMailboxId: nextMailboxId };
+    routeResolution.current = nextMailboxId === null ? 'settled' : 'redirecting';
     if (nextMailboxId === null) return;
 
     void navigate({
       to: '/w/$slug/support/$conversationId',
       params: { slug, conversationId: routeConversationId },
+      hash: location.hash,
       search: buildSupportInboxSearch({
-        navFilter: 'inbox',
+        navFilter: needsSpamView ? 'spam' : 'inbox',
         selectedMailboxId: nextMailboxId,
         statusFilter: 'all',
         searchQuery: '',
@@ -443,7 +446,7 @@ export function SupportInboxLayout() {
       }),
       replace: true,
     });
-  }, [inboxScopes, inboxScopesFetched, navigate, routeConversationId, selectConversation, selectedConversation, selectedMailboxId, slug, supportRouteSearch]);
+  }, [conversationFetching, inboxScopes, inboxScopesFetched, location.hash, navigate, routeConversationId, routeSearch, selectConversation, selectedConversation, selectedMailboxId, slug, supportRouteSearch]);
 
   if (!workspace) {
     return <p className="p-4 text-sm text-muted-foreground">Workspace not found.</p>;
@@ -506,6 +509,7 @@ export function SupportInboxLayout() {
           <MessageThread
             workspaceId={workspaceId}
             conversationId={selectedConversationId}
+            linkedMessageId={isMultiPanel && selectedConversationId === routeConversationId ? linkedMessageId : undefined}
             onBackToInbox={handleBackToInbox}
             inboxEmptyState={inboxEmptyState}
             onWidgetSettingsClick={handleWidgetSettingsClick}
@@ -572,6 +576,7 @@ export function SupportInboxLayout() {
           <MessageThread
             workspaceId={workspaceId}
             conversationId={routeConversationId}
+            linkedMessageId={linkedMessageId}
             presentation="mobile-sheet"
             onBackToInbox={handleCloseMobileConversation}
             onOpenDetails={() => setMobileDetailsOpen(true)}

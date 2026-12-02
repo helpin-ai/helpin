@@ -47,6 +47,7 @@ var impersonationBlockedRoutes = []string{
 	"/api/workspaces/{id}/import/shortcut/status/{importId}",
 	"/api/workspaces/{id}/import/shortcut/status/{importId}/detail",
 	"/api/workspaces/{id}/setup",
+	"/api/workspaces/{id}/support/quickstart",
 }
 
 var routeParam = regexp.MustCompile(`\{[^}]+\}`)

@@ -43,12 +43,13 @@ function sanitizeAuthorizationRequest(value: MCPAuthorizationRequest): MCPAuthor
   };
 }
 
-export function useMCPDashboard(workspaceId: string) {
+export function useMCPDashboard(workspaceId: string, refreshUsage = false) {
   return useQuery({
     queryKey: queryKeys.mcp.dashboard(workspaceId),
     queryFn: async () => sanitizeDashboard(unwrap(await mcpService.getDashboard(workspaceId))),
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
+    refetchInterval: refreshUsage ? 30_000 : false,
   });
 }
 

@@ -255,7 +255,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "release.get_task_context",
 		Alias:       "get_task_context",
 		Category:    "Release",
-		Description: "Load compact task context with optional linked docs, document content, comments, and git links for specific task IDs or human task keys.",
+		Description: "Load task context including uploaded task and comment attachment metadata. Use read_task_attachment for file content. Optionally include linked docs, document content, comments, and git links for specific task IDs or human task keys.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -275,7 +275,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		Alias:       "list_workspace_members",
 		Category:    "Workspace",
 		Description: "List active assignable workspace members with stable member and user IDs, display names, and team IDs. Email addresses are not returned.",
-		InputSchema: boundedListSchema(nil),
+		InputSchema: boundedListSchema(map[string]any{"search": map[string]any{"type": "string", "maxLength": 200, "description": "Case-insensitive partial display name. Multiple members may match."}}),
 	},
 	{
 		CommandName: "docs.ensure_spec_doc",
@@ -357,7 +357,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "pm.assign_task_agent",
 		Alias:       "assign_task_agent",
 		Category:    "PM / Tasks",
-		Description: "Deprecated. Task agent assignment was removed; use workflow automation rules or start a run explicitly with an agent.",
+		Description: "Deprecated. Task agent assignment was removed. Use a flow or start an agent run directly.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -440,10 +440,46 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		}),
 	},
 	{
+		CommandName: "pm.list_task_attachments",
+		Alias:       "list_task_attachments", Category: "PM / Tasks",
+		Description: "List uploaded files on a task and its comments, 50 per page. Follow next_offset for more files.",
+		InputSchema: map[string]any{
+			"type": "object", "properties": map[string]any{
+				"task_id": map[string]any{"type": "string", "description": "Task ID or human task key."},
+				"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Number of files to skip."},
+			}, "required": []string{"task_id"}, "additionalProperties": false,
+		},
+	},
+	{
+		CommandName: "pm.read_task_attachment",
+		Alias:       "read_task_attachment", Category: "PM / Tasks",
+		Description: "Read task attachment text, including text extracted from PDF and DOCX, in 24 KiB chunks. Follow next_offset. Use analyze_task_attachment for visual questions about images, videos or scans.",
+		InputSchema: map[string]any{
+			"type": "object", "properties": map[string]any{
+				"task_id":       map[string]any{"type": "string", "description": "Task ID or human task key."},
+				"attachment_id": map[string]any{"type": "string", "format": "uuid", "description": "Attachment ID from get_task, get_task_context, or list_task_attachments."},
+				"raw":           map[string]any{"type": "boolean", "description": "Return original file bytes, including for PDF and DOCX. Defaults to false."},
+				"offset":        map[string]any{"type": "integer", "minimum": 0, "description": "Byte offset returned by the previous read. Defaults to zero."},
+			}, "required": []string{"task_id", "attachment_id"}, "additionalProperties": false,
+		},
+	},
+	{
+		CommandName: "pm.analyze_task_attachment",
+		Alias:       "analyze_task_attachment", Category: "PM / Tasks",
+		Description: "Ask a visual question about one accessible task image, video, or PDF, including scanned pages. Sends that file to the configured vision provider and uses workspace AI usage. Maximum file size is 20 MiB.",
+		InputSchema: map[string]any{
+			"type": "object", "properties": map[string]any{
+				"task_id":       map[string]any{"type": "string", "description": "Task ID or human task key."},
+				"attachment_id": map[string]any{"type": "string", "format": "uuid", "description": "Attachment ID from get_task, get_task_context, or list_task_attachments."},
+				"question":      map[string]any{"type": "string", "minLength": 1, "maxLength": 2000, "description": "What should the model inspect in this file?"},
+			}, "required": []string{"task_id", "attachment_id", "question"}, "additionalProperties": false,
+		},
+	},
+	{
 		CommandName: "pm.get_task",
 		Alias:       "get_task",
 		Category:    "PM / Tasks",
-		Description: "Get one accessible task by UUID or human task key with its state, team, owners, labels, epic or sprint references, deadline, and blocking metadata.",
+		Description: "Get one accessible task by UUID or human task key with its state, team, owners, labels, epic or sprint references, deadline, blocking metadata, and attachments. Use read_task_attachment for file content.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -887,7 +923,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.link_conversation_task",
 		Alias:       "link_support_conversation_task",
 		Category:    "Support / Triage",
-		Description: "Link or unlink an existing PM task from a support conversation.",
+		Description: "Link an existing task. For public handoffs, repeated links preserve their role and additional tasks are related. To explicitly select a primary, pass replace_primary with the current primary task ID, or none if there is no primary. Use related=true to add a related task even on an empty conversation. Use clear=true to clear the primary.",
 		InputSchema: supportAssociationUpdateSchema("task_id", "Existing PM task ID to link."),
 	},
 	{
@@ -2002,11 +2038,16 @@ func linkCRMObjectsSchema() map[string]any {
 }
 
 func supportAssociationUpdateSchema(field, description string) map[string]any {
-	return closedObjectSchema(map[string]any{
+	properties := map[string]any{
 		"conversation_id": optionalIDSchema("Support conversation ID."),
 		field:             optionalIDSchema(description),
 		"clear":           map[string]any{"type": "boolean", "description": "Set true to remove the current association."},
-	}, []string{"conversation_id"})
+	}
+	if field == "task_id" {
+		properties["replace_primary"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 80, "description": "Explicit promotion only. Use the current primary task_id from the unfiltered linked-task list, or the literal none when no primary is set."}
+		properties["related"] = map[string]any{"type": "boolean", "description": "Add a related task without selecting a primary. Requires task_id."}
+	}
+	return closedObjectSchema(properties, []string{"conversation_id"})
 }
 
 func supportTagMutationSchema() map[string]any {

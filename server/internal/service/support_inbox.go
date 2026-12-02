@@ -908,22 +908,16 @@ func (s *SupportInboxService) DismissConversationTriage(ctx context.Context, wor
 }
 
 // ListConversations returns conversations with optional filters.
-func (s *SupportInboxService) ListConversations(ctx context.Context, workspaceID, status, priority string, pagination model.PMPagination, search string) ([]model.SupportConversation, int64, error) {
-	if workspaceID == "" {
+func (s *SupportInboxService) ListConversations(ctx context.Context, params SupportConversationListParams) ([]model.SupportConversation, int64, error) {
+	if params.WorkspaceID == "" {
 		return nil, 0, fmt.Errorf("workspace_id is required")
 	}
-	status = model.NormalizeSupportConversationStatus(status)
-	workspaceMemberID, role := s.actorMailboxScope(ctx, workspaceID)
+	params.Status = model.NormalizeSupportConversationStatus(params.Status)
+	workspaceMemberID, role := s.actorMailboxScope(ctx, params.WorkspaceID)
 	return s.conversationRepo.List(ctx, repository.ConversationRepositoryListParams{
-		ConversationListParams: repository.ConversationListParams{
-			WorkspaceID: workspaceID,
-			Status:      status,
-			Priority:    priority,
-			Pagination:  pagination,
-			Search:      search,
-		},
-		WorkspaceMemberID: workspaceMemberID,
-		Role:              role,
+		ConversationListParams: params,
+		WorkspaceMemberID:      workspaceMemberID,
+		Role:                   role,
 	})
 }
 
@@ -1649,6 +1643,10 @@ func (s *SupportInboxService) GetConversation(ctx context.Context, workspaceID, 
 
 // CreateConversation creates a new support conversation.
 func (s *SupportInboxService) CreateConversation(ctx context.Context, req model.CreateConversationRequest, actorID string) (*model.SupportConversation, error) {
+	return s.createConversation(ctx, req, actorID, "", nil)
+}
+
+func (s *SupportInboxService) createConversation(ctx context.Context, req model.CreateConversationRequest, actorID, id string, note *model.SupportMessage) (*model.SupportConversation, error) {
 	if req.WorkspaceID == "" || strings.TrimSpace(req.Subject) == "" {
 		return nil, fmt.Errorf("workspace_id and subject are required")
 	}
@@ -1694,9 +1692,12 @@ func (s *SupportInboxService) CreateConversation(ctx context.Context, req model.
 		ticket.FlowState = strPtr(flowState)
 	}
 
-	if err := s.conversationRepo.Create(ctx, ticket); err != nil {
+	ticket.ID = id
+	if err := s.conversationRepo.CreateWithOpeningNote(ctx, ticket, note); err != nil {
 		return nil, err
 	}
+
+	s.notificationService.notifySupportAssignment(ctx, ticket, derefString(ticket.AssignedUserID), actorID)
 
 	// Auto-match or create CRM contact by email.
 	if contactID := s.matchOrCreateCRMContact(ctx, ticket.WorkspaceID, ticket.CustomerEmail, ticket.CustomerName); contactID != nil {
@@ -1858,6 +1859,12 @@ func (s *SupportInboxService) UpdateConversationStatus(ctx context.Context, work
 		} else {
 			s.wsPublisher.Publish(websocket.SupportMessageEvent(workspaceID, sysMsg, actorID))
 		}
+	}
+
+	if _, fromSlack := model.SlackSource(ctx); fromSlack && oldStatus != status && status != model.SupportConversationStatusResolved && !(oldStatus == model.SupportConversationStatusResolved && status == model.SupportConversationStatusOpen) {
+		s.teammateSystemEvent(ctx, ticket, actorID, model.SystemEventStatusChanged, func(actor string) string {
+			return actor + " marked this conversation as " + strings.ReplaceAll(status, "_", " ") + "."
+		}, map[string]any{"status": status})
 	}
 
 	s.wsPublisher.Publish(buildSupportConversationStatusEvent(ticket, oldStatus, actorID))
@@ -2066,61 +2073,65 @@ func hydrateEmailBodiesFromLogs(messages []model.SupportMessage, logs []model.Su
 			continue
 		}
 		if messages[i].ViaChannel != nil && *messages[i].ViaChannel == "email" {
-			projection := inboundhtml.ProcessedContent{
-				HTML:                 log.HTMLBody,
-				Markdown:             log.EmailVisibleText,
-				QuotedMarkdown:       log.EmailQuotedText,
-				HasQuotedContent:     log.EmailHasQuotedContent,
-				ProjectionConfidence: log.EmailProjectionConfidence,
-				ProjectionVersion:    log.EmailProjectionVersion,
-			}
-			if log.EmailProjectionVersion != inboundhtml.CurrentProjectionVersion {
-				// HTML quote rules may change between versions. Rebuild from the
-				// stored body, but preserve an existing plain-text-only split: its
-				// quoted history cannot be reconstructed from StrippedText alone.
-				if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
-					projection = inboundhtml.Project(inboundhtml.ProjectionInput{
-						HTML:              log.HTMLBody,
-						TextBody:          log.StrippedText,
-						StrippedTextReply: log.StrippedText,
-					})
-				}
-				projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
-				var metadata map[string]any
-				if json.Unmarshal([]byte(messages[i].Metadata), &metadata) == nil && forwardedAttributionFromMetadata(metadata) != nil {
-					projection.Markdown = messages[i].Content
-					projection.QuotedMarkdown = ""
-					projection.HasQuotedContent = false
-					projection.ProjectionConfidence = inboundhtml.ProjectionConfidenceNone
-				}
-			}
-
-			cidURLs := map[string]string{}
-			for _, attachment := range messages[i].Attachments {
-				if attachment.ContentID != "" && attachment.URL != "" {
-					cidURLs[normalizeInboundContentID(attachment.ContentID)] = attachment.URL
-				}
-			}
-			messages[i].HTMLBody = projection.HTML
-			if len(cidURLs) > 0 {
-				var original model.PostmarkInboundPayload
-				if json.Unmarshal([]byte(log.RawBody), &original) == nil && original.HtmlBody != "" {
-					messages[i].HTMLBody = inboundPayloadProjectionWithHTML(original, rewriteInboundCIDImageSources(original.HtmlBody, cidURLs)).HTMLBody
-				}
-			}
-			messages[i].StrippedText = log.StrippedText
-			messages[i].EmailVisibleText = projection.Markdown
-			messages[i].EmailQuotedText = projection.QuotedMarkdown
-			messages[i].EmailHasQuotedContent = boolPtr(projection.HasQuotedContent)
-			messages[i].EmailProjectionConfidence = projection.ProjectionConfidence
-			messages[i].EmailProjectionVersion = projection.ProjectionVersion
-			messages[i].EmailFrom = log.FromEmail
-			messages[i].EmailTo = log.ToEmail
-			messages[i].EmailReplyTo = log.ReplyTo
-			messages[i].EmailCC = log.CCEmails
-			messages[i].EmailBCC = log.BCCEmails
+			hydrateReceivedEmailBody(&messages[i], log)
 		}
 	}
+}
+
+func hydrateReceivedEmailBody(message *model.SupportMessage, log *model.SupportEmailLog) {
+	projection := inboundhtml.ProcessedContent{
+		HTML:                 log.HTMLBody,
+		Markdown:             log.EmailVisibleText,
+		QuotedMarkdown:       log.EmailQuotedText,
+		HasQuotedContent:     log.EmailHasQuotedContent,
+		ProjectionConfidence: log.EmailProjectionConfidence,
+		ProjectionVersion:    log.EmailProjectionVersion,
+	}
+	if log.EmailProjectionVersion != inboundhtml.CurrentProjectionVersion {
+		// HTML quote rules may change between versions. Rebuild from the
+		// stored body, but preserve an existing plain-text-only split: its
+		// quoted history cannot be reconstructed from StrippedText alone.
+		if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
+			projection = inboundhtml.Project(inboundhtml.ProjectionInput{
+				HTML:              log.HTMLBody,
+				TextBody:          log.StrippedText,
+				StrippedTextReply: log.StrippedText,
+			})
+		}
+		projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
+		var metadata map[string]any
+		if json.Unmarshal([]byte(message.Metadata), &metadata) == nil && forwardedAttributionFromMetadata(metadata) != nil {
+			projection.Markdown = message.Content
+			projection.QuotedMarkdown = ""
+			projection.HasQuotedContent = false
+			projection.ProjectionConfidence = inboundhtml.ProjectionConfidenceNone
+		}
+	}
+
+	cidURLs := map[string]string{}
+	for _, attachment := range message.Attachments {
+		if attachment.ContentID != "" && attachment.URL != "" {
+			cidURLs[normalizeInboundContentID(attachment.ContentID)] = attachment.URL
+		}
+	}
+	message.HTMLBody = projection.HTML
+	if len(cidURLs) > 0 {
+		var original model.PostmarkInboundPayload
+		if json.Unmarshal([]byte(log.RawBody), &original) == nil && original.HtmlBody != "" {
+			message.HTMLBody = inboundPayloadProjectionWithHTML(original, rewriteInboundCIDImageSources(original.HtmlBody, cidURLs)).HTMLBody
+		}
+	}
+	message.StrippedText = log.StrippedText
+	message.EmailVisibleText = projection.Markdown
+	message.EmailQuotedText = projection.QuotedMarkdown
+	message.EmailHasQuotedContent = boolPtr(projection.HasQuotedContent)
+	message.EmailProjectionConfidence = projection.ProjectionConfidence
+	message.EmailProjectionVersion = projection.ProjectionVersion
+	message.EmailFrom = log.FromEmail
+	message.EmailTo = log.ToEmail
+	message.EmailReplyTo = log.ReplyTo
+	message.EmailCC = log.CCEmails
+	message.EmailBCC = log.BCCEmails
 }
 
 // supportEmailLogReader is the subset of SupportEmailLogRepository needed
@@ -2318,7 +2329,11 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	// Pre-resolve teammate @mentions for support messages.
 	var mentionedUserIDs []string
 	if senderType == "user" && s.notificationService != nil && s.workspaceRepo != nil {
-		ids, err := resolveMentionRecipients(ctx, s.workspaceRepo, workspaceID, strings.TrimSpace(req.Content), derefString(senderUserID), nil)
+		mentionSource := req.Content
+		if req.SlackMentionSource != nil {
+			mentionSource = *req.SlackMentionSource
+		}
+		ids, err := resolveMentionRecipients(ctx, s.workspaceRepo, workspaceID, strings.TrimSpace(mentionSource), derefString(senderUserID), nil)
 		if err != nil {
 			slog.ErrorContext(ctx, "resolve support mentions", "error", err, "conversation_id", ticketID)
 		}
@@ -2338,19 +2353,20 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 
 	msg := &model.SupportMessage{
-		ExpectedMergeRevision: req.ExpectedMergeRevision,
-		ID:                    replyID,
-		WorkspaceID:           workspaceID,
-		ConversationID:        ticketID,
-		SenderType:            senderType,
-		SenderUserID:          senderUserID,
-		SenderAgentID:         senderAgentID,
-		SenderDisplayName:     senderDisplayName,
-		SenderAvatarURL:       senderAvatarURL,
-		Content:               strings.TrimSpace(req.Content),
-		IsInternal:            req.IsInternal,
-		MessageType:           messageType,
-		ClientMessageID:       clientMessageID,
+		ExpectedMergeRevision:     req.ExpectedMergeRevision,
+		ExpectedLatestPublicReply: req.ExpectedLatestPublicReply,
+		ID:                        replyID,
+		WorkspaceID:               workspaceID,
+		ConversationID:            ticketID,
+		SenderType:                senderType,
+		SenderUserID:              senderUserID,
+		SenderAgentID:             senderAgentID,
+		SenderDisplayName:         senderDisplayName,
+		SenderAvatarURL:           senderAvatarURL,
+		Content:                   strings.TrimSpace(req.Content),
+		IsInternal:                req.IsInternal,
+		MessageType:               messageType,
+		ClientMessageID:           clientMessageID,
 	}
 	if senderType == "customer" && ctx.Value(portalReplySourceKey{}) == true {
 		channel := "portal"
@@ -2403,6 +2419,25 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 	msg.Metadata = mergeSupportMessageMetadata(msg.Metadata, req.Channels, req.CCEmails, req.BCCEmails)
 	msg.Metadata = withSupportDeliveryMode(msg.Metadata, req.DeliveryMode)
+	if source, ok := model.SlackSource(ctx); ok && senderType == "user" {
+		msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "via", "slack")
+		if source != "" {
+			msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "slack_permalink", source)
+		}
+		if req.IsInternal && req.SourceSlackThreadID != "" {
+			msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "slack_feed_thread", req.SourceSlackThreadID)
+		}
+		if req.IsInternal && clientMessageID != "" {
+			msg.ID = inboundStableID("slack-note:" + workspaceID + ":" + ticketID + ":" + clientMessageID)
+			existing, err := s.messageRepo.GetByID(ctx, msg.ID)
+			if err != nil {
+				return nil, err
+			}
+			if existing != nil {
+				return existing, nil
+			}
+		}
+	}
 	portalReply := senderType == "customer" && ctx.Value(portalReplySourceKey{}) == true
 	if senderType == "user" && !msg.IsInternal && messageType == "reply" {
 		if err := s.pauseForTeammate(ctx, conv, derefString(senderUserID), "teammate_replied", map[string]any{"opened_by_user_id": senderUserID}); err != nil {
@@ -2783,7 +2818,7 @@ func (s *SupportInboxService) CreateTaskFromConversation(
 	taskID := detail.Task.ID
 	if req.ReviewedDraft {
 		s.publishReviewedTaskLink(ctx, workspaceID, conversationID, taskID, actorID)
-	} else if _, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID); err != nil {
+	} else if _, _, err := s.setConversationLinkedTask(ctx, workspaceID, conversationID, &taskID, actorID, taskLinkCondition{}); err != nil {
 		return nil, err
 	}
 
@@ -4545,6 +4580,7 @@ func (s *SupportInboxService) assignConversationUser(ctx context.Context, worksp
 	if newUserID != previousAssignedUserID {
 		switch {
 		case newUserID != "":
+			s.notificationService.notifySupportAssignment(ctx, ticket, newUserID, derefString(actorID))
 			s.emitAssignmentSystemMessage(ctx, workspaceID, conversationID, derefString(actorID), assignmentTargetUser, "", newUserID)
 		default:
 			s.emitAssignmentSystemMessage(ctx, workspaceID, conversationID, derefString(actorID), assignmentTargetUnassign, "", previousAssignedUserID)

@@ -24,11 +24,19 @@ func (r *SupportInboundJobRepository) Create(ctx context.Context, job *model.Sup
 // Claim uses a conditional update so concurrent workers cannot own the same lease.
 func (r *SupportInboundJobRepository) Claim(ctx context.Context, kind string, now time.Time) (*model.SupportInboundJob, error) {
 	var job model.SupportInboundJob
-	err := r.db.WithContext(ctx).Where("kind = ? AND status IN ? AND available_at <= ?", kind, []string{"pending", "processing"}, now).Order("available_at ASC").Limit(1).Find(&job).Error
+	err := r.db.WithContext(ctx).Where("kind = ? AND status IN ? AND available_at <= ?", kind, []string{"pending", "processing", model.InboundAwaitingSlackLink}, now).Order("available_at ASC").Limit(1).Find(&job).Error
 	if err == nil && job.ID == "" {
 		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if job.Status == model.InboundAwaitingSlackLink {
+		// Linking releases only unexpired notes. If the deadline wins, discard
+		// their content and retain the receipts for Slack delivery retries.
+		err := r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).
+			Where("kind = ? AND status = ? AND available_at <= ?", kind, model.InboundAwaitingSlackLink, now).
+			Updates(map[string]any{"status": "completed", "payload": ""}).Error
 		return nil, err
 	}
 	token := uuid.NewString()
@@ -116,4 +124,9 @@ func (r *SupportInboundJobRepository) WaitingSummary(ctx context.Context, kind s
 func (r *SupportInboundJobRepository) SetConversation(ctx context.Context, job *model.SupportInboundJob, conversationID, messageID string) error {
 	return r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).Where("id = ? AND lease_token = ?", job.ID, job.LeaseToken).
 		Updates(map[string]any{"conversation_id": conversationID, "message_id": messageID}).Error
+}
+
+// WaitForResult releases a polling job's lease without charging a delivery retry.
+func (r *SupportInboundJobRepository) WaitForResult(ctx context.Context, job *model.SupportInboundJob, next time.Time) error {
+	return r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).Where("id=? AND lease_token=? AND status='processing'", job.ID, job.LeaseToken).Updates(map[string]any{"status": "pending", "available_at": next, "payload": job.Payload, "lease_token": "", "attempts": gorm.Expr("attempts - 1")}).Error
 }

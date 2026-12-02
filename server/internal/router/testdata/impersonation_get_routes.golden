@@ -274,6 +274,7 @@
 /api/invitations/info
 /api/link-previews/html
 /api/link-previews/image
+/api/link-previews/initials-v1.png
 /api/link-previews/metadata
 /api/mcp/
 /api/mcp/activity
@@ -405,6 +406,7 @@
 /api/settings/website/{id}
 /api/slack/
 /api/slack/channels
+/api/slack/notifications
 /api/support/channels
 /api/support/conversation-fields
 /api/support/coverage/clusters/rebuild/latest
@@ -437,6 +439,7 @@
 /api/support/inbox/conversations/{id}/messages/{msg_id}
 /api/support/inbox/conversations/{id}/portal-context
 /api/support/inbox/conversations/{id}/shared-items
+/api/support/inbox/conversations/{id}/slack-thread
 /api/support/inbox/conversations/{id}/translation
 /api/support/inbox/conversations/{id}/translation/messages
 /api/support/inbox/conversations/{id}/translation/sends
@@ -510,6 +513,7 @@
 /api/workspaces/{id}/setup
 /api/workspaces/{id}/setup/support
 /api/workspaces/{id}/setup/workspace
+/api/workspaces/{id}/support/quickstart
 /health
 /mcp
 /mcp/readonly

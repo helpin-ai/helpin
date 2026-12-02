@@ -685,6 +685,9 @@ func main() {
 	automationHealthService := service.NewAutomationHealthService(automationHealthRepo)
 	pmAutomationService.SetHealthObserver(automationHealthService)
 	notificationService := service.NewNotificationService(notificationRepo, notificationPrefRepo, userNotifSettingsRepo, followerRepo, userRepo, workspaceRepo, wsPublisher, appEmailClient, cfg.AppBaseURL)
+	slackRepo := repository.NewSlackRepository(db)
+	channelJobs := repository.NewSupportInboundJobRepository(db)
+	notificationService.SetSlackNotifications(slackRepo, channelJobs)
 	notificationService.SetAccessChecker(service.NewNotificationAccessPolicy(authzService, notificationRepo))
 	userNotifSettingsService := service.NewUserNotificationSettingsService(userNotifSettingsRepo)
 	pushDeviceService := service.NewPushDeviceService(pushDeviceRepo)
@@ -1192,6 +1195,7 @@ func main() {
 	docsContentService.SetTranslationService(docsHelpcenterTranslationService)
 	docsHelpcenterService.SetTranslationService(docsHelpcenterTranslationService)
 	docsHelpcenterTranslationService.SetHelpcenterCacheInvalidator(docsHelpcenterService.InvalidateHelpcenterCacheForWorkspace)
+	go runStartupHelpcenterMirrorBackfill(docsHelpcenterTranslationService, docsHelpcenterService, redisClient, podID)
 	docsDocumentService.SetHelpcenterService(docsHelpcenterService)
 	docsDeletionDeps := service.DocsDocumentDeletionDependencies{
 		ContentRepo:     docsContentRepo,
@@ -1237,6 +1241,7 @@ func main() {
 		cfg.OpenAIEmbeddingModel,
 		runEngine,
 	)
+	docsImportService.SetSpaceIndexer(docsEmbeddingService)
 	agentKnowledgeSourceService := service.NewAgentKnowledgeSourceServiceWithScopes(agentKnowledgeSourceRepo, docsSpaceRepo, docsCollectionRepo, docsDocumentRepo, docsEmbeddingService)
 	supportContentSyncService := service.NewSupportContentSyncService(
 		supportContentSourceRepo,
@@ -1271,10 +1276,10 @@ func main() {
 		cfg.OpenAIEmbeddingModel,
 	)
 
-	crmContactService := service.NewCRMContactService(crmContactRepo).
+	crmContactService := service.NewCRMContactService(crmContactRepo).SetNotificationService(notificationService).
 		SetIdentitySync(crmActivityRepo, wsPublisher).
 		SetTimelineRepository(crmCompanyTimelineRepo)
-	crmCompanyService := service.NewCRMCompanyService(crmCompanyRepo).
+	crmCompanyService := service.NewCRMCompanyService(crmCompanyRepo).SetNotificationService(notificationService).
 		SetTimelineRepository(crmCompanyTimelineRepo)
 	crmContactService.SetProductAnalyticsService(productAnalytics)
 	crmCompanyService.SetProductAnalyticsService(productAnalytics)
@@ -1287,7 +1292,7 @@ func main() {
 	crmCompanyService.SetCustomFieldService(customFieldService)
 	crmFieldCatalogService := service.NewCRMFieldCatalogService(crmCompanyRepo, crmContactService, crmBehaviorProfileRepo)
 	crmFieldCatalogService.SetCustomFieldService(customFieldService)
-	crmDealService := service.NewCRMDealService(crmDealRepo, crmAssociationRepo).
+	crmDealService := service.NewCRMDealService(crmDealRepo, crmAssociationRepo).SetNotificationService(notificationService).
 		SetActivityService(pmActivityService).
 		SetTimelineRepository(crmCompanyTimelineRepo)
 	crmDealService.SetProductAnalyticsService(productAnalytics)
@@ -1295,7 +1300,7 @@ func main() {
 	associationsService := service.NewAssociationsService(crmAssociationRepo, crmContactRepo, workspaceRepo, pmTaskLinkRepo, pmTaskRepo, supportConversationRepo, docsLinkRepo, docsDocumentRepo)
 	pmTriageHandler := handler.NewPMTriageHandler(pmTriageService)
 	pmTriageHandler.SetReviewer(service.NewPMTriageReviewService(pmTriageService, pmTaskService, associationsService))
-	crmActivityService := service.NewCRMActivityService(crmActivityRepo)
+	crmActivityService := service.NewCRMActivityService(crmActivityRepo).SetNotificationService(notificationService)
 	crmImportService := service.NewCRMImportService(crmImportRepo, crmContactRepo, crmCompanyRepo, crmDealRepo).SetDealService(crmDealService)
 
 	// Gmail OAuth + encryption setup.
@@ -1395,6 +1400,7 @@ func main() {
 	)
 	commandService.SetPMAutomationService(pmAutomationService)
 	commandService.SetPMLabelService(pmLabelService)
+	commandService.SetTaskFileStore(s3Client)
 	commandService.SetPMCommentService(pmCommentService)
 	commandService.SetPMOperationalServices(workspaceRepo, pmEpicService, pmSprintService, pmObjectiveService, pmWorkflowService, pmChecklistItemService)
 	commandService.SetGitService(gitService)
@@ -1405,7 +1411,7 @@ func main() {
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, supportConversationRepo, wsPublisher)
 	commandService.SetSupportAttachmentRepository(supportAttachmentRepo)
-	commandService.SetSupportMediaAnalyzer(supportLLMProvider)
+	commandService.SetAttachmentMediaAnalyzer(supportLLMProvider)
 	commandService.SetSupportOperationalServices(supportInboxService, supportTagService)
 	commandService.SetCRMReadServices(crmContactService, crmSignalService)
 	commandService.SetCRMOperationalServices(crmCompanyService, crmAssociationService)
@@ -1496,6 +1502,7 @@ func main() {
 			SetOverageDependencies(agentRepo, aiUsageMeter, agentRuntimeClient).
 			SetTranscriptRepositories(agentRunMessageRepo, agentRunArtifactRepo, agentRunInteractionRepo).
 			SetAttentionNotifier(notificationService).
+			SetNotificationRules(automationRuleRepo).
 			SetCodingSessionSnapshotRepository(codingSessionStateSnapshotRepo).
 			SetWebSocketPublisher(agentRuntimeProjectionPublisher).
 			SetRunFinalizers(runFinalizers)
@@ -1705,14 +1712,15 @@ func main() {
 	supportSLAService.SetWebhookService(webhookService)
 	channelAdapters := channels.NewRegistry(telegram.NewAdapter(cfg.TelegramAPIBaseURL))
 	supportChannelService := service.NewSupportChannelService(
-		repository.NewSupportChannelAccountRepository(db), repository.NewSupportInboundJobRepository(db), channelAdapters,
+		repository.NewSupportChannelAccountRepository(db), channelJobs, channelAdapters,
 		service.SupportChannelConfig{
 			EncryptionKey:    resolveChannelEncryptionKey(cfg),
 			PublicAPIBaseURL: channelPublicAPIBaseURL(cfg),
 			// Telegram requires HTTPS webhooks; only a local Bot API fake runs without.
 			RequireHTTPS: cfg.TelegramAPIBaseURL == "",
 		}).SetInboxService(supportInboxService)
-	slackService := service.NewSlackService(supportChannelService, repository.NewSlackRepository(db), service.SlackConfig{ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, SigningSecret: cfg.SlackSigningSecret, RedirectURL: strings.TrimRight(cfg.AppBaseURL, "/") + "/oauth/slack/callback"})
+	slackService := service.NewSlackService(supportChannelService, slackRepo, service.SlackConfig{ClientID: cfg.SlackClientID, ClientSecret: cfg.SlackClientSecret, SigningSecret: cfg.SlackSigningSecret, RedirectURL: strings.TrimRight(cfg.AppBaseURL, "/") + "/oauth/slack/callback"})
+	slackService.SetNotificationService(notificationService)
 	slackService.SetPM(pmTaskService, pmCommentService, authzService, pmTriageService, pmTaskInsightsService, cfg.AppBaseURL)
 	channelOutbox := repository.NewSupportChannelOutboxRepository(db)
 	supportChannelService.SetOutboxRepository(channelOutbox)
@@ -1787,6 +1795,7 @@ func main() {
 		SetMediaSourceService(supportInboxService).
 		SetMediaAnalyzer(pmAttachmentService, supportLLMProvider)
 	publicShareRepo := repository.NewPublicShareRepository(db)
+	slackService.SetAskAgent(dockChatService)
 	dockChatService.SetFlowBuilder(ruleEngine, flowTemplateRegistry, flowTemplateInstaller)
 	commandService.SetFlowBuilderChat(dockChatService)
 	publicShareSource := service.NewPublicShareSource(dockChatService, agentService, dockChatRepo, agentRunMessageRepo, workspaceRepo)
@@ -2020,6 +2029,8 @@ func main() {
 		WidgetRateLimit:           middleware.WidgetRateLimit(redisClient),
 		HelpcenterAnswerRateLimit: middleware.HelpcenterAnswerRateLimit(redisClient),
 		HelpAssistantRateLimit:    middleware.HelpAssistantRateLimit(redisClient),
+		OnboardingReadRateLimit:   middleware.OnboardingReadRateLimit(redisClient),
+		OnboardingAnswerRateLimit: middleware.OnboardingAnswerRateLimit(redisClient),
 		DemoReadOnly:              demoReadOnly,
 		Assets:                    handler.NewAssetHandler(s3Client),
 		Health:                    handler.NewHealthHandler(s3Client, geoIPResolver),
@@ -2035,8 +2046,13 @@ func main() {
 		Workspace:    handler.NewWorkspaceHandler(workspaceService, authzService),
 		LinkPreview:  linkPreviewHandler,
 		Setup:        setupHandler,
-		SampleData:   handler.NewSampleDataHandler(service.NewSampleDataService(db, cfg.DocsOrderingUseSortKey), authzService),
-		Edition:      editionServices.Routes,
+		SupportQuickstart: handler.NewSupportQuickstartHandler(service.NewSupportQuickstartService(service.SupportQuickstartDeps{
+			Brand: docsHelpcenterService, Imports: docsImportService, Workspaces: workspaceService, Support: supportInboxService,
+			ContentSources: supportContentSourceService, AgentContentSources: agentContentSourceService, Chunks: docsChunkRepo, Documents: docsDocumentRepo,
+			AI: supportLLMProvider, Redis: redisClient,
+		})),
+		SampleData: handler.NewSampleDataHandler(service.NewSampleDataService(db, cfg.DocsOrderingUseSortKey), authzService),
+		Edition:    editionServices.Routes,
 		ActiveAccount: middleware.RequireActiveAccount(func(ctx context.Context, userID string) (middleware.AccountStatus, error) {
 			user, err := userRepo.GetByID(ctx, userID)
 			if err != nil || user == nil {
@@ -2475,7 +2491,11 @@ func main() {
 	go supportChannelService.StartWorker(inboundCtx, service.SupportInboundKindChannelEvent)
 	go supportChannelService.StartWorker(inboundCtx, service.SupportInboundKindChannelAttachment)
 	go supportChannelService.StartWorker(inboundCtx, "slack_shortcut")
+	go supportChannelService.StartWorker(inboundCtx, service.SlackNotificationJob)
 	go supportChannelService.StartWorker(inboundCtx, service.SlackPMDeliveryJob)
+	go supportChannelService.StartWorker(inboundCtx, service.SlackInboxFeedJob)
+	go supportChannelService.StartWorker(inboundCtx, service.SlackFeedActionJob)
+	go supportChannelService.StartWorker(inboundCtx, service.SlackAgentReplyJob)
 	go supportChannelService.StartWorker(inboundCtx, service.SlackEventJob)
 	go supportChannelService.RunOutbox(inboundCtx, 2*time.Second)
 	go emailFallbackService.StartInboundBacklogMonitor(inboundCtx, metrics, appEmailClient, cfg.OpsAlertEmails)

@@ -167,6 +167,7 @@ export function QuietDetailHeader({
   state,
   actions,
   allowTitleWrap = false,
+  alignActionsWithBreadcrumbs = false,
   className,
 }: {
   breadcrumbs?: ReactNode;
@@ -177,37 +178,75 @@ export function QuietDetailHeader({
   state?: ReactNode;
   actions?: ReactNode;
   allowTitleWrap?: boolean;
+  alignActionsWithBreadcrumbs?: boolean;
   className?: string;
 }) {
+  const avatarSlot = avatar ? (
+    <div className="h-8 w-8 shrink-0 sm:h-9 sm:w-9 [&>*]:h-full [&>*]:w-full">{avatar}</div>
+  ) : null;
+  const titleSlot = (
+    <div className={cn(
+      'min-w-0 text-[20px] font-semibold leading-[1.18] tracking-[-0.018em] text-quiet-text-primary [&>*]:max-w-full',
+      allowTitleWrap ? 'break-words' : 'truncate',
+    )}>
+      {title}
+    </div>
+  );
+  const metaSlot = meta || status ? (
+    <div className={cn(!alignActionsWithBreadcrumbs && 'mt-0.5', 'flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap', alignActionsWithBreadcrumbs && 'flex-wrap-reverse gap-y-0.5')}>
+      {meta ? <div className={cn('min-w-0 overflow-hidden [&>*]:flex-nowrap', alignActionsWithBreadcrumbs && 'flex [&>*]:shrink-0')}>{meta}</div> : null}
+      {status ? <div className="flex shrink-0 flex-nowrap items-center gap-x-3 whitespace-nowrap">{status}</div> : null}
+    </div>
+  ) : null;
+  const actionSlot = actions ? <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1.5 sm:gap-3">{actions}</div> : null;
+  const stateSlot = state ? (
+    <div className={cn(
+      'flex min-w-0 max-w-28 flex-nowrap items-center justify-end gap-x-3 overflow-hidden whitespace-nowrap sm:max-w-none',
+      alignActionsWithBreadcrumbs && 'ml-auto max-w-1/2 shrink-0 whitespace-normal text-right [overflow-wrap:anywhere] sm:max-w-1/2',
+    )}>
+      {state}
+    </div>
+  ) : null;
+  const headerClassName = cn('shrink-0 border-b border-quiet-divider-strong px-4 pb-2 pt-2 sm:px-6 lg:px-8', workspaceSidebarSafeInsetClassName);
+
+  if (alignActionsWithBreadcrumbs) {
+    return (
+      <header className={cn(headerClassName, className)}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:gap-x-5">
+          <div className={cn('min-w-0', breadcrumbs && actions && 'pt-1.5')}>
+            {breadcrumbs ? <div className="mb-0.5 min-w-0">{breadcrumbs}</div> : null}
+            <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+              {avatarSlot}
+              <div className="min-w-0 flex-1">{titleSlot}</div>
+            </div>
+          </div>
+          {actionSlot}
+        </div>
+        {metaSlot || stateSlot ? (
+          <div className="mt-0.5 flex min-w-0 items-end gap-x-2 sm:gap-x-5">
+            {metaSlot}
+            {stateSlot}
+          </div>
+        ) : null}
+      </header>
+    );
+  }
+
   return (
-    <header className={cn('shrink-0 border-b border-quiet-divider-strong px-4 pb-2 pt-2 sm:px-6 lg:px-8', workspaceSidebarSafeInsetClassName, breadcrumbs && 'md:grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-5', className)}>
+    <header className={cn(headerClassName, breadcrumbs && 'md:grid md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-5', className)}>
       {breadcrumbs ? <div className="mb-0.5 min-w-0 md:col-start-1 md:row-start-1">{breadcrumbs}</div> : null}
       <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 sm:gap-x-5", breadcrumbs && "md:contents")}>
         <div className={cn("flex min-w-0 items-start gap-2.5 sm:gap-3", breadcrumbs && "md:col-start-1 md:row-start-2")}>
-          {avatar ? (
-            <div className="h-8 w-8 shrink-0 sm:h-9 sm:w-9 [&>*]:h-full [&>*]:w-full">
-              {avatar}
-            </div>
-          ) : null}
+          {avatarSlot}
           <div className="min-w-0 flex-1 overflow-hidden">
-            <div className={cn(
-              'min-w-0 text-[20px] font-semibold leading-[1.18] tracking-[-0.018em] text-quiet-text-primary [&>*]:max-w-full',
-              allowTitleWrap ? 'break-words' : 'truncate',
-            )}>
-              {title}
-            </div>
-            {meta || status ? (
-              <div className="mt-0.5 flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap">
-                {meta ? <div className="min-w-0 overflow-hidden [&>*]:flex-nowrap">{meta}</div> : null}
-                {status ? <div className="flex shrink-0 flex-nowrap items-center gap-x-3 whitespace-nowrap">{status}</div> : null}
-              </div>
-            ) : null}
+            {titleSlot}
+            {metaSlot}
           </div>
         </div>
         {state || actions ? (
           <div className={cn("flex min-w-0 shrink-0 flex-col items-end gap-0.5 overflow-hidden", breadcrumbs && "md:col-start-2 md:row-start-1 md:row-span-2 md:self-center")}>
-            {actions ? <div className="flex min-w-0 flex-nowrap items-center justify-end gap-1.5 sm:gap-3">{actions}</div> : null}
-            {state ? <div className="flex min-w-0 max-w-28 flex-nowrap items-center justify-end gap-x-3 overflow-hidden whitespace-nowrap sm:max-w-none">{state}</div> : null}
+            {actionSlot}
+            {stateSlot}
           </div>
         ) : null}
       </div>

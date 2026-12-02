@@ -53,6 +53,8 @@ var impersonationBlockedGETs = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/support/inbox/conversations/[^/]+/translation(/messages)?/?$`),
 	regexp.MustCompile(`^/api/support/email/image-proxy/?$`),
 	regexp.MustCompile(`^/api/pm/agents/[^/]+/support-preview/`),
+	// Quickstart status can provision widget credentials on first read.
+	regexp.MustCompile(`^/api/workspaces/[^/]+/support/quickstart/?$`),
 	regexp.MustCompile(`^/api/workspaces/[^/]+/setup/?$`),
 	regexp.MustCompile(`^/api/workspaces/[^/]+/import/`),
 }
