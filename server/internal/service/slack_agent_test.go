@@ -313,7 +313,7 @@ func TestSlackAgentScopeAndHistory(t *testing.T) {
 	chat := &model.DockChat{WorkspaceID: "ws", SlackThread: true}
 	agent := &model.Agent{AllowedTools: json.RawMessage(`["list_tasks","list_support_conversations","update_task","create_task","run_command","list_deals"]`)}
 	tools, err := dock.scopedChatExecutionTools(ctx, chat, "user", agent)
-	if err != nil || !sameNormalizedToolSet(tools, []string{"list_tasks", "list_support_conversations", "update_task", "assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority"}) {
+	if err != nil || !sameNormalizedToolSet(tools, []string{"list_tasks", "list_support_conversations", "update_task", "assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority", "list_spaces", "list_collections", "search_documents", "read_document", "get_document_blocks", "create_document", "edit_document", "publish_document"}) {
 		t.Fatalf("tools: %v %v", tools, err)
 	}
 	a := &authorization.Actor{UserID: "user", WorkspaceMemberID: "member", Role: "member"}

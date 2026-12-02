@@ -260,19 +260,17 @@ func (s *MCPService) publishMCPDocument(
 	if space == nil {
 		return nil, ErrMCPNotFound
 	}
-	published, err := s.docsLifecycle.Publish(ctx, document.ID)
+	external := space.Type == model.SpaceTypeExternalCapable && s.helpcenter != nil
+	published, err := publishDocsArticle(ctx, s.docsLifecycle, s.helpcenter, external, document.ID, slug)
 	if err != nil {
 		return nil, mapMCPDocsLifecycleError(err)
 	}
-	if space.Type != model.SpaceTypeExternalCapable || s.helpcenter == nil {
+	if !external {
 		s.queueMCPDocumentEmbedding(ctx, published.ID)
 		return &MCPToolResult{
 			Summary: "Document " + published.Title + " published inside the workspace. Its space is not a Help Center space, so it is not public.",
 			Data:    mcpDocumentState(published, nil),
 		}, nil
-	}
-	if err := s.helpcenter.PublishExternally(ctx, published.ID, strings.TrimSpace(slug), nil); err != nil {
-		return nil, fmt.Errorf("publish to help center: %w", err)
 	}
 	s.queueMCPDocumentEmbedding(ctx, published.ID)
 	article, err := s.helpcenter.GetArticle(ctx, published.ID)
@@ -283,6 +281,20 @@ func (s *MCPService) publishMCPDocument(
 		Summary: "Document " + published.Title + " is live in the Help Center.",
 		Data:    mcpDocumentState(published, article),
 	}, nil
+}
+
+// Publishing an external article snapshots the current draft after the document is published internally.
+func publishDocsArticle(ctx context.Context, docs mcpDocsLifecycleService, helpcenter mcpHelpcenterPublisher, external bool, documentID, slug string) (*model.DocsDocument, error) {
+	doc, err := docs.Publish(ctx, documentID)
+	if err != nil {
+		return nil, err
+	}
+	if external {
+		if err := helpcenter.PublishExternally(ctx, doc.ID, strings.TrimSpace(slug), nil); err != nil {
+			return nil, fmt.Errorf("document published internally but Help Center publication failed: %w", err)
+		}
+	}
+	return doc, nil
 }
 
 func (s *MCPService) unpublishMCPDocument(ctx context.Context, document *model.DocsDocument) (*MCPToolResult, error) {

@@ -229,7 +229,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 	}
 	ctx = authorization.WithActor(ctx, actor)
 
-	keys := slackTaskKey.FindAllStringSubmatch(slackTaskLink.ReplaceAllString(reference, ""), -1)
+	keys := slackTaskKey.FindAllStringSubmatch(slackDocURL.ReplaceAllString(slackTaskLink.ReplaceAllString(reference, ""), ""), -1)
 	links := slackTaskLink.FindAllStringSubmatch(reference, -1)
 	var key []string
 	var targetID string

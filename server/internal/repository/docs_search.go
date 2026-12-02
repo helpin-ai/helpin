@@ -39,6 +39,10 @@ type DocsSearchResult struct {
 
 // Search performs a Postgres full-text search across document titles and content.
 func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query string, spaceIDs []string, status *string, limit int) ([]DocsSearchResult, error) {
+	return r.search(ctx, workspaceID, query, spaceIDs, status, "", limit, 0)
+}
+
+func (r *DocsSearchRepository) search(ctx context.Context, workspaceID, query string, spaceIDs []string, status *string, draftViewer string, limit, offset int) ([]DocsSearchResult, error) {
 	if query == "" {
 		return nil, nil
 	}
@@ -70,6 +74,10 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 		sql += " AND d.space_id IN (?)"
 		args = append(args, spaceIDs)
 	}
+	if draftViewer != "" {
+		sql += " AND (d.status != 'draft' OR d.created_by = ?)"
+		args = append(args, draftViewer)
+	}
 	if status != nil && *status != "" {
 		sql += " AND d.status = ?"
 		args = append(args, *status)
@@ -78,8 +86,8 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 		sql += " AND d.status != 'archived'"
 	}
 
-	sql += " ORDER BY rank DESC LIMIT ?"
-	args = append(args, limit)
+	sql += " ORDER BY rank DESC, d.id LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
 
 	var results []DocsSearchResult
 	if err := r.db.WithContext(ctx).Raw(sql, args...).Scan(&results).Error; err != nil {
@@ -90,8 +98,11 @@ func (r *DocsSearchRepository) Search(ctx context.Context, workspaceID, query st
 
 // SearchWithContext enriches only the ranked result set, avoiding block scans for
 // every document considered by workspace search.
-func (r *DocsSearchRepository) SearchWithContext(ctx context.Context, workspaceID, query string, limit int) ([]DocsSearchResult, error) {
-	results, err := r.Search(ctx, workspaceID, query, nil, nil, limit)
+func (r *DocsSearchRepository) SearchWithContext(ctx context.Context, workspaceID, query string, spaceIDs []string, draftViewer string, limit, offset int) ([]DocsSearchResult, error) {
+	if spaceIDs != nil && len(spaceIDs) == 0 {
+		return nil, nil
+	}
+	results, err := r.search(ctx, workspaceID, query, spaceIDs, nil, draftViewer, limit, offset)
 	if err != nil || len(results) == 0 {
 		return results, err
 	}

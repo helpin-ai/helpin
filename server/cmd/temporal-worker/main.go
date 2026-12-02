@@ -613,7 +613,7 @@ func main() {
 	commandService.SetPMOperationalServices(workspaceRepo, nil, nil, nil, nil, nil)
 	commandService.SetGitService(gitService)
 	commandService.SetDocsCreateDependencies(docsDocumentService, docsContentRepo)
-	commandService.SetDocsOrganizationServices(docsSpaceService, nil)
+	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, conversationRepo, wsPublisher)
 	commandService.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
