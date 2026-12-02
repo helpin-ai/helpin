@@ -218,7 +218,7 @@ function renderSupportAuditSystemEventContent(
     if (taskMatch) {
       const [, prefix, taskKey, taskName, suffix] = taskMatch;
       return (
-        <span data-task-created-event className="flex min-w-0 max-w-full items-center whitespace-nowrap">
+        <span data-task-created-event className="inline-flex min-w-0 max-w-full items-center align-middle whitespace-nowrap">
           <span data-task-created-prefix className="mr-1 shrink-0">{prefix.trimEnd()}</span>
           {taskHref ? (
             <a data-task-created-link href={taskHref} onClick={taskId ? (event) => openTaskPanelFromLink(event, taskId) : undefined} title={`${taskKey}${taskName ? `: ${taskName}` : ''}`} className="-mx-1 flex min-w-0 items-center rounded-md px-1 font-semibold text-foreground underline decoration-border underline-offset-2 transition-[color,background-color,text-decoration-color] duration-150 hover:bg-muted hover:text-primary hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
@@ -437,9 +437,11 @@ export const MessageBubble = memo(function MessageBubble({
     ? [() => rehypeNoteMentions(slackMessageOrigin(slackPermalink) ?? null)]
     : NOTE_REHYPE_PLUGINS, [fromSlack, slackPermalink]);
   const clientName = supportMetadataString(message.metadata, 'mcp_client_name');
-  const sourceAttribution = fromSlack
-    ? <SlackSourceLabel href={slackPermalink} />
-    : clientName && <ClientSourceLabel name={clientName} className={isInternal && message.message_type !== 'system' ? 'text-inherit' : undefined} />;
+  const slackSource = fromSlack && <SlackSourceLabel href={slackPermalink} />;
+  const clientSource = !fromSlack && clientName && (
+    <ClientSourceLabel name={clientName} className={isInternal || message.message_type === 'system' ? 'text-inherit' : undefined} />
+  );
+  const sourceAttribution = slackSource || clientSource;
   const visitorFeedback = useMemo<boolean | undefined>(() => {
     if (!isAI || isInternal) return undefined;
     try {
@@ -717,13 +719,18 @@ export const MessageBubble = memo(function MessageBubble({
       : null;
     const viaAgent = isTaskEvent ? supportMetadataString(message.metadata, 'via_agent') : null;
     const taskHref = taskID && workspaceSlug ? buildTaskPath(workspaceSlug, taskID) : null;
-    const inlineAssignmentSource = !fromSlack && !!clientName && (eventType === 'assigned'
+    const omitAssignmentPeriod = clientSource && (eventType === 'assigned'
       || (!eventType && /\bassigned this conversation to\s/i.test(systemDisplayContent)));
-    const systemDisplayNode = renderSupportAuditSystemEventContent(
-      eventType,
-      inlineAssignmentSource ? systemDisplayContent.trimEnd().replace(/\.$/, '') : systemDisplayContent,
-      taskHref,
-      taskID,
+    const systemDisplayNode = (
+      <>
+        {renderSupportAuditSystemEventContent(
+          eventType,
+          omitAssignmentPeriod ? systemDisplayContent.trimEnd().replace(/\.$/, '') : systemDisplayContent,
+          taskHref,
+          taskID,
+        )}
+        {clientSource && <> {clientSource}</>}
+      </>
     );
 
     let isRoutingEvent: boolean;
@@ -808,10 +815,7 @@ export const MessageBubble = memo(function MessageBubble({
                     {getInitial(resolvedSenderName)}
                   </div>
                 )}
-                <span className="min-w-0 max-w-full">
-                  {systemDisplayNode}
-                  {inlineAssignmentSource && <> {sourceAttribution}</>}
-                </span>
+                <span className="min-w-0 max-w-full">{systemDisplayNode}</span>
                 {viaAgent ? <span data-task-via-agent className="shrink-0 whitespace-nowrap">via {viaAgent}</span> : null}
               </div>
             </TooltipTrigger>
@@ -819,7 +823,7 @@ export const MessageBubble = memo(function MessageBubble({
               <div className="text-xs">{fullTimestamp}</div>
             </TooltipContent>
           </Tooltip>
-          {!inlineAssignmentSource && sourceAttribution}
+          {slackSource}
         </div>
       );
     }
@@ -841,7 +845,7 @@ export const MessageBubble = memo(function MessageBubble({
             </div>
           </TooltipContent>
         </Tooltip>
-        {sourceAttribution}
+        {slackSource}
       </div>
     );
   }
