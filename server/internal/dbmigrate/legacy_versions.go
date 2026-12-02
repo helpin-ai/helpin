@@ -32,6 +32,7 @@ var legacyAdminVersions = map[string]string{
 	"20261201000101": "202612010001",
 	"20261201000201": "202612010002",
 	"20261201000301": "202612010003",
+	"20261202000101": "202612020001",
 }
 
 type migrationVersionMove struct {
