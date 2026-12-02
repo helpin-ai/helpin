@@ -4749,6 +4749,18 @@
       "get": {
         "description": "Return the connected user or service identity, workspace, role, scopes, toolsets, modules, and Helpin URL.\n\n**Required scope:** `helpin.context.read`.",
         "operationId": "getCurrentContext",
+        "parameters": [
+          {
+            "description": "Pass the revision shown in this tool’s description, if present, to check for updated tools.",
+            "in": "query",
+            "name": "known_catalog_revision",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
