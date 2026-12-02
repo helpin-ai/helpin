@@ -1,7 +1,7 @@
 // Admin console API client. The admin host serves /api itself, so every call
 // is same-origin and the HttpOnly admin cookies travel automatically.
 
-export const ADMIN_API_BASE = '/api/admin'
+const ADMIN_API_BASE = '/api/admin'
 
 export class AdminApiError extends Error {
   readonly status: number
@@ -44,7 +44,7 @@ export interface AdminUserRow {
   created_at: string
 }
 
-export interface AdminMembership {
+interface AdminMembership {
   id: string
   name: string
   slug: string
@@ -60,7 +60,7 @@ export interface BillingEmailSyncResult {
   detail?: string
 }
 
-export interface BillingEmailSyncStatus {
+interface BillingEmailSyncStatus {
   at: string
   results: BillingEmailSyncResult[]
   has_failures: boolean
@@ -184,7 +184,7 @@ export interface ImpersonationSessionRow {
   created_at: string
 }
 
-export interface WorkspaceBillingRecord {
+interface WorkspaceBillingRecord {
   plan: string
   status: string
   billing_interval: string
@@ -245,7 +245,7 @@ export interface AdminDemo {
   completed_at?: string | null
 }
 
-export interface InboundEmail {
+interface InboundEmail {
   id: string
   status: string
   workspace_id?: string
@@ -348,7 +348,7 @@ export interface AdminAuditFilter {
 let refreshing: Promise<boolean> | null = null
 
 /** Rotates the admin session once; concurrent callers share one request. */
-export function refreshAdminSession(): Promise<boolean> {
+function refreshAdminSession(): Promise<boolean> {
   refreshing ??= send('POST', '/auth/refresh', {})
     .then((response) => response.ok)
     .catch(() => false)

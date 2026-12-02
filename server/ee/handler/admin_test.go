@@ -29,11 +29,12 @@ import (
 )
 
 const (
-	adminTestHost     = "admin.helpin.test"
-	adminTestOrigin   = "https://admin.helpin.test"
-	appTestOrigin     = "https://app.helpin.test"
-	adminTestPassword = "correct horse battery"
+	adminTestHost   = "admin.helpin.test"
+	adminTestOrigin = "https://admin.helpin.test"
+	appTestOrigin   = "https://app.helpin.test"
 )
+
+var adminTestPassword = uuid.NewString()
 
 var adminTestKey = []byte("0123456789abcdef0123456789abcdef")
 

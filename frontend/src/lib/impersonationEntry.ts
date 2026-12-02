@@ -12,7 +12,7 @@ export const isImpersonationEntry = isEntryPath()
 let capturedCode: string | null = null
 
 /** captureImpersonationCode moves the code out of the URL fragment and keeps it in memory. */
-export function captureImpersonationCode(): void {
+function captureImpersonationCode(): void {
   if (!isEntryPath()) return
   const match = /(?:^#|&)code=([^&]+)/.exec(window.location.hash)
   if (match) capturedCode = decodeURIComponent(match[1])

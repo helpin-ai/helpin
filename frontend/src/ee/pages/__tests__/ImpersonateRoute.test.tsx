@@ -42,13 +42,13 @@ describe('ImpersonateRoute', () => {
   })
 
   async function renderPage() {
-    const page = await import('../ImpersonateRoute')
+    const { default: Page } = await import('../ImpersonateRoute')
     const { impersonateNavigation } = await import('@/ee/lib/impersonationExchange')
     const enterApp = vi.spyOn(impersonateNavigation, 'enterApp').mockImplementation(() => undefined)
     const container = document.createElement('div')
     document.body.appendChild(container)
     await act(async () => {
-      createRoot(container).render(<page.ImpersonateRoute />)
+      createRoot(container).render(<Page />)
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))

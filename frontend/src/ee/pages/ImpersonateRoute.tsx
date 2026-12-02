@@ -3,7 +3,7 @@ import { takeImpersonationCode } from '@/lib/impersonationEntry'
 import { exchangeImpersonationCode, impersonateNavigation } from '@/ee/lib/impersonationExchange'
 
 /** ImpersonateRoute opens a view-as tab from the admin console's link. */
-export function ImpersonateRoute() {
+export default function ImpersonateRoute() {
   const [failed, setFailed] = useState(false)
   const started = useRef(false)
 

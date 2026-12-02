@@ -24,7 +24,7 @@ import (
 
 var adminTestTOTPKey = []byte("0123456789abcdef0123456789abcdef")
 
-const adminTestPassword = "correct horse battery"
+var adminTestPassword = uuid.NewString()
 
 func setupAdminTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
