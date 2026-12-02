@@ -270,6 +270,44 @@ func TestMutationMergesPathBodyAndIdempotencyKey(t *testing.T) {
 	}
 }
 
+func TestDocumentBodyEditUsesVersionedTool(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	path := "/documents/doc-1/content"
+	if rec := do(handler, http.MethodPatch, path, "null", nil); rec.Code != http.StatusBadRequest || backend.calls != 0 {
+		t.Fatalf("null patch: status %d, tool calls %d", rec.Code, backend.calls)
+	}
+	body := `{"expected_version":"v1","operations":[{"type":"insert","position":"end","content":"More detail"}]}`
+	rec := do(handler, http.MethodPatch, path, body, map[string]string{"Idempotency-Key": "edit-12345"})
+	want := map[string]any{
+		"document_id": "doc-1", "expected_version": "v1", "idempotency_key": "edit-12345",
+		"operations": []any{map[string]any{"type": "insert", "position": "end", "content": "More detail"}},
+	}
+	if rec.Code != http.StatusOK || backend.tool != "edit_document" || !reflect.DeepEqual(backend.args, want) {
+		t.Fatalf("status %d tool %s args %#v", rec.Code, backend.tool, backend.args)
+	}
+}
+
+func TestDocumentWriteRoutesKeepSeparateScopes(t *testing.T) {
+	spec, err := BuildSpec("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := spec["paths"].(map[string]any)
+	for _, tc := range []struct{ path, method, tool, scope string }{
+		{"/documents/{document_id}", "patch", "update_document", service.MCPScopeDocsWrite},
+		{"/documents/{document_id}/content", "patch", "edit_document", service.MCPScopeDocsWrite},
+		{"/documents/{document_id}/help-center", "patch", "update_help_center_article_metadata", service.MCPScopeDocsPublish},
+		{"/documents/{document_id}/publish", "post", "publish_document", service.MCPScopeDocsPublish},
+	} {
+		item, _ := paths[tc.path].(map[string]any)
+		op, _ := item[tc.method].(map[string]any)
+		if op["x-helpin-mcp-tool"] != tc.tool || op["x-helpin-scope"] != tc.scope {
+			t.Errorf("%s %s: want %s with %s", tc.method, tc.path, tc.tool, tc.scope)
+		}
+	}
+}
+
 func TestPathParametersCannotBeOverriddenByBody(t *testing.T) {
 	backend := &fakeBackend{}
 	handler := newTestHandler(t, backend, nil)
@@ -296,6 +334,9 @@ func TestErrorMapping(t *testing.T) {
 		{service.ErrMCPForbidden, http.StatusForbidden, "forbidden"},
 		{service.ErrMCPNotFound, http.StatusNotFound, "not_found"},
 		{service.ErrMCPConflict, http.StatusConflict, "idempotency_conflict"},
+		{&service.MCPToolError{Code: service.MCPErrorCodeVersionConflict}, http.StatusConflict, "version_conflict"},
+		{&service.MCPToolError{Code: service.MCPErrorCodeForbidden}, http.StatusForbidden, "forbidden"},
+		{&service.MCPToolError{Code: service.MCPErrorCodeNotFound}, http.StatusNotFound, "not_found"},
 		{service.ErrMCPInvalidArguments, http.StatusBadRequest, "invalid_arguments"},
 		{service.ErrMCPRateLimited, http.StatusTooManyRequests, "rate_limited"},
 		{context.DeadlineExceeded, http.StatusGatewayTimeout, "timeout"},

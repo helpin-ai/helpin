@@ -58,7 +58,7 @@ func TestSupportAmbiguityAcrossMemberPages(t *testing.T) {
 		fmt.Fprint(w, `{"data":{"members":[{"display_name":"Sam","user_id":"b"}],"next_offset":null}}`)
 	}))
 	defer srv.Close()
-	_, err := (supportAPI{srv.URL, "fixture", srv.Client()}).resolve("/members", "members", "sam")
+	_, err := (publicAPI{srv.URL, "fixture", srv.Client()}).resolve("/members", "members", "sam")
 	if err == nil || !strings.Contains(err.Error(), "(a)") || !strings.Contains(err.Error(), "(b)") {
 		t.Fatalf("unexpected error %v", err)
 	}

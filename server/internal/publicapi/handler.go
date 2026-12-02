@@ -205,9 +205,11 @@ func classify(err error) (code string, status int, message string) {
 		switch {
 		case errors.Is(err, service.ErrMCPRateLimited):
 			status = http.StatusTooManyRequests
-		case strings.HasSuffix(code, "_not_found"):
+		case toolErr.Code == service.MCPErrorCodeForbidden:
+			status = http.StatusForbidden
+		case toolErr.Code == service.MCPErrorCodeNotFound, strings.HasSuffix(code, "_not_found"):
 			status = http.StatusNotFound
-		case strings.HasSuffix(code, "_busy"), strings.HasPrefix(code, "document_"), strings.HasPrefix(code, "doc_"):
+		case toolErr.Code == service.MCPErrorCodeVersionConflict, strings.HasSuffix(code, "_busy"), strings.HasPrefix(code, "document_"), strings.HasPrefix(code, "doc_"):
 			status = http.StatusConflict
 		}
 		return code, status, toolErr.Message
@@ -328,7 +330,7 @@ func buildArguments(r *http.Request, route Route, schema toolSchema, mutating bo
 			return nil, errors.New("request body is too large or unreadable")
 		}
 		if len(strings.TrimSpace(string(body))) > 0 {
-			if err := json.Unmarshal(body, &args); err != nil {
+			if err := json.Unmarshal(body, &args); err != nil || args == nil {
 				return nil, errors.New("request body must be a JSON object")
 			}
 		}

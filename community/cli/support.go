@@ -6,36 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"unicode"
 )
-
-type supportAPI struct {
-	base, token string
-	client      *http.Client
-}
-
-func (api supportAPI) get(path string, q url.Values, target any) error {
-	req, err := http.NewRequest(http.MethodGet, api.base+path+"?"+q.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+api.token)
-	resp, err := api.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", path, resp.Status)
-	}
-	return json.NewDecoder(resp.Body).Decode(target)
-}
 
 type listNames []string
 
@@ -55,7 +31,7 @@ type supportCandidate struct {
 	DisplayName string `json:"display_name"`
 }
 
-func (api supportAPI) resolve(path, key, value string) (string, error) {
+func (api publicAPI) resolve(path, key, value string) (string, error) {
 	q := url.Values{"limit": {"100"}}
 	if key == "members" {
 		q.Set("search", value)
@@ -122,24 +98,6 @@ func (api supportAPI) resolve(path, key, value string) (string, error) {
 	return "", fmt.Errorf("ambiguous %s %q; choose an ID: %s", key, value, strings.Join(options, ", "))
 }
 
-func (a *app) supportAPI() (supportAPI, error) {
-	base := strings.TrimRight(os.Getenv("HELPIN_API_BASE_URL"), "/")
-	if base == "" {
-		base = "https://api.helpin.ai/public/v1"
-	}
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || (u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
-		return supportAPI{}, errors.New("expected an HTTPS API base URL or HTTP loopback URL")
-	}
-	token := os.Getenv("HELPIN_API_TOKEN")
-	if token == "" {
-		return supportAPI{}, errors.New("set HELPIN_API_TOKEN to a workspace-scoped public API bearer token")
-	}
-	client := *a.client
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return supportAPI{base, token, &client}, nil
-}
-
 const replyQueueExample = "Conversations needing a reply:\n  helpin support conversations list --needs-human-reply --json"
 
 func (a *app) support(args []string) error {
@@ -188,7 +146,7 @@ func (a *app) support(args []string) error {
 	if (*inbox != "" && *inboxID != "") || (*owner != "" && *ownerID != "") {
 		return errors.New("specify either a name or its ID")
 	}
-	api, err := a.supportAPI()
+	api, err := a.publicAPI()
 	if err != nil {
 		return err
 	}
@@ -310,7 +268,7 @@ func (a *app) supportConversationTasks(args []string) error {
 	if *reply && (*asJSON || *offset != 0 || strings.TrimSpace(*query) == "") {
 		return errors.New("--reply requires --query on the first page and cannot be combined with --json")
 	}
-	api, err := a.supportAPI()
+	api, err := a.publicAPI()
 	if err != nil {
 		return err
 	}
