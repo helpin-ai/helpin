@@ -254,28 +254,51 @@ func (s *DocsSpaceService) Get(ctx context.Context, id string, actor *authorizat
 		return nil, err
 	}
 
-	// Check access unless admin/owner
-	if actor != nil && actor.Role != "admin" && actor.Role != "owner" {
-		if space.Visibility == model.SpaceVisibilityTeamOnly && len(sw.TeamIDs) > 0 {
-			hasAccess := false
-			for _, tid := range sw.TeamIDs {
-				for _, tm := range actor.TeamMemberships {
-					if tm.TeamID == tid {
-						hasAccess = true
-						break
-					}
-				}
-				if hasAccess {
-					break
-				}
-			}
-			if !hasAccess {
-				return nil, nil // No access — treat as not found
-			}
-		}
+	if actor != nil && !canSeeSpace(actor, space.Visibility, sw.TeamIDs) {
+		return nil, nil // No access — treat as not found
 	}
 
 	return sw, nil
+}
+
+// canSeeSpace applies the team_only rule: owners and admins see every space;
+// others need a team the space is shared with. team_only with no teams is
+// open to the workspace.
+func canSeeSpace(actor *authorization.Actor, visibility string, teamIDs []string) bool {
+	if visibility != model.SpaceVisibilityTeamOnly || len(teamIDs) == 0 {
+		return true
+	}
+	if actor == nil {
+		return false
+	}
+	if actor.Role == "admin" || actor.Role == "owner" {
+		return true
+	}
+	for _, tid := range teamIDs {
+		for _, tm := range actor.TeamMemberships {
+			if tm.TeamID == tid {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CanAccess reports whether spaceID (soft-deleted or not) belongs to
+// workspaceID and the actor may see it.
+func (s *DocsSpaceService) CanAccess(ctx context.Context, workspaceID, spaceID string, actor *authorization.Actor) (bool, error) {
+	space, err := s.spaceRepo.GetByIDIncludeDeleted(ctx, spaceID)
+	if err != nil || space == nil || workspaceID == "" || space.WorkspaceID != workspaceID {
+		return false, err
+	}
+	if space.Visibility != model.SpaceVisibilityTeamOnly {
+		return true, nil
+	}
+	teamIDs, err := s.spaceRepo.GetTeamIDs(ctx, spaceID)
+	if err != nil {
+		return false, err
+	}
+	return canSeeSpace(actor, space.Visibility, teamIDs), nil
 }
 
 // GetUnfiltered returns a space by ID without access checks (for internal use).
@@ -329,42 +352,15 @@ func (s *DocsSpaceService) List(ctx context.Context, workspaceID string, actor *
 		return nil, err
 	}
 
-	// Build accessible set — filter unless admin/owner
-	bypassFilter := actor != nil && (actor.Role == "admin" || actor.Role == "owner")
-
-	var actorTeamIDs map[string]bool
-	if !bypassFilter && actor != nil {
-		actorTeamIDs = make(map[string]bool, len(actor.TeamMemberships))
-		for _, tm := range actor.TeamMemberships {
-			actorTeamIDs[tm.TeamID] = true
-		}
-	}
-
 	var result []model.DocsSpaceWithTeams
 	for _, sp := range spaces {
 		tids := teamMap[sp.ID]
 		if tids == nil {
 			tids = []string{}
 		}
-
-		// Check access
-		if !bypassFilter {
-			if sp.Visibility == model.SpaceVisibilityTeamOnly && len(tids) > 0 {
-				// Space is team_only — user needs membership in at least one team
-				hasAccess := false
-				for _, tid := range tids {
-					if actorTeamIDs[tid] {
-						hasAccess = true
-						break
-					}
-				}
-				if !hasAccess {
-					continue
-				}
-			}
-			// workspace_wide or team_only with no teams set → accessible to all
+		if !canSeeSpace(actor, sp.Visibility, tids) {
+			continue
 		}
-
 		result = append(result, model.DocsSpaceWithTeams{DocsSpace: sp, TeamIDs: tids})
 	}
 	if result == nil {

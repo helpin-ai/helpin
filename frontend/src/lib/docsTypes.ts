@@ -667,7 +667,7 @@ export interface DocsSlugAlias {
 
 // ─── Search result ──────────────────────────────────────────────────────────
 
-export interface DocsSearchResult extends DocsDocument {
+export interface DocsSearchResult extends Pick<DocsDocument, 'id' | 'title' | 'hc_slug'> {
   rank: number;
 }
 

@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.ee.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.admin.tsbuildinfo",
+    // The shared Quiet barrel re-exports the conversation composer, whose tiptap
+    // command types come from the starter kit the admin files never import.
+    "types": ["vite/client", "@tiptap/starter-kit"]
+  },
+  "include": ["src/ee/admin"],
+  "exclude": ["src/**/__tests__/**"]
+}

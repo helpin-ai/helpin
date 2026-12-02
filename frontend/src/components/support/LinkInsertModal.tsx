@@ -21,6 +21,8 @@ import type { DocsDocument, DocsHelpcenterConfig } from '@/lib/docsTypes';
 import { cn } from '@/lib/utils';
 import { normalizeSupportLinkInput } from './supportComposerExtensions';
 
+type ArticleLink = Pick<DocsDocument, 'id' | 'title' | 'live_slug' | 'hc_slug'>;
+
 interface LinkInsertModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -87,14 +89,14 @@ export function LinkInsertModal({
     staleTime: 60_000,
   });
 
-  const articles: DocsDocument[] = useMemo(() => {
+  const articles: ArticleLink[] = useMemo(() => {
     if (trimmedSearch && searchResults) return searchResults;
     return publishedDocs ?? [];
   }, [trimmedSearch, searchResults, publishedDocs]);
 
   const selectedArticle = articles.find((a) => a.id === selectedArticleId) ?? null;
 
-  function handleSelectArticle(article: DocsDocument) {
+  function handleSelectArticle(article: ArticleLink) {
     setSelectedArticleId(article.id);
     setLabel(article.title);
     const slug = article.live_slug || article.hc_slug || '';

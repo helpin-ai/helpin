@@ -1612,6 +1612,9 @@ func (s *InternalCommandService) registerDefaults() {
 				return nil, fmt.Errorf("docs document service is not available")
 			}
 
+			if actor := commandDocsActor(meta); actor != nil {
+				ctx = authorization.WithActor(ctx, actor)
+			}
 			doc, err := s.docsDocumentService.Create(ctx, meta.WorkspaceID, model.CreateDocsDocumentRequest{
 				SpaceID:      req.SpaceID,
 				CollectionID: req.CollectionID,

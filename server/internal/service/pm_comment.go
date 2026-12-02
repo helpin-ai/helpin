@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/storage"
@@ -66,9 +67,9 @@ func (s *PMCommentService) List(ctx context.Context, entityType, entityID string
 		return nil, err
 	}
 	for i := range comments {
-		s.resolveAttachmentURLs(comments[i].Attachments)
+		s.resolveAttachmentURLs(ctx, comments[i].Attachments)
 		for j := range comments[i].Replies {
-			s.resolveAttachmentURLs(comments[i].Replies[j].Attachments)
+			s.resolveAttachmentURLs(ctx, comments[i].Replies[j].Attachments)
 		}
 	}
 	return comments, nil
@@ -85,9 +86,9 @@ func (s *PMCommentService) ListByEntityIDs(ctx context.Context, entityType strin
 	}
 	for entityID, comments := range commentsByEntity {
 		for i := range comments {
-			s.resolveAttachmentURLs(comments[i].Attachments)
+			s.resolveAttachmentURLs(ctx, comments[i].Attachments)
 			for j := range comments[i].Replies {
-				s.resolveAttachmentURLs(comments[i].Replies[j].Attachments)
+				s.resolveAttachmentURLs(ctx, comments[i].Replies[j].Attachments)
 			}
 		}
 		commentsByEntity[entityID] = comments
@@ -106,22 +107,14 @@ func (s *PMCommentService) Get(ctx context.Context, id string) (*model.PMComment
 
 // resolveAttachmentURLs populates URL / PublicURL on attachment responses so
 // the frontend can render inline previews.
-func (s *PMCommentService) resolveAttachmentURLs(attachments []model.AttachmentResponse) {
-	if s.s3Client == nil {
-		return
-	}
-	hasPublic := s.s3Client.HasPublicURL()
+func (s *PMCommentService) resolveAttachmentURLs(ctx context.Context, attachments []model.AttachmentResponse) {
 	for i := range attachments {
-		a := attachments[i].Attachment
-		if a.StorageKey == "" {
+		if middleware.IsImpersonating(ctx) {
+			attachments[i].Attachment.StorageKey = ""
 			continue
 		}
-		if hasPublic {
-			attachments[i].PublicURL = s.s3Client.PublicURL(a.StorageKey)
-		}
-		downloadURL, err := s.s3Client.GeneratePresignedGetURL(a.StorageKey, a.FileName)
-		if err == nil {
-			attachments[i].URL = downloadURL
+		if s.s3Client != nil {
+			attachments[i].URL = "/api/pm/attachments/" + attachments[i].Attachment.ID + "/content"
 		}
 	}
 }
@@ -157,7 +150,7 @@ func (s *PMCommentService) Create(ctx context.Context, req model.CreateCommentRe
 			if len(req.AttachmentIDs) == 0 {
 				return nil
 			}
-			if err := s.attachmentRepo.WithTx(tx).ReassignToEntity(ctx, req.AttachmentIDs, "comment", comment.ID); err != nil {
+			if err := s.attachmentRepo.WithTx(tx).ReassignToEntity(ctx, workspaceID, authorID, req.AttachmentIDs, "comment", comment.ID); err != nil {
 				return err
 			}
 			return nil
@@ -379,7 +372,7 @@ func (s *PMCommentService) Create(ctx context.Context, req model.CreateCommentRe
 		return nil, err
 	}
 	if created != nil {
-		s.resolveAttachmentURLs(created.Attachments)
+		s.resolveAttachmentURLs(ctx, created.Attachments)
 		return created, nil
 	}
 	return nil, fmt.Errorf("comment created but could not be loaded")
@@ -458,7 +451,7 @@ func (s *PMCommentService) Update(ctx context.Context, id string, req model.Upda
 			if len(req.AttachmentIDs) == 0 {
 				return nil
 			}
-			if err := s.attachmentRepo.WithTx(tx).ReassignToEntity(ctx, req.AttachmentIDs, "comment", comment.ID); err != nil {
+			if err := s.attachmentRepo.WithTx(tx).ReassignToEntity(ctx, workspaceID, actorID, req.AttachmentIDs, "comment", comment.ID); err != nil {
 				return err
 			}
 			return nil

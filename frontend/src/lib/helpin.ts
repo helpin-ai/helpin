@@ -1,5 +1,7 @@
 import { defaultSupportWidgetKey, defaultSupportWidgetHost } from '@edition/config'
 import { createClient } from '@helpin-ai/react'
+import { isImpersonating } from '@helpin-ai/support-core'
+import { isImpersonationEntry } from './impersonationEntry'
 import type { OrganizationWithRole, User } from '@/lib/types'
 
 const widgetKey = import.meta.env.VITE_HELPIN_WIDGET_KEY || defaultSupportWidgetKey
@@ -8,7 +10,10 @@ const widgetHost = import.meta.env.VITE_HELPIN_HOST || defaultSupportWidgetHost
 // they outlive each file's jsdom and throw after teardown, so tests run
 // without a client, as the Community edition does.
 const isTestRun = import.meta.env.MODE === 'test'
-export const helpinClient = widgetKey && widgetHost && !isTestRun ? createClient({ widgetKey, host: widgetHost }) : null
+// A view-as tab loads no support widget: it would track pageviews and could
+// identify the operator as the customer.
+const isViewAsTab = isImpersonating() || isImpersonationEntry
+export const helpinClient = widgetKey && widgetHost && !isTestRun && !isViewAsTab ? createClient({ widgetKey, host: widgetHost }) : null
 
 
 export function buildHelpinIdentity(user: User, organization?: OrganizationWithRole | null) {

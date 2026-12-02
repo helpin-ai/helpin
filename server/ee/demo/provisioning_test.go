@@ -158,6 +158,25 @@ func (f *demoFakes) GetByID(_ context.Context, homeWorkspaceID, id string) (*eer
 	return nil, nil
 }
 
+func (f *demoFakes) GetAnyByID(_ context.Context, id string) (*eerepository.DemoWorkspace, error) {
+	for _, demo := range f.demos {
+		if demo.ID == id {
+			return demo, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *demoFakes) ListAll(_ context.Context, status string, _ *eerepository.AdminCursor, limit int) ([]eerepository.DemoWorkspace, error) {
+	var out []eerepository.DemoWorkspace
+	for _, demo := range f.demos {
+		if (status == "" || demo.Status == status) && len(out) < limit {
+			out = append(out, *demo)
+		}
+	}
+	return out, nil
+}
+
 func (f *demoFakes) GetByCompany(_ context.Context, homeWorkspaceID, companyID string) (*eerepository.DemoWorkspace, error) {
 	for _, demo := range f.demos {
 		if demo.HomeWorkspaceID == homeWorkspaceID && demo.CompanyID == companyID {

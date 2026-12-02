@@ -13,6 +13,7 @@ import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ImpersonateRouteImport } from './routes/impersonate'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as DemoRouteImport } from './routes/demo'
 import { Route as BillingPreviewRouteImport } from './routes/billing-preview'
@@ -172,6 +173,11 @@ const RegisterRoute = RegisterRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ImpersonateRoute = ImpersonateRouteImport.update({
+  id: '/impersonate',
+  path: '/impersonate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -991,6 +997,7 @@ export interface FileRoutesByFullPath {
   '/billing-preview': typeof BillingPreviewRoute
   '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/impersonate': typeof ImpersonateRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -1135,6 +1142,7 @@ export interface FileRoutesByTo {
   '/billing-preview': typeof BillingPreviewRoute
   '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/impersonate': typeof ImpersonateRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -1274,6 +1282,7 @@ export interface FileRoutesById {
   '/billing-preview': typeof BillingPreviewRoute
   '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/impersonate': typeof ImpersonateRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -1421,6 +1430,7 @@ export interface FileRouteTypes {
     | '/billing-preview'
     | '/demo'
     | '/forgot-password'
+    | '/impersonate'
     | '/login'
     | '/register'
     | '/reset-password'
@@ -1565,6 +1575,7 @@ export interface FileRouteTypes {
     | '/billing-preview'
     | '/demo'
     | '/forgot-password'
+    | '/impersonate'
     | '/login'
     | '/register'
     | '/reset-password'
@@ -1703,6 +1714,7 @@ export interface FileRouteTypes {
     | '/billing-preview'
     | '/demo'
     | '/forgot-password'
+    | '/impersonate'
     | '/login'
     | '/register'
     | '/reset-password'
@@ -1850,6 +1862,7 @@ export interface RootRouteChildren {
   BillingPreviewRoute: typeof BillingPreviewRoute
   DemoRoute: typeof DemoRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
+  ImpersonateRoute: typeof ImpersonateRoute
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -1890,6 +1903,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/impersonate': {
+      id: '/impersonate'
+      path: '/impersonate'
+      fullPath: '/impersonate'
+      preLoaderRoute: typeof ImpersonateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -3305,6 +3325,7 @@ const rootRouteChildren: RootRouteChildren = {
   BillingPreviewRoute: BillingPreviewRoute,
   DemoRoute: DemoRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
+  ImpersonateRoute: ImpersonateRoute,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,

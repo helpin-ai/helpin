@@ -44,10 +44,23 @@ func RequireAuth(jwtManager *auth.JWTManager) func(http.Handler) http.Handler {
 				writeError(w, http.StatusUnauthorized, "access token required")
 				return
 			}
+			// Allow-list: app tokens and read-only impersonation tokens only.
+			// Admin console tokens and any other audience are refused.
+			if !claims.IsAppToken() && !claims.IsImpersonation() {
+				writeError(w, http.StatusUnauthorized, "this session cannot be used here")
+				return
+			}
 
 			ctx := WithUserID(r.Context(), claims.UserID)
 			ctx = WithUserEmail(ctx, claims.Email)
 			ctx = WithClaims(ctx, claims)
+			if claims.IsImpersonation() {
+				ctx = WithImpersonation(ctx, ImpersonationInfo{SessionID: claims.ImpersonationID, ActorID: claims.ImpersonatorID})
+				r = r.WithContext(ctx)
+				if !guardImpersonation(w, r, claims) {
+					return
+				}
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -96,7 +109,11 @@ func RequireInternalAPISecret(next http.Handler) http.Handler {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
+	writeErrorCode(w, status, message, "")
+}
+
+func writeErrorCode(w http.ResponseWriter, status int, message, code string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(model.APIError{Error: message})
+	json.NewEncoder(w).Encode(model.APIError{Error: message, Code: code})
 }

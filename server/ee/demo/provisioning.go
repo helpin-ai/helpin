@@ -145,6 +145,8 @@ type demoStore interface {
 	Save(ctx context.Context, demo *eerepository.DemoWorkspace) error
 	Requeue(ctx context.Context, homeWorkspaceID, id string) error
 	Restart(ctx context.Context, homeWorkspaceID, id, step string) (bool, error)
+	GetAnyByID(ctx context.Context, id string) (*eerepository.DemoWorkspace, error)
+	ListAll(ctx context.Context, status string, after *eerepository.AdminCursor, limit int) ([]eerepository.DemoWorkspace, error)
 }
 
 type demoUsers interface {

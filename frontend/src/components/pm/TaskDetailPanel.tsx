@@ -1416,7 +1416,7 @@ function TaskDetailPanelBody({
                   variant="divider"
                   contentVariant="pm"
                   className="min-h-[320px] [&_.tiptap]:min-h-[250px] [&_.tiptap]:p-0"
-                  uploadConfig={{ workspaceId, entityType: 'editor_upload', entityId: workspaceId }}
+                  uploadConfig={{ workspaceId, entityType: 'task', entityId: taskDetail.task.id }}
                   onUploadStateChange={setDescriptionPendingUploads}
                   onUploadReady={handleDescriptionUploadReady}
                   teams={mentionTeams}

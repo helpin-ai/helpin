@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
@@ -76,8 +77,58 @@ func (r *UserRepository) GetByID(ctx context.Context, id string) (*model.User, e
 	return user, nil
 }
 
-// GrantPlatformAdminByEmails marks existing users with matching emails as platform admins.
-func (r *UserRepository) GrantPlatformAdminByEmails(ctx context.Context, emails []string) (int64, error) {
+// SyncPlatformAdmins makes the configured lists the source of truth: listed
+// operators and support staff with a verified email become platform admins
+// with that role, an address on both lists becomes an operator, and every
+// other user loses admin access. Empty lists revoke all grants.
+func (r *UserRepository) SyncPlatformAdmins(ctx context.Context, operators, support []string) (changed, revoked int64, err error) {
+	operatorEmails := normalizedEmails(operators)
+	isOperator := make(map[string]bool, len(operatorEmails))
+	for _, email := range operatorEmails {
+		isOperator[email] = true
+	}
+	var supportEmails []string
+	for _, email := range normalizedEmails(support) {
+		if !isOperator[email] {
+			supportEmails = append(supportEmails, email)
+		}
+	}
+	everyone := append(append([]string{}, operatorEmails...), supportEmails...)
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, group := range []struct {
+			emails []string
+			role   string
+		}{{operatorEmails, model.PlatformRoleOperator}, {supportEmails, model.PlatformRoleSupport}} {
+			// An empty IN list would match nothing anyway; skip the query.
+			if len(group.emails) == 0 {
+				continue
+			}
+			// Only verified addresses: an unclaimed listed address must not become
+			// an admin just because someone signed up with it.
+			result := tx.Model(&model.User{}).
+				Where("lower(email) IN ? AND email_verified_at IS NOT NULL", group.emails).
+				Where("is_platform_admin = ? OR platform_role IS NULL OR platform_role <> ?", false, group.role).
+				Updates(map[string]any{"is_platform_admin": true, "platform_role": group.role})
+			if result.Error != nil {
+				return fmt.Errorf("grant platform %s: %w", group.role, result.Error)
+			}
+			changed += result.RowsAffected
+		}
+		grants := tx.Model(&model.User{}).Where("is_platform_admin = ? OR platform_role IS NOT NULL", true)
+		if len(everyone) > 0 {
+			grants = grants.Where("lower(email) NOT IN ? OR email_verified_at IS NULL", everyone)
+		}
+		result := grants.Updates(map[string]any{"is_platform_admin": false, "platform_role": nil})
+		if result.Error != nil {
+			return fmt.Errorf("revoke platform admin: %w", result.Error)
+		}
+		revoked = result.RowsAffected
+		return nil
+	})
+	return changed, revoked, err
+}
+
+func normalizedEmails(emails []string) []string {
 	normalized := make([]string, 0, len(emails))
 	seen := make(map[string]struct{}, len(emails))
 	for _, email := range emails {
@@ -91,18 +142,7 @@ func (r *UserRepository) GrantPlatformAdminByEmails(ctx context.Context, emails 
 		seen[cleaned] = struct{}{}
 		normalized = append(normalized, cleaned)
 	}
-	if len(normalized) == 0 {
-		return 0, nil
-	}
-
-	result := r.db.WithContext(ctx).
-		Model(&model.User{}).
-		Where("lower(email) IN ?", normalized).
-		Update("is_platform_admin", true)
-	if result.Error != nil {
-		return 0, fmt.Errorf("grant platform admin: %w", result.Error)
-	}
-	return result.RowsAffected, nil
+	return normalized
 }
 
 // Update modifies a user's profile fields.
@@ -146,6 +186,10 @@ func (r *UserRepository) UpdatePassword(ctx context.Context, id, passwordHash st
 	return r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).Update("password_hash", passwordHash).Error
 }
 
+func (r *UserRepository) ResetPasswordAndRevoke(ctx context.Context, id, hash string, now time.Time) error {
+	return r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{"password_hash": hash, "sessions_revoked_at": now}).Error
+}
+
 // MarkEmailVerified marks a user's email as verified if it has not already
 // been verified, which also lifts a pending signup verification.
 func (r *UserRepository) MarkEmailVerified(ctx context.Context, id string, verifiedAt time.Time) (*model.User, error) {
@@ -158,11 +202,17 @@ func (r *UserRepository) MarkEmailVerified(ctx context.Context, id string, verif
 	return r.GetByID(ctx, id)
 }
 
-// LinkGoogleSubject stores the Google subject identifier for a user.
+// GetByIDForUpdate serializes identity and recovery changes within a transaction.
+func (r *UserRepository) GetByIDForUpdate(ctx context.Context, id string) (*model.User, error) {
+	return NewUserRepository(r.db.Clauses(clause.Locking{Strength: "UPDATE"})).GetByID(ctx, id)
+}
+
+// LinkGoogleSubject binds a verified Google identity to an independently verified account.
 func (r *UserRepository) LinkGoogleSubject(ctx context.Context, id, subject string) (*model.User, error) {
-	updates := map[string]interface{}{"google_subject": strings.TrimSpace(subject)}
-	if err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-		return nil, fmt.Errorf("link google subject: %w", err)
+	err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).
+		Updates(map[string]any{"google_subject": subject, "sessions_revoked_at": time.Now().UTC()}).Error
+	if err != nil {
+		return nil, err
 	}
 	return r.GetByID(ctx, id)
 }

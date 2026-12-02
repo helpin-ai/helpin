@@ -44,6 +44,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/crmsignal"
 	"github.com/helpin-ai/helpin/server/internal/dbschema"
 	"github.com/helpin-ai/helpin/server/internal/decision"
+	"github.com/helpin-ai/helpin/server/internal/deployment"
 	"github.com/helpin-ai/helpin/server/internal/edition"
 	"github.com/helpin-ai/helpin/server/internal/email"
 	"github.com/helpin-ai/helpin/server/internal/geoip"
@@ -432,12 +433,13 @@ func main() {
 
 	// Initialize repositories.
 	userRepo := repository.NewUserRepository(db)
-	if len(cfg.PlatformAdminEmails) > 0 {
-		updated, err := userRepo.GrantPlatformAdminByEmails(context.Background(), cfg.PlatformAdminEmails)
+	consoleConfigured := deployment.EditionName == "enterprise" && cfg.AdminBaseURL != ""
+	if consoleConfigured || len(cfg.PlatformAdminEmails) > 0 || len(cfg.PlatformSupportEmails) > 0 {
+		changed, revoked, err := userRepo.SyncPlatformAdmins(context.Background(), cfg.PlatformAdminEmails, cfg.PlatformSupportEmails)
 		if err != nil {
-			fatalWithSentry("failed to bootstrap platform admins", err)
+			fatalWithSentry("failed to sync platform admins", err)
 		}
-		slog.Info("startup: platform admin bootstrap complete", "configured_emails", len(cfg.PlatformAdminEmails), "updated_users", updated)
+		slog.Info("startup: platform admin sync complete", "operators", len(cfg.PlatformAdminEmails), "support", len(cfg.PlatformSupportEmails), "changed", changed, "revoked", revoked)
 	}
 	// Community server administration: first-account admin, signup policy.
 	instanceService := newInstanceService(db, cfg, func() bool { return email.Configured(appEmailClient) })
@@ -1816,6 +1818,7 @@ func main() {
 		slog.Error("invalid CLI configuration", "error", err)
 		os.Exit(1)
 	}
+	cliService.SetUserReader(userRepo)
 	mcpService := service.NewMCPService(
 		mcpRepo,
 		workspaceRepo,
@@ -1883,6 +1886,10 @@ func main() {
 		ContentSources:         supportContentSourceService,
 		AgentContentSources:    agentContentSourceService,
 		SupportPreview:         supportPreviewService,
+		Auth:                   authService,
+		JWT:                    jwtManager,
+		TOTPKey:                resolveTOTPEncryptionKey(cfg),
+		AppEmail:               appEmailClient,
 	}); err != nil {
 		slog.Error("startup: edition extension failed", "error", err)
 		os.Exit(1)
@@ -1890,6 +1897,15 @@ func main() {
 
 	// Inject authorization into WebSocket handler for workspace access checks.
 	wsHandler.SetAuthzService(authzService)
+	// Close sockets of suspended accounts and of sessions revoked after the
+	// socket's token was issued.
+	wsHandler.SetSessionCheck(func(ctx context.Context, claims *auth.Claims) (bool, error) {
+		user, err := userRepo.GetByID(ctx, claims.UserID)
+		if err != nil {
+			return false, err
+		}
+		return user != nil && user.SuspendedAt == nil && !claims.RevokedBy(user.SessionsRevokedAt), nil
+	})
 
 	// Inject user lookup for agent identity in typing events.
 	wsHandler.SetUserLookup(func(ctx context.Context, userID string) (string, *string) {
@@ -2014,13 +2030,20 @@ func main() {
 			AppBaseURL:       cfg.AppBaseURL,
 			MobileAppBaseURL: cfg.MobileAppBaseURL,
 		}),
-		Passkey:             handler.NewPasskeyHandler(passkeyService),
-		Organization:        handler.NewOrganizationHandler(orgService),
-		Workspace:           handler.NewWorkspaceHandler(workspaceService, authzService),
-		LinkPreview:         linkPreviewHandler,
-		Setup:               setupHandler,
-		SampleData:          handler.NewSampleDataHandler(service.NewSampleDataService(db, cfg.DocsOrderingUseSortKey), authzService),
-		Edition:             editionServices.Routes,
+		Passkey:      handler.NewPasskeyHandler(passkeyService),
+		Organization: handler.NewOrganizationHandler(orgService),
+		Workspace:    handler.NewWorkspaceHandler(workspaceService, authzService),
+		LinkPreview:  linkPreviewHandler,
+		Setup:        setupHandler,
+		SampleData:   handler.NewSampleDataHandler(service.NewSampleDataService(db, cfg.DocsOrderingUseSortKey), authzService),
+		Edition:      editionServices.Routes,
+		ActiveAccount: middleware.RequireActiveAccount(func(ctx context.Context, userID string) (middleware.AccountStatus, error) {
+			user, err := userRepo.GetByID(ctx, userID)
+			if err != nil || user == nil {
+				return middleware.AccountStatus{}, err
+			}
+			return middleware.AccountStatus{Exists: true, SuspendedAt: user.SuspendedAt, SessionsRevokedAt: user.SessionsRevokedAt, PlatformOperator: user.IsPlatformOperator()}, nil
+		}, 15*time.Second),
 		Settings:            handler.NewSettingsHandler(settingsService, automationInventoryService),
 		Automation:          handler.NewAutomationHandler(automationInventoryService, ruleEngine, agentService, flowTemplateRegistry, flowTemplateInstaller, flowTemplateUninstaller),
 		Invite:              handler.NewInviteHandler(inviteService),
@@ -2035,7 +2058,7 @@ func main() {
 		PMTaskInsights:      handler.NewPMTaskInsightsHandler(pmTaskInsightsService),
 		PMTriage:            pmTriageHandler,
 		PMComment:           handler.NewPMCommentHandler(pmCommentService),
-		PMAttachment:        handler.NewPMAttachmentHandler(pmAttachmentService),
+		PMAttachment:        handler.NewPMAttachmentHandler(pmAttachmentService, docsSpaceService, authzService),
 		PMObjective:         handler.NewPMObjectiveHandler(pmObjectiveService),
 		PMChecklistItem:     handler.NewPMChecklistItemHandler(pmChecklistItemService),
 		PMExternalLink:      handler.NewPMExternalLinkHandler(pmExternalLinkService),

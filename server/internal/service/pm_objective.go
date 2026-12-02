@@ -234,7 +234,7 @@ func (s *PMObjectiveService) Create(ctx context.Context, req model.CreateObjecti
 		return nil, err
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "objective", obj.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, obj.WorkspaceID, actorID, req.AttachmentIDs, "objective", obj.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to objective", "error", err, "objective_id", obj.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}

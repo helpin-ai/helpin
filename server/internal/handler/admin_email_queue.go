@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -136,11 +137,15 @@ func (h *AdminEmailQueueHandler) Diagnostics(w http.ResponseWriter, r *http.Requ
 
 // ConversationDiagnostics handles GET /api/admin/email-diagnostics/conversations/{conversationID}.
 func (h *AdminEmailQueueHandler) ConversationDiagnostics(w http.ResponseWriter, r *http.Request) {
+	conversationID := strings.TrimSpace(chi.URLParam(r, "conversationID"))
+	if _, err := uuid.Parse(conversationID); err != nil {
+		writeError(w, http.StatusBadRequest, "conversation id must be a UUID")
+		return
+	}
 	if h.emailFallbackService == nil {
 		writeError(w, http.StatusServiceUnavailable, "email fallback service unavailable")
 		return
 	}
-	conversationID := strings.TrimSpace(chi.URLParam(r, "conversationID"))
 	result, err := h.emailFallbackService.DiagnoseConversation(r.Context(), conversationID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "diagnose email fallback conversation")

@@ -233,7 +233,7 @@ func (s *PMEpicService) Create(ctx context.Context, req model.CreateEpicRequest,
 		return nil, err
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "epic", epic.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, epic.WorkspaceID, actorID, req.AttachmentIDs, "epic", epic.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to epic", "error", err, "epic_id", epic.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}

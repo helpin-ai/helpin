@@ -81,11 +81,11 @@ func (r *PasswordResetTokenRepository) InvalidateAllForUser(ctx context.Context,
 }
 
 // InvalidateOtherTokensForUser consumes all active tokens for a user except the current token.
-func (r *PasswordResetTokenRepository) InvalidateOtherTokensForUser(ctx context.Context, userID, excludeID string, usedAt time.Time) error {
+func (r *PasswordResetTokenRepository) InvalidateOtherTokensForUser(ctx context.Context, userID, excludeID string, accountVersion int64, usedAt time.Time) error {
 	if err := r.db.WithContext(ctx).
 		Model(&model.PasswordResetToken{}).
 		Where("user_id = ? AND id <> ? AND used_at IS NULL", userID, excludeID).
-		Update("used_at", usedAt).Error; err != nil {
+		Where("account_version = ?", accountVersion).Update("used_at", usedAt).Error; err != nil {
 		return fmt.Errorf("invalidate other password reset tokens: %w", err)
 	}
 	return nil

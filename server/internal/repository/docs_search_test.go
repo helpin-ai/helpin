@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -9,9 +10,59 @@ import (
 	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+func TestDocsSearchPostgresVisibilityAndShareTokens(t *testing.T) {
+	dsn := os.Getenv("DOCS_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set DOCS_TEST_DATABASE_URL to run PostgreSQL search")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	tx := db.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	for _, stmt := range []string{
+		`CREATE TEMP TABLE docs_documents (id text, title text, workspace_id text, space_id text, status text, deleted_at timestamptz, share_token text)`,
+		`CREATE TEMP TABLE docs_helpcenter_articles (document_id text, slug text)`,
+		`CREATE TEMP TABLE docs_contents (document_id text, content_text text)`,
+		`INSERT INTO docs_documents VALUES ('a','Article one','ws','visible','published',NULL,'reusable-secret'),('b','Article two','ws','team','draft',NULL,NULL)`,
+		`INSERT INTO docs_helpcenter_articles VALUES ('a','article-one')`,
+	} {
+		if err := tx.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewDocsSearchRepository(tx)
+	for _, tc := range []struct {
+		spaces []string
+		want   int
+	}{{nil, 2}, {[]string{"visible"}, 1}, {[]string{}, 0}} {
+		hits, err := repo.Search(t.Context(), "ws", "Article", tc.spaces, nil, 10)
+		if err != nil || len(hits) != tc.want {
+			t.Fatalf("spaces %v: got %d hits, err %v", tc.spaces, len(hits), err)
+		}
+		if tc.want == 1 && (hits[0].ID != "a" || hits[0].HCSlug != "article-one") {
+			t.Fatalf("unexpected visible hit: %+v", hits[0])
+		}
+		data, err := json.Marshal(hits)
+		if err != nil || strings.Contains(string(data), "share_token") || strings.Contains(string(data), "reusable-secret") {
+			t.Fatal("search must serialize only safe result fields")
+		}
+	}
+}
 
 func TestDocsSearchRepository_PublicSearchPostgresSQLDoesNotSelectUndefinedSnippet(t *testing.T) {
 	t.Parallel()

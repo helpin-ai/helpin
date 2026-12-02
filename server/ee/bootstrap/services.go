@@ -64,6 +64,7 @@ func New(opts Options) (*edition.Services, error) {
 		return nil, fmt.Errorf("configure managed AI profiles: %w", err)
 	}
 	demos := &demoProvisioning{}
+	admin := &adminConsole{baseURL: opts.Config.AdminBaseURL, appBaseURL: opts.Config.AppBaseURL, billing: billing, billingRepo: billingRepo, demos: demos}
 	result := &edition.Services{
 		InitializeAIProfiles:       profiles.EnsureAll,
 		Usage:                      eeservice.NewAIUsageService(catalog, usageRepo, nil),
@@ -78,15 +79,25 @@ func New(opts Options) (*edition.Services, error) {
 			_, err := catalog.Resolve(route.Provider, route.Model, route.Model, route.ServiceTier)
 			return err
 		},
-		AttachIdentity: func(identity *service.CustomerIOIdentityService) { billing.SetCustomerIOIdentityService(identity) },
-		RunWorkers:     workers(usageRepo, billing, gateway, demos),
-		Extend:         demos.extend,
+		AttachIdentity: func(identity *service.CustomerIOIdentityService) {
+			billing.SetCustomerIOIdentityService(identity)
+			admin.identity = identity
+		},
+		RunWorkers: workers(usageRepo, billing, gateway, demos),
+		Extend: func(ext edition.Extension) error {
+			if err := demos.extend(ext); err != nil {
+				return err
+			}
+			return admin.extend(ext)
+		},
 	}
 	if opts.Authorization != nil {
 		scenarios := eeservice.NewBillingTestScenarioService(opts.DB, billing, time.Now)
-		result.Routes = eehandler.NewRoutes(
+		routes := eehandler.NewRoutes(
 			eehandler.NewBillingHandler(billing, opts.Config.StripeWebhookSecret, opts.Config.AppBaseURL, scenarios, strings.EqualFold(os.Getenv("BILLING_TEST_SCENARIOS_ENABLED"), "true")),
 			eehandler.NewAIUsageHandler(catalog), opts.Authorization)
+		admin.routes = routes
+		result.Routes = routes
 	}
 	return result, nil
 }

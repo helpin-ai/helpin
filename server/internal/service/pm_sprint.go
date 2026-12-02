@@ -229,7 +229,7 @@ func (s *PMSprintService) Create(ctx context.Context, req model.CreateSprintRequ
 		return nil, err
 	}
 	if len(req.AttachmentIDs) > 0 && s.attachmentRepo != nil {
-		if err := s.attachmentRepo.ReassignToEntity(ctx, req.AttachmentIDs, "sprint", sprint.ID); err != nil {
+		if err := s.attachmentRepo.ReassignToEntity(ctx, sprint.WorkspaceID, actorID, req.AttachmentIDs, "sprint", sprint.ID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to reassign attachments to sprint", "error", err, "sprint_id", sprint.ID, "attachment_ids", req.AttachmentIDs)
 		}
 	}

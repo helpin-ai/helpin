@@ -2,6 +2,12 @@ package model
 
 import "time"
 
+// Platform roles for the admin console.
+const (
+	PlatformRoleOperator = "operator"
+	PlatformRoleSupport  = "support"
+)
+
 // User represents a row in the users table.
 type User struct {
 	ID                     string     `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
@@ -24,9 +30,31 @@ type User struct {
 	IsServerAdmin bool `json:"is_server_admin" gorm:"column:is_server_admin;not null;default:false"`
 	// SignupVerificationPending blocks sign-in until the email is verified; set
 	// for accounts created through domain-restricted signup.
-	SignupVerificationPending bool      `json:"-" gorm:"column:signup_verification_pending;not null;default:false"`
-	CreatedAt                 time.Time `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt                 time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+	SignupVerificationPending bool `json:"-" gorm:"column:signup_verification_pending;not null;default:false"`
+	// SessionsRevokedAt invalidates every refresh token issued before it
+	// ("sign out everywhere"). Access tokens lapse within their 15-minute TTL.
+	SessionsRevokedAt *time.Time `json:"-" gorm:"column:sessions_revoked_at"`
+	// PlatformRole is the admin console role of a platform admin: "operator"
+	// or "support". Empty grants no console permissions.
+	PlatformRole *string `json:"-" gorm:"column:platform_role"`
+	// SuspendedAt blocks every sign-in and token for the account while set.
+	SuspendedAt *time.Time `json:"-" gorm:"column:suspended_at"`
+	// AdminSessionsRevokedAt ends admin console sessions issued before it
+	// (admin sign-out) without touching the user's app sessions.
+	AdminSessionsRevokedAt *time.Time `json:"-" gorm:"column:admin_sessions_revoked_at"`
+	// AdminTOTPLastStep is the last TOTP time step accepted by the admin
+	// console, so a captured code can't be replayed.
+	AdminTOTPLastStep *int64    `json:"-" gorm:"column:admin_totp_last_step"`
+	CreatedAt         time.Time `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt         time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+}
+
+// SessionVersion binds credentials to the most recent account-wide revocation.
+func (u *User) SessionVersion() int64 {
+	if u.SessionsRevokedAt == nil {
+		return 0
+	}
+	return u.SessionsRevokedAt.UnixMicro()
 }
 
 func (User) TableName() string { return "users" }
@@ -182,4 +210,11 @@ type TwoFASetupResponse struct {
 // RecoveryCodesResponse returns newly generated recovery codes.
 type RecoveryCodesResponse struct {
 	RecoveryCodes []string `json:"recovery_codes"`
+}
+
+// IsPlatformOperator reports whether the user holds full platform admin power.
+// Support staff are platform admins without it, so app tokens and the legacy
+// /api/admin gate must not treat them as operators.
+func (u *User) IsPlatformOperator() bool {
+	return u != nil && u.IsPlatformAdmin && u.PlatformRole != nil && *u.PlatformRole == PlatformRoleOperator
 }

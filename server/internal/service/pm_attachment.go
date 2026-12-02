@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
@@ -303,20 +305,89 @@ func (s *PMAttachmentService) ConfirmUpload(ctx context.Context, id string) erro
 	return nil
 }
 
+func (s *PMAttachmentService) UploadedAttachment(ctx context.Context, id string) (*model.PMAttachment, error) {
+	a, err := s.attachmentRepo.GetByID(ctx, id)
+	if err != nil || a == nil || !a.IsUploaded || a.StorageKey == "" {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ReadableParent applies the parent resource's visibility rules before issuing a private file URL.
+func (s *PMAttachmentService) ReadableParent(ctx context.Context, kind, id string, spaces *DocsSpaceService) (authorization.Permission, bool, error) {
+	actor := authorization.GetActor(ctx)
+	ws := middleware.GetWorkspaceID(ctx)
+	if actor == nil || ws == "" || ws != actor.WorkspaceID {
+		return "", false, nil
+	}
+	db := s.attachmentRepo.DB().WithContext(ctx)
+	if kind == "comment" {
+		comment, err := repository.NewPMCommentRepository(db).GetByID(ctx, id)
+		if err != nil || comment == nil {
+			return "", false, err
+		}
+		kind, id = comment.EntityType, comment.EntityID
+	}
+	if kind == "editor_upload" && id == ws {
+		return authorization.PermPMRead, true, nil
+	}
+	if kind == "doc" || kind == "editor_upload" {
+		doc, err := repository.NewDocsDocumentRepository(db).GetByID(ctx, id)
+		if err != nil || doc == nil || doc.WorkspaceID != ws || spaces == nil {
+			return "", false, err
+		}
+		visible, err := spaces.CanAccess(ctx, ws, doc.SpaceID, actor)
+		return authorization.PermDocsRead, visible, err
+	}
+	var parent any
+	switch kind {
+	case "task":
+		parent = &model.PMTask{}
+	case "task_template":
+		parent = &model.PMTaskTemplate{}
+	case "sprint":
+		parent = &model.PMSprint{}
+	case "epic":
+		parent = &model.PMEpic{}
+	case "objective":
+		parent = &model.PMObjective{}
+	default:
+		return "", false, nil
+	}
+	var row struct{ TeamID *string }
+	column := "team_id"
+	if kind == "objective" {
+		column = "id"
+	}
+	result := db.Model(parent).Select(column).Where("workspace_id = ? AND id = ?", ws, id).Limit(1).Find(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return "", false, result.Error
+	}
+	if kind == "task_template" {
+		return authorization.PermPMRead, canViewTaskTemplate(ctx, row.TeamID), nil
+	}
+	return authorization.PermPMRead, kind == "objective" || canAccessTeam(ctx, row.TeamID), nil
+}
+
 // List returns uploaded attachments for an entity with presigned GET URLs.
-func (s *PMAttachmentService) List(ctx context.Context, entityType, entityID string) ([]model.AttachmentResponse, error) {
+func (s *PMAttachmentService) List(ctx context.Context, workspaceID, entityType, entityID string) ([]model.AttachmentResponse, error) {
 	if entityType == "" || entityID == "" {
 		return nil, fmt.Errorf("entity_type and entity_id are required")
 	}
-	attachments, err := s.attachmentRepo.List(ctx, entityType, entityID)
+	attachments, err := s.attachmentRepo.List(ctx, workspaceID, entityType, entityID)
 	if err != nil {
 		return nil, err
 	}
 
 	result := make([]model.AttachmentResponse, 0, len(attachments))
 	for _, a := range attachments {
+		if entityType == "editor_upload" && entityID == workspaceID && a.UploadedByID != middleware.GetUserID(ctx) {
+			continue
+		}
 		resp := model.AttachmentResponse{Attachment: a}
-		if s.s3Client != nil && a.StorageKey != "" {
+		if middleware.IsImpersonating(ctx) {
+			resp.Attachment.StorageKey = ""
+		} else if s.s3Client != nil && a.StorageKey != "" {
 			downloadURL, err := s.s3Client.GeneratePresignedGetURL(a.StorageKey, a.FileName)
 			if err == nil {
 				resp.URL = downloadURL
@@ -380,13 +451,9 @@ func (s *PMAttachmentService) Delete(ctx context.Context, id, userID string, pen
 }
 
 // ContentURL returns a fresh inline content URL for an uploaded attachment.
-func (s *PMAttachmentService) ContentURL(ctx context.Context, id string) (string, error) {
+func (s *PMAttachmentService) ContentURL(ctx context.Context, attachment *model.PMAttachment) (string, error) {
 	if s.s3Client == nil {
 		return "", fmt.Errorf("file storage is not configured")
-	}
-	attachment, err := s.attachmentRepo.GetByID(ctx, id)
-	if err != nil {
-		return "", err
 	}
 	if attachment == nil || !attachment.IsUploaded || attachment.StorageKey == "" {
 		return "", fmt.Errorf("attachment not found")
@@ -424,13 +491,9 @@ func (s *PMAttachmentService) ReadForAskAttachment(ctx context.Context, workspac
 // Canvas features (image annotation) need a same-origin, CORS-clean image: a redirect to a
 // presigned object-store URL makes the bucket's CORS policy govern the load, and a bucket
 // without one either blocks the request or taints the canvas so the export fails.
-func (s *PMAttachmentService) ContentBytes(ctx context.Context, id string) ([]byte, string, error) {
+func (s *PMAttachmentService) ContentBytes(ctx context.Context, attachment *model.PMAttachment) ([]byte, string, error) {
 	if s.s3Client == nil {
 		return nil, "", fmt.Errorf("file storage is not configured")
-	}
-	attachment, err := s.attachmentRepo.GetByID(ctx, id)
-	if err != nil {
-		return nil, "", err
 	}
 	if attachment == nil || !attachment.IsUploaded || attachment.StorageKey == "" {
 		return nil, "", fmt.Errorf("attachment not found")

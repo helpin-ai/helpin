@@ -339,7 +339,18 @@ func (s *InternalCommandService) executeSearchDocuments(ctx context.Context, met
 	if s.docsSearchRepo == nil {
 		return nil, fmt.Errorf("docs search is not available")
 	}
-	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, req.Offset+req.Limit+1)
+	var spaces []string
+	if actor := commandDocsActor(meta); actor != nil {
+		if s.docsSpaceService == nil {
+			return nil, fmt.Errorf("docs space service is not available")
+		}
+		var err error
+		spaces, err = s.docsSpaceService.AccessibleSpaceIDs(ctx, meta.WorkspaceID, actor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	results, err := s.docsSearchRepo.SearchWithContext(ctx, meta.WorkspaceID, query, spaces, req.Offset+req.Limit+1)
 	if err != nil {
 		return nil, fmt.Errorf("search documents: %w", err)
 	}

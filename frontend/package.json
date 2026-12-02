@@ -28,6 +28,8 @@
     "dev:ee": "VITE_EDITION=ee vite --host 0.0.0.0",
     "build:ee": "node scripts/build.mjs ee",
     "build:portal": "vite build --config vite.portal.config.ts",
+    "dev:admin": "vite --config vite.admin.config.ts",
+    "build:admin": "tsc -p tsconfig.admin.json && vite build --config vite.admin.config.ts",
     "prebuild:ee": "pnpm generate:icons && pnpm --dir .. --filter @helpin-ai/widget-core build",
     "test:ee": "NODE_OPTIONS=--max-old-space-size=4096 VITE_EDITION=ee vitest run",
     "predev:ee": "pnpm generate:icons"

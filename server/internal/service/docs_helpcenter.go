@@ -2789,7 +2789,10 @@ func (s *DocsHelpcenterService) CreateRedirect(ctx context.Context, workspaceID 
 
 // DeleteRedirect removes a redirect by ID.
 // UpdateRedirect updates a redirect's target fields.
-func (s *DocsHelpcenterService) UpdateRedirect(ctx context.Context, id string, req model.UpdateDocsRedirectRequest) (*model.DocsRedirect, error) {
+func (s *DocsHelpcenterService) UpdateRedirect(ctx context.Context, workspaceID, id string, req model.UpdateDocsRedirectRequest) (*model.DocsRedirect, error) {
+	if err := s.requireRedirectInWorkspace(ctx, workspaceID, id); err != nil {
+		return nil, err
+	}
 	updates := map[string]interface{}{}
 	if req.SourcePath != nil {
 		normalized := normalizeDocsRedirectSourcePath(*req.SourcePath)
@@ -2837,16 +2840,26 @@ func (s *DocsHelpcenterService) UpdateRedirect(ctx context.Context, id string, r
 	return redirect, nil
 }
 
-func (s *DocsHelpcenterService) DeleteRedirect(ctx context.Context, id string) error {
-	redirect, err := s.redirectRepo.GetByID(ctx, id)
-	if err != nil {
+func (s *DocsHelpcenterService) DeleteRedirect(ctx context.Context, workspaceID, id string) error {
+	if err := s.requireRedirectInWorkspace(ctx, workspaceID, id); err != nil {
 		return err
 	}
 	if err := s.redirectRepo.Delete(ctx, id); err != nil {
 		return err
 	}
-	if redirect != nil {
-		s.InvalidateHelpcenterCacheForWorkspace(ctx, redirect.WorkspaceID)
+	s.InvalidateHelpcenterCacheForWorkspace(ctx, workspaceID)
+	return nil
+}
+
+// requireRedirectInWorkspace returns ErrDocsRedirectNotFound unless the
+// redirect exists in workspaceID.
+func (s *DocsHelpcenterService) requireRedirectInWorkspace(ctx context.Context, workspaceID, id string) error {
+	redirect, err := s.redirectRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if redirect == nil || workspaceID == "" || redirect.WorkspaceID != workspaceID {
+		return ErrDocsRedirectNotFound
 	}
 	return nil
 }

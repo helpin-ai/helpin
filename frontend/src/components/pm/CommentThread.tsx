@@ -186,7 +186,9 @@ function CommentAttachments({
   });
   if (visibleAttachments.length === 0) return null;
 
-  const resolveUrl = (a: AttachmentResponse) => a.public_url || a.url;
+  const resolveUrl = (a: AttachmentResponse) => a.url?.startsWith('/api/pm/attachments/')
+    ? pmAttachmentService.contentUrl(a.attachment.id)
+    : a.public_url || a.url;
   const previewAttachments = visibleAttachments.filter((entry) => {
     const { attachment } = entry;
     return Boolean(resolveUrl(entry)) && (
