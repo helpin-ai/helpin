@@ -7,6 +7,7 @@ import type {
   MCPAuthorizationQuery,
   MCPAuthorizationRequest,
   MCPDashboard,
+  MCPServiceAccess,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
 
@@ -90,6 +91,14 @@ export function useCreateMCPServicePrincipal(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (request: CreateMCPServicePrincipalRequest) => unwrap(await mcpService.createServicePrincipal(workspaceId, request)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.root(workspaceId) }),
+  });
+}
+
+export function useUpdateMCPServiceAccess(workspaceId: string, principalId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (request: MCPServiceAccess) => unwrap(await mcpService.updateServiceAccess(workspaceId, principalId, request)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.root(workspaceId) }),
   });
 }

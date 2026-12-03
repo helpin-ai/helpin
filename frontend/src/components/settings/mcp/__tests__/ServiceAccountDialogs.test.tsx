@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
 
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRoot, type Root, type ReactNode } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { MCPDashboard } from '@/lib/mcpTypes';
+import type { MCPDashboard, MCPServicePrincipal } from '@/lib/mcpTypes';
 
 const createServicePrincipal = vi.fn();
+const updateServiceAccess = vi.fn();
 vi.mock('@/lib/services/mcpService', () => ({
   mcpService: {
+    updateServiceAccess: (...args: unknown[]) => updateServiceAccess(...args),
     createServicePrincipal: (...args: unknown[]) => createServicePrincipal(...args),
   },
 }));
 
-import { CreateServiceAccountDialog } from '../MCPAccessPanel';
+import { CreateServiceAccountDialog, ServiceAccountAccessDialog } from '../MCPAccessPanel';
 
 function dashboard(policy: Partial<MCPDashboard['policy']> = {}): MCPDashboard {
   return {
@@ -36,10 +38,11 @@ function dashboard(policy: Partial<MCPDashboard['policy']> = {}): MCPDashboard {
     can_view_activity: true,
     can_use_mcp: true,
     platform_enabled: true,
+    service_tokens_enabled: true,
   } as MCPDashboard;
 }
 
-describe('CreateServiceAccountDialog', () => {
+describe('Service account dialogs', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -48,6 +51,8 @@ describe('CreateServiceAccountDialog', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    updateServiceAccess.mockReset();
+    updateServiceAccess.mockResolvedValue({ data: null, error: null });
     createServicePrincipal.mockReset();
     createServicePrincipal.mockResolvedValue({ data: { principal: { id: 'sp-1' }, secret: { token: 'secret' } }, error: null });
   });
@@ -58,13 +63,17 @@ describe('CreateServiceAccountDialog', () => {
     document.body.innerHTML = '';
   });
 
-  function render(data: MCPDashboard) {
+  function renderDialog(dialog: ReactNode) {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     act(() => root.render(
       <QueryClientProvider client={client}>
-        <CreateServiceAccountDialog open onOpenChange={vi.fn()} workspaceId="ws-1" dashboard={data} onSecret={vi.fn()} />
+        {dialog}
       </QueryClientProvider>,
     ));
+  }
+
+  function render(data: MCPDashboard) {
+    renderDialog(<CreateServiceAccountDialog open onOpenChange={vi.fn()} workspaceId="ws-1" dashboard={data} onSecret={vi.fn()} />);
   }
 
   function typeName(value: string) {
@@ -129,5 +138,31 @@ describe('CreateServiceAccountDialog', () => {
     expect(writeSwitch().disabled).toBe(true);
     await clickCreate();
     expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({ read_only: true, toolsets: ['context'] }));
+  });
+
+  const account: MCPServicePrincipal = {
+    id: 'sp-1', workspace_id: 'ws-1', name: 'Reports', actor_user_id: 'user-1', created_by: 'user-1',
+    created_at: '', updated_at: '', status: 'active', read_only: true, toolsets: ['crm'], scopes: ['helpin.crm.read'],
+  };
+  const button = (label: string) => Array.from(document.querySelectorAll('button')).find((item) => item.textContent === label);
+
+  it('edits the stored grant without adding other policy defaults', async () => {
+    renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={dashboard()} principal={account} onClose={vi.fn()} />);
+    expect(document.body.textContent).toContain('Read CRM records');
+    expect(document.body.textContent).not.toContain('Create and update CRM records');
+    act(() => button('Edit access')!.click());
+    const write = Array.from(document.querySelectorAll('label')).find((label) => label.textContent?.startsWith('Create and update CRM records'));
+    act(() => write!.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+    await act(async () => button('Save access')!.click());
+    expect(updateServiceAccess).toHaveBeenCalledWith('ws-1', 'sp-1', {
+      toolsets: ['crm'], scopes: ['helpin.crm.read', 'helpin.crm.write'], read_only: false,
+    });
+  });
+
+  it('shows a revoked grant including scopes removed from workspace policy', () => {
+    const revoked = { ...account, status: 'revoked' as const };
+    renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={dashboard({ allowed_scopes: [] })} principal={revoked} onClose={vi.fn()} />);
+    expect(document.body.textContent).toContain('Read CRM records');
+    expect(button('Edit access')).toBeUndefined();
   });
 });

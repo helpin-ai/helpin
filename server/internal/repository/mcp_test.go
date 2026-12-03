@@ -169,6 +169,43 @@ func TestMCPCreateServicePrincipalPreservesWritableGrant(t *testing.T) {
 	}
 }
 
+func TestMCPServiceAccessUpdateAndAttribution(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	ctx := context.Background()
+	principal := &model.MCPServicePrincipal{
+		ID: "account", WorkspaceID: "workspace", Name: "Reports",
+		CreatedBy: "creator", ActorUserID: "actor", ReadOnly: true,
+	}
+	if err := repo.db.Exec("INSERT INTO users (id, full_name, email) VALUES (?, ?, ?)", "creator", "Test Creator", "creator@example.test").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateServicePrincipal(ctx, principal); err != nil {
+		t.Fatal(err)
+	}
+	toolsets := json.RawMessage(`["pm"]`)
+	scopes := json.RawMessage(`["helpin.pm.read","helpin.pm.write"]`)
+	if err := repo.UpdateServiceAccess(ctx, "another-workspace", principal.ID, toolsets, scopes, false); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("cross-workspace edit returned %v", err)
+	}
+	if err := repo.UpdateServiceAccess(ctx, principal.WorkspaceID, principal.ID, toolsets, scopes, false); err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := repo.ListServicePrincipals(ctx, principal.WorkspaceID)
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("list accounts: %v, %v", accounts, err)
+	}
+	account := accounts[0]
+	if account.ReadOnly || string(account.Scopes) != string(scopes) || string(account.Toolsets) != string(toolsets) || account.CreatedByName != "Test Creator" || account.ActorUserID != principal.ActorUserID {
+		t.Fatalf("unexpected updated account: %+v", account)
+	}
+	if err := repo.db.Exec("UPDATE mcp_service_principals SET status = 'revoked' WHERE id = ?", account.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateServiceAccess(ctx, principal.WorkspaceID, principal.ID, toolsets, scopes, false); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("revoked account edit returned %v", err)
+	}
+}
+
 func TestMCPAgentRunSafetyCounts(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	ctx := context.Background()
@@ -322,6 +359,7 @@ func setupMCPRepositoryTest(t *testing.T) *MCPRepository {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	statements := []string{
+		`CREATE TABLE users (id text primary key, full_name text, email text)`,
 		`CREATE TABLE mcp_workspace_policies (workspace_id text primary key, enabled boolean not null default true, enforce_read_only boolean not null default true, service_accounts_enabled boolean not null default false, allowed_toolsets text not null default '[]', allowed_scopes text not null default '[]', updated_by text, created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
 		`CREATE TABLE mcp_oauth_authorization_codes (id text primary key, code_hash text unique not null, connection_id text not null, client_id text not null, redirect_uri text not null, code_challenge text not null, code_challenge_method text not null, expires_at datetime not null, consumed_at datetime, created_at datetime)`,
 		`CREATE TABLE mcp_refresh_tokens (id text primary key, token_hash text unique not null, family_id text not null, connection_id text not null, expires_at datetime not null, consumed_at datetime, revoked_at datetime, replaced_by_id text, created_at datetime)`,

@@ -291,6 +291,7 @@ type MCPDashboard struct {
 	CanViewActivity         bool                         `json:"can_view_activity"`
 	CanUseMCP               bool                         `json:"can_use_mcp"`
 	PlatformEnabled         bool                         `json:"platform_enabled"`
+	ServiceTokensEnabled    bool                         `json:"service_tokens_enabled"`
 	SupportSetupAvailable   bool                         `json:"support_setup_available"`
 	WorkspaceSetupAvailable bool                         `json:"workspace_setup_available"`
 }
@@ -361,6 +362,7 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 		CanViewActivity:         canViewActivity,
 		CanUseMCP:               s.config.ServerEnabled && policy.Enabled,
 		PlatformEnabled:         s.config.ServerEnabled,
+		ServiceTokensEnabled:    s.config.ServiceTokensEnabled,
 		SupportSetupAvailable:   s.config.ServerEnabled && s.config.SupportEnabled && s.supportSetup != nil,
 		WorkspaceSetupAvailable: s.config.ServerEnabled && s.workspaceSetup != nil,
 	}, nil
@@ -507,6 +509,42 @@ func (s *MCPService) CreateServicePrincipal(ctx context.Context, workspaceID, us
 	}
 	s.audit(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID, ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name}, "service_principal.created", "", "success", "", nil, nil)
 	return principal, secret, nil
+}
+
+// UpdateServiceAccess applies a manager's selection to the account and all its tokens.
+func (s *MCPService) UpdateServiceAccess(ctx context.Context, workspaceID, userID, principalID string, req model.UpdateMCPServiceAccessRequest) error {
+	if !s.config.ServerEnabled || !s.config.ServiceTokensEnabled {
+		return ErrMCPDisabled
+	}
+	actor, err := s.authz.ResolveActor(ctx, workspaceID, userID)
+	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
+		return ErrMCPForbidden
+	}
+	policy, err := s.Policy(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if !policy.Enabled || !policy.ServiceAccountsEnabled {
+		return ErrMCPForbidden
+	}
+	if req.ReadOnly == nil {
+		return fmt.Errorf("read_only is required")
+	}
+	toolsets, scopes, readOnly, err := s.constrainGrant(policy, req.Toolsets, req.Scopes, *req.ReadOnly)
+	if err != nil {
+		return err
+	}
+	if err := serviceAccountWriteGrantError(*req.ReadOnly, readOnly, policy); err != nil {
+		return err
+	}
+	if len(toolsets) != len(req.Toolsets) || len(scopes) != len(req.Scopes) {
+		return fmt.Errorf("select distinct toolsets and permissions allowed by the workspace policy and access mode")
+	}
+	if err := s.repo.UpdateServiceAccess(ctx, workspaceID, principalID, mustMCPJSON(toolsets), mustMCPJSON(scopes), readOnly); err != nil {
+		return err
+	}
+	s.audit(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID, ServicePrincipalID: principalID, UserID: userID, ClientName: "Helpin settings"}, "service_principal.access_updated", "", "success", "", nil, nil)
+	return nil
 }
 
 // RotateServiceToken creates another secret without exposing existing secrets.

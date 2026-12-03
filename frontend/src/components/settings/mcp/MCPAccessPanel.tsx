@@ -34,6 +34,7 @@ import {
   useRevokeMCPServicePrincipal,
   useRotateMCPServiceToken,
   useUpdateMCPPolicy,
+  useUpdateMCPServiceAccess,
 } from '@/hooks/queries/useMCP';
 import type {
   CreateMCPServicePrincipalRequest,
@@ -44,7 +45,7 @@ import type {
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, isMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
@@ -499,6 +500,9 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<MCPServiceTokenSecret | null>(null);
   const [selected, setSelected] = useState<MCPServicePrincipal | null>(null);
+  const [accessId, setAccessId] = useState<string | null>(null);
+  const account = dashboard.service_principals.find((item) => item.id === accessId);
+  const accountsEnabled = dashboard.can_use_mcp && dashboard.service_tokens_enabled !== false && dashboard.policy.service_accounts_enabled;
   const revoke = useRevokeMCPServicePrincipal(workspaceId);
   const confirm = useConfirm();
 
@@ -518,21 +522,22 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
         <CardHeader>
           <div className="flex items-start justify-between gap-4">
             <div><CardTitle className="text-base">Service accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
-            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!dashboard.policy.service_accounts_enabled}>Create service account</Button>
+            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!accountsEnabled}>Create service account</Button>
           </div>
         </CardHeader>
         <CardContent>
-          {!dashboard.policy.service_accounts_enabled ? (
+          {!dashboard.policy.service_accounts_enabled && dashboard.service_principals.length === 0 ? (
             <EmptyState title="Service accounts are disabled" description="Allow them in the Permissions tab before creating a credential." />
           ) : dashboard.service_principals.length === 0 ? (
             <EmptyState title="No service accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
           ) : (
             <Table className={SETTINGS_TABLE_CLASS}>
-              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Created by</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
+                    <TableCell>{principal.created_by_name || principal.created_by || 'Unknown'}</TableCell>
                     <TableCell>
                       <Badge variant="outline" className={principal.read_only || principal.effective_read_only === true ? GREEN_BADGE_CLASS : undefined}>
                         {principal.read_only || principal.effective_read_only === true ? 'Read-only' : 'Read & write'}
@@ -542,12 +547,17 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell>
-                      {principal.status === 'active' && (
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="icon-sm" onClick={() => setSelected(principal)}><Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span></Button>
-                          <RevokeRowButton label={`Revoke ${principal.name} account`} disabled={revoke.isPending} onClick={() => void handleRevoke(principal)} />
-                        </div>
-                      )}
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => setAccessId(principal.id)}>View access</Button>
+                        {principal.status === 'active' && <>
+                          <Button variant="ghost" size="icon-sm" disabled={!accountsEnabled} onClick={() => setSelected(principal)}>
+                            <Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span>
+                          </Button>
+                          <Button variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(principal)}>
+                            <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span>
+                          </Button>
+                        </>}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -557,6 +567,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
         </CardContent>
       </Card>
       <CreateServiceAccountDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={setSecret} />
+      {account && <ServiceAccountAccessDialog key={account.id} workspaceId={workspaceId} dashboard={dashboard} principal={account} onClose={() => setAccessId(null)} />}
       <RotateTokenDialog principal={selected} workspaceId={workspaceId} onOpenChange={(open) => { if (!open) setSelected(null); }} onSecret={setSecret} />
       <OneTimeSecretDialog secret={secret} onClose={() => setSecret(null)} />
     </>
@@ -779,6 +790,89 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
           <p className="text-xs text-muted-foreground">The token inherits your current Helpin membership and can be revoked immediately.</p>
         </div>
         <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void submit()} disabled={!name.trim() || toolsets.length === 0 || scopes.length === 0 || create.isPending}>{create.isPending ? <Loading01Icon className="mr-2 h-4 w-4 animate-spin" /> : null}Create</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, onClose }: {
+  workspaceId: string;
+  dashboard: MCPDashboard;
+  principal: MCPServicePrincipal;
+  onClose: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [toolsets, setToolsets] = useState(principal.toolsets);
+  const [scopes, setScopes] = useState(principal.scopes);
+  const update = useUpdateMCPServiceAccess(workspaceId, principal.id);
+  const { policy } = dashboard;
+  const canEdit = dashboard.can_manage && dashboard.can_use_mcp && dashboard.service_tokens_enabled && policy.service_accounts_enabled
+    && principal.status === 'active' && (!principal.expires_at || Date.parse(principal.expires_at) > Date.now());
+  const edit = editing && canEdit;
+  const allowedScopes = serviceAccountScopes(policy, toolsets, true, true);
+  // Preserve grants made through the API, including explicitly approved publish and agent-run scopes.
+  for (const scope of principal.scopes) {
+    if (!allowedScopes.includes(scope) && policy.allowed_scopes.includes(scope) && !policy.enforce_read_only && hasMCPWriteGrant([scope], toolsets)) {
+      allowedScopes.push(scope);
+    }
+  }
+  const valid = toolsets.length > 0 && scopes.length > 0
+    && toolsets.every((value) => policy.allowed_toolsets.includes(value))
+    && scopes.every((value) => allowedScopes.includes(value));
+  const readOnly = !hasMCPWriteScope(scopes);
+
+  const save = async () => {
+    try {
+      await update.mutateAsync({ toolsets, scopes, read_only: readOnly });
+      toast.success('Service account access saved');
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save service account access');
+    }
+  };
+
+  function options(title: string, selected: string[], allowed: string[], labels: Record<string, string>, change: (values: string[]) => void) {
+    return (
+      <fieldset className="space-y-2">
+        <legend className="font-medium">{title}</legend>
+        {edit ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Array.from(new Set([...allowed, ...selected])).map((value) => (
+              <CheckRow key={value} label={`${labels[value] ?? value}${allowed.includes(value) ? '' : ' (unavailable)'}`}
+                checked={selected.includes(value)}
+                onCheckedChange={(checked) => change(checked ? [...selected, value] : selected.filter((item) => item !== value))} />
+            ))}
+          </div>
+        ) : (
+          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+            {selected.map((value) => <li key={value}>{labels[value] ?? value}</li>)}
+            {selected.length === 0 && <li>None</li>}
+          </ul>
+        )}
+      </fieldset>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{principal.name} access</DialogTitle>
+          <DialogDescription>{edit ? 'Changes apply to every token for this account on its next request.' :
+            `Configured access · ${principal.read_only ? 'Read-only' : 'Bounded writes'}`}</DialogDescription>
+        </DialogHeader>
+        {options('Toolsets', edit ? toolsets : principal.toolsets, policy.allowed_toolsets, TOOLSET_LABELS, setToolsets)}
+        {options('Permissions', edit ? scopes : principal.scopes, allowedScopes, SCOPE_LABELS, setScopes)}
+        {edit && !valid && <p className="text-sm text-muted-foreground">Select at least one toolset and permission. Clear unavailable selections before saving.</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{edit ? 'Cancel' : 'Close'}</Button>
+          {edit ? <Button disabled={!valid || update.isPending} onClick={() => void save()}>Save access</Button> :
+            canEdit && <Button onClick={() => {
+              setToolsets(principal.toolsets);
+              setScopes(principal.read_only ? principal.scopes.filter((scope) => !isMCPWriteScope(scope)) : principal.scopes);
+              setEditing(true);
+            }}>Edit access</Button>}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

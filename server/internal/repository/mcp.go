@@ -395,11 +395,29 @@ func (r *MCPRepository) GetServicePrincipal(ctx context.Context, id string) (*mo
 // ListServicePrincipals lists service identities in a workspace.
 func (r *MCPRepository) ListServicePrincipals(ctx context.Context, workspaceID string) ([]model.MCPServicePrincipal, error) {
 	var principals []model.MCPServicePrincipal
-	if err := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID).
-		Order("created_at DESC").Find(&principals).Error; err != nil {
+	if err := r.db.WithContext(ctx).
+		Select("mcp_service_principals.*, COALESCE(NULLIF(TRIM(creator.full_name), ''), creator.email, '') AS created_by_name").
+		Joins("LEFT JOIN users AS creator ON creator.id = mcp_service_principals.created_by").
+		Where("mcp_service_principals.workspace_id = ?", workspaceID).
+		Order("mcp_service_principals.created_at DESC").Find(&principals).Error; err != nil {
 		return nil, fmt.Errorf("list MCP service principals: %w", err)
 	}
 	return principals, nil
+}
+
+// UpdateServiceAccess replaces only the grant, including an explicit false read_only value.
+func (r *MCPRepository) UpdateServiceAccess(ctx context.Context, workspaceID, id string, toolsets, scopes json.RawMessage, readOnly bool) error {
+	result := r.db.WithContext(ctx).Model(&model.MCPServicePrincipal{}).
+		Where("workspace_id = ? AND id = ? AND status = ?", workspaceID, id, model.MCPServicePrincipalStatusActive).
+		Where("expires_at IS NULL OR expires_at > ?", time.Now()).
+		Updates(map[string]any{"toolsets": toolsets, "scopes": scopes, "read_only": readOnly})
+	if result.Error != nil {
+		return fmt.Errorf("update MCP service account access: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // RevokeServicePrincipal revokes a service identity and all of its tokens.

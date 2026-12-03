@@ -805,6 +805,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Delete("/connections/{connectionID}", h.MCP.RevokeConnection)
 					r.With(requirePerm(authorization.PermSettingsRead)).Get("/activity", h.MCP.Activity)
 					r.With(requirePerm(authorization.PermSettingsManage)).Post("/service-principals", h.MCP.CreateServicePrincipal)
+					r.With(requirePerm(authorization.PermSettingsManage)).Put("/service-principals/{principalID}/access", h.MCP.UpdateServiceAccess)
 					r.With(requirePerm(authorization.PermSettingsManage)).Delete("/service-principals/{principalID}", h.MCP.RevokeServicePrincipal)
 					r.With(requirePerm(authorization.PermSettingsManage)).Get("/service-principals/{principalID}/tokens", h.MCP.ListServiceTokens)
 					r.With(requirePerm(authorization.PermSettingsManage)).Post("/service-principals/{principalID}/tokens", h.MCP.RotateServiceToken)
