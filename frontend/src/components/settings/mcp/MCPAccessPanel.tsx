@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
+import { QuietIconAction } from '@/components/design-system/quiet';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -553,16 +554,22 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        <Button variant="outline" size="sm" onClick={() => setTokenAccount(principal)}>
-                          <Key01Icon />Tokens
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setAccessId(principal.id)}>
-                          <Shield01Icon />View access
-                        </Button>
+                        <QuickTooltip label="Manage tokens">
+                          <QuietIconAction aria-label={`Manage tokens for ${principal.name}`} onClick={() => setTokenAccount(principal)}>
+                            <Key01Icon />
+                          </QuietIconAction>
+                        </QuickTooltip>
+                        <QuickTooltip label="View access">
+                          <QuietIconAction aria-label={`View access for ${principal.name}`} onClick={() => setAccessId(principal.id)}>
+                            <Shield01Icon />
+                          </QuietIconAction>
+                        </QuickTooltip>
                         {principal.status === 'active' && (
-                          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void handleRevoke(principal)}>
-                            <CancelCircleIcon />Revoke account
-                          </Button>
+                          <QuickTooltip label="Revoke account">
+                            <QuietIconAction aria-label={`Revoke account ${principal.name}`} disabled={revoke.isPending} className="text-destructive hover:text-destructive focus-visible:text-destructive" onClick={() => void handleRevoke(principal)}>
+                              <CancelCircleIcon />
+                            </QuietIconAction>
+                          </QuickTooltip>
                         )}
                       </div>
                     </TableCell>
