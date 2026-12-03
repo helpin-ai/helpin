@@ -444,10 +444,19 @@ func (r *MCPRepository) RevokeServicePrincipal(ctx context.Context, workspaceID,
 
 // CreateServiceToken persists a hashed service token.
 func (r *MCPRepository) CreateServiceToken(ctx context.Context, token *model.MCPServiceToken) error {
-	if err := r.db.WithContext(ctx).Create(token).Error; err != nil {
-		return fmt.Errorf("create MCP service token: %w", err)
-	}
-	return nil
+	// Serialize issuance with account revocation so the inventory reflects both operations.
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var principal model.MCPServicePrincipal
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+			Where("id = ? AND status = ?", token.ServicePrincipalID, model.MCPServicePrincipalStatusActive).
+			Where("expires_at IS NULL OR expires_at > ?", time.Now()).First(&principal).Error; err != nil {
+			return fmt.Errorf("check MCP service account for token creation: %w", err)
+		}
+		if err := tx.Create(token).Error; err != nil {
+			return fmt.Errorf("create MCP service token: %w", err)
+		}
+		return nil
+	})
 }
 
 // GetServiceTokenByHash returns an unrevoked service token by hash.

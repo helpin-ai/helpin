@@ -507,7 +507,7 @@ func (s *MCPService) CreateServicePrincipal(ctx context.Context, workspaceID, us
 	if err != nil {
 		return nil, nil, err
 	}
-	s.audit(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID, ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name}, "service_principal.created", "", "success", "", nil, nil)
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.created")
 	return principal, secret, nil
 }
 
@@ -556,14 +556,23 @@ func (s *MCPService) RotateServiceToken(ctx context.Context, workspaceID, userID
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return nil, ErrMCPForbidden
 	}
-	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
+	policy, err := s.Policy(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if principal == nil || principal.WorkspaceID != workspaceID || principal.Status != model.MCPServicePrincipalStatusActive {
-		return nil, ErrMCPNotFound
+	if !policy.Enabled || !policy.ServiceAccountsEnabled {
+		return nil, ErrMCPForbidden
 	}
-	return s.createServiceToken(ctx, principal, userID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := s.createServiceToken(ctx, principal, userID)
+	if err != nil {
+		return nil, err
+	}
+	s.auditServiceAccount(ctx, principal, userID, "service_token.created")
+	return secret, nil
 }
 
 // RevokeServiceToken revokes one service secret.
@@ -572,14 +581,15 @@ func (s *MCPService) RevokeServiceToken(ctx context.Context, workspaceID, userID
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return ErrMCPForbidden
 	}
-	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
 	if err != nil {
 		return err
 	}
-	if principal == nil || principal.WorkspaceID != workspaceID {
-		return ErrMCPNotFound
+	if err := s.repo.RevokeServiceToken(ctx, principalID, tokenID); err != nil {
+		return err
 	}
-	return s.repo.RevokeServiceToken(ctx, principalID, tokenID)
+	s.auditServiceAccount(ctx, principal, userID, "service_token.revoked")
+	return nil
 }
 
 // RevokeServicePrincipal revokes a service identity and every secret it owns.
@@ -588,7 +598,15 @@ func (s *MCPService) RevokeServicePrincipal(ctx context.Context, workspaceID, us
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return ErrMCPForbidden
 	}
-	return s.repo.RevokeServicePrincipal(ctx, workspaceID, principalID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.RevokeServicePrincipal(ctx, workspaceID, principalID); err != nil {
+		return err
+	}
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.revoked")
+	return nil
 }
 
 // ListServiceTokens returns token metadata without secrets.
@@ -597,6 +615,13 @@ func (s *MCPService) ListServiceTokens(ctx context.Context, workspaceID, userID,
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return nil, ErrMCPForbidden
 	}
+	if _, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListServiceTokens(ctx, principalID)
+}
+
+func (s *MCPService) workspaceServicePrincipal(ctx context.Context, workspaceID, principalID string) (*model.MCPServicePrincipal, error) {
 	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
 	if err != nil {
 		return nil, err
@@ -604,7 +629,7 @@ func (s *MCPService) ListServiceTokens(ctx context.Context, workspaceID, userID,
 	if principal == nil || principal.WorkspaceID != workspaceID {
 		return nil, ErrMCPNotFound
 	}
-	return s.repo.ListServiceTokens(ctx, principalID)
+	return principal, nil
 }
 
 // ListActivity returns recent sanitized MCP events to settings readers.
@@ -826,6 +851,13 @@ func (s *MCPService) createServiceToken(ctx context.Context, principal *model.MC
 		return nil, err
 	}
 	return &model.MCPServiceTokenSecret{Token: raw, Record: record}, nil
+}
+
+func (s *MCPService) auditServiceAccount(ctx context.Context, principal *model.MCPServicePrincipal, userID, eventType string) {
+	s.audit(ctx, &model.MCPPrincipal{
+		Kind: model.MCPPrincipalKindService, WorkspaceID: principal.WorkspaceID,
+		ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name,
+	}, eventType, "", "success", "", nil, nil)
 }
 
 func (s *MCPService) audit(ctx context.Context, principal *model.MCPPrincipal, eventType, toolName, outcome, reason string, request, result []byte) {

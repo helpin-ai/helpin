@@ -23,7 +23,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon } from '@/lib/icons';
+import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, InformationCircleIcon, Loading01Icon, LockIcon } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   useCreateMCPServicePrincipal,
@@ -32,7 +32,6 @@ import {
   useRevokeMCPConnection,
   useRevokeMCPWorkspaceAccess,
   useRevokeMCPServicePrincipal,
-  useRotateMCPServiceToken,
   useUpdateMCPPolicy,
   useUpdateMCPServiceAccess,
 } from '@/hooks/queries/useMCP';
@@ -48,6 +47,7 @@ import type {
 import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, isMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
+import { ServiceAccountTokensDialog } from './ServiceAccountTokensDialog';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
 type MCPAccessPanelProps = {
@@ -499,7 +499,7 @@ function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onR
 function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [secret, setSecret] = useState<MCPServiceTokenSecret | null>(null);
-  const [selected, setSelected] = useState<MCPServicePrincipal | null>(null);
+  const [tokenAccount, setTokenAccount] = useState<MCPServicePrincipal | null>(null);
   const [accessId, setAccessId] = useState<string | null>(null);
   const account = dashboard.service_principals.find((item) => item.id === accessId);
   const accountsEnabled = dashboard.can_use_mcp && dashboard.service_tokens_enabled !== false && dashboard.policy.service_accounts_enabled;
@@ -507,7 +507,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   const confirm = useConfirm();
 
   const handleRevoke = async (principal: MCPServicePrincipal) => {
-    if (!await confirm({ title: `Revoke ${principal.name}?`, description: 'All credentials for this service account will stop working.', confirmText: 'Revoke account', variant: 'destructive' })) return;
+    if (!await confirm({ title: `Revoke the ${principal.name} account?`, description: 'Every token for this account will stop working immediately. The account, token list, and activity history stay available for review.', confirmText: 'Revoke account', variant: 'destructive' })) return;
     try {
       await revoke.mutateAsync(principal.id);
       toast.success('Service account revoked');
@@ -548,15 +548,13 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Button variant="outline" size="sm" onClick={() => setTokenAccount(principal)}>Tokens</Button>
                         <Button variant="ghost" size="sm" onClick={() => setAccessId(principal.id)}>View access</Button>
-                        {principal.status === 'active' && <>
-                          <Button variant="ghost" size="icon-sm" disabled={!accountsEnabled} onClick={() => setSelected(principal)}>
-                            <Key01Icon className="h-4 w-4" /><span className="sr-only">Create token</span>
+                        {principal.status === 'active' && (
+                          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void handleRevoke(principal)}>
+                            Revoke account
                           </Button>
-                          <Button variant="ghost" size="icon-sm" disabled={revoke.isPending} onClick={() => void handleRevoke(principal)}>
-                            <Delete01Icon className="h-4 w-4" /><span className="sr-only">Revoke</span>
-                          </Button>
-                        </>}
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -566,16 +564,34 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
           )}
         </CardContent>
       </Card>
-      <CreateServiceAccountDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={setSecret} />
+      <CreateServiceAccountDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={(issued, principal) => {
+        setTokenAccount(principal);
+        setSecret(issued);
+      }} />
       {account && <ServiceAccountAccessDialog key={account.id} workspaceId={workspaceId} dashboard={dashboard} principal={account} onClose={() => setAccessId(null)} />}
-      <RotateTokenDialog principal={selected} workspaceId={workspaceId} onOpenChange={(open) => { if (!open) setSelected(null); }} onSecret={setSecret} />
-      <OneTimeSecretDialog secret={secret} onClose={() => setSecret(null)} />
+      {tokenAccount && <ServiceAccountTokensDialog
+        key={tokenAccount.id}
+        workspaceId={workspaceId}
+        principal={dashboard.service_principals.find((item) => item.id === tokenAccount.id) ?? tokenAccount}
+        accountsEnabled={accountsEnabled}
+        secret={secret}
+        onSecretChange={setSecret}
+        onClose={() => { setTokenAccount(null); setSecret(null); }}
+      />}
     </>
   );
 }
 
+const ACCOUNT_EVENT_LABELS: Record<string, string> = {
+  'service_principal.created': 'Service account created',
+  'service_principal.access_updated': 'Service account permissions updated',
+  'service_principal.revoked': 'Service account revoked',
+  'service_token.created': 'Token added',
+  'service_token.revoked': 'Token revoked',
+};
+
 function clientRoute(event: MCPAuditEvent) {
-  if (event.access_route === 'settings' || ['service_principal.created', 'policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
+  if (event.access_route === 'settings' || ACCOUNT_EVENT_LABELS[event.event_type] || ['policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
     return 'Helpin settings';
   }
   const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
@@ -590,7 +606,7 @@ function clientRoute(event: MCPAuditEvent) {
 function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: MCPAuditEvent[]; loading: boolean }) {
   return (
     <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes in this workspace. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes include activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
       <CardContent>
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
           <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
@@ -600,8 +616,8 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
             <TableBody>{events.map((event) => (
               <TableRow key={event.id}>
                 <TableCell>
-                  <div className="font-medium">{event.tool_name || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
-                  {(event.event_type === 'service_principal.created' || event.event_type === 'connection.revoked') && event.client_name && (
+                  <div className="font-medium">{event.tool_name || ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
+                  {(ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type === 'connection.revoked') && event.client_name && (
                     <div className="text-xs text-muted-foreground">{event.client_name}</div>
                   )}
                   {event.reason_code && <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div>}
@@ -730,7 +746,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
   );
 }
 
-export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, dashboard, onSecret }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId: string; dashboard: MCPDashboard; onSecret: (secret: MCPServiceTokenSecret) => void }) {
+export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, dashboard, onSecret }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId: string; dashboard: MCPDashboard; onSecret: (secret: MCPServiceTokenSecret, principal: MCPServicePrincipal) => void }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [toolsets, setToolsets] = useState(dashboard.policy.allowed_toolsets);
@@ -749,7 +765,8 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
     try {
       const result = await create.mutateAsync(request);
       onOpenChange(false);
-      onSecret(result.secret);
+      onSecret(result.secret, result.principal);
+      create.reset();
       setName(''); setDescription(''); setAllowWrites(false); setAllowReplies(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not create service account');
@@ -876,21 +893,6 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
       </DialogContent>
     </Dialog>
   );
-}
-
-function RotateTokenDialog({ principal, workspaceId, onOpenChange, onSecret }: { principal: MCPServicePrincipal | null; workspaceId: string; onOpenChange: (open: boolean) => void; onSecret: (secret: MCPServiceTokenSecret) => void }) {
-  const rotate = useRotateMCPServiceToken(workspaceId, principal?.id ?? '');
-  const create = async () => {
-    try { const secret = await rotate.mutateAsync(); onOpenChange(false); onSecret(secret); }
-    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not create token'); }
-  };
-  return <Dialog open={Boolean(principal)} onOpenChange={onOpenChange}><DialogContent><DialogHeader><DialogTitle>Create another token</DialogTitle><DialogDescription>This creates a new secret for {principal?.name}. Existing tokens remain active until revoked.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void create()} disabled={rotate.isPending}>{rotate.isPending ? <Loading01Icon className="mr-2 h-4 w-4 animate-spin" /> : null}Create token</Button></DialogFooter></DialogContent></Dialog>;
-}
-
-function OneTimeSecretDialog({ secret, onClose }: { secret: MCPServiceTokenSecret | null; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => { if (!secret) return; await navigator.clipboard.writeText(secret.token); setCopied(true); toast.success('Token copied'); };
-  return <Dialog open={Boolean(secret)} onOpenChange={(open) => { if (!open) { setCopied(false); onClose(); } }}><DialogContent><DialogHeader><DialogTitle>Copy this token now</DialogTitle><DialogDescription>Helpin stores only a hash. This secret cannot be shown again after you close this dialog.</DialogDescription></DialogHeader>{secret ? <div className="space-y-3"><div className="break-all rounded-lg border bg-muted/40 p-3 font-mono text-xs">{secret.token}</div><Button className="w-full" variant="outline" onClick={() => void copy()}><Copy01Icon className="mr-2 h-4 w-4" />{copied ? 'Copied' : 'Copy token'}</Button></div> : null}<DialogFooter><Button onClick={onClose}>I saved the token</Button></DialogFooter></DialogContent></Dialog>;
 }
 
 function PolicySwitch({ label, description, checked, onCheckedChange }: { label: string; description: string; checked: boolean; onCheckedChange: (checked: boolean) => void }) {

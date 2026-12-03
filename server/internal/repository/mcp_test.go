@@ -206,6 +206,38 @@ func TestMCPServiceAccessUpdateAndAttribution(t *testing.T) {
 	}
 }
 
+func TestMCPServiceTokenInventorySurvivesRevocation(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	ctx := context.Background()
+	account := model.MCPServicePrincipal{ID: "reports", WorkspaceID: "workspace", ActorUserID: "creator", CreatedBy: "creator"}
+	if err := repo.CreateServicePrincipal(ctx, &account); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"first", "second"} {
+		token := model.MCPServiceToken{ID: id, ServicePrincipalID: account.ID, TokenPrefix: "prefix-" + id, TokenHash: "hash-" + id, CreatedBy: account.CreatedBy}
+		if err := repo.CreateServiceToken(ctx, &token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.RevokeServiceToken(ctx, account.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := repo.ListServiceTokens(ctx, account.ID)
+	if err != nil || len(tokens) != 2 || tokens[0].ID != "second" || tokens[0].RevokedAt != nil || tokens[1].RevokedAt == nil {
+		t.Fatalf("expected newest token active and original token revoked, err = %v", err)
+	}
+	if err := repo.RevokeServicePrincipal(ctx, account.WorkspaceID, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateServiceToken(ctx, &model.MCPServiceToken{ID: "third", ServicePrincipalID: account.ID}); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("token creation for revoked account returned %v", err)
+	}
+	tokens, err = repo.ListServiceTokens(ctx, account.ID)
+	if err != nil || len(tokens) != 2 || tokens[0].RevokedAt == nil || tokens[1].RevokedAt == nil {
+		t.Fatalf("expected both revoked tokens in inventory, err = %v", err)
+	}
+}
+
 func TestMCPAgentRunSafetyCounts(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	ctx := context.Background()
@@ -369,6 +401,7 @@ func setupMCPRepositoryTest(t *testing.T) *MCPRepository {
 		`CREATE TABLE mcp_audit_events (id text primary key, workspace_id text not null, user_id text, service_principal_id text, client_name text, access_route text, request_client text, event_type text not null, tool_name text, outcome text not null, connection_id text, reason_code text, request_hash text, result_hash text, duration_ms integer, created_at datetime not null)`,
 		`CREATE TABLE mcp_connections (id text primary key, workspace_id text not null default '', user_id text not null, client_id text not null default '', client_name text not null default '', scopes text not null default '[]', toolsets text not null default '[]', read_only boolean not null default true, status text not null default 'active', token_version integer not null default 1, last_used_at datetime, revoked_at datetime, revoked_by text, created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
 		`CREATE TABLE mcp_service_principals (id text primary key, workspace_id text not null default '', name text not null default '', description text, actor_user_id text not null, scopes text not null default '[]', toolsets text not null default '[]', read_only boolean not null default true, status text not null default 'active', expires_at datetime, last_used_at datetime, revoked_at datetime, created_by text not null default '', created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
+		`CREATE TABLE mcp_service_tokens (id text primary key, service_principal_id text not null, token_prefix text not null, token_hash text not null, created_by text not null, created_at datetime not null, expires_at datetime, revoked_at datetime, last_used_at datetime)`,
 		`CREATE TABLE agent_runs (id text primary key, status text not null)`,
 		`CREATE TABLE mcp_agent_run_attributions (run_id text primary key, workspace_id text not null, connection_id text, service_principal_id text)`,
 	}
