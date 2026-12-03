@@ -897,7 +897,7 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
         <DialogHeader>
           <DialogTitle>{principal.name} access</DialogTitle>
           <DialogDescription>{edit ? 'Changes apply to every token for this account on its next request.' :
-            `Configured access · ${principal.read_only ? 'Read-only' : 'Bounded writes'}`}</DialogDescription>
+            `Configured access · ${principal.read_only ? 'Read-only' : 'Read & write'}`}</DialogDescription>
         </DialogHeader>
         {options('Toolsets', edit ? toolsets : principal.toolsets, policy.allowed_toolsets, TOOLSET_LABELS, setToolsets)}
         {options('Permissions', edit ? scopes : principal.scopes, allowedScopes, SCOPE_LABELS, setScopes)}

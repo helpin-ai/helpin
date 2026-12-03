@@ -528,7 +528,7 @@ func (r *MCPRepository) ListAuditEvents(ctx context.Context, workspaceID string,
 	var events []model.MCPAuditEvent
 	if err := r.db.WithContext(ctx).Model(&model.MCPAuditEvent{}).
 		Select(`mcp_audit_events.*, CASE
-			WHEN mcp_audit_events.service_principal_id IS NOT NULL AND event_type <> 'service_principal.created'
+			WHEN mcp_audit_events.service_principal_id IS NOT NULL AND event_type NOT IN ('service_principal.created', 'service_principal.revoked', 'service_principal.access_updated', 'service_token.created', 'service_token.revoked')
 				THEN mcp_audit_events.client_name
 			WHEN event_type = 'connection.revoked' AND COALESCE(access_route, '') = '' THEN ''
 			ELSE COALESCE(NULLIF(wm.display_name, ''), u.full_name, '')

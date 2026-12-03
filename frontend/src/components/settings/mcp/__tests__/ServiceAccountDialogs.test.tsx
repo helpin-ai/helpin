@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { act } from 'react';
-import { createRoot, type Root, type ReactNode } from 'react-dom/client';
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

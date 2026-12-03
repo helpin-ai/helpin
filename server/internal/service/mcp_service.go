@@ -540,10 +540,14 @@ func (s *MCPService) UpdateServiceAccess(ctx context.Context, workspaceID, userI
 	if len(toolsets) != len(req.Toolsets) || len(scopes) != len(req.Scopes) {
 		return fmt.Errorf("select distinct toolsets and permissions allowed by the workspace policy and access mode")
 	}
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return err
+	}
 	if err := s.repo.UpdateServiceAccess(ctx, workspaceID, principalID, mustMCPJSON(toolsets), mustMCPJSON(scopes), readOnly); err != nil {
 		return err
 	}
-	s.audit(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID, ServicePrincipalID: principalID, UserID: userID, ClientName: "Helpin settings"}, "service_principal.access_updated", "", "success", "", nil, nil)
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.access_updated")
 	return nil
 }
 
@@ -856,6 +860,7 @@ func (s *MCPService) createServiceToken(ctx context.Context, principal *model.MC
 func (s *MCPService) auditServiceAccount(ctx context.Context, principal *model.MCPServicePrincipal, userID, eventType string) {
 	s.audit(ctx, &model.MCPPrincipal{
 		Kind: model.MCPPrincipalKindService, WorkspaceID: principal.WorkspaceID,
+		MCPRequestSource:   model.MCPRequestSource{AccessRoute: "settings"},
 		ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name,
 	}, eventType, "", "success", "", nil, nil)
 }
