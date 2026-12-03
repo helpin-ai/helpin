@@ -130,6 +130,9 @@ func (a *app) execute(args []string) error {
 	if len(args) > 0 {
 		command, args = args[0], args[1:]
 	}
+	if command == "docs" {
+		return a.docs(args)
+	}
 	if command == "support" {
 		return a.support(args)
 	}
@@ -137,7 +140,7 @@ func (a *app) execute(args []string) error {
 		return a.printVersion(args)
 	}
 	if command == "help" || command == "--help" || command == "-h" {
-		fmt.Fprintln(a.out, "Helpin Community\n\nUsage: helpin <command> [options]\nCommands: install, start, stop, restart, status, logs, configure, doctor, backup, restore, upgrade, version, support conversations list, support conversations tasks\n\n"+replyQueueExample+"\n\nCheck for a newer CLI with helpin version --check [--json].\nRun helpin <command> --help for options. Default installation: ~/helpin.\nBackup pauses services; restore uses new volumes. Upgrade requires a compatible release and creates a recovery backup.\nSecrets for install/configure come from --*-file flags (--smtp-password-file, --ai-key-file, --meeting-key-file, --meeting-webhook-secret-file, --google-client-secret-file), the matching HELPIN_* environment variables or hidden prompts, never from command-line values.")
+		fmt.Fprintln(a.out, "Helpin Community\n\nUsage: helpin <command> [options]\nCommands: install, start, stop, restart, status, logs, configure, doctor, backup, restore, upgrade, version, support conversations list, support conversations tasks, docs (read, edit, metadata, social-preview, publish)\n\n"+replyQueueExample+"\n\nCheck for a newer CLI with helpin version --check [--json].\nRun helpin <command> --help for options. Default installation: ~/helpin.\nBackup pauses services; restore uses new volumes. Upgrade requires a compatible release and creates a recovery backup.\nSecrets for install/configure come from --*-file flags (--smtp-password-file, --ai-key-file, --meeting-key-file, --meeting-webhook-secret-file, --google-client-secret-file), the matching HELPIN_* environment variables or hidden prompts, never from command-line values.")
 		return nil
 	}
 	if command == "" {
