@@ -23,7 +23,10 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { ArrowDown01Icon, ArrowRight01Icon, Copy01Icon, Delete01Icon, InformationCircleIcon, Loading01Icon, LockIcon } from '@/lib/icons';
+import {
+  ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon, Delete01Icon,
+  FloppyDiskIcon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon, PencilEdit01Icon, PlusSignIcon, Shield01Icon,
+} from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
   useCreateMCPServicePrincipal,
@@ -522,7 +525,9 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
         <CardHeader>
           <div className="flex items-start justify-between gap-4">
             <div><CardTitle className="text-base">Service accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
-            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!accountsEnabled}>Create service account</Button>
+            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!accountsEnabled}>
+              <PlusSignIcon />Create service account
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -532,7 +537,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
             <EmptyState title="No service accounts" description="Create one for a narrowly scoped workflow that runs without a person signing in." />
           ) : (
             <Table className={SETTINGS_TABLE_CLASS}>
-              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Created by</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Created by</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
                   <TableRow key={principal.id}>
@@ -548,11 +553,15 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                     <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        <Button variant="outline" size="sm" onClick={() => setTokenAccount(principal)}>Tokens</Button>
-                        <Button variant="ghost" size="sm" onClick={() => setAccessId(principal.id)}>View access</Button>
+                        <Button variant="outline" size="sm" onClick={() => setTokenAccount(principal)}>
+                          <Key01Icon />Tokens
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setAccessId(principal.id)}>
+                          <Shield01Icon />View access
+                        </Button>
                         {principal.status === 'active' && (
                           <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void handleRevoke(principal)}>
-                            Revoke account
+                            <CancelCircleIcon />Revoke account
                           </Button>
                         )}
                       </div>
@@ -806,7 +815,12 @@ export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, da
           ) : null}
           <p className="text-xs text-muted-foreground">The token inherits your current Helpin membership and can be revoked immediately.</p>
         </div>
-        <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={() => void submit()} disabled={!name.trim() || toolsets.length === 0 || scopes.length === 0 || create.isPending}>{create.isPending ? <Loading01Icon className="mr-2 h-4 w-4 animate-spin" /> : null}Create</Button></DialogFooter>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={() => void submit()} disabled={!name.trim() || toolsets.length === 0 || scopes.length === 0 || create.isPending}>
+            {create.isPending ? <Loading01Icon className="animate-spin" /> : <PlusSignIcon />}Create
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -883,12 +897,12 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
         {edit && !valid && <p className="text-sm text-muted-foreground">Select at least one toolset and permission. Clear unavailable selections before saving.</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{edit ? 'Cancel' : 'Close'}</Button>
-          {edit ? <Button disabled={!valid || update.isPending} onClick={() => void save()}>Save access</Button> :
+          {edit ? <Button disabled={!valid || update.isPending} onClick={() => void save()}><FloppyDiskIcon />Save access</Button> :
             canEdit && <Button onClick={() => {
               setToolsets(principal.toolsets);
               setScopes(principal.read_only ? principal.scopes.filter((scope) => !isMCPWriteScope(scope)) : principal.scopes);
               setEditing(true);
-            }}>Edit access</Button>}
+            }}><PencilEdit01Icon />Edit access</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -5,7 +5,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useMCPServiceTokens, useRevokeMCPServiceToken, useRotateMCPServiceToken } from '@/hooks/queries/useMCP';
-import { Copy01Icon, PlusSignIcon } from '@/lib/icons';
+import { ArrowReloadHorizontalIcon, CancelCircleIcon, Copy01Icon, PlusSignIcon, Tick01Icon } from '@/lib/icons';
 import type { MCPServicePrincipal, MCPServiceToken, MCPServiceTokenSecret } from '@/lib/mcpTypes';
 
 type Props = {
@@ -92,11 +92,13 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
             <p className="text-sm text-muted-foreground">Save the full token now. After you dismiss it, only the prefix will be visible.</p>
             <code className="block select-all break-all rounded bg-muted p-2 text-sm">{secret.token}</code>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" autoFocus onClick={() => void copySecret()}><Copy01Icon />{copied ? 'Copied' : 'Copy token'}</Button>
+              <Button size="sm" autoFocus onClick={() => void copySecret()}>
+                {copied ? <><Tick01Icon />Copied</> : <><Copy01Icon />Copy token</>}
+              </Button>
               <Button size="sm" variant="outline" onClick={() => {
                 onSecretChange(null);
                 requestAnimationFrame(() => addButton.current?.focus());
-              }}>I saved the token</Button>
+              }}><Tick01Icon />I saved the token</Button>
             </div>
           </section>
         )}
@@ -108,7 +110,7 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
             </Button>}
           </div>
           {tokens.isLoading ? <p role="status">Loading tokens…</p> : tokens.isError ? (
-            <div role="alert">Could not load tokens. <Button variant="link" onClick={() => void tokens.refetch()}>Retry</Button></div>
+            <div role="alert">Could not load tokens. <Button variant="link" onClick={() => void tokens.refetch()}><ArrowReloadHorizontalIcon />Retry</Button></div>
           ) : !tokens.data?.length ? <p className="text-muted-foreground">No tokens have been issued.</p> : (
             <Table aria-label={`Issued tokens for ${principal.name}`}>
               <TableHeader><TableRow><TableHead>Token prefix</TableHead><TableHead className="hidden sm:table-cell">Created</TableHead><TableHead className="hidden sm:table-cell">Last used</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
@@ -130,7 +132,9 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
                     <TableCell className="text-right">
                       {status === 'Active' && <Button size="sm" variant="ghost" className="text-destructive"
                         aria-label={`Revoke token ${tokenLabel(token)}`} disabled={revoke.isPending || Boolean(secret)}
-                        onClick={() => void revokeToken(token)}>Revoke<span className="hidden sm:inline"> token</span></Button>}
+                        onClick={() => void revokeToken(token)}>
+                        <CancelCircleIcon /><span>Revoke<span className="hidden sm:inline"> token</span></span>
+                      </Button>}
                     </TableCell>
                   </TableRow>
                 );
