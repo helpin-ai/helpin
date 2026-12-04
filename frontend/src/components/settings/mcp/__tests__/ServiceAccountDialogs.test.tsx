@@ -5,20 +5,28 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ConfirmProvider } from '@/components/ui/confirm-dialog';
+import { queryKeys } from '@/lib/queryKeys';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { MCPDashboard, MCPServicePrincipal } from '@/lib/mcpTypes';
 
+const getDashboard = vi.fn();
+const updatePolicy = vi.fn();
+const listServiceTokens = vi.fn();
 const createServicePrincipal = vi.fn();
 const updateServiceAccess = vi.fn();
 vi.mock('@/lib/services/mcpService', () => ({
   mcpService: {
+    getDashboard: (...args: unknown[]) => getDashboard(...args),
+    updatePolicy: (...args: unknown[]) => updatePolicy(...args),
+    listServiceTokens: (...args: unknown[]) => listServiceTokens(...args),
     updateServiceAccess: (...args: unknown[]) => updateServiceAccess(...args),
     createServicePrincipal: (...args: unknown[]) => createServicePrincipal(...args),
   },
 }));
 
 import { CreateServiceAccountDialog } from '../CreateServiceAccountDialog';
-import { ServiceAccountAccessDialog } from '../MCPAccessPanel';
+import { MCPAccessPanel, ServiceAccountAccessDialog } from '../MCPAccessPanel';
 
 function dashboard(policy: Partial<MCPDashboard['policy']> = {}): MCPDashboard {
   return {
@@ -54,6 +62,7 @@ describe('Service account dialogs', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
+    updatePolicy.mockReset().mockResolvedValue({ data: null, error: null });
     updateServiceAccess.mockReset();
     updateServiceAccess.mockResolvedValue({ data: null, error: null });
     createServicePrincipal.mockReset();
@@ -67,8 +76,7 @@ describe('Service account dialogs', () => {
     document.body.innerHTML = '';
   });
 
-  function renderDialog(dialog: ReactNode) {
-    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  function renderDialog(dialog: ReactNode, client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })) {
     act(() => root.render(
       <QueryClientProvider client={client}>
         <TooltipProvider>{dialog}</TooltipProvider>
@@ -180,6 +188,83 @@ describe('Service account dialogs', () => {
     created_at: '', updated_at: '', status: 'active', read_only: true, toolsets: ['crm'], scopes: ['helpin.crm.read'],
   };
   const button = (label: string) => Array.from(document.querySelectorAll('button')).find((item) => item.textContent === label);
+
+  function openPanelTab(data: MCPDashboard, tab: string) {
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.mcp.dashboard('ws-1'), data);
+    getDashboard.mockResolvedValue({ data, error: null });
+    renderDialog(<ConfirmProvider><MCPAccessPanel workspaceId="ws-1" workspaceName="Test" /></ConfirmProvider>, client);
+    act(() => button(tab)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+  }
+
+  async function tooltip(trigger: HTMLElement) {
+    await act(async () => trigger.focus());
+    return document.getElementById(trigger.getAttribute('aria-describedby')!)?.textContent;
+  }
+
+  it('explains unmet requirements on the disabled create button', async () => {
+    render(dashboard());
+    const trigger = button('Create service account')!.parentElement!;
+    expect(await tooltip(trigger)).toBe('Enter an account name.');
+    click('crm.read');
+    click('context.read');
+    expect(await tooltip(trigger)).toBe('Enter a name and select at least one permission.');
+    typeName('Reporting');
+    expect(await tooltip(trigger)).toBe('Select at least one permission.');
+    click('context.read');
+    expect(button('Create service account')!.disabled).toBe(false);
+  });
+
+  it('confirms the impact of switching off service accounts before saving', async () => {
+    openPanelTab(dashboard(), 'Permissions');
+    const toggle = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Allow service accounts"]')!;
+    act(() => toggle.click());
+    act(() => button('Save permissions')!.click());
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Existing tokens will stop working');
+    await act(async () => button('Cancel')!.click());
+    expect(updatePolicy).not.toHaveBeenCalled();
+    act(() => button('Save permissions')!.click());
+    await act(async () => button('Save and turn off service accounts')!.click());
+    expect(updatePolicy).toHaveBeenCalledWith('ws-1', expect.objectContaining({ service_accounts_enabled: false }));
+  });
+
+  it('enables service accounts without a shutdown warning', async () => {
+    openPanelTab(dashboard({ service_accounts_enabled: false }), 'Permissions');
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Allow service accounts"]')!.click());
+    await act(async () => button('Save permissions')!.click());
+    expect(updatePolicy).toHaveBeenCalledWith('ws-1', expect.objectContaining({ service_accounts_enabled: true }));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it.each([true, false])('explains each status with workspace access enabled = %s', async (enabled) => {
+    const data = dashboard({ service_accounts_enabled: enabled });
+    const expires_at = '2020-01-01T00:00:00Z';
+    data.service_principals = [account, { ...account, id: 'expired', expires_at }, { ...account, id: 'revoked', status: 'revoked', expires_at }];
+    openPanelTab(data, 'Service accounts');
+    const reason = 'Turn on “Allow service accounts” under Permissions.';
+    const liveStatus = enabled ? 'Active' : 'Paused';
+    const create = button('Create service account')!;
+    expect(create.disabled).toBe(!enabled);
+    if (!enabled) expect(await tooltip(create.parentElement!)).toBe(reason);
+    const badges = Array.from(container.querySelectorAll<HTMLElement>('tbody td:nth-child(5) [data-slot="tooltip-trigger"]'));
+    expect(badges.map(el => el.textContent)).toEqual([liveStatus, 'Expired', 'Revoked']);
+    expect(await tooltip(badges[0])).toBe(enabled ? 'Ready to use with a valid token.' : reason);
+    expect(await tooltip(badges[1])).toContain('account expired');
+    expect(await tooltip(badges[2])).toContain('account was revoked');
+
+    const token = { service_principal_id: account.id, created_at: expires_at };
+    listServiceTokens.mockResolvedValue({ data: [
+      { ...token, id: 'one' }, { ...token, id: 'two', expires_at }, { ...token, id: 'three', revoked_at: expires_at },
+    ], error: null });
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Manage tokens for Reports"]')!.click());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const tokenBadges = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] tbody td:nth-child(4) [data-slot="tooltip-trigger"]'));
+    expect(tokenBadges.map(el => el.textContent)).toEqual([liveStatus, 'Expired', 'Revoked']);
+    expect(await tooltip(tokenBadges[0])).toBe(enabled ? 'Ready to use.' : reason);
+    expect(await tooltip(tokenBadges[1])).toContain('expiration date');
+    expect(await tooltip(tokenBadges[2])).toContain('permanently revoked');
+    expect(document.querySelector('[role="dialog"] button[aria-label^="Revoke token"]')).toBeTruthy();
+  });
 
   it('edits the stored grant without adding other policy defaults', async () => {
     renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={dashboard()} principal={account} onClose={vi.fn()} />);

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { useCreateMCPServicePrincipal } from '@/hooks/queries/useMCP';
-import { Loading01Icon, PlusSignIcon } from '@/lib/icons';
+import { CreateServiceAccountButton } from './CreateServiceAccountButton';
 import { accessGrant, changePermission, permissionGroups } from './serviceAccountPermissions';
 import { ServiceAccountPermissionRows } from './ServiceAccountPermissionRows';
 import type { MCPDashboard, MCPServicePrincipal, MCPServiceTokenSecret } from '@/lib/mcpTypes';
@@ -26,6 +26,13 @@ export function CreateServiceAccountDialog({ onOpenChange, workspaceId, dashboar
     .filter(option => !option.restriction && !option.sensitive).map(option => option.scope));
   const scopes = permissions.filter(option => !option.restriction && selected.includes(option.scope)).map(option => option.scope);
   const create = useCreateMCPServicePrincipal(workspaceId);
+
+  let disabledReason: string | undefined;
+  if (create.isPending) disabledReason = 'Creating the service account…';
+  else if (!permissions.some(option => !option.restriction)) disabledReason = 'No permissions are available to grant.';
+  else if (!name.trim() && !scopes.length) disabledReason = 'Enter a name and select at least one permission.';
+  else if (!name.trim()) disabledReason = 'Enter an account name.';
+  else if (!scopes.length) disabledReason = 'Select at least one permission.';
 
   async function submit() {
     try {
@@ -57,12 +64,10 @@ export function CreateServiceAccountDialog({ onOpenChange, workspaceId, dashboar
             onChange={(group, scope, checked) => setSelected(current => changePermission(current, group, scope, checked))} />
         </div>
         <div className="border-t pt-3">
-          {!scopes.length && <p className="mb-2 text-sm text-muted-foreground">Select at least one permission.</p>}
+          {!scopes.length && <p className="mb-2 text-sm text-muted-foreground">{disabledReason}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button disabled={!name.trim() || !scopes.length || create.isPending} onClick={() => void submit()}>
-              {create.isPending ? <Loading01Icon className="animate-spin" /> : <PlusSignIcon />}Create service account
-            </Button>
+            <CreateServiceAccountButton disabledReason={disabledReason} pending={create.isPending} onClick={() => void submit()} />
           </DialogFooter>
         </div>
       </DialogContent>

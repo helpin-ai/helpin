@@ -4,6 +4,9 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useNow } from '@/hooks/useNow';
+import { ServiceAccountStatusBadge } from './ServiceAccountStatusBadge';
+import { serviceAccountStatus } from './serviceAccountStatus';
 import { useMCPServiceTokens, useRevokeMCPServiceToken, useRotateMCPServiceToken } from '@/hooks/queries/useMCP';
 import { ArrowReloadHorizontalIcon, CancelCircleIcon, Copy01Icon, PlusSignIcon, Tick01Icon } from '@/lib/icons';
 import type { MCPServicePrincipal, MCPServiceToken, MCPServiceTokenSecret } from '@/lib/mcpTypes';
@@ -11,7 +14,7 @@ import type { MCPServicePrincipal, MCPServiceToken, MCPServiceTokenSecret } from
 type Props = {
   workspaceId: string;
   principal: MCPServicePrincipal;
-  accountsEnabled: boolean;
+  restriction?: string;
   secret: MCPServiceTokenSecret | null;
   onSecretChange: (secret: MCPServiceTokenSecret | null) => void;
   onClose: () => void;
@@ -26,20 +29,20 @@ function timestamp(value: string) {
   return <time dateTime={value} title={date.toLocaleString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time>;
 }
 
-export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEnabled, secret, onSecretChange, onClose }: Props) {
+export function ServiceAccountTokensDialog({ workspaceId, principal, restriction, secret, onSecretChange, onClose }: Props) {
   const tokens = useMCPServiceTokens(workspaceId, principal.id, true);
   const issue = useRotateMCPServiceToken(workspaceId, principal.id);
   const revoke = useRevokeMCPServiceToken(workspaceId, principal.id);
   const confirm = useConfirm();
   const [copied, setCopied] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const expired = Boolean(principal.expires_at && Date.parse(principal.expires_at) <= Date.now());
-  const canIssue = accountsEnabled && principal.status === 'active' && !expired;
+  const now = useNow();
+  const accountStatus = serviceAccountStatus(principal, restriction, now);
+  const canIssue = accountStatus.label === 'Active';
   const keepOpen = Boolean(secret) || issue.isPending;
-  let description = 'Each token uses this account’s permissions. Adding a token keeps existing tokens active.';
-  if (principal.status === 'revoked') description = 'This account was revoked. Its tokens and activity history are still available for review.';
-  else if (expired) description = 'This account has expired. Its tokens can no longer be used.';
-  else if (!accountsEnabled) description = 'Service account access is disabled. You can still review and revoke issued tokens.';
+  const description = canIssue
+    ? 'Each token uses this account’s permissions. Adding a token keeps existing tokens active.'
+    : accountStatus.hint;
 
   async function addToken() {
     try {
@@ -55,7 +58,7 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
   async function revokeToken(token: MCPServiceToken) {
     if (!await confirm({
       title: `Revoke ${tokenLabel(token)}?`,
-      description: `Workflows using this token for ${principal.name} will lose access immediately. Other active tokens will keep working.`,
+      description: `Workflows will permanently lose access through this token for ${principal.name}.`,
       confirmText: 'Revoke token',
       variant: 'destructive',
     })) return;
@@ -115,8 +118,7 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
             <Table aria-label={`Issued tokens for ${principal.name}`}>
               <TableHeader><TableRow><TableHead>Token prefix</TableHead><TableHead className="hidden sm:table-cell">Created</TableHead><TableHead className="hidden sm:table-cell">Last used</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
               <TableBody>{tokens.data.map((token) => {
-                const status = token.revoked_at || principal.status === 'revoked' ? 'Revoked' :
-                  expired || (token.expires_at && Date.parse(token.expires_at) <= Date.now()) ? 'Expired' : 'Active';
+                const status = serviceAccountStatus(principal, restriction, now, token);
                 return (
                   <TableRow key={token.id}>
                     <TableCell>
@@ -128,9 +130,9 @@ export function ServiceAccountTokensDialog({ workspaceId, principal, accountsEna
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">{timestamp(token.created_at)}</TableCell>
                     <TableCell className="hidden sm:table-cell">{token.last_used_at ? timestamp(token.last_used_at) : 'Never'}</TableCell>
-                    <TableCell>{status}</TableCell>
+                    <TableCell><ServiceAccountStatusBadge status={status} /></TableCell>
                     <TableCell className="text-right">
-                      {status === 'Active' && <Button size="sm" variant="ghost" className="text-destructive"
+                      {(status.label === 'Active' || status.label === 'Paused') && <Button size="sm" variant="ghost" className="text-destructive"
                         aria-label={`Revoke token ${tokenLabel(token)}`} disabled={revoke.isPending || Boolean(secret)}
                         onClick={() => void revokeToken(token)}>
                         <CancelCircleIcon /><span>Revoke<span className="hidden sm:inline"> token</span></span>
