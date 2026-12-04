@@ -169,6 +169,75 @@ func TestMCPCreateServicePrincipalPreservesWritableGrant(t *testing.T) {
 	}
 }
 
+func TestMCPServiceAccessUpdateAndAttribution(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	ctx := context.Background()
+	principal := &model.MCPServicePrincipal{
+		ID: "account", WorkspaceID: "workspace", Name: "Reports",
+		CreatedBy: "creator", ActorUserID: "actor", ReadOnly: true,
+	}
+	if err := repo.db.Exec("INSERT INTO users (id, full_name, email) VALUES (?, ?, ?)", "creator", "Test Creator", "creator@example.test").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateServicePrincipal(ctx, principal); err != nil {
+		t.Fatal(err)
+	}
+	toolsets := json.RawMessage(`["pm"]`)
+	scopes := json.RawMessage(`["helpin.pm.read","helpin.pm.write"]`)
+	if err := repo.UpdateServiceAccess(ctx, "another-workspace", principal.ID, toolsets, scopes, false); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("cross-workspace edit returned %v", err)
+	}
+	if err := repo.UpdateServiceAccess(ctx, principal.WorkspaceID, principal.ID, toolsets, scopes, false); err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := repo.ListServicePrincipals(ctx, principal.WorkspaceID)
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("list accounts: %v, %v", accounts, err)
+	}
+	account := accounts[0]
+	if account.ReadOnly || string(account.Scopes) != string(scopes) || string(account.Toolsets) != string(toolsets) || account.CreatedByName != "Test Creator" || account.ActorUserID != principal.ActorUserID {
+		t.Fatalf("unexpected updated account: %+v", account)
+	}
+	if err := repo.db.Exec("UPDATE mcp_service_principals SET status = 'revoked' WHERE id = ?", account.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateServiceAccess(ctx, principal.WorkspaceID, principal.ID, toolsets, scopes, false); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("revoked account edit returned %v", err)
+	}
+}
+
+func TestMCPServiceTokenInventorySurvivesRevocation(t *testing.T) {
+	repo := setupMCPRepositoryTest(t)
+	ctx := context.Background()
+	account := model.MCPServicePrincipal{ID: "reports", WorkspaceID: "workspace", ActorUserID: "creator", CreatedBy: "creator"}
+	if err := repo.CreateServicePrincipal(ctx, &account); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"first", "second"} {
+		token := model.MCPServiceToken{ID: id, ServicePrincipalID: account.ID, TokenPrefix: "prefix-" + id, TokenHash: "hash-" + id, CreatedBy: account.CreatedBy}
+		if err := repo.CreateServiceToken(ctx, &token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.RevokeServiceToken(ctx, account.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := repo.ListServiceTokens(ctx, account.ID)
+	if err != nil || len(tokens) != 2 || tokens[0].ID != "second" || tokens[0].RevokedAt != nil || tokens[1].RevokedAt == nil {
+		t.Fatalf("expected newest token active and original token revoked, err = %v", err)
+	}
+	if err := repo.RevokeServicePrincipal(ctx, account.WorkspaceID, account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateServiceToken(ctx, &model.MCPServiceToken{ID: "third", ServicePrincipalID: account.ID}); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("token creation for revoked account returned %v", err)
+	}
+	tokens, err = repo.ListServiceTokens(ctx, account.ID)
+	if err != nil || len(tokens) != 2 || tokens[0].RevokedAt == nil || tokens[1].RevokedAt == nil {
+		t.Fatalf("expected both revoked tokens in inventory, err = %v", err)
+	}
+}
+
 func TestMCPAgentRunSafetyCounts(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	ctx := context.Background()
@@ -203,7 +272,7 @@ func TestMCPServiceLastUsedAcrossTokens(t *testing.T) {
 	ctx := context.Background()
 	for _, sql := range []string{
 		"INSERT INTO mcp_service_principals (id, actor_user_id, workspace_id, scopes, toolsets) VALUES ('account', 'user', 'ws', CAST('[]' AS BLOB), CAST('[]' AS BLOB))",
-		"INSERT INTO mcp_service_tokens (id, service_principal_id) VALUES ('first', 'account'), ('second', 'account')",
+		"INSERT INTO mcp_service_tokens (id, service_principal_id, token_prefix, token_hash, created_by, created_at) VALUES ('first', 'account', 'one', 'hash-one', 'u', CURRENT_TIMESTAMP), ('second', 'account', 'two', 'hash-two', 'u', CURRENT_TIMESTAMP)",
 	} {
 		if err := repo.db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
@@ -242,7 +311,7 @@ func TestMCPConnectionsShowAuthorizingWorkspaceMember(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	ctx := context.Background()
 	for _, statement := range []string{
-		"INSERT INTO users VALUES ('u1', 'Profile one'), ('u2', 'Profile two')",
+		"INSERT INTO users (id, full_name) VALUES ('u1', 'Profile one'), ('u2', 'Profile two')",
 		"INSERT INTO workspace_members VALUES ('ws', 'u1', 'Team alias'), ('other', 'u1', 'Other alias')",
 	} {
 		if err := repo.db.Exec(statement).Error; err != nil {
@@ -280,10 +349,11 @@ func TestMCPConnectionsShowAuthorizingWorkspaceMember(t *testing.T) {
 func TestMCPActivityAttribution(t *testing.T) {
 	repo := setupMCPRepositoryTest(t)
 	for _, sql := range []string{
-		"INSERT INTO users VALUES ('u', 'Member')",
+		"INSERT INTO users (id, full_name) VALUES ('u', 'Member')",
 		"INSERT INTO workspace_members VALUES ('ws','u','Team member'), ('other','u','Other alias')",
 		`INSERT INTO mcp_audit_events (id, workspace_id, user_id, event_type, outcome, created_at, client_name, service_principal_id) VALUES
 			('b', 'ws', 'u', 'token.refreshed', 'success', CURRENT_TIMESTAMP, 'App', NULL),
+			('e', 'ws', 'u', 'service_token.revoked', 'success', CURRENT_TIMESTAMP, 'Automation', 'sp'),
 			('c', 'ws', 'u', 'service_principal.created', 'success', CURRENT_TIMESTAMP, 'Automation', 'sp'),
 			('d', 'other', 'u', 'tool.call', 'success', CURRENT_TIMESTAMP, 'Other', NULL)`,
 	} {
@@ -301,7 +371,7 @@ func TestMCPActivityAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	events, err := repo.ListAuditEvents(ctx, "ws", 50)
-	if err != nil || len(events) != 3 {
+	if err != nil || len(events) != 4 {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
 	for _, event := range events {
@@ -322,15 +392,15 @@ func setupMCPRepositoryTest(t *testing.T) *MCPRepository {
 		t.Fatalf("open sqlite: %v", err)
 	}
 	statements := []string{
+		`CREATE TABLE users (id text primary key, full_name text, email text)`,
 		`CREATE TABLE mcp_workspace_policies (workspace_id text primary key, enabled boolean not null default true, enforce_read_only boolean not null default true, service_accounts_enabled boolean not null default false, allowed_toolsets text not null default '[]', allowed_scopes text not null default '[]', updated_by text, created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
 		`CREATE TABLE mcp_oauth_authorization_codes (id text primary key, code_hash text unique not null, connection_id text not null, client_id text not null, redirect_uri text not null, code_challenge text not null, code_challenge_method text not null, expires_at datetime not null, consumed_at datetime, created_at datetime)`,
 		`CREATE TABLE mcp_refresh_tokens (id text primary key, token_hash text unique not null, family_id text not null, connection_id text not null, expires_at datetime not null, consumed_at datetime, revoked_at datetime, replaced_by_id text, created_at datetime)`,
-		`CREATE TABLE users (id text primary key, full_name text)`,
 		`CREATE TABLE workspace_members (workspace_id text, user_id text, display_name text)`,
-		`CREATE TABLE mcp_service_tokens (id text primary key, service_principal_id text, last_used_at datetime)`,
 		`CREATE TABLE mcp_audit_events (id text primary key, workspace_id text not null, user_id text, service_principal_id text, client_name text, access_route text, request_client text, event_type text not null, tool_name text, outcome text not null, connection_id text, reason_code text, request_hash text, result_hash text, duration_ms integer, created_at datetime not null)`,
 		`CREATE TABLE mcp_connections (id text primary key, workspace_id text not null default '', user_id text not null, client_id text not null default '', client_name text not null default '', scopes text not null default '[]', toolsets text not null default '[]', read_only boolean not null default true, status text not null default 'active', token_version integer not null default 1, last_used_at datetime, revoked_at datetime, revoked_by text, created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
 		`CREATE TABLE mcp_service_principals (id text primary key, workspace_id text not null default '', name text not null default '', description text, actor_user_id text not null, scopes text not null default '[]', toolsets text not null default '[]', read_only boolean not null default true, status text not null default 'active', expires_at datetime, last_used_at datetime, revoked_at datetime, created_by text not null default '', created_at datetime not null default current_timestamp, updated_at datetime not null default current_timestamp)`,
+		`CREATE TABLE mcp_service_tokens (id text primary key, service_principal_id text not null, token_prefix text not null, token_hash text not null, created_by text not null, created_at datetime not null, expires_at datetime, revoked_at datetime, last_used_at datetime)`,
 		`CREATE TABLE agent_runs (id text primary key, status text not null)`,
 		`CREATE TABLE mcp_agent_run_attributions (run_id text primary key, workspace_id text not null, connection_id text, service_principal_id text)`,
 	}

@@ -153,12 +153,12 @@ func (s *DocsVersionService) Revert(ctx context.Context, documentID, versionID, 
 }
 
 // UpdateLabel renames the label of a manual version snapshot. System labels cannot be renamed.
-func (s *DocsVersionService) UpdateLabel(ctx context.Context, versionID string, label *string) (*model.DocsVersion, error) {
+func (s *DocsVersionService) UpdateLabel(ctx context.Context, documentID, versionID string, label *string) (*model.DocsVersion, error) {
 	version, err := s.versionRepo.GetByID(ctx, versionID)
 	if err != nil {
 		return nil, err
 	}
-	if version == nil {
+	if version == nil || version.DocumentID != documentID {
 		return nil, fmt.Errorf("version not found")
 	}
 	if version.VersionType != model.VersionTypeManual {

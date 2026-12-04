@@ -27,7 +27,7 @@ def select(paths, all_checks=False):
         matches = {
             'server': server,
             'frontend': frontend,
-            'admin': path.startswith(('apps/admin/', 'frontend/src/index.css')),
+            'admin': path.startswith(('frontend/', 'packages/')),
             'packages': path.startswith(('packages/', 'ops/widget-smoke/', 'scripts/monitoring/')),
             'helpcenter': path.startswith(('help-center/', 'packages/shared/', 'packages/widget-core/')),
             'desktop': path.startswith(('apps/support-desktop/', 'frontend/', 'packages/')),

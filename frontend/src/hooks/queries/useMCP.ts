@@ -7,6 +7,8 @@ import type {
   MCPAuthorizationQuery,
   MCPAuthorizationRequest,
   MCPDashboard,
+  MCPServiceAccess,
+  MCPServiceToken,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
 
@@ -89,7 +91,16 @@ export function useMCPActivity(workspaceId: string, enabled: boolean) {
 export function useCreateMCPServicePrincipal(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: async (request: CreateMCPServicePrincipalRequest) => unwrap(await mcpService.createServicePrincipal(workspaceId, request)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.root(workspaceId) }),
+  });
+}
+
+export function useUpdateMCPServiceAccess(workspaceId: string, principalId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (request: MCPServiceAccess) => unwrap(await mcpService.updateServiceAccess(workspaceId, principalId, request)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.root(workspaceId) }),
   });
 }
@@ -113,8 +124,15 @@ export function useMCPServiceTokens(workspaceId: string, principalId: string, en
 export function useRotateMCPServiceToken(workspaceId: string, principalId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: async () => unwrap(await mcpService.rotateServiceToken(workspaceId, principalId)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.serviceTokens(workspaceId, principalId) }),
+    onSuccess: ({ record }) => {
+      const key = queryKeys.mcp.serviceTokens(workspaceId, principalId);
+      queryClient.setQueryData<MCPServiceToken[]>(key, (tokens) =>
+        tokens && [record, ...tokens.filter((token) => token.id !== record.id)]);
+      void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mcp.activity(workspaceId) });
+    },
   });
 }
 
@@ -122,7 +140,10 @@ export function useRevokeMCPServiceToken(workspaceId: string, principalId: strin
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (tokenId: string) => unwrap(await mcpService.revokeServiceToken(workspaceId, principalId, tokenId)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcp.serviceTokens(workspaceId, principalId) }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.mcp.serviceTokens(workspaceId, principalId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.mcp.activity(workspaceId) }),
+    ]),
   });
 }
 

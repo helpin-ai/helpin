@@ -33,8 +33,11 @@ export default function JoinWorkspace() {
 
   const loginRedirect = `/login?redirect=/join/${token}` as string;
 
-  const handleSwitchAccount = () => {
-    clearClientSession();
+  const handleSwitchAccount = async () => {
+    try { await clearClientSession(); } catch {
+      setError("Could not end the current session. Please retry.");
+      return;
+    }
     useAuthStore.setState({ user: null, loading: false, serverUnreachable: false });
     window.location.assign(loginRedirect);
   };

@@ -130,6 +130,7 @@ type MCPServicePrincipal struct {
 	LastUsedAt        *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt         *time.Time `json:"revoked_at,omitempty"`
 	CreatedBy         string     `json:"created_by" gorm:"type:uuid;not null"`
+	CreatedByName     string     `json:"created_by_name,omitempty" gorm:"->;-:migration"`
 	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt         time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
 }
@@ -261,6 +262,13 @@ type CreateMCPServicePrincipalRequest struct {
 	Toolsets    []string   `json:"toolsets"`
 	ReadOnly    bool       `json:"read_only"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+}
+
+// UpdateMCPServiceAccessRequest replaces the grant on an existing account.
+type UpdateMCPServiceAccessRequest struct {
+	Scopes   []string `json:"scopes"`
+	Toolsets []string `json:"toolsets"`
+	ReadOnly *bool    `json:"read_only"`
 }
 
 // MCPServiceTokenSecret is returned once when a service token is created or rotated.

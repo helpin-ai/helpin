@@ -180,7 +180,11 @@ func TestPMAttachmentService_ContentURLReturnsFreshDownloadURL(t *testing.T) {
 
 	seedEditorUploadAttachment(t, db, "attachment-content", workspaceID, workspaceID, userID)
 
-	got, err := svc.ContentURL(ctx, "attachment-content")
+	attachment, err := svc.UploadedAttachment(ctx, "attachment-content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.ContentURL(ctx, attachment)
 	if err != nil {
 		t.Fatalf("ContentURL: %v", err)
 	}
@@ -198,7 +202,7 @@ func TestPMAttachmentRepository_ReassignToEntity(t *testing.T) {
 
 	seedEditorUploadAttachment(t, db, "attachment-1", workspaceID, workspaceID, userID)
 
-	if err := repo.ReassignToEntity(ctx, []string{"attachment-1"}, "objective", "objective-1"); err != nil {
+	if err := repo.ReassignToEntity(ctx, workspaceID, userID, []string{"attachment-1"}, "objective", "objective-1"); err != nil {
 		t.Fatalf("ReassignToEntity: %v", err)
 	}
 
@@ -225,7 +229,7 @@ func TestPMAttachmentRepository_ReassignToEntityErrorsWhenAnyIDIsMissing(t *test
 
 	seedEditorUploadAttachment(t, db, "attachment-present", workspaceID, workspaceID, userID)
 
-	if err := repo.ReassignToEntity(ctx, []string{"attachment-present", "attachment-missing"}, "comment", "comment-1"); err == nil {
+	if err := repo.ReassignToEntity(ctx, workspaceID, userID, []string{"attachment-present", "attachment-missing"}, "comment", "comment-1"); err == nil {
 		t.Fatal("expected missing attachment to fail reassignment")
 	}
 
@@ -266,7 +270,7 @@ func TestPMAttachmentRepository_CloneUploadedFromEntityToEntity(t *testing.T) {
 		now,
 	)
 
-	cloned, err := repo.CloneUploadedFromEntityToEntity(ctx, "task_template", "template-1", "task", "task-1")
+	cloned, err := repo.CloneUploadedFromEntityToEntity(ctx, workspaceID, "task_template", "template-1", "task", "task-1")
 	if err != nil {
 		t.Fatalf("CloneUploadedFromEntityToEntity: %v", err)
 	}
@@ -283,7 +287,7 @@ func TestPMAttachmentRepository_CloneUploadedFromEntityToEntity(t *testing.T) {
 		t.Fatalf("storage_key = %q, want shared key", cloned[0].StorageKey)
 	}
 
-	templateAttachments, err := repo.List(ctx, "task_template", "template-1")
+	templateAttachments, err := repo.List(ctx, workspaceID, "task_template", "template-1")
 	if err != nil {
 		t.Fatalf("List template: %v", err)
 	}
@@ -300,7 +304,7 @@ func TestPMAttachmentRepository_DeleteEditorUploadOnlyRemovesEditorUploads(t *te
 
 	seedEditorUploadAttachment(t, db, "attachment-editor-upload", workspaceID, workspaceID, userID)
 	seedEditorUploadAttachment(t, db, "attachment-comment", workspaceID, workspaceID, userID)
-	if err := repo.ReassignToEntity(ctx, []string{"attachment-comment"}, "comment", "comment-1"); err != nil {
+	if err := repo.ReassignToEntity(ctx, workspaceID, userID, []string{"attachment-comment"}, "comment", "comment-1"); err != nil {
 		t.Fatalf("ReassignToEntity: %v", err)
 	}
 
@@ -371,7 +375,7 @@ func TestPMAttachmentService_DeleteEntityAttachmentStillRequiresUploader(t *test
 	ctx := context.Background()
 
 	seedEditorUploadAttachment(t, db, "attachment-on-comment", workspaceID, workspaceID, userID)
-	if err := repo.ReassignToEntity(ctx, []string{"attachment-on-comment"}, "comment", "comment-1"); err != nil {
+	if err := repo.ReassignToEntity(ctx, workspaceID, userID, []string{"attachment-on-comment"}, "comment", "comment-1"); err != nil {
 		t.Fatalf("ReassignToEntity: %v", err)
 	}
 

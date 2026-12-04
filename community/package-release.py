@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='community-bundle-') as temporary:
     # useful for source builds only and cannot override these digest locks.
     template = (community / '.env.example').read_text()
     (community / '.env.example').write_text(re.sub(r'^(HELPIN_VERSION|AGENT_RUNTIME_VERSION)=.*\n', '', template, flags=re.M))
-    for name in (*license_files, 'ROADMAP.md', 'SECURITY.md'):
+    for name in (*license_files, 'ROADMAP.md', 'SECURITY.md', 'docs/api/openapi.json'):
         (bundle / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / name, bundle / name)
     (bundle / 'release-evidence').mkdir()

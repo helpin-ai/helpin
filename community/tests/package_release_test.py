@@ -18,7 +18,7 @@ class ReleasePackageTest(unittest.TestCase):
             shutil.copytree(source / 'community', root / 'community', ignore=shutil.ignore_patterns('.env', 'apps.json', 'backups', '__pycache__', 'release-artifacts'))
             shutil.copytree(source / 'docs/community', root / 'docs/community')
             license_files = ('LICENSE', 'LICENSE-AGPL-3.0', 'LICENSE-APACHE-2.0', 'ee/LICENSE')
-            for name in (*license_files, 'ROADMAP.md', 'SECURITY.md'):
+            for name in (*license_files, 'ROADMAP.md', 'SECURITY.md', 'docs/api/openapi.json'):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source / name, root / name)
             artifacts = root / 'release-artifacts'
@@ -54,7 +54,7 @@ class ReleasePackageTest(unittest.TestCase):
                 self.assertEqual(metadata['upgrade_evidence'], 'https://example.test/upgrade-recovery')
                 names = package.getnames()
                 self.assertIn('helpin-community/docs/community/troubleshooting.md', names)
-                for name in license_files:
+                for name in (*license_files, 'docs/api/openapi.json'):
                     self.assertEqual(package.extractfile('helpin-community/' + name).read(),
                                      (source / name).read_bytes())
                 self.assertFalse(any(Path(name).name in ('.env', 'apps.json', 'PUBLICATION.md', 'implementation-status.md', 'development.md') for name in names))

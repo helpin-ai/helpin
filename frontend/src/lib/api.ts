@@ -1,7 +1,10 @@
+import { toast } from 'sonner'
 import {
   configureSupportApi,
   createApiClient,
   fetchWithSessionAuth,
+  IMPERSONATION_READ_ONLY_MESSAGE,
+  setImpersonationReadOnlyHandler,
   setupVisibilityRefresh as setupSharedVisibilityRefresh,
   startTokenRefreshTimer as startSharedTokenRefreshTimer,
   stopTokenRefreshTimer as stopSharedTokenRefreshTimer,
@@ -21,6 +24,8 @@ const handleUnauthorized = () => {
 
 export const api = createApiClient(API_BASE, { onUnauthorized: handleUnauthorized })
 configureSupportApi(api)
+// One toast, however many writes a view-as tab tries.
+setImpersonationReadOnlyHandler(() => toast.error(IMPERSONATION_READ_ONLY_MESSAGE, { id: 'impersonation-read-only' }))
 
 export function startTokenRefreshTimer(): void {
   startSharedTokenRefreshTimer(API_BASE)

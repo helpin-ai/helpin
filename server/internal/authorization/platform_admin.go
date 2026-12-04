@@ -21,6 +21,12 @@ func RequirePlatformAdmin(next http.Handler) http.Handler {
 			writePlatformAdminError(w, http.StatusForbidden, "platform admin access required", "platform_admin_required")
 			return
 		}
+		// The claim is minted at sign-in; the account check sees a demotion to
+		// support (or a revoked admin) within seconds.
+		if status, ok := middleware.AccountStatusFrom(r.Context()); ok && !status.PlatformOperator {
+			writePlatformAdminError(w, http.StatusForbidden, "platform admin access required", "platform_admin_required")
+			return
+		}
 
 		next.ServeHTTP(w, r)
 	})

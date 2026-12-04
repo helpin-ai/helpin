@@ -3796,6 +3796,524 @@
         "x-helpin-mcp-tool": "read_document",
         "x-helpin-scope": "helpin.docs.read",
         "x-helpin-toolset": "docs"
+      },
+      "patch": {
+        "description": "Atomically apply up to 20 targeted document edits against expected_version from a read. Prefer this for wording changes, section replacements, and inserting multiple blocks. Targets refer to the same original snapshot. Preserve surrounding rich content; do not rewrite the full document for a local edit. On conflict nothing is applied: reread affected content. Returns committed version and changed block revisions; never repeat a successful edit merely to retrieve its result.\n\n**Required scope:** `helpin.docs.write`. Write operations are unavailable to read-only tokens.",
+        "operationId": "editDocument",
+        "parameters": [
+          {
+            "description": "Document ID to edit.",
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_version": {
+                    "description": "Exact document version returned by read_document or get_document_blocks.",
+                    "type": "string"
+                  },
+                  "operations": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "block_id": {
+                              "description": "Exact block ID from read_document or get_document_blocks in the expected_version snapshot.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "new_text": {
+                              "description": "Replacement text; an empty string removes the match.",
+                              "type": "string"
+                            },
+                            "old_text": {
+                              "description": "Exact text matching once within a paragraph or code block. May span adjacent formatting nodes, never embedded objects or paragraph boundaries.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": {
+                              "enum": [
+                                "replace_text"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "block_id",
+                            "old_text",
+                            "new_text"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "content": {
+                              "description": "Markdown or an array of complete TipTap blocks. Range replacement creates new block IDs.",
+                              "oneOf": [
+                                {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "items": {
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "end_block_id": {
+                              "description": "Last block of the inclusive range.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "start_block_id": {
+                              "description": "First block of the inclusive range, from the same snapshot.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": {
+                              "enum": [
+                                "replace_range"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "start_block_id",
+                            "end_block_id",
+                            "content"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "end_block_id": {
+                              "description": "Last block of the inclusive range.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "start_block_id": {
+                              "description": "First block of the inclusive range, from the same snapshot.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": {
+                              "enum": [
+                                "delete_range"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "start_block_id",
+                            "end_block_id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "before_block_id": {
+                              "description": "Exact insertion anchor block ID from the same snapshot.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "content": {
+                              "description": "Markdown or an array of complete TipTap blocks. Range replacement creates new block IDs.",
+                              "oneOf": [
+                                {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "items": {
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "type": {
+                              "enum": [
+                                "insert"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "before_block_id",
+                            "content"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "after_block_id": {
+                              "description": "Exact insertion anchor block ID from the same snapshot.",
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "content": {
+                              "description": "Markdown or an array of complete TipTap blocks. Range replacement creates new block IDs.",
+                              "oneOf": [
+                                {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "items": {
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "type": {
+                              "enum": [
+                                "insert"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "after_block_id",
+                            "content"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "content": {
+                              "description": "Markdown or an array of complete TipTap blocks. Range replacement creates new block IDs.",
+                              "oneOf": [
+                                {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "items": {
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "position": {
+                              "enum": [
+                                "start",
+                                "end"
+                              ],
+                              "type": "string"
+                            },
+                            "type": {
+                              "enum": [
+                                "insert"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "position",
+                            "content"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "operations"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Edit document content",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "edit_document",
+        "x-helpin-scope": "helpin.docs.write",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/documents/{document_id}/help-center": {
+      "get": {
+        "description": "Return a document's Help Center state: live slug, live time, unpublished changes, social preview metadata, and reader feedback (helpful, not helpful, views).\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "getHelpCenterArticle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Get Help Center article state and metadata",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "get_help_center_article",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      },
+      "patch": {
+        "description": "Set the social preview title, description, image URL, and image alt text for a Help Center article. Omit a field to keep it; null clears it. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "updateHelpCenterArticleMetadata",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "og_description": {
+                    "description": "Social preview description.",
+                    "maxLength": 500,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "og_image_alt": {
+                    "description": "Alt text for the social preview image.",
+                    "maxLength": 300,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "og_image_url": {
+                    "description": "HTTPS image URL for social previews.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "og_title": {
+                    "description": "Social preview title.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Update Help Center social preview metadata",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "update_help_center_article_metadata",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
       }
     },
     "/documents/{document_id}/move": {
@@ -4749,6 +5267,18 @@
       "get": {
         "description": "Return the connected user or service identity, workspace, role, scopes, toolsets, modules, and Helpin URL.\n\n**Required scope:** `helpin.context.read`.",
         "operationId": "getCurrentContext",
+        "parameters": [
+          {
+            "description": "Pass the revision shown in this tool’s description, if present, to check for updated tools.",
+            "in": "query",
+            "name": "known_catalog_revision",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

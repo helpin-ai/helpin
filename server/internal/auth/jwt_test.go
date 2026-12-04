@@ -120,7 +120,7 @@ func TestGenerateTokenPair_AdminClaims(t *testing.T) {
 func TestGenerateAndValidateTwoFAToken(t *testing.T) {
 	mgr := NewJWTManager(testSecret)
 
-	token, err := mgr.Generate2FAToken(testUserID, testEmail, true)
+	token, err := mgr.Generate2FAToken(testUserID, testEmail, true, 0)
 	if err != nil {
 		t.Fatalf("Generate2FAToken() error = %v", err)
 	}
@@ -294,5 +294,71 @@ func TestValidateToken_WrongSigningMethod(t *testing.T) {
 	_, err = mgr.ValidateToken(tokenString)
 	if err == nil {
 		t.Error("ValidateToken() expected error for RSA-signed token validated with HMAC secret, got nil")
+	}
+}
+
+func TestGenerateAdminTokenPair(t *testing.T) {
+	m := NewJWTManager("test-secret")
+	authTime := time.Now().Add(-5 * time.Minute)
+	sessionEnd := time.Now().Add(10 * time.Minute)
+	access, refresh, err := m.GenerateAdminTokenPair("admin-1", "ops@example.com", authTime, sessionEnd)
+	if err != nil {
+		t.Fatalf("GenerateAdminTokenPair() error: %v", err)
+	}
+	accessClaims, err := m.ValidateToken(access)
+	if err != nil {
+		t.Fatalf("validate access: %v", err)
+	}
+	refreshClaims, err := m.ValidateToken(refresh)
+	if err != nil {
+		t.Fatalf("validate refresh: %v", err)
+	}
+	if !accessClaims.IsAdmin() || accessClaims.TokenUse != TokenUseAccess || !refreshClaims.IsAdmin() || refreshClaims.TokenUse != TokenUseRefresh {
+		t.Fatalf("unexpected claims: access %+v refresh %+v", accessClaims, refreshClaims)
+	}
+	if accessClaims.AuthTime == nil || accessClaims.AuthTime.Unix() != authTime.Unix() {
+		t.Fatalf("auth_time = %v, want %v", accessClaims.AuthTime, authTime)
+	}
+	if refreshClaims.ExpiresAt.Unix() != sessionEnd.Unix() || refreshClaims.SessionExpiresAt.Unix() != sessionEnd.Unix() {
+		t.Fatalf("refresh expiry = %v / %v, want session end %v", refreshClaims.ExpiresAt, refreshClaims.SessionExpiresAt, sessionEnd)
+	}
+	if accessClaims.ExpiresAt.After(sessionEnd) {
+		t.Fatalf("access token outlives the session: %v > %v", accessClaims.ExpiresAt, sessionEnd)
+	}
+
+	appAccess, _, err := m.GenerateTokenPair("user-1", "user@example.com", false)
+	if err != nil {
+		t.Fatalf("GenerateTokenPair() error: %v", err)
+	}
+	if appClaims, _ := m.ValidateToken(appAccess); appClaims.IsAdmin() {
+		t.Fatal("app token must not be an admin token")
+	}
+	if _, _, err := m.GenerateAdminTokenPair("admin-1", "ops@example.com", authTime, time.Now().Add(-time.Second)); err == nil {
+		t.Fatal("expected an error for an expired session")
+	}
+}
+
+func TestClaimsRevokedBy(t *testing.T) {
+	issued := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	claims := &Claims{RegisteredClaims: jwt.RegisteredClaims{IssuedAt: jwt.NewNumericDate(issued)}}
+	same := issued.Add(500 * time.Millisecond)
+	later := issued.Add(2 * time.Second)
+	earlier := issued.Add(-time.Second)
+	tests := []struct {
+		name string
+		at   *time.Time
+		want bool
+	}{
+		{"no revocation", nil, false},
+		{"revoked later", &later, true},
+		{"revoked in the same second", &same, true},
+		{"revoked before issue", &earlier, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := claims.RevokedBy(tt.at); got != tt.want {
+				t.Fatalf("RevokedBy() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

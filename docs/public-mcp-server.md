@@ -221,6 +221,19 @@ member's `docs.publish` permission.
 
 The [catalog](../server/internal/service/mcp_catalog.go) defines the available tools; the [catalog regression tests](../server/internal/service/mcp_oauth_test.go) verify required operations and their access classifications. The tables below list the primary tools by toolset. `tools/list` returns only the subset currently allowed for the principal.
 
+### MCP release notes
+
+**1.3.0** adds update detection to `get_current_context`. When calling it,
+an AI assistant can pass the `known_catalog_revision` from its cached tool
+description. If the deployed catalog differs, the response sets `refresh_tools`
+to `true` and asks the assistant to refresh its Helpin tool list. Calls without
+a revision still return the current `server_version` and `catalog_revision`.
+Assistants with an older tool description can refresh once to get the revision.
+
+The revision tracks registered tool definitions. Each connection still sees the
+tools its current grant and workspace permissions allow. Refreshing reuses the
+connection. Approving additional scopes requires a new Helpin authorization.
+
 ### 7.1 Workspace context and search
 
 | Tool | Mode | What it does | Helpin check |
@@ -534,7 +547,7 @@ These tools expose existing Helpin commands that in-app agents already use, with
 
 To check an existing grant, open **Settings → API & MCP access → Connections** (or **Service accounts** for a token). Grants with the Support toolset show whether customer replies are currently allowed. In the connected client, use `tools/list` to verify that `reply_to_support_conversation` is available on the endpoint you are using.
 
-Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager selects **Allow sending replies** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
+Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager enables **Reply to conversations** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
 
 Not exposed: CRM enrichment and deleting records.
 

@@ -62,4 +62,8 @@ var (
 	// ErrDocsChangeProposalResolved is returned when a proposal was already
 	// applied or discarded.
 	ErrDocsChangeProposalResolved = errors.New("proposal is already resolved")
+
+	// ErrDocsRedirectNotFound is returned when a help center redirect does
+	// not exist in the calling workspace.
+	ErrDocsRedirectNotFound = errors.New("redirect not found")
 )

@@ -46,6 +46,7 @@ export type MCPServicePrincipal = {
   last_used_at?: string;
   revoked_at?: string;
   created_by: string;
+  created_by_name?: string;
   created_at: string;
   updated_at: string;
 };
@@ -84,6 +85,7 @@ export type MCPAuditEvent = {
 };
 
 export type MCPDashboard = {
+  service_account_scope_restrictions?: Record<string, 'deployment' | 'actor_access'>;
   policy: MCPWorkspacePolicy;
   connections: MCPConnection[];
   service_principals: MCPServicePrincipal[];
@@ -94,6 +96,7 @@ export type MCPDashboard = {
   can_view_activity: boolean;
   can_use_mcp: boolean;
   platform_enabled: boolean;
+  service_tokens_enabled?: boolean;
   support_setup_available?: boolean;
   workspace_setup_available?: boolean;
 };
@@ -111,6 +114,8 @@ export type CreateMCPServicePrincipalRequest = {
   read_only: boolean;
   expires_at?: string;
 };
+
+export type MCPServiceAccess = Pick<MCPServicePrincipal, 'toolsets' | 'scopes' | 'read_only'>;
 
 export type MCPClientRegistration = {
   id: string;

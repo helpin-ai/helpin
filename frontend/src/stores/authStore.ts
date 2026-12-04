@@ -1,13 +1,23 @@
+import { toast } from 'sonner';
+import { isImpersonationEntry } from '@/lib/impersonationEntry';
 import { create } from 'zustand';
 import { isDesktopPreferenceStorageKey } from '@/lib/desktopNotifications';
 import type { User } from '@/lib/types';
 import { authService, type AuthConfig } from '@/lib/services/authService';
 import { passkeyService } from '@/lib/services/passkeyService';
-import { stopTokenRefreshTimer } from '@/lib/api';
+import { API_BASE, stopTokenRefreshTimer } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { resetAnalytics } from '@/lib/analytics';
 import { resetHelpinIdentity } from '@/lib/helpin';
-import { clearSession, hydrateSessionStorage, writeSession } from '@helpin-ai/support-core';
+import {
+  clearSession,
+  endImpersonation,
+  hydrateSessionStorage,
+  impersonationEnded,
+  isImpersonating,
+  markImpersonationEnded,
+  writeSession,
+} from '@helpin-ai/support-core';
 
 interface AuthState {
   configuration: AuthConfig | null;
@@ -52,6 +62,13 @@ export function ensureAuthConfiguration(): Promise<AuthConfig | null> {
 }
 
 export async function clearClientSession() {
+  // A view-as tab shares localStorage and cookies with the operator's own app
+  // tabs: end the view-as session and touch nothing else.
+  if (isImpersonating() || impersonationEnded()) {
+    await endImpersonation(API_BASE);
+    queryClient.clear();
+    return;
+  }
   resetAnalytics();
   await resetHelpinIdentity();
   stopTokenRefreshTimer();
@@ -90,6 +107,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   serverUnreachable: false,
 
   initialize: async () => {
+    // The view-as entry page exchanges its code and reloads into view-as mode.
+    // Until then this tab must not check, refresh or clear the operator's own
+    // session.
+    if (isImpersonationEntry && !isImpersonating()) {
+      set({ user: null, loading: false, serverUnreachable: false });
+      return;
+    }
     if (_initializing) return;
     _initializing = true;
     try {
@@ -97,12 +121,16 @@ export const useAuthStore = create<AuthState>((set) => ({
       // request must not turn off verification or invalidate an existing session.
       await ensureAuthConfiguration();
       await hydrateSessionStorage();
-      const { data, error, isNetworkError } = await authService.me();
+      const { data, error, isNetworkError, status } = await authService.me();
       if (data && !error) {
         set({ user: data, loading: false, serverUnreachable: false });
-      } else if (isNetworkError) {
+      } else if (isNetworkError || (isImpersonating() && status !== 401 && status !== 403)) {
         // Server unreachable / CORS error — keep tokens, don't log out
         set({ loading: false, serverUnreachable: true });
+      } else if (isImpersonating() || impersonationEnded()) {
+        // The view-as session is over; never clear the operator's own session.
+        markImpersonationEnded();
+        set({ user: null, loading: false, serverUnreachable: false });
       } else {
         // Genuine auth failure (401, invalid token, etc.) — clear session
         await clearSession();
@@ -182,6 +210,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   signOut: async () => {
+    if (isImpersonating()) {
+      try { await endImpersonation(API_BASE); } catch {
+        toast.error("Could not end the view-as session. Please retry.");
+        return;
+      }
+      set({ user: null });
+      return;
+    }
     await authService.signout();
     await clearClientSession();
     set({ user: null });

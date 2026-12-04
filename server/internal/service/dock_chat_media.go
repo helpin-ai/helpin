@@ -75,7 +75,7 @@ func (s *DockChatService) analyzeDockChatMedia(ctx context.Context, workspaceID,
 				return "", fmt.Errorf("%s is not a valid %s file", attachment.FileName, attachment.ContentType)
 			}
 			attachmentType = attachment.ContentType
-			mediaURL, err = s.pmAttachmentService.ContentURL(ctx, ref.ID)
+			mediaURL, err = s.pmAttachmentService.ContentURL(ctx, attachment)
 			if err != nil {
 				return "", fmt.Errorf("create Ask media URL: %w", err)
 			}

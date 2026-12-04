@@ -1,6 +1,8 @@
 import { Outlet, useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { isImpersonating } from '@helpin-ai/support-core'
 import { EmailVerificationBanner } from '@/components/auth/EmailVerificationBanner'
+import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
 import { Button } from '@/components/ui/button'
 import { getAuthenticatedLayoutStyle } from '@/lib/authenticatedLayout'
 import { shouldShowEmailVerificationBanner } from '@/lib/emailVerificationBanner'
@@ -21,12 +23,14 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
   const [topBannerHeight, setTopBannerHeight] = useState(0)
   const topBannerRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
-  const showEmailVerificationBanner = shouldShowEmailVerificationBanner({
+  const viewingAsUser = isImpersonating()
+  const showEmailVerificationBanner = !viewingAsUser && shouldShowEmailVerificationBanner({
     emailVerified: user?.email_verified,
     verificationRequired: configuration?.email_verification_required,
     pathname: location.pathname,
     search: location.search as Record<string, unknown>,
   })
+  const showTopBanner = viewingAsUser || showEmailVerificationBanner
 
   const handleRetry = async () => {
     setRetrying(true)
@@ -35,7 +39,7 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
   }
 
   useEffect(() => {
-    if (!showEmailVerificationBanner) return
+    if (!showTopBanner) return
 
     const node = topBannerRef.current
     if (!node) return
@@ -51,7 +55,7 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
     const observer = new ResizeObserver(updateHeight)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [showEmailVerificationBanner])
+  }, [showTopBanner])
 
   if (auth.loading) {
     return (
@@ -78,10 +82,10 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
   }
 
   return (
-    <div style={getAuthenticatedLayoutStyle(showEmailVerificationBanner ? topBannerHeight : 0)}>
-      {showEmailVerificationBanner && (
+    <div style={getAuthenticatedLayoutStyle(showTopBanner ? topBannerHeight : 0)}>
+      {showTopBanner && (
         <div ref={topBannerRef}>
-          <EmailVerificationBanner emailVerified={user?.email_verified} />
+          {viewingAsUser ? <ImpersonationBanner /> : <EmailVerificationBanner emailVerified={user?.email_verified} />}
         </div>
       )}
       <Outlet />

@@ -110,6 +110,18 @@ func (r *DocsCollectionRepository) GetByID(ctx context.Context, id string) (*mod
 	return &coll, nil
 }
 
+// GetByIDIncludeDeleted returns a collection by ID, including soft-deleted.
+func (r *DocsCollectionRepository) GetByIDIncludeDeleted(ctx context.Context, id string) (*model.DocsCollection, error) {
+	var coll model.DocsCollection
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&coll).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get docs collection (include deleted): %w", err)
+	}
+	return &coll, nil
+}
+
 // GetBySlug returns a collection by workspace and slug. If multiple
 // non-deleted collections share the same slug (possible after slug
 // uniqueness removal), nil is returned to avoid choosing arbitrarily.

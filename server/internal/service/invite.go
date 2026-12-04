@@ -387,7 +387,7 @@ func (s *InviteService) AcceptInvitationWithSignup(ctx context.Context, req mode
 		Attributes: map[string]any{"invitation_id": inv.ID, "invited_role": inv.Role},
 	})
 
-	accessToken, refreshToken, err := s.jwtManager.GenerateTokenPair(user.ID, user.Email, false)
+	accessToken, refreshToken, err := issueUserSession(s.jwtManager, user, false, false)
 	if err != nil {
 		return nil, fmt.Errorf("generate tokens: %w", err)
 	}

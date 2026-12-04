@@ -18,6 +18,15 @@ This lists up to five conversations you can access. For an AI assistant or scrip
 
 If the executable is outside your `PATH`, use the command printed by the downloader.
 
+### Check for a newer CLI
+
+Run `helpin version --check` to compare your installed binary with the latest
+published standalone CLI release. AI assistants can run
+`helpin version --check --json` and look for `"status":"update_available"`.
+Use the returned `release_url` to download the binary and verify its checksum.
+Ordinary `helpin version` works offline. Source builds and Community bundle
+builds report `unknown` when checked against standalone CLI releases.
+
 ## Look up tasks linked to a support conversation
 
 For linked tasks, your token also needs PM read access. Use a conversation ID from the list.
@@ -29,6 +38,45 @@ helpin support conversations tasks <conversation-id> --limit 25 --offset 0 --jso
 ```
 
 The table shows each visible task's key, title, and primary or related link. Add `--reply` to a first-page title query for a one-read handoff. A single match prints its key and title. Several matches prompt the operator to choose or narrow the query. An empty or incomplete page prints the next lookup step. JSON includes the conversation subject and `next_offset` for pagination.
+
+## Edit and publish a Help Center article
+
+Use a CLI build with `helpin docs` and an API build that lists `editDocument` in its [OpenAPI spec](../api/openapi.json). Set `HELPIN_API_TOKEN` to a token for the intended workspace with the Docs toolset. Read the article to get its version and block IDs. If the response includes `next_cursor`, pass it to the next read with `--cursor`.
+
+```sh
+helpin docs read "$document_id"
+```
+
+Save the edits in `edits.json`, using the actual version, block ID and wording from that read.
+
+```json
+{
+  "expected_version": "<version from read>",
+  "operations": [
+    {"type": "replace_text", "block_id": "<block ID>", "old_text": "five days", "new_text": "three days"}
+  ]
+}
+```
+
+```sh
+helpin docs edit "$document_id" --file edits.json
+```
+
+Body edits update the draft. A version conflict returns HTTP 409 and applies none of the edits. Read the latest version and review the change before retrying. To retry an identical write after a lost response, pass the same `--idempotency-key` on both attempts.
+
+| Task | CLI | Required scope and teammate permission |
+|---|---|---|
+| Read body, document metadata or social preview | `docs read`, `docs metadata`, `docs social-preview` | `helpin.docs.read` and `docs.read` |
+| Edit draft body, title, excerpt or tags | `docs edit` or `docs metadata` with `--file` | `helpin.docs.write` and `docs.edit` |
+| Change public social preview metadata | `docs social-preview` with `--file` | `helpin.docs.publish` and `docs.edit` |
+| Make the current draft live | `docs publish` | `helpin.docs.publish` and `docs.publish` |
+
+For document metadata, send only the fields you want to change. Use `"excerpt": null` to clear the excerpt or `"tags": []` to clear all tags. Social previews support `og_title`, `og_description`, `og_image_url` (HTTPS), and `og_image_alt`. Use `null` to clear a preview field. Preview changes affect public output immediately.
+
+```sh
+echo '{"excerpt":"Updated return window"}' | helpin docs metadata "$document_id" --file -
+helpin docs publish "$document_id"
+```
 
 ## Requirements
 

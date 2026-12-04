@@ -59,12 +59,20 @@ func auditClaimsFromRequest(r *http.Request, jwtManager *auth.JWTManager) *auth.
 	if jwtManager == nil {
 		return nil
 	}
+	token := ""
 	header := r.Header.Get("Authorization")
-	parts := strings.SplitN(header, " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
+	if parts := strings.SplitN(header, " ", 2); len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
+		token = parts[1]
+	} else if cookie, err := r.Cookie(auth.AdminSecureCookiePrefix + auth.AdminAccessCookieName); err == nil {
+		// Admin console sessions travel in a host-only cookie, not a header.
+		token = cookie.Value
+	} else if cookie, err := r.Cookie(auth.AdminAccessCookieName); err == nil {
+		token = cookie.Value
+	}
+	if token == "" {
 		return nil
 	}
-	claims, err := jwtManager.ValidateToken(parts[1])
+	claims, err := jwtManager.ValidateToken(token)
 	if err != nil {
 		return nil
 	}

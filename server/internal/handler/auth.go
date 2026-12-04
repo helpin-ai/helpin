@@ -205,13 +205,21 @@ func (h *AuthHandler) GoogleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.googleAuthFailureRedirect(client, "signup_restricted"), http.StatusFound)
 		return
 	}
+	if errors.Is(err, service.ErrEmailVerificationPending) {
+		http.Redirect(w, r, h.googleAuthFailureRedirect(client, "email_verification_pending"), http.StatusFound)
+		return
+	}
+	if errors.Is(err, service.ErrAccountSuspended) {
+		http.Redirect(w, r, h.googleAuthFailureRedirect(client, "account_suspended"), http.StatusFound)
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "google auth signin failed", "error", err)
 		http.Redirect(w, r, h.googleAuthFailureRedirect(client, "signin_failed"), http.StatusFound)
 		return
 	}
 	if client == "mobile_native" {
-		handoffCode, err := h.authService.CreateOAuthMobileHandoff(r.Context(), resp.User.ID)
+		handoffCode, err := h.authService.CreateOAuthMobileHandoff(r.Context(), resp.AccessToken)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "google mobile handoff creation failed", "error", err, "user_id", resp.User.ID)
 			http.Redirect(w, r, h.googleAuthFailureRedirect(client, "handoff_failed"), http.StatusFound)
@@ -706,6 +714,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		writeErrorCode(w, http.StatusNotFound, err.Error(), "demo_disabled")
 	case errors.Is(err, service.ErrEmailVerificationPending):
 		writeErrorCode(w, http.StatusForbidden, err.Error(), "email_verification_pending")
+	case errors.Is(err, service.ErrAccountSuspended):
+		writeErrorCode(w, http.StatusForbidden, err.Error(), "account_suspended")
 	case errors.Is(err, service.ErrBadRequest):
 		writeErrorCode(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), service.ErrBadRequest.Error()+": "), "bad_request")
 	default:

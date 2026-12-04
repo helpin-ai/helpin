@@ -1,42 +1,45 @@
-# Deploy Admin Panel to Cloudflare Pages
-# Cloudflare Pages project:
-#   - helpin-admin (production): ctrl.helpin.ai
-# Required GitHub secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
-
-name: Deploy Admin to Cloudflare Pages
+name: Release production admin frontend
 
 on:
   push:
     branches: [main]
     paths:
-      - ".node-version"
-      - "apps/admin/**"
+      - "frontend/src/ee/admin/**"
+      - "frontend/admin.html"
+      - "frontend/vite.admin.config.ts"
+      - "frontend/tsconfig*.json"
+      - "frontend/src/components/design-system/**"
+      - "frontend/src/components/ui/**"
+      - "frontend/src/lib/**"
       - "frontend/src/index.css"
+      - "frontend/package.json"
+      - "packages/shared/**"
+      - "packages/support-core/**"
+      - "packages/widget-core/**"
+      - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".node-version"
       - ".github/workflows/deploy-admin.yml"
+      - "!**/__tests__/**"
+      - "!**/*.test.*"
+      - "!**/*.md"
+  # A manual branch run can publish the image for verification before promotion.
   workflow_dispatch:
-    inputs:
-      force_all:
-        description: "Run regardless of changed paths"
-        type: boolean
-        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: admin-deploy-${{ github.ref_name }}
-  cancel-in-progress: true
-
-env:
-  VITE_API_URL: https://api.helpin.ai/api
-  VITE_MAIN_APP_URL: https://app.helpin.ai
+  group: admin-production-release
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build Admin
+  release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,49 +55,55 @@ jobs:
           version: 10.32.1
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Build admin app
-        run: pnpm --dir apps/admin run build
-
-      - name: Prepare Cloudflare Pages artifact
         run: |
-          rm -rf admin-pages-dist
-          mkdir -p admin-pages-dist/admin
-          cp -R apps/admin/dist/. admin-pages-dist/admin/
-          printf '/ /admin/ 302\n/admin/* /admin/index.html 200\n' > admin-pages-dist/_redirects
+          pnpm --filter @helpin-ai/widget-core build
+          pnpm --dir frontend run build:admin
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: admin-pages-dist
-          path: admin-pages-dist
+      - name: Identify the deployable image by its contents
+        id: image
+        run: |
+          mkdir -p "$RUNNER_TEMP/admin-image"
+          cp frontend/src/ee/admin/hosting/{Dockerfile,nginx.conf} "$RUNNER_TEMP/admin-image/"
+          cp -R frontend/dist-admin "$RUNNER_TEMP/admin-image/"
+          cd "$RUNNER_TEMP/admin-image"
+          fingerprint=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          echo "ref=ghcr.io/helpin-ai/helpin/admin:site-$fingerprint" >> "$GITHUB_OUTPUT"
 
-  deploy-production:
-    name: Deploy to Production (ctrl.helpin.ai)
-    runs-on: ubuntu-24.04
-    needs: build
-    steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: admin-pages-dist
-          path: dist
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          package-manager-cache: false
-          node-version: "24.21.0"
-
-      - name: Ensure Cloudflare Pages project exists
-        run: npx wrangler@3.114.1 pages project create helpin-admin --production-branch=main 2>/dev/null || true
+      - name: Publish changed admin image
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$IMAGE" > /dev/null 2> "$RUNNER_TEMP/admin-inspect.err"; then
+            echo "Reusing $IMAGE"
+          elif grep -Eiq 'manifest unknown|name unknown|no such manifest' "$RUNNER_TEMP/admin-inspect.err"; then
+            docker build --tag "$IMAGE" "$RUNNER_TEMP/admin-image"
+            docker push "$IMAGE"
+          else
+            cat "$RUNNER_TEMP/admin-inspect.err" >&2
+            exit 1
+          fi
+          echo "Admin image: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4.0.0
+      - name: Checkout production manifests
+        if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '3.114.1'
-          command: pages deploy dist --project-name=helpin-admin --branch=main
+          repository: helpin-ai/gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Pin the production image
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          manifest=gitops/helpin/prod/admin.yaml
+          grep -Eq '^          image: ghcr.io/helpin-ai/helpin/admin:' "$manifest"
+          sed -i -E "s|^          image: ghcr.io/helpin-ai/helpin/admin:.*|          image: $IMAGE|" "$manifest"
+          bash scripts/ci/push-gitops.sh gitops "Deploy admin frontend $GITHUB_SHA" helpin/prod/admin.yaml

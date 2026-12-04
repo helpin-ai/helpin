@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
     TanStackRouterVite({
       autoCodeSplitting: true,
       ...(env.VITE_EDITION === 'ee' ? {} : {
-        routeFileIgnorePattern: '(^|/)(billing|billing-preview)\\.tsx$',
+        routeFileIgnorePattern: '(^|/)(billing|billing-preview|impersonate)\\.tsx$',
         generatedRouteTree: './.tanstack/routeTree.community.gen.js',
         disableTypes: true,
       }),

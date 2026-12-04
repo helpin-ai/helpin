@@ -1651,6 +1651,9 @@ func (s *InternalCommandService) registerDefaults() {
 				return nil, fmt.Errorf("docs document service is not available")
 			}
 
+			if actor := commandDocsActor(meta); actor != nil {
+				ctx = authorization.WithActor(ctx, actor)
+			}
 			if scope := slackDocsScopeFrom(ctx); scope != nil {
 				if err := s.checkSlackDocsDestination(ctx, scope, req.SpaceID, req.CollectionID); err != nil {
 					return nil, err

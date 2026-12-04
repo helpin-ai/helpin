@@ -42,6 +42,8 @@ type MCPToolExtension struct {
 // concurrent registration. A tool must use an existing toolset and scope, so
 // workspace policy and consent screens keep describing every grant.
 func (s *MCPService) RegisterToolExtensions(extensions ...MCPToolExtension) error {
+	// Registration may succeed for some tools before a later definition fails.
+	defer s.updateCatalogRevision()
 	for _, extension := range extensions {
 		definition := extension.Definition
 		name := strings.TrimSpace(definition.Name)

@@ -107,6 +107,20 @@ type Handler struct {
 	authzService *authorization.AuthzService
 	userLookup   UserLookupFunc
 	markRead     MarkReadFunc
+	sessionCheck SessionCheckFunc
+}
+
+// SessionCheckFunc reports whether the account behind a connection's token may
+// still use it (not suspended, sessions not revoked since it was issued).
+type SessionCheckFunc func(ctx context.Context, claims *auth.Claims) (bool, error)
+
+// sessionRecheckInterval is how often an open connection re-checks its account,
+// so a suspension or "sign out everywhere" also closes live sockets.
+var sessionRecheckInterval = time.Minute
+
+// SetSessionCheck injects the account check run at connect and periodically.
+func (h *Handler) SetSessionCheck(fn SessionCheckFunc) {
+	h.sessionCheck = fn
 }
 
 // NewHandler creates a WebSocket handler.
@@ -288,6 +302,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return
 	}
+	// Admin console and impersonation sessions never open a socket: it would
+	// broadcast presence as the user and stream events past read-only checks.
+	if !claims.IsAppToken() {
+		http.Error(w, "this session cannot open a live connection", http.StatusForbidden)
+		return
+	}
+	if h.sessionCheck != nil {
+		allowed, err := h.sessionCheck(r.Context(), claims)
+		if err != nil || !allowed {
+			http.Error(w, "session is no longer valid", http.StatusUnauthorized)
+			return
+		}
+	}
 
 	// Verify workspace membership and ws.connect permission.
 	if h.authzService != nil {
@@ -322,6 +349,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.hub.Unregister(client) // also cleans up presence + broadcasts stop events
 		conn.Close(websocket.StatusNormalClosure, "closed")
 	}()
+	if h.sessionCheck != nil {
+		recheckCtx, stopRecheck := context.WithCancel(r.Context())
+		defer stopRecheck()
+		go h.recheckSession(recheckCtx, conn, claims)
+	}
 
 	firstConn, err := h.hub.Presence.SetAgentOnline(r.Context(), workspaceID, client.UserID, client.ConnID)
 	if err != nil {
@@ -692,6 +724,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		default:
 			slog.Debug("[ws] unknown agent message type", "type", msg.Type, "user", client.UserID)
+		}
+	}
+}
+
+// recheckSession closes the connection once its account is suspended or its
+// sessions are revoked. A failed lookup keeps the connection until the next
+// check, so a database blip doesn't drop every socket.
+func (h *Handler) recheckSession(ctx context.Context, conn *websocket.Conn, claims *auth.Claims) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("websocket session recheck panicked", "panic", recovered)
+		}
+	}()
+	ticker := time.NewTicker(sessionRecheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			allowed, err := h.sessionCheck(ctx, claims)
+			if err != nil {
+				slog.Warn("websocket session recheck failed", "error", err, "user_id", claims.UserID)
+				continue
+			}
+			if !allowed {
+				conn.Close(websocket.StatusPolicyViolation, "session ended")
+				return
+			}
 		}
 	}
 }

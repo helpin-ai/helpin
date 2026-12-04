@@ -1,3 +1,10 @@
+import {
+  fetchAsImpersonation,
+  IMPERSONATION_READ_ONLY_MESSAGE,
+  isImpersonating,
+  notifyImpersonationReadOnly,
+  readImpersonation,
+} from './impersonation'
 import { clearSession, getAccessToken, getRefreshToken, getRememberMe, writeSession } from './session'
 
 export interface ApiResponse<T> {
@@ -30,6 +37,11 @@ function resolveRequestUrl(apiBase: string, path: string): string {
   return `${apiBase}${path}`
 }
 
+// In a view-as tab the view-as token replaces the operator's own session.
+function currentToken(): string | null {
+  return readImpersonation()?.access_token ?? getAccessToken()
+}
+
 function mergeAuthHeaders(token: string | null, headers?: HeadersInit): HeadersInit {
   return {
     ...headers,
@@ -50,6 +62,9 @@ function shouldAttemptAuthRefresh(path: string): boolean {
 }
 
 async function tryRefreshToken(apiBase: string): Promise<boolean> {
+  // A view-as tab renews its own token; it must never refresh or overwrite
+  // the operator's session.
+  if (isImpersonating()) return false
   const refreshToken = getRefreshToken()
 
   try {
@@ -82,6 +97,9 @@ async function fetchWithAuthRetry(
   init: RequestInit = {},
   options: ApiClientOptions = {},
 ): Promise<Response> {
+  if (isImpersonating()) {
+    return fetchAsImpersonation(apiBase, path, init)
+  }
   const shouldClearOnUnauthorized = options.clearOnUnauthorized !== false
   const token = getAccessToken()
   let response = await fetch(resolveRequestUrl(apiBase, path), {
@@ -137,7 +155,7 @@ async function request<T>(
       path,
       {
         ...options,
-        headers: mergeJsonHeaders(getAccessToken(), options.headers),
+        headers: mergeJsonHeaders(currentToken(), options.headers),
       },
       { onUnauthorized },
     )
@@ -146,8 +164,12 @@ async function request<T>(
       // Chi's unmatched route response is plain text. Preserve that signal so
       // callers can use an older endpoint without retrying a request that ran.
       const body = await response.text()
-      let errorPayload: { error?: string } = {}
+      let errorPayload: { error?: string; code?: string } = {}
       try { errorPayload = JSON.parse(body) } catch { /* Plain-text error. */ }
+      if (response.status === 403 && errorPayload?.code?.startsWith('impersonation_') && isImpersonating()) {
+        notifyImpersonationReadOnly()
+        return { data: null, error: IMPERSONATION_READ_ONLY_MESSAGE, status: 403 }
+      }
       const isMissingRoute = (response.status === 404 && body.trim() === '404 page not found')
         || (response.status === 405 && body.trim() === 'Method Not Allowed')
       return {
@@ -192,7 +214,7 @@ export async function fetchWithSessionAuth(
   init: RequestInit = {},
   options: ApiClientOptions = {},
 ): Promise<Response> {
-  const token = getAccessToken()
+  const token = currentToken()
   return fetchWithAuthRetry(
     apiBase,
     path,
@@ -205,10 +227,11 @@ export async function fetchWithSessionAuth(
 }
 
 export function buildWorkspaceWebSocketUrl(apiBase: string, workspaceId: string): string {
-  const token = getAccessToken()
-  if (!workspaceId) {
+  // View-as tabs never open the live connection; the server refuses it too.
+  if (!workspaceId || isImpersonating()) {
     return ''
   }
+  const token = getAccessToken()
 
   const base = apiBase.replace(/^http/, 'ws').replace(/\/api\/?$/, '/api')
   const params = new URLSearchParams({ workspace_id: workspaceId })
@@ -220,6 +243,7 @@ export function buildWorkspaceWebSocketUrl(apiBase: string, workspaceId: string)
 
 export function startTokenRefreshTimer(apiBase: string): void {
   stopTokenRefreshTimer()
+  if (isImpersonating()) return
   refreshTimerId = setInterval(() => {
     void tryRefreshToken(apiBase)
   }, TOKEN_REFRESH_INTERVAL)

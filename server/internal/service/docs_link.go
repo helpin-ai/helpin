@@ -156,6 +156,11 @@ func (s *DocsLinkService) enrichDocumentTitles(ctx context.Context, links []mode
 }
 
 // Delete removes a link.
+// Get returns a link by ID, or nil.
+func (s *DocsLinkService) Get(ctx context.Context, id string) (*model.DocsLink, error) {
+	return s.linkRepo.GetByID(ctx, id)
+}
+
 func (s *DocsLinkService) Delete(ctx context.Context, id string) error {
 	link, err := s.linkRepo.GetByID(ctx, id)
 	if err != nil {

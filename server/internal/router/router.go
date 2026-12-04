@@ -54,6 +54,9 @@ type Handlers struct {
 	Capability          *handler.CapabilityHandler
 	SampleData          *handler.SampleDataHandler
 	Edition             EditionRoutes
+	// ActiveAccount runs after RequireAuth and refuses suspended accounts and
+	// signed-out sessions within seconds. Nil skips the check.
+	ActiveAccount       func(http.Handler) http.Handler
 	Settings            *handler.SettingsHandler
 	Automation          *handler.AutomationHandler
 	Invite              *handler.InviteHandler
@@ -210,6 +213,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 	}
 	requireModule := func(module model.ModuleID) func(http.Handler) http.Handler {
 		return authorization.RequireProductModule(authz, module)
+	}
+	supportPreview := func(r chi.Router) {
+		r = r.With(requirePerm(authorization.PermSupportAdmin))
+		r.Post("/agents/{id}/support-preview", h.SupportAI.PreviewSupportReply)
+		r.Get("/agents/{id}/support-preview/{runId}", h.SupportAI.GetSupportPreview)
+		r.Delete("/agents/{id}/support-preview/{runId}", h.SupportAI.CancelSupportPreview)
 	}
 	wsAccess := authorization.RequireWorkspaceAccess(authz)
 	wsActive := wsAccess
@@ -510,10 +519,6 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		// ---- Public Gmail OAuth callback (Google redirects here without JWT) ----
 		r.Get("/crm/email/oauth/callback", h.CRMEmail.OAuthCallbackRedirect)
 
-		// Public attachment content. Inline editor images cannot send bearer auth headers,
-		// so this keeps the durable attachment ID as the app-controlled image URL.
-		r.Get("/pm/attachments/{id}/content", h.PMAttachment.Content)
-
 		// ---- Caddy on-demand TLS "ask" check ----
 		r.Get("/hc/verify-domain", h.TLSAsk.Verify)
 
@@ -685,26 +690,62 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		// ---- Platform admin routes (audited before auth so denied attempts are logged) ----
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(middleware.AdminAuditLogger(jwtManager))
-			r.Use(middleware.RequireAuth(jwtManager))
-			if h.AuthenticatedRateLimit != nil {
-				r.Use(h.AuthenticatedRateLimit)
+			shared := AdminSharedRoutes{
+				EmailOpsRead: func(r chi.Router) {
+					r.Get("/webhook-events", h.AdminWebhookEvent.List)
+					r.Get("/webhook-events/{id}", h.AdminWebhookEvent.GetByID)
+					r.Get("/email-queue", h.AdminEmailQueue.List)
+					r.Get("/inbound-emails", h.AdminEmailQueue.ListInbound)
+					r.Get("/inbound-emails/{id}", h.AdminEmailQueue.GetInbound)
+					r.Get("/inbound-emails/{id}/conversations", h.AdminEmailQueue.InboundConversations)
+					r.Get("/inbound-emails/{id}/attachments/{attachmentID}", h.AdminEmailQueue.DownloadInboundAttachment)
+					r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
+					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
+				},
+				RecoverInbound: h.AdminEmailQueue.RecoverInbound,
+				Playground: func(r chi.Router) {
+					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
+						if guard != nil {
+							r.Use(guard)
+						}
+					}
+					r.Use(authorization.RequireDeploymentAccess(authz))
+					r.Get("/workspaces", h.Workspace.List)
+					scoped := r.With(middleware.RequireWorkspaceID, wsActive)
+					scoped.With(requireModule(model.ModuleSupport), requirePerm(authorization.PermSupportRead)).Get("/support/inbox/installations", h.SupportInbox.GetInstallation)
+					scoped.Route("/pm", func(r chi.Router) {
+						r.With(requireModule(model.ModuleAutomation), requirePerm(authorization.PermPMRead)).Get("/agents", h.Agent.ListAgents)
+						if h.SupportAI != nil {
+							supportPreview(r)
+						}
+					})
+				},
 			}
-			r.Use(authorization.RequirePlatformAdmin)
-			r.Get("/webhook-events", h.AdminWebhookEvent.List)
-			r.Get("/webhook-events/{id}", h.AdminWebhookEvent.GetByID)
-			r.Get("/email-queue", h.AdminEmailQueue.List)
-			r.Get("/inbound-emails", h.AdminEmailQueue.ListInbound)
-			r.Get("/inbound-emails/{id}", h.AdminEmailQueue.GetInbound)
-			r.Get("/inbound-emails/{id}/conversations", h.AdminEmailQueue.InboundConversations)
-			r.Post("/inbound-emails/{id}/recover", h.AdminEmailQueue.RecoverInbound)
-			r.Get("/inbound-emails/{id}/attachments/{attachmentID}", h.AdminEmailQueue.DownloadInboundAttachment)
-			r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
-			r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
+			// The EE admin console mounts its own sign-in and session gate
+			// here, including the email-ops routes.
+			if h.Edition != nil && h.Edition.RegisterAdmin(r, shared) {
+				return
+			}
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.RequireAuth(jwtManager))
+				if h.ActiveAccount != nil {
+					r.Use(h.ActiveAccount)
+				}
+				if h.AuthenticatedRateLimit != nil {
+					r.Use(h.AuthenticatedRateLimit)
+				}
+				r.Use(authorization.RequirePlatformAdmin)
+				shared.EmailOpsRead(r)
+				r.Post("/inbound-emails/{id}/recover", shared.RecoverInbound)
+			})
 		})
 
 		// ---- Protected routes ----
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.RequireAuth(jwtManager))
+			if h.ActiveAccount != nil {
+				r.Use(h.ActiveAccount)
+			}
 			if h.DemoReadOnly != nil {
 				r.Use(h.DemoReadOnly)
 			}
@@ -764,6 +805,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Delete("/connections/{connectionID}", h.MCP.RevokeConnection)
 					r.With(requirePerm(authorization.PermSettingsRead)).Get("/activity", h.MCP.Activity)
 					r.With(requirePerm(authorization.PermSettingsManage)).Post("/service-principals", h.MCP.CreateServicePrincipal)
+					r.With(requirePerm(authorization.PermSettingsManage)).Put("/service-principals/{principalID}/access", h.MCP.UpdateServiceAccess)
 					r.With(requirePerm(authorization.PermSettingsManage)).Delete("/service-principals/{principalID}", h.MCP.RevokeServicePrincipal)
 					r.With(requirePerm(authorization.PermSettingsManage)).Get("/service-principals/{principalID}/tokens", h.MCP.ListServiceTokens)
 					r.With(requirePerm(authorization.PermSettingsManage)).Post("/service-principals/{principalID}/tokens", h.MCP.RotateServiceToken)
@@ -1501,8 +1543,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 			// PM module
 			r.Route("/pm", func(r chi.Router) {
-				r.Use(middleware.RequireWorkspaceID)
-				r.Use(wsActive)
+				r.With(h.PMAttachment.ContentWorkspace, wsActive).Get("/attachments/{id}/content", h.PMAttachment.Content)
+				r = r.With(middleware.RequireWorkspaceID, wsActive)
 				if h.SupportAI != nil {
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/rewrite-draft", h.SupportAI.RewritePMCommentDraft)
 				}
@@ -1647,8 +1689,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				// Attachments — pm.edit
 				r.With(requirePerm(authorization.PermPMEdit)).Post("/attachments", h.PMAttachment.Create)
 				r.With(requirePerm(authorization.PermPMEdit)).Patch("/attachments/{id}/confirm", h.PMAttachment.ConfirmUpload)
-				r.With(requirePerm(authorization.PermPMRead)).Get("/attachments", h.PMAttachment.List)
-				r.With(requirePerm(authorization.PermPMRead)).Get("/attachments/{id}/content", h.PMAttachment.Content)
+				r.Get("/attachments", h.PMAttachment.List) // Parent determines the read permission (PM or Docs).
+
 				r.With(requirePerm(authorization.PermPMEdit)).Delete("/attachments/{id}", h.PMAttachment.Delete)
 
 				// Objectives — pm.read / pm.edit
@@ -1707,9 +1749,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				if h.SupportAI != nil {
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/knowledge-sources", h.SupportAI.GetKnowledgeSources)
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/knowledge-sources/{sourceId}/indexed-documents", h.SupportAI.ListIndexedKnowledgeDocuments)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Post("/agents/{id}/support-preview", h.SupportAI.PreviewSupportReply)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Get("/agents/{id}/support-preview/{runId}", h.SupportAI.GetSupportPreview)
-					r.With(requirePerm(authorization.PermSupportAdmin)).Delete("/agents/{id}/support-preview/{runId}", h.SupportAI.CancelSupportPreview)
+					supportPreview(r)
 					r.With(requirePerm(authorization.PermPMEdit)).Put("/agents/{id}/knowledge-sources", h.SupportAI.UpdateKnowledgeSources)
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/agents/{id}/knowledge-sources/{spaceId}/reindex", h.SupportAI.ReindexKnowledgeSource)
 					r.With(requirePerm(authorization.PermPMRead)).Get("/agents/{id}/curated-guidance", h.SupportAI.ListCuratedGuidance)
@@ -1826,178 +1866,184 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Use(middleware.RequireWorkspaceID)
 				r.Use(wsActive)
 				r.Use(handler.NoStoreOnWrites)
+				// Inline group so URL params are resolved: every {docId},
+				// {spaceId}, {collectionId}, {referenceId} or {linkId} must be in
+				// the selected workspace and a space the actor can see (else 404).
+				r.Group(func(r chi.Router) {
+					r.Use(h.Docs.RequireObjectAccess)
 
-				if h.Assets != nil {
-					r.With(requirePerm(authorization.PermDocsRead)).Get("/images/content", h.Assets.DocsImage)
-				}
+					if h.Assets != nil {
+						r.With(requirePerm(authorization.PermDocsRead)).Get("/images/content", h.Assets.DocsImage)
+					}
 
-				if h.IconSuggestion != nil {
-					r.With(requirePerm(authorization.PermDocsEdit)).Post("/icon-suggestion", h.IconSuggestion.Collection)
-				}
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/rewrite-selection", h.Docs.RewriteSelection)
+					if h.IconSuggestion != nil {
+						r.With(requirePerm(authorization.PermDocsEdit)).Post("/icon-suggestion", h.IconSuggestion.Collection)
+					}
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/rewrite-selection", h.Docs.RewriteSelection)
 
-				// Spaces — docs.read / docs.edit / docs.admin
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces", h.Docs.ListSpaces)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces", h.Docs.CreateSpace)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}", h.Docs.GetSpace)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/spaces/{spaceId}", h.Docs.UpdateSpace)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/delete-impact", h.Docs.GetSpaceDeleteImpact)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/spaces/{spaceId}", h.Docs.DeleteSpace)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/restore", h.Docs.RestoreSpace)
+					// Spaces — docs.read / docs.edit / docs.admin
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces", h.Docs.ListSpaces)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces", h.Docs.CreateSpace)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}", h.Docs.GetSpace)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/spaces/{spaceId}", h.Docs.UpdateSpace)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/delete-impact", h.Docs.GetSpaceDeleteImpact)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/spaces/{spaceId}", h.Docs.DeleteSpace)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/restore", h.Docs.RestoreSpace)
 
-				// API references — external-space OpenAPI resources.
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/api-references", h.Docs.ListAPIReferences)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces/{spaceId}/api-references", h.Docs.CreateAPIReference)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/api-references/{referenceId}", h.Docs.GetAPIReference)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/api-references/{referenceId}", h.Docs.UpdateAPIReference)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/sync", h.Docs.SyncAPIReference)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/publish", h.Docs.PublishAPIReference)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/unpublish", h.Docs.UnpublishAPIReference)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/api-references/{referenceId}", h.Docs.DeleteAPIReference)
+					// API references — external-space OpenAPI resources.
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/api-references", h.Docs.ListAPIReferences)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces/{spaceId}/api-references", h.Docs.CreateAPIReference)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/api-references/{referenceId}", h.Docs.GetAPIReference)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/api-references/{referenceId}", h.Docs.UpdateAPIReference)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/sync", h.Docs.SyncAPIReference)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/publish", h.Docs.PublishAPIReference)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/api-references/{referenceId}/unpublish", h.Docs.UnpublishAPIReference)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/api-references/{referenceId}", h.Docs.DeleteAPIReference)
 
-				// Collections — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/collections", h.Docs.ListAllCollections)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/collections", h.Docs.ListCollections)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces/{spaceId}/collections", h.Docs.CreateCollection)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/collections/{collectionId}", h.Docs.UpdateCollection)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/collections/{collectionId}/delete-impact", h.Docs.GetCollectionDeleteImpact)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/collections/{collectionId}", h.Docs.DeleteCollection)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/collections/{collectionId}/restore", h.Docs.RestoreCollection)
+					// Collections — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/collections", h.Docs.ListAllCollections)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/collections", h.Docs.ListCollections)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/spaces/{spaceId}/collections", h.Docs.CreateCollection)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/collections/{collectionId}", h.Docs.UpdateCollection)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/collections/{collectionId}/delete-impact", h.Docs.GetCollectionDeleteImpact)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/collections/{collectionId}", h.Docs.DeleteCollection)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/collections/{collectionId}/restore", h.Docs.RestoreCollection)
 
-				// Documents — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents", h.Docs.ListDocuments)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents", h.Docs.CreateDocument)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}", h.Docs.GetDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}", h.Docs.UpdateDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/documents/{docId}", h.Docs.DeleteDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/restore", h.Docs.RestoreDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/archive", h.Docs.ArchiveDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/unarchive", h.Docs.UnarchiveDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/move", h.Docs.MoveDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/publish", h.Docs.PublishDocument)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/unpublish", h.Docs.UnpublishDocument)
+					// Documents — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents", h.Docs.ListDocuments)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents", h.Docs.CreateDocument)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}", h.Docs.GetDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}", h.Docs.UpdateDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/documents/{docId}", h.Docs.DeleteDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/restore", h.Docs.RestoreDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/archive", h.Docs.ArchiveDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/unarchive", h.Docs.UnarchiveDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/move", h.Docs.MoveDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/publish", h.Docs.PublishDocument)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/unpublish", h.Docs.UnpublishDocument)
 
-				// Reorder — docs.edit
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/reorder", h.Docs.ReorderSpaces)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/collections/reorder", h.Docs.ReorderCollections)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/documents/reorder", h.Docs.ReorderDocuments)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/children/reorder", h.Docs.ReorderChildren)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/items/move", h.Docs.MoveItem)
+					// Reorder — docs.edit
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/reorder", h.Docs.ReorderSpaces)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/collections/reorder", h.Docs.ReorderCollections)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/documents/reorder", h.Docs.ReorderDocuments)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/spaces/{spaceId}/children/reorder", h.Docs.ReorderChildren)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/items/move", h.Docs.MoveItem)
 
-				// Content — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/content", h.Docs.GetContent)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/content", h.Docs.SaveContent)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/content/markdown", h.Docs.SaveMarkdownContent)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/images/edit", h.Docs.EditImage)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/blocks", h.Docs.ListBlocks)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks", h.Docs.CreateBlock)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}/blocks/{blockId}", h.Docs.PatchBlock)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/reorder", h.Docs.ReorderBlocks)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/documents/{docId}/blocks/{blockId}", h.Docs.DeleteBlock)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/blocks/{blockId}/ai-section/candidate", h.Docs.GetAISectionCandidate)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/regenerate", h.Docs.RegenerateAISection)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/approve", h.Docs.ApproveAISection)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/reject", h.Docs.RejectAISection)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals", h.Docs.ListChangeProposals)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals/{proposalId}", h.Docs.GetChangeProposal)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/apply", h.Docs.ApplyChangeProposal)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/discard", h.Docs.DiscardChangeProposal)
+					// Content — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/content", h.Docs.GetContent)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/content", h.Docs.SaveContent)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/content/markdown", h.Docs.SaveMarkdownContent)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/images/edit", h.Docs.EditImage)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/blocks", h.Docs.ListBlocks)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks", h.Docs.CreateBlock)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}/blocks/{blockId}", h.Docs.PatchBlock)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/reorder", h.Docs.ReorderBlocks)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/documents/{docId}/blocks/{blockId}", h.Docs.DeleteBlock)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/blocks/{blockId}/ai-section/candidate", h.Docs.GetAISectionCandidate)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/regenerate", h.Docs.RegenerateAISection)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/approve", h.Docs.ApproveAISection)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/blocks/{blockId}/ai-section/reject", h.Docs.RejectAISection)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals", h.Docs.ListChangeProposals)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals/{proposalId}", h.Docs.GetChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/apply", h.Docs.ApplyChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/discard", h.Docs.DiscardChangeProposal)
 
-				// Comments — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/comments", h.Docs.ListComments)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/comments", h.Docs.CreateComment)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/comments/{id}", h.Docs.UpdateComment)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/comments/{id}", h.Docs.DeleteComment)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/resolve", h.Docs.ResolveComment)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/reopen", h.Docs.ReopenComment)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/reactions", h.Docs.ToggleCommentReaction)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/references", h.Docs.ListReferences)
+					// Comments — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/comments", h.Docs.ListComments)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/comments", h.Docs.CreateComment)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/comments/{id}", h.Docs.UpdateComment)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/comments/{id}", h.Docs.DeleteComment)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/resolve", h.Docs.ResolveComment)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/reopen", h.Docs.ReopenComment)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/comments/{id}/reactions", h.Docs.ToggleCommentReaction)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/references", h.Docs.ListReferences)
 
-				// Preview token — docs.read
-				r.With(requirePerm(authorization.PermDocsRead)).Post("/documents/{docId}/preview-token", h.Docs.GeneratePreviewToken)
+					// Preview token — docs.read
+					r.With(requirePerm(authorization.PermDocsRead)).Post("/documents/{docId}/preview-token", h.Docs.GeneratePreviewToken)
 
-				// Versions — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/versions", h.Docs.ListVersions)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/versions", h.Docs.CreateVersion)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/revert/{versionId}", h.Docs.RevertVersion)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/versions/{versionId}", h.Docs.GetVersion)
-				r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}/versions/{versionId}", h.Docs.UpdateVersionLabel)
+					// Versions — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/versions", h.Docs.ListVersions)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/versions", h.Docs.CreateVersion)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/revert/{versionId}", h.Docs.RevertVersion)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/versions/{versionId}", h.Docs.GetVersion)
+					r.With(requirePerm(authorization.PermDocsEdit)).Patch("/documents/{docId}/versions/{versionId}", h.Docs.UpdateVersionLabel)
 
-				// Links — docs.read / docs.edit
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/links", h.Docs.ListLinks)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/links", h.Docs.CreateLink)
-				r.With(requirePerm(authorization.PermDocsEdit)).Delete("/links/{linkId}", h.Docs.DeleteLink)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/linked-docs/{objectType}/{objectId}", h.Docs.ListLinkedDocs)
+					// Links — docs.read / docs.edit
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/links", h.Docs.ListLinks)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/links", h.Docs.CreateLink)
+					r.With(requirePerm(authorization.PermDocsEdit)).Delete("/links/{linkId}", h.Docs.DeleteLink)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/linked-docs/{objectType}/{objectId}", h.Docs.ListLinkedDocs)
 
-				// Share toggle — docs.edit
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/toggle-share", h.Docs.ToggleDocShare)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/toggle-lock", h.Docs.ToggleDocLock)
+					// Share toggle — docs.edit
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/toggle-share", h.Docs.ToggleDocShare)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/toggle-lock", h.Docs.ToggleDocLock)
 
-				// External publish/unpublish — docs.publish
-				r.With(requirePerm(authorization.PermDocsPublish)).Post("/documents/{docId}/publish-external", h.Docs.PublishExternally)
-				r.With(requirePerm(authorization.PermDocsPublish)).Post("/documents/{docId}/unpublish-external", h.Docs.UnpublishExternally)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/update-slug", h.Docs.UpdateArticleSlug)
-				r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/helpcenter/metadata", h.Docs.UpdateHelpcenterArticleMetadata)
+					// External publish/unpublish — docs.publish
+					r.With(requirePerm(authorization.PermDocsPublish)).Post("/documents/{docId}/publish-external", h.Docs.PublishExternally)
+					r.With(requirePerm(authorization.PermDocsPublish)).Post("/documents/{docId}/unpublish-external", h.Docs.UnpublishExternally)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/update-slug", h.Docs.UpdateArticleSlug)
+					r.With(requirePerm(authorization.PermDocsEdit)).Put("/documents/{docId}/helpcenter/metadata", h.Docs.UpdateHelpcenterArticleMetadata)
 
-				// Search
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/search", h.Docs.Search)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/embeds/resolve", h.Docs.ResolveEmbed)
-				r.With(requirePerm(authorization.PermDocsRead)).Post("/entity-refs/resolve", h.Docs.ResolveEntityRefs)
+					// Search
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/search", h.Docs.Search)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/embeds/resolve", h.Docs.ResolveEmbed)
+					r.With(requirePerm(authorization.PermDocsRead)).Post("/entity-refs/resolve", h.Docs.ResolveEntityRefs)
 
-				// Help Center Config — docs.admin
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/helpcenter/config", h.Docs.GetHelpcenterConfig)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Put("/helpcenter/config", h.Docs.UpdateHelpcenterConfig)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/config/verify-domain", h.Docs.VerifyHelpcenterCustomDomain)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/helpcenter/locales", h.Docs.GetHelpcenterLocales)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Put("/helpcenter/locales", h.Docs.UpdateHelpcenterLocales)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/upload", h.Docs.UploadHelpcenterAsset)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/brand-import", h.Docs.ImportHelpcenterBrand)
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/images/import", h.Docs.ImportExternalImage)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/helpcenter/translations", h.Docs.ListSpaceTranslations)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Put("/spaces/{spaceId}/helpcenter/translations", h.Docs.UpsertSpaceTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/publish", h.Docs.PublishSpaceTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishSpaceTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkSpaceTranslationReviewed)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateSpaceTranslation)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/collections/{collectionId}/helpcenter/translations", h.Docs.ListCollectionTranslations)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Put("/collections/{collectionId}/helpcenter/translations", h.Docs.UpsertCollectionTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/publish", h.Docs.PublishCollectionTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishCollectionTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkCollectionTranslationReviewed)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateCollectionTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/translations/auto-translate-missing", h.Docs.AutoTranslateMissing)
-				r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/helpcenter/translations", h.Docs.ListArticleTranslations)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Put("/documents/{docId}/helpcenter/translations", h.Docs.UpsertArticleTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateArticleTranslationDraft)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/publish", h.Docs.PublishArticleTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/update-slug", h.Docs.UpdateArticleTranslationSlug)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishArticleTranslation)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkArticleTranslationReviewed)
+					// Help Center Config — docs.admin
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/helpcenter/config", h.Docs.GetHelpcenterConfig)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Put("/helpcenter/config", h.Docs.UpdateHelpcenterConfig)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/config/verify-domain", h.Docs.VerifyHelpcenterCustomDomain)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/helpcenter/locales", h.Docs.GetHelpcenterLocales)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Put("/helpcenter/locales", h.Docs.UpdateHelpcenterLocales)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/upload", h.Docs.UploadHelpcenterAsset)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/brand-import", h.Docs.ImportHelpcenterBrand)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/images/import", h.Docs.ImportExternalImage)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/spaces/{spaceId}/helpcenter/translations", h.Docs.ListSpaceTranslations)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Put("/spaces/{spaceId}/helpcenter/translations", h.Docs.UpsertSpaceTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/publish", h.Docs.PublishSpaceTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishSpaceTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkSpaceTranslationReviewed)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/spaces/{spaceId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateSpaceTranslation)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/collections/{collectionId}/helpcenter/translations", h.Docs.ListCollectionTranslations)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Put("/collections/{collectionId}/helpcenter/translations", h.Docs.UpsertCollectionTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/publish", h.Docs.PublishCollectionTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishCollectionTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkCollectionTranslationReviewed)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/collections/{collectionId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateCollectionTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/helpcenter/translations/auto-translate-missing", h.Docs.AutoTranslateMissing)
+					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/helpcenter/translations", h.Docs.ListArticleTranslations)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Put("/documents/{docId}/helpcenter/translations", h.Docs.UpsertArticleTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/generate", h.Docs.GenerateArticleTranslationDraft)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/publish", h.Docs.PublishArticleTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/update-slug", h.Docs.UpdateArticleTranslationSlug)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/unpublish", h.Docs.UnpublishArticleTranslation)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/documents/{docId}/helpcenter/translations/{locale}/mark-reviewed", h.Docs.MarkArticleTranslationReviewed)
 
-				// Redirect management
-				r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects", h.Docs.ListRedirects)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects", h.Docs.CreateRedirect)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Patch("/redirects/{id}", h.Docs.UpdateRedirect)
-				r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/redirects/{id}", h.Docs.DeleteRedirect)
+					// Redirect management
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects", h.Docs.ListRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects", h.Docs.CreateRedirect)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Patch("/redirects/{id}", h.Docs.UpdateRedirect)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/redirects/{id}", h.Docs.DeleteRedirect)
 
-				// Feedback
-				r.With(requirePerm(authorization.PermDocsEdit)).Post("/articles/{docId}/feedback", h.Docs.SubmitArticleFeedback)
+					// Feedback
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/articles/{docId}/feedback", h.Docs.SubmitArticleFeedback)
 
-				// Docs import
-				r.With(requirePerm(authorization.PermDocsImport)).Get("/import/jobs", h.Docs.ImportListJobs)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/helpscout/preview", h.Docs.ImportPreviewHelpscout)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/helpscout/start", h.Docs.ImportStartHelpscout)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/intercom/preview", h.Docs.ImportPreviewIntercom)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/intercom/start", h.Docs.ImportStartIntercom)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/public-help-center/preview", h.Docs.ImportPreviewPublicHelpCenter)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/public-help-center/start", h.Docs.ImportStartPublicHelpCenter)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/nextra/preview", h.Docs.ImportPreviewNextra)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/nextra/start", h.Docs.ImportStartNextra)
-				r.With(requirePerm(authorization.PermDocsImport)).Get("/import/{jobId}/status", h.Docs.ImportGetStatus)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/retry", h.Docs.ImportRetry)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/cancel", h.Docs.ImportCancel)
-				r.With(requirePerm(authorization.PermDocsImport)).Get("/import/{jobId}/redirect-map", h.Docs.ImportGetRedirectMap)
-				r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/reconvert", h.Docs.ImportReconvert)
+					// Docs import
+					r.With(requirePerm(authorization.PermDocsImport)).Get("/import/jobs", h.Docs.ImportListJobs)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/helpscout/preview", h.Docs.ImportPreviewHelpscout)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/helpscout/start", h.Docs.ImportStartHelpscout)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/intercom/preview", h.Docs.ImportPreviewIntercom)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/intercom/start", h.Docs.ImportStartIntercom)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/public-help-center/preview", h.Docs.ImportPreviewPublicHelpCenter)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/public-help-center/start", h.Docs.ImportStartPublicHelpCenter)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/nextra/preview", h.Docs.ImportPreviewNextra)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/nextra/start", h.Docs.ImportStartNextra)
+					r.With(requirePerm(authorization.PermDocsImport)).Get("/import/{jobId}/status", h.Docs.ImportGetStatus)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/retry", h.Docs.ImportRetry)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/cancel", h.Docs.ImportCancel)
+					r.With(requirePerm(authorization.PermDocsImport)).Get("/import/{jobId}/redirect-map", h.Docs.ImportGetRedirectMap)
+					r.With(requirePerm(authorization.PermDocsImport)).Post("/import/{jobId}/reconvert", h.Docs.ImportReconvert)
+				})
 			})
 
 			// CRM module
