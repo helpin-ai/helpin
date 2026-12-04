@@ -356,15 +356,8 @@ var slackFeedTextEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "
 
 func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (string, []any, error) {
 	c, t := f.conv, f.thread
-	number := fmt.Sprintf("#%d", c.DisplayID)
-	subject := truncate(feedOneLine(c.Subject), 80)
+	title, label := feedTicketHeader(c, f.conversationURL, s.channels.now())
 	if c.Status == model.SupportConversationStatusResolved {
-		summary := "✅ Resolved · " + number
-		label := "*✅ Resolved* · <" + f.conversationURL + "|" + number + ">"
-		if subject != "" {
-			summary += " · " + subject
-			label += " · " + slackFeedTextEscapes.Replace(subject)
-		}
 		options := []map[string]any{
 			feedOption("Reopen", t.ID+":feed_reopen"),
 			feedOption(f.replyLabel(), t.ID+":feed_reply"),
@@ -376,28 +369,14 @@ func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (stri
 			"text":      map[string]any{"type": "mrkdwn", "text": label, "verbatim": true},
 			"accessory": map[string]any{"type": "static_select", "action_id": "feed_more", "placeholder": slackText("More"), "options": options},
 		}
-		return summary + "\n" + f.conversationURL, []any{card}, nil
-	}
-	title := "Conversation " + number
-	if subject != "" {
-		title = number + " · " + subject
-	}
-	status := "Open"
-	switch c.Status {
-	case model.SupportConversationStatusWaitingOnCustomer:
-		status = "Waiting on customer"
-	case model.SupportConversationStatusSpam:
-		status = "Spam"
-	case model.SupportConversationStatusOpen:
-		switch derefString(c.FlowState) {
-		case model.SupportConversationFlowStateAIHandling:
-			status = "🤖 AI handling"
-		case "waiting_for_human", "queued_for_human", "after_hours_queue":
-			status = "🙋 Needs human reply"
+		original, excerpt, err := s.feedOriginalMessage(ctx, f)
+		if err != nil {
+			return "", nil, err
 		}
-	}
-	if c.SnoozedUntil != nil && c.SnoozedUntil.After(s.channels.now()) {
-		status = "Snoozed until " + c.SnoozedUntil.UTC().Format(time.RFC822)
+		if excerpt != "" {
+			title += "\n" + excerpt
+		}
+		return title + "\n" + f.conversationURL, append([]any{card}, original...), nil
 	}
 	owner := "Unassigned"
 	if c.AssignedUserID != nil {
@@ -411,38 +390,32 @@ func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (stri
 	}
 	customer := firstNonEmptyString(derefString(c.CustomerName), derefString(c.CustomerEmail), "Visitor")
 	mailbox := firstNonEmptyString(derefString(c.MailboxName), "Shared Inbox")
-	identity := truncate(feedOneLine(customer), 80) + " · " + truncate(feedOneLine(mailbox), 80)
-	labels := []string{status}
+	identity := truncate(feedOneLine(customer), 80) + " · " + truncate(feedOneLine(mailbox), 80) + " · " + truncate(feedOneLine(owner), 80)
+	var labels []string
 	switch c.Priority {
 	case "urgent":
 		labels = append(labels, "🔴 Urgent")
 	case "high":
 		labels = append(labels, "🟠 High")
 	}
-	metadata := []any{slackText(identity + " ·"), map[string]any{"type": "mrkdwn", "text": "*" + strings.Join(labels, "* · *") + "*", "verbatim": true}}
-	preview, attachment, err := s.repo.FeedPreview(ctx, c.WorkspaceID, c.ID)
+	metadata := []any{slackText(identity)}
+	if len(labels) > 0 {
+		metadata = append(metadata, map[string]any{"type": "mrkdwn", "text": "*" + strings.Join(labels, "* · *") + "*", "verbatim": true})
+	}
+	original, excerpt, err := s.feedOriginalMessage(ctx, f)
 	if err != nil {
 		return "", nil, err
 	}
-	blocks := []any{feedRichText("rich_text_section", map[string]any{"type": "link", "url": f.conversationURL, "text": title, "style": map[string]bool{"bold": true}}), map[string]any{"type": "context", "elements": metadata}}
-	fallback := title + "\n" + identity + " · " + strings.Join(labels, " · ")
-	if preview != nil {
-		visible, rich, _, err := s.feedContent(ctx, f, preview)
-		if err != nil {
-			return "", nil, err
-		}
-		if rich {
-			visible = supportTranscriptPlainText(renderSupportTranscriptMessageHTML(visible))
-		}
-		if strings.TrimSpace(visible) == "" && attachment != "" {
-			visible = "📎 Attachment: " + attachment
-		}
-		if excerpt := feedExcerpt(c.Subject, visible); excerpt != "" {
-			blocks = append(blocks, feedRichText("rich_text_quote", map[string]string{"type": "text", "text": excerpt}))
-			fallback += "\n" + excerpt
-		}
+	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": label, "verbatim": true}}, map[string]any{"type": "context", "elements": metadata}}
+	blocks = append(blocks, original...)
+	fallback := title + "\n" + identity
+	if len(labels) > 0 {
+		fallback += " · " + strings.Join(labels, " · ")
 	}
-	fallback += "\n" + owner + " · " + f.conversationURL
+	if excerpt != "" {
+		fallback += "\n" + excerpt
+	}
+	fallback += "\n" + f.conversationURL
 	if c.Status == "spam" {
 		blocks = append(blocks, slackButtons(feedOpenButton(t.ID, f.conversationURL)))
 	} else {

@@ -270,6 +270,9 @@ func (s *SlackService) processFeedAction(ctx context.Context, job *model.Support
 	if p.Kind == feedDraftReplyAction {
 		return s.processFeedReplyDraft(ctx, job, a, token, &p)
 	}
+	if isFeedOriginalToggle(p.Kind) {
+		return s.processFeedOriginalToggle(ctx, a, &p)
+	}
 	return s.repo.WithFeedLock(ctx, p.Draft.Thread, func() error {
 		t, err := s.repo.FeedThread(ctx, a.ID, p.Draft.Thread)
 		if err != nil {

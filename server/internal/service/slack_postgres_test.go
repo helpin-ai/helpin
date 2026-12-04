@@ -700,7 +700,8 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	}
 	conv := uuid.NewString()
 	mustExec(t, f.db, `INSERT INTO support_conversations(id,workspace_id,mailbox_id,display_id,subject,status,channel,source) VALUES(?,?,?,88,'Checkout issue','open','widget','widget')`, conv, f.workspace, cfg.MailboxIDs[1])
-	msg := f.reply(t, conv, "customer", "Checkout failed.")
+	originalMessage := "Checkout failed.\n" + strings.Repeat("Original checkout details. ", 40)
+	msg := f.reply(t, conv, "customer", originalMessage)
 	deliver := func(messageID *string) {
 		t.Helper()
 		var job model.SupportInboundJob
@@ -828,6 +829,29 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	if len(views) != 1 || views[0]["callback_id"] != "feed_reply" {
 		t.Fatalf("missing reply form: %+v", views)
 	}
+	// Expanding updates the same root card, retains the first message and
+	// does not open a modal or require ticket edit permission.
+	toggleOriginal := func(kind, trigger string) {
+		t.Helper()
+		raw := fmt.Sprintf(`{"team":{"id":%q},"user":{"id":"Uagent"},"trigger_id":%q,"channel":{"id":"Cdesk"},"message":{"ts":%q},"actions":[{"action_id":%q,"value":%q}]}`, f.account.ExternalAccountID, trigger, trow.RootTS, kind, trow.ID)
+		var toggle SlackAction
+		if err := json.Unmarshal([]byte(raw), &toggle); err != nil {
+			t.Fatal(err)
+		}
+		beforeViews, beforePosts := len(views), len(posts)
+		process(toggle, false)
+		if len(views) != beforeViews || len(posts) != beforePosts || updates[len(updates)-1]["ts"] != trow.RootTS {
+			t.Fatal("original-message toggle opened a modal or replaced the thread")
+		}
+	}
+	toggleOriginal("feed_expand_original", "TrExpandOriginal")
+	if !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), originalMessage) || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "See less") {
+		t.Fatal("expanded root lost the opening message")
+	}
+	toggleOriginal("feed_collapse_original", "TrCollapseOriginal")
+	if !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "See more") || strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), originalMessage) {
+		t.Fatal("root did not collapse back to its original preview")
+	}
 	submit := func(trigger string) {
 		t.Helper()
 		var composer feedDraft
@@ -907,7 +931,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	resolvedUpdate := updates[len(updates)-1]
 	resolvedBlocks := resolvedUpdate["blocks"].([]any)
 	link := "https://helpin.example/w/ops-" + f.workspace[:8] + "/support/" + conv
-	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) != 1 || resolvedUpdate["text"] != "✅ Resolved · #88 · Checkout issue\n"+link {
+	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) > 4 || !strings.HasPrefix(resolvedUpdate["text"].(string), "✅ Resolved · #88 · Checkout issue\n") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
 		t.Fatalf("expected compact summary on original thread: %+v", resolvedUpdate)
 	}
 	section := resolvedBlocks[0].(map[string]any)

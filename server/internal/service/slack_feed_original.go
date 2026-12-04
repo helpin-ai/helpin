@@ -1,0 +1,191 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/channels/slack"
+	"github.com/helpin-ai/helpin/server/internal/model"
+)
+
+const feedOriginalExpandedReceipt = "original_message_expanded"
+
+func feedTicketStatus(c *model.SupportConversation, now time.Time) string {
+	switch c.Status {
+	case model.SupportConversationStatusResolved:
+		return "✅ Resolved"
+	case model.SupportConversationStatusSpam:
+		return "🚫 Spam"
+	}
+	if c.SnoozedUntil != nil && c.SnoozedUntil.After(now) {
+		return "💤 Snoozed until " + c.SnoozedUntil.UTC().Format(time.RFC822)
+	}
+	if c.Status == model.SupportConversationStatusWaitingOnCustomer {
+		return "⏳ Waiting on customer"
+	}
+	switch derefString(c.FlowState) {
+	case model.SupportConversationFlowStateAIHandling:
+		return "🤖 AI handling"
+	case "waiting_for_human", "queued_for_human", "after_hours_queue":
+		return "🙋 Needs human reply"
+	default:
+		return "🔵 Open"
+	}
+}
+
+func feedTicketHeader(c *model.SupportConversation, link string, now time.Time) (string, string) {
+	status := feedTicketStatus(c, now)
+	number := fmt.Sprintf("#%d", c.DisplayID)
+	fallback := status + " · " + number
+	label := "*" + status + "* · <" + link + "|" + number + ">"
+	if subject := truncate(feedOneLine(c.Subject), 80); subject != "" {
+		fallback += " · " + subject
+		label += " · " + slackFeedTextEscapes.Replace(subject)
+	}
+	return fallback, label
+}
+
+func collapsedFeedOriginal(body string) string {
+	lines := strings.SplitN(body, "\n", 4)
+	preview := body
+	if len(lines) > 3 {
+		preview = strings.TrimSpace(strings.Join(lines[:3], "\n")) + "…"
+	}
+	return truncate(preview, 280)
+}
+
+func feedOriginalBlocks(body, threadID, messageURL string, expanded bool) []any {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return nil
+	}
+	preview := collapsedFeedOriginal(body)
+	visible := preview
+	if expanded {
+		visible = truncate(body, 12000)
+	}
+	blocks := []any{map[string]any{"type": "context", "elements": []any{slackText("Original message")}}}
+	runes := []rune(visible)
+	for len(runes) > 0 {
+		end := min(2800, len(runes))
+		blocks = append(blocks, feedRichText("rich_text_quote", map[string]string{"type": "text", "text": string(runes[:end])}))
+		runes = runes[end:]
+	}
+	if preview != body {
+		action, label := "feed_expand_original", "See more"
+		if expanded {
+			action, label = "feed_collapse_original", "See less"
+		}
+		buttons := []any{feedButton(action, label, threadID)}
+		if expanded && visible != body {
+			buttons = append(buttons, feedOpenButton(threadID, messageURL))
+		}
+		blocks = append(blocks, slackButtons(buttons...))
+	}
+	return blocks
+}
+
+func (s *SlackService) feedOriginalMessage(ctx context.Context, f *feedContext) ([]any, string, error) {
+	message, attachment, err := s.repo.FeedPreview(ctx, f.conv.WorkspaceID, f.conv.ID)
+	if err != nil || message == nil {
+		return nil, "", err
+	}
+	body, rich, _, err := s.feedContent(ctx, f, message)
+	if err != nil {
+		return nil, "", err
+	}
+	if rich {
+		body = supportTranscriptPlainText(renderSupportTranscriptMessageHTML(body))
+	}
+	if strings.TrimSpace(body) == "" && attachment != "" {
+		body = "📎 Attachment: " + attachment
+	}
+	expanded, err := s.repo.FeedReceipt(ctx, f.thread.ID, feedOriginalExpandedReceipt)
+	if err != nil {
+		return nil, "", err
+	}
+	return feedOriginalBlocks(body, f.thread.ID, f.conversationURL+"#message-"+message.ID, expanded == "expanded"), collapsedFeedOriginal(strings.TrimSpace(body)), nil
+}
+
+func isFeedOriginalToggle(kind string) bool {
+	return kind == "feed_expand_original" || kind == "feed_collapse_original"
+}
+
+func (s *SlackService) feedOriginalAction(ctx context.Context, v SlackAction) (any, error) {
+	if len(v.Actions) != 1 || !isFeedOriginalToggle(v.Actions[0].ID) || !isUUIDString(v.Actions[0].Value) || v.User.ID == "" || v.Trigger == "" {
+		return nil, ErrChannelInvalid
+	}
+	a, err := s.channels.accounts.FindLive(ctx, "slack", v.Team.ID)
+	if err != nil || a == nil {
+		return map[string]any{}, err
+	}
+	t, err := s.repo.FeedThread(ctx, a.ID, v.Actions[0].Value)
+	if err != nil || t == nil {
+		return map[string]any{}, err
+	}
+	channel, err := s.repo.CurrentChannelID(ctx, a.ID, t.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	if t.RootTS == "" || v.Message.TS != t.RootTS || v.Channel.ID != channel {
+		return map[string]any{}, nil
+	}
+	p := feedActionJob{Kind: v.Actions[0].ID, User: v.User.ID, Message: v.Message.TS, Destination: channel, Draft: feedDraft{Thread: t.ID}}
+	data, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	err = s.channels.jobs.Create(ctx, &model.SupportInboundJob{
+		ID: inboundStableID("slack-feed-action:" + a.ID + ":" + v.Trigger), Kind: SlackFeedActionJob,
+		WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, ConversationID: &t.ConversationID,
+		Payload: string(data), Status: "pending", AvailableAt: s.channels.now(),
+	})
+	return map[string]any{}, err
+}
+
+func (s *SlackService) processFeedOriginalToggle(ctx context.Context, a *model.SupportChannelAccount, p *feedActionJob) error {
+	return s.repo.WithFeedLock(ctx, p.Draft.Thread, func() error {
+		t, err := s.repo.FeedThread(ctx, a.ID, p.Draft.Thread)
+		if err != nil || t == nil {
+			return err
+		}
+		f, err := s.loadFeed(ctx, a, t)
+		if err != nil || f == nil {
+			return err
+		}
+		if f.channel != p.Destination || t.RootTS != p.Message {
+			return nil
+		}
+		actor, err := s.linkedActor(ctx, a, p.User)
+		if err != nil {
+			return err
+		}
+		m := slack.Message{Channel: f.channel, User: p.User, TS: t.RootTS, ThreadTS: t.RootTS}
+		if actor == nil {
+			return s.promptLink(ctx, a, f.token, m)
+		}
+		allowed, err := s.authz.CanAccessModule(ctx, actor, model.ModuleSupport)
+		if err != nil {
+			return err
+		}
+		if !allowed || !s.authz.Can(actor, authorization.PermSupportRead) {
+			return s.private(ctx, f.token, m, "You need access to this ticket to view its original message.")
+		}
+		conversation, err := s.channels.inbox.loadConversationAccessible(authorization.WithActor(ctx, actor), a.WorkspaceID, t.ConversationID)
+		if err != nil || conversation == nil {
+			return s.private(ctx, f.token, m, "You no longer have access to this ticket.")
+		}
+		state := "collapsed"
+		if p.Kind == "feed_expand_original" {
+			state = "expanded"
+		}
+		if err := s.repo.SaveFeedReceipt(ctx, t.ID, feedOriginalExpandedReceipt, state); err != nil {
+			return err
+		}
+		return s.refreshFeedCard(ctx, f)
+	})
+}
