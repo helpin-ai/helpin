@@ -115,6 +115,6 @@ export function serviceAccountScopes(policy: MCPServiceAccountPolicy, toolsets: 
 }
 
 /** Whether a new service account may be allowed to send support replies. */
-export function canServiceAccountReply(policy: MCPServiceAccountPolicy, toolsets: string[]): boolean {
+function canServiceAccountReply(policy: MCPServiceAccountPolicy, toolsets: string[]): boolean {
   return !policy.enforce_read_only && toolsets.includes('support') && policy.allowed_scopes.includes(MCP_SUPPORT_REPLY_SCOPE);
 }
