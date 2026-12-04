@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
-import { QuietIconAction } from '@/components/design-system/quiet';
+import { QuietFilterDropdown, QuietIconAction, QuietSearchInput } from '@/components/design-system/quiet';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -136,8 +136,8 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <TabsTrigger value="setup">Setup</TabsTrigger>
           <TabsTrigger value="connections">Connections</TabsTrigger>
           {dashboard.can_manage ? <TabsTrigger value="service-accounts">Service accounts</TabsTrigger> : null}
-          {dashboard.can_view_activity ? <TabsTrigger value="activity">Activity</TabsTrigger> : null}
           {dashboard.can_manage ? <TabsTrigger value="policy">Permissions</TabsTrigger> : null}
+          {dashboard.can_view_activity ? <TabsTrigger value="activity">Activity</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="setup" className="mt-4">
@@ -154,16 +154,16 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
             <MCPServiceAccounts workspaceId={workspaceId} dashboard={dashboard} />
           </TabsContent>
         ) : null}
+        {dashboard.can_manage ? (
+          <TabsContent value="policy" className="mt-4">
+            <MCPPolicyEditor key={dashboard.policy.updated_at ?? 'default'} workspaceId={workspaceId} dashboard={dashboard} />
+          </TabsContent>
+        ) : null}
         {dashboard.can_view_activity ? (
           <TabsContent value="activity" className="mt-4">
             {activityQuery.isError && !activityQuery.data ? (
               <Alert variant="destructive"><AlertTitle>Could not load activity</AlertTitle><AlertDescription>{activityQuery.error.message}</AlertDescription></Alert>
             ) : <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />}
-          </TabsContent>
-        ) : null}
-        {dashboard.can_manage ? (
-          <TabsContent value="policy" className="mt-4">
-            <MCPPolicyEditor key={dashboard.policy.updated_at ?? 'default'} workspaceId={workspaceId} dashboard={dashboard} />
           </TabsContent>
         ) : null}
       </Tabs>
@@ -610,40 +610,88 @@ const ACCOUNT_EVENT_LABELS: Record<string, string> = {
   'service_token.revoked': 'Token revoked',
 };
 
-function clientRoute(event: MCPAuditEvent) {
+function activityRoute(event: MCPAuditEvent) {
   if (event.access_route === 'settings' || ACCOUNT_EVENT_LABELS[event.event_type] || ['policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
     return 'Helpin settings';
   }
-  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
   if (event.event_type.startsWith('token.') || event.event_type === 'connection.authorized') {
-    return client ? `${client} via OAuth` : 'OAuth';
+    return 'OAuth';
   }
-  const route = event.access_route === 'rest' ? 'REST API' : event.access_route === 'mcp' ? 'MCP' : undefined;
-  if (route) return client ? `${client} via ${route}` : route;
-  return client ? `${client} · Route unknown` : 'Route unknown';
+  if (event.access_route === 'rest') return 'REST API';
+  if (event.access_route === 'mcp') return 'MCP';
+  return 'Route unknown';
+}
+
+function activityRow(event: MCPAuditEvent) {
+  const route = activityRoute(event);
+  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
+  let clientRoute: string = route;
+  if (client && route !== 'Helpin settings') {
+    clientRoute = route === 'Route unknown' ? `${client} · ${route}` : `${client} via ${route}`;
+  }
+  const title = event.tool_name || ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase());
+  return { event, title, route, clientRoute, actor: event.used_by || 'Unknown' };
+}
+
+function activityOptions(labels: string[]) {
+  return [...new Set(labels)].sort((a, b) => a.localeCompare(b)).map(label => ({ value: label, label }));
 }
 
 function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: MCPAuditEvent[]; loading: boolean }) {
+  const [search, setSearch] = useState('');
+  const [outcomes, setOutcomes] = useState<string[]>([]);
+  const [routes, setRoutes] = useState<string[]>([]);
+  const [actors, setActors] = useState<string[]>([]);
+  const rows = events.map(activityRow);
+  const query = search.trim().toLowerCase();
+  const filtered = rows.filter(({ event, title, route, clientRoute, actor }) =>
+    (!outcomes.length || outcomes.includes(event.outcome)) &&
+    (!routes.length || routes.includes(route)) &&
+    (!actors.length || actors.includes(actor)) &&
+    (!query || [title, event.event_type, event.client_name, clientRoute, actor, event.reason_code?.replaceAll('_', ' ')]
+      .some(value => value?.toLowerCase().includes(query))));
+  function clearFilters() {
+    setSearch('');
+    setOutcomes([]);
+    setRoutes([]);
+    setActors([]);
+  }
   return (
     <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes include activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Showing the latest 100 events, including activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
       <CardContent>
+        {rows.length > 0 && (
+          <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 pb-2">
+            <QuietSearchInput containerClassName="w-[220px] max-w-full" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search activity" placeholder="Search activity…" />
+            <QuietFilterDropdown multiple label="Outcome" emptyLabel="All outcomes" selected={outcomes} onChange={setOutcomes}
+              options={[{ value: 'success', label: 'Success' }, { value: 'denied', label: 'Denied' }, { value: 'error', label: 'Error' }]} />
+            <QuietFilterDropdown multiple label="Route" emptyLabel="All routes" selected={routes} onChange={setRoutes}
+              options={activityOptions(rows.map(row => row.route))} />
+            <QuietFilterDropdown multiple label="Used by" emptyLabel="All actors" selected={actors} onChange={setActors}
+              options={activityOptions(rows.map(row => row.actor))} />
+            {(search || outcomes.length > 0 || routes.length > 0 || actors.length > 0) && (
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={clearFilters}>Clear filters</Button>
+            )}
+          </div>
+        )}
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
           <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No matching activity" description="Try another search or clear the filters." />
         ) : (
           <Table className={SETTINGS_TABLE_CLASS}>
             <TableHeader><TableRow><TableHead>Activity</TableHead><TableHead>Client / route</TableHead><TableHead>Used by</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
-            <TableBody>{events.map((event) => (
+            <TableBody>{filtered.map(({ event, title, clientRoute, actor }) => (
               <TableRow key={event.id}>
                 <TableCell>
-                  <div className="font-medium">{event.tool_name || ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
+                  <div className="font-medium">{title}</div>
                   {(ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type === 'connection.revoked') && event.client_name && (
                     <div className="text-xs text-muted-foreground">{event.client_name}</div>
                   )}
                   {event.reason_code && <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div>}
                 </TableCell>
-                <TableCell>{clientRoute(event)}</TableCell>
-                <TableCell>{event.used_by || 'Unknown'}</TableCell>
+                <TableCell>{clientRoute}</TableCell>
+                <TableCell>{actor}</TableCell>
                 <TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell>
                 <TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell>
                 <TableCell className="text-muted-foreground"><UsageTime value={event.created_at} /></TableCell>
@@ -658,7 +706,7 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
 
 function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    () => new Set(['access-controls']),
+    () => new Set(),
   );
   const [policy, setPolicy] = useState<UpdateMCPPolicyRequest>({
     enabled: dashboard.policy.enabled,
@@ -848,7 +896,7 @@ function MCPPolicySection({ title, description, expanded, onToggle, children }: 
         </div>
         <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')} />
       </button>
-      <div className="accordion-animate" data-open={expanded}>
+      <div className="accordion-animate" data-open={expanded} inert={!expanded}>
         <div><div className="border-t px-5 py-4">{children}</div></div>
       </div>
     </section>
