@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
 import { QuietIconAction } from '@/components/design-system/quiet';
@@ -26,7 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
   ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon, Delete01Icon,
-  FloppyDiskIcon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon, PencilEdit01Icon, PlusSignIcon, Shield01Icon,
+  FloppyDiskIcon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon, PencilEdit01Icon, Shield01Icon,
 } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
@@ -46,10 +46,15 @@ import type {
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, isMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes } from '@/lib/mcpPolicy';
+import { ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
+import { ServiceAccountPermissionRows } from './ServiceAccountPermissionRows';
+import { accessGrant, changePermission, permissionGroups, savedPermissions } from './serviceAccountPermissions';
+import { CreateServiceAccountButton } from './CreateServiceAccountButton';
 import { CreateServiceAccountDialog } from './CreateServiceAccountDialog';
+import { ServiceAccountStatusBadge } from './ServiceAccountStatusBadge';
+import { serviceAccountRestriction, serviceAccountStatus } from './serviceAccountStatus';
 import { ServiceAccountTokensDialog } from './ServiceAccountTokensDialog';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
@@ -505,7 +510,9 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
   const [tokenAccount, setTokenAccount] = useState<MCPServicePrincipal | null>(null);
   const [accessId, setAccessId] = useState<string | null>(null);
   const account = dashboard.service_principals.find((item) => item.id === accessId);
-  const accountsEnabled = dashboard.can_use_mcp && dashboard.service_tokens_enabled !== false && dashboard.policy.service_accounts_enabled;
+  const disabledReason = serviceAccountRestriction(dashboard);
+  const now = useNow();
+  const accountsEnabled = !disabledReason;
   const revoke = useRevokeMCPServicePrincipal(workspaceId);
   const confirm = useConfirm();
 
@@ -525,9 +532,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
         <CardHeader>
           <div className="flex items-start justify-between gap-4">
             <div><CardTitle className="text-base">Service accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
-            <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!accountsEnabled}>
-              <PlusSignIcon />Create service account
-            </Button>
+            <CreateServiceAccountButton size="sm" onClick={() => setCreateOpen(true)} disabledReason={disabledReason} />
           </div>
         </CardHeader>
         <CardContent>
@@ -550,7 +555,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                       <SupportReplyAccess grant={principal} />
                     </TableCell>
                     <TableCell className="text-muted-foreground">{principal.last_used_at ? <UsageTime value={principal.last_used_at} /> : 'Never'}</TableCell>
-                    <TableCell><Badge variant={principal.status === 'active' ? 'secondary' : 'outline'}>{principal.status}</Badge></TableCell>
+                    <TableCell><ServiceAccountStatusBadge status={serviceAccountStatus(principal, disabledReason, now)} /></TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <QuickTooltip label="Manage tokens">
@@ -588,7 +593,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
         key={tokenAccount.id}
         workspaceId={workspaceId}
         principal={dashboard.service_principals.find((item) => item.id === tokenAccount.id) ?? tokenAccount}
-        accountsEnabled={accountsEnabled}
+        restriction={disabledReason}
         secret={secret}
         onSecretChange={setSecret}
         onClose={() => { setTokenAccount(null); setSecret(null); }}
@@ -663,6 +668,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
     allowed_scopes: dashboard.policy.allowed_scopes,
   });
   const update = useUpdateMCPPolicy(workspaceId);
+  const confirm = useConfirm();
   const toggleSection = (section: string) => {
     setExpandedSections((current) => {
       const next = new Set(current);
@@ -712,6 +718,15 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
     }));
   };
   const save = async () => {
+    if (dashboard.policy.service_accounts_enabled && !policy.service_accounts_enabled) {
+      const accepted = await confirm({
+        title: 'Turn off service accounts for this workspace?',
+        description: 'Existing tokens will stop working on their next REST API or MCP request. You also won’t be able to create service accounts. Turn this back on to restore access for still-valid tokens.',
+        confirmText: 'Save and turn off service accounts',
+        variant: 'destructive',
+      });
+      if (!accepted) return;
+    }
     try {
       await update.mutateAsync(policy);
       toast.success('Permissions saved');
@@ -731,7 +746,7 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
         <div className="divide-y">
           <PolicySwitch label="Allow AI tools and automations" description="Let members connect MCP-compatible tools to this workspace. Their Helpin roles and module permissions still apply." checked={policy.enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, enabled: checked }))} />
           <PolicySwitch label="Allow writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setWritesAllowed} />
-          <PolicySwitch label="Allow service accounts" description="Let managers create restricted credentials for workflows that run without a person signing in." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
+          <PolicySwitch label="Allow service accounts" description="Allow workflows to use service account tokens. Turning this off blocks new accounts and pauses existing tokens." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
         </div>
       </MCPPolicySection>
       <MCPPolicySection
@@ -767,29 +782,22 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
   principal: MCPServicePrincipal;
   onClose: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [toolsets, setToolsets] = useState(principal.toolsets);
-  const [scopes, setScopes] = useState(principal.scopes);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [draft, setDraft] = useState<string[] | null>(null);
   const update = useUpdateMCPServiceAccess(workspaceId, principal.id);
-  const { policy } = dashboard;
-  const canEdit = dashboard.can_manage && dashboard.can_use_mcp && dashboard.service_tokens_enabled && policy.service_accounts_enabled
-    && principal.status === 'active' && (!principal.expires_at || Date.parse(principal.expires_at) > Date.now());
-  const edit = editing && canEdit;
-  const allowedScopes = serviceAccountScopes(policy, toolsets, true, true);
-  // Preserve grants made through the API, including explicitly approved publish and agent-run scopes.
-  for (const scope of principal.scopes) {
-    if (!allowedScopes.includes(scope) && policy.allowed_scopes.includes(scope) && !policy.enforce_read_only && hasMCPWriteGrant([scope], toolsets)) {
-      allowedScopes.push(scope);
-    }
-  }
-  const valid = toolsets.length > 0 && scopes.length > 0
-    && toolsets.every((value) => policy.allowed_toolsets.includes(value))
-    && scopes.every((value) => allowedScopes.includes(value));
-  const readOnly = !hasMCPWriteScope(scopes);
+  const now = useNow();
+  const canEdit = dashboard.can_manage && dashboard.can_use_mcp && dashboard.service_tokens_enabled && dashboard.policy.service_accounts_enabled
+    && principal.status === 'active' && (!principal.expires_at || Date.parse(principal.expires_at) > now);
+  const editing = draft !== null && canEdit;
+  const groups = permissionGroups(dashboard);
+  const saved = savedPermissions(principal);
+  const scopes = editing ? draft : saved;
+  const restricted = groups.some(group => group.permissions.some(option => option.restriction && scopes.includes(option.scope)));
+  const changed = scopes.length !== saved.length || scopes.some(scope => !saved.includes(scope));
 
   const save = async () => {
     try {
-      await update.mutateAsync({ toolsets, scopes, read_only: readOnly });
+      await update.mutateAsync(accessGrant(scopes));
       toast.success('Service account access saved');
       onClose();
     } catch (error) {
@@ -797,55 +805,37 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
     }
   };
 
-  function options(title: string, selected: string[], allowed: string[], labels: Record<string, string>, change: (values: string[]) => void) {
-    return (
-      <fieldset className="space-y-2">
-        <legend className="font-medium">{title}</legend>
-        {edit ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {Array.from(new Set([...allowed, ...selected])).map((value) => (
-              <CheckRow key={value} label={`${labels[value] ?? value}${allowed.includes(value) ? '' : ' (unavailable)'}`}
-                checked={selected.includes(value)}
-                onCheckedChange={(checked) => change(checked ? [...selected, value] : selected.filter((item) => item !== value))} />
-            ))}
-          </div>
-        ) : (
-          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-            {selected.map((value) => <li key={value}>{labels[value] ?? value}</li>)}
-            {selected.length === 0 && <li>None</li>}
-          </ul>
-        )}
-      </fieldset>
-    );
-  }
-
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl"
+        onOpenAutoFocus={event => { event.preventDefault(); heading.current?.focus(); }}>
         <DialogHeader>
-          <DialogTitle>{principal.name} access</DialogTitle>
-          <DialogDescription>{edit ? 'Changes apply to every token for this account on its next request.' :
+          <DialogTitle ref={heading} tabIndex={-1}>{principal.name} access</DialogTitle>
+          <DialogDescription>{editing ? 'Changes apply to every token for this account on its next request.' :
             `Configured access · ${principal.read_only ? 'Read-only' : 'Read & write'}`}</DialogDescription>
         </DialogHeader>
-        {options('Toolsets', edit ? toolsets : principal.toolsets, policy.allowed_toolsets, TOOLSET_LABELS, setToolsets)}
-        {options('Permissions', edit ? scopes : principal.scopes, allowedScopes, SCOPE_LABELS, setScopes)}
-        {edit && !valid && <p className="text-sm text-muted-foreground">Select at least one toolset and permission. Clear unavailable selections before saving.</p>}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{edit ? 'Cancel' : 'Close'}</Button>
-          {edit ? <Button disabled={!valid || update.isPending} onClick={() => void save()}><FloppyDiskIcon />Save access</Button> :
-            canEdit && <Button onClick={() => {
-              setToolsets(principal.toolsets);
-              setScopes(principal.read_only ? principal.scopes.filter((scope) => !isMCPWriteScope(scope)) : principal.scopes);
-              setEditing(true);
-            }}><PencilEdit01Icon />Edit access</Button>}
-        </DialogFooter>
+        <div className="overflow-y-auto px-1">
+          <ServiceAccountPermissionRows groups={groups} scopes={scopes} onChange={editing
+            ? (group, scope, checked) => setDraft(current => changePermission(current ?? saved, group, scope, checked))
+            : undefined} />
+        </div>
+        <div className="border-t pt-3">
+          {editing && (!scopes.length || restricted) && <p className="mb-2 text-sm text-muted-foreground">
+            {restricted ? 'Clear unavailable permissions before saving.' : 'Select at least one permission.'}
+          </p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>{editing ? 'Cancel' : 'Close'}</Button>
+            {editing ? <Button disabled={!changed || !scopes.length || restricted || update.isPending} onClick={() => void save()}><FloppyDiskIcon />Save access</Button> :
+              canEdit && <Button onClick={() => setDraft(saved)}><PencilEdit01Icon />Edit access</Button>}
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
 function PolicySwitch({ label, description, checked, onCheckedChange }: { label: string; description: string; checked: boolean; onCheckedChange: (checked: boolean) => void }) {
-  return <div className="flex items-start justify-between gap-5 py-4 first:pt-0 last:pb-0"><div><p className="text-sm font-medium">{label}</p><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><Switch checked={checked} onCheckedChange={onCheckedChange} /></div>;
+  return <div className="flex items-start justify-between gap-5 py-4 first:pt-0 last:pb-0"><div><p className="text-sm font-medium">{label}</p><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} /></div>;
 }
 
 function MCPPolicySection({ title, description, expanded, onToggle, children }: { title: string; description: string; expanded: boolean; onToggle: () => void; children: ReactNode }) {
