@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TooltipProvider } from '@/components/ui/tooltip';
 import type { MCPDashboard, MCPServicePrincipal } from '@/lib/mcpTypes';
 
 const createServicePrincipal = vi.fn();
@@ -48,6 +49,7 @@ describe('Service account dialogs', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -60,6 +62,7 @@ describe('Service account dialogs', () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
     container.remove();
     document.body.innerHTML = '';
   });
@@ -68,7 +71,7 @@ describe('Service account dialogs', () => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     act(() => root.render(
       <QueryClientProvider client={client}>
-        {dialog}
+        <TooltipProvider>{dialog}</TooltipProvider>
       </QueryClientProvider>,
     ));
   }
@@ -180,21 +183,49 @@ describe('Service account dialogs', () => {
 
   it('edits the stored grant without adding other policy defaults', async () => {
     renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={dashboard()} principal={account} onClose={vi.fn()} />);
-    expect(document.body.textContent).toContain('Read CRM records');
-    expect(document.body.textContent).not.toContain('Create and update CRM records');
+    expect(control('crm.read').disabled).toBe(true);
+    expect(control('crm.read').getAttribute('aria-checked')).toBe('true');
+    expect(control('crm.write').getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).not.toContain('Access summary');
     act(() => button('Edit access')!.click());
-    const write = Array.from(document.querySelectorAll('label')).find((label) => label.textContent?.startsWith('Create and update CRM records'));
-    act(() => write!.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+    click('crm.write');
     await act(async () => button('Save access')!.click());
     expect(updateServiceAccess).toHaveBeenCalledWith('ws-1', 'sp-1', {
       toolsets: ['crm'], scopes: ['helpin.crm.read', 'helpin.crm.write'], read_only: false,
     });
   });
 
+  it('attaches the bulk import explanation to the edit permission name', () => {
+    render(dashboard());
+    expect(document.querySelector('[role="group"][aria-labelledby="area-crm"] h4')?.textContent).toBe('CRM');
+    const trigger = button('Edit records')!;
+    const hint = document.getElementById(trigger.getAttribute('aria-describedby')!);
+    expect(hint?.textContent).toContain('bulk imports');
+    expect(hint?.classList.contains('sr-only')).toBe(true);
+    act(() => trigger.click());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('bulk imports');
+    expect(document.body.textContent).not.toContain('Access summary');
+  });
+
+  it('can remove a saved permission that is now blocked without adding an inactive scope', async () => {
+    const data = dashboard({ allowed_scopes: ['helpin.crm.read', 'helpin.context.read'] });
+    renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={data}
+      principal={{ ...account, read_only: false, scopes: ['helpin.crm.read', 'helpin.crm.write', 'helpin.context.read'] }} onClose={vi.fn()} />);
+    act(() => button('Edit access')!.click());
+    expect(control('context.read').getAttribute('aria-checked')).toBe('false');
+    click('crm.write');
+    expect(control('crm.write').disabled).toBe(true);
+    await act(async () => button('Save access')!.click());
+    expect(updateServiceAccess).toHaveBeenCalledWith('ws-1', 'sp-1', {
+      toolsets: ['crm'], scopes: ['helpin.crm.read'], read_only: true,
+    });
+  });
+
   it('shows a revoked grant including scopes removed from workspace policy', () => {
     const revoked = { ...account, status: 'revoked' as const };
     renderDialog(<ServiceAccountAccessDialog workspaceId="ws-1" dashboard={dashboard({ allowed_scopes: [] })} principal={revoked} onClose={vi.fn()} />);
-    expect(document.body.textContent).toContain('Read CRM records');
+    expect(control('crm.read').getAttribute('aria-checked')).toBe('true');
+    expect(control('crm.read').disabled).toBe(true);
     expect(button('Edit access')).toBeUndefined();
   });
 });
