@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { MCPAccessPanel } from '../MCPAccessPanel';
 import { mcpService } from '@/lib/services/mcpService';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { queryKeys } from '@/lib/queryKeys';
 import type { MCPAuditEvent, MCPDashboard } from '@/lib/mcpTypes';
 
@@ -58,7 +59,7 @@ it('filters recent activity and opens Permissions with every section collapsed',
     });
   }
   try {
-    act(() => root.render(<QueryClientProvider client={client}><MCPAccessPanel workspaceId="ws" workspaceName="Test" /></QueryClientProvider>));
+    act(() => root.render(<QueryClientProvider client={client}><TooltipProvider><MCPAccessPanel workspaceId="ws" workspaceName="Test" /></TooltipProvider></QueryClientProvider>));
     expect(Array.from(container.querySelectorAll('[role=tab]')).at(-1)?.textContent).toBe('Activity');
     openTab('Permissions');
     const sections = () => Array.from(container.querySelectorAll<HTMLButtonElement>('section button[aria-expanded]'));

@@ -298,7 +298,7 @@ type MCPDashboard struct {
 }
 
 // serviceAccountScopeRestrictions reports why a scope has no usable tools for
-// this actor. Workspace policy is shown separately in the permissions dialog.
+// this actor. A nil actor requests deployment restrictions only.
 func (s *MCPService) serviceAccountScopeRestrictions(ctx context.Context, workspaceID string, actor *authorization.Actor) map[string]string {
 	principal := &model.MCPPrincipal{
 		Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID,
@@ -315,7 +315,7 @@ func (s *MCPService) serviceAccountScopeRestrictions(ctx context.Context, worksp
 		if !s.platformToolEnabled(tool) || !s.extensionToolAvailable(tool.Name, workspaceID) {
 			continue
 		}
-		if s.canUseTool(ctx, principal, actor, tool) {
+		if actor == nil || s.canUseTool(ctx, principal, actor, tool) {
 			delete(restrictions, tool.Scope)
 		} else {
 			restrictions[tool.Scope] = "actor_access"
@@ -379,12 +379,12 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 			principal.CanReplyToSupport = &canReply
 		}
 	}
-	var restrictions map[string]string
+	var grantActor *authorization.Actor
 	if canManage {
-		restrictions = s.serviceAccountScopeRestrictions(ctx, workspaceID, actor)
+		grantActor = actor
 	}
 	return &MCPDashboard{
-		ServiceScopeLimits:      restrictions,
+		ServiceScopeLimits:      s.serviceAccountScopeRestrictions(ctx, workspaceID, grantActor),
 		Policy:                  *policy,
 		Connections:             connections,
 		ServicePrincipals:       servicePrincipals,

@@ -3,7 +3,7 @@ import type { MCPDashboard, MCPServicePrincipal, MCPServiceToken } from '@/lib/m
 export function serviceAccountRestriction(dashboard: MCPDashboard) {
   if (!dashboard.platform_enabled) return 'API and MCP access is off on this deployment.';
   if (dashboard.service_tokens_enabled === false) return 'Service account tokens are off on this deployment.';
-  if (!dashboard.can_use_mcp) return 'Turn on “Allow AI tools and automations” under Permissions.';
+  if (!dashboard.can_use_mcp) return 'Turn on “Allow API and MCP connections” under Permissions.';
   if (!dashboard.policy.service_accounts_enabled) return 'Turn on “Allow service accounts” under Permissions.';
 }
 
