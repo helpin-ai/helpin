@@ -2,6 +2,7 @@ import { HelpCircleIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, Us
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
+import { useTheme } from 'next-themes';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +16,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+
+const themeOptions = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'System' },
+];
 
 type SupportPresence = {
   status: 'online' | 'away' | 'offline';
@@ -71,6 +78,7 @@ export function SidebarAccountMenu({
     avatarBackgroundColor: user?.avatar_background_color,
     fallbackSeed: user?.full_name ?? user?.email,
   });
+  const { theme, setTheme } = useTheme();
 
   return (
     <DropdownMenu>
@@ -95,6 +103,32 @@ export function SidebarAccountMenu({
         <DropdownMenuLabel className="truncate">
           {user?.full_name || user?.email || 'Account'}
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="pt-0.5 pb-1">Appearance</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          aria-label="Appearance"
+          value={theme ?? 'system'}
+          onValueChange={setTheme}
+          className="mx-2 grid grid-cols-3 gap-0.5 rounded-lg border border-border bg-muted p-0.5"
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const item = (event.target as HTMLElement).closest('[role="menuitemradio"]');
+            const next = event.key === 'ArrowLeft' ? item?.previousElementSibling : item?.nextElementSibling;
+            event.preventDefault();
+            if (next instanceof HTMLElement) next.focus();
+          }}
+        >
+          {themeOptions.map(({ value, label }) => (
+            <DropdownMenuRadioItem
+              key={value}
+              value={value}
+              onSelect={(event) => event.preventDefault()}
+              className="justify-center rounded-md border border-transparent px-1 py-1 text-xs font-normal text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=checked]:border-border data-[state=checked]:bg-popover data-[state=checked]:font-medium data-[state=checked]:text-foreground [&>[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
+            >
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         {presence && (
           <DropdownMenuSub>
