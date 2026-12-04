@@ -24,6 +24,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/channels"
 	"github.com/helpin-ai/helpin/server/internal/channels/slack"
+	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/storage"
@@ -815,6 +816,10 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 		if err := f.db.Where("id=?", id).First(&job).Error; err != nil {
 			t.Fatal(err)
 		}
+		if len(v.Actions) == 1 && v.Actions[0].ID == feedDraftReplyAction {
+			job.Status, job.LeaseToken = "processing", "draft-test-worker"
+			mustExec(t, f.db, "UPDATE support_inbound_jobs SET status=?,lease_token=? WHERE id=?", job.Status, job.LeaseToken, job.ID)
+		}
 		if err := s.processFeedAction(ctx, &job); err != nil {
 			t.Fatal(err)
 		}
@@ -825,9 +830,14 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	}
 	submit := func(trigger string) {
 		t.Helper()
+		var composer feedDraft
+		if err := json.Unmarshal([]byte(views[len(views)-1]["private_metadata"].(string)), &composer); err != nil {
+			t.Fatal(err)
+		}
+		bodyBlock := firstNonEmptyString(composer.BodyBlock, "body")
 		data := map[string]any{"team": map[string]string{"id": f.account.ExternalAccountID}, "user": map[string]string{"id": "Uagent"}, "trigger_id": trigger,
 			"view": map[string]any{"id": "Vdraft", "callback_id": "feed_reply", "private_metadata": views[len(views)-1]["private_metadata"],
-				"state": map[string]any{"values": map[string]any{"body": map[string]any{"value": map[string]string{"value": "The checkout fix is ready."}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
+				"state": map[string]any{"values": map[string]any{bodyBlock: map[string]any{"value": map[string]string{"value": "The checkout fix is ready."}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
 		raw, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
@@ -837,6 +847,43 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		process(v, true)
+	}
+	// AI drafts are private composer updates; creating one must not create a
+	// public message or outbox delivery, and the resulting form still submits.
+	mustExec(t, f.db, "UPDATE support_channel_accounts SET ai_replies_disabled=false WHERE id=?", f.account.ID)
+	f.inbox.supportAIService = &SupportAIService{llmProvider: &scriptedSupportRewriteLLM{response: llm.ChatResponse{Content: `{"content":"Could you share the checkout error?"}`, FinishReason: "stop"}}, conversationRepo: f.inbox.conversationRepo, messageRepo: f.inbox.messageRepo}
+	var beforeMessages, beforeOutbox int64
+	if err := f.db.Model(&model.SupportMessage{}).Where("conversation_id=?", conv).Count(&beforeMessages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&model.SupportChannelOutbox{}).Count(&beforeOutbox).Error; err != nil {
+		t.Fatal(err)
+	}
+	draftData := map[string]any{"team": map[string]string{"id": f.account.ExternalAccountID}, "user": map[string]string{"id": "Uagent"}, "trigger_id": "TrAIDraft",
+		"actions": []map[string]string{{"action_id": feedDraftReplyAction, "value": trow.ID}},
+		"view": map[string]any{"id": "Vdraft", "hash": "current-hash", "callback_id": "feed_reply", "private_metadata": views[len(views)-1]["private_metadata"],
+			"state": map[string]any{"values": map[string]any{"body": map[string]any{"value": map[string]string{"value": "Please ask for details"}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
+	draftRaw, err := json.Marshal(draftData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var draftAction SlackAction
+	if err := json.Unmarshal(draftRaw, &draftAction); err != nil {
+		t.Fatal(err)
+	}
+	process(draftAction, false)
+	if !strings.Contains(fmt.Sprint(views[len(views)-1]), "Could you share the checkout error?") {
+		t.Fatal("AI draft did not reach the reply form")
+	}
+	var afterMessages, afterOutbox int64
+	if err := f.db.Model(&model.SupportMessage{}).Where("conversation_id=?", conv).Count(&afterMessages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&model.SupportChannelOutbox{}).Count(&afterOutbox).Error; err != nil {
+		t.Fatal(err)
+	}
+	if afterMessages != beforeMessages || afterOutbox != beforeOutbox {
+		t.Fatal("draft generation sent a message")
 	}
 	f.reply(t, conv, "customer", "One more detail.")
 	submit("TrStale")

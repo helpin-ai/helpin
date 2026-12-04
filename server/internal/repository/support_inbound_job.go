@@ -21,6 +21,20 @@ func (r *SupportInboundJobRepository) Create(ctx context.Context, job *model.Sup
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(job).Error
 }
 
+// SavePayload checkpoints a worker result only while it still owns the lease.
+func (r *SupportInboundJobRepository) SavePayload(ctx context.Context, job *model.SupportInboundJob) error {
+	result := r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).
+		Where("id = ? AND lease_token = ? AND status = 'processing'", job.ID, job.LeaseToken).
+		Update("payload", job.Payload)
+	if result.Error != nil {
+		return fmt.Errorf("save inbound job payload: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("inbound job lease is no longer owned")
+	}
+	return nil
+}
+
 // Claim uses a conditional update so concurrent workers cannot own the same lease.
 func (r *SupportInboundJobRepository) Claim(ctx context.Context, kind string, now time.Time) (*model.SupportInboundJob, error) {
 	var job model.SupportInboundJob

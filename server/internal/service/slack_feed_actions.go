@@ -21,6 +21,7 @@ type expectedSupportAssigneeKey struct{}
 
 type feedDraft struct {
 	Thread, Latest, Owner, Status, Primary, CC, Token string
+	BodyBlock                                         string
 	Revision                                          int64
 	Priority, Mailbox, Snooze                         string
 	AIControlVersion                                  int64
@@ -34,6 +35,8 @@ type feedActionJob struct {
 	Submit                                                              bool
 	Draft                                                               feedDraft
 	Files                                                               []slack.File
+	ViewHash, AIError                                                   string
+	AIComplete                                                          bool
 }
 
 func feedNotice(title, text string) map[string]any {
@@ -53,7 +56,7 @@ func (s *SlackService) feedAction(ctx context.Context, v SlackAction, submit boo
 		}
 		p.Kind = v.View.Callback
 		vals := v.View.State.Values
-		p.Body = vals["body"]["value"].Value
+		p.Body = vals[firstNonEmptyString(p.Draft.BodyBlock, "body")]["value"].Value
 		p.Destination = vals["destination"]["value"].Selected.Value
 		p.Files = vals["files"]["value"].Files
 		// The retained-files selector lets a teammate remove uploads when revising a draft.
@@ -123,7 +126,7 @@ func (s *SlackService) feedAction(ctx context.Context, v SlackAction, submit boo
 			return nil, err
 		}
 		var response struct{ View struct{ ID string } }
-		if err = s.api.Call(ctx, token, "views.open", map[string]any{"trigger_id": v.Trigger, "view": feedNotice("Helpin", "Opening conversation…")}, &response); err != nil {
+		if err = s.api.Call(ctx, token, "views.open", map[string]any{"trigger_id": v.Trigger, "view": feedNotice("Helpin", feedActionLoadingText(p.Kind))}, &response); err != nil {
 			return nil, err
 		}
 		p.View = response.View.ID
@@ -263,6 +266,9 @@ func (s *SlackService) processFeedAction(ctx context.Context, job *model.Support
 			return nil
 		}
 		return err
+	}
+	if p.Kind == feedDraftReplyAction {
+		return s.processFeedReplyDraft(ctx, job, a, token, &p)
 	}
 	return s.repo.WithFeedLock(ctx, p.Draft.Thread, func() error {
 		t, err := s.repo.FeedThread(ctx, a.ID, p.Draft.Thread)
