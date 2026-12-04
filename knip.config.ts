@@ -7,7 +7,11 @@ export default {
   workspaces: {
     '.': { entry: ['scripts/**/*.{js,mjs,cjs,ts}'], project: ['scripts/**/*.{js,mjs,cjs,ts}'] },
     frontend: {
-      entry: ['src/main.tsx', 'src/portal/main.tsx', ...(enterprise ? ['src/ee/admin/main.tsx'] : []), 'src/routes/**/*.{ts,tsx}'],
+      entry: [
+        'src/main.tsx', 'src/portal/main.tsx', ...(enterprise ? ['src/ee/admin/main.tsx'] : []), 'src/routes/**/*.{ts,tsx}',
+        // Netlify loads these functions directly, and the release workflows invoke the archive script.
+        'netlify/functions/*.mjs', 'scripts/archive-published-assets.mjs',
+      ],
       project: ['src/**/*.{ts,tsx}', ...(!enterprise ? ['!src/ee/**'] : [])],
       paths: {
         '@/*': ['./src/*'],
