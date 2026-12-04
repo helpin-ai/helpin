@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/mail"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
@@ -20,26 +19,6 @@ func feedInternalNotesHint() map[string]any {
 	return map[string]any{"type": "context", "elements": []any{
 		slackText("Slack thread replies become internal notes. To reply to the ticket, use the Reply button above."),
 	}}
-}
-
-func feedExcerpt(subject, text string) string {
-	text = feedOneLine(text)
-	title := strings.TrimRight(feedOneLine(subject), "….")
-	if title != "" && (strings.EqualFold(title, strings.TrimRight(text, "….")) ||
-		utf8.RuneCountInString(title) >= 45 && strings.HasPrefix(strings.ToLower(text), strings.ToLower(title))) {
-		return ""
-	}
-	if utf8.RuneCountInString(text) <= 100 {
-		return text
-	}
-	runes := []rune(text)
-	cut := 99
-	if !unicode.IsSpace(runes[cut]) {
-		if boundary := strings.LastIndex(string(runes[:cut]), " "); boundary >= 0 {
-			return string(runes[:cut])[:boundary] + "…"
-		}
-	}
-	return strings.TrimSpace(string(runes[:cut])) + "…"
 }
 
 type feedSpeaker struct{ name, role, avatar, icon, colorSeed string }
