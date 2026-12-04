@@ -1,3 +1,4 @@
+import { monitorAppUpdates } from '@/lib/appUpdates'
 import { Outlet, useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { isImpersonating } from '@helpin-ai/support-core'
@@ -31,6 +32,11 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
     search: location.search as Record<string, unknown>,
   })
   const showTopBanner = viewingAsUser || showEmailVerificationBanner
+
+  const signedIn = !!auth.user
+  useEffect(() => {
+    if (signedIn && import.meta.env.PROD) return monitorAppUpdates()
+  }, [signedIn])
 
   const handleRetry = async () => {
     setRetrying(true)

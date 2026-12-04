@@ -1,6 +1,8 @@
+import { reloadToUpdate, useAppUpdate } from '@/lib/appUpdates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
+  ArrowReloadHorizontalIcon,
   BookOpen01Icon,
   Briefcase01Icon,
   File01Icon,
@@ -49,6 +51,7 @@ export function SearchCommandPalette({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const updateAvailable = useAppUpdate(state => state.available);
   const navigate = useNavigate();
   const workspace = useWorkspaceStore((s) => s.currentWorkspace);
   const { data: access } = useWorkspaceAccess(workspace?.id ?? '');
@@ -175,6 +178,17 @@ export function SearchCommandPalette({
 
         {!searching && <CommandEmpty>No results found.</CommandEmpty>}
 
+        {updateAvailable && (
+          <CommandGroup heading="Helpin">
+            <CommandItem value="Reload to update Helpin refresh" onSelect={() => {
+              onOpenChange(false);
+              void reloadToUpdate();
+            }}>
+              <ArrowReloadHorizontalIcon className="h-4 w-4 text-muted-foreground" />
+              Reload to update
+            </CommandItem>
+          </CommandGroup>
+        )}
         <CommandGroup heading="Go to">
           {quickNavItems.map((item) => (
             <CommandItem

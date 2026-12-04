@@ -1,1 +1,2 @@
+/assets/*  /.netlify/functions/retained-asset?asset=:splat  200
 /*    /index.html   200

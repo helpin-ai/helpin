@@ -1,4 +1,5 @@
-import { HelpCircleIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
+import { reloadToUpdate, useAppUpdate } from '@/lib/appUpdates';
+import { ArrowReloadHorizontalIcon, HelpCircleIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
@@ -70,6 +71,7 @@ export function SidebarAccountMenu({
   onSignOut,
   adminConsoleUrl,
 }: SidebarAccountMenuProps) {
+  const updateAvailable = useAppUpdate(state => state.available);
   const avatarSrc = resolveTeamMemberAvatarSrc({
     avatarUrl: user?.avatar_url,
     avatarStyle: user?.avatar_style,
@@ -200,6 +202,12 @@ export function SidebarAccountMenu({
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        {updateAvailable && (
+          <DropdownMenuItem onSelect={() => { void reloadToUpdate(); }}>
+            <ArrowReloadHorizontalIcon className="h-4 w-4" />
+            <span>Reload to update</span>
+          </DropdownMenuItem>
+        )}
         {onGetHelp && <DropdownMenuItem onClick={onGetHelp}>
           <HelpCircleIcon className="h-4 w-4" />
           <span>Get Help</span>
