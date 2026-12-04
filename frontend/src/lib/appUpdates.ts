@@ -44,6 +44,11 @@ function announce(build: string) {
     id: toastId,
     description: 'Finish what you’re doing, then reload when you’re ready.',
     duration: 12_000,
+    classNames: {
+      toast: '!grid grid-cols-[auto_minmax(0,1fr)_auto]',
+      closeButton: 'col-start-3 row-start-1',
+      actionButton: 'col-start-2 row-start-2 justify-self-start !m-0',
+    },
     action: { label: 'Reload', onClick: () => { void reloadToUpdate(); } },
   });
 }
