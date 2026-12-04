@@ -68,6 +68,10 @@ func TestServiceAccountScopeRestrictions(t *testing.T) {
 	for _, tool := range PublicToolCatalog() {
 		s.tools[tool.Name] = tool
 	}
+	deployment := s.serviceAccountScopeRestrictions(context.Background(), "ws", nil)
+	if deployment[MCPScopeSupportReply] != "deployment" || deployment[MCPScopeAgentsRun] != "" {
+		t.Fatalf("unexpected workspace restrictions: %v", deployment)
+	}
 	actor := &authorization.Actor{Role: model.RoleViewer}
 	blocked := s.serviceAccountScopeRestrictions(context.Background(), "ws", actor)
 	if blocked[MCPScopeSupportReply] != "deployment" || blocked[MCPScopeAgentsRun] != "actor_access" || blocked[MCPScopeAgentsRead] != "" {
