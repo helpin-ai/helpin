@@ -39,7 +39,7 @@ func TestSlackDocsDiscoveryAndDestination(t *testing.T) {
 	svc.authz = authorization.NewAuthzService(nil, nil, nil)
 	meta.WorkspaceID, meta.TargetID, meta.ActorID, meta.ActorRole, meta.AgentID = "ws", "ws", "writer", model.RoleMember, "ask-agent"
 	input := model.AgentRunInputPayload{
-		AllowedTools: appendPresetTools(slackDocsReadTools, slackDocsWriteTools),
+		AllowedTools: appendPresetTools(slackDocsReadTools, slackDocsWriteTools, []string{"publish_document"}),
 		Trigger:      &model.AgentRunTriggerContext{ActorID: &meta.ActorID, TriggerType: dockChatTriggerType, Context: json.RawMessage(`{"dock_chat_id":"dock-1","slack_thread":true}`)},
 	}
 	mustExec(t, runDB, "UPDATE agent_runs SET workspace_id=?,target_id=?,input=? WHERE id=?", meta.WorkspaceID, meta.TargetID, mustJSON(input), meta.RunID)

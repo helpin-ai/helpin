@@ -40,6 +40,13 @@ func (f *slackTestAsk) SendMessage(_ context.Context, workspace, user, chat stri
 	return &model.DockChatDetail{AcceptedMessage: &model.AgentRunMessage{ID: "turn"}}, nil
 }
 
+func (f *slackTestAsk) PendingSlackRequest(_ context.Context, workspace, user, chat, turn string) (string, error) {
+	if workspace == "" || user != "helpin-member" || chat != f.chat || turn != "turn" {
+		return "", fmt.Errorf("unexpected pending request scope")
+	}
+	return "Publish the selected article. Reply approve in this Slack thread.", nil
+}
+
 func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 	ctx := context.Background()
 	f := newChannelFixture(t)
@@ -91,7 +98,7 @@ func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 }
 
 func TestSlackAgentDMDelivery(t *testing.T) {
-	for _, outcome := range []string{"quick", "answer", "fallback", "failed", "launch rejected", "cancelled", "timeout", "worker failure"} {
+	for _, outcome := range []string{"quick", "answer", "fallback", "failed", "launch rejected", "cancelled", "paused", "timeout", "worker failure"} {
 		t.Run(outcome, func(t *testing.T) { testSlackAgentDMDelivery(t, outcome) })
 	}
 }
@@ -284,6 +291,8 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 		expected = "Helpin’s Slack agent is missing a tool it needs. Share this thread with Helpin support so they can fix the setup."
 		if outcome == "cancelled" {
 			expected = "This request was cancelled. Send it again to start a new run."
+		} else if outcome == "paused" {
+			expected = "Publish the selected article. Reply approve in this Slack thread."
 		}
 	}
 	due()
@@ -313,7 +322,7 @@ func TestSlackAgentScopeAndHistory(t *testing.T) {
 	chat := &model.DockChat{WorkspaceID: "ws", SlackThread: true}
 	agent := &model.Agent{AllowedTools: json.RawMessage(`["list_tasks","list_support_conversations","update_task","create_task","run_command","list_deals"]`)}
 	tools, err := dock.scopedChatExecutionTools(ctx, chat, "user", agent)
-	if err != nil || !sameNormalizedToolSet(tools, []string{"list_tasks", "list_support_conversations", "update_task", "assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority", "list_spaces", "list_collections", "search_documents", "read_document", "get_document_blocks", "create_document", "edit_document", "publish_document"}) {
+	if err != nil || !sameNormalizedToolSet(tools, []string{"list_tasks", "list_support_conversations", "update_task", "assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority", "list_spaces", "list_collections", "search_documents", "read_document", "get_document_blocks", "create_document", "edit_document", slackPublishDocumentTool}) {
 		t.Fatalf("tools: %v %v", tools, err)
 	}
 	a := &authorization.Actor{UserID: "user", WorkspaceMemberID: "member", Role: "member"}
