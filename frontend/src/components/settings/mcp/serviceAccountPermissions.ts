@@ -32,6 +32,10 @@ const areas: Area[] = [
   ] },
 ];
 
+export const sensitiveActions = areas.flatMap(area => area.permissions
+  .filter(permission => permission.sensitive)
+  .map(permission => ({ toolset: area.toolset, scope: permission.scope, label: permission.label })));
+
 function areaRestriction({ toolset }: Area, dashboard: MCPDashboard) {
   if (!dashboard.available_toolsets.includes(toolset)) return 'Unavailable on this deployment.';
   if (!dashboard.policy.allowed_toolsets.includes(toolset)) return 'Disabled under Permissions → Allowed product areas.';

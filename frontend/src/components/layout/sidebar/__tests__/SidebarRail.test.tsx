@@ -12,7 +12,6 @@ describe('SidebarRail Ask Agents entry', () => {
         accessibleModules={['support']}
         canUseAskAgents={canUseAskAgents}
         onRailSelect={() => {}}
-        onToggleTheme={() => {}}
         accountMenu={null}
       />
     </TooltipProvider>,
@@ -24,5 +23,10 @@ describe('SidebarRail Ask Agents entry', () => {
 
   it('hides Ask Agents when the deployment disables it', () => {
     expect(render(false)).not.toContain('aria-label="Ask Agents"');
+  });
+
+  it('keeps workspace search available above Ask Agents', () => {
+    expect(render(true)).toMatch(/aria-label="Search your workspace".*aria-label="Ask Agents"/);
+    expect(render(false)).toContain('aria-label="Search your workspace"');
   });
 });

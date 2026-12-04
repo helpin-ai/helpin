@@ -4,7 +4,6 @@ import { filterWorkspaceNav } from '@/lib/workspaceSurface';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { buildSettingsHomePath } from '@/lib/settingsDiscovery';
-import { useTheme } from 'next-themes';
 import { useHelpin } from '@helpin-ai/react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -27,7 +26,6 @@ import {
   SidebarHeader,
 } from '@/components/ui/sidebar';
 import { WorkspaceSwitcher } from '@/components/layout/WorkspaceSwitcher';
-import { SidebarSearchButton } from './sidebar/SidebarSearchButton';
 import { TrialBanner } from '@edition';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
 import { useSupportTeammatePresence, useUpdateMySupportTeammatePresence } from '@/hooks/queries/useSupport';
@@ -63,7 +61,6 @@ export function Sidebar() {
   const location = useLocation();
   const { currentWorkspace } = useWorkspaceStore();
   const { user, signOut } = useAuthStore();
-  const { theme, setTheme } = useTheme();
   const { show: showHelpin, open: openHelpin } = useHelpin();
   const openCreate = useGlobalCreateStore((state) => state.openCreate);
 
@@ -346,7 +343,6 @@ export function Sidebar() {
             <WorkspaceSwitcher onCreateWorkspace={() => navigate({ to: '/onboarding', search: { step: 'website' } })} />
           </div>
           <NotificationCenter />
-          <SidebarSearchButton />
         </div>
       </SidebarHeader>
 
@@ -358,9 +354,7 @@ export function Sidebar() {
             userEmail={user?.email ?? undefined}
             accessibleModules={modules}
             canUseAskAgents={access?.can_use_ask_agents ?? false}
-            theme={theme}
             onRailSelect={(link) => handleNavigate(link)}
-            onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             accountMenu={(
               <SidebarAccountMenu
                 user={user}

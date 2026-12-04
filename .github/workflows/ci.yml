@@ -288,6 +288,8 @@ jobs:
       - name: Build frontend
         run: |
           pnpm --dir frontend run build:ee
+      - name: Check release asset retention
+        run: node --test frontend/scripts/tests/asset-archive.node.mjs
       - name: Install browser for release recovery checks
         run: pnpm --dir frontend exec playwright install --with-deps chromium
       - name: Check open-tab release recovery

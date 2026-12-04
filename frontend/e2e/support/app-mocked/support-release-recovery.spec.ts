@@ -19,7 +19,7 @@ async function setup(page: Page) {
 async function simulateRelease(page: Page, unavailable = false) {
   // The tab keeps its current entry module while the server serves a new
   // release's HTML. Missing old chunks reproduce the production SPA fallback.
-  await page.route('http://127.0.0.1:4173/', route => {
+  await page.route('http://127.0.0.1:4173/index.html', route => {
     if (route.request().resourceType() === 'document') return route.fallback();
     if (unavailable) return route.abort('internetdisconnected');
     return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div><script type="module" src="/assets/index-next-release.js"></script>' });
@@ -98,4 +98,29 @@ test('refresh waits for an upload and then preserves the uploaded attachment', a
   await refreshed;
   await expect(composer(page)).toContainText('draft.txt');
   await expect(composer(page).getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+});
+
+test('announces an update once and keeps a dismissed update in the account menu', async ({ page }) => {
+  test.skip(!process.env.SUPPORT_E2E_PREVIEW, 'Background checks run in production builds.');
+  await page.route('**/index.html', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<div id="root"></div><script type="module" src="/assets/index-new.js"></script>',
+  }));
+  await setup(page);
+  await page.bringToFront();
+  const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'A new update is available' });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+  await notice.getByRole('button', { name: /close/i }).click();
+  await expect(notice).toHaveCount(0);
+
+  const draft = composer(page).locator('[contenteditable=true]');
+  await draft.fill('Keep this reply across an update');
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await Promise.all([
+    page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
+    page.getByRole('menuitem', { name: 'Reload to update' }).click(),
+  ]);
+  await expect(draft).toHaveText('Keep this reply across an update');
+  await expect(notice).toHaveCount(0);
 });

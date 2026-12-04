@@ -215,8 +215,30 @@ describe('Service account dialogs', () => {
     expect(button('Create service account')!.disabled).toBe(false);
   });
 
+  it('pauses dependent switches and preserves their saved settings when connections are turned off', async () => {
+    openPanelTab(dashboard(), 'Permissions');
+    act(() => container.querySelector<HTMLButtonElement>('section button[aria-expanded]')!.click());
+    const toggle = (label: string) => container.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`)!;
+    act(() => toggle('Allow API and MCP connections').click());
+    for (const label of ['Allow service accounts', 'Allow writes']) {
+      expect(toggle(label).disabled).toBe(true);
+      expect(toggle(label).getAttribute('aria-checked')).toBe('false');
+      expect(document.getElementById(toggle(label).getAttribute('aria-describedby')!)?.textContent).toContain('connections first');
+    }
+    act(() => toggle('Allow API and MCP connections').click());
+    expect(toggle('Allow service accounts').getAttribute('aria-checked')).toBe('true');
+    act(() => toggle('Allow API and MCP connections').click());
+    act(() => button('Save permissions')!.click());
+    await act(async () => button('Cancel')!.click());
+    expect(updatePolicy).not.toHaveBeenCalled();
+    act(() => button('Save permissions')!.click());
+    await act(async () => button('Save and turn off connections')!.click());
+    expect(updatePolicy).toHaveBeenCalledWith('ws-1', expect.objectContaining({ enabled: false, service_accounts_enabled: true, enforce_read_only: false }));
+  });
+
   it('confirms the impact of switching off service accounts before saving', async () => {
     openPanelTab(dashboard(), 'Permissions');
+    act(() => container.querySelector<HTMLButtonElement>('section button[aria-expanded]')!.click());
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Allow service accounts"]')!;
     act(() => toggle.click());
     act(() => button('Save permissions')!.click());
@@ -230,6 +252,7 @@ describe('Service account dialogs', () => {
 
   it('enables service accounts without a shutdown warning', async () => {
     openPanelTab(dashboard({ service_accounts_enabled: false }), 'Permissions');
+    act(() => container.querySelector<HTMLButtonElement>('section button[aria-expanded]')!.click());
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="Allow service accounts"]')!.click());
     await act(async () => button('Save permissions')!.click());
     expect(updatePolicy).toHaveBeenCalledWith('ws-1', expect.objectContaining({ service_accounts_enabled: true }));

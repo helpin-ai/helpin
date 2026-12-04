@@ -271,12 +271,26 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm exec playwright test --config=playwright.support.config.ts --project=chromium support-release-recovery
 
+      - name: Archive outgoing frontend assets
+        working-directory: build-prod-netlify/frontend
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID_PROD }}
+        run: node scripts/archive-published-assets.mjs
+
       - name: Deploy to Netlify
         working-directory: build-prod-netlify
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID_PROD }}
         run: pnpm --package=netlify-cli@24.2.0 dlx netlify deploy --site "$NETLIFY_SITE_ID" --filter frontend --dir frontend/dist --no-build --prod
+
+      - name: Archive published frontend assets
+        working-directory: build-prod-netlify/frontend
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID_PROD }}
+        run: node scripts/archive-published-assets.mjs --verify
 
       - name: Check deployed link previews
         working-directory: build-prod-netlify

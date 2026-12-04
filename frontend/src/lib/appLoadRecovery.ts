@@ -9,13 +9,17 @@ function entryScripts(doc: Document): string[] {
     .map(script => new URL(script.getAttribute('src')!, document.baseURI).href).sort();
 }
 
+export function getAppBuildKey(): string {
+  return JSON.stringify(entryScripts(document));
+}
+
 export async function checkAppVersion(): Promise<AppVersionStatus> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
     const current = entryScripts(document);
     if (!current.length) return 'unavailable';
-    const response = await fetch(new URL(import.meta.env.BASE_URL, window.location.href), {
+    const response = await fetch(new URL(import.meta.env.BASE_URL + 'index.html', window.location.href), {
       cache: 'no-store', signal: controller.signal, headers: { Accept: 'text/html' },
     });
     if (!response.ok || response.redirected || !response.headers.get('Content-Type')?.includes('text/html')) return 'unavailable';

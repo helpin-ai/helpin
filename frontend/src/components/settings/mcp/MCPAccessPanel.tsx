@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
-import { QuietIconAction } from '@/components/design-system/quiet';
+import { QuietFilterDropdown, QuietIconAction, QuietSearchInput } from '@/components/design-system/quiet';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,7 +50,7 @@ import { ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_R
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
 import { ServiceAccountPermissionRows } from './ServiceAccountPermissionRows';
-import { accessGrant, changePermission, permissionGroups, savedPermissions } from './serviceAccountPermissions';
+import { accessGrant, changePermission, permissionGroups, savedPermissions, sensitiveActions } from './serviceAccountPermissions';
 import { CreateServiceAccountButton } from './CreateServiceAccountButton';
 import { CreateServiceAccountDialog } from './CreateServiceAccountDialog';
 import { ServiceAccountStatusBadge } from './ServiceAccountStatusBadge';
@@ -114,16 +114,16 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
     <div className="space-y-4">
       {!dashboard.platform_enabled ? (
         <Alert>
-          <AlertTitle>AI tool connections are not available in this environment</AlertTitle>
+          <AlertTitle>API and MCP connections are unavailable on this deployment</AlertTitle>
           <AlertDescription>The platform rollout switch is off. Existing connections can still be reviewed and revoked.</AlertDescription>
         </Alert>
       ) : !dashboard.policy.enabled ? (
         <Alert>
-          <AlertTitle>Connections to AI tools are turned off</AlertTitle>
+          <AlertTitle>API and MCP connections are off</AlertTitle>
           <AlertDescription>
             {dashboard.can_manage
-              ? 'Turn on AI tool access in the Permissions tab before connecting Claude, ChatGPT, Cursor, VS Code, or another MCP-compatible tool. Helpin roles and workspace permissions still apply.'
-              : 'A workspace manager must turn on AI tool access before you can connect Claude, ChatGPT, Cursor, VS Code, or another MCP-compatible tool.'}
+              ? 'Turn on “Allow API and MCP connections” under Permissions to connect an app or use a service account token.'
+              : 'Ask a workspace manager to turn on API and MCP connections.'}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -136,8 +136,8 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
           <TabsTrigger value="setup">Setup</TabsTrigger>
           <TabsTrigger value="connections">Connections</TabsTrigger>
           {dashboard.can_manage ? <TabsTrigger value="service-accounts">Service accounts</TabsTrigger> : null}
-          {dashboard.can_view_activity ? <TabsTrigger value="activity">Activity</TabsTrigger> : null}
           {dashboard.can_manage ? <TabsTrigger value="policy">Permissions</TabsTrigger> : null}
+          {dashboard.can_view_activity ? <TabsTrigger value="activity">Activity</TabsTrigger> : null}
         </TabsList>
 
         <TabsContent value="setup" className="mt-4">
@@ -154,16 +154,16 @@ function InboundMCPAccessPanel({ workspaceId, workspaceName }: MCPAccessPanelPro
             <MCPServiceAccounts workspaceId={workspaceId} dashboard={dashboard} />
           </TabsContent>
         ) : null}
+        {dashboard.can_manage ? (
+          <TabsContent value="policy" className="mt-4">
+            <MCPPolicyEditor key={dashboard.policy.updated_at ?? 'default'} workspaceId={workspaceId} dashboard={dashboard} />
+          </TabsContent>
+        ) : null}
         {dashboard.can_view_activity ? (
           <TabsContent value="activity" className="mt-4">
             {activityQuery.isError && !activityQuery.data ? (
               <Alert variant="destructive"><AlertTitle>Could not load activity</AlertTitle><AlertDescription>{activityQuery.error.message}</AlertDescription></Alert>
             ) : <MCPActivity dashboard={dashboard} events={activityQuery.data ?? []} loading={activityQuery.isLoading} />}
-          </TabsContent>
-        ) : null}
-        {dashboard.can_manage ? (
-          <TabsContent value="policy" className="mt-4">
-            <MCPPolicyEditor key={dashboard.policy.updated_at ?? 'default'} workspaceId={workspaceId} dashboard={dashboard} />
           </TabsContent>
         ) : null}
       </Tabs>
@@ -187,7 +187,14 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
   };
   const json = JSON.stringify({ mcpServers: { helpin: { url: dashboard.mcp_url } } }, null, 2);
   const { policy } = dashboard;
-  const allowsWrites = !policy.enforce_read_only && hasMCPWriteGrant(policy.allowed_scopes, policy.allowed_toolsets);
+  const toolsets = policy.allowed_toolsets.filter(area => dashboard.available_toolsets.includes(area));
+  const availableScope = (scope: string) => dashboard.available_scopes.includes(scope)
+    && dashboard.service_account_scope_restrictions?.[scope] !== 'deployment';
+  const scopes = policy.allowed_scopes.filter(availableScope);
+  const allowsWrites = !policy.enforce_read_only && hasMCPWriteGrant(scopes, toolsets);
+  const hasRead = scopes.some(scope => scope.endsWith('.read') && toolsets.includes(scope.split('.')[1]));
+  const accountRestriction = serviceAccountRestriction(dashboard);
+  const connectionHint = !dashboard.platform_enabled ? 'Unavailable on this deployment.' : 'Turn on API and MCP connections first.';
 
   const contextAllowed = policy.allowed_toolsets.includes('context')
     && policy.allowed_scopes.includes('helpin.context.read');
@@ -279,36 +286,45 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
           </CardContent>
         </Card>
 
-        <Card className={LINEAR_CARD_CLASS}>
+        <Card className={cn(LINEAR_CARD_CLASS, 'self-start')}>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-1.5 text-base">
               <LockIcon className="h-4 w-4 text-muted-foreground" />
               Workspace permissions
             </CardTitle>
-            <CardDescription>Apps can request the access listed here. Each connection is limited to the permissions you approve and your role in {workspaceName || 'this workspace'}.</CardDescription>
+            <CardDescription>Each connection can use only the workspace permissions granted to it. Helpin roles still apply.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Status</span>
-              <Badge variant={dashboard.can_use_mcp ? 'secondary' : 'outline'}>{dashboard.can_use_mcp ? 'Enabled' : 'Disabled'}</Badge>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">Allowed access</span>
-              <Badge variant="outline" className={allowsWrites ? undefined : GREEN_BADGE_CLASS}>
-                {allowsWrites ? 'Read & write' : 'Read-only'}
-              </Badge>
-            </div>
+            <WorkspacePermissionRow label="API and MCP connections" value={dashboard.can_use_mcp ? 'Enabled' : 'Off'}
+              hint={dashboard.can_use_mcp ? undefined : !dashboard.platform_enabled ? connectionHint : 'Turn on API and MCP connections under Permissions.'} />
+            <WorkspacePermissionRow label="Service accounts" value={accountRestriction ? 'Off' : 'Enabled'} hint={accountRestriction} />
+            <WorkspacePermissionRow label="Allowed access" value={!dashboard.can_use_mcp ? 'Off' : allowsWrites ? 'Read & write' : hasRead ? 'Read-only' : 'None'}
+              hint={!dashboard.can_use_mcp ? connectionHint : undefined} />
             <div className="flex items-start justify-between gap-3">
               <span className="max-w-[45%] text-sm text-muted-foreground">Allowed product areas</span>
               <div className="flex flex-1 flex-wrap justify-end gap-1.5">
-                {dashboard.policy.allowed_toolsets.map((toolset) => (
+                {toolsets.length === 0 && <span className="text-sm text-muted-foreground">None</span>}
+                {toolsets.map((toolset) => (
                   <Badge key={toolset} variant="outline">{TOOLSET_LABELS[toolset] ?? toolset}</Badge>
                 ))}
               </div>
             </div>
+            <div className="space-y-2.5 border-t pt-3">
+              <h3 className="text-sm font-medium">Sensitive actions</h3>
+              {sensitiveActions.map(({ scope, toolset, label }) => {
+                const unavailable = !dashboard.platform_enabled || !dashboard.available_toolsets.includes(toolset) || !availableScope(scope);
+                let hint: string | undefined;
+                if (unavailable) hint = 'Unavailable on this deployment.';
+                else if (!dashboard.can_use_mcp) hint = connectionHint;
+                else if (!toolsets.includes(toolset)) hint = 'This product area is off under Permissions.';
+                else if (policy.enforce_read_only) hint = 'Workspace access is read-only.';
+                else if (!scopes.includes(scope)) hint = 'This action is off under Allowed OAuth scopes.';
+                return <WorkspacePermissionRow key={scope} label={label} value={unavailable ? 'Unavailable' : hint ? 'Off' : 'Allowed'} hint={hint} />;
+              })}
+            </div>
           </CardContent>
           {onManagePermissions ? (
-            <CardFooter className="mt-auto justify-center">
+            <CardFooter className="justify-center">
               <Button type="button" variant="secondary" size="sm" onClick={onManagePermissions}>
                 Manage permissions
               </Button>
@@ -316,6 +332,17 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
           ) : null}
         </Card>
       </div>
+    </div>
+  );
+}
+
+function WorkspacePermissionRow({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  const badge = <Badge variant="outline" tabIndex={hint ? 0 : undefined}
+    className={['Allowed', 'Enabled', 'Read-only'].includes(value) ? GREEN_BADGE_CLASS : undefined}>{value}</Badge>;
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      {hint ? <QuickTooltip label={hint}>{badge}</QuickTooltip> : badge}
     </div>
   );
 }
@@ -610,40 +637,88 @@ const ACCOUNT_EVENT_LABELS: Record<string, string> = {
   'service_token.revoked': 'Token revoked',
 };
 
-function clientRoute(event: MCPAuditEvent) {
+function activityRoute(event: MCPAuditEvent) {
   if (event.access_route === 'settings' || ACCOUNT_EVENT_LABELS[event.event_type] || ['policy.updated', 'workspace_access.revoked', 'connection.revoked'].includes(event.event_type)) {
     return 'Helpin settings';
   }
-  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
   if (event.event_type.startsWith('token.') || event.event_type === 'connection.authorized') {
-    return client ? `${client} via OAuth` : 'OAuth';
+    return 'OAuth';
   }
-  const route = event.access_route === 'rest' ? 'REST API' : event.access_route === 'mcp' ? 'MCP' : undefined;
-  if (route) return client ? `${client} via ${route}` : route;
-  return client ? `${client} · Route unknown` : 'Route unknown';
+  if (event.access_route === 'rest') return 'REST API';
+  if (event.access_route === 'mcp') return 'MCP';
+  return 'Route unknown';
+}
+
+function activityRow(event: MCPAuditEvent) {
+  const route = activityRoute(event);
+  const client = event.request_client || (event.service_principal_id ? undefined : event.client_name);
+  let clientRoute: string = route;
+  if (client && route !== 'Helpin settings') {
+    clientRoute = route === 'Route unknown' ? `${client} · ${route}` : `${client} via ${route}`;
+  }
+  const title = event.tool_name || ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase());
+  return { event, title, route, clientRoute, actor: event.used_by || 'Unknown' };
+}
+
+function activityOptions(labels: string[]) {
+  return [...new Set(labels)].sort((a, b) => a.localeCompare(b)).map(label => ({ value: label, label }));
 }
 
 function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; events: MCPAuditEvent[]; loading: boolean }) {
+  const [search, setSearch] = useState('');
+  const [outcomes, setOutcomes] = useState<string[]>([]);
+  const [routes, setRoutes] = useState<string[]>([]);
+  const [actors, setActors] = useState<string[]>([]);
+  const rows = events.map(activityRow);
+  const query = search.trim().toLowerCase();
+  const filtered = rows.filter(({ event, title, route, clientRoute, actor }) =>
+    (!outcomes.length || outcomes.includes(event.outcome)) &&
+    (!routes.length || routes.includes(route)) &&
+    (!actors.length || actors.includes(actor)) &&
+    (!query || [title, event.event_type, event.client_name, clientRoute, actor, event.reason_code?.replaceAll('_', ' ')]
+      .some(value => value?.toLowerCase().includes(query))));
+  function clearFilters() {
+    setSearch('');
+    setOutcomes([]);
+    setRoutes([]);
+    setActors([]);
+  }
   return (
     <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Tool calls and access changes include activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Showing the latest 100 events, including activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
       <CardContent>
+        {rows.length > 0 && (
+          <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 pb-2">
+            <QuietSearchInput containerClassName="w-[220px] max-w-full" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search activity" placeholder="Search activity…" />
+            <QuietFilterDropdown multiple label="Outcome" emptyLabel="All outcomes" selected={outcomes} onChange={setOutcomes}
+              options={[{ value: 'success', label: 'Success' }, { value: 'denied', label: 'Denied' }, { value: 'error', label: 'Error' }]} />
+            <QuietFilterDropdown multiple label="Route" emptyLabel="All routes" selected={routes} onChange={setRoutes}
+              options={activityOptions(rows.map(row => row.route))} />
+            <QuietFilterDropdown multiple label="Used by" emptyLabel="All actors" selected={actors} onChange={setActors}
+              options={activityOptions(rows.map(row => row.actor))} />
+            {(search || outcomes.length > 0 || routes.length > 0 || actors.length > 0) && (
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={clearFilters}>Clear filters</Button>
+            )}
+          </div>
+        )}
         {loading ? <div className="space-y-2 p-5"><Skeleton className="h-9" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div> : events.length === 0 ? (
-          <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Allow AI tools before they can create activity.'} />
+          <EmptyState title="No activity yet" description={dashboard.policy.enabled ? 'Activity will appear here when a client uses Helpin.' : 'Turn on API and MCP connections to allow new activity.'} />
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No matching activity" description="Try another search or clear the filters." />
         ) : (
           <Table className={SETTINGS_TABLE_CLASS}>
             <TableHeader><TableRow><TableHead>Activity</TableHead><TableHead>Client / route</TableHead><TableHead>Used by</TableHead><TableHead>Outcome</TableHead><TableHead>Duration</TableHead><TableHead>Time</TableHead></TableRow></TableHeader>
-            <TableBody>{events.map((event) => (
+            <TableBody>{filtered.map(({ event, title, clientRoute, actor }) => (
               <TableRow key={event.id}>
                 <TableCell>
-                  <div className="font-medium">{event.tool_name || ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type.replace(/[._]/g, ' ').replace(/^./, c => c.toUpperCase())}</div>
+                  <div className="font-medium">{title}</div>
                   {(ACCOUNT_EVENT_LABELS[event.event_type] || event.event_type === 'connection.revoked') && event.client_name && (
                     <div className="text-xs text-muted-foreground">{event.client_name}</div>
                   )}
                   {event.reason_code && <div className="text-xs text-muted-foreground">{event.reason_code.replaceAll('_', ' ')}</div>}
                 </TableCell>
-                <TableCell>{clientRoute(event)}</TableCell>
-                <TableCell>{event.used_by || 'Unknown'}</TableCell>
+                <TableCell>{clientRoute}</TableCell>
+                <TableCell>{actor}</TableCell>
                 <TableCell><Badge variant={event.outcome === 'success' ? 'secondary' : event.outcome === 'error' ? 'destructive' : 'outline'}>{event.outcome}</Badge></TableCell>
                 <TableCell className="text-muted-foreground">{event.duration_ms == null ? '—' : `${event.duration_ms} ms`}</TableCell>
                 <TableCell className="text-muted-foreground"><UsageTime value={event.created_at} /></TableCell>
@@ -658,7 +733,7 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
 
 function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dashboard: MCPDashboard }) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    () => new Set(['access-controls']),
+    () => new Set(),
   );
   const [policy, setPolicy] = useState<UpdateMCPPolicyRequest>({
     enabled: dashboard.policy.enabled,
@@ -717,8 +792,18 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
         : current.allowed_scopes.filter((item) => item !== value),
     }));
   };
+  const connectionRestriction = !dashboard.platform_enabled ? 'Unavailable on this deployment.'
+    : !policy.enabled ? 'Turn on API and MCP connections first.' : undefined;
+  const tokenRestriction = connectionRestriction || (dashboard.service_tokens_enabled === false ? 'Service account tokens are off on this deployment.' : undefined);
   const save = async () => {
-    if (dashboard.policy.service_accounts_enabled && !policy.service_accounts_enabled) {
+    if (dashboard.can_use_mcp && !policy.enabled) {
+      if (!await confirm({
+        title: 'Turn off API and MCP connections?',
+        description: 'Connected apps and service account tokens will lose access on their next request. Turn this back on to let valid credentials work again under the saved permissions.',
+        confirmText: 'Save and turn off connections',
+        variant: 'destructive',
+      })) return;
+    } else if (dashboard.policy.service_accounts_enabled && !policy.service_accounts_enabled) {
       const accepted = await confirm({
         title: 'Turn off service accounts for this workspace?',
         description: 'Existing tokens will stop working on their next REST API or MCP request. You also won’t be able to create service accounts. Turn this back on to restore access for still-valid tokens.',
@@ -738,15 +823,17 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
   return (
     <div className="space-y-3">
       <MCPPolicySection
-        title="AI tool access controls"
-        description="Choose whether members can connect tools, approve writes, or create service accounts."
+        title="Connection access"
+        description="Choose how apps and workflows can access this workspace."
         expanded={expandedSections.has('access-controls')}
         onToggle={() => toggleSection('access-controls')}
       >
-        <div className="divide-y">
-          <PolicySwitch label="Allow AI tools and automations" description="Let members connect MCP-compatible tools to this workspace. Their Helpin roles and module permissions still apply." checked={policy.enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, enabled: checked }))} />
-          <PolicySwitch label="Allow writes" description="Allow new connections to request create and update actions in the selected product areas. Existing connections must reconnect, turn off read-only during consent, and approve the write permissions." checked={!policy.enforce_read_only} onCheckedChange={setWritesAllowed} />
-          <PolicySwitch label="Allow service accounts" description="Allow workflows to use service account tokens. Turning this off blocks new accounts and pauses existing tokens." checked={policy.service_accounts_enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
+        <div className="space-y-3">
+          <PolicySwitch label="Allow API and MCP connections" description="Let apps connect to this workspace. Turning this off pauses connected apps and service account tokens." disabledReason={!dashboard.platform_enabled ? connectionRestriction : undefined} checked={policy.enabled} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, enabled: checked }))} />
+          <div className="ml-2 space-y-3 border-l pl-4 pt-3">
+            <PolicySwitch label="Allow service accounts" description="Let workflows connect with their own tokens, without a person signing in. Turning this off pauses those tokens." checked={policy.service_accounts_enabled} disabledReason={tokenRestriction} onCheckedChange={(checked) => setPolicy((value) => ({ ...value, service_accounts_enabled: checked }))} />
+            <PolicySwitch label="Allow writes" description="Let connections request write access in the allowed product areas. Existing apps must reconnect and approve the new permissions." checked={!policy.enforce_read_only} disabledReason={connectionRestriction} onCheckedChange={setWritesAllowed} />
+          </div>
         </div>
       </MCPPolicySection>
       <MCPPolicySection
@@ -834,8 +921,20 @@ export function ServiceAccountAccessDialog({ workspaceId, dashboard, principal, 
   );
 }
 
-function PolicySwitch({ label, description, checked, onCheckedChange }: { label: string; description: string; checked: boolean; onCheckedChange: (checked: boolean) => void }) {
-  return <div className="flex items-start justify-between gap-5 py-4 first:pt-0 last:pb-0"><div><p className="text-sm font-medium">{label}</p><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} /></div>;
+function PolicySwitch({ label, description, checked, onCheckedChange, disabledReason }: {
+  label: string; description: string; checked: boolean; onCheckedChange: (checked: boolean) => void; disabledReason?: string;
+}) {
+  const descriptionId = useId();
+  return (
+    <div className="flex items-start justify-between gap-5">
+      <div>
+        <p className="text-sm font-medium">{label}</p>
+        <p id={descriptionId} className="mt-1 text-sm text-muted-foreground">{description}{disabledReason && <span className="mt-1 block font-medium">{disabledReason}</span>}</p>
+      </div>
+      <Switch aria-label={label} aria-describedby={descriptionId} checked={checked && !disabledReason}
+        disabled={Boolean(disabledReason)} onCheckedChange={onCheckedChange} />
+    </div>
+  );
 }
 
 function MCPPolicySection({ title, description, expanded, onToggle, children }: { title: string; description: string; expanded: boolean; onToggle: () => void; children: ReactNode }) {
@@ -848,7 +947,7 @@ function MCPPolicySection({ title, description, expanded, onToggle, children }: 
         </div>
         <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')} />
       </button>
-      <div className="accordion-animate" data-open={expanded}>
+      <div className="accordion-animate" data-open={expanded} inert={!expanded}>
         <div><div className="border-t px-5 py-4">{children}</div></div>
       </div>
     </section>
