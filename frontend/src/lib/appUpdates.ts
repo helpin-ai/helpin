@@ -40,11 +40,10 @@ function announce(build: string) {
     localStorage.setItem(noticeKey, build);
   } catch { /* The in-memory marker still coalesces updates in this tab. */ }
   announcedBuild = build;
-  toast.info('A Helpin update is available.', {
+  toast.info('A new update is available', {
     id: toastId,
     description: 'Finish what you’re doing, then reload when you’re ready.',
     duration: 12_000,
-    classNames: { closeButton: '!opacity-100' },
     action: { label: 'Reload', onClick: () => { void reloadToUpdate(); } },
   });
 }

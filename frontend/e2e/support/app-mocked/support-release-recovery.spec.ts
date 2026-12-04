@@ -108,7 +108,7 @@ test('announces an update once and keeps a dismissed update in the account menu'
   }));
   await setup(page);
   await page.bringToFront();
-  const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'A Helpin update is available.' });
+  const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'A new update is available' });
   await expect(notice).toBeVisible();
   await expect(notice.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
   await notice.getByRole('button', { name: /close/i }).click();
