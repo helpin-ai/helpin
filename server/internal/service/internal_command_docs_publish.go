@@ -22,6 +22,7 @@ import (
 // native docs search and product publish tools.
 func (s *InternalCommandService) registerDocsRuntimeToolCommands() {
 	s.registerPublishDocumentCommand()
+	s.registerSlackPublishDocumentCommand()
 	s.register(InternalCommandDefinition{
 		Name: "docs.edit_document", Module: "docs", Mutating: true,
 		Tool: mustCommandToolMetadata("docs.edit_document"), Execute: s.executeEditDocument,
@@ -752,42 +753,44 @@ func (s *InternalCommandService) registerPublishDocumentCommand() {
 		Name: "docs.publish_document", Module: "docs", Mutating: true,
 		RequiredPermissionsAll: []authorization.Permission{authorization.PermDocsPublish},
 		Tool:                   mustCommandToolMetadata("docs.publish_document"),
-		Execute: func(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
-			var req struct {
-				DocumentID string `json:"document_id"`
-			}
-			if err := decodeStrictInternalCommandInput(input, &req); err != nil {
-				return nil, err
-			}
-			if s.docsDocumentService == nil || s.docsSpaceService == nil {
-				return nil, errors.New("Docs publishing is unavailable")
-			}
-			doc, err := s.docsDocumentService.Get(ctx, strings.TrimSpace(req.DocumentID))
-			if err != nil {
-				return nil, err
-			}
-			if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !slackDocsScopeFrom(ctx).canRead(doc) {
-				return nil, errCommandNotFound("document")
-			}
-			space, err := s.docsSpaceService.Get(ctx, doc.SpaceID, internalCommandActor(meta))
-			if err != nil {
-				return nil, err
-			}
-			if space == nil || space.WorkspaceID != meta.WorkspaceID {
-				return nil, errCommandNotFound("space")
-			}
-			if doc.Status == model.DocStatusArchived {
-				return nil, errCommandInput("restore the document before publishing it")
-			}
-			external := space.Type == model.SpaceTypeExternalCapable
-			if external && s.docsDocumentService.helpcenterSvc == nil {
-				return nil, errors.New("Help Center publishing is unavailable")
-			}
-			published, err := publishDocsArticle(ctx, s.docsDocumentService, s.docsDocumentService.helpcenterSvc, external, doc.ID, "")
-			if err != nil {
-				return nil, err
-			}
-			return mustJSON(map[string]any{"document_id": doc.ID, "status": published.Status, "help_center_published": external, "markdown_link": helpinMarkdownLink(doc.Title, "documents", doc.ID)}), nil
-		},
+		Execute:                s.executePublishDocument,
 	})
+}
+
+func (s *InternalCommandService) executePublishDocument(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
+	var req struct {
+		DocumentID string `json:"document_id"`
+	}
+	if err := decodeStrictInternalCommandInput(input, &req); err != nil {
+		return nil, err
+	}
+	if s.docsDocumentService == nil || s.docsSpaceService == nil {
+		return nil, errors.New("Docs publishing is unavailable")
+	}
+	doc, err := s.docsDocumentService.Get(ctx, strings.TrimSpace(req.DocumentID))
+	if err != nil {
+		return nil, err
+	}
+	if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !slackDocsScopeFrom(ctx).canRead(doc) {
+		return nil, errCommandNotFound("document")
+	}
+	space, err := s.docsSpaceService.Get(ctx, doc.SpaceID, internalCommandActor(meta))
+	if err != nil {
+		return nil, err
+	}
+	if space == nil || space.WorkspaceID != meta.WorkspaceID {
+		return nil, errCommandNotFound("space")
+	}
+	if doc.Status == model.DocStatusArchived {
+		return nil, errCommandInput("restore the document before publishing it")
+	}
+	external := space.Type == model.SpaceTypeExternalCapable
+	if external && s.docsDocumentService.helpcenterSvc == nil {
+		return nil, errors.New("Help Center publishing is unavailable")
+	}
+	published, err := publishDocsArticle(ctx, s.docsDocumentService, s.docsDocumentService.helpcenterSvc, external, doc.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	return mustJSON(map[string]any{"document_id": doc.ID, "status": published.Status, "help_center_published": external, "markdown_link": helpinMarkdownLink(doc.Title, "documents", doc.ID)}), nil
 }

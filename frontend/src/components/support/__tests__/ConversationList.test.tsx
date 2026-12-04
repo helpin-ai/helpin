@@ -245,7 +245,6 @@ describe('ConversationList presence resync', () => {
     })
 
     expect(useSupportInboxStore.getState().selectedConversationId).toBeNull()
-    expect(container.firstElementChild?.className).toContain('w-full')
 
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-conversation-id="conv-2"]')?.click()

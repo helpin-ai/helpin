@@ -163,10 +163,13 @@ var slackPMWriteTools = []string{"update_task", "update_task_state"}
 var slackSupportWriteTools = []string{"assign_support_conversation", "set_support_conversation_status", "set_support_conversation_priority"}
 
 var slackDocsReadTools = []string{"list_spaces", "list_collections", "search_documents", "read_document", "get_document_blocks"}
-var slackDocsWriteTools = []string{"create_document", "edit_document", "publish_document"}
+
+const slackPublishDocumentTool = "publish_document_from_slack"
+
+var slackDocsWriteTools = []string{"create_document", "edit_document", slackPublishDocumentTool}
 
 func (access slackAccess) allowsDocsTool(tool string) bool {
-	if tool == "publish_document" {
+	if tool == "publish_document" || tool == slackPublishDocumentTool {
 		return access.DocsPublish
 	}
 	return (access.Docs && slices.Contains(slackDocsReadTools, tool)) || (access.DocsEdit && slices.Contains(slackDocsWriteTools, tool))
@@ -413,7 +416,18 @@ func (s *SlackService) deliverAgentAnswer(ctx context.Context, job *model.Suppor
 	case run.Status == model.AgentRunStatusFailed:
 		answer = slackFailureReason(errors.New(derefString(run.ErrorMessage)), "I couldn’t finish your request. If you asked for a change, check it in Helpin before retrying. If it happens again, share this thread with Helpin support.")
 	case run.Status == model.AgentRunStatusPaused:
-		answer = "This request paused for input. Open the agent run in Helpin to review what it needs."
+		answer = "I’m waiting for your input. Reply in this Slack thread to continue."
+		if pending, ok := s.dock.(slackPendingRequestReader); ok {
+			answer, err = pending.PendingSlackRequest(ctx, a.WorkspaceID, p.UserID, p.ChatID, p.TurnID)
+			if errors.Is(err, errSlackAgentSuperseded) {
+				return nil
+			}
+			if errors.Is(err, errSlackAgentPending) && s.channels.now().Sub(job.CreatedAt) >= 5*time.Minute {
+				answer = "I couldn’t load the pending request. Ask me to retry in this Slack thread."
+			} else if err != nil {
+				return err
+			}
+		}
 	case run.Status == model.AgentRunStatusCancelled:
 		answer = "This request was cancelled. Send it again to start a new run."
 	case s.channels.now().Sub(job.CreatedAt) < 5*time.Minute:

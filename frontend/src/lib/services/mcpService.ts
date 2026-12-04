@@ -7,6 +7,7 @@ import type {
   MCPAuthorizationRequest,
   MCPAuditEvent,
   MCPDashboard,
+  MCPServiceAccess,
   MCPServicePrincipal,
   MCPServiceToken,
   MCPServiceTokenSecret,
@@ -42,6 +43,9 @@ export const mcpService = {
       `/mcp/service-principals${workspaceQuery(workspaceId)}`,
       request,
     ),
+
+  updateServiceAccess: (workspaceId: string, principalId: string, request: MCPServiceAccess) =>
+    api.put<void>(`/mcp/service-principals/${principalId}/access${workspaceQuery(workspaceId)}`, request),
 
   revokeServicePrincipal: (workspaceId: string, principalId: string) =>
     api.del<void>(`/mcp/service-principals/${principalId}${workspaceQuery(workspaceId)}`),

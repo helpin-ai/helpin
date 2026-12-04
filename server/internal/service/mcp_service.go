@@ -281,6 +281,7 @@ func (s *MCPService) EffectiveTools(ctx context.Context, principal *model.MCPPri
 
 // MCPDashboard is the settings-page view of policy, connections, and capabilities.
 type MCPDashboard struct {
+	ServiceScopeLimits      map[string]string            `json:"service_account_scope_restrictions,omitempty"`
 	Policy                  model.MCPWorkspacePolicy     `json:"policy"`
 	Connections             []model.MCPConnectionSummary `json:"connections"`
 	ServicePrincipals       []model.MCPServicePrincipal  `json:"service_principals"`
@@ -291,8 +292,36 @@ type MCPDashboard struct {
 	CanViewActivity         bool                         `json:"can_view_activity"`
 	CanUseMCP               bool                         `json:"can_use_mcp"`
 	PlatformEnabled         bool                         `json:"platform_enabled"`
+	ServiceTokensEnabled    bool                         `json:"service_tokens_enabled"`
 	SupportSetupAvailable   bool                         `json:"support_setup_available"`
 	WorkspaceSetupAvailable bool                         `json:"workspace_setup_available"`
+}
+
+// serviceAccountScopeRestrictions reports why a scope has no usable tools for
+// this actor. Workspace policy is shown separately in the permissions dialog.
+func (s *MCPService) serviceAccountScopeRestrictions(ctx context.Context, workspaceID string, actor *authorization.Actor) map[string]string {
+	principal := &model.MCPPrincipal{
+		Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID,
+		Toolsets: AllMCPToolsets(), Scopes: AllMCPScopes(),
+	}
+	restrictions := make(map[string]string, len(principal.Scopes))
+	for _, scope := range principal.Scopes {
+		restrictions[scope] = "deployment"
+	}
+	for _, tool := range s.tools {
+		if _, restricted := restrictions[tool.Scope]; !restricted {
+			continue
+		}
+		if !s.platformToolEnabled(tool) || !s.extensionToolAvailable(tool.Name, workspaceID) {
+			continue
+		}
+		if s.canUseTool(ctx, principal, actor, tool) {
+			delete(restrictions, tool.Scope)
+		} else {
+			restrictions[tool.Scope] = "actor_access"
+		}
+	}
+	return restrictions
 }
 
 // GetDashboard returns MCP setup and management state for a workspace member.
@@ -350,7 +379,12 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 			principal.CanReplyToSupport = &canReply
 		}
 	}
+	var restrictions map[string]string
+	if canManage {
+		restrictions = s.serviceAccountScopeRestrictions(ctx, workspaceID, actor)
+	}
 	return &MCPDashboard{
+		ServiceScopeLimits:      restrictions,
 		Policy:                  *policy,
 		Connections:             connections,
 		ServicePrincipals:       servicePrincipals,
@@ -361,6 +395,7 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 		CanViewActivity:         canViewActivity,
 		CanUseMCP:               s.config.ServerEnabled && policy.Enabled,
 		PlatformEnabled:         s.config.ServerEnabled,
+		ServiceTokensEnabled:    s.config.ServiceTokensEnabled,
 		SupportSetupAvailable:   s.config.ServerEnabled && s.config.SupportEnabled && s.supportSetup != nil,
 		WorkspaceSetupAvailable: s.config.ServerEnabled && s.workspaceSetup != nil,
 	}, nil
@@ -505,8 +540,48 @@ func (s *MCPService) CreateServicePrincipal(ctx context.Context, workspaceID, us
 	if err != nil {
 		return nil, nil, err
 	}
-	s.audit(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID, ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name}, "service_principal.created", "", "success", "", nil, nil)
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.created")
 	return principal, secret, nil
+}
+
+// UpdateServiceAccess applies a manager's selection to the account and all its tokens.
+func (s *MCPService) UpdateServiceAccess(ctx context.Context, workspaceID, userID, principalID string, req model.UpdateMCPServiceAccessRequest) error {
+	if !s.config.ServerEnabled || !s.config.ServiceTokensEnabled {
+		return ErrMCPDisabled
+	}
+	actor, err := s.authz.ResolveActor(ctx, workspaceID, userID)
+	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
+		return ErrMCPForbidden
+	}
+	policy, err := s.Policy(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if !policy.Enabled || !policy.ServiceAccountsEnabled {
+		return ErrMCPForbidden
+	}
+	if req.ReadOnly == nil {
+		return fmt.Errorf("read_only is required")
+	}
+	toolsets, scopes, readOnly, err := s.constrainGrant(policy, req.Toolsets, req.Scopes, *req.ReadOnly)
+	if err != nil {
+		return err
+	}
+	if err := serviceAccountWriteGrantError(*req.ReadOnly, readOnly, policy); err != nil {
+		return err
+	}
+	if len(toolsets) != len(req.Toolsets) || len(scopes) != len(req.Scopes) {
+		return fmt.Errorf("select distinct toolsets and permissions allowed by the workspace policy and access mode")
+	}
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.UpdateServiceAccess(ctx, workspaceID, principalID, mustMCPJSON(toolsets), mustMCPJSON(scopes), readOnly); err != nil {
+		return err
+	}
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.access_updated")
+	return nil
 }
 
 // RotateServiceToken creates another secret without exposing existing secrets.
@@ -518,14 +593,23 @@ func (s *MCPService) RotateServiceToken(ctx context.Context, workspaceID, userID
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return nil, ErrMCPForbidden
 	}
-	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
+	policy, err := s.Policy(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if principal == nil || principal.WorkspaceID != workspaceID || principal.Status != model.MCPServicePrincipalStatusActive {
-		return nil, ErrMCPNotFound
+	if !policy.Enabled || !policy.ServiceAccountsEnabled {
+		return nil, ErrMCPForbidden
 	}
-	return s.createServiceToken(ctx, principal, userID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := s.createServiceToken(ctx, principal, userID)
+	if err != nil {
+		return nil, err
+	}
+	s.auditServiceAccount(ctx, principal, userID, "service_token.created")
+	return secret, nil
 }
 
 // RevokeServiceToken revokes one service secret.
@@ -534,14 +618,15 @@ func (s *MCPService) RevokeServiceToken(ctx context.Context, workspaceID, userID
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return ErrMCPForbidden
 	}
-	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
 	if err != nil {
 		return err
 	}
-	if principal == nil || principal.WorkspaceID != workspaceID {
-		return ErrMCPNotFound
+	if err := s.repo.RevokeServiceToken(ctx, principalID, tokenID); err != nil {
+		return err
 	}
-	return s.repo.RevokeServiceToken(ctx, principalID, tokenID)
+	s.auditServiceAccount(ctx, principal, userID, "service_token.revoked")
+	return nil
 }
 
 // RevokeServicePrincipal revokes a service identity and every secret it owns.
@@ -550,7 +635,15 @@ func (s *MCPService) RevokeServicePrincipal(ctx context.Context, workspaceID, us
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return ErrMCPForbidden
 	}
-	return s.repo.RevokeServicePrincipal(ctx, workspaceID, principalID)
+	principal, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.RevokeServicePrincipal(ctx, workspaceID, principalID); err != nil {
+		return err
+	}
+	s.auditServiceAccount(ctx, principal, userID, "service_principal.revoked")
+	return nil
 }
 
 // ListServiceTokens returns token metadata without secrets.
@@ -559,6 +652,13 @@ func (s *MCPService) ListServiceTokens(ctx context.Context, workspaceID, userID,
 	if err != nil || !s.authz.Can(actor, authorization.PermSettingsManage) {
 		return nil, ErrMCPForbidden
 	}
+	if _, err := s.workspaceServicePrincipal(ctx, workspaceID, principalID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListServiceTokens(ctx, principalID)
+}
+
+func (s *MCPService) workspaceServicePrincipal(ctx context.Context, workspaceID, principalID string) (*model.MCPServicePrincipal, error) {
 	principal, err := s.repo.GetServicePrincipal(ctx, principalID)
 	if err != nil {
 		return nil, err
@@ -566,7 +666,7 @@ func (s *MCPService) ListServiceTokens(ctx context.Context, workspaceID, userID,
 	if principal == nil || principal.WorkspaceID != workspaceID {
 		return nil, ErrMCPNotFound
 	}
-	return s.repo.ListServiceTokens(ctx, principalID)
+	return principal, nil
 }
 
 // ListActivity returns recent sanitized MCP events to settings readers.
@@ -788,6 +888,14 @@ func (s *MCPService) createServiceToken(ctx context.Context, principal *model.MC
 		return nil, err
 	}
 	return &model.MCPServiceTokenSecret{Token: raw, Record: record}, nil
+}
+
+func (s *MCPService) auditServiceAccount(ctx context.Context, principal *model.MCPServicePrincipal, userID, eventType string) {
+	s.audit(ctx, &model.MCPPrincipal{
+		Kind: model.MCPPrincipalKindService, WorkspaceID: principal.WorkspaceID,
+		MCPRequestSource:   model.MCPRequestSource{AccessRoute: "settings"},
+		ServicePrincipalID: principal.ID, UserID: userID, ClientName: principal.Name,
+	}, eventType, "", "success", "", nil, nil)
 }
 
 func (s *MCPService) audit(ctx context.Context, principal *model.MCPPrincipal, eventType, toolName, outcome, reason string, request, result []byte) {

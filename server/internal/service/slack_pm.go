@@ -408,6 +408,12 @@ func (s *SlackService) Action(ctx context.Context, stamp, sig string, raw []byte
 			return map[string]any{}, nil
 		}
 		action := v.Actions[0]
+		if isFeedOriginalToggle(action.ID) {
+			return s.feedOriginalAction(ctx, v)
+		}
+		if action.ID == feedDraftReplyAction {
+			return s.feedReplyDraftAction(ctx, v)
+		}
 		if action.ID == "inbox_ticket_review" || action.ID == "inbox_linked_task" {
 			return s.inboxTicketAction(ctx, v, action.ID, action.Value)
 		}

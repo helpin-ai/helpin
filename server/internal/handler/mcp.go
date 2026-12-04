@@ -203,6 +203,20 @@ func (h *MCPHandler) CreateServicePrincipal(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, map[string]any{"principal": principal, "secret": secret})
 }
 
+// UpdateServiceAccess replaces the toolsets and permissions for a service account.
+func (h *MCPHandler) UpdateServiceAccess(w http.ResponseWriter, r *http.Request) {
+	var req model.UpdateMCPServiceAccessRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid service account access")
+		return
+	}
+	if err := h.service.UpdateServiceAccess(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()), chi.URLParam(r, "principalID"), req); err != nil {
+		writeMCPError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // RotateServiceToken creates a new one-time service secret.
 func (h *MCPHandler) RotateServiceToken(w http.ResponseWriter, r *http.Request) {
 	result, err := h.service.RotateServiceToken(

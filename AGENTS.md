@@ -2,6 +2,18 @@
 
 Unified platform for project management, CRM, customer support, knowledge, and AI-assisted execution. The Community 0.1 beta ships the support, docs, and agents modules; see [ROADMAP.md](ROADMAP.md).
 
+## Engineering context and investigation
+
+Treat questions about Helpin behavior, bugs, permissions, approvals, and
+integrations as engineering questions about this repository by default. Inspect
+the relevant implementation and existing tests before explaining the cause.
+Distinguish verified code behavior from inference, cite relevant source paths,
+and state when deployed behavior has not been verified.
+
+Use the Helpin connector when the task requires live workspace data or actions.
+Connector descriptions and ChatGPT permission settings alone do not establish
+what Helpin's implementation does.
+
 ## Community and cloud boundaries
 
 Helpin ships both open-source Community and hosted cloud editions. Before every

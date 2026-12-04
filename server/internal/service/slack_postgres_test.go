@@ -24,6 +24,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/channels"
 	"github.com/helpin-ai/helpin/server/internal/channels/slack"
+	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/storage"
@@ -699,7 +700,8 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	}
 	conv := uuid.NewString()
 	mustExec(t, f.db, `INSERT INTO support_conversations(id,workspace_id,mailbox_id,display_id,subject,status,channel,source) VALUES(?,?,?,88,'Checkout issue','open','widget','widget')`, conv, f.workspace, cfg.MailboxIDs[1])
-	msg := f.reply(t, conv, "customer", "Checkout failed.")
+	originalMessage := "Checkout failed.\n" + strings.Repeat("Original checkout details. ", 40)
+	msg := f.reply(t, conv, "customer", originalMessage)
 	deliver := func(messageID *string) {
 		t.Helper()
 		var job model.SupportInboundJob
@@ -815,6 +817,10 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 		if err := f.db.Where("id=?", id).First(&job).Error; err != nil {
 			t.Fatal(err)
 		}
+		if len(v.Actions) == 1 && v.Actions[0].ID == feedDraftReplyAction {
+			job.Status, job.LeaseToken = "processing", "draft-test-worker"
+			mustExec(t, f.db, "UPDATE support_inbound_jobs SET status=?,lease_token=? WHERE id=?", job.Status, job.LeaseToken, job.ID)
+		}
 		if err := s.processFeedAction(ctx, &job); err != nil {
 			t.Fatal(err)
 		}
@@ -823,11 +829,39 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	if len(views) != 1 || views[0]["callback_id"] != "feed_reply" {
 		t.Fatalf("missing reply form: %+v", views)
 	}
+	// Expanding updates the same root card, retains the first message and
+	// does not open a modal or require ticket edit permission.
+	toggleOriginal := func(kind, trigger string) {
+		t.Helper()
+		raw := fmt.Sprintf(`{"team":{"id":%q},"user":{"id":"Uagent"},"trigger_id":%q,"channel":{"id":"Cdesk"},"message":{"ts":%q},"actions":[{"action_id":%q,"value":%q}]}`, f.account.ExternalAccountID, trigger, trow.RootTS, kind, trow.ID)
+		var toggle SlackAction
+		if err := json.Unmarshal([]byte(raw), &toggle); err != nil {
+			t.Fatal(err)
+		}
+		beforeViews, beforePosts := len(views), len(posts)
+		process(toggle, false)
+		if len(views) != beforeViews || len(posts) != beforePosts || updates[len(updates)-1]["ts"] != trow.RootTS {
+			t.Fatal("original-message toggle opened a modal or replaced the thread")
+		}
+	}
+	toggleOriginal("feed_expand_original", "TrExpandOriginal")
+	if !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), originalMessage) || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "See less") {
+		t.Fatal("expanded root lost the opening message")
+	}
+	toggleOriginal("feed_collapse_original", "TrCollapseOriginal")
+	if !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "See more") || strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), originalMessage) {
+		t.Fatal("root did not collapse back to its original preview")
+	}
 	submit := func(trigger string) {
 		t.Helper()
+		var composer feedDraft
+		if err := json.Unmarshal([]byte(views[len(views)-1]["private_metadata"].(string)), &composer); err != nil {
+			t.Fatal(err)
+		}
+		bodyBlock := firstNonEmptyString(composer.BodyBlock, "body")
 		data := map[string]any{"team": map[string]string{"id": f.account.ExternalAccountID}, "user": map[string]string{"id": "Uagent"}, "trigger_id": trigger,
 			"view": map[string]any{"id": "Vdraft", "callback_id": "feed_reply", "private_metadata": views[len(views)-1]["private_metadata"],
-				"state": map[string]any{"values": map[string]any{"body": map[string]any{"value": map[string]string{"value": "The checkout fix is ready."}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
+				"state": map[string]any{"values": map[string]any{bodyBlock: map[string]any{"value": map[string]string{"value": "The checkout fix is ready."}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
 		raw, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
@@ -837,6 +871,43 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		process(v, true)
+	}
+	// AI drafts are private composer updates; creating one must not create a
+	// public message or outbox delivery, and the resulting form still submits.
+	mustExec(t, f.db, "UPDATE support_channel_accounts SET ai_replies_disabled=false WHERE id=?", f.account.ID)
+	f.inbox.supportAIService = &SupportAIService{llmProvider: &scriptedSupportRewriteLLM{response: llm.ChatResponse{Content: `{"content":"Could you share the checkout error?"}`, FinishReason: "stop"}}, conversationRepo: f.inbox.conversationRepo, messageRepo: f.inbox.messageRepo}
+	var beforeMessages, beforeOutbox int64
+	if err := f.db.Model(&model.SupportMessage{}).Where("conversation_id=?", conv).Count(&beforeMessages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&model.SupportChannelOutbox{}).Count(&beforeOutbox).Error; err != nil {
+		t.Fatal(err)
+	}
+	draftData := map[string]any{"team": map[string]string{"id": f.account.ExternalAccountID}, "user": map[string]string{"id": "Uagent"}, "trigger_id": "TrAIDraft",
+		"actions": []map[string]string{{"action_id": feedDraftReplyAction, "value": trow.ID}},
+		"view": map[string]any{"id": "Vdraft", "hash": "current-hash", "callback_id": "feed_reply", "private_metadata": views[len(views)-1]["private_metadata"],
+			"state": map[string]any{"values": map[string]any{"body": map[string]any{"value": map[string]string{"value": "Please ask for details"}}, "destination": map[string]any{"value": map[string]any{"selected_option": map[string]string{"value": "widget"}}}}}}}
+	draftRaw, err := json.Marshal(draftData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var draftAction SlackAction
+	if err := json.Unmarshal(draftRaw, &draftAction); err != nil {
+		t.Fatal(err)
+	}
+	process(draftAction, false)
+	if !strings.Contains(fmt.Sprint(views[len(views)-1]), "Could you share the checkout error?") {
+		t.Fatal("AI draft did not reach the reply form")
+	}
+	var afterMessages, afterOutbox int64
+	if err := f.db.Model(&model.SupportMessage{}).Where("conversation_id=?", conv).Count(&afterMessages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&model.SupportChannelOutbox{}).Count(&afterOutbox).Error; err != nil {
+		t.Fatal(err)
+	}
+	if afterMessages != beforeMessages || afterOutbox != beforeOutbox {
+		t.Fatal("draft generation sent a message")
 	}
 	f.reply(t, conv, "customer", "One more detail.")
 	submit("TrStale")
@@ -860,7 +931,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	resolvedUpdate := updates[len(updates)-1]
 	resolvedBlocks := resolvedUpdate["blocks"].([]any)
 	link := "https://helpin.example/w/ops-" + f.workspace[:8] + "/support/" + conv
-	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) != 1 || resolvedUpdate["text"] != "✅ Resolved · #88 · Checkout issue\n"+link {
+	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) > 4 || !strings.HasPrefix(resolvedUpdate["text"].(string), "✅ Resolved · #88 · Checkout issue\n") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
 		t.Fatalf("expected compact summary on original thread: %+v", resolvedUpdate)
 	}
 	section := resolvedBlocks[0].(map[string]any)

@@ -157,6 +157,9 @@ func (s *SlackService) writeFeedAIUpdate(ctx context.Context, f *feedContext, id
 		map[string]any{"type": "context", "elements": []any{slackText(title)}},
 		slackMarkdown(summary), slackButtons(buttons...),
 	}
+	if len(buttons) > 1 {
+		blocks = append(blocks, feedInternalNotesHint())
+	}
 	fallback := title + " · " + f.conv.Subject + "\n" + supportTranscriptPlainText(renderSupportTranscriptMessageHTML(summary)) + "\n" + reportURL
 	receiptKey := id + ":ai_summary"
 	encoded, err := json.Marshal(blocks)

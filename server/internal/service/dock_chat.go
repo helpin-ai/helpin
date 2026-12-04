@@ -544,7 +544,7 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 			}
 		} else if err := s.setRunAttachedContexts(ctx, currentRun, attachedContexts); err != nil {
 			return nil, err
-		} else if _, err := s.agentService.SendRunMessage(ctx, workspaceID, currentRun.ID, userID, model.SendAgentRunMessageRequest{Content: composed, ClientMessageID: clientMessageID, TrustedUserMessages: s.trustedDockUserHistory(ctx, chat)}); err != nil {
+		} else if _, err := s.sendDockRunMessage(ctx, chat, currentRun, userID, composed, clientMessageID); err != nil {
 			if !isChatRunExpiredError(err) {
 				return nil, err
 			}

@@ -155,7 +155,13 @@ func (s *SlackService) feedForm(ctx context.Context, f *feedContext, p *feedActi
 			ccField["optional"] = true
 			blocks = append(blocks, toField, ccField)
 		}
-		body := inputBlock("body", "Reply", p.Body, true)
+		if s.feedReplyDraftAvailable(f.account) {
+			blocks = append(blocks, map[string]any{
+				"type": "section", "text": slackText("Draft a reply from this conversation"),
+				"accessory": feedButton(feedDraftReplyAction, "Draft with AI", p.Draft.Thread),
+			})
+		}
+		body := inputBlock(firstNonEmptyString(p.Draft.BodyBlock, "body"), "Reply", p.Body, true)
 		if selected != "" && !p.Submit {
 			body["element"].(map[string]any)["focus_on_load"] = true
 		}
