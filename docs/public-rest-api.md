@@ -23,7 +23,7 @@ same security model as [Helpin MCP](public-mcp-server.md).
 ## Getting a token
 
 1. A workspace manager opens **Settings → API & MCP access → Permissions**, enables AI tool access and **Allow service accounts**, and picks the allowed product areas and scopes.
-2. Under **Service accounts**, choose **Create service account**, pick product areas, and turn on **Allow updates** if the workflow writes, then create a token. It is shown once. Updates are available only when **Allow writes** is enabled under **Permissions** and the selected area permits the requested updates; they never include deleting records, Help Center publishing, or agent runs. The API refuses a write request the policy cannot grant instead of creating a read-only account.
+2. Under **Service accounts**, choose **Create service account** and review the permission switches by product area. Permitted reads and routine updates start enabled. **Reply to conversations**, **Publish to Help Center**, and **Run agents** require explicit opt-in. Workspace read-only policy disables every write action. Create the account and copy its token when shown.
 3. Send it as `Authorization: Bearer hmp_…`.
 
 ```bash

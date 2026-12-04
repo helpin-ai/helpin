@@ -85,6 +85,7 @@ export type MCPAuditEvent = {
 };
 
 export type MCPDashboard = {
+  service_account_scope_restrictions?: Record<string, 'deployment' | 'actor_access'>;
   policy: MCPWorkspacePolicy;
   connections: MCPConnection[];
   service_principals: MCPServicePrincipal[];

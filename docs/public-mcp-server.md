@@ -547,7 +547,7 @@ These tools expose existing Helpin commands that in-app agents already use, with
 
 To check an existing grant, open **Settings → API & MCP access → Connections** (or **Service accounts** for a token). Grants with the Support toolset show whether customer replies are currently allowed. In the connected client, use `tools/list` to verify that `reply_to_support_conversation` is available on the endpoint you are using.
 
-Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager selects **Allow sending replies** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
+Sending a reply or starting a conversation requires the separate `helpin.support.reply` scope and the acting teammate's `support.edit` permission. A workspace manager allows the scope under **Permissions**. The user approves it during OAuth, or a manager enables **Reply to conversations** when creating a service account. Replies reach the customer. Notes added with `helpin.support.write` stay internal.
 
 Not exposed: CRM enrichment and deleting records.
 
