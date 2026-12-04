@@ -442,9 +442,6 @@ func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (stri
 			fallback += "\n" + excerpt
 		}
 	}
-	if c.Status != "spam" {
-		blocks = append(blocks, map[string]any{"type": "context", "elements": []any{slackText("Thread replies are internal notes.")}})
-	}
 	fallback += "\n" + owner + " · " + f.conversationURL
 	if c.Status == "spam" {
 		blocks = append(blocks, slackButtons(feedOpenButton(t.ID, f.conversationURL)))
@@ -585,6 +582,7 @@ func (s *SlackService) mirrorFeedMessage(ctx context.Context, f *feedContext, m 
 	if m.MessageType != "system" {
 		buttons = f.threadReplyButtons(m.ID)
 	}
+	hasReplyAction := len(buttons) > 0
 	if delivery != nil && delivery.Status == "failed" {
 		buttons = append(buttons, feedButton("feed_retry", "Retry delivery", f.thread.ID+":"+m.ID))
 	}
@@ -597,6 +595,9 @@ func (s *SlackService) mirrorFeedMessage(ctx context.Context, f *feedContext, m 
 	}
 	if len(buttons) > 0 {
 		blocks = append(blocks, slackButtons(buttons...))
+	}
+	if hasReplyAction {
+		blocks = append(blocks, feedInternalNotesHint())
 	}
 	if err := s.writeFeedReply(ctx, f, m.ID, author.label()+"\n"+body, blocks); err != nil {
 		return err

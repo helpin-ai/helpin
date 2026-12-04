@@ -16,6 +16,12 @@ import (
 
 func feedOneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
 
+func feedInternalNotesHint() map[string]any {
+	return map[string]any{"type": "context", "elements": []any{
+		slackText("Replies in this Slack thread are saved as internal notes in Helpin. Use Reply to respond to the customer."),
+	}}
+}
+
 func feedExcerpt(subject, text string) string {
 	text = feedOneLine(text)
 	title := strings.TrimRight(feedOneLine(subject), "….")
