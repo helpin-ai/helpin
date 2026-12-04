@@ -1,9 +1,11 @@
 package service
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
@@ -54,5 +56,27 @@ func TestServiceAccountWriteGrantIsRefusedInsteadOfDowngraded(t *testing.T) {
 				t.Fatalf("error = %v, want one mentioning %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestServiceAccountScopeRestrictions(t *testing.T) {
+	s := &MCPService{
+		authz:  authorization.NewAuthzService(nil, nil, nil),
+		tools:  map[string]MCPToolDefinition{},
+		config: MCPServiceConfig{AgentRunEnabled: true},
+	}
+	for _, tool := range PublicToolCatalog() {
+		s.tools[tool.Name] = tool
+	}
+	actor := &authorization.Actor{Role: model.RoleViewer}
+	blocked := s.serviceAccountScopeRestrictions(context.Background(), "ws", actor)
+	if blocked[MCPScopeSupportReply] != "deployment" || blocked[MCPScopeAgentsRun] != "actor_access" || blocked[MCPScopeAgentsRead] != "" {
+		t.Fatalf("unexpected restrictions: %v", blocked)
+	}
+	s.config.SupportEnabled = true
+	actor.Role = model.RoleOwner
+	blocked = s.serviceAccountScopeRestrictions(context.Background(), "ws", actor)
+	if blocked[MCPScopeSupportReply] != "" || blocked[MCPScopeAgentsRun] != "" {
+		t.Fatalf("available grants marked restricted: %v", blocked)
 	}
 }

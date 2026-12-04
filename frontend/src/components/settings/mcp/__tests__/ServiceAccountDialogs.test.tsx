@@ -16,7 +16,8 @@ vi.mock('@/lib/services/mcpService', () => ({
   },
 }));
 
-import { CreateServiceAccountDialog, ServiceAccountAccessDialog } from '../MCPAccessPanel';
+import { CreateServiceAccountDialog } from '../CreateServiceAccountDialog';
+import { ServiceAccountAccessDialog } from '../MCPAccessPanel';
 
 function dashboard(policy: Partial<MCPDashboard['policy']> = {}): MCPDashboard {
   return {
@@ -73,7 +74,7 @@ describe('Service account dialogs', () => {
   }
 
   function render(data: MCPDashboard) {
-    renderDialog(<CreateServiceAccountDialog open onOpenChange={vi.fn()} workspaceId="ws-1" dashboard={data} onSecret={vi.fn()} />);
+    renderDialog(<CreateServiceAccountDialog onOpenChange={vi.fn()} workspaceId="ws-1" dashboard={data} onSecret={vi.fn()} />);
   }
 
   function typeName(value: string) {
@@ -86,58 +87,89 @@ describe('Service account dialogs', () => {
   }
 
   async function clickCreate() {
-    const button = Array.from(document.querySelectorAll('button')).find((element) => element.textContent === 'Create')!;
+    const button = Array.from(document.querySelectorAll('button')).find((element) => element.textContent === 'Create service account')!;
     await act(async () => {
       button.click();
     });
   }
 
-  const writeSwitch = () => document.querySelector<HTMLButtonElement>('#service-allow-writes')!;
+  const control = (scope: string) => document.getElementById('helpin.' + scope) as HTMLButtonElement;
+  const click = (scope: string) => act(() => control(scope).click());
 
-  it('creates a read-only account by default', async () => {
+  it('preselects permitted routine scopes and keeps blocked modules visible', async () => {
     render(dashboard());
-    typeName('Reporting');
-    await clickCreate();
-    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
-      name: 'Reporting',
-      read_only: true,
-      scopes: ['helpin.context.read', 'helpin.crm.read'],
-    }));
-  });
-
-  it('requests write scopes and read_only false when updates are allowed', async () => {
-    render(dashboard());
+    expect(control('crm.write').getAttribute('aria-checked')).toBe('true');
+    expect(control('agents.read').disabled).toBe(true);
     typeName('Lead import');
-    expect(writeSwitch().disabled).toBe(false);
-    expect(document.body.textContent).toContain('Create and update records in CRM');
-    act(() => writeSwitch().click());
     await clickCreate();
     expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
-      read_only: false,
-      scopes: ['helpin.context.read', 'helpin.crm.read', 'helpin.crm.write'],
-      toolsets: ['context', 'crm'],
+      name: 'Lead import', read_only: false, toolsets: ['crm', 'context'],
+      scopes: ['helpin.crm.read', 'helpin.crm.write', 'helpin.context.read'],
     }));
   });
 
-  it('disables updates and explains why when the policy enforces read-only', async () => {
+  it('submits only read scopes under a read-only policy', async () => {
     render(dashboard({ enforce_read_only: true }));
-    expect(writeSwitch().disabled).toBe(true);
-    expect(document.body.textContent).toContain('Enable “Allow writes” under Permissions');
+    expect(control('crm.write').disabled).toBe(true);
+    expect(document.body.textContent).toContain('Workspace access is read-only');
     typeName('Reporting');
     await clickCreate();
-    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({ read_only: true }));
+    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
+      read_only: true, scopes: ['helpin.crm.read', 'helpin.context.read'],
+    }));
   });
 
-  it('turns updates off again when the write-capable toolset is deselected', async () => {
+  it('clears only that area when read access is switched off', async () => {
     render(dashboard());
-    typeName('Lead import');
-    act(() => writeSwitch().click());
-    const crm = Array.from(document.querySelectorAll('label')).find((label) => label.textContent?.trim() === 'CRM');
-    const checkbox = crm?.querySelector<HTMLButtonElement>('button[role="checkbox"]') ?? crm?.parentElement?.querySelector<HTMLButtonElement>('button[role="checkbox"]');
-    act(() => checkbox!.click());
-    expect(writeSwitch().disabled).toBe(true);
+    click('crm.read');
+    expect(control('crm.write').getAttribute('aria-checked')).toBe('false');
+    typeName('Workspace lookup');
     await clickCreate();
-    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({ read_only: true, toolsets: ['context'] }));
+    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
+      read_only: true, toolsets: ['context'], scopes: ['helpin.context.read'],
+    }));
+  });
+
+  it('allows replies independently of organizing, and requires opt-in for publishing and runs', async () => {
+    const data = dashboard();
+    const toolsets = ['support', 'docs', 'agents'];
+    const scopes = ['support.read', 'support.write', 'support.reply', 'docs.read', 'docs.publish', 'agents.read', 'agents.run'].map(s => 'helpin.' + s);
+    render({ ...data, available_scopes: scopes, available_toolsets: toolsets,
+      policy: { ...data.policy, allowed_scopes: scopes, allowed_toolsets: toolsets } });
+    for (const scope of ['support.reply', 'docs.publish', 'agents.run']) {
+      expect(control(scope).disabled).toBe(false);
+      expect(control(scope).getAttribute('aria-checked')).toBe('false');
+    }
+    click('support.write');
+    click('support.reply');
+    typeName('Replies');
+    await clickCreate();
+    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
+      read_only: false, toolsets, scopes: ['helpin.support.read', 'helpin.support.reply', 'helpin.docs.read', 'helpin.agents.read'],
+    }));
+  });
+
+  it('shows server restrictions even when the policy permits the scope', async () => {
+    render({ ...dashboard(), service_account_scope_restrictions: { 'helpin.crm.write': 'actor_access' } });
+    expect(control('crm.write').disabled).toBe(true);
+    expect(document.body.textContent).toContain('Your workspace role or module access restricts this action');
+    typeName('Restricted access');
+    await clickCreate();
+    expect(createServicePrincipal).toHaveBeenCalledWith('ws-1', expect.objectContaining({
+      read_only: true, scopes: ['helpin.crm.read', 'helpin.context.read'],
+    }));
+  });
+
+  it('filters a changed policy before submitting the open dialog', async () => {
+    const data = dashboard();
+    render(data);
+    click('context.read');
+    render({ ...data, policy: { ...data.policy, allowed_toolsets: ['context'] } });
+    typeName('No grants');
+    expect(control('crm.read').disabled).toBe(true);
+    expect(document.body.textContent).toContain('Disabled under Permissions → Allowed product areas');
+    await clickCreate();
+    expect(createServicePrincipal).not.toHaveBeenCalled();
   });
 
   const account: MCPServicePrincipal = {

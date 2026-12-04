@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
 import { QuietIconAction } from '@/components/design-system/quiet';
@@ -30,7 +30,6 @@ import {
 } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
-  useCreateMCPServicePrincipal,
   useMCPActivity,
   useMCPDashboard,
   useRevokeMCPConnection,
@@ -40,7 +39,6 @@ import {
   useUpdateMCPServiceAccess,
 } from '@/hooks/queries/useMCP';
 import type {
-  CreateMCPServicePrincipalRequest,
   MCPAuditEvent,
   MCPConnection,
   MCPDashboard,
@@ -48,9 +46,10 @@ import type {
   MCPServiceTokenSecret,
   UpdateMCPPolicyRequest,
 } from '@/lib/mcpTypes';
-import { canServiceAccountReply, ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, isMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes, serviceAccountWriteScopes } from '@/lib/mcpPolicy';
+import { ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, isMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE, serviceAccountScopes } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
 import { cn } from '@/lib/utils';
+import { CreateServiceAccountDialog } from './CreateServiceAccountDialog';
 import { ServiceAccountTokensDialog } from './ServiceAccountTokensDialog';
 import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
@@ -580,10 +579,10 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
           )}
         </CardContent>
       </Card>
-      <CreateServiceAccountDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={(issued, principal) => {
+      {createOpen && accountsEnabled && <CreateServiceAccountDialog key={workspaceId} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={(issued, principal) => {
         setTokenAccount(principal);
         setSecret(issued);
-      }} />
+      }} />}
       {account && <ServiceAccountAccessDialog key={account.id} workspaceId={workspaceId} dashboard={dashboard} principal={account} onClose={() => setAccessId(null)} />}
       {tokenAccount && <ServiceAccountTokensDialog
         key={tokenAccount.id}
@@ -759,77 +758,6 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
       ) : null}
       <div className="flex justify-end"><Button onClick={() => void save()} disabled={update.isPending || policy.allowed_toolsets.length === 0 || policy.allowed_scopes.length === 0}>{update.isPending ? <Loading01Icon className="mr-2 h-4 w-4 animate-spin" /> : null}Save permissions</Button></div>
     </div>
-  );
-}
-
-export function CreateServiceAccountDialog({ open, onOpenChange, workspaceId, dashboard, onSecret }: { open: boolean; onOpenChange: (open: boolean) => void; workspaceId: string; dashboard: MCPDashboard; onSecret: (secret: MCPServiceTokenSecret, principal: MCPServicePrincipal) => void }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [toolsets, setToolsets] = useState(dashboard.policy.allowed_toolsets);
-  const [allowWrites, setAllowWrites] = useState(false);
-  const [allowReplies, setAllowReplies] = useState(false);
-  const writeScopes = useMemo(() => serviceAccountWriteScopes(dashboard.policy, toolsets), [dashboard.policy, toolsets]);
-  const canWrite = writeScopes.length > 0;
-  const grantsWrites = allowWrites && canWrite;
-  const canReply = grantsWrites && canServiceAccountReply(dashboard.policy, toolsets);
-  const grantsReplies = allowReplies && canReply;
-  const scopes = useMemo(() => serviceAccountScopes(dashboard.policy, toolsets, grantsWrites, grantsReplies), [dashboard.policy, toolsets, grantsWrites, grantsReplies]);
-  const writeAreas = writeScopes.map((scope) => TOOLSET_LABELS[scope.split('.')[1]] ?? scope).join(', ');
-  const create = useCreateMCPServicePrincipal(workspaceId);
-  const submit = async () => {
-    const request: CreateMCPServicePrincipalRequest = { name: name.trim(), description: description.trim() || undefined, toolsets, scopes, read_only: !grantsWrites };
-    try {
-      const result = await create.mutateAsync(request);
-      onOpenChange(false);
-      onSecret(result.secret, result.principal);
-      create.reset();
-      setName(''); setDescription(''); setAllowWrites(false); setAllowReplies(false);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create service account');
-    }
-  };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Create service account</DialogTitle><DialogDescription>Accounts are read-only unless you allow updates for a workflow that needs to create or change records.</DialogDescription></DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2"><Label htmlFor="service-name">Name</Label><Input id="service-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Release notes workflow" maxLength={100} /></div>
-          <div className="space-y-2"><Label htmlFor="service-description">Description</Label><Textarea id="service-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Where this credential is used" /></div>
-          <div className="space-y-2"><Label>Toolsets</Label><div className="grid gap-2 sm:grid-cols-2">{dashboard.policy.allowed_toolsets.map((value) => <CheckRow key={value} label={TOOLSET_LABELS[value] ?? value} checked={toolsets.includes(value)} onCheckedChange={(checked) => setToolsets((items) => checked ? [...items, value] : items.filter((item) => item !== value))} />)}</div></div>
-          <div className="flex items-start justify-between gap-5">
-            <div>
-              <Label htmlFor="service-allow-writes">Allow updates</Label>
-              <p id="service-allow-writes-description" className="mt-1 text-sm text-muted-foreground">
-                {canWrite
-                  ? `Create and update records in ${writeAreas}. It cannot delete records, publish Help Center content, or start agent runs.`
-                  : dashboard.policy.enforce_read_only
-                    ? 'Enable “Allow writes” under Permissions to allow updates.'
-                    : 'None of the selected toolsets has a write permission allowed under Permissions.'}
-              </p>
-            </div>
-            <Switch id="service-allow-writes" aria-describedby="service-allow-writes-description" checked={grantsWrites} disabled={!canWrite} onCheckedChange={setAllowWrites} />
-          </div>
-          {canReply ? (
-            <div className="flex items-start justify-between gap-5">
-              <div>
-                <Label htmlFor="service-allow-replies">Allow sending replies</Label>
-                <p id="service-allow-replies-description" className="mt-1 text-sm text-muted-foreground">
-                  Reply to customers and start conversations by email, as you. Leave off for workflows that only organize conversations.
-                </p>
-              </div>
-              <Switch id="service-allow-replies" aria-describedby="service-allow-replies-description" checked={grantsReplies} onCheckedChange={setAllowReplies} />
-            </div>
-          ) : null}
-          <p className="text-xs text-muted-foreground">The token inherits your current Helpin membership and can be revoked immediately.</p>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => void submit()} disabled={!name.trim() || toolsets.length === 0 || scopes.length === 0 || create.isPending}>
-            {create.isPending ? <Loading01Icon className="animate-spin" /> : <PlusSignIcon />}Create
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

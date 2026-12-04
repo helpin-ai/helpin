@@ -281,6 +281,7 @@ func (s *MCPService) EffectiveTools(ctx context.Context, principal *model.MCPPri
 
 // MCPDashboard is the settings-page view of policy, connections, and capabilities.
 type MCPDashboard struct {
+	ServiceScopeLimits      map[string]string            `json:"service_account_scope_restrictions,omitempty"`
 	Policy                  model.MCPWorkspacePolicy     `json:"policy"`
 	Connections             []model.MCPConnectionSummary `json:"connections"`
 	ServicePrincipals       []model.MCPServicePrincipal  `json:"service_principals"`
@@ -294,6 +295,33 @@ type MCPDashboard struct {
 	ServiceTokensEnabled    bool                         `json:"service_tokens_enabled"`
 	SupportSetupAvailable   bool                         `json:"support_setup_available"`
 	WorkspaceSetupAvailable bool                         `json:"workspace_setup_available"`
+}
+
+// serviceAccountScopeRestrictions reports why a scope has no usable tools for
+// this actor. Workspace policy is shown separately in the permissions dialog.
+func (s *MCPService) serviceAccountScopeRestrictions(ctx context.Context, workspaceID string, actor *authorization.Actor) map[string]string {
+	principal := &model.MCPPrincipal{
+		Kind: model.MCPPrincipalKindService, WorkspaceID: workspaceID,
+		Toolsets: AllMCPToolsets(), Scopes: AllMCPScopes(),
+	}
+	restrictions := make(map[string]string, len(principal.Scopes))
+	for _, scope := range principal.Scopes {
+		restrictions[scope] = "deployment"
+	}
+	for _, tool := range s.tools {
+		if _, restricted := restrictions[tool.Scope]; !restricted {
+			continue
+		}
+		if !s.platformToolEnabled(tool) || !s.extensionToolAvailable(tool.Name, workspaceID) {
+			continue
+		}
+		if s.canUseTool(ctx, principal, actor, tool) {
+			delete(restrictions, tool.Scope)
+		} else {
+			restrictions[tool.Scope] = "actor_access"
+		}
+	}
+	return restrictions
 }
 
 // GetDashboard returns MCP setup and management state for a workspace member.
@@ -351,7 +379,12 @@ func (s *MCPService) GetDashboard(ctx context.Context, workspaceID, userID strin
 			principal.CanReplyToSupport = &canReply
 		}
 	}
+	var restrictions map[string]string
+	if canManage {
+		restrictions = s.serviceAccountScopeRestrictions(ctx, workspaceID, actor)
+	}
 	return &MCPDashboard{
+		ServiceScopeLimits:      restrictions,
 		Policy:                  *policy,
 		Connections:             connections,
 		ServicePrincipals:       servicePrincipals,
