@@ -13,7 +13,7 @@ import { ImageLightbox } from './ImageLightbox';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
 import { AIThinkingMark } from './AIThinkingMark';
 import { CsatRating } from './CsatRating';
-import { ChevronLeftIcon, MoreVerticalIcon, XIcon } from './icons';
+import { ChevronLeftIcon, MailIcon, MoreVerticalIcon, XIcon } from './icons';
 import { resolveWelcomeMessage } from '../welcomeMessage';
 import { availabilityStatusText } from '../utils';
 
@@ -385,6 +385,60 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
     }
   }, [isSendingTranscript, onRequestTranscript, transcriptEmailInput]);
 
+  const emailPrompt = (showEscalationEmailCapture || emailCaptureStatus === 'saved') && (
+    <div className="helpin-reply-email" role="listitem">
+      {emailCaptureStatus === 'saved' ? (
+        <p className="helpin-human-contact-card__description" role="status">
+          You’re all set. We’ll email you when our team replies.
+        </p>
+      ) : (
+        <form
+          className="helpin-human-contact-card helpin-human-contact-form"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (!onCaptureEmail || emailCaptureStatus === 'saving') return;
+            setEmailCaptureStatus('saving');
+            setEmailCaptureError('');
+            try {
+              await onCaptureEmail(transcriptEmailInput.trim());
+              setEmailCaptureStatus('saved');
+            } catch {
+              setEmailCaptureStatus('idle');
+              setEmailCaptureError('We couldn’t save your email. Please try again.');
+            }
+          }}
+        >
+          <label className="helpin-human-contact-card__title" htmlFor="helpin-reply-email">
+            Get replies by email
+          </label>
+          <div className="helpin-human-contact-input-wrap">
+            <MailIcon size={16} class="helpin-human-contact-icon" />
+            <input
+              id="helpin-reply-email"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={transcriptEmailInput}
+              disabled={emailCaptureStatus === 'saving'}
+              onInput={(event) => setTranscriptEmailInput((event.currentTarget as HTMLInputElement).value)}
+              className="helpin-human-contact-input"
+            />
+          </div>
+          {emailCaptureError && <p className="helpin-email-error" role="alert">{emailCaptureError}</p>}
+          <button
+            type="submit"
+            className="helpin-human-contact-primary"
+            style={{ backgroundColor: brandColor }}
+            disabled={!transcriptEmailInput.trim() || emailCaptureStatus === 'saving'}
+          >
+            {emailCaptureStatus === 'saving' ? 'Saving…' : 'Notify me'}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+
   return (
     <div className="helpin-conversation-view">
       <div className="helpin-conversation-header">
@@ -561,59 +615,14 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
         </div>
       </div>
 
-      {(showEscalationEmailCapture || emailCaptureStatus === 'saved') && (
-        <div className="helpin-escalation-email-capture">
-          {emailCaptureStatus === 'saved' ? (
-            <p className="helpin-escalation-email-capture__ok" role="status">
-              You’re all set. We’ll email you when our team replies.
-            </p>
-          ) : (
-            <>
-              <p className="helpin-escalation-email-capture__label">
-                Leave your email and we'll reply there too.
-              </p>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!onCaptureEmail || emailCaptureStatus === 'saving') return;
-                  setEmailCaptureStatus('saving');
-                  setEmailCaptureError('');
-                  try {
-                    await onCaptureEmail(transcriptEmailInput.trim());
-                    setEmailCaptureStatus('saved');
-                  } catch {
-                    setEmailCaptureStatus('idle');
-                    setEmailCaptureError('We couldn’t save your email. Please try again.');
-                  }
-                }}
-                className="helpin-escalation-email-capture__form"
-              >
-                <input
-                  type="email"
-                  required
-                  aria-label="Email for reply notifications"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  value={transcriptEmailInput}
-                  disabled={emailCaptureStatus === 'saving'}
-                  onInput={(e) => setTranscriptEmailInput((e.target as HTMLInputElement).value)}
-                  className="helpin-transcript-email-input"
-                />
-                <button type="submit" disabled={emailCaptureStatus === 'saving'}>
-                  {emailCaptureStatus === 'saving' ? 'Saving…' : 'Notify me by email'}
-                </button>
-              </form>
-              {emailCaptureError && <p role="alert">{emailCaptureError}</p>}
-            </>
-          )}
-        </div>
-      )}
-
       <div className="helpin-conversation-thread" ref={threadRef}>
         {conversation?.merged && <p className="helpin-conversation-merge-notice" role="status">This chat was merged with another conversation. You can keep replying here.</p>}
         <SpecialNoticeBanner text={availability?.specialNoticeText} workspaceId={config.workspaceId} />
         <MessageList
           messages={displayMessages}
+          followUp={emailPrompt}
+          followUpStartedAt={conversation?.handoffStartedAt}
+          followUpMessageId={delayedEmailCapture ? messages[delayedReplyIndex].id : undefined}
           showDateSeparators={true}
           config={config}
           onImageClick={handleImageClick}

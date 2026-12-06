@@ -152,8 +152,22 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'busy' },
       transcriptEmail: undefined,
     });
-    expect(getByText(/reply there too/i)).toBeTruthy();
+    expect(getByText(/get replies by email/i)).toBeTruthy();
     expect(getByPlaceholderText(/you@/i)).toBeTruthy();
+  });
+
+  it('keeps the email form under the handoff reply when the visitor adds a message', () => {
+    const reply: Message = { id: 'handoff', conversationId: 'c1', role: 'ai', content: 'I’ve passed this to the team.', isInternal: false, createdAt: '2026-07-02T10:00:00Z' };
+    const followUp: Message = { ...reply, id: 'question', role: 'customer', content: 'Can I add a detail?', createdAt: '2026-07-02T10:01:00Z' };
+    const { getByRole, getByText } = renderConversationView({
+      conversation: { id: 'c1', status: 'open', handoffState: 'busy' },
+      messages: [reply, followUp],
+    });
+    const list = getByRole('list', { name: 'Messages' });
+    const field = getByRole('textbox', { name: 'Get replies by email' });
+    expect(list.contains(field)).toBe(true);
+    expect(getByText(reply.content).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field.compareDocumentPosition(getByText(followUp.content)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('hides email-capture card when visitor email is known', () => {
@@ -161,7 +175,7 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'after_hours' },
       transcriptEmail: 'known@example.com',
     });
-    expect(queryByText(/reply there too/i)).toBeNull();
+    expect(queryByText(/get replies by email/i)).toBeNull();
   });
 
   it('does not show email-capture card in live state', () => {
@@ -169,7 +183,7 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'live' },
       transcriptEmail: undefined,
     });
-    expect(queryByText(/reply there too/i)).toBeNull();
+    expect(queryByText(/get replies by email/i)).toBeNull();
   });
 
   it('respects a completed contact choice during a busy handoff', () => {
@@ -193,7 +207,7 @@ describe('ConversationView escalation email capture', () => {
       />,
     );
 
-    expect(queryByText(/reply there too/i)).toBeNull();
+    expect(queryByText(/get replies by email/i)).toBeNull();
   });
 });
 
@@ -337,11 +351,11 @@ describe('delayed team reply contact capture', () => {
     const human: Message = { ...delayed, id: 'human', role: 'agent', delayedTeamReply: false, captureEmail: false };
     const props = { config: baseConfig, conversation: { id: 'c1', subject: '', status: 'open', handoffState: 'live' as const }, onCaptureEmail: async () => {}, onSendMessage: () => {}, onBack: () => {} };
     const { getByRole, queryByRole, rerender } = render(<ConversationView {...props} messages={[human, delayed]} />);
-    expect(getByRole('textbox', { name: 'Email for reply notifications' })).toBeTruthy();
+    expect(getByRole('textbox', { name: 'Get replies by email' })).toBeTruthy();
     rerender(<ConversationView {...props} messages={[delayed, human]} />);
-    expect(queryByRole('textbox', { name: 'Email for reply notifications' })).toBeNull();
+    expect(queryByRole('textbox', { name: 'Get replies by email' })).toBeNull();
     rerender(<ConversationView {...props} messages={[delayed]} transcriptEmail="known@example.com" />);
-    expect(queryByRole('textbox', { name: 'Email for reply notifications' })).toBeNull();
+    expect(queryByRole('textbox', { name: 'Get replies by email' })).toBeNull();
   });
   it('waits for saved identity and never sends a transcript or escalates again', async () => {
     let confirm!: () => void;
@@ -349,8 +363,8 @@ describe('delayed team reply contact capture', () => {
     const transcript = vi.fn();
     const escalate = vi.fn();
     const { getByRole, queryByText } = render(<ConversationView config={baseConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'live' }} messages={[delayed]} onCaptureEmail={save} onRequestTranscript={transcript} onEscalateToHuman={escalate} onSendMessage={() => {}} onBack={() => {}} />);
-    fireEvent.input(getByRole('textbox', { name: 'Email for reply notifications' }), { target: { value: 'visitor@example.com' } });
-    fireEvent.submit(getByRole('button', { name: 'Notify me by email' }).closest('form')!);
+    fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
+    fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
     expect(save).toHaveBeenCalledWith('visitor@example.com');
     expect(queryByText(/You’re all set/)).toBeNull();
     confirm();
@@ -360,10 +374,10 @@ describe('delayed team reply contact capture', () => {
   });
   it('retains the form and shows an error if identity save fails', async () => {
     const { getByRole } = render(<ConversationView config={baseConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'live' }} messages={[delayed]} onCaptureEmail={async () => { throw new Error('failed'); }} onSendMessage={() => {}} onBack={() => {}} />);
-    fireEvent.input(getByRole('textbox', { name: 'Email for reply notifications' }), { target: { value: 'visitor@example.com' } });
-    fireEvent.submit(getByRole('button', { name: 'Notify me by email' }).closest('form')!);
+    fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
+    fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
     await waitFor(() => expect(getByRole('alert').textContent).toContain('try again'));
-    expect(getByRole('textbox', { name: 'Email for reply notifications' })).toBeTruthy();
+    expect(getByRole('textbox', { name: 'Get replies by email' })).toBeTruthy();
   });
 });
 
