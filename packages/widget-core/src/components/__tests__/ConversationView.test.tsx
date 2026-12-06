@@ -339,6 +339,26 @@ describe('delayed team reply contact capture', () => {
     const { container } = render(<ConversationView config={baseConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'busy' }} messages={[delayed]} contactCaptureCompleted onCaptureEmail={async () => {}} onSendMessage={() => {}} onBack={() => {}} />);
     expect(container.querySelectorAll('input[type="email"]')).toHaveLength(1);
   });
+  it('keeps the typed email when a delayed notice moves the shared form and skips pre-chat phone collection', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const props = {
+      config: { ...baseConfig, features: { ...baseConfig.features, requirePhone: true } },
+      conversation: { id: 'c1', subject: '', status: 'open', handoffState: 'busy' as const },
+      onCaptureEmail: save,
+      onSendMessage() {},
+      onBack() {},
+    };
+    const handoff: Message = { ...delayed, id: 'handoff', content: 'I’ve passed this to the team.', delayedTeamReply: false, createdAt: '2026-01-01T10:00:00Z' };
+    const view = render(<ConversationView {...props} messages={[handoff]} />);
+    const textbox = () => view.getByRole('textbox', { name: 'Get replies by email' }) as HTMLInputElement;
+    expect(document.activeElement).not.toBe(textbox());
+    fireEvent.input(textbox(), { target: { value: 'visitor@example.com' } });
+    view.rerender(<ConversationView {...props} messages={[handoff, delayed]} />);
+    expect(textbox().value).toBe('visitor@example.com');
+    fireEvent.click(view.getByRole('button', { name: 'Notify me' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith('visitor@example.com'));
+    expect(view.container.querySelector('input[type="tel"]')).toBeNull();
+  });
   it('replaces joining and reply-time promises with a neutral waiting status after the delay', () => {
     const { getByText, queryByText, rerender } = render(<ConversationView config={baseConfig} conversation={{ id: 'c1', subject: '', status: 'open', flowState: 'assigned_to_human' }} messages={[{ ...delayed, captureEmail: false }]} transcriptEmail="known@example.com" onSendMessage={() => {}} onBack={() => {}} />);
     expect(getByText('Waiting for a teammate')).toBeTruthy();

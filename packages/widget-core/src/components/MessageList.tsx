@@ -1,4 +1,4 @@
-import { ComponentChildren, FunctionComponent } from 'preact';
+import { ComponentChildren, Fragment, FunctionComponent } from 'preact';
 import { useRef, useLayoutEffect, useState } from 'preact/hooks';
 import type { Message, WidgetConfig } from '../types';
 import { MessageBubble } from './MessageBubble';
@@ -181,6 +181,36 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
     return `incoming:${message.senderName || config?.workspaceName || 'Support Agent'}`;
   };
 
+  const rows = messages.map((message, idx) => {
+    const dateSeparator = getDateSeparator(message.createdAt, idx);
+    // Consecutive = same sender identity for incoming messages.
+    const prev = idx > 0 ? messages[idx - 1] : null;
+    const isFirstInGroup = !prev
+      || getSenderGroupKey(prev) !== getSenderGroupKey(message)
+      || !!dateSeparator;
+    return (
+      <div key={`message-${message.clientId || message.id}`}>
+        {dateSeparator && (
+          <div className="helpin-date-separator">
+            <span>{dateSeparator}</span>
+          </div>
+        )}
+        <MessageBubble
+          message={message}
+          config={config}
+          isFirstInGroup={isFirstInGroup}
+          onImageClick={onImageClick}
+          onAnswerFeedback={message.id === latestFeedbackMessageId ? onAnswerFeedback : undefined}
+        />
+      </div>
+    );
+  });
+  // Keep the form mounted when a delayed notice becomes its new anchor.
+  if (followUp) {
+    const index = followUpAnchor ? messages.indexOf(followUpAnchor) + 1 : rows.length;
+    rows.splice(index, 0, <Fragment key="follow-up">{followUp}</Fragment>);
+  }
+
   return (
     <div className="helpin-message-list-shell">
       <div
@@ -190,32 +220,7 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
         aria-label="Messages"
         onScroll={handleScroll}
       >
-      {messages.map((message, idx) => {
-        const dateSeparator = getDateSeparator(message.createdAt, idx);
-        // Consecutive = same sender identity for incoming messages.
-        const prev = idx > 0 ? messages[idx - 1] : null;
-        const isFirstInGroup = !prev
-          || getSenderGroupKey(prev) !== getSenderGroupKey(message)
-          || !!dateSeparator;
-        return (
-          <div key={message.clientId || message.id}>
-            {dateSeparator && (
-              <div className="helpin-date-separator">
-                <span>{dateSeparator}</span>
-              </div>
-            )}
-            <MessageBubble
-              message={message}
-              config={config}
-              isFirstInGroup={isFirstInGroup}
-              onImageClick={onImageClick}
-              onAnswerFeedback={message.id === latestFeedbackMessageId ? onAnswerFeedback : undefined}
-            />
-            {followUpAnchor && message.id === followUpAnchor.id && followUp}
-          </div>
-        );
-      })}
-      {!followUpAnchor && followUp}
+        {rows}
       </div>
       {showJumpToLatest && (
         <button type="button" className="helpin-jump-to-latest" onClick={scrollToLatest}>

@@ -6,7 +6,7 @@ import { MailIcon, PhoneIcon, XIcon } from './icons';
 interface PreChatFormProps {
   config: WidgetConfig;
   onSubmit: (data: { phone: string; email: string }) => void | Promise<void>;
-  purpose?: 'chat' | 'handoff';
+  purpose?: 'chat' | 'handoff' | 'reply-notifications';
   onDismiss?: () => void;
 }
 
@@ -24,13 +24,16 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const formRef = useRef<HTMLDivElement>(null);
   const brandColor = config.branding?.primaryColor || '#6366f1';
 
+  const notifications = purpose === 'reply-notifications';
+  const emailTitle = notifications ? 'Get replies by email' : 'Enter your email';
+
   useEffect(() => {
-    if (typeof formRef.current?.scrollIntoView === 'function') {
+    if (!notifications && typeof formRef.current?.scrollIntoView === 'function') {
       formRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [step]);
+  }, [notifications, step]);
 
-  const requirePhone = config.features?.requirePhone === true;
+  const requirePhone = !notifications && config.features?.requirePhone === true;
   const emailRequired = config.features?.forceIdentify === true;
   const isOnline = config.availability?.isOnline !== false;
   const emailDescription = purpose === 'chat'
@@ -39,7 +42,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       ? 'Get replies from our team, even if you leave the chat.'
       : 'Our team is currently offline. Leave your email and we’ll notify you when someone replies.';
   const continueLabel = purpose === 'chat' ? 'Continue chatting' : 'Continue to human support';
-  const emailSubmitLabel = requirePhone ? 'Continue' : continueLabel;
+  const emailSubmitLabel = notifications ? 'Notify me' : (requirePhone ? 'Continue' : continueLabel);
 
   const save = async (data: { phone: string; email: string }) => {
     if (saving) return;
@@ -49,7 +52,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       await onSubmit(data);
       setStep('done');
     } catch {
-      setError('Could not save your details. Please try again.');
+      setError(notifications ? 'We couldn’t save your email. Please try again.' : 'Could not save your details. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -72,7 +75,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   if (step === 'done') return null;
 
   return (
-    <div className="helpin-human-contact-card" ref={formRef} role="region" aria-label="Enter your email">
+    <div className="helpin-human-contact-card" ref={formRef} role="region" aria-label={emailTitle}>
       {onDismiss && !emailRequired && !saving && (
         <button type="button" className="helpin-email-dismiss" aria-label="Dismiss email request" onClick={onDismiss}><XIcon size={16} /></button>
       )}
@@ -80,22 +83,24 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       {step === 'email' && (
         <>
           <div className="helpin-human-contact-card__heading">
-            <span className="helpin-human-contact-card__title">Enter your email</span>
-            <span className="helpin-human-contact-card__description">{emailDescription}</span>
+            <label className="helpin-human-contact-card__title" htmlFor="helpin-prechat-email">{emailTitle}</label>
+            {!notifications && <span className="helpin-human-contact-card__description">{emailDescription}</span>}
           </div>
           <form onSubmit={handleEmailSubmit} className="helpin-human-contact-form">
-            <label className="helpin-sr-only" htmlFor="helpin-prechat-email">Email address</label>
             <div className="helpin-human-contact-input-wrap">
               <MailIcon size={16} class="helpin-human-contact-icon" />
               <input
                 id="helpin-prechat-email"
                 type="email"
+                aria-label={notifications ? undefined : 'Email address'}
+                autoComplete="email"
                 className="helpin-human-contact-input"
                 placeholder="you@example.com"
                 value={email}
                 onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
                 required
-                autoFocus
+                disabled={saving}
+                autoFocus={!notifications}
               />
             </div>
             <button
@@ -107,7 +112,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
               {saving ? 'Saving…' : emailSubmitLabel}
             </button>
           </form>
-          {!emailRequired && (!onDismiss || purpose === 'handoff') && (
+          {!notifications && !emailRequired && (!onDismiss || purpose === 'handoff') && (
             <button
               type="button"
               className="helpin-human-contact-secondary"
@@ -116,9 +121,11 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
               Continue without email
             </button>
           )}
-          <span className="helpin-human-contact-card__privacy">
-            Your email is used only for this conversation.
-          </span>
+          {!notifications && (
+            <span className="helpin-human-contact-card__privacy">
+              Your email is used only for this conversation.
+            </span>
+          )}
         </>
       )}
       {step === 'phone' && (

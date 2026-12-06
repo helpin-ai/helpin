@@ -3039,10 +3039,6 @@ a.helpin-source-item:focus-visible {
   animation: helpin-view-enter 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.helpin-reply-email {
-  margin-top: 8px;
-}
-
 .helpin-reply-email .helpin-human-contact-card {
   margin: 0;
 }

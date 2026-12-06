@@ -13,7 +13,7 @@ import { ImageLightbox } from './ImageLightbox';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
 import { AIThinkingMark } from './AIThinkingMark';
 import { CsatRating } from './CsatRating';
-import { ChevronLeftIcon, MailIcon, MoreVerticalIcon, XIcon } from './icons';
+import { ChevronLeftIcon, MoreVerticalIcon, XIcon } from './icons';
 import { resolveWelcomeMessage } from '../welcomeMessage';
 import { availabilityStatusText } from '../utils';
 
@@ -109,8 +109,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   const [showTranscriptForm, setShowTranscriptForm] = useState(false);
   const [transcriptEmailInput, setTranscriptEmailInput] = useState(transcriptEmail || '');
   const [transcriptStatus, setTranscriptStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [emailCaptureStatus, setEmailCaptureStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [emailCaptureError, setEmailCaptureError] = useState('');
+  const [emailSavedFor, setEmailSavedFor] = useState<string | null>(null);
   const [isSendingTranscript, setIsSendingTranscript] = useState(false);
   const [autoExpandDismissed, setAutoExpandDismissed] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -188,8 +187,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
     && !transcriptEmail
     && (delayedEmailCapture || !hasHumanReply)
     && (delayedEmailCapture || (!contactCaptureCompleted && !preChatDone))
-    && !showEmailForm
-    && emailCaptureStatus !== 'saved';
+    && !showEmailForm;
   const showTalkToHumanButton = Boolean(
     config.features?.showTalkToHuman &&
       onEscalateToHuman &&
@@ -254,8 +252,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   }, [transcriptEmail]);
 
   useEffect(() => {
-    setEmailCaptureStatus('idle');
-    setEmailCaptureError('');
+    setEmailSavedFor(null);
     setAutoExpandDismissed(false);
     setShowHumanContactForm(false);
     setEmailDismissed(readEmailDismissal());
@@ -385,56 +382,21 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
     }
   }, [isSendingTranscript, onRequestTranscript, transcriptEmailInput]);
 
-  const emailPrompt = (showEscalationEmailCapture || emailCaptureStatus === 'saved') && (
-    <div className="helpin-reply-email" role="listitem">
-      {emailCaptureStatus === 'saved' ? (
+  const emailPrompt = (showEscalationEmailCapture || emailSavedFor === conversationKey) && (
+    <div key={conversationKey} className="helpin-reply-email" role="listitem">
+      {emailSavedFor === conversationKey ? (
         <p className="helpin-human-contact-card__description" role="status">
           You’re all set. We’ll email you when our team replies.
         </p>
-      ) : (
-        <form
-          className="helpin-human-contact-card helpin-human-contact-form"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (!onCaptureEmail || emailCaptureStatus === 'saving') return;
-            setEmailCaptureStatus('saving');
-            setEmailCaptureError('');
-            try {
-              await onCaptureEmail(transcriptEmailInput.trim());
-              setEmailCaptureStatus('saved');
-            } catch {
-              setEmailCaptureStatus('idle');
-              setEmailCaptureError('We couldn’t save your email. Please try again.');
-            }
+      ) : onCaptureEmail && (
+        <PreChatForm
+          config={config}
+          purpose="reply-notifications"
+          onSubmit={async ({ email }) => {
+            await onCaptureEmail(email);
+            setEmailSavedFor(conversationKey);
           }}
-        >
-          <label className="helpin-human-contact-card__title" htmlFor="helpin-reply-email">
-            Get replies by email
-          </label>
-          <div className="helpin-human-contact-input-wrap">
-            <MailIcon size={16} class="helpin-human-contact-icon" />
-            <input
-              id="helpin-reply-email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={transcriptEmailInput}
-              disabled={emailCaptureStatus === 'saving'}
-              onInput={(event) => setTranscriptEmailInput((event.currentTarget as HTMLInputElement).value)}
-              className="helpin-human-contact-input"
-            />
-          </div>
-          {emailCaptureError && <p className="helpin-email-error" role="alert">{emailCaptureError}</p>}
-          <button
-            type="submit"
-            className="helpin-human-contact-primary"
-            style={{ backgroundColor: brandColor }}
-            disabled={!transcriptEmailInput.trim() || emailCaptureStatus === 'saving'}
-          >
-            {emailCaptureStatus === 'saving' ? 'Saving…' : 'Notify me'}
-          </button>
-        </form>
+        />
       )}
     </div>
   );
