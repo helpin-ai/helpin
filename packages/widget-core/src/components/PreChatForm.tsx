@@ -33,7 +33,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
     }
   }, [notifications, step]);
 
-  const requirePhone = !notifications && config.features?.requirePhone === true;
+  const requirePhone = config.features?.requirePhone === true;
   const emailRequired = config.features?.forceIdentify === true;
   const isOnline = config.availability?.isOnline !== false;
   const emailDescription = purpose === 'chat'
@@ -41,8 +41,8 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
     : isOnline
       ? 'Get replies from our team, even if you leave the chat.'
       : 'Our team is currently offline. Leave your email and we’ll notify you when someone replies.';
-  const continueLabel = purpose === 'chat' ? 'Continue chatting' : 'Continue to human support';
-  const emailSubmitLabel = notifications ? 'Notify me' : (requirePhone ? 'Continue' : continueLabel);
+  const continueLabel = notifications ? 'Notify me' : (purpose === 'chat' ? 'Continue chatting' : 'Continue to human support');
+  const emailSubmitLabel = requirePhone ? 'Continue' : continueLabel;
 
   const save = async (data: { phone: string; email: string }) => {
     if (saving) return;

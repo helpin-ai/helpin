@@ -1,5 +1,5 @@
 import { createWidgetTelemetry } from '../transport/widget-telemetry';
-import { compareMessageOrder } from '@helpin-ai/shared';
+import { compareMessageOrder, widgetEmailCollectionState } from '@helpin-ai/shared';
 import { widgetOrigin, widgetURL, widgetSocketURL } from './urls';
 import { mountWidget, unmountWidget, SYSTEM_EVENT_TYPES } from '@helpin-ai/widget-core';
 import type { WidgetConfig, Message, Conversation, WidgetView } from '@helpin-ai/widget-core';
@@ -628,7 +628,7 @@ export class WidgetManager {
       onTyping: (content: string) => this.handleTyping(content),
       showPreChatForm: showPreChat,
       contactCaptureCompleted: this.preChatDone,
-      onCaptureEmail: (email: string) => this.handleCaptureEmail(email),
+      onCaptureEmail: (email, phone) => this.handleCaptureEmail(email, phone),
       onPreChatSubmit: (data: { phone: string; email: string }) => this.handlePreChatSubmit(data),
       isTyping: this.isTyping,
       isAIThinking: this.isAIThinking,
@@ -651,7 +651,7 @@ export class WidgetManager {
       onStartNewConversation: () => this.handleStartNewConversation(),
       isConversationExpanded: this.isConversationExpanded,
       onToggleConversationExpanded: () => this.toggleConversationExpanded(),
-      transcriptEmail: this.currentEmail || undefined,
+      transcriptEmail: this.currentEmail || this.config?.user?.email || undefined,
       onRequestTranscript: (email?: string) => this.requestConversationTranscript(email),
       widgetKey: this.widgetKey || undefined,
       anonymousId: this.anonymousId || undefined,
@@ -1051,6 +1051,7 @@ export class WidgetManager {
       }
       message.delayedTeamReply = parsedMeta.delayed_team_reply === true;
       message.captureEmail = parsedMeta.capture_email === true;
+      if (typeof parsedMeta.waiting_message === 'string') message.waitingMessage = parsedMeta.waiting_message;
       if (typeof parsedMeta.visitor_feedback?.helpful === 'boolean') message.answerFeedback = parsedMeta.visitor_feedback.helpful;
       if (parsedMeta.ai_sources) message.sources = parsedMeta.ai_sources;
       if (parsedMeta.ai_confidence !== undefined) message.aiConfidence = parsedMeta.ai_confidence;
@@ -1373,16 +1374,8 @@ export class WidgetManager {
   private requiresEmailForChat(): boolean {
     const features = this.widgetConfig?.features;
     if (!features?.forceIdentify || this.currentEmail || this.config?.user?.email) return false;
-    const timing = features.emailCaptureTiming ?? (features.preChatForm ? 'before_handoff' : 'never');
-    if (timing === 'before_handoff') {
-      const conversation = this.conversations.find(item => item.id === this.activeConversationId);
-      if (['resolved', 'closed', 'spam'].includes(conversation?.status || '')) return false;
-      return conversation?.flowState
-        ? ['waiting_for_human', 'queued_for_human', 'after_hours_queue', 'assigned_to_human'].includes(conversation.flowState)
-        : conversation?.aiState === 'escalated';
-    }
-    return timing === 'after_ai_reply'
-      && this.messages.some(message => message.role === 'ai' && !message.isInternal && message.aiProgressState !== 'checking' && !message.isStreaming);
+    const conversation = this.conversations.find(item => item.id === this.activeConversationId);
+    return widgetEmailCollectionState(features, conversation, this.messages).due;
   }
 
   private flushPendingOutgoingMessages(): void {

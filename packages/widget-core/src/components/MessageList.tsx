@@ -39,13 +39,18 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
   // Delayed notices have a message ID. For ordinary handoffs, use the public
   // reply or the visitor's last message at handoff if no reply was posted.
   const handoffTime = Date.parse(followUpStartedAt || '');
+  const anchorKey = useRef<string>();
   const followUpAnchor = followUp && (
     messages.find(message => message.id === followUpMessageId)
+    || messages.find(message => (message.clientId || message.id) === anchorKey.current)
     || [...messages].reverse().find(message => {
       if (message.id === '__intro__' || message.systemEventType === 'teammate_joined') return false;
-      return message.role !== 'customer' || Date.parse(message.createdAt) <= handoffTime;
-    })
+      return message.role === 'ai' || message.role === 'system' || Date.parse(message.createdAt) <= handoffTime;
+    }) || messages.find(message => message.id !== '__intro__') || messages[0]
   );
+  useLayoutEffect(() => {
+    anchorKey.current = followUpAnchor ? followUpAnchor.clientId || followUpAnchor.id : undefined;
+  }, [followUpAnchor]);
   const listRef = useRef<HTMLDivElement>(null);
   const isInitialMount = useRef(true);
   const isNearBottomRef = useRef(true);
