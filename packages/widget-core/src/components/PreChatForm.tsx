@@ -36,10 +36,10 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const emailRequired = config.features?.forceIdentify === true;
   const isOnline = config.availability?.isOnline !== false;
   const emailDescription = purpose === 'chat'
-    ? 'Keep chatting. Get email replies if you leave.'
+    ? 'Get email replies if you leave.'
     : isOnline
-      ? 'Get replies from our team, even if you leave the chat.'
-      : 'Our team is currently offline. Leave your email and we’ll notify you when someone replies.';
+      ? 'We’ll email replies if you leave.'
+      : 'We’re offline. Get replies by email.';
   const continueLabel = notifications ? 'Notify me' : (purpose === 'chat' ? 'Continue chatting' : 'Continue to human support');
   const emailSubmitLabel = requirePhone ? 'Continue' : continueLabel;
 
@@ -51,7 +51,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       await onSubmit({ email: address, phone: '' });
       setStep(requirePhone ? 'phone' : 'done');
     } catch {
-      setError(notifications ? 'We couldn’t save your email. Please try again.' : 'Could not save your details. Please try again.');
+      setError('Couldn’t save your email. Try again.');
     } finally {
       setSaving(false);
     }
@@ -137,7 +137,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       )}
       {!notifications && (
         <span className="helpin-human-contact-card__privacy">
-          Your email is used only for this conversation.
+          Your email is only used for this chat.
         </span>
       )}
     </div>
@@ -161,7 +161,7 @@ export const OptionalPhoneForm: FunctionComponent<{
     try {
       await onSubmit(value);
     } catch {
-      setError('We couldn’t save your phone number. Please try again.');
+      setError('Couldn’t save your number. Try again.');
     } finally {
       setSaving(false);
     }
@@ -177,7 +177,7 @@ export const OptionalPhoneForm: FunctionComponent<{
       <div className="helpin-human-contact-card__heading">
         <span className="helpin-human-contact-card__title">Phone number (optional)</span>
         <span className="helpin-human-contact-card__description">
-          {emailSaved ? 'Your email is saved. You can also leave a phone number.' : 'What phone number should our team use?'}
+          {emailSaved ? 'Email saved. We can call if needed.' : 'We can call if needed.'}
         </span>
       </div>
       <form onSubmit={handlePhoneSubmit} className="helpin-human-contact-form">

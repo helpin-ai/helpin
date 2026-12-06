@@ -421,7 +421,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
         />
       ) : showConfirmation ? (
         <p className="helpin-human-contact-card__description" role="status">
-          You’re all set. We’ll email you when our team replies.
+          You’ll get replies by email.
         </p>
       ) : contactForm}
     </div>

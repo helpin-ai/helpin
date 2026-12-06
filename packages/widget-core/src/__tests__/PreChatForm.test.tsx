@@ -40,8 +40,8 @@ describe('PreChatForm', () => {
   it('explains why the email is useful and when the team replies', () => {
     const { container } = render(<PreChatForm config={mockConfig} onSubmit={() => {}} />);
     expect(container.textContent).toContain('Enter your email');
-    expect(container.textContent).toContain('Get replies from our team, even if you leave the chat.');
-    expect(container.textContent).toContain('used only for this conversation');
+    expect(container.textContent).toContain('We’ll email replies if you leave.');
+    expect(container.textContent).toContain('only used for this chat');
   });
 
   it('renders the email prompt without duplicating workspace identity', () => {
@@ -67,7 +67,7 @@ describe('PreChatForm', () => {
     await waitFor(() => {
       const phoneInput = container.querySelector('input[type="tel"]');
       expect(phoneInput).toBeTruthy();
-      expect(container.textContent).toContain('Your email is saved.');
+      expect(container.textContent).toContain('Email saved.');
     });
     unmount();
     expect(save).toHaveBeenCalledTimes(1);
@@ -175,7 +175,7 @@ describe('PreChatForm', () => {
     };
     const { getByText } = render(<PreChatForm config={offlineConfig} onSubmit={() => {}} />);
 
-    expect(getByText(/currently offline/)).toBeTruthy();
+    expect(getByText(/We’re offline/)).toBeTruthy();
     expect(getByText('Continue to human support')).toBeTruthy();
   });
 });

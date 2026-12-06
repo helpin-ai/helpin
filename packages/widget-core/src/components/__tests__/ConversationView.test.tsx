@@ -408,9 +408,9 @@ describe('delayed team reply contact capture', () => {
     fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
     fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
     expect(save).toHaveBeenCalledWith('visitor@example.com');
-    expect(queryByText(/You’re all set/)).toBeNull();
+    expect(queryByText(/You’ll get replies by email/)).toBeNull();
     confirm();
-    await waitFor(() => expect(queryByText(/You’re all set/)).not.toBeNull());
+    await waitFor(() => expect(queryByText(/You’ll get replies by email/)).not.toBeNull());
     expect(transcript).not.toHaveBeenCalled();
     expect(escalate).not.toHaveBeenCalled();
   });
@@ -418,7 +418,7 @@ describe('delayed team reply contact capture', () => {
     const { getByRole } = render(<ConversationView config={handoffConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'live' }} messages={[delayed]} onCaptureEmail={async () => { throw new Error('failed'); }} onSendMessage={() => {}} onBack={() => {}} />);
     fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
     fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
-    await waitFor(() => expect(getByRole('alert').textContent).toContain('try again'));
+    await waitFor(() => expect(getByRole('alert').textContent).toContain('Try again'));
     expect(getByRole('textbox', { name: 'Get replies by email' })).toBeTruthy();
   });
 });
@@ -483,7 +483,7 @@ describe('required email after automatic handoff', () => {
     const view = render(<ConversationView config={config} conversation={conversation} messages={[]} onSendMessage={() => {}} onBack={() => {}} onPreChatSubmit={save} onEscalateToHuman={escalate} contactCaptureCompleted />);
     fireEvent.input(view.getByRole('textbox', { name: 'Email address' }), { target: { value: 'visitor@example.com' } });
     fireEvent.submit(view.getByRole('textbox', { name: 'Email address' }).closest('form')!);
-    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('Could not save'));
+    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('Couldn’t save'));
     expect(view.queryByPlaceholderText('Ask a question...')).toBeNull();
     let complete!: () => void;
     save.mockImplementationOnce(() => new Promise<void>(resolve => { complete = resolve; }));
