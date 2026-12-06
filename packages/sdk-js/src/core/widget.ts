@@ -1659,6 +1659,8 @@ export class WidgetManager {
     if (this.widgetKey !== widgetKey || this.anonymousId !== anonymousId || this.isShutdown) {
       throw new Error('Visitor session changed while saving email.');
     }
+    // A follow-up phone save updates the same contact after email capture has completed.
+    if (phone && this.currentEmail === email && this.preChatDone) return;
     this.currentEmail = email;
     this.waitingForEmail = false;
     this.flushPendingOutgoingMessages();

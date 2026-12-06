@@ -8,7 +8,7 @@ import { getPrivacyPolicyURL, widgetEmailCollectionState } from '@helpin-ai/shar
 import { PrivacyNotice } from './PrivacyNotice';
 import { ComposeBar } from './ComposeBar';
 import { TypingIndicator } from './TypingIndicator';
-import { PreChatForm } from './PreChatForm';
+import { OptionalPhoneForm, PreChatForm } from './PreChatForm';
 import { ImageLightbox } from './ImageLightbox';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
 import { AIThinkingMark } from './AIThinkingMark';
@@ -115,7 +115,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   const [transcriptEmailInput, setTranscriptEmailInput] = useState(transcriptEmail || '');
   const [transcriptStatus, setTranscriptStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [inlineOfferedFor, setInlineOfferedFor] = useState<string | null>(null);
-  const [emailSavedFor, setEmailSavedFor] = useState<string | null>(null);
+  const [savedContact, setSavedContact] = useState<{ conversationKey: string; email: string; askForPhone: boolean } | null>(null);
   const [isSendingTranscript, setIsSendingTranscript] = useState(false);
   const [autoExpandDismissed, setAutoExpandDismissed] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -146,7 +146,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   );
   const { timing: emailTiming, due: collectionDue, firstAIReply, isFinished, atHandoff: hasCurrentHumanHandoff } =
     widgetEmailCollectionState(config.features, conversation, messages);
-  const needsEmail = !transcriptEmail && emailSavedFor !== conversationKey;
+  const needsEmail = !transcriptEmail && savedContact?.conversationKey !== conversationKey;
   const required = config.features.forceIdentify === true;
   const canCollect = Boolean(onPreChatSubmit || onCaptureEmail);
   const offerKey = JSON.stringify([conversationKey, emailTiming]);
@@ -244,7 +244,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   }, [transcriptEmail]);
 
   useEffect(() => {
-    setEmailSavedFor(null);
+    setSavedContact(null);
     setAutoExpandDismissed(false);
     setShowHumanContactForm(false);
     setEmailDismissed(readEmailDismissal());
@@ -391,7 +391,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
         }
         // The visitor may have opened another chat while identity was saving.
         if (activeConversationKey.current !== conversationKey) return;
-        setEmailSavedFor(conversationKey);
+        setSavedContact({ conversationKey, email, askForPhone: Boolean(email && config.features.requirePhone) });
         if (showHumanContactForm) {
           setShowHumanContactForm(false);
           onEscalateToHuman?.();
@@ -399,10 +399,27 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
       }}
     />
   );
-  const showConfirmation = !required && emailTiming !== 'never' && !isFinished && emailSavedFor === conversationKey;
-  const emailPrompt = (showInlineForm || showConfirmation) && (
+  const currentContact = savedContact?.conversationKey === conversationKey && !isFinished && emailTiming !== 'never'
+    && (!transcriptEmail || transcriptEmail === savedContact.email) ? savedContact : null;
+  const showPhoneForm = currentContact?.askForPhone && config.features.requirePhone;
+  const showConfirmation = !required && Boolean(currentContact);
+  const emailPrompt = (showInlineForm || showPhoneForm || showConfirmation) && (
     <div key={conversationKey} className="helpin-reply-email" role="listitem">
-      {showConfirmation ? (
+      {showPhoneForm ? (
+        <OptionalPhoneForm
+          config={config}
+          emailSaved
+          onSubmit={async phone => {
+            if (phone) {
+              if (onCaptureEmail) await onCaptureEmail(currentContact.email, phone);
+              else await onPreChatSubmit?.({ email: currentContact.email, phone });
+            }
+            if (activeConversationKey.current === conversationKey) {
+              setSavedContact({ ...currentContact, askForPhone: false });
+            }
+          }}
+        />
+      ) : showConfirmation ? (
         <p className="helpin-human-contact-card__description" role="status">
           You’re all set. We’ll email you when our team replies.
         </p>

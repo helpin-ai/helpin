@@ -365,10 +365,18 @@ describe('delayed team reply contact capture', () => {
     view.rerender(<ConversationView {...props} messages={[handoff, delayed]} />);
     expect(textbox().value).toBe('visitor@example.com');
     fireEvent.click(view.getByRole('button', { name: 'Continue' }));
-    fireEvent.input(view.getByRole('textbox', { name: 'Your phone number' }), {target:{value:'+1 202 555 0142'}});
-    fireEvent.click(view.getByRole('button', { name: 'Notify me' }));
+    const phone = await view.findByRole('textbox', { name: 'Your phone number' });
+    expect(save).toHaveBeenCalledWith('visitor@example.com');
+    view.rerender(<ConversationView {...props} transcriptEmail="visitor@example.com" contactCaptureCompleted messages={[handoff, delayed]} />);
+    fireEvent.input(phone, { target: { value: '+1 202 555 0142' } });
+    save.mockRejectedValueOnce(new Error('offline'));
+    const submitPhone = view.getByRole('button', { name: 'Save phone number' });
+    fireEvent.click(submitPhone);
+    expect(await view.findByRole('alert')).toBe(submitPhone.nextElementSibling);
+    expect((phone as HTMLInputElement).value).toBe('+1 202 555 0142');
+    fireEvent.click(submitPhone);
     await waitFor(() => expect(save).toHaveBeenCalledWith('visitor@example.com', '+1 202 555 0142'));
-    expect(view.container.querySelector('input[type="tel"]')).toBeNull();
+    await waitFor(() => expect(view.container.querySelector('input[type="tel"]')).toBeNull());
   });
   it('replaces joining and reply-time promises with a neutral waiting status after the delay', () => {
     const { getByText, queryByText, rerender } = render(<ConversationView config={handoffConfig} conversation={{ id: 'c1', subject: '', status: 'open', flowState: 'assigned_to_human' }} messages={[{ ...delayed, captureEmail: false }]} transcriptEmail="known@example.com" onSendMessage={() => {}} onBack={() => {}} />);
@@ -552,4 +560,23 @@ it('suppresses legacy delayed invitations for disabled collection and closed thr
     expect(view.queryByPlaceholderText('you@example.com')).toBeNull();
     view.unmount();
   }
+});
+
+it('starts the requested handoff and restores chat as soon as required email is saved', async () => {
+  const config = { ...handoffConfig, features: { ...handoffConfig.features, forceIdentify: true, requirePhone: true, showTalkToHuman: true } };
+  const handoff = vi.fn();
+  const save = vi.fn();
+  const reply: Message = { id: 'ai', conversationId: 'original', role: 'ai', content: 'Here are the options.', isInternal: false, createdAt: new Date().toISOString() };
+  const view = render(<ConversationView config={config} messages={[reply]} onBack={() => {}} onSendMessage={() => {}} onPreChatSubmit={save} onEscalateToHuman={handoff} />);
+  fireEvent.click(view.getByRole('button', { name: 'Talk to a person' }));
+  fireEvent.input(view.getByPlaceholderText('you@example.com'), { target: { value: 'visitor@example.com' } });
+  fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  const skip = await view.findByRole('button', { name: 'Skip' });
+  expect(save).toHaveBeenCalledWith({ email: 'visitor@example.com', phone: '' });
+  expect(handoff).toHaveBeenCalledOnce();
+  expect(view.getByPlaceholderText('Ask a question...')).toBeTruthy();
+  fireEvent.click(skip);
+  await waitFor(() => expect(view.queryByRole('button', { name: 'Skip' })).toBeNull());
+  expect(handoff).toHaveBeenCalledOnce();
+  expect(save).toHaveBeenCalledOnce();
 });

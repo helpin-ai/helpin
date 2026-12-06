@@ -50,20 +50,27 @@ describe('PreChatForm', () => {
     expect(container.textContent).not.toContain('Test Support');
   });
 
-  it('advances to phone step after email submit', async () => {
-    const { container } = render(<PreChatForm config={mockConfig} onSubmit={() => {}} />);
+  it('waits for the email save before offering phone, even if the visitor then leaves', async () => {
+    let finish!: () => void;
+    const save = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const { container, unmount } = render(<PreChatForm config={mockConfig} onSubmit={save} />);
 
     const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
     fireEvent.input(emailInput, { target: { value: 'test@example.com' } });
 
     const form = container.querySelector('form') as HTMLFormElement;
     fireEvent.submit(form);
+    expect(save).toHaveBeenCalledWith({ email: 'test@example.com', phone: '' });
+    expect(container.querySelector('input[type="tel"]')).toBeNull();
+    finish();
 
     await waitFor(() => {
       const phoneInput = container.querySelector('input[type="tel"]');
       expect(phoneInput).toBeTruthy();
-      expect(container.textContent).toContain('What phone number should our team use?');
+      expect(container.textContent).toContain('Your email is saved.');
     });
+    unmount();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('calls onSubmit with email and phone after both steps', async () => {
@@ -111,9 +118,9 @@ describe('PreChatForm', () => {
     });
   });
 
-  it('removes form after submission', async () => {
+  it('dismisses the optional phone step without submitting the email again', async () => {
     const onSubmit = vi.fn();
-    const { container } = render(<PreChatForm config={mockConfig} onSubmit={onSubmit} />);
+    const { container, getByRole } = render(<PreChatForm config={mockConfig} onSubmit={onSubmit} />);
 
     // Submit email
     const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
@@ -124,9 +131,10 @@ describe('PreChatForm', () => {
     await waitFor(() => {
       expect(container.querySelector('input[type="tel"]')).toBeTruthy();
     });
-    fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    fireEvent.click(getByRole('button', { name: 'Skip' }));
 
     await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
       expect(container.querySelector('.helpin-human-contact-card')).toBeFalsy();
     });
   });
@@ -182,4 +190,14 @@ it('keeps the email form open until saving succeeds and permits retry after fail
   expect(view.getByPlaceholderText('you@example.com')).toBeTruthy();
   fireEvent.submit(view.container.querySelector('form')!);
   await waitFor(()=>expect(view.queryByPlaceholderText('you@example.com')).toBeNull());
+});
+
+it('shows invalid email feedback directly below the submit button', () => {
+  const save = vi.fn();
+  const view = render(<PreChatForm config={mockConfig} onSubmit={save} />);
+  fireEvent.input(view.getByPlaceholderText('you@example.com'), { target: { value: 'incomplete' } });
+  const button = view.getByRole('button', { name: 'Continue' });
+  fireEvent.click(button);
+  expect(button.nextElementSibling).toBe(view.getByRole('alert'));
+  expect(save).not.toHaveBeenCalled();
 });

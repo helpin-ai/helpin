@@ -19,7 +19,6 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   const [step, setStep] = useState<'email' | 'phone' | 'done'>('email');
   const formRef = useRef<HTMLDivElement>(null);
   const brandColor = config.branding?.primaryColor || '#6366f1';
@@ -44,13 +43,13 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const continueLabel = notifications ? 'Notify me' : (purpose === 'chat' ? 'Continue chatting' : 'Continue to human support');
   const emailSubmitLabel = requirePhone ? 'Continue' : continueLabel;
 
-  const save = async (data: { phone: string; email: string }) => {
+  const saveEmail = async (address: string) => {
     if (saving) return;
     setSaving(true);
     setError('');
     try {
-      await onSubmit(data);
-      setStep('done');
+      await onSubmit({ email: address, phone: '' });
+      setStep(requirePhone ? 'phone' : 'done');
     } catch {
       setError(notifications ? 'We couldn’t save your email. Please try again.' : 'Could not save your details. Please try again.');
     } finally {
@@ -60,18 +59,30 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const handleEmailSubmit = (e: Event) => {
     e.preventDefault();
     if (!email.trim() || saving) return;
-    if (requirePhone) setStep('phone');
-    else void save({ phone: '', email: email.trim() });
+    const field = (e.currentTarget as HTMLFormElement).querySelector('input')!;
+    if (!field.validity.valid) {
+      setError('Enter a valid email address.');
+      field.focus();
+      return;
+    }
+    void saveEmail(email.trim());
   };
   const handleSkipEmail = () => {
+    setEmail('');
     if (requirePhone) setStep('phone');
-    else void save({ phone: '', email: '' });
-  };
-  const handlePhoneSubmit = (e: Event) => {
-    e.preventDefault();
-    void save({ phone: phone.trim(), email: email.trim() });
+    else void saveEmail('');
   };
 
+  if (step === 'phone') {
+    return <OptionalPhoneForm
+      config={config}
+      emailSaved={Boolean(email.trim())}
+      onSubmit={async phone => {
+        if (phone || !email.trim()) await onSubmit({ email: email.trim(), phone });
+        setStep('done');
+      }}
+    />;
+  }
   if (step === 'done') return null;
 
   return (
@@ -79,96 +90,134 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
       {onDismiss && !emailRequired && !saving && (
         <button type="button" className="helpin-email-dismiss" aria-label="Dismiss email request" onClick={onDismiss}><XIcon size={16} /></button>
       )}
-      {error && <p role="alert" className="helpin-email-error">{error}</p>}
-      {step === 'email' && (
-        <>
-          <div className="helpin-human-contact-card__heading">
-            <label className="helpin-human-contact-card__title" htmlFor="helpin-prechat-email">{emailTitle}</label>
-            {!notifications && <span className="helpin-human-contact-card__description">{emailDescription}</span>}
-          </div>
-          <form onSubmit={handleEmailSubmit} className="helpin-human-contact-form">
-            <div className="helpin-human-contact-input-wrap">
-              <MailIcon size={16} class="helpin-human-contact-icon" />
-              <input
-                id="helpin-prechat-email"
-                type="email"
-                aria-label={notifications ? undefined : 'Email address'}
-                autoComplete="email"
-                className="helpin-human-contact-input"
-                placeholder="you@example.com"
-                value={email}
-                onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-                required
-                disabled={saving}
-                autoFocus={!notifications}
-              />
-            </div>
-            <button
-              type="submit"
-              className="helpin-human-contact-primary"
-              style={{ backgroundColor: brandColor }}
-              disabled={!email.trim() || saving}
-            >
-              {saving ? 'Saving…' : emailSubmitLabel}
-            </button>
-          </form>
-          {!notifications && !emailRequired && (!onDismiss || purpose === 'handoff') && (
-            <button
-              type="button"
-              className="helpin-human-contact-secondary"
-              onClick={handleSkipEmail}
-            >
-              Continue without email
-            </button>
-          )}
-          {!notifications && (
-            <span className="helpin-human-contact-card__privacy">
-              Your email is used only for this conversation.
-            </span>
-          )}
-        </>
-      )}
-      {step === 'phone' && (
-        <>
-          <div className="helpin-human-contact-card__heading">
-            <span className="helpin-human-contact-card__title">One more detail</span>
-            <span className="helpin-human-contact-card__description">
-              What phone number should our team use?
-            </span>
-          </div>
-          <form onSubmit={handlePhoneSubmit} className="helpin-human-contact-form">
-            <label className="helpin-sr-only" htmlFor="helpin-prechat-phone">Your phone number</label>
-            <div className="helpin-human-contact-input-wrap">
-              <PhoneIcon size={16} class="helpin-human-contact-icon" />
-              <input
-                id="helpin-prechat-phone"
-                type="tel"
-                className="helpin-human-contact-input"
-                placeholder="+1 (555) 000-0000"
-                value={phone}
-                onInput={(e) => setPhone((e.target as HTMLInputElement).value)}
-                autoFocus
-              />
-            </div>
-            <button
-              type="submit"
-              className="helpin-human-contact-primary"
-              style={{ backgroundColor: brandColor }}
-              disabled={saving}
-            >
-              {saving ? 'Saving…' : continueLabel}
-            </button>
-          </form>
-          <button
-            type="button"
-            className="helpin-human-contact-secondary"
+      <div className="helpin-human-contact-card__heading">
+        <label className="helpin-human-contact-card__title" htmlFor="helpin-prechat-email">{emailTitle}</label>
+        {!notifications && <span className="helpin-human-contact-card__description">{emailDescription}</span>}
+      </div>
+      <form noValidate onSubmit={handleEmailSubmit} className="helpin-human-contact-form">
+        <div className="helpin-human-contact-input-wrap">
+          <MailIcon size={16} class="helpin-human-contact-icon" />
+          <input
+            id="helpin-prechat-email"
+            aria-describedby={error ? 'helpin-email-error' : undefined}
+            type="email"
+            aria-label={notifications ? undefined : 'Email address'}
+            autoComplete="email"
+            className="helpin-human-contact-input"
+            placeholder="you@example.com"
+            value={email}
+            onInput={(e) => {
+              setEmail((e.target as HTMLInputElement).value);
+              setError('');
+            }}
+            required
             disabled={saving}
-            onClick={() => void save({ phone: '', email: email.trim() })}
-          >
-            Continue without phone
-          </button>
-        </>
+            autoFocus={!notifications}
+          />
+        </div>
+        <button
+          type="submit"
+          className="helpin-human-contact-primary"
+          style={{ backgroundColor: brandColor }}
+          disabled={!email.trim() || saving}
+        >
+          {saving ? 'Saving…' : emailSubmitLabel}
+        </button>
+        {error && <p id="helpin-email-error" role="alert" className="helpin-email-error">{error}</p>}
+      </form>
+      {!notifications && !emailRequired && (!onDismiss || purpose === 'handoff') && (
+        <button
+          type="button"
+          className="helpin-human-contact-secondary"
+          disabled={saving}
+          onClick={handleSkipEmail}
+        >
+          Continue without email
+        </button>
       )}
+      {!notifications && (
+        <span className="helpin-human-contact-card__privacy">
+          Your email is used only for this conversation.
+        </span>
+      )}
+    </div>
+  );
+};
+
+export const OptionalPhoneForm: FunctionComponent<{
+  config: WidgetConfig;
+  emailSaved: boolean;
+  onSubmit: (phone: string) => Promise<void>;
+}> = ({ config, emailSaved, onSubmit }) => {
+  const [phone, setPhone] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const brandColor = config.branding?.primaryColor || '#6366f1';
+
+  const submit = async (value: string) => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onSubmit(value);
+    } catch {
+      setError('We couldn’t save your phone number. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePhoneSubmit = (event: Event) => {
+    event.preventDefault();
+    if (phone.trim()) void submit(phone.trim());
+  };
+
+  return (
+    <div className="helpin-human-contact-card" role="region" aria-label="Optional phone number">
+      <div className="helpin-human-contact-card__heading">
+        <span className="helpin-human-contact-card__title">Phone number (optional)</span>
+        <span className="helpin-human-contact-card__description">
+          {emailSaved ? 'Your email is saved. You can also leave a phone number.' : 'What phone number should our team use?'}
+        </span>
+      </div>
+      <form onSubmit={handlePhoneSubmit} className="helpin-human-contact-form">
+        <label className="helpin-sr-only" htmlFor="helpin-prechat-phone">Your phone number</label>
+        <div className="helpin-human-contact-input-wrap">
+          <PhoneIcon size={16} class="helpin-human-contact-icon" />
+          <input
+            id="helpin-prechat-phone"
+            aria-describedby={error ? 'helpin-phone-error' : undefined}
+            type="tel"
+            autoComplete="tel"
+            className="helpin-human-contact-input"
+            placeholder="+1 (555) 000-0000"
+            value={phone}
+            onInput={(e) => {
+              setPhone((e.target as HTMLInputElement).value);
+              setError('');
+            }}
+            disabled={saving}
+            autoFocus
+          />
+        </div>
+        <button
+          type="submit"
+          className="helpin-human-contact-primary"
+          style={{ backgroundColor: brandColor }}
+          disabled={saving || !phone.trim()}
+        >
+          {saving ? 'Saving…' : 'Save phone number'}
+        </button>
+        {error && <p id="helpin-phone-error" role="alert" className="helpin-email-error">{error}</p>}
+      </form>
+      <button
+        type="button"
+        className="helpin-human-contact-secondary"
+        disabled={saving}
+        onClick={() => void submit('')}
+      >
+        Skip
+      </button>
     </div>
   );
 };
