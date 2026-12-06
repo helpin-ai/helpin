@@ -36,7 +36,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const emailRequired = config.features?.forceIdentify === true;
   const isOnline = config.availability?.isOnline !== false;
   const emailDescription = purpose === 'chat'
-    ? 'Continue chatting, and get replies by email if you leave.'
+    ? 'Keep chatting. Get email replies if you leave.'
     : isOnline
       ? 'Get replies from our team, even if you leave the chat.'
       : 'Our team is currently offline. Leave your email and we’ll notify you when someone replies.';
