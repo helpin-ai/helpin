@@ -739,6 +739,12 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	deliver(nil)
 	deliver(&msg.ID)
 	deliver(&msg.ID)
+	if len(posts) != 1 || !strings.Contains(fmt.Sprint(posts[0]["blocks"]), "See more") {
+		t.Fatalf("opening message should appear once on the expandable ticket card: %+v", posts)
+	}
+	followup := f.reply(t, conv, "customer", "My checkout is still blocked.")
+	deliver(&followup.ID)
+	deliver(&followup.ID)
 	if len(posts) != 2 || posts[1]["thread_ts"] != "1.000001" || posts[0]["thread_ts"] != nil {
 		t.Fatalf("root or replay isolation: %+v", posts)
 	}
@@ -1077,7 +1083,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	// Exercise both worker orderings against real feed jobs and receipts.
 	testSlackFeedAIReports(t, f, conv, trow.RootTS, deliver, func() []map[string]any { return posts })
 	testSlackFeedMoveNotices(t, f, conv, box.ID, deliver, checkNotice)
-	testSlackFeedEmailPresentation(t, f, conv, msg.ID, deliver, func() map[string]any { return updates[len(updates)-1] })
+	testSlackFeedEmailPresentation(t, f, conv, msg.ID, followup.ID, deliver, func() map[string]any { return updates[len(updates)-1] })
 	testSlackFeedThreadReply(t, f, conv, trow, process, deliver, func() map[string]any { return views[len(views)-1] }, func() []map[string]any { return posts })
 	testSlackFeedTriage(t, f, conv, box.ID, trow, process, func() map[string]any { return views[len(views)-1] }, deliver, func() map[string]any { return updates[len(updates)-1] })
 	beforeRemoval := len(posts)
@@ -1156,7 +1162,7 @@ func testSlackFeedThreadReply(t *testing.T, f *outboxFixture, conv string, threa
 	}
 }
 
-func testSlackFeedEmailPresentation(t *testing.T, f *outboxFixture, conv, id string, deliver func(*string), lastUpdate func() map[string]any) {
+func testSlackFeedEmailPresentation(t *testing.T, f *outboxFixture, conv, id, followupID string, deliver func(*string), lastUpdate func() map[string]any) {
 	t.Helper()
 	f.inbox.emailLogRepo = repository.NewSupportEmailLogRepository(f.db)
 	mustExec(t, f.db, "UPDATE support_messages SET via_channel='email',content='Old fallback' WHERE id=?", id)
@@ -1181,10 +1187,16 @@ func testSlackFeedEmailPresentation(t *testing.T, f *outboxFixture, conv, id str
 	if !strings.Contains(card, "My export is stuck.") {
 		t.Fatalf("email excerpt: %s", card)
 	}
-	deliver(&id)
+	// The root owns the original email. Later emails keep their formatted thread replies.
+	mustExec(t, f.db, "UPDATE support_messages SET via_channel='email' WHERE id=?", followupID)
+	followupLog := model.SupportEmailLog{WorkspaceID: f.workspace, ConversationID: conv, Direction: "inbound", MessageIDs: model.DocsStringArray{followupID}, FromEmail: log.FromEmail, FromDisplayName: log.FromDisplayName, HTMLBody: log.HTMLBody}
+	if err := f.db.Create(&followupLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	deliver(&followupID)
 	checkEmail()
 	reply := fmt.Sprint(lastUpdate()["blocks"])
-	if !strings.Contains(reply, "**export**") || !strings.Contains(reply, "Maya Chen") || !strings.Contains(reply, "#message-"+id) {
+	if !strings.Contains(reply, "**export**") || !strings.Contains(reply, "Maya Chen") || !strings.Contains(reply, "#message-"+followupID) {
 		t.Fatalf("email thread: %s", reply)
 	}
 	// A teammate can reply from their mail client privately or with the customer copied.
@@ -1195,10 +1207,10 @@ func testSlackFeedEmailPresentation(t *testing.T, f *outboxFixture, conv, id str
 		{"inbound", "sent", true},
 		{"outbound", "external", false},
 	} {
-		mustExec(t, f.db, "UPDATE support_messages SET sender_type='user',is_internal=? WHERE id=?", capture.internal, id)
+		mustExec(t, f.db, "UPDATE support_messages SET sender_type='user',is_internal=? WHERE id=?", capture.internal, followupID)
 		mustExec(t, f.db, "UPDATE support_email_logs SET direction=?,status=?,html_body=? WHERE id=?", capture.direction, capture.status,
-			`<p>Teammate email</p><div class="gmail_signature">Office address</div><div class="gmail_quote">Old quote</div>`, log.ID)
-		deliver(&id)
+			`<p>Teammate email</p><div class="gmail_signature">Office address</div><div class="gmail_quote">Old quote</div>`, followupLog.ID)
+		deliver(&followupID)
 		checkEmail()
 		if text := fmt.Sprint(lastUpdate()["text"]); !strings.Contains(text, "Teammate email") {
 			t.Fatalf("%s email reply: %s", capture.status, text)

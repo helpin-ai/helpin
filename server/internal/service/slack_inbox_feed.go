@@ -106,13 +106,14 @@ func slackFeedThreadUpdate(m *model.SupportMessage) bool {
 }
 
 type feedContext struct {
-	thread          *repository.FeedThread
-	conv            *model.SupportConversation
-	account         *model.SupportChannelAccount
-	contact         *model.CRMContact
-	token, channel  string
-	conversationURL string
-	latestReplyTS   string
+	thread            *repository.FeedThread
+	conv              *model.SupportConversation
+	account           *model.SupportChannelAccount
+	contact           *model.CRMContact
+	token, channel    string
+	conversationURL   string
+	latestReplyTS     string
+	originalMessageID string
 }
 
 func (s *SlackService) loadFeed(ctx context.Context, a *model.SupportChannelAccount, t *repository.FeedThread) (*feedContext, error) {
@@ -300,6 +301,10 @@ func (s *SlackService) deliverFeedMessage(ctx context.Context, f *feedContext, i
 	m, err := s.channels.inbox.messageRepo.GetByID(ctx, id)
 	if err != nil || m == nil || m.ConversationID != f.conv.ID || !slackFeedThreadUpdate(m) {
 		return err
+	}
+	// The root card already contains the opening message. Its files still belong in the thread.
+	if m.ID == f.originalMessageID {
+		return s.shareFeedFiles(ctx, f, m)
 	}
 	if m.MessageType == "note" && m.SenderType != "user" {
 		return s.mirrorFeedAINote(ctx, f, m)
@@ -582,6 +587,10 @@ func (s *SlackService) mirrorFeedMessage(ctx context.Context, f *feedContext, m 
 	if err := s.writeFeedReply(ctx, f, m.ID, author.label()+"\n"+body, blocks, hasReplyAction); err != nil {
 		return err
 	}
+	return s.shareFeedFiles(ctx, f, m)
+}
+
+func (s *SlackService) shareFeedFiles(ctx context.Context, f *feedContext, m *model.SupportMessage) error {
 	files, err := s.channels.replyFiles(ctx, m, 25<<20)
 	if err != nil {
 		return err
