@@ -1,4 +1,5 @@
 export type { Conversation } from './types/conversation';
+export { widgetEmailCollectionState } from './widget-email-collection';
 export { compareMessageOrder } from './message-order';
 export type { Message, AiSource, Attachment, LinkPreview, PendingAttachment, SystemEventType, AIReplyKind } from './types/message';
 export { SYSTEM_EVENT_TYPES } from './types/message';

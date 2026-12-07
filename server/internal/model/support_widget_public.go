@@ -139,6 +139,7 @@ func PublicWidgetMetadata(raw string) string {
 		VisitorFeedback  *SupportAnswerFeedback `json:"visitor_feedback,omitempty"`
 		DelayedTeamReply bool                   `json:"delayed_team_reply,omitempty"`
 		CaptureEmail     bool                   `json:"capture_email,omitempty"`
+		WaitingMessage   string                 `json:"waiting_message,omitempty"`
 		AIProgressState  string                 `json:"ai_progress_state,omitempty"`
 		AIReplyKind      string                 `json:"ai_reply_kind,omitempty"`
 		AISources        []struct {
@@ -152,6 +153,9 @@ func PublicWidgetMetadata(raw string) string {
 	}
 	if json.Unmarshal([]byte(raw), &metadata) != nil {
 		return "{}"
+	}
+	if !metadata.DelayedTeamReply || !metadata.CaptureEmail {
+		metadata.WaitingMessage = ""
 	}
 	if metadata.AIProgressState != "checking" {
 		metadata.AIProgressState = ""

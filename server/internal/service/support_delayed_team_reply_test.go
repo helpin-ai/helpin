@@ -104,11 +104,14 @@ func TestDelayedTeamReplyEmailAndRestart(t *testing.T) {
 			if msg.Content != want {
 				t.Fatalf("content=%s", msg.Content)
 			}
-			var metadata map[string]bool
+			var metadata struct {
+				CaptureEmail   bool   `json:"capture_email"`
+				WaitingMessage string `json:"waiting_message"`
+			}
 			if err := json.Unmarshal([]byte(msg.Metadata), &metadata); err != nil {
 				t.Fatal(err)
 			}
-			if metadata["capture_email"] == known {
+			if metadata.CaptureEmail == known || (!known && metadata.WaitingMessage == "") {
 				t.Fatal("wrong email capture state")
 			}
 			// A new worker instance must observe the database marker, not an in-memory flag.
@@ -126,9 +129,16 @@ func TestDelayedTeamReplyEmailAndRestart(t *testing.T) {
 			if err := db.Model(conv).Update("ai_escalated_at", next).Error; err != nil {
 				t.Fatal(err)
 			}
-			msg, err = restarted.sendDelayedTeamReply(ctx, conv.ID, settings, next.Add(8*time.Minute))
+			settings.EmailCaptureTiming = "never"
+			msg, err = s.sendDelayedTeamReply(ctx, conv.ID, settings, next.Add(8*time.Minute))
 			if err != nil || msg == nil {
 				t.Fatalf("new handoff: %v %v", msg, err)
+			}
+			if !known && msg.Content != delayedTeamReplyContent(settings, false, false) {
+				t.Fatalf("disabled collection invited email: %q", msg.Content)
+			}
+			if known && msg.Content != settings.DelayedTeamReplyMessage {
+				t.Fatalf("known email lost its configured notice: %q", msg.Content)
 			}
 		})
 	}

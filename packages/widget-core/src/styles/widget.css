@@ -2981,11 +2981,6 @@ a.helpin-source-item:focus-visible {
   color: #991b1b;
 }
 
-.helpin-escalation-email-capture { margin-top: 8px; padding: 10px; border-radius: 10px; background: var(--helpin-surface-muted, #f4f4f5); }
-.helpin-escalation-email-capture__label { font-size: 12px; margin: 0 0 6px; }
-.helpin-escalation-email-capture__form { display: flex; gap: 6px; }
-.helpin-escalation-email-capture__ok { font-size: 12px; margin: 6px 0 0; color: var(--helpin-success, #16a34a); }
-
 .helpin-conversation-title {
   font-size: 15px;
   font-weight: 600;
@@ -3033,7 +3028,7 @@ a.helpin-source-item:focus-visible {
   line-height: 1.45;
 }
 
-/* Contact capture appears only after the visitor explicitly requests a person. */
+/* Shared contact fields for the composer and conversation thread. */
 .helpin-human-contact-card {
   margin: 8px 16px 4px;
   padding: 16px;
@@ -3042,6 +3037,11 @@ a.helpin-source-item:focus-visible {
   background: color-mix(in srgb, var(--helpin-primary) 3%, var(--helpin-card-bg));
   box-shadow: var(--helpin-shadow-sm);
   animation: helpin-view-enter 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.helpin-reply-email .helpin-human-contact-card {
+  position: relative;
+  margin: 0;
 }
 
 .helpin-human-contact-card__heading {
@@ -3062,6 +3062,16 @@ a.helpin-source-item:focus-visible {
   color: var(--helpin-fg-secondary);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.helpin-human-contact-card__heading > .helpin-human-contact-card__description {
+  container: contact-description / inline-size;
+}
+
+.helpin-chat-email-full { display: none; }
+@container contact-description (min-width: 22em) {
+  .helpin-chat-email-full { display: inline; }
+  .helpin-chat-email-short { display: none; }
 }
 
 .helpin-human-contact-form {
@@ -4502,7 +4512,7 @@ a.helpin-source-item:focus-visible {
 /* Contact capture occupies the composer while preserving the conversation above. */
 .helpin-email-composer { flex-shrink: 0; border-top: 1px solid var(--helpin-border); padding: 16px; }
 .helpin-email-composer .helpin-human-contact-card { position: relative; margin: 0; }
-.helpin-email-composer .helpin-human-contact-card__heading { padding-right: 24px; }
+.helpin-email-dismiss + .helpin-human-contact-card__heading { padding-right: 24px; }
 .helpin-email-dismiss { position: absolute; top: 12px; right: 12px; display: flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--helpin-text-secondary); cursor: pointer; }
 .helpin-email-dismiss:hover { background: var(--helpin-bg-secondary); }
-.helpin-email-error { color: var(--helpin-error, #dc2626); font-size: 13px; }
+.helpin-email-error { margin: 0; color: var(--helpin-error, #dc2626); font-size: 13px; }

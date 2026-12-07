@@ -101,12 +101,24 @@ func (s *SupportInboxService) sendDelayedTeamReply(ctx context.Context, conversa
 		// for an email, so a "needs more time" notice would only repeat it.
 		if replies == 0 && derefString(conv.HandoffState) != model.HandoffStateAfterHours {
 			canEmail := s.emailFallbackService != nil && s.emailFallbackService.emailClient != nil && s.emailFallbackService.redis != nil && !conv.EmailUnsubscribed
-			capture := canEmail && strings.TrimSpace(derefString(conv.CustomerEmail)) == ""
+			hasEmail := strings.TrimSpace(derefString(conv.CustomerEmail)) != ""
+			canEmail = canEmail && (hasEmail || settings.EmailCaptureTiming != "never")
+			capture := canEmail && !hasEmail
 			content := delayedTeamReplyContent(settings, canEmail, capture)
+			waitingMessage := delayedTeamReplyContent(settings, false, false)
 			if settings.BusinessHoursEnabled && !resolveSupportAvailability(settings, now).IsWithinOfficeHours {
-				content = delayedTeamReplyAwayContent(supportNextOpenForCustomer(ctx, s.sessionRepo, &conv, settings, now), canEmail, capture)
+				nextOpen := supportNextOpenForCustomer(ctx, s.sessionRepo, &conv, settings, now)
+				content = delayedTeamReplyAwayContent(nextOpen, canEmail, capture)
+				waitingMessage = delayedTeamReplyAwayContent(nextOpen, false, false)
 			}
-			metadata, _ := json.Marshal(map[string]any{"delayed_team_reply": true, "capture_email": capture})
+			fields := map[string]any{"delayed_team_reply": true, "capture_email": capture}
+			if capture {
+				fields["waiting_message"] = waitingMessage
+			}
+			metadata, err := json.Marshal(fields)
+			if err != nil {
+				return err
+			}
 			sent = &model.SupportMessage{WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "ai", MessageType: "system", SystemEventType: strPtr("delayed_team_reply"), SenderDisplayName: strPtr(helpinAIDisplayName), Content: content, Metadata: string(metadata), CreatedAt: now}
 			if err := s.messageRepo.WithTx(tx).Create(ctx, sent); err != nil {
 				return err

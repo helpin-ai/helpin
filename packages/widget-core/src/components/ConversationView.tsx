@@ -1,14 +1,14 @@
 import { useAttachmentUploads } from '../hooks/useAttachmentUploads';
 import type { UploadAttachment } from '../hooks/useAttachmentUploads';
 import { FunctionComponent } from 'preact';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ActiveTeammate, Conversation, Message, WidgetConfig } from '../types';
 import { MessageList } from './MessageList';
-import { getPrivacyPolicyURL } from '@helpin-ai/shared';
+import { getPrivacyPolicyURL, widgetEmailCollectionState } from '@helpin-ai/shared';
 import { PrivacyNotice } from './PrivacyNotice';
 import { ComposeBar } from './ComposeBar';
 import { TypingIndicator } from './TypingIndicator';
-import { PreChatForm } from './PreChatForm';
+import { OptionalPhoneForm, PreChatForm } from './PreChatForm';
 import { ImageLightbox } from './ImageLightbox';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
 import { AIThinkingMark } from './AIThinkingMark';
@@ -43,7 +43,7 @@ interface ConversationViewProps {
   showHumanAvailability?: boolean;
   showPreChatForm?: boolean;
   contactCaptureCompleted?: boolean;
-  onCaptureEmail?: (email: string) => Promise<void>;
+  onCaptureEmail?: (email: string, phone?: string) => Promise<void>;
   onPreChatSubmit?: (data: { phone: string; email: string }) => void | Promise<void>;
   onImageClick?: (src: string, alt: string) => void;
   onAnswerFeedback?: (messageId: string, helpful: boolean) => Promise<boolean>;
@@ -76,7 +76,6 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   transcriptEmail,
   onRequestTranscript,
   showHumanAvailability = false,
-  showPreChatForm = false,
   contactCaptureCompleted = false,
   onPreChatSubmit,
   onCaptureEmail,
@@ -88,6 +87,11 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   onCsatSubmit,
 }) => {
   const conversationKey = conversation?.id || '__new__';
+  const activeConversationKey = useRef<string | null>(conversationKey);
+  useLayoutEffect(() => {
+    activeConversationKey.current = conversationKey;
+    return () => { activeConversationKey.current = null; };
+  }, [conversationKey]);
   const policyUrl = config.privacyNotice?.enabled ? getPrivacyPolicyURL(config.privacyNotice.policyUrl) : undefined;
   const hasSentCustomerMessage = messages.some(message => message.role === 'customer' && !message.isInternal && !message.deliveryStatus);
   const showPrivacyNotice = Boolean(
@@ -95,10 +99,11 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
     && (!conversation?.id || messages.length > 0),
   );
   const [introCreatedAt] = useState(() => new Date().toISOString());
-  const [preChatDone, setPreChatDone] = useState(false);
   const emailDismissalKey = `helpin_email_dismissed_${config.workspaceId}_${conversationKey}`;
   const readEmailDismissal = () => {
-    try { return sessionStorage.getItem(emailDismissalKey) === '1'; } catch { return false; }
+    try {
+      return localStorage.getItem(emailDismissalKey) === '1' || sessionStorage.getItem(emailDismissalKey) === '1';
+    } catch { return false; }
   };
   const [emailDismissed, setEmailDismissed] = useState(readEmailDismissal);
   const [showHumanContactForm, setShowHumanContactForm] = useState(false);
@@ -109,8 +114,8 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   const [showTranscriptForm, setShowTranscriptForm] = useState(false);
   const [transcriptEmailInput, setTranscriptEmailInput] = useState(transcriptEmail || '');
   const [transcriptStatus, setTranscriptStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [emailCaptureStatus, setEmailCaptureStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [emailCaptureError, setEmailCaptureError] = useState('');
+  const [inlineOfferedFor, setInlineOfferedFor] = useState<string | null>(null);
+  const [savedContact, setSavedContact] = useState<{ conversationKey: string; email: string; askForPhone: boolean } | null>(null);
   const [isSendingTranscript, setIsSendingTranscript] = useState(false);
   const [autoExpandDismissed, setAutoExpandDismissed] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -139,20 +144,19 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
       message.content.trim() === 'Let me connect you with a team member who can help further.'
     ),
   );
-  const emailTiming = config.features.emailCaptureTiming ?? (config.features.preChatForm ? 'before_handoff' : 'never');
-  const needsEmail = !transcriptEmail && !preChatDone;
-  const isFinished = ['resolved', 'closed', 'spam'].includes(conversation?.status || '')
-    || ['resolved_by_human', 'resolved_by_ai'].includes(conversation?.flowState || '');
-  // Explicit current flow takes priority over historical AI escalation state.
-  const hasCurrentHumanHandoff = conversation?.flowState
-    ? ['waiting_for_human', 'queued_for_human', 'after_hours_queue', 'assigned_to_human'].includes(conversation.flowState)
-    : conversation?.aiState === 'escalated';
-  const showRequiredHandoffEmailForm = emailTiming === 'before_handoff' && config.features.forceIdentify
-    && needsEmail && hasCurrentHumanHandoff && !isFinished;
-  const hasAIReply = messages.some(message => message.role === 'ai' && !message.isInternal && message.aiProgressState !== 'checking');
-  const showAIEmailForm = emailTiming === 'after_ai_reply' && needsEmail && hasAIReply && !isAIThinking
-    && (config.features.forceIdentify || (!emailDismissed && !contactCaptureCompleted));
-  const showEmailForm = showHumanContactForm || showAIEmailForm || showRequiredHandoffEmailForm;
+  const { timing: emailTiming, due: collectionDue, firstAIReply, isFinished, atHandoff: hasCurrentHumanHandoff } =
+    widgetEmailCollectionState(config.features, conversation, messages);
+  const needsEmail = !transcriptEmail && savedContact?.conversationKey !== conversationKey;
+  const required = config.features.forceIdentify === true;
+  const canCollect = Boolean(onPreChatSubmit || onCaptureEmail);
+  const offerKey = JSON.stringify([conversationKey, emailTiming]);
+  const optionalEligible = !required && canCollect && needsEmail && !isFinished && !emailDismissed && !contactCaptureCompleted;
+  useEffect(() => {
+    if (optionalEligible && collectionDue) setInlineOfferedFor(offerKey);
+  }, [optionalEligible, collectionDue, offerKey]);
+  const showInlineForm = optionalEligible && emailTiming !== 'never' && (collectionDue || inlineOfferedFor === offerKey);
+  const showEmailForm = required && canCollect && needsEmail && emailTiming !== 'never'
+    && (collectionDue || (showHumanContactForm && !isFinished));
   const fileUploadsEnabled = Boolean(config.features?.fileUploads && onUploadAttachment);
   const composeDisabled = connectionStatus === 'connecting';
   const composePlaceholder = connectionStatus === 'failed'
@@ -176,20 +180,6 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   );
   const showHumanHandoffState = showHumanAvailability && !hasHumanReply;
   const handoffState = conversation?.handoffState;
-  const nobodyAvailable = handoffState === 'busy' || handoffState === 'after_hours';
-  const delayedReplyIndex = messages.reduce((latest, message, index) => message.delayedTeamReply ? index : latest, -1);
-  const delayedEmailCapture = delayedReplyIndex >= 0
-    && messages[delayedReplyIndex].captureEmail === true
-    && !messages.slice(delayedReplyIndex + 1).some((message) => message.role === 'agent');
-  const showEscalationEmailCapture = config.features.emailCaptureTiming !== 'never' && (nobodyAvailable || delayedEmailCapture)
-    && Boolean(onCaptureEmail)
-    && conversation?.status !== 'resolved'
-    && conversation?.status !== 'closed'
-    && !transcriptEmail
-    && (delayedEmailCapture || !hasHumanReply)
-    && (delayedEmailCapture || (!contactCaptureCompleted && !preChatDone))
-    && !showEmailForm
-    && emailCaptureStatus !== 'saved';
   const showTalkToHumanButton = Boolean(
     config.features?.showTalkToHuman &&
       onEscalateToHuman &&
@@ -254,28 +244,24 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   }, [transcriptEmail]);
 
   useEffect(() => {
-    setEmailCaptureStatus('idle');
-    setEmailCaptureError('');
+    setSavedContact(null);
     setAutoExpandDismissed(false);
     setShowHumanContactForm(false);
     setEmailDismissed(readEmailDismissal());
-    setPreChatDone(false);
     autoExpandedConversationRef.current = null;
   }, [conversationKey]);
 
   const requestHumanSupport = () => {
-    if (emailTiming !== 'never' && needsEmail && onPreChatSubmit && (showPreChatForm || config.features.forceIdentify)) {
+    if (required && emailTiming !== 'never' && needsEmail && canCollect) {
       setShowHumanContactForm(true);
       return;
     }
     onEscalateToHuman?.();
   };
 
-  const completeHumanSupportRequest = async (data: { phone: string; email: string }) => {
-    await onPreChatSubmit?.(data);
-    setPreChatDone(true);
-    setShowHumanContactForm(false);
-    onEscalateToHuman?.();
+  const dismissEmail = () => {
+    setEmailDismissed(true);
+    try { (conversation?.id ? localStorage : sessionStorage).setItem(emailDismissalKey, '1'); } catch { /* Storage may be unavailable. */ }
   };
 
   useEffect(() => {
@@ -309,11 +295,16 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
     createdAt: introCreatedAt,
   };
 
+  // Older history can contain an email invitation created under a different policy.
+  const threadMessages = messages.map(message => {
+    if (!message.delayedTeamReply || !message.captureEmail || showInlineForm || showEmailForm) return message;
+    return { ...message, content: message.waitingMessage || 'Your conversation is still waiting for a teammate. You can return to this chat to check for a reply.' };
+  });
   const displayMessages = hasTeamReply || messages.length === 0
     ? messages.length === 0
       ? [introMessage]
-      : messages
-    : [introMessage, ...messages];
+      : threadMessages
+    : [introMessage, ...threadMessages];
 
   useEffect(() => {
     if (!onToggleExpanded || isExpanded || autoExpandDismissed || typeof window === 'undefined') {
@@ -384,6 +375,57 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
       setIsSendingTranscript(false);
     }
   }, [isSendingTranscript, onRequestTranscript, transcriptEmailInput]);
+
+  const contactForm = (showInlineForm || showEmailForm) && (
+    <PreChatForm
+      key={conversationKey}
+      config={config}
+      purpose={required ? (showHumanContactForm ? 'handoff' : 'chat') : 'reply-notifications'}
+      onDismiss={required ? undefined : dismissEmail}
+      onSubmit={async ({ email, phone }) => {
+        if (onCaptureEmail && (!onPreChatSubmit || (!required && emailTiming === 'before_handoff'))) {
+          if (phone) await onCaptureEmail(email, phone);
+          else await onCaptureEmail(email);
+        } else {
+          await onPreChatSubmit?.({ email, phone });
+        }
+        // The visitor may have opened another chat while identity was saving.
+        if (activeConversationKey.current !== conversationKey) return;
+        setSavedContact({ conversationKey, email, askForPhone: Boolean(email && config.features.requirePhone) });
+        if (showHumanContactForm) {
+          setShowHumanContactForm(false);
+          onEscalateToHuman?.();
+        }
+      }}
+    />
+  );
+  const currentContact = savedContact?.conversationKey === conversationKey && !isFinished && emailTiming !== 'never'
+    && (!transcriptEmail || transcriptEmail === savedContact.email) ? savedContact : null;
+  const showPhoneForm = currentContact?.askForPhone && config.features.requirePhone;
+  const showConfirmation = !required && Boolean(currentContact);
+  const emailPrompt = (showInlineForm || showPhoneForm || showConfirmation) && (
+    <div key={conversationKey} className="helpin-reply-email" role="listitem">
+      {showPhoneForm ? (
+        <OptionalPhoneForm
+          config={config}
+          emailSaved
+          onSubmit={async phone => {
+            if (phone) {
+              if (onCaptureEmail) await onCaptureEmail(currentContact.email, phone);
+              else await onPreChatSubmit?.({ email: currentContact.email, phone });
+            }
+            if (activeConversationKey.current === conversationKey) {
+              setSavedContact({ ...currentContact, askForPhone: false });
+            }
+          }}
+        />
+      ) : showConfirmation ? (
+        <p className="helpin-human-contact-card__description" role="status">
+          You’ll get replies by email.
+        </p>
+      ) : contactForm}
+    </div>
+  );
 
   return (
     <div className="helpin-conversation-view">
@@ -561,59 +603,15 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
         </div>
       </div>
 
-      {(showEscalationEmailCapture || emailCaptureStatus === 'saved') && (
-        <div className="helpin-escalation-email-capture">
-          {emailCaptureStatus === 'saved' ? (
-            <p className="helpin-escalation-email-capture__ok" role="status">
-              You’re all set. We’ll email you when our team replies.
-            </p>
-          ) : (
-            <>
-              <p className="helpin-escalation-email-capture__label">
-                Leave your email and we'll reply there too.
-              </p>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!onCaptureEmail || emailCaptureStatus === 'saving') return;
-                  setEmailCaptureStatus('saving');
-                  setEmailCaptureError('');
-                  try {
-                    await onCaptureEmail(transcriptEmailInput.trim());
-                    setEmailCaptureStatus('saved');
-                  } catch {
-                    setEmailCaptureStatus('idle');
-                    setEmailCaptureError('We couldn’t save your email. Please try again.');
-                  }
-                }}
-                className="helpin-escalation-email-capture__form"
-              >
-                <input
-                  type="email"
-                  required
-                  aria-label="Email for reply notifications"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  value={transcriptEmailInput}
-                  disabled={emailCaptureStatus === 'saving'}
-                  onInput={(e) => setTranscriptEmailInput((e.target as HTMLInputElement).value)}
-                  className="helpin-transcript-email-input"
-                />
-                <button type="submit" disabled={emailCaptureStatus === 'saving'}>
-                  {emailCaptureStatus === 'saving' ? 'Saving…' : 'Notify me by email'}
-                </button>
-              </form>
-              {emailCaptureError && <p role="alert">{emailCaptureError}</p>}
-            </>
-          )}
-        </div>
-      )}
-
       <div className="helpin-conversation-thread" ref={threadRef}>
         {conversation?.merged && <p className="helpin-conversation-merge-notice" role="status">This chat was merged with another conversation. You can keep replying here.</p>}
         <SpecialNoticeBanner text={availability?.specialNoticeText} workspaceId={config.workspaceId} />
         <MessageList
+          key={conversationKey}
           messages={displayMessages}
+          followUp={emailPrompt}
+          followUpStartedAt={conversation?.handoffStartedAt}
+          followUpMessageId={emailTiming === 'after_ai_reply' ? firstAIReply?.id : undefined}
           showDateSeparators={true}
           config={config}
           onImageClick={handleImageClick}
@@ -690,24 +688,7 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
       )}
       {showEmailForm ? (
         <div className="helpin-email-composer">
-          <PreChatForm
-            config={config}
-            purpose={showHumanContactForm ? 'handoff' : 'chat'}
-            onDismiss={config.features.forceIdentify ? undefined : () => {
-              setEmailDismissed(true);
-              try { sessionStorage.setItem(emailDismissalKey, '1'); } catch { /* Storage may be unavailable. */ }
-              setShowHumanContactForm(false);
-            }}
-            onSubmit={async (data) => {
-              if (showHumanContactForm) {
-                await completeHumanSupportRequest(data);
-              } else {
-                if (onPreChatSubmit) await onPreChatSubmit(data);
-                else if (data.email && onCaptureEmail) await onCaptureEmail(data.email);
-                setPreChatDone(true);
-              }
-            }}
-          />
+          {contactForm}
         </div>
       ) : <ComposeBar
         draftScope={conversationKey}

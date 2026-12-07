@@ -9,6 +9,10 @@
                 <access_key_id from_env="CLICKHOUSE_R2_ACCESS_KEY_ID"/>
                 <secret_access_key from_env="CLICKHOUSE_R2_SECRET_ACCESS_KEY"/>
                 <region>auto</region>
+                <!-- Cloudflare R2 requires all non-trailing multipart parts to have the exact same length. -->
+                <min_upload_part_size>16777216</min_upload_part_size>
+                <strict_upload_part_size>16777216</strict_upload_part_size>
+                <max_single_part_upload_size>33554432</max_single_part_upload_size>
             </r2>
             <r2_cache>
                 <type>cache</type>
