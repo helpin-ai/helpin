@@ -161,7 +161,7 @@ func (h *SupportInboxWidgetHandler) SendMessage(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	msg, err := h.supportService.WidgetCreateMessage(widgetRequestContext(r), req.SessionToken, req.Content, nil)
+	msg, err := h.supportService.WidgetCreateMessage(widgetRequestContext(r), req.SessionToken, req.Content, nil, "")
 	if err != nil {
 		writeWidgetError(w, r, http.StatusBadRequest, err)
 		return

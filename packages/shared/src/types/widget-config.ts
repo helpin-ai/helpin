@@ -20,6 +20,12 @@ export const REPLY_TIME_CUSTOM_MINUTES_MAX = 10080;
 /** Character cap on the outage / maintenance banner. Matches Go. */
 export const SPECIAL_NOTICE_MAX_LENGTH = 500;
 
+/** A configured widget button that starts a routed conversation. */
+export interface WidgetQuickOption {
+  id: string;
+  label: string;
+}
+
 export interface WidgetConfig {
   workspaceId: string;
   privacyNotice?: { enabled: boolean; policyUrl: string; text: string };
@@ -73,4 +79,9 @@ export interface WidgetConfig {
     mailboxId?: string;
   };
   helpSpaces?: HelpSpace[];
+  quickOptions?: WidgetQuickOption[];
+  /** Show the greeting and options above the closed launcher. */
+  quickOptionsShowWhenClosed?: boolean;
+  /** Show the greeting card above the options while closed. */
+  quickOptionsShowGreeting?: boolean;
 }

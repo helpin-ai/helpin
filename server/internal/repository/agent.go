@@ -1054,6 +1054,23 @@ func (r *AgentRunMessageRepository) Update(ctx context.Context, message *model.A
 	return nil
 }
 
+// ListFailedUnansweredSupportRuns recovers failures missed by the live event hook,
+// including a run which failed before its conversation binding committed.
+func (r *AgentRunRepository) ListFailedUnansweredSupportRuns(ctx context.Context, cutoff time.Time, limit int) ([]model.AgentRun, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var runs []model.AgentRun
+	err := r.db.WithContext(ctx).Table("agent_runs AS r").Select("r.*").
+		Joins("JOIN support_conversations c ON c.ai_active_run_id = r.id AND c.workspace_id = r.workspace_id AND c.id = r.target_id").
+		Joins("JOIN ai_message_processing p ON p.source_message_id = c.last_public_message_id AND p.conversation_id = c.id AND p.workspace_id = c.workspace_id").
+		Where("r.target_type = 'support_conversation' AND r.status = 'failed' AND r.completed_at >= p.created_at").
+		Where("p.status = 'processing' AND p.reply_message_id IS NULL AND p.updated_at < ?", cutoff).
+		Where("c.status = 'open' AND c.ai_paused_at IS NULL AND c.anonymized_at IS NULL AND c.merged_into_id IS NULL AND c.assigned_user_id IS NULL AND NOT coalesce(c.human_takeover, false)").
+		Order("p.updated_at ASC").Limit(limit).Find(&runs).Error
+	return runs, err
+}
+
 // GetByID returns a single run.
 func (r *AgentRunRepository) GetByID(ctx context.Context, workspaceID, id string) (*model.AgentRun, error) {
 	var run model.AgentRun

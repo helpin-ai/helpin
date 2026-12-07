@@ -291,6 +291,21 @@ func TestSupportAIServiceEscalateToHumanLeavesUnassignedWhenConfigured(t *testin
 }
 
 func TestSupportAIServiceEscalateToHumanUsesTriageMailboxForTriggeringMessage(t *testing.T) {
+	// Triage only overrides the shared or default inbox; a specific inbox, such
+	// as one a widget quick option chose, keeps the conversation.
+	for _, tc := range []struct{ name, startIn, want string }{
+		{name: "shared inbox moves to triage inbox", startIn: "", want: "billing"},
+		{name: "default inbox moves to triage inbox", startIn: "general-handoff", want: "billing"},
+		{name: "specific inbox stays", startIn: "sales", want: "sales"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			escalateWithTriageSuggestion(t, tc.startIn, tc.want)
+		})
+	}
+}
+
+func escalateWithTriageSuggestion(t *testing.T, startHandle, wantHandle string) {
+	t.Helper()
 	db := newTestDB(t)
 	ctx := context.Background()
 
@@ -328,6 +343,14 @@ func TestSupportAIServiceEscalateToHumanUsesTriageMailboxForTriggeringMessage(t 
 	if err := mailboxRepo.Create(ctx, handoffMailbox); err != nil {
 		t.Fatalf("create handoff mailbox: %v", err)
 	}
+	salesMailbox := &model.SupportMailbox{
+		WorkspaceID: workspaceID, Name: "Sales", Handle: "sales", Icon: "inbox",
+		AssignmentMode: "manual", Active: true, CreatedByID: ownerID,
+	}
+	if err := mailboxRepo.Create(ctx, salesMailbox); err != nil {
+		t.Fatalf("create sales mailbox: %v", err)
+	}
+	byHandle := map[string]*string{"billing": &billingMailbox.ID, "general-handoff": &handoffMailbox.ID, "sales": &salesMailbox.ID}
 
 	seedSupportInstallationSettings(t, db, workspaceID, func(settings *model.SupportInboxSettings) {
 		settings.BusinessHoursEnabled = false
@@ -335,6 +358,7 @@ func TestSupportAIServiceEscalateToHumanUsesTriageMailboxForTriggeringMessage(t 
 		settings.TriageWidgetEnabled = true
 		settings.TriageAutoMoveEnabled = false
 		settings.AIHandoffMailboxID = &handoffMailbox.ID
+		settings.DefaultMailboxID = &handoffMailbox.ID
 	})
 
 	convRepo := repository.NewSupportConversationRepository(db)
@@ -392,6 +416,7 @@ func TestSupportAIServiceEscalateToHumanUsesTriageMailboxForTriggeringMessage(t 
 		Status:      "open",
 		Channel:     "widget",
 		Source:      "widget",
+		MailboxID:   byHandle[startHandle],
 		AIState:     &aiPending,
 		FlowState:   strPtr(model.SupportConversationFlowStateAIHandling),
 	}
@@ -428,8 +453,8 @@ func TestSupportAIServiceEscalateToHumanUsesTriageMailboxForTriggeringMessage(t 
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if updated.MailboxID == nil || *updated.MailboxID != billingMailbox.ID {
-		t.Fatalf("mailbox_id = %#v, want %q", updated.MailboxID, billingMailbox.ID)
+	if updated.MailboxID == nil || *updated.MailboxID != *byHandle[wantHandle] {
+		t.Fatalf("mailbox_id = %#v, want %s inbox", updated.MailboxID, wantHandle)
 	}
 }
 

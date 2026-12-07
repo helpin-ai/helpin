@@ -125,7 +125,7 @@ func setupCodeCheckCardTest(t *testing.T) (*SupportChatService, *repository.Supp
 	posted := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
 	card := newSupportCodeCheckNote(job, supportCodeCheck{Status: supportCodeCheckRunning, Focus: "How approving a post sets its publishing time"}, posted)
 	for range 2 {
-		if _, changed, _, err := svc.conversationRepo.ChangeAIControlWithCodeCheck(ctx, "ws", "conv", transition, job, card); err != nil || !changed {
+		if _, changed, _, err := svc.conversationRepo.ChangeAIControlWithCodeCheck(ctx, "ws", "conv", transition, job, card, ""); err != nil || !changed {
 			t.Fatalf("handover %v %v", changed, err)
 		}
 		mustExec(t, db, `UPDATE support_conversations SET ai_state='pending', human_takeover=false WHERE id='conv'`)

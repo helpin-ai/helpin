@@ -1112,7 +1112,7 @@ func TestSupportInboxServiceFirstWidgetMessageCopiesSessionCompany(t *testing.T)
 		repository.NewCRMContactRepository(db),
 		nil, nil, nil, nil,
 	)
-	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "I need help", nil)
+	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "I need help", nil, "")
 	if err != nil {
 		t.Fatalf("WidgetCreateMessage: %v", err)
 	}
@@ -1429,7 +1429,7 @@ func TestWidgetCreateMessageReopensResolvedConversation(t *testing.T) {
 		nil,
 	)
 
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "I need more help on this.", nil); err != nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "I need more help on this.", nil, ""); err != nil {
 		t.Fatalf("WidgetCreateMessage: %v", err)
 	}
 
@@ -1449,7 +1449,7 @@ func TestWidgetCreateMessageReopensResolvedConversation(t *testing.T) {
 	if updated.FlowState == nil || *updated.FlowState != model.SupportConversationFlowStateWaitingForHuman {
 		t.Fatalf("flow_state = %#v, want %q", updated.FlowState, model.SupportConversationFlowStateWaitingForHuman)
 	}
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "One more detail.", nil); err != nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "One more detail.", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := messageRepo.ListByConversation(ctx, workspaceID, conversation.ID, true)
@@ -1522,7 +1522,7 @@ func TestWidgetCreateMessageClaimsStagedAttachmentWithFirstConversation(t *testi
 		t.Fatalf("conversation count before send = %d, want 0", before)
 	}
 
-	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "", []string{attachment.ID})
+	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "", []string{attachment.ID}, "")
 	if err != nil {
 		t.Fatalf("WidgetCreateMessage: %v", err)
 	}
@@ -1590,7 +1590,7 @@ func TestWidgetCreateMessageRejectsAttachmentFromAnotherSessionBeforeCreatingCon
 		nil, nil, nil, nil, nil, nil, nil, nil,
 	).SetAttachmentService(NewSupportAttachmentService(attachmentRepo, nil))
 
-	if _, err := svc.WidgetCreateMessage(ctx, requesterSession.SessionToken, "Use another session's file.", []string{attachment.ID}); err == nil {
+	if _, err := svc.WidgetCreateMessage(ctx, requesterSession.SessionToken, "Use another session's file.", []string{attachment.ID}, ""); err == nil {
 		t.Fatal("WidgetCreateMessage succeeded with another session's attachment")
 	}
 	var conversationCount int64
@@ -1627,7 +1627,7 @@ func TestWidgetCreateMessageRemovesNewConversationWhenFirstMessageFails(t *testi
 		repository.NewSupportInboxInstallationRepository(db), sessionRepo,
 		nil, nil, nil, nil, nil, nil, nil, nil,
 	)
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "This insert will fail.", nil); err == nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "This insert will fail.", nil, ""); err == nil {
 		t.Fatal("WidgetCreateMessage succeeded despite forced message failure")
 	}
 

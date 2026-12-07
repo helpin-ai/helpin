@@ -327,6 +327,10 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 	if investigation != nil {
 		codeCheckCard = newSupportCodeCheckNote(investigation, supportCodeCheck{Status: supportCodeCheckRunning, Focus: briefText(brief.InvestigationFocus)}, now.Truncate(time.Millisecond).Add(time.Duration(len(messages))*time.Millisecond))
 	}
+	var failedSourceID string
+	if reason == "ai_pipeline_error" && brief.ExpectedControlVersion != nil && brief.ExpectedMessageID == messageID {
+		failedSourceID = messageID
+	}
 	oldRun, changed, codeCheckPosted, err := s.conversationRepo.ChangeAIControlWithCodeCheck(ctx, workspaceID, conversationID, func(current *model.SupportConversation) (map[string]any, *model.SupportMessage, error) {
 		if brief.ExpectedNoRun && current.AIActiveRunID != nil {
 			return nil, nil, nil
@@ -334,19 +338,22 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 		if brief.ExpectedControlVersion != nil && (current.AIControlVersion != *brief.ExpectedControlVersion || derefString(current.LastPublicMessageID) != brief.ExpectedMessageID || model.SupportAIConversationBlocked(current) || supportConversationHumanOwned(current)) {
 			return nil, nil, nil
 		}
-		if current.AIControlVersion != conv.AIControlVersion || (brief.ExpectedRunID != "" && current.AIControlVersion > 0 && derefString(current.AIActiveRunID) != brief.ExpectedRunID) {
+		if current.AIControlVersion != conv.AIControlVersion || (brief.ExpectedRunID != "" && (current.AIControlVersion > 0 || failedSourceID != "") && derefString(current.AIActiveRunID) != brief.ExpectedRunID) {
 			return nil, nil, repository.ErrSupportAIControlConflict
 		}
 		if current.AnonymizedAt != nil || (current.HumanTakeover != nil && *current.HumanTakeover) || derefString(current.AIState) == "escalated" {
 			return nil, nil, nil
 		}
 		return fields, nil, nil
-	}, investigation, codeCheckCard, messages...)
+	}, investigation, codeCheckCard, failedSourceID, messages...)
 	if err != nil {
 		return fmt.Errorf("update conversation for escalation: %w", err)
 	}
 	if !changed {
 		return nil
+	}
+	if failedSourceID != "" {
+		s.publishTypingIndicator(ctx, workspaceID, conversationID, false)
 	}
 	s.cancelControlledRun(ctx, workspaceID, conversationID, oldRun)
 	s.localizeSupportHandoffNote(ctx, note)
@@ -493,10 +500,15 @@ func (s *SupportAIService) publishVisitorConversationsRefresh(ctx context.Contex
 }
 
 func (s *SupportAIService) resolveEscalationMailbox(ctx context.Context, workspaceID, conversationID, messageID string, conv *model.SupportConversation, settings model.SupportInboxSettings) (*string, string) {
+	currentMailboxID := s.resolveActiveMailboxID(ctx, workspaceID, conv.MailboxID)
+	// A conversation already in a specific inbox stays there, the same rule triage auto-move follows.
+	if currentMailboxID != nil && !mailboxIsSharedOrDefault(currentMailboxID, settings.DefaultMailboxID) {
+		return currentMailboxID, "current"
+	}
 	if triageMailboxID := s.resolveEscalationTriageMailbox(ctx, workspaceID, conversationID, messageID); triageMailboxID != nil {
 		return triageMailboxID, "triage"
 	}
-	if currentMailboxID := s.resolveActiveMailboxID(ctx, workspaceID, conv.MailboxID); currentMailboxID != nil {
+	if currentMailboxID != nil {
 		return currentMailboxID, "current"
 	}
 	if fallbackMailboxID := s.resolveConfiguredHandoffMailbox(ctx, workspaceID, settings); fallbackMailboxID != nil {

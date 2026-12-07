@@ -201,10 +201,10 @@ func TestApplyHelpCenterWidgetBranding(t *testing.T) {
 			wantName: "Acme", wantLogo: "https://cdn/logo.png", wantAvatar: "https://cdn/logo.png",
 		},
 		{
-			name:     "saved widget values win",
+			name:     "saved widget values win and the avatar follows the saved logo",
 			row:      `('hc', 'ws', 'acme', 'Acme', 'https://cdn/logo.png', 'https://cdn/fav.png', true)`,
 			settings: model.SupportInboxSettings{WidgetName: "Acme Support", LogoURL: "https://own/logo.png"},
-			wantName: "Acme Support", wantLogo: "https://own/logo.png", wantAvatar: "https://cdn/fav.png",
+			wantName: "Acme Support", wantLogo: "https://own/logo.png", wantAvatar: "https://own/logo.png",
 		},
 		{
 			name: "unpublished help center changes nothing",

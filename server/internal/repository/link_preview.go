@@ -222,7 +222,7 @@ func (q *previewLookup) date(v *time.Time, clock bool) string {
 }
 
 func previewLabel(value string) string {
-	labels := map[string]string{"unstarted": "Not started", "started": "In progress", "done": "Done", "in_progress": "In progress", "waiting_on_customer": "Waiting on customer", "waiting_on_team": "Waiting on team", "google_meet": "Google Meet", "microsoft_teams": "Microsoft Teams", "task.state_entered": "Task enters a status", "story.state_entered": "Task enters a status", "agent_run.approved": "Agent run approved", "cron": "Schedule", "qa": "QA"}
+	labels := map[string]string{"unstarted": "Not started", "started": "In progress", "done": "Done", "in_progress": "In progress", "waiting_on_customer": "Waiting on customer", "waiting_on_team": "Waiting on team", "google_meet": "Google Meet", "microsoft_teams": "Microsoft Teams", "task.state_entered": "Task enters a status", "agent_run.approved": "Agent run approved", "cron": "Schedule", "qa": "QA"}
 	if label, ok := labels[value]; ok {
 		return label
 	}

@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -412,6 +414,28 @@ func (r *SupportInboxInstallationRepository) Create(ctx context.Context, inst *m
 func (r *SupportInboxInstallationRepository) Update(ctx context.Context, inst *model.SupportWidgetInstallation) error {
 	if err := r.db.WithContext(ctx).Save(inst).Error; err != nil {
 		return fmt.Errorf("update widget installation: %w", err)
+	}
+	return nil
+}
+
+var ErrInstallationSettingsChanged = errors.New("widget settings changed during save")
+
+// UpdateSettings commits a patch only if it was merged with the current settings.
+// Other installation fields, including widget credentials, have separate writers.
+func (r *SupportInboxInstallationRepository) UpdateSettings(ctx context.Context, inst *model.SupportWidgetInstallation, previous model.SupportWidgetInstallation) error {
+	columns := []string{"Settings", "UpdatedAt"}
+	if !slices.Equal(inst.AllowedOrigins, previous.AllowedOrigins) {
+		columns = append(columns, "AllowedOrigins")
+	}
+	if inst.IdentityVerificationMode != previous.IdentityVerificationMode {
+		columns = append(columns, "IdentityVerificationMode")
+	}
+	result := r.db.WithContext(ctx).Where("settings = ?", previous.Settings).Select(columns).Updates(inst)
+	if result.Error != nil {
+		return fmt.Errorf("update widget settings: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return ErrInstallationSettingsChanged
 	}
 	return nil
 }

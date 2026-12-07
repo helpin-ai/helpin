@@ -104,7 +104,7 @@ func (s *visitorBoundaryService) TouchWidgetSessionActivity(context.Context, str
 func (s *visitorBoundaryService) MarkConversationReadByVisitor(context.Context, string, string, string) error {
 	return nil
 }
-func (s *visitorBoundaryService) WidgetCreateMessage(context.Context, string, string, []string) (*model.SupportMessage, error) {
+func (s *visitorBoundaryService) WidgetCreateMessage(context.Context, string, string, []string, string) (*model.SupportMessage, error) {
 	return &s.messages[0], nil
 }
 

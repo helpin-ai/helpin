@@ -203,6 +203,7 @@ import {
   UserCheck01Icon as _UserCheck01Icon,
   UserGroupIcon as _UserGroupIcon,
   UserIcon as _UserIcon,
+  CustomerSupportIcon as _CustomerSupportIcon,
   UserRemove01Icon as _UserRemove01Icon,
   ViewIcon as _ViewIcon,
   ViewOffIcon as _ViewOffIcon,
@@ -470,6 +471,7 @@ export const Upload01Icon = /* @__PURE__ */ hi(_Upload01Icon);
 export const UserAdd01Icon = /* @__PURE__ */ hi(_UserAdd01Icon);
 export const UserGroupIcon = /* @__PURE__ */ hi(_UserGroupIcon);
 export const UserIcon = /* @__PURE__ */ hi(_UserIcon);
+export const CustomerSupportIcon = /* @__PURE__ */ hi(_CustomerSupportIcon);
 export const ViewIcon = /* @__PURE__ */ hi(_ViewIcon);
 export const ViewOffIcon = /* @__PURE__ */ hi(_ViewOffIcon);
 export const WorkflowSquare01Icon = /* @__PURE__ */ hi(_WorkflowSquare01Icon);

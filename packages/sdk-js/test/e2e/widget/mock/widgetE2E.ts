@@ -25,6 +25,9 @@ declare global {
 }
 
 export type InstallWidgetMockOptions = {
+  newVisitor?: boolean
+  quickOptions?: Array<{ id: string; label: string }>
+  privacyNotice?: { enabled: boolean; policyUrl: string; text: string }
   dropMessageAcknowledgments?: boolean
   deferSession?: boolean
   invalidStoredSession?: boolean
@@ -40,7 +43,7 @@ export async function installWidgetMocks(page: Page, options: InstallWidgetMockO
     headers: { 'Access-Control-Allow-Origin': '*' },
     body: '',
   }))
-  await page.addInitScript(({ widgetHost, widgetKey, unreadCount, conversationId, linkPreviewUrl, persistedSession, invalidStoredSession, widgetPosition, deferSession, dropMessageAcknowledgments }) => {
+  await page.addInitScript(({ newVisitor, quickOptions, privacyNotice, widgetHost, widgetKey, unreadCount, conversationId, linkPreviewUrl, persistedSession, invalidStoredSession, widgetPosition, deferSession, dropMessageAcknowledgments }) => {
     const patchedUserAgent = (navigator.userAgent || '').replace(/HeadlessChrome\/[\d.]+\s*/i, 'Chrome/122.0.0.0 ')
     Object.defineProperty(Navigator.prototype, 'userAgent', {
       configurable: true,
@@ -111,6 +114,11 @@ export async function installWidgetMocks(page: Page, options: InstallWidgetMockO
       socketBehavior: 'open' as 'open' | 'fail',
     }
 
+    if (newVisitor) {
+      state.conversations = []
+      state.messages = []
+    }
+
     const sessionExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     const buildSessionPayload = () => ({
       session_token: state.sessionToken,
@@ -153,6 +161,8 @@ export async function installWidgetMocks(page: Page, options: InstallWidgetMockO
       if (url.host === widgetHost && url.pathname === '/widget/config' && method === 'GET') {
         return new Response(
           JSON.stringify({
+            quickOptions,
+            privacyNotice,
             workspaceId: 'ws-1',
             workspaceName: 'Support',
             availableTeammates: [
@@ -492,6 +502,9 @@ export async function installWidgetMocks(page: Page, options: InstallWidgetMockO
       // ignore localStorage issues in tests
     }
   }, {
+    newVisitor: options.newVisitor,
+    quickOptions: options.quickOptions,
+    privacyNotice: options.privacyNotice,
     dropMessageAcknowledgments: options.dropMessageAcknowledgments,
     deferSession: options.deferSession,
     widgetHost: WIDGET_HOST,

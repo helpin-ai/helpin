@@ -1,9 +1,10 @@
 import type { UploadAttachment } from './hooks/useAttachmentUploads';
 import { h, render } from 'preact';
-import type { ActiveTeammate, Message, Conversation, WidgetConfig } from './types';
+import type { ActiveTeammate, Message, Conversation, WidgetConfig, WidgetQuickOption } from './types';
 import type { WidgetView } from './components/BottomNav';
 import { ChatWindow } from './components/ChatWindow';
 import { WidgetLauncher } from './components/WidgetLauncher';
+import { LauncherBubble } from './components/LauncherBubble';
 
 export type {
   WidgetAdapter,
@@ -17,6 +18,7 @@ export type {
   PendingAttachment,
   SystemEventType,
   AIReplyKind,
+  WidgetQuickOption,
 } from './types';
 export { SYSTEM_EVENT_TYPES } from './types';
 export { isDefaultWelcomeMessage, resolveWelcomeMessage } from './welcomeMessage';
@@ -60,7 +62,8 @@ export interface MountWidgetOptions {
   onSendMessage?: (content: string, attachmentIds?: string[]) => void;
   onSendMessageFromHome?: (content: string) => void;
   onUploadAttachment?: UploadAttachment;
-  onQuickReply?: (content: string) => void;
+  initialMessage?: string;
+  onQuickReply?: (option: WidgetQuickOption) => void;
   onTyping?: (content: string) => void;
   showPreChatForm?: boolean;
   contactCaptureCompleted?: boolean;
@@ -73,7 +76,9 @@ export interface MountWidgetOptions {
   typingAgentName?: string;
   typingAgentAvatar?: string;
   activeTeammate?: ActiveTeammate;
-  quickReplies?: string[];
+  /** Show the greeting and quick options above the closed launcher. */
+  showLauncherBubble?: boolean;
+  onDismissLauncherBubble?: () => void;
   initialView?: WidgetView;
   showLauncher?: boolean;
   onLauncherClick?: () => void;
@@ -114,6 +119,7 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
     onSendMessage = () => {},
     onSendMessageFromHome = onSendMessage,
     onUploadAttachment,
+    initialMessage,
     onQuickReply = () => {},
     onTyping,
     showPreChatForm = false,
@@ -127,7 +133,8 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
     typingAgentName,
     typingAgentAvatar,
     activeTeammate,
-    quickReplies = [],
+    showLauncherBubble = false,
+    onDismissLauncherBubble = () => {},
     initialView = 'home',
     showLauncher = true,
     onLauncherClick,
@@ -165,6 +172,7 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
       onSendMessage,
       onSendMessageFromHome,
       onUploadAttachment,
+      initialMessage,
       onQuickReply,
       onTyping,
       showPreChatForm,
@@ -178,7 +186,6 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
       typingAgentName,
       typingAgentAvatar,
       activeTeammate,
-      quickReplies,
       initialView,
       connectionStatus,
       onRetryConnection,
@@ -201,6 +208,14 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
       csatSubmitted,
       onCsatSubmit,
     }),
+    showLauncher && showLauncherBubble && !isOpen
+      ? h(LauncherBubble, {
+          config,
+          onOpen: onLauncherClick || onClose,
+          onSelect: onQuickReply,
+          onDismiss: onDismissLauncherBubble,
+        })
+      : null,
     showLauncher
       ? h(WidgetLauncher, {
           onClick: onLauncherClick || onClose,

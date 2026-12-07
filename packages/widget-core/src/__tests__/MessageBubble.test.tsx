@@ -40,6 +40,13 @@ describe('MessageBubble', () => {
     expect(container.querySelector('.helpin-message--ai')).toBeTruthy();
   });
 
+  it('uses the widget logo for AI replies when no avatar is set', () => {
+    const config = { workspaceId: 'w', branding: { primaryColor: '#6366f1', logoUrl: '/um.png', welcomeMessage: '', widgetPosition: 'bottom-right', showBranding: false } } as never;
+    const { container } = render(<MessageBubble message={createMessage({ role: 'ai' })} config={config} />);
+    expect(container.querySelector('img.helpin-message-brand-logo')?.getAttribute('src')).toBe('/um.png');
+    expect(container.querySelector('svg.helpin-message-avatar')).toBeNull();
+  });
+
   it('uses the Helpin mark for AI replies, preserving teammate photos and the welcome logo', () => {
     const ai = render(<MessageBubble message={createMessage({ role: 'ai', senderAvatar: '/old-ai.png' })} />);
     expect(ai.container.querySelector('svg.helpin-message-avatar')).toBeTruthy();

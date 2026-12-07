@@ -1289,6 +1289,29 @@ type WidgetIdentifyRequest struct {
 type WidgetMessageSendData struct {
 	Content       string   `json:"content"`
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	// QuickOptionID routes and tags the conversation this message creates.
+	QuickOptionID string `json:"quick_option_id,omitempty"`
+}
+
+// Limits on widget quick options.
+const (
+	SupportWidgetQuickOptionMax         = 4
+	SupportWidgetQuickOptionLabelMaxLen = 40
+)
+
+// SupportWidgetQuickOption is a widget button that starts a conversation in
+// an inbox with tags. The inbox and tags never leave the server.
+type SupportWidgetQuickOption struct {
+	ID        string   `json:"id"`
+	Label     string   `json:"label"`
+	MailboxID *string  `json:"mailbox_id,omitempty"`
+	TagIDs    []string `json:"tag_ids,omitempty"`
+}
+
+// WidgetQuickOption is the public part of a quick option.
+type WidgetQuickOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 // WidgetTypingData is the payload for typing:start / typing:stop.
@@ -1418,6 +1441,10 @@ type SupportInboxSettings struct {
 	RequireEmailBeforeChat bool   `json:"require_email_before_chat"`
 	RequirePhoneAfterEmail bool   `json:"require_phone_after_email"`
 	WelcomeMessage         string `json:"welcome_message"`
+	// Buttons shown under the greeting that start a routed, tagged conversation.
+	QuickOptions               []SupportWidgetQuickOption `json:"quick_options"`
+	QuickOptionsShowWhenClosed bool                       `json:"quick_options_show_when_closed"`
+	QuickOptionsShowGreeting   bool                       `json:"quick_options_show_greeting"`
 
 	// Optional visitor-facing privacy notice.
 	PrivacyNoticeEnabled bool   `json:"privacy_notice_enabled"`
@@ -1576,6 +1603,8 @@ func DefaultSupportInboxSettings() SupportInboxSettings {
 		RequireEmailBeforeChat:         true,
 		RequirePhoneAfterEmail:         false,
 		WelcomeMessage:                 "Hi there! How can we help you today?",
+		QuickOptionsShowWhenClosed:     true,
+		QuickOptionsShowGreeting:       true,
 		AutoCreateCRMContact:           true,
 		DefaultLifecycleStage:          "subscriber",
 		AutoPromoteToLead:              false,
@@ -1678,6 +1707,9 @@ type UpdateInstallationSettingsRequest struct {
 	RequireEmailBeforeChat          *bool                       `json:"require_email_before_chat,omitempty"`
 	RequirePhoneAfterEmail          *bool                       `json:"require_phone_after_email,omitempty"`
 	WelcomeMessage                  *string                     `json:"welcome_message,omitempty"`
+	QuickOptions                    *[]SupportWidgetQuickOption `json:"quick_options,omitempty"`
+	QuickOptionsShowWhenClosed      *bool                       `json:"quick_options_show_when_closed,omitempty"`
+	QuickOptionsShowGreeting        *bool                       `json:"quick_options_show_greeting,omitempty"`
 	AutoCreateCRMContact            *bool                       `json:"auto_create_crm_contact,omitempty"`
 	DefaultLifecycleStage           *string                     `json:"default_lifecycle_stage,omitempty"`
 	AutoPromoteToLead               *bool                       `json:"auto_promote_to_lead,omitempty"`
@@ -2026,6 +2058,10 @@ type WidgetConfigResponse struct {
 	Availability       WidgetConfigAvailability  `json:"availability"`
 	AvailableTeammates []WidgetActiveTeammate    `json:"availableTeammates,omitempty"`
 	HelpSpaces         []WidgetHelpSpace         `json:"helpSpaces"`
+
+	QuickOptions               []WidgetQuickOption `json:"quickOptions,omitempty"`
+	QuickOptionsShowWhenClosed bool                `json:"quickOptionsShowWhenClosed"`
+	QuickOptionsShowGreeting   bool                `json:"quickOptionsShowGreeting"`
 }
 
 // ── Visitor Context DTOs ─────────────────────────────────────────────

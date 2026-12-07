@@ -1196,6 +1196,52 @@ describe('WidgetManager', () => {
       }));
       expect((widget as any).pendingOutgoingMessages[0].lastSentConnection).toBe(-1);
     });
+
+    it('keeps a quick option across a reload and sends it with the first message', () => {
+      const manager = widget as any;
+      const sent: string[] = [];
+      manager.widgetKey = 'test-key';
+      manager.widgetConfig = { workspaceId: 'ws_test', branding: { primaryColor: '#6366f1' }, features: {}, quickOptions: [{ id: 'opt-sales', label: 'Talk to sales' }] };
+      manager.mountContainer = document.createElement('div');
+      manager.wsConnection = { readyState: MockWebSocket.CLOSED, send: (payload: string) => sent.push(payload), close: vi.fn() };
+
+      manager.render();
+      (mountWidget as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1].onQuickReply({ id: 'opt-sales', label: 'Talk to sales' });
+      expect(manager.isOpen).toBe(true);
+      expect(sent).toHaveLength(0);
+
+      manager.pendingOutgoingMessages = manager.restorePendingOutgoingMessages();
+      manager.wsConnection.readyState = MockWebSocket.OPEN;
+      manager.connectionStatus = 'connected';
+      manager.connectionGeneration = 2;
+      manager.flushPendingOutgoingMessages();
+
+      expect(sent.map((frame) => JSON.parse(frame))).toEqual([
+        { type: 'conversation:new', data: {} },
+        { type: 'message:send', data: { content: 'Talk to sales', quick_option_id: 'opt-sales' } },
+      ]);
+    });
+  });
+
+  describe('launcher bubble', () => {
+    it('waits for the session, hides for returning visitors, and stays dismissed', () => {
+      const manager = widget as any;
+      manager.widgetKey = 'test-key';
+      manager.widgetConfig = { workspaceId: 'ws_test', branding: { primaryColor: '#6366f1' }, features: {}, quickOptions: [{ id: 'opt-sales', label: 'Talk to sales' }] };
+      expect(manager.shouldShowLauncherBubble()).toBe(false);
+      manager.sessionToken = 'session';
+      expect(manager.shouldShowLauncherBubble()).toBe(true);
+      manager.conversations = [{ id: 'conv-1', subject: 'Earlier', status: 'open' }];
+      expect(manager.shouldShowLauncherBubble()).toBe(false);
+      manager.conversations = [];
+      manager.widgetConfig.quickOptionsShowWhenClosed = false;
+      expect(manager.shouldShowLauncherBubble()).toBe(false);
+      manager.widgetConfig.quickOptionsShowWhenClosed = true;
+      manager.open();
+      expect(manager.shouldShowLauncherBubble()).toBe(false);
+      manager.launcherBubbleDismissed = false;
+      expect(manager.shouldShowLauncherBubble()).toBe(false); // remembered for the browser session
+    });
   });
 
   describe('human handoff state', () => {

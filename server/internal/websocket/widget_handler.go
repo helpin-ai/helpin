@@ -25,7 +25,7 @@ type WidgetService interface {
 	TouchWidgetSessionActivity(ctx context.Context, sessionToken string) error
 	GetVisitorConversations(ctx context.Context, workspaceID, anonymousID string) ([]model.SupportConversation, error)
 	ListWidgetConversationMessages(ctx context.Context, workspaceID, conversationID string) ([]model.SupportMessage, error)
-	WidgetCreateMessage(ctx context.Context, sessionToken, content string, attachmentIDs []string) (*model.SupportMessage, error)
+	WidgetCreateMessage(ctx context.Context, sessionToken, content string, attachmentIDs []string, quickOptionID string) (*model.SupportMessage, error)
 	UpgradeWidgetSession(ctx context.Context, sessionToken string, identity model.WidgetIdentityPayload) error
 	RevokeWidgetSession(ctx context.Context, sessionToken string) error
 	ClearSessionConversation(ctx context.Context, sessionToken string) error
@@ -480,7 +480,7 @@ func (h *WidgetHandler) handleConnection(ctx context.Context, conn *websocket.Co
 				continue
 			}
 			previousConversationID := derefStr(client.ConversationID)
-			result, err := h.service.WidgetCreateMessage(ctx, session.SessionToken, content, typed.AttachmentIDs)
+			result, err := h.service.WidgetCreateMessage(ctx, session.SessionToken, content, typed.AttachmentIDs, typed.QuickOptionID)
 			if err != nil {
 				sendWidgetOperationError(ctx, conn, "connection:error", "send_failed", err)
 				continue

@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { HelpSpace } from '@helpin-ai/shared';
-import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon, XIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from './icons';
 import { buildHelpCollectionKey, fetchHelpCollections, type HelpCollection } from './helpApi';
 import { buildHelpCollectionTree } from './helpTree';
 
@@ -105,7 +105,6 @@ export const HelpSpaceView: FunctionComponent<HelpSpaceViewProps> = ({
           <div className="helpin-help-loading-list" role="status" aria-label="Loading collections">
             {[0, 1, 2].map((item) => (
               <div className="helpin-help-link-skeleton" key={item}>
-                <span className="helpin-help-link-skeleton-icon" />
                 <span className="helpin-help-link-skeleton-copy">
                   <span className="helpin-help-link-skeleton-line helpin-help-link-skeleton-line-title" />
                   <span className="helpin-help-link-skeleton-line helpin-help-link-skeleton-line-desc" />
@@ -136,7 +135,6 @@ export const HelpSpaceView: FunctionComponent<HelpSpaceViewProps> = ({
                   className="helpin-help-link"
                   onClick={() => onSelectCollection(buildHelpCollectionKey(node.collection.slug, node.collection.public_id))}
                 >
-                  <FileTextIcon size={20} />
                   <div className="helpin-help-link-text">
                     <span className="helpin-help-link-title">{node.collection.name}</span>
                     <span className="helpin-help-link-desc">

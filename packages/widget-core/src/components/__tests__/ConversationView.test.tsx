@@ -74,7 +74,7 @@ describe('ConversationView attribution', () => {
 });
 
 describe('ConversationView branding', () => {
-  it('places a transparent workspace logo on the configured brand color', () => {
+  it('shows the workspace logo without a brand color fill', () => {
     const config: WidgetConfig = {
       ...baseConfig,
       branding: {
@@ -91,9 +91,9 @@ describe('ConversationView branding', () => {
     const messageLogo = messageAvatar?.querySelector('.helpin-message-brand-logo');
 
     expect(surface).toBeTruthy();
-    expect((surface as HTMLElement | null)?.style.backgroundColor).toBe('rgb(0, 104, 229)');
+    expect((surface as HTMLElement | null)?.style.backgroundColor).toBe('');
     expect(logo?.getAttribute('alt')).toBe('Acme');
-    expect((messageAvatar as HTMLElement | null)?.style.backgroundColor).toBe('rgb(0, 104, 229)');
+    expect((messageAvatar as HTMLElement | null)?.style.backgroundColor).toBe('');
     expect(messageLogo?.getAttribute('alt')).toBe('Acme');
   });
 });

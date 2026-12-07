@@ -7,6 +7,8 @@ import { BrandAttribution } from './BrandAttribution';
 import type { PendingAttachment } from '../types';
 
 interface ComposeBarProps {
+  initialMessage?: string;
+  suggestions?: ComponentChildren;
   notice?: ComponentChildren;
   draftScope?: string;
   onSend: (content: string, attachmentIds?: string[]) => void;
@@ -36,6 +38,8 @@ function formatFileSize(bytes: number): string {
 }
 
 export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
+  initialMessage,
+  suggestions,
   notice,
   draftScope,
   onSend,
@@ -52,7 +56,7 @@ export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
   workspaceId,
   workspaceName,
 }) => {
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialMessage ?? '');
   const previousDraftScope = useRef(draftScope);
   useEffect(() => {
     // Match attachment scoping: assigning a new draft its server ID preserves it.
@@ -99,12 +103,14 @@ export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
       const end = textarea.selectionEnd;
       const newValue = message.slice(0, start) + emoji + message.slice(end);
       setMessage(newValue);
+      onTyping?.(newValue);
       setTimeout(() => {
         textarea.selectionStart = textarea.selectionEnd = start + emoji.length;
         textarea.focus();
       }, 0);
     } else {
       setMessage(message + emoji);
+      onTyping?.(message + emoji);
     }
   };
 
@@ -160,6 +166,7 @@ export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
 
   return (
     <div className="helpin-compose-wrapper">
+      {!message.trim() && pendingAttachments.length === 0 && suggestions}
       {notice}
       <form
         className={`helpin-compose-bar ${isDragOver ? 'helpin-compose-bar--dragover' : ''}`}

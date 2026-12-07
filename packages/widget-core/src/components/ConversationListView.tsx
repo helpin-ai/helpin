@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'preact';
 import type { Conversation, WidgetConfig } from '../types';
-import { MessageSquareIcon, ChevronRightIcon, XIcon, SendIcon } from './icons';
-import { timeAgo } from '../utils';
+import { MessageSquareIcon, XIcon, SendIcon } from './icons';
+import { ConversationItem } from './ConversationItem';
 
 interface ConversationListViewProps {
   config: WidgetConfig;
@@ -70,47 +70,7 @@ export const ConversationListView: FunctionComponent<ConversationListViewProps> 
       </div>
       <div className="helpin-conversations-list helpin-stagger-list">
         {conversations.map((conv) => (
-          <button
-            key={conv.id}
-            className="helpin-conversation-item"
-            onClick={() => onSelectConversation(conv.id)}
-          >
-            <div className="helpin-conversation-item-avatar-wrap">
-              {conv.activeTeammate?.avatarUrl ? (
-                <img
-                  src={conv.activeTeammate.avatarUrl}
-                  alt={conv.activeTeammate.name}
-                  className="helpin-conversation-item-avatar-img"
-                />
-              ) : (
-                <div className="helpin-conversation-item-avatar" style={{ backgroundColor: brandColor }}>
-                  {conv.activeTeammate?.name
-                    ? conv.activeTeammate.name.charAt(0).toUpperCase()
-                    : <MessageSquareIcon size={14} />}
-                </div>
-              )}
-            </div>
-            <div className="helpin-conversation-item-content">
-              <span className={`helpin-conversation-item-preview${conv.unreadCount ? ' helpin-conversation-item-preview--unread' : ''}`}>
-                {conv.lastMessage
-                  ? (conv.lastMessage.length > 50
-                      ? conv.lastMessage.slice(0, 50) + '...'
-                      : conv.lastMessage)
-                  : (conv.subject || 'Untitled conversation')}
-              </span>
-              <span className="helpin-conversation-item-meta">
-                {conv.activeTeammate?.name || companyName}
-                {conv.lastMessageAt && ` \u00B7 ${timeAgo(conv.lastMessageAt)}`}
-              </span>
-            </div>
-            {conv.unreadCount ? (
-              <span className="helpin-conversation-item-badge">
-                {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
-              </span>
-            ) : (
-              <ChevronRightIcon size={16} class="helpin-conversation-item-arrow" />
-            )}
-          </button>
+          <ConversationItem key={conv.id} conversation={conv} fallbackName={companyName} onSelect={onSelectConversation} />
         ))}
       </div>
       <div className="helpin-conversations-new-container">
