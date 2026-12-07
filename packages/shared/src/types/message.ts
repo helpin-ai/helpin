@@ -35,6 +35,8 @@ export interface Message {
   /** One-time automated waiting update after a human handoff. */
   delayedTeamReply?: boolean;
   captureEmail?: boolean;
+  /** Waiting update to display when the contact invitation no longer applies. */
+  waitingMessage?: string;
   sources?: AiSource[];
   aiConfidence?: number;
   /** Visitor vote acknowledged and persisted by the support server. */

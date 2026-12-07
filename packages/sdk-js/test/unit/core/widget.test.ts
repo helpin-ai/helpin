@@ -1967,8 +1967,12 @@ describe('WidgetManager', () => {
 
       (widget as any).anonymousId = 'visitor-id';
       fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
-      await (widget as any).handlePreChatSubmit({ email: 'lead@example.com', phone: '+1234567890' });
+      await (widget as any).handlePreChatSubmit({ email: 'lead@example.com', phone: '' });
 
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+      await (widget as any).handleCaptureEmail('lead@example.com', '+1234567890');
+      expect(emailSpy).toHaveBeenCalledOnce();
+      expect(track).toHaveBeenCalledOnce();
       expect(emailSpy).toHaveBeenCalledWith('lead@example.com');
       expect(localStorage.setItem).toHaveBeenCalledWith('helpin_prechat_test-key', '1');
       expect(track).toHaveBeenCalledWith('lead', { email: 'lead@example.com' });

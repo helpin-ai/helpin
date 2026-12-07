@@ -67,7 +67,7 @@ export interface MountWidgetOptions {
   onTyping?: (content: string) => void;
   showPreChatForm?: boolean;
   contactCaptureCompleted?: boolean;
-  onCaptureEmail?: (email: string) => Promise<void>;
+  onCaptureEmail?: (email: string, phone?: string) => Promise<void>;
   onPreChatSubmit?: (data: { phone: string; email: string }) => void | Promise<void>;
   isTyping?: boolean;
   isAIThinking?: boolean;
@@ -124,7 +124,7 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
     onTyping,
     showPreChatForm = false,
     contactCaptureCompleted = false,
-    onPreChatSubmit = () => {},
+    onPreChatSubmit,
     onCaptureEmail,
     isTyping = false,
     isAIThinking = false,

@@ -615,7 +615,7 @@ describe('ChatWindow', () => {
     expect(queryByText('Talk to a person')).toBeNull();
   });
 
-  it('asks for contact details only after handoff is requested and escalates after the choice', async () => {
+  it('collects required contact details before a requested handoff', async () => {
     const onPreChatSubmit = vi.fn();
     const onEscalateToHuman = vi.fn();
     const { getByText, queryByPlaceholderText, getByPlaceholderText } = render(
@@ -628,6 +628,7 @@ describe('ChatWindow', () => {
             aiFirst: true,
             showTalkToHuman: true,
             preChatForm: true,
+            forceIdentify: true,
             requirePhone: false,
           },
         }}

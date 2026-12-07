@@ -1,4 +1,4 @@
-import { FunctionComponent } from 'preact';
+import { ComponentChildren, Fragment, FunctionComponent } from 'preact';
 import { useRef, useLayoutEffect, useState } from 'preact/hooks';
 import type { Message, WidgetConfig } from '../types';
 import { MessageBubble } from './MessageBubble';
@@ -6,6 +6,9 @@ import { compareMessageOrder } from '@helpin-ai/shared';
 
 interface MessageListProps {
   messages: Message[];
+  followUp?: ComponentChildren;
+  followUpMessageId?: string;
+  followUpStartedAt?: string;
   showDateSeparators?: boolean;
   config?: WidgetConfig;
   onImageClick?: (src: string, alt: string) => void;
@@ -17,10 +20,14 @@ type MessageListSnapshot = {
   lastKey: string | null;
   lastContent: string;
   lastWasStreaming: boolean;
+  hasFollowUp: boolean;
 };
 
 export const MessageList: FunctionComponent<MessageListProps> = ({
   messages: allMessages,
+  followUp,
+  followUpMessageId,
+  followUpStartedAt,
   showDateSeparators = true,
   config,
   onImageClick,
@@ -29,6 +36,21 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
   const messages = allMessages.filter(message => !message.isInternal
     && (!message.systemEventType || ['teammate_joined', 'delayed_team_reply'].includes(message.systemEventType)))
     .sort((a, b) => compareMessageOrder(a.createdAt, a.id, b.createdAt, b.id));
+  // Delayed notices have a message ID. For ordinary handoffs, use the public
+  // reply or the visitor's last message at handoff if no reply was posted.
+  const handoffTime = Date.parse(followUpStartedAt || '');
+  const anchorKey = useRef<string>();
+  const followUpAnchor = followUp && (
+    messages.find(message => message.id === followUpMessageId)
+    || messages.find(message => (message.clientId || message.id) === anchorKey.current)
+    || [...messages].reverse().find(message => {
+      if (message.id === '__intro__' || message.systemEventType === 'teammate_joined') return false;
+      return message.role === 'ai' || message.role === 'system' || Date.parse(message.createdAt) <= handoffTime;
+    }) || messages.find(message => message.id !== '__intro__') || messages[0]
+  );
+  useLayoutEffect(() => {
+    anchorKey.current = followUpAnchor ? followUpAnchor.clientId || followUpAnchor.id : undefined;
+  }, [followUpAnchor]);
   const listRef = useRef<HTMLDivElement>(null);
   const isInitialMount = useRef(true);
   const isNearBottomRef = useRef(true);
@@ -75,6 +97,7 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
     const lastKey = lastMessage ? lastMessage.clientId || lastMessage.id : null;
     const currentSnapshot: MessageListSnapshot = {
       count: messages.length,
+      hasFollowUp: Boolean(followUp),
       lastKey,
       lastContent: lastMessage?.content || '',
       lastWasStreaming: Boolean(lastMessage?.isStreaming),
@@ -105,13 +128,14 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
 
     // Reconciliation only changes the server id and delivery state of the same
     // keyed bubble. It should not move the thread a second time.
-    if (!messageWasAppended && !streamingReplyAdvanced) return;
+    const followUpAppeared = currentSnapshot.hasFollowUp && !previousSnapshot?.hasFollowUp;
+    if (!messageWasAppended && !streamingReplyAdvanced && !followUpAppeared) return;
     if (visitorJustSent || isNearBottomRef.current) {
       scrollToLatest();
     } else if (messageWasAppended) {
       setShowJumpToLatest(true);
     }
-  }, [messages]);
+  }, [messages, followUp]);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -162,6 +186,36 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
     return `incoming:${message.senderName || config?.workspaceName || 'Support Agent'}`;
   };
 
+  const rows = messages.map((message, idx) => {
+    const dateSeparator = getDateSeparator(message.createdAt, idx);
+    // Consecutive = same sender identity for incoming messages.
+    const prev = idx > 0 ? messages[idx - 1] : null;
+    const isFirstInGroup = !prev
+      || getSenderGroupKey(prev) !== getSenderGroupKey(message)
+      || !!dateSeparator;
+    return (
+      <div key={`message-${message.clientId || message.id}`}>
+        {dateSeparator && (
+          <div className="helpin-date-separator">
+            <span>{dateSeparator}</span>
+          </div>
+        )}
+        <MessageBubble
+          message={message}
+          config={config}
+          isFirstInGroup={isFirstInGroup}
+          onImageClick={onImageClick}
+          onAnswerFeedback={message.id === latestFeedbackMessageId ? onAnswerFeedback : undefined}
+        />
+      </div>
+    );
+  });
+  // Keep the form mounted when a delayed notice becomes its new anchor.
+  if (followUp) {
+    const index = followUpAnchor ? messages.indexOf(followUpAnchor) + 1 : rows.length;
+    rows.splice(index, 0, <Fragment key="follow-up">{followUp}</Fragment>);
+  }
+
   return (
     <div className="helpin-message-list-shell">
       <div
@@ -171,30 +225,7 @@ export const MessageList: FunctionComponent<MessageListProps> = ({
         aria-label="Messages"
         onScroll={handleScroll}
       >
-      {messages.map((message, idx) => {
-        const dateSeparator = getDateSeparator(message.createdAt, idx);
-        // Consecutive = same sender identity for incoming messages.
-        const prev = idx > 0 ? messages[idx - 1] : null;
-        const isFirstInGroup = !prev
-          || getSenderGroupKey(prev) !== getSenderGroupKey(message)
-          || !!dateSeparator;
-        return (
-          <div key={message.clientId || message.id}>
-            {dateSeparator && (
-              <div className="helpin-date-separator">
-                <span>{dateSeparator}</span>
-              </div>
-            )}
-            <MessageBubble
-              message={message}
-              config={config}
-              isFirstInGroup={isFirstInGroup}
-              onImageClick={onImageClick}
-              onAnswerFeedback={message.id === latestFeedbackMessageId ? onAnswerFeedback : undefined}
-            />
-          </div>
-        );
-      })}
+        {rows}
       </div>
       {showJumpToLatest && (
         <button type="button" className="helpin-jump-to-latest" onClick={scrollToLatest}>
