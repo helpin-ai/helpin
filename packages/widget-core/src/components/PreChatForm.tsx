@@ -24,7 +24,7 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
   const brandColor = config.branding?.primaryColor || '#6366f1';
 
   const notifications = purpose === 'reply-notifications';
-  const emailTitle = notifications ? 'Get replies by email if you leave' : 'Enter your email';
+  const emailTitle = notifications ? 'We’ll reply by email if you leave.' : 'Enter your email';
 
   useEffect(() => {
     if (!notifications && typeof formRef.current?.scrollIntoView === 'function') {
