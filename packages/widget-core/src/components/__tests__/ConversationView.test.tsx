@@ -170,7 +170,7 @@ describe('ConversationView escalation email capture', () => {
       messages: [reply, followUp],
     });
     const list = getByRole('list', { name: 'Messages' });
-    const field = getByRole('textbox', { name: 'Get replies by email' });
+    const field = getByRole('textbox', { name: 'Get replies by email if you leave' });
     expect(list.contains(field)).toBe(true);
     expect(getByText(reply.content).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(field.compareDocumentPosition(getByText(followUp.content)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -359,7 +359,7 @@ describe('delayed team reply contact capture', () => {
     };
     const handoff: Message = { ...delayed, id: 'handoff', content: 'I’ve passed this to the team.', delayedTeamReply: false, createdAt: '2026-01-01T10:00:00Z' };
     const view = render(<ConversationView {...props} messages={[handoff]} />);
-    const textbox = () => view.getByRole('textbox', { name: 'Get replies by email' }) as HTMLInputElement;
+    const textbox = () => view.getByRole('textbox', { name: 'Get replies by email if you leave' }) as HTMLInputElement;
     expect(document.activeElement).not.toBe(textbox());
     fireEvent.input(textbox(), { target: { value: 'visitor@example.com' } });
     view.rerender(<ConversationView {...props} messages={[handoff, delayed]} />);
@@ -390,14 +390,14 @@ describe('delayed team reply contact capture', () => {
     const human: Message = { ...delayed, id: 'human', role: 'agent', delayedTeamReply: false, captureEmail: false };
     const props = { config: handoffConfig, conversation: { id: 'c1', subject: '', status: 'open', handoffState: 'live' as const }, onCaptureEmail: async () => {}, onSendMessage: () => {}, onBack: () => {} };
     const { getByRole, queryByRole, rerender } = render(<ConversationView {...props} messages={[delayed]} />);
-    const field = getByRole('textbox', { name: 'Get replies by email' });
+    const field = getByRole('textbox', { name: 'Get replies by email if you leave' });
     fireEvent.input(field, {target:{value:'draft@example.com'}});
-    expect(getByRole('textbox', { name: 'Get replies by email' })).toBeTruthy();
+    expect(getByRole('textbox', { name: 'Get replies by email if you leave' })).toBeTruthy();
     rerender(<ConversationView {...props} messages={[delayed, human]} />);
-    expect(getByRole('textbox', { name: 'Get replies by email' })).toBe(field);
+    expect(getByRole('textbox', { name: 'Get replies by email if you leave' })).toBe(field);
     expect((field as HTMLInputElement).value).toBe('draft@example.com');
     rerender(<ConversationView {...props} messages={[delayed]} transcriptEmail="known@example.com" />);
-    expect(queryByRole('textbox', { name: 'Get replies by email' })).toBeNull();
+    expect(queryByRole('textbox', { name: 'Get replies by email if you leave' })).toBeNull();
   });
   it('waits for saved identity and never sends a transcript or escalates again', async () => {
     let confirm!: () => void;
@@ -405,7 +405,7 @@ describe('delayed team reply contact capture', () => {
     const transcript = vi.fn();
     const escalate = vi.fn();
     const { getByRole, queryByText } = render(<ConversationView config={handoffConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'live' }} messages={[delayed]} onCaptureEmail={save} onRequestTranscript={transcript} onEscalateToHuman={escalate} onSendMessage={() => {}} onBack={() => {}} />);
-    fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
+    fireEvent.input(getByRole('textbox', { name: 'Get replies by email if you leave' }), { target: { value: 'visitor@example.com' } });
     fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
     expect(save).toHaveBeenCalledWith('visitor@example.com');
     expect(queryByText(/You’ll get replies by email/)).toBeNull();
@@ -416,10 +416,10 @@ describe('delayed team reply contact capture', () => {
   });
   it('retains the form and shows an error if identity save fails', async () => {
     const { getByRole } = render(<ConversationView config={handoffConfig} conversation={{ id: 'c1', subject: '', status: 'open', handoffState: 'live' }} messages={[delayed]} onCaptureEmail={async () => { throw new Error('failed'); }} onSendMessage={() => {}} onBack={() => {}} />);
-    fireEvent.input(getByRole('textbox', { name: 'Get replies by email' }), { target: { value: 'visitor@example.com' } });
+    fireEvent.input(getByRole('textbox', { name: 'Get replies by email if you leave' }), { target: { value: 'visitor@example.com' } });
     fireEvent.submit(getByRole('button', { name: 'Notify me' }).closest('form')!);
     await waitFor(() => expect(getByRole('alert').textContent).toContain('Try again'));
-    expect(getByRole('textbox', { name: 'Get replies by email' })).toBeTruthy();
+    expect(getByRole('textbox', { name: 'Get replies by email if you leave' })).toBeTruthy();
   });
 });
 
