@@ -2,7 +2,7 @@
 
 This is the working plan for adding quick-option buttons to the chat widget. Today the widget opens with a greeting and leaves visitors to work out what to type. Workspaces will configure a few buttons, such as **Talk to sales** or **Partnerships and affiliates**. Visitors see them above the launcher before they open the widget and again under the greeting once it's open. A click starts a conversation that is already in the right inbox and tagged.
 
-Phase 1 is in progress. Phases 2 and 3 get their own detailed plans once phase 1 ships.
+Phase 1 is built on `feat/widget-quick-options`. Phases 2 and 3 get their own detailed plans once phase 1 ships.
 
 ## What exists today
 
@@ -46,18 +46,20 @@ Checked against `develop` on 2026-12-05.
 
 ### Checklist
 
-- [ ] **Settings.** Add `quick_options` (list of `{id, label, mailbox_id, tag_ids}`) and `quick_options_show_when_closed` to `SupportInboxSettings`, its patch DTO and the merge. On save, assign IDs to new options and keep existing IDs stable. Reject more than 4 options, empty labels and labels over 40 characters, and inbox or tag IDs that don't belong to the workspace.
-- [ ] **Public config.** Expose `{id, label}` and the toggle through `buildWidgetConfigResponse` and the shared `widget-config.ts` type. Inbox and tag IDs stay on the server.
-- [ ] **Server routing.** Add an optional `quick_option_id` to `WidgetMessageSendData`.
+- [x] **Settings.** Add `quick_options` (list of `{id, label, mailbox_id, tag_ids}`) and `quick_options_show_when_closed` to `SupportInboxSettings`, its patch DTO and the merge. Keep option IDs stable across saves. Reject more than 4 options, empty labels and labels over 40 characters, and inbox or tag IDs that don't belong to the workspace.
+  - The editor creates each option's UUID, because settings autosave never reloads the form from the response. The server keeps a valid, unrepeated UUID and replaces anything else.
+  - Only inboxes and tags that are new compared with the saved options are checked. One archived or deleted after it was saved doesn't block unrelated saves; sending skips it.
+- [x] **Public config.** Expose `{id, label}` and the toggle through `buildWidgetConfigResponse` and the shared `widget-config.ts` type. Inbox and tag IDs stay on the server.
+- [x] **Server routing.** Add an optional `quick_option_id` to `WidgetMessageSendData`.
   - When `WidgetCreateMessage` creates a new conversation, look the option up in the stored settings and pass its inbox to `maybeApplyMailboxRoutingForChannel` as the explicit inbox. If that inbox is missing or inactive, fall back to default routing instead of failing the message.
   - After the conversation is created, add the option's tags and skip any that no longer exist.
   - Ignore the ID on existing conversations and when it's unknown.
-- [ ] **Escalation.** In `resolveEscalationMailbox`, keep the current inbox when it is active and isn't the shared or default inbox, before asking triage. This is the same rule auto-move already follows. It also changes escalation for conversations a teammate or an email address put in a specific inbox, which now stay there too. Add tests for both branches.
-- [ ] **SDK.** Carry `quickOptionId` through `handleSendMessage` and `PendingOutgoingMessage`, including the session-storage copy, so routing survives a reconnect or reload. A pill click starts a new conversation.
-- [ ] **Widget open state.** Change `QuickReplies` to take `{id, label}[]` and stacked styling, and render it in `ConversationView` while there's no visitor message.
-- [ ] **Widget closed state.** Add a bubble next to `WidgetLauncher` with the avatar, the greeting (via `resolveWelcomeMessage`), the pills and a dismiss button. Store the dismissal in session storage. Make it keyboard reachable and label it for screen readers.
-- [ ] **Admin.** Add a quick-options editor under the welcome message in `ChatGeneralTab`, with label, inbox and tags reusing the `MacroActionsEditor` pickers, plus the toggle. Show the pills in `WidgetPreview`.
-- [ ] **Tests.**
+- [x] **Escalation.** In `resolveEscalationMailbox`, keep the current inbox when it is active and isn't the shared or default inbox, before asking triage. This is the same rule auto-move already follows. It also changes escalation for conversations a teammate or an email address put in a specific inbox, which now stay there too. Add tests for both branches.
+- [x] **SDK.** Carry `quickOptionId` through `handleSendMessage` and `PendingOutgoingMessage`, including the session-storage copy, so routing survives a reconnect or reload. A pill click starts a new conversation.
+- [x] **Widget open state.** Change `QuickReplies` to take `{id, label}[]` and stacked styling, and render it in `ConversationView` while there's no visitor message.
+- [x] **Widget closed state.** Add a bubble next to `WidgetLauncher` with the avatar, the greeting (via `resolveWelcomeMessage`), the pills and a dismiss button. Store the dismissal in session storage. Make it keyboard reachable and label it for screen readers.
+- [x] **Admin.** Add a quick-options editor under the welcome message in `ChatGeneralTab`, with label, inbox and tags reusing the `MacroActionsEditor` pickers, plus the toggle. Show the pills in `WidgetPreview`.
+- [x] **Tests.**
   - Go: settings validation; routing for a known option, an unknown ID and an archived inbox; the escalation rule.
   - widget-core: pill clicks in the open view and in the closed bubble; pills hiding after the first message.
   - sdk-js: `quick_option_id` reaches `message:send` after a reconnect.

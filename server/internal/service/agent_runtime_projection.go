@@ -109,9 +109,9 @@ type AgentRuntimeProjectionService struct {
 	playbookExecution   atomic.Pointer[CRMPlaybookExecutionService]
 	// a2aProjector is attached after the NATS consumer may already run.
 	a2aProjector atomic.Pointer[ExternalA2AService]
-	// supportChatPauseHook is set after the NATS consumer may already be
+	// supportChatRunHook is set after the NATS consumer may already be
 	// running, so access is atomic.
-	supportChatPauseHook atomic.Pointer[supportChatPauseHookFunc]
+	supportChatRunHook atomic.Pointer[supportChatRunHookFunc]
 	wsPublisher          websocket.EventPublisher
 	appID                string
 	eventProtocol        string
@@ -207,16 +207,12 @@ func (s *AgentRuntimeProjectionService) SetWebSocketPublisher(wsPublisher websoc
 	return s
 }
 
-// SetRunFinalizers wires the product side-effect finalizers dispatched when a
-// delegated run transitions into a terminal status.
-// SetSupportChatPauseHook wires the support chat lifecycle callback invoked
-// after a run pauses awaiting the next user message (turn settlement check,
-// thinking indicator, deferred-message drain).
-type supportChatPauseHookFunc = func(context.Context, *model.AgentRun)
+// Support chat settles customer turns after a user-message pause or a failed run.
+type supportChatRunHookFunc = func(context.Context, *model.AgentRun)
 
-func (s *AgentRuntimeProjectionService) SetSupportChatPauseHook(hook supportChatPauseHookFunc) *AgentRuntimeProjectionService {
+func (s *AgentRuntimeProjectionService) SetSupportChatRunHook(hook supportChatRunHookFunc) *AgentRuntimeProjectionService {
 	if s != nil && hook != nil {
-		s.supportChatPauseHook.Store(&hook)
+		s.supportChatRunHook.Store(&hook)
 	}
 	return s
 }
@@ -1029,8 +1025,8 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 	if isTerminalAgentRunStatus(run.Status) && s.attentionNotifier != nil {
 		settlementErr = errors.Join(settlementErr, s.attentionNotifier.MarkAgentAttentionResolved(ctx, run.WorkspaceID, run.ID))
 	}
-	if hookPtr := s.supportChatPauseHook.Load(); hookPtr != nil && event.Type == agentruntime.EventRunPaused &&
-		run.Status == model.AgentRunStatusPaused && run.PauseReason == model.AgentRunPauseReasonUserMessage {
+	pausedForVisitor := event.Type == agentruntime.EventRunPaused && run.Status == model.AgentRunStatusPaused && run.PauseReason == model.AgentRunPauseReasonUserMessage
+	if hookPtr := s.supportChatRunHook.Load(); hookPtr != nil && run.TargetType == "support_conversation" && (pausedForVisitor || run.Status == model.AgentRunStatusFailed) {
 		hook := *hookPtr
 		runCopy := *run
 		go func() {
@@ -1038,7 +1034,7 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 			defer cancel()
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					slog.Error("support chat pause hook panic", "panic", recovered)
+					slog.Error("support chat run hook panic", "panic", recovered)
 				}
 			}()
 			hook(hookCtx, &runCopy)

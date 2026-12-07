@@ -2829,7 +2829,6 @@ a.helpin-source-item:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5px;
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -3163,28 +3162,126 @@ a.helpin-source-item:focus-visible {
   text-align: center;
 }
 
-/* Quick Replies */
+/* Quick options: stacked full-width pills under the greeting, tinted with the launcher color inline */
 .helpin-quick-replies {
   padding: 8px 16px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
 }
 
+.helpin-compose-wrapper > .helpin-quick-replies {
+  padding-inline: 0;
+}
+
 .helpin-quick-reply {
-  padding: 6px 12px;
-  border: 1px solid var(--helpin-border);
-  border-radius: 16px;
-  background: white;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--helpin-bg-muted);
+  color: var(--helpin-fg);
   font-family: inherit;
   font-size: 13px;
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: filter 0.2s;
 }
 
 .helpin-quick-reply:hover {
-  border-color: var(--helpin-color-primary);
-  background: var(--helpin-bg-muted);
+  filter: brightness(0.96);
+}
+
+.helpin-quick-reply:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* Neutral circle behind a logo that would blend into the background (set by LogoImg) */
+.helpin-logo-fill {
+  box-sizing: border-box;
+  padding: 12%;
+  border-radius: 50%;
+}
+
+.helpin-logo-fill--light {
+  background: #e9edf3;
+}
+
+.helpin-logo-fill--dark {
+  background: #303640;
+}
+
+/* Greeting and quick options above the closed launcher */
+.helpin-launcher-bubble {
+  position: fixed;
+  bottom: 92px;
+  right: 20px;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 999999;
+}
+
+.helpin-launcher-bubble--left {
+  left: 20px;
+  right: auto;
+}
+
+.helpin-launcher-bubble .helpin-quick-replies {
+  padding: 0;
+}
+
+.helpin-launcher-bubble .helpin-quick-reply {
+  box-shadow: var(--helpin-shadow-lg);
+}
+
+.helpin-launcher-bubble-greeting {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--helpin-border);
+  border-radius: var(--helpin-radius-xl);
+  background: var(--helpin-card-bg);
+  color: var(--helpin-fg);
+  box-shadow: var(--helpin-shadow-lg);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.helpin-launcher-bubble-avatar {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.helpin-launcher-bubble-dismiss {
+  align-self: flex-end;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--helpin-border);
+  border-radius: 50%;
+  background: var(--helpin-card-bg);
+  color: var(--helpin-fg-muted);
+  box-shadow: var(--helpin-shadow-lg);
+  cursor: pointer;
+}
+
+@media (max-width: 479px) {
+  .helpin-launcher-bubble {
+    display: none;
+  }
 }
 
 /* Sender header above a reply bubble aligned with the thread edge. */
@@ -3207,7 +3304,6 @@ a.helpin-source-item:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
   overflow: hidden;
   box-sizing: border-box;
 }

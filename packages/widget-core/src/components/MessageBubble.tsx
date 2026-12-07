@@ -1,5 +1,6 @@
 import { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { LogoImg } from './LogoImg';
 import type { Message, Attachment, WidgetConfig } from '../types';
 import { renderMarkdown, sanitizeUrl } from '../utils/markdownRenderer';
 import { AskAgentAvatar } from './AskAgentAvatar';
@@ -308,16 +309,18 @@ export const MessageBubble: FunctionComponent<MessageBubbleProps> = ({
           {isFirstInGroup && (
             <div className="helpin-message-agent-header">
               {isWorkspaceBrandAvatar ? (
-                <span
-                  className="helpin-message-avatar helpin-message-avatar--brand"
-                  style={{ backgroundColor: config?.branding?.primaryColor || '#6366f1' }}
-                >
-                  <img src={agentAvatar} alt={displayName} className="helpin-message-brand-logo" />
+                <span className="helpin-message-avatar helpin-message-avatar--brand">
+                  <LogoImg src={agentAvatar!} alt={displayName} className="helpin-message-brand-logo" colorScheme={config?.branding?.colorScheme} />
+                </span>
+              ) : isAI && !config?.branding?.avatarUrl && config?.branding?.logoUrl ? (
+                // Same fallback as the conversation header: the brand logo before the built-in AI mark.
+                <span className="helpin-message-avatar helpin-message-avatar--brand">
+                  <LogoImg src={config.branding.logoUrl} alt={displayName} className="helpin-message-brand-logo" colorScheme={config.branding.colorScheme} />
                 </span>
               ) : isAI && !config?.branding?.avatarUrl ? (
                 <AskAgentAvatar />
               ) : agentAvatar ? (
-                <img src={agentAvatar} alt={displayName} className="helpin-message-avatar" />
+                <LogoImg src={agentAvatar} alt={displayName} className="helpin-message-avatar" colorScheme={config?.branding?.colorScheme} />
               ) : displayName ? (
                 <span className="helpin-message-avatar-placeholder">
                   {displayName.charAt(0).toUpperCase()}

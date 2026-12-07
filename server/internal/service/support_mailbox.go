@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -120,6 +121,8 @@ func (s *SupportInboxService) loadConversationUnscoped(ctx context.Context, work
 	return s.conversationRepo.GetByID(ctx, workspaceID, conversationID, "", model.RoleOwner)
 }
 
+var errMailboxUnavailable = errors.New("mailbox not found")
+
 func (s *SupportInboxService) sanitizeMailboxSelection(ctx context.Context, workspaceID string, mailboxID *string) (*string, *model.SupportMailbox, error) {
 	if mailboxID == nil || strings.TrimSpace(*mailboxID) == "" {
 		return nil, nil, nil
@@ -133,7 +136,7 @@ func (s *SupportInboxService) sanitizeMailboxSelection(ctx context.Context, work
 		return nil, nil, err
 	}
 	if mailbox == nil || !mailbox.Active {
-		return nil, nil, fmt.Errorf("mailbox not found")
+		return nil, nil, errMailboxUnavailable
 	}
 	return &trimmed, mailbox, nil
 }

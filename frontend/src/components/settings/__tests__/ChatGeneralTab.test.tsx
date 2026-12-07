@@ -119,6 +119,9 @@ describe('ChatGeneralTab', () => {
     await act(async () => { csat!.click() })
     await act(async () => { vi.advanceTimersByTime(2000) })
     expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0]).not.toHaveProperty('quick_options')
+    expect(save.mock.calls[0][0]).not.toHaveProperty('quick_options_show_when_closed')
+    expect(save.mock.calls[0][0]).not.toHaveProperty('quick_options_show_greeting')
     expect(save.mock.calls[0][0]).toMatchObject({
       csat_enabled: true,
       welcome_message: 'Hi there, how can we help?',
@@ -127,6 +130,24 @@ describe('ChatGeneralTab', () => {
       email_handoff_message: 'Our team will reply here.',
       email_handoff_message_after_hours: 'Our team will reply when we reopen.',
     })
+  })
+
+  it('saves an option edit once and omits it from later unrelated saves', async () => {
+    const option = { id: 'sales', label: 'Sales' }
+    chatSettings.data = { settings: { ...savedSettings(), quick_options: [option] }, allowed_origins: [], widget_key: 'key' }
+    await renderTab()
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Option 1 label"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Talk to sales')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    expect(save.mock.calls[0][0].quick_options).toEqual([{ ...option, label: 'Talk to sales' }])
+    expect(save.mock.calls[0][0]).not.toHaveProperty('quick_options_show_when_closed')
+    await act(async () => { container.querySelector<HTMLButtonElement>('#quick-options-show-when-closed')!.click() })
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    expect(save.mock.calls[1][0].quick_options_show_when_closed).toBe(false)
+    expect(save.mock.calls[1][0]).not.toHaveProperty('quick_options')
   })
 
   it('passes the saved assistant identity and live name edits to the preview', async () => {

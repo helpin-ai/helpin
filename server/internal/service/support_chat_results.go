@@ -18,9 +18,8 @@ import (
 
 const supportChatNudgeContent = "System correction: you ended your turn without responding to the visitor. Finish with exactly one appropriate action: send_support_reply for a reply, escalate_to_human for a genuine inquiry needing a teammate, or skip_support_reply for spam/notifications needing no reply. Do not stop without a terminal tool outcome."
 
-// OnSupportChatRunPaused runs after the projection persists a chat run's
-// pause. Cheap no-op for non-support-chat runs.
-func (s *SupportChatService) OnSupportChatRunPaused(ctx context.Context, run *model.AgentRun) {
+// OnSupportChatRunStateChanged settles a customer turn after its run pauses or fails.
+func (s *SupportChatService) OnSupportChatRunStateChanged(ctx context.Context, run *model.AgentRun) {
 	if s == nil || run == nil || strings.TrimSpace(run.TargetType) != "support_conversation" {
 		return
 	}
@@ -30,6 +29,12 @@ func (s *SupportChatService) OnSupportChatRunPaused(ctx context.Context, run *mo
 	conversationID := strings.TrimSpace(derefString(run.ConversationID))
 	if conversationID == "" {
 		conversationID = strings.TrimSpace(run.TargetID)
+	}
+	if run.Status == model.AgentRunStatusFailed {
+		if err := s.recoverFailedSupportTurn(ctx, run); err != nil {
+			slog.ErrorContext(ctx, "support chat failed-run recovery", "run_id", run.ID, "error", err)
+		}
+		return
 	}
 	if run.PauseReason != model.AgentRunPauseReasonUserMessage {
 		return
@@ -267,6 +272,18 @@ func (s *SupportChatService) SweepSupportChat(ctx context.Context, staleAfter ti
 	}
 	if err := s.sweepAcknowledgedSupportTurns(ctx, staleAfter, limit); err != nil {
 		return err
+	}
+	if s.runRepo == nil {
+		return nil
+	}
+	failed, err := s.runRepo.ListFailedUnansweredSupportRuns(ctx, time.Now().Add(-staleAfter), limit)
+	if err != nil {
+		return err
+	}
+	for i := range failed {
+		if err := s.recoverFailedSupportTurn(ctx, &failed[i]); err != nil {
+			slog.ErrorContext(ctx, "support chat failed-run recovery", "run_id", failed[i].ID, "error", err)
+		}
 	}
 	return s.sweepClosableSupportChatRuns(ctx, staleAfter, limit)
 }

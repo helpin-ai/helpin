@@ -12,6 +12,10 @@ interface WidgetPreviewProps {
   launcherPosition: string;
   launcherIcon: string;
   welcomeMessage: string;
+  quickOptions?: WidgetConfig['quickOptions'];
+  /** Show the greeting and options above the launcher while the preview is closed. */
+  showQuickOptionsWhenClosed?: boolean;
+  showQuickOptionsGreeting?: boolean;
   workspaceName?: string;
   aiDisplayName?: string;
   avatarUrl?: string;
@@ -48,6 +52,9 @@ export function WidgetPreview({
   launcherPosition,
   launcherIcon,
   welcomeMessage,
+  quickOptions,
+  showQuickOptionsWhenClosed = false,
+  showQuickOptionsGreeting = true,
   workspaceName = 'Your Company',
   aiDisplayName,
   avatarUrl,
@@ -113,9 +120,12 @@ export function WidgetPreview({
           replyTimeText: 'We typically reply in a few minutes',
         },
         helpSpaces,
+        quickOptions,
+        quickOptionsShowGreeting: showQuickOptionsGreeting,
       },
       isOpen,
       showLauncher: !bare,
+      showLauncherBubble: showQuickOptionsWhenClosed && Boolean(quickOptions?.length),
       onClose: () => setIsOpen(false),
       onLauncherClick: () => setIsOpen((open) => !open),
       initialView,
@@ -125,7 +135,7 @@ export function WidgetPreview({
       isAIThinking,
       onSendMessage,
     });
-  }, [privacyNotice, initialView, brandColor, showBranding, launcherPosition, launcherIcon, welcomeMessage, workspaceName, aiDisplayName, avatarUrl, workspaceLogoUrl, colorScheme, buttonColor, buttonIconColor, logoUrl, isOpen, helpSpaces, availability, aiFirst, showTalkToHuman, escalationMessage, widgetKey, host, messages, isAIThinking, onSendMessage, bare]);
+  }, [privacyNotice, initialView, brandColor, showBranding, launcherPosition, launcherIcon, welcomeMessage, quickOptions, showQuickOptionsWhenClosed, showQuickOptionsGreeting, workspaceName, aiDisplayName, avatarUrl, workspaceLogoUrl, colorScheme, buttonColor, buttonIconColor, logoUrl, isOpen, helpSpaces, availability, aiFirst, showTalkToHuman, escalationMessage, widgetKey, host, messages, isAIThinking, onSendMessage, bare]);
 
   // Unmount only when the React component itself unmounts
   useEffect(() => {
@@ -178,6 +188,12 @@ export function WidgetPreview({
           height: 56px;
           bottom: 16px;
           ${positionSide}: 16px;
+          left: ${positionSide === 'left' ? '16px' : 'auto'};
+          right: ${positionSide === 'right' ? '16px' : 'auto'};
+        }
+        /* The panel contains fixed elements, so place the bubble above the preview launcher. */
+        .widget-preview-panel .helpin-launcher-bubble {
+          bottom: 84px;
           left: ${positionSide === 'left' ? '16px' : 'auto'};
           right: ${positionSide === 'right' ? '16px' : 'auto'};
         }

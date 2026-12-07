@@ -5,7 +5,7 @@ export { SYSTEM_EVENT_TYPES } from './types/message';
 export type { Organization } from './types/organization';
 export type { User } from './types/user';
 export type { Workspace, WorkspaceBranding } from './types/workspace';
-export type { WidgetConfig, HelpSpace, ReplyTimePreset } from './types/widget-config';
+export type { WidgetConfig, WidgetQuickOption, HelpSpace, ReplyTimePreset } from './types/widget-config';
 export {
   REPLY_TIME_PRESETS,
   REPLY_TIME_CUSTOM_MINUTES_MIN,

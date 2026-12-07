@@ -3,7 +3,6 @@ import type { Message, WidgetConfig } from '../types';
 import { MessageList } from './MessageList';
 import { ComposeBar } from './ComposeBar';
 import { TypingIndicator } from './TypingIndicator';
-import { QuickReplies } from './QuickReplies';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
 import { MessageSquareIcon, CircleHelpIcon } from './icons';
 
@@ -11,10 +10,8 @@ interface MessagesViewProps {
   config: WidgetConfig;
   messages: Message[];
   onSendMessage: (content: string) => void;
-  onQuickReply: (content: string) => void;
   onStartConversation: () => void;
   isTyping?: boolean;
-  quickReplies?: string[];
   hasConversation: boolean;
   connectionStatus?: 'idle' | 'connecting' | 'connected' | 'disconnected' | 'failed';
 }
@@ -23,10 +20,8 @@ export const MessagesView: FunctionComponent<MessagesViewProps> = ({
   config,
   messages,
   onSendMessage,
-  onQuickReply,
   onStartConversation,
   isTyping = false,
-  quickReplies = [],
   hasConversation,
   connectionStatus = 'connected',
 }) => {
@@ -70,9 +65,6 @@ export const MessagesView: FunctionComponent<MessagesViewProps> = ({
       <div className="helpin-messages-thread">
         <MessageList messages={messages} />
         {isTyping && <TypingIndicator />}
-        {quickReplies.length > 0 && (
-          <QuickReplies replies={quickReplies} onSelect={onQuickReply} />
-        )}
       </div>
       <ComposeBar
         onSend={onSendMessage}

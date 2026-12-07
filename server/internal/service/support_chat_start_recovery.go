@@ -46,3 +46,33 @@ func (s *SupportChatService) sweepUnstartedSupportTurns(ctx context.Context, lim
 	}
 	return nil
 }
+
+// A failed runtime cannot produce a reply. Hand off only the unanswered turn
+// it owned. A newer message can already be starting a successor on this chat.
+func (s *SupportChatService) recoverFailedSupportTurn(ctx context.Context, run *model.AgentRun) error {
+	if run.CompletedAt == nil || runInputTriggerType(run) != supportChatTriggerType {
+		return nil
+	}
+	conv, err := s.conversationRepo.GetByID(ctx, run.WorkspaceID, run.TargetID, "", model.RoleOwner)
+	if err != nil || !supportAIConversationSupported(conv) || derefString(conv.AIActiveRunID) != run.ID || model.SupportAIConversationBlocked(conv) || supportConversationHumanOwned(conv) {
+		return err
+	}
+	row, err := s.processingRepo.LatestProcessingForConversation(ctx, run.WorkspaceID, conv.ID)
+	if err != nil || row == nil || row.Status != "processing" || row.ReplyMessageID != nil || row.SourceMessageID != derefString(conv.LastPublicMessageID) || run.CompletedAt.Before(row.CreatedAt) {
+		return err
+	}
+	settings, err := s.supportAIService.loadSettings(ctx, run.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	*settings = effectiveSupportAISettings(*settings, conv)
+	source, err := s.messageRepo.GetByID(ctx, row.SourceMessageID)
+	if err != nil || !supportAIMessageEligible(source) || !shouldAutomaticallyProcessSupportAI(*settings) || !model.SupportAIReplyAllowed(*settings, conv, source) || s.waitingForSupportResult(ctx, run, conv.ID) {
+		return err
+	}
+	brief := SupportHandoffBrief{
+		ExpectedRunID: run.ID, ExpectedControlVersion: &conv.AIControlVersion, ExpectedMessageID: source.ID,
+		UnresolvedQuestions: []string{"The AI run failed before replying. A teammate needs to answer the customer's message."},
+	}
+	return s.supportAIService.EscalateToHumanForMessageWithIssue(ctx, run.WorkspaceID, conv.ID, source.ID, "ai_pipeline_error", "", "", brief)
+}

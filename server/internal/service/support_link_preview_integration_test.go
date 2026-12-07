@@ -163,7 +163,7 @@ func TestWidgetCreateMessageStoresLinkPreviewMetadata(t *testing.T) {
 		t.Fatalf("create session: %v", err)
 	}
 
-	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Customer shared https://example.com", nil)
+	message, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Customer shared https://example.com", nil, "")
 	if err != nil {
 		t.Fatalf("WidgetCreateMessage: %v", err)
 	}

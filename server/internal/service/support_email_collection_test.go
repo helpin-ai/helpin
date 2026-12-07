@@ -61,19 +61,19 @@ func TestWidgetRequiredEmailRejectsNextMessageAfterAIReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewSupportInboxService(convRepo, repository.NewSupportMailboxRepository(db), msgRepo, nil, nil, installs, sessions, nil, nil, nil, nil, nil, nil, nil, nil)
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "First question", nil); err != nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "First question", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := msgRepo.Create(ctx, &model.SupportMessage{WorkspaceID: "email-ws", ConversationID: conv.ID, SenderType: "ai", MessageType: "reply", Content: "Answer"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Second question", nil); err == nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Second question", nil, ""); err == nil {
 		t.Fatal("anonymous visitor bypassed required email")
 	}
 	if err := db.Model(session).Update("customer_email", "visitor@example.com").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Second question", nil); err != nil {
+	if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Second question", nil, ""); err != nil {
 		t.Fatalf("identified visitor blocked: %v", err)
 	}
 }
@@ -114,7 +114,7 @@ func TestWidgetEmailAfterAutomaticHandoff(t *testing.T) {
 				t.Fatal("email capture must not prevent team routing")
 			}
 			blocked := tc.required && tc.timing != "never"
-			_, err = svc.WidgetCreateMessage(ctx, session.SessionToken, "Another question", nil)
+			_, err = svc.WidgetCreateMessage(ctx, session.SessionToken, "Another question", nil, "")
 			if blocked && (err == nil || err.Error() != "email is required") {
 				t.Fatalf("visitor bypassed email requirement: %v", err)
 			}
@@ -132,13 +132,13 @@ func TestWidgetEmailAfterAutomaticHandoff(t *testing.T) {
 				// Returning to AI should stop enforcing a historical handoff.
 				flow := readControlConversation(t, db).FlowState
 				mustExec(t, db, `UPDATE support_conversations SET flow_state = 'ai_handling' WHERE id = ?`, conv.ID)
-				if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Continue with AI", nil); err != nil {
+				if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Continue with AI", nil, ""); err != nil {
 					t.Fatalf("historical handoff blocked AI chat: %v", err)
 				}
 				mustExec(t, db, `UPDATE support_conversations SET flow_state = ? WHERE id = ?`, flow, conv.ID)
 			}
 			mustExec(t, db, `UPDATE support_conversations SET customer_email = 'visitor@example.com' WHERE id = ?`, conv.ID)
-			if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Another question", nil); err != nil {
+			if _, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Another question", nil, ""); err != nil {
 				t.Fatalf("saved email did not unlock chat: %v", err)
 			}
 		})

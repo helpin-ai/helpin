@@ -1,7 +1,8 @@
 import type { UploadAttachment } from '../hooks/useAttachmentUploads';
+import { useColorScheme } from '../hooks/useColorScheme';
 import { FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ActiveTeammate, Message, Conversation, WidgetConfig } from '../types';
+import type { ActiveTeammate, Message, Conversation, WidgetConfig, WidgetQuickOption } from '../types';
 import { BottomNav, type WidgetBaseView, WidgetView } from './BottomNav';
 import { HomeView } from './HomeView';
 import { MessagesView } from './MessagesView';
@@ -19,16 +20,6 @@ import { BrandAttribution } from './BrandAttribution';
 import { XIcon } from './icons';
 
 type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'failed';
-type ResolvedColorScheme = 'light' | 'dark';
-
-const getSystemColorScheme = (): ResolvedColorScheme => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return 'light';
-  }
-
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-};
-
 interface ChatWindowProps {
   config: WidgetConfig;
   messages: Message[];
@@ -37,7 +28,8 @@ interface ChatWindowProps {
   onSendMessage: (content: string, attachmentIds?: string[]) => void;
   onSendMessageFromHome?: (content: string) => void;
   onUploadAttachment?: UploadAttachment;
-  onQuickReply: (content: string) => void;
+  initialMessage?: string;
+  onQuickReply: (option: WidgetQuickOption) => void;
   onTyping?: (content: string) => void;
   showPreChatForm: boolean;
   contactCaptureCompleted?: boolean;
@@ -50,7 +42,6 @@ interface ChatWindowProps {
   typingAgentAvatar?: string;
   activeTeammate?: ActiveTeammate;
   onEscalateToHuman?: () => void;
-  quickReplies?: string[];
   initialView?: WidgetView;
   connectionStatus?: ConnectionStatus;
   onRetryConnection?: () => void;
@@ -87,6 +78,7 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
   onSendMessage,
   onSendMessageFromHome,
   onUploadAttachment,
+  initialMessage,
   onQuickReply,
   onTyping,
   showPreChatForm,
@@ -100,7 +92,6 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
   typingAgentAvatar,
   activeTeammate,
   onEscalateToHuman,
-  quickReplies = [],
   initialView = 'home',
   connectionStatus = 'idle',
   onRetryConnection,
@@ -148,11 +139,7 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isVisible, setIsVisible] = useState(isOpen);
   const [humanSupportRequested, setHumanSupportRequested] = useState(false);
-  const configuredColorScheme = config.branding?.colorScheme || 'light';
-  const [systemColorScheme, setSystemColorScheme] = useState<ResolvedColorScheme>(getSystemColorScheme);
-  const colorScheme = configuredColorScheme === 'system'
-    ? systemColorScheme
-    : configuredColorScheme;
+  const colorScheme = useColorScheme(config.branding?.colorScheme);
 
   // Sync activeView when initialView prop changes (e.g. first-open → conversation)
   useEffect(() => {
@@ -166,30 +153,6 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
   useEffect(() => {
     setHumanSupportRequested(false);
   }, [activeConversation?.id]);
-
-  useEffect(() => {
-    if (
-      configuredColorScheme !== 'system'
-      || typeof window === 'undefined'
-      || typeof window.matchMedia !== 'function'
-    ) {
-      return;
-    }
-
-    const colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const syncColorScheme = () => {
-      setSystemColorScheme(colorSchemeQuery.matches ? 'dark' : 'light');
-    };
-
-    syncColorScheme();
-    if (typeof colorSchemeQuery.addEventListener === 'function') {
-      colorSchemeQuery.addEventListener('change', syncColorScheme);
-      return () => colorSchemeQuery.removeEventListener('change', syncColorScheme);
-    }
-
-    colorSchemeQuery.addListener(syncColorScheme);
-    return () => colorSchemeQuery.removeListener(syncColorScheme);
-  }, [configuredColorScheme]);
 
   useEffect(() => {
     const requestedArticleKey = openArticleRequest?.articleKey ?? openArticleRequest?.articleSlug;
@@ -445,6 +408,8 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
         )}
         {activeView === 'conversation' && (
           <ConversationView
+            initialMessage={initialMessage}
+            onQuickReply={onQuickReply}
             draftPrivacyDismissed={draftPrivacyDismissed}
             onDismissDraftPrivacy={() => setDraftPrivacyDismissed(true)}
             config={config}
@@ -501,10 +466,8 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
               config={config}
               messages={messages}
               onSendMessage={onSendMessage}
-              onQuickReply={onQuickReply}
               onStartConversation={() => handleStartNewConversation('messages')}
               isTyping={isTyping}
-              quickReplies={quickReplies}
               hasConversation={messages.length > 0}
               connectionStatus={connectionStatus}
             />

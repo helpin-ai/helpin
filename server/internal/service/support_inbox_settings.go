@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -174,6 +175,15 @@ func mergeSettingsUpdate(current model.SupportInboxSettings, patch model.UpdateI
 	}
 	if patch.WelcomeMessage != nil {
 		current.WelcomeMessage = *patch.WelcomeMessage
+	}
+	if patch.QuickOptions != nil {
+		current.QuickOptions = withQuickOptionIDs(*patch.QuickOptions)
+	}
+	if patch.QuickOptionsShowWhenClosed != nil {
+		current.QuickOptionsShowWhenClosed = *patch.QuickOptionsShowWhenClosed
+	}
+	if patch.QuickOptionsShowGreeting != nil {
+		current.QuickOptionsShowGreeting = *patch.QuickOptionsShowGreeting
 	}
 	if patch.AIEnabled != nil {
 		current.AIEnabled = *patch.AIEnabled
@@ -439,6 +449,81 @@ func mergeSettingsUpdate(current model.SupportInboxSettings, patch model.UpdateI
 
 var hexColorRegex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
+// withQuickOptionIDs keeps each option's ID stable across saves, so a widget
+// holding cached config still routes. The editor creates IDs because autosave
+// never reloads the form; a missing, malformed or repeated ID is replaced.
+func withQuickOptionIDs(next []model.SupportWidgetQuickOption) []model.SupportWidgetQuickOption {
+	seen := make(map[string]bool, len(next))
+	options := make([]model.SupportWidgetQuickOption, 0, len(next))
+	for _, option := range next {
+		if id, err := uuid.Parse(option.ID); err == nil && !seen[id.String()] {
+			option.ID = id.String()
+		} else {
+			option.ID = uuid.NewString()
+		}
+		seen[option.ID] = true
+		option.Label = strings.TrimSpace(option.Label)
+		if option.MailboxID != nil && strings.TrimSpace(*option.MailboxID) == "" {
+			option.MailboxID = nil
+		}
+		options = append(options, option)
+	}
+	return options
+}
+
+// validateQuickOptionReferences checks that each newly referenced inbox is
+// active and each newly referenced tag exists. References already saved were
+// checked when added; one archived or deleted since must not block unrelated
+// saves, and sending a message skips it.
+func (s *SupportInboxService) validateQuickOptionReferences(ctx context.Context, workspaceID string, saved, options []model.SupportWidgetQuickOption) error {
+	savedRefs := map[string]bool{}
+	for _, option := range saved {
+		if option.MailboxID != nil {
+			savedRefs[*option.MailboxID] = true
+		}
+		for _, tagID := range option.TagIDs {
+			savedRefs[tagID] = true
+		}
+	}
+	var knownTags map[string]bool
+	for _, option := range options {
+		if option.MailboxID != nil && !savedRefs[*option.MailboxID] {
+			if s.mailboxRepo == nil {
+				return fmt.Errorf("support mailbox repository is unavailable")
+			}
+			mailbox, err := s.mailboxRepo.GetByID(ctx, workspaceID, strings.TrimSpace(*option.MailboxID))
+			if err != nil {
+				return fmt.Errorf("validate quick option inbox: %w", err)
+			}
+			if mailbox == nil || !mailbox.Active {
+				return fmt.Errorf("quick option %q must use an active inbox", option.Label)
+			}
+		}
+		if len(option.TagIDs) == 0 {
+			continue
+		}
+		if knownTags == nil {
+			if s.tagRepo == nil {
+				return fmt.Errorf("support tag repository is unavailable")
+			}
+			tags, err := s.tagRepo.ListByWorkspace(ctx, workspaceID)
+			if err != nil {
+				return fmt.Errorf("validate quick option tags: %w", err)
+			}
+			knownTags = make(map[string]bool, len(tags))
+			for _, tag := range tags {
+				knownTags[tag.ID] = true
+			}
+		}
+		for _, tagID := range option.TagIDs {
+			if !knownTags[tagID] && !savedRefs[tagID] {
+				return fmt.Errorf("quick option %q uses a tag that doesn't exist", option.Label)
+			}
+		}
+	}
+	return nil
+}
+
 // validateSettings checks settings field constraints.
 func (s *SupportInboxService) validateSettings(ctx context.Context, workspaceID string, settings model.SupportInboxSettings) error {
 	if len([]rune(settings.AIDisplayName)) > 80 || strings.ContainsAny(settings.AIDisplayName, "\r\n") {
@@ -453,6 +538,14 @@ func (s *SupportInboxService) validateSettings(ctx context.Context, workspaceID 
 		policyURL, err := url.Parse(settings.PrivacyPolicyURL)
 		if err != nil || policyURL.Hostname() == "" || (policyURL.Scheme != "https" && policyURL.Scheme != "http") || policyURL.User != nil {
 			return fmt.Errorf("privacy policy URL must be a valid http or https URL")
+		}
+	}
+	if len(settings.QuickOptions) > model.SupportWidgetQuickOptionMax {
+		return fmt.Errorf("add at most %d quick options", model.SupportWidgetQuickOptionMax)
+	}
+	for _, option := range settings.QuickOptions {
+		if length := len([]rune(option.Label)); length == 0 || length > model.SupportWidgetQuickOptionLabelMaxLen || strings.ContainsAny(option.Label, "\r\n") {
+			return fmt.Errorf("quick option labels must be a single line of 1 to %d characters", model.SupportWidgetQuickOptionLabelMaxLen)
 		}
 	}
 	if settings.PrivacyNoticeEnabled && strings.TrimSpace(settings.PrivacyNoticeText) == "" {
@@ -782,6 +875,16 @@ func (s *SupportInboxService) GetRoutingUsageStatus(ctx context.Context, workspa
 
 // UpdateInstallationSettings merges, validates, and saves settings.
 func (s *SupportInboxService) UpdateInstallationSettings(ctx context.Context, workspaceID string, req model.UpdateInstallationSettingsRequest) (*model.SupportWidgetInstallation, *model.SupportInboxSettings, error) {
+	for range 3 {
+		inst, settings, err := s.updateInstallationSettings(ctx, workspaceID, req)
+		if !errors.Is(err, repository.ErrInstallationSettingsChanged) {
+			return inst, settings, err
+		}
+	}
+	return nil, nil, repository.ErrInstallationSettingsChanged
+}
+
+func (s *SupportInboxService) updateInstallationSettings(ctx context.Context, workspaceID string, req model.UpdateInstallationSettingsRequest) (*model.SupportWidgetInstallation, *model.SupportInboxSettings, error) {
 	inst, err := s.installationRepo.GetByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, nil, err
@@ -790,6 +893,7 @@ func (s *SupportInboxService) UpdateInstallationSettings(ctx context.Context, wo
 		return nil, nil, fmt.Errorf("no widget installation found for this workspace")
 	}
 
+	previous := *inst
 	current := parseSettings(inst.Settings)
 	merged := mergeSettingsUpdate(current, req)
 	if req.BusinessHoursSchedule != nil {
@@ -868,6 +972,11 @@ func (s *SupportInboxService) UpdateInstallationSettings(ctx context.Context, wo
 	if err := s.validateSettings(ctx, workspaceID, merged); err != nil {
 		return nil, nil, err
 	}
+	if req.QuickOptions != nil {
+		if err := s.validateQuickOptionReferences(ctx, workspaceID, current.QuickOptions, merged.QuickOptions); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	raw, err := json.Marshal(merged)
 	if err != nil {
@@ -879,7 +988,7 @@ func (s *SupportInboxService) UpdateInstallationSettings(ctx context.Context, wo
 	if stopPortalAI {
 		var stopped []model.SupportConversation
 		err = s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := repository.NewSupportInboxInstallationRepository(tx).Update(ctx, inst); err != nil {
+			if err := repository.NewSupportInboxInstallationRepository(tx).UpdateSettings(ctx, inst, previous); err != nil {
 				return err
 			}
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -907,7 +1016,7 @@ func (s *SupportInboxService) UpdateInstallationSettings(ctx context.Context, wo
 				s.supportAIService.cancelControlledRun(ctx, workspaceID, conv.ID, derefString(conv.AIActiveRunID))
 			}
 		}
-	} else if err := s.installationRepo.Update(ctx, inst); err != nil {
+	} else if err := s.installationRepo.UpdateSettings(ctx, inst, previous); err != nil {
 		return nil, nil, err
 	}
 

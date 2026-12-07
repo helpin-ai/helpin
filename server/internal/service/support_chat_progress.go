@@ -46,7 +46,7 @@ func (s *SupportChatService) sweepAcknowledgedSupportTurns(ctx context.Context, 
 			continue
 		}
 		if run.Status == model.AgentRunStatusPaused && run.PauseReason == model.AgentRunPauseReasonUserMessage {
-			s.OnSupportChatRunPaused(ctx, run)
+			s.OnSupportChatRunStateChanged(ctx, run)
 			continue
 		}
 		if model.IsAgentRunActiveStatus(run.Status) {
