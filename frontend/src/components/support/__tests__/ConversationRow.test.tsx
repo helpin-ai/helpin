@@ -11,7 +11,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useSupportInboxStore } from '@/stores/supportInboxStore'
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
-import { ConversationRow, getConversationRowVisualState, getSupportTagPillStyle, getVisibleSupportTagCount } from '../ConversationRow'
+import { ConversationRow, getConversationRowVisualState, getVisibleSupportTagCount } from '../ConversationRow'
 
 // The menu asks for the conversation's Slack thread; these tests have none.
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -480,16 +480,16 @@ describe('ConversationRow', () => {
     expect(getVisibleSupportTagCount([30, 30, 30], 0)).toBe(3)
   })
 
-  it('uses the sidebar tag colors for conversation-list pills', () => {
-    expect(getSupportTagPillStyle('#2563eb')).toEqual({
-      backgroundColor: '#2563eb1f',
-      borderColor: '#2563eb40',
-      color: '#1e51c1',
-    })
-    expect(getSupportTagPillStyle('not-a-color')).toEqual({
-      backgroundColor: 'var(--muted)',
-      borderColor: 'var(--border)',
-      color: 'var(--foreground)',
-    })
+  it('draws conversation-list tags with the shared tag chip', () => {
+    const { container, cleanup } = renderRow(conversation({
+      tags: [{ id: 'tag-billing', workspace_id: 'ws-1', name: 'Billing', color: '#2563eb', created_at: '', updated_at: '' }],
+    }))
+
+    const chip = container.querySelector<HTMLElement>('[data-tag-chip]')
+    expect(chip?.textContent).toBe('Billing')
+    expect(chip?.className).toContain('rounded-sm')
+    expect(chip?.style.getPropertyValue('--tag-color')).toBe('#2563eb')
+
+    cleanup()
   })
 })

@@ -1,5 +1,3 @@
-import type { CSSProperties } from 'react';
-import { getSupportTagStyle } from './supportTagColorStyle';
 
 /**
  * Pure visual helpers for a support conversation row.
@@ -72,6 +70,3 @@ export function getVisibleSupportTagCount(tagWidths: number[], availableWidth: n
   return visibleCount > 0 ? visibleCount : 1;
 }
 
-export function getSupportTagPillStyle(color: string | null | undefined): CSSProperties {
-  return getSupportTagStyle(color);
-}

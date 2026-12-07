@@ -3,7 +3,6 @@ import {
   Loading01Icon,
   PlusSignIcon,
   Tag01Icon,
-  Cancel01Icon,
 } from '@/lib/icons';
 import {
   QuietDropdownRoot as Popover,
@@ -22,24 +21,10 @@ import {
   QuietDropdownItem,
 } from '@/components/design-system/quiet-dropdown';
 import { cn } from '@/lib/utils';
+import { TagChip } from '@/components/design-system/tag-chip';
 import { pmLabelService } from '@/lib/services/pmLabelService';
 import { PRESET_COLORS } from '@/components/pm/ColorPicker';
 import type { Label } from '@/lib/pmTypes';
-
-// ── Helpers ─────────────────────────────────────────────────────────
-
-/** Convert a hex color to a subtle background tint (12% opacity). */
-function tintBg(hex: string | undefined) {
-  if (!hex) return undefined;
-  const c = hex.startsWith('#') ? hex : `#${hex}`;
-  return `${c}1f`; // ~12% alpha
-}
-
-function tintBorder(hex: string | undefined) {
-  if (!hex) return undefined;
-  const c = hex.startsWith('#') ? hex : `#${hex}`;
-  return `${c}40`; // ~25% alpha
-}
 
 // ── LabelBadge ──────────────────────────────────────────────────────
 
@@ -50,43 +35,7 @@ interface LabelBadgeProps {
 }
 
 export function LabelBadge({ label, onRemove, className }: LabelBadgeProps) {
-  const color = label.color?.startsWith('#')
-    ? label.color
-    : label.color
-      ? `#${label.color}`
-      : undefined;
-
-  return (
-    <span
-      title={label.name}
-      className={cn(
-        'inline-flex h-5 max-w-full min-w-0 items-center gap-1 overflow-hidden rounded-sm border-[0.5px] px-2 text-[11px] font-medium text-foreground/80',
-        className,
-      )}
-      style={{
-        backgroundColor: tintBg(label.color) ?? 'var(--muted)',
-        borderColor: tintBorder(label.color) ?? 'var(--border)',
-      }}
-    >
-      <span
-        className="h-2 w-2 shrink-0 rounded-full"
-        style={{ backgroundColor: color ?? 'var(--muted-foreground)' }}
-      />
-      <span className="min-w-0 truncate">{label.name}</span>
-      {onRemove && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          className="ml-0.5 rounded-sm opacity-60 transition-opacity hover:opacity-100"
-        >
-          <Cancel01Icon className="h-3 w-3" />
-        </button>
-      )}
-    </span>
-  );
+  return <TagChip name={label.name} color={label.color} onRemove={onRemove} className={className} />;
 }
 
 // ── LabelPicker ─────────────────────────────────────────────────────
