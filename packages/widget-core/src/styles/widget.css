@@ -3064,6 +3064,16 @@ a.helpin-source-item:focus-visible {
   line-height: 1.5;
 }
 
+.helpin-human-contact-card__heading > .helpin-human-contact-card__description {
+  container: contact-description / inline-size;
+}
+
+.helpin-chat-email-full { display: none; }
+@container contact-description (min-width: 22em) {
+  .helpin-chat-email-full { display: inline; }
+  .helpin-chat-email-short { display: none; }
+}
+
 .helpin-human-contact-form {
   display: flex;
   flex-direction: column;
@@ -4502,8 +4512,7 @@ a.helpin-source-item:focus-visible {
 /* Contact capture occupies the composer while preserving the conversation above. */
 .helpin-email-composer { flex-shrink: 0; border-top: 1px solid var(--helpin-border); padding: 16px; }
 .helpin-email-composer .helpin-human-contact-card { position: relative; margin: 0; }
-.helpin-reply-email .helpin-human-contact-card__heading,
-.helpin-email-composer .helpin-human-contact-card__heading { padding-right: 24px; }
+.helpin-email-dismiss + .helpin-human-contact-card__heading { padding-right: 24px; }
 .helpin-email-dismiss { position: absolute; top: 12px; right: 12px; display: flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--helpin-text-secondary); cursor: pointer; }
 .helpin-email-dismiss:hover { background: var(--helpin-bg-secondary); }
 .helpin-email-error { margin: 0; color: var(--helpin-error, #dc2626); font-size: 13px; }
