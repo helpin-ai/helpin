@@ -27,7 +27,6 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/requestmeta"
-	"github.com/helpin-ai/helpin/server/internal/tiptap"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
 	"gorm.io/gorm"
 )
@@ -411,12 +410,14 @@ func (s *SupportInboxService) actorMailboxScope(ctx context.Context, workspaceID
 	return actor.WorkspaceMemberID, actor.Role
 }
 
+// renderWidgetArticleHTML renders a published article for anonymous widget
+// visitors, hiding private entity references as the public help center does.
 func renderWidgetArticleHTML(content json.RawMessage) *string {
 	if len(content) == 0 {
 		return nil
 	}
 
-	rendered, err := tiptap.RenderHTML(content)
+	rendered, err := RenderPublicDocsHTML(content)
 	if err != nil || rendered == "" {
 		return nil
 	}

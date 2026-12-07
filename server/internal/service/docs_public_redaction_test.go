@@ -64,3 +64,26 @@ func TestRenderPublicDocsHTMLRedactsEntityEmbeds(t *testing.T) {
 		t.Fatalf("expected redacted label in HTML: %s", html)
 	}
 }
+
+func TestRenderWidgetArticleHTMLHidesEntityReferences(t *testing.T) {
+	content := json.RawMessage(`{"type":"doc","content":[
+		{"type":"paragraph","content":[
+			{"type":"text","text":"Ask "},
+			{"type":"entityMention","attrs":{"entityType":"contact","entityId":"contact-1","label":"Ada Lovelace","displayId":"CON-1","href":"/w/acme/crm/contacts/contact-1"}}
+		]},
+		{"type":"entityEmbed","attrs":{"entityType":"task","entityId":"task-1","title":"Fix billing sync","displayId":"TASK-7","status":"open","href":"/w/acme/pm/tasks/task-1"}}
+	]}`)
+
+	rendered := renderWidgetArticleHTML(content)
+	if rendered == nil {
+		t.Fatal("expected rendered HTML")
+	}
+	for _, leaked := range []string{"Ada Lovelace", "Fix billing sync", "contact-1", "task-1", "CON-1", "TASK-7", "/w/acme"} {
+		if strings.Contains(*rendered, leaked) {
+			t.Fatalf("widget article HTML leaked %q: %s", leaked, *rendered)
+		}
+	}
+	if !strings.Contains(*rendered, "Ask") {
+		t.Fatalf("expected article text to remain: %s", *rendered)
+	}
+}
