@@ -112,6 +112,7 @@ type feedContext struct {
 	contact         *model.CRMContact
 	token, channel  string
 	conversationURL string
+	latestReplyTS   string
 }
 
 func (s *SlackService) loadFeed(ctx context.Context, a *model.SupportChannelAccount, t *repository.FeedThread) (*feedContext, error) {
@@ -277,8 +278,17 @@ func (s *SlackService) deliverInboxFeed(ctx context.Context, j *model.SupportInb
 		if err = s.refreshFeedCard(ctx, f); err != nil {
 			return err
 		}
+		f.latestReplyTS, err = s.repo.FeedReceipt(ctx, t.ID, feedHintReceipt)
+		if err != nil {
+			return err
+		}
 		if j.MessageID != nil && f.conv.Status != model.SupportConversationStatusSpam {
 			if err := s.deliverFeedMessage(ctx, f, *j.MessageID); err != nil {
+				return err
+			}
+		}
+		if j.MessageID != nil || f.latestReplyTS == "" {
+			if err := s.syncFeedHint(ctx, f); err != nil {
 				return err
 			}
 		}
@@ -569,10 +579,7 @@ func (s *SlackService) mirrorFeedMessage(ctx context.Context, f *feedContext, m 
 	if len(buttons) > 0 {
 		blocks = append(blocks, slackButtons(buttons...))
 	}
-	if hasReplyAction {
-		blocks = append(blocks, feedInternalNotesHint())
-	}
-	if err := s.writeFeedReply(ctx, f, m.ID, author.label()+"\n"+body, blocks); err != nil {
+	if err := s.writeFeedReply(ctx, f, m.ID, author.label()+"\n"+body, blocks, hasReplyAction); err != nil {
 		return err
 	}
 	files, err := s.channels.replyFiles(ctx, m, 25<<20)
@@ -620,12 +627,15 @@ func (s *SlackService) mirrorFeedMessage(ctx context.Context, f *feedContext, m 
 }
 
 // writeFeedReply uses the Helpin message ID for both the Slack retry key and the delivery receipt.
-func (s *SlackService) writeFeedReply(ctx context.Context, f *feedContext, id, body string, blocks []any) error {
+func (s *SlackService) writeFeedReply(ctx context.Context, f *feedContext, id, body string, blocks []any, hasReplyAction bool) error {
 	prior, err := s.repo.FeedReceipt(ctx, f.thread.ID, id)
 	if err != nil {
 		return err
 	}
 	payload := map[string]any{"channel": f.channel, "text": truncate(body, 3900), "mrkdwn": false, "unfurl_links": false, "unfurl_media": false}
+	if hasReplyAction && (prior == "" || !feedTSBefore(prior, f.latestReplyTS)) {
+		blocks = append(blocks, feedInternalNotesHint())
+	}
 	if blocks != nil {
 		payload["blocks"] = blocks
 	}

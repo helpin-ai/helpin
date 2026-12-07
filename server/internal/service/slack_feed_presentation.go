@@ -15,9 +15,11 @@ import (
 
 func feedOneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
 
+const feedHintText = "Slack thread replies become internal notes. To reply to the ticket, use the Reply button above."
+
 func feedInternalNotesHint() map[string]any {
 	return map[string]any{"type": "context", "elements": []any{
-		slackText("Slack thread replies become internal notes. To reply to the ticket, use the Reply button above."),
+		slackText(feedHintText),
 	}}
 }
 

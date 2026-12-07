@@ -619,6 +619,24 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 				}
 			}
 			io.WriteString(w, `{"ok":true}`)
+		case "/conversations.replies":
+			var messages []map[string]any
+			for i, post := range posts {
+				ts := fmt.Sprintf("%d.000001", i+1)
+				if feedTSBefore(ts, r.URL.Query().Get("oldest")) {
+					continue
+				}
+				current := post
+				for _, update := range updates {
+					if update["ts"] == ts {
+						current = update
+					}
+				}
+				messages = append(messages, map[string]any{"ts": ts, "user": f.account.Handle, "text": current["text"], "blocks": current["blocks"]})
+			}
+			if err := json.NewEncoder(w).Encode(map[string]any{"ok": true, "messages": messages}); err != nil {
+				t.Error(err)
+			}
 		case "/conversations.info":
 			fmt.Fprintf(w, `{"ok":true,"channel":{"id":"Cdesk","name":"support-desk","is_member":%t,"is_ext_shared":%t}}`, member, external)
 		case "/reactions.add", "/reactions.remove":
