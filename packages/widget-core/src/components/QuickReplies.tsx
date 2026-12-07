@@ -10,7 +10,7 @@ interface QuickRepliesProps {
 }
 
 /**
- * Pill colors from the launcher color, the way Intercom derives its quick replies:
+ * Pill colors from the launcher color:
  * a pale tint of the color behind the color itself, or a darker shade of it when it is too light to read.
  * Dark themes use the launcher color itself, with a light shade of it as text (a dark shade for light colors).
  */

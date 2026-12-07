@@ -348,8 +348,8 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
         </div>
       )}
 
-      {/* Close button — hidden in conversation view (has its own) and messages view with conversation list */}
-      {activeView !== 'home' && activeView !== 'conversation' && activeView !== 'help' && activeView !== 'help-space' && activeView !== 'help-collection' && activeView !== 'help-article' && !(activeView === 'messages' && conversations.length > 0) && (
+      {/* Close button for views without their own header close */}
+      {activeView !== 'home' && activeView !== 'conversation' && activeView !== 'help' && activeView !== 'help-space' && activeView !== 'help-collection' && activeView !== 'help-article' && activeView !== 'messages' && (
         <button
           className="helpin-window-close"
           onClick={onClose}
@@ -470,6 +470,7 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
               isTyping={isTyping}
               hasConversation={messages.length > 0}
               connectionStatus={connectionStatus}
+              onClose={onClose}
             />
           )
         )}

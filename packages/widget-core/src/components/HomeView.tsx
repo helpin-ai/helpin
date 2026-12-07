@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'preact';
 import type { ActiveTeammate, Conversation, WidgetConfig } from '../types';
 import { MessageSquareIcon, CircleHelpIcon, ChevronRightIcon } from './icons';
-import { timeAgo } from '../utils';
+import { ConversationItem } from './ConversationItem';
 
 interface HomeViewProps {
   config: WidgetConfig;
@@ -107,44 +107,11 @@ export const HomeView: FunctionComponent<HomeViewProps> = ({
         {recentConversation?.lastMessage && (
           <div className="helpin-home-recent">
             <span className="helpin-home-recent-label">Recent message</span>
-            <button
-              className="helpin-conversation-item"
-              onClick={() => onSelectConversation?.(recentConversation.id)}
-            >
-              <div className="helpin-conversation-item-avatar-wrap">
-                {recentConversation.activeTeammate?.avatarUrl ? (
-                  <img
-                    src={recentConversation.activeTeammate.avatarUrl}
-                    alt={recentConversation.activeTeammate.name}
-                    className="helpin-conversation-item-avatar-img"
-                  />
-                ) : (
-                  <div className="helpin-conversation-item-avatar" style={{ backgroundColor: brandColor }}>
-                    {recentConversation.activeTeammate?.name
-                      ? recentConversation.activeTeammate.name.charAt(0).toUpperCase()
-                      : <MessageSquareIcon size={14} />}
-                  </div>
-                )}
-              </div>
-              <div className="helpin-conversation-item-content">
-                <span className={`helpin-conversation-item-preview${recentConversation.unreadCount ? ' helpin-conversation-item-preview--unread' : ''}`}>
-                  {recentConversation.lastMessage.length > 50
-                    ? recentConversation.lastMessage.slice(0, 50) + '...'
-                    : recentConversation.lastMessage}
-                </span>
-                <span className="helpin-conversation-item-meta">
-                  {recentConversation.activeTeammate?.name || 'Agent'}
-                  {recentConversation.lastMessageAt && ` \u00B7 ${timeAgo(recentConversation.lastMessageAt)}`}
-                </span>
-              </div>
-              {recentConversation.unreadCount ? (
-                <span className="helpin-conversation-item-badge">
-                  {recentConversation.unreadCount > 99 ? '99+' : recentConversation.unreadCount}
-                </span>
-              ) : (
-                <ChevronRightIcon size={16} class="helpin-conversation-item-arrow" />
-              )}
-            </button>
+            <ConversationItem
+              conversation={recentConversation}
+              fallbackName={workspaceName}
+              onSelect={(id) => onSelectConversation?.(id)}
+            />
           </div>
         )}
       </div>

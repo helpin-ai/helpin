@@ -4,7 +4,22 @@ import { MessageList } from './MessageList';
 import { ComposeBar } from './ComposeBar';
 import { TypingIndicator } from './TypingIndicator';
 import { SpecialNoticeBanner } from './SpecialNoticeBanner';
-import { MessageSquareIcon, CircleHelpIcon } from './icons';
+import { MessageSquareIcon, CircleHelpIcon, XIcon } from './icons';
+
+/** Same header as the conversation list and Help: centred title, plain close on the right. */
+const MessagesHeader: FunctionComponent<{ onClose?: () => void }> = ({ onClose }) => (
+  <div className="helpin-conversations-header">
+    <div className="helpin-conversations-header-spacer" />
+    <span className="helpin-conversations-title">Messages</span>
+    {onClose ? (
+      <button className="helpin-window-close-inline" onClick={onClose} aria-label="Close">
+        <XIcon size={18} />
+      </button>
+    ) : (
+      <div className="helpin-conversations-header-spacer" />
+    )}
+  </div>
+);
 
 interface MessagesViewProps {
   config: WidgetConfig;
@@ -14,6 +29,7 @@ interface MessagesViewProps {
   isTyping?: boolean;
   hasConversation: boolean;
   connectionStatus?: 'idle' | 'connecting' | 'connected' | 'disconnected' | 'failed';
+  onClose?: () => void;
 }
 
 export const MessagesView: FunctionComponent<MessagesViewProps> = ({
@@ -24,6 +40,7 @@ export const MessagesView: FunctionComponent<MessagesViewProps> = ({
   isTyping = false,
   hasConversation,
   connectionStatus = 'connected',
+  onClose,
 }) => {
   const composeDisabled = connectionStatus === 'connecting' || connectionStatus === 'disconnected' || connectionStatus === 'failed';
   const composePlaceholder = connectionStatus === 'failed'
@@ -37,9 +54,7 @@ export const MessagesView: FunctionComponent<MessagesViewProps> = ({
   if (!hasConversation || messages.length === 0) {
     return (
       <div className="helpin-messages-view helpin-view-enter">
-        <div className="helpin-messages-header">
-          <span className="helpin-messages-title">Messages</span>
-        </div>
+        <MessagesHeader onClose={onClose} />
         <SpecialNoticeBanner text={config.availability?.specialNoticeText} workspaceId={config.workspaceId} />
         <div className="helpin-messages-empty">
           <MessageSquareIcon size={48} class="helpin-messages-empty-icon" />
@@ -58,9 +73,7 @@ export const MessagesView: FunctionComponent<MessagesViewProps> = ({
 
   return (
     <div className="helpin-messages-view helpin-view-enter">
-      <div className="helpin-messages-header">
-        <span className="helpin-messages-title">Messages</span>
-      </div>
+      <MessagesHeader onClose={onClose} />
       <SpecialNoticeBanner text={config.availability?.specialNoticeText} workspaceId={config.workspaceId} />
       <div className="helpin-messages-thread">
         <MessageList messages={messages} />

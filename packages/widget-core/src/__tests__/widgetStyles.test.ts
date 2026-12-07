@@ -60,7 +60,6 @@ describe('widget scroll styles', () => {
     expect(css).toContain('.helpin-view-enter,');
     expect(css).toContain('.helpin-help-drilldown-view,');
     expect(css).toContain('.helpin-message-list--smooth-enter,');
-    expect(css).toContain('.helpin-help-link-skeleton-icon,');
     expect(css).toContain('.helpin-help-link-skeleton-line');
   });
 
@@ -89,9 +88,9 @@ describe('widget scroll styles', () => {
     expect(ruleBody('.helpin-theme-light')).toContain('--helpin-card-bg: #ffffff');
     expect(ruleBody('.helpin-theme-light')).toContain('--helpin-fg: #172033');
     expect(ruleBody('.helpin-chat-window.helpin-theme-light')).toContain('border: 1px solid rgba(23, 32, 51, 0.09)');
-    expect(css).toContain('.helpin-theme-light .helpin-home-action:hover,');
+    expect(css).toContain('.helpin-theme-light .helpin-home-action:hover {');
     expect(css).toContain('background: color-mix(in srgb, var(--helpin-primary) 3.5%, var(--helpin-card-bg))');
-    expect(ruleBody('.helpin-theme-light .helpin-help-search:focus-within')).toContain('var(--helpin-primary)');
+    expect(ruleBody('.helpin-help-search:focus-within')).toContain('background: var(--helpin-card-bg)');
     expect(ruleBody('.helpin-theme-light .helpin-compose-bar')).toContain('background: #ffffff');
     expect(ruleBody('.helpin-theme-light .helpin-bottom-nav')).toContain('border: 1px solid rgba(23, 32, 51, 0.08)');
   });

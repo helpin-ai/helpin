@@ -1,7 +1,7 @@
 import { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { WidgetConfig } from '../types';
-import { FileTextIcon, ChevronRightIcon, XIcon, SearchIcon } from './icons';
+import { ChevronRightIcon, XIcon, SearchIcon } from './icons';
 import { HelpSpaceView } from './HelpSpaceView';
 import { fetchHelpSearchResults, type HelpSearchResult } from './helpApi';
 
@@ -114,7 +114,6 @@ export const HelpView: FunctionComponent<HelpViewProps> = ({
       <div className="helpin-help-content">
         {canBrowseDocs && (
           <div className="helpin-help-search">
-            <SearchIcon size={16} class="helpin-help-search-icon" />
             <input
               value={searchQuery}
               onInput={(event) => setSearchQuery((event.currentTarget as HTMLInputElement).value)}
@@ -137,7 +136,9 @@ export const HelpView: FunctionComponent<HelpViewProps> = ({
                 <XIcon size={14} />
               </button>
             ) : (
-              <span className="helpin-help-search-action" aria-hidden="true" />
+              <span className="helpin-help-search-action helpin-help-search-icon" aria-hidden="true">
+                <SearchIcon size={16} />
+              </span>
             )}
           </div>
         )}
@@ -159,7 +160,6 @@ export const HelpView: FunctionComponent<HelpViewProps> = ({
                 className="helpin-help-link"
                 onClick={() => onSelectArticle?.(result.article_key)}
               >
-                <FileTextIcon size={20} />
                 <div className="helpin-help-link-text">
                   <span className="helpin-help-link-title">{result.title}</span>
                   <span className="helpin-help-link-desc">
@@ -196,7 +196,6 @@ export const HelpView: FunctionComponent<HelpViewProps> = ({
                   className="helpin-help-link"
                   onClick={() => onSelectSpace(space.slug)}
                 >
-                  <FileTextIcon size={20} />
                   <div className="helpin-help-link-text">
                     <span className="helpin-help-link-title">{space.name}</span>
                     <span className="helpin-help-link-desc">Browse collections and articles</span>

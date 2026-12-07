@@ -136,7 +136,7 @@ test('shows unread state on the launcher and in the messages list', async ({ pag
   })
 
   await expect(page.locator('.helpin-conversation-item')).toContainText('Initial message')
-  await expect(page.locator('.helpin-conversation-item-badge')).toHaveText('2')
+  await expect(page.locator('.helpin-conversation-item-unread')).toHaveAttribute('aria-label', '2 unread')
 })
 
 test('renders a clickable bare URL and a link preview when the customer sends a link', async ({ page }) => {
