@@ -975,35 +975,19 @@ function InlineEpicLabelsCell({ entry, workspaceId, allLabels, onLabelsChange, o
   const selectedLabelIds = labels.map((label) => label.id);
 
   return (
-    <div onClick={(event) => event.stopPropagation()} className="group/lbl flex min-w-0 items-center gap-1">
-      {labels.length > 0 ? (
-        <div className="flex min-w-0 items-center gap-1.5" title={labels.map((l) => l.name).join(', ')}>
-          <span
-            className="h-2 w-2 shrink-0 rounded-full"
-            style={{
-              backgroundColor: labels[0].color ? (labels[0].color.startsWith('#') ? labels[0].color : `#${labels[0].color}`) : 'var(--muted-foreground)',
-            }}
-          />
-          <span className="truncate text-ui text-muted-foreground">
-            {labels[0].name}
-            {labels.length > 1 ? ` +${labels.length - 1} more` : ''}
-          </span>
-        </div>
-      ) : null}
-      <div className={labels.length > 0 ? 'opacity-0 group-hover/lbl:opacity-100 transition-opacity shrink-0' : 'shrink-0'}>
-        <LabelPicker
-          triggerClassName="text-[length:var(--text-ui)]"
-          workspaceId={workspaceId}
-          teamId={entry.epic.team_id || undefined}
-          labels={allLabels}
-          selectedLabelIds={selectedLabelIds}
-          onLabelsChange={onLabelsChange}
-          onChange={async (labelIds) => {
-            await onUpdate(entry.epic.id, { label_ids: labelIds });
-          }}
-          triggerOnly
-        />
-      </div>
+    <div className="w-full min-w-0 overflow-hidden" onClick={(event) => event.stopPropagation()}>
+      <LabelPicker
+        triggerClassName="text-[length:var(--text-ui)]"
+        workspaceId={workspaceId}
+        teamId={entry.epic.team_id || undefined}
+        labels={allLabels}
+        selectedLabelIds={selectedLabelIds}
+        onLabelsChange={onLabelsChange}
+        onChange={async (labelIds) => {
+          await onUpdate(entry.epic.id, { label_ids: labelIds });
+        }}
+        singleLine
+      />
     </div>
   );
 }
