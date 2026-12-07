@@ -157,7 +157,7 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'busy' },
       transcriptEmail: undefined,
     });
-    expect(getByText(/get replies by email/i)).toBeTruthy();
+    expect(getByText('We’ll reply by email if you leave.')).toBeTruthy();
     expect(getByPlaceholderText(/you@/i)).toBeTruthy();
   });
 
@@ -182,7 +182,7 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'after_hours' },
       transcriptEmail: 'known@example.com',
     });
-    expect(queryByText(/get replies by email/i)).toBeNull();
+    expect(queryByText('We’ll reply by email if you leave.')).toBeNull();
   });
 
   it('asks at a live handoff too', () => {
@@ -191,7 +191,7 @@ describe('ConversationView escalation email capture', () => {
       conversation: { id: 'c1', status: 'open', aiState: 'escalated', handoffState: 'live' },
       transcriptEmail: undefined,
     });
-    expect(queryByText(/get replies by email/i)).toBeTruthy();
+    expect(queryByText('We’ll reply by email if you leave.')).toBeTruthy();
   });
 
   it('respects a completed contact choice during a busy handoff', () => {
@@ -215,7 +215,7 @@ describe('ConversationView escalation email capture', () => {
       />,
     );
 
-    expect(queryByText(/get replies by email/i)).toBeNull();
+    expect(queryByText('We’ll reply by email if you leave.')).toBeNull();
   });
 });
 
