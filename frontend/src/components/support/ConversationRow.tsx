@@ -1,6 +1,6 @@
 import { memo, useState, type KeyboardEvent } from 'react';
 import { ConversationPriorityBadge, ConversationRowOperations } from './ConversationRowOperations';
-import { ArrowTurnBackwardIcon, BotIcon, CheckmarkCircle02Icon, MoreHorizontalIcon, StickyNote01Icon } from '@/lib/icons';
+import { ArrowTurnBackwardIcon, BotIcon, CheckmarkCircle02Icon, CustomerSupportIcon, MoreHorizontalIcon, StickyNote01Icon } from '@/lib/icons';
 import { supportChannel } from '@/lib/supportChannels';
 import type { TicketSource } from '@/lib/pm-types/support';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -190,9 +190,9 @@ const AIHandoffIndicator = memo(function AIHandoffIndicator() {
       <TooltipTrigger asChild>
         <span
           aria-label="AI handed off to team"
-          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-800/60"
+          className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-800/60"
         >
-          <BotIcon className="h-2.5 w-2.5" />
+          <CustomerSupportIcon className="h-3.5 w-3.5" />
         </span>
       </TooltipTrigger>
       <TooltipContent side="left">
@@ -246,7 +246,7 @@ const AIResolvedIndicator = memo(function AIResolvedIndicator() {
           aria-label="Resolved by AI"
           className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/35 dark:text-emerald-300 dark:ring-emerald-800/60"
         >
-          <BotIcon className="h-3 w-3" />
+          <BotIcon className="h-3.5 w-3.5" />
         </span>
       </TooltipTrigger>
       <TooltipContent side="left">

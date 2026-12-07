@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEFAULT_PRIVACY_NOTICE_TEXT, getPrivacyPolicyURL, formatReplyTimeCopy, SPECIAL_NOTICE_MAX_LENGTH } from '@helpin-ai/shared';
 import { toast } from 'sonner';
-import { Shield01Icon, Copy01Icon, CodeIcon, Message01Icon, HelpCircleIcon, Image01Icon, Key01Icon, BotIcon, ArrowDown01Icon, StarIcon, GlobeIcon } from '@/lib/icons';
+import { Shield01Icon, CursorPointer01Icon, Copy01Icon, CodeIcon, Message01Icon, HelpCircleIcon, Image01Icon, Key01Icon, BotIcon, ArrowDown01Icon, StarIcon, GlobeIcon } from '@/lib/icons';
 import { useChatSettings, useUpdateChatSettings, useRegenerateWidgetKey, useDocsSpaces } from '@/hooks/queries';
 import { useWorkspaceBilling } from '@edition';
 import { useSupportAgents, useSupportMailboxes } from '@/hooks/queries/useSupport';
@@ -36,7 +36,7 @@ import { BrandColorPicker } from '@/components/pm/ColorPicker';
 import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { cn } from '@/lib/utils';
-import type { BusinessHoursDay } from '@/lib/pmTypes';
+import type { BusinessHoursDay, SupportWidgetQuickOption } from '@/lib/pmTypes';
 import { canRemoveHelpinBranding, COLOR_SCHEME_OPTIONS, DEFAULT_EMAIL_FALLBACK_DELAY_SECS, ICON_OPTIONS, NO_AGENT_VALUE } from './chat-widget/constants';
 import { PreviewLayout } from './chat-widget/PreviewLayout';
 import { BusinessHoursEditor } from './chat-widget/BusinessHoursEditor';
@@ -66,6 +66,7 @@ import { buildWidgetInstallPrompt, type WidgetInstallFramework } from './chat-wi
 import { WidgetInstallAIPrompt } from './chat-widget/WidgetInstallAIPrompt';
 import { CuratedGuidanceField } from './CuratedGuidanceField';
 import { WelcomeMessageSettings } from './chat-widget/WelcomeMessageSettings';
+import { QuickOptionsSettings } from './chat-widget/QuickOptionsSettings';
 
 /* ── Main component ──────────────────────────────────────────────────── */
 
@@ -96,12 +97,14 @@ function ChatGeneralSettings({ workspaceId, mode, canManageSigningSecret }: { wo
   const { data: supportMailboxes = [] } = useSupportMailboxes(workspaceId);
 
   const [snippetTab, setSnippetTab] = useState<WidgetInstallFramework>('html');
-  const [previewInitialView, setPreviewInitialView] = useState<'home' | 'conversation'>('home');
 
   // Identity state
   const [emailCaptureTiming, setEmailCaptureTiming] = useState<'after_ai_reply' | 'before_handoff' | 'never'>('after_ai_reply');
   const [requirePhone, setRequirePhone] = useState(false);
   const [welcomeMessage, setWelcomeMessage] = useState('');
+  const [quickOptions, setQuickOptions] = useState<SupportWidgetQuickOption[]>([]);
+  const [quickOptionsShowWhenClosed, setQuickOptionsShowWhenClosed] = useState(true);
+  const [quickOptionsShowGreeting, setQuickOptionsShowGreeting] = useState(true);
   const [privacyNoticeEnabled, setPrivacyNoticeEnabled] = useState(false);
   const [privacyPolicyUrl, setPrivacyPolicyUrl] = useState('');
   const [privacyNoticeText, setPrivacyNoticeText] = useState(DEFAULT_PRIVACY_NOTICE_TEXT);
@@ -164,12 +167,12 @@ function ChatGeneralSettings({ workspaceId, mode, canManageSigningSecret }: { wo
   const [expandedSections, setExpandedSections] = useState<Set<string>>(() => new Set());
 
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const canRemoveBranding = canRemoveHelpinBranding(billing);
   const effectiveShowBranding = canRemoveBranding ? showBranding : true;
 
   const [hydrated, setHydrated] = useState(false);
+  const [savedQuickOptions, setSavedQuickOptions] = useState<Pick<ChatSettingsDraft, 'quick_options' | 'quick_options_show_when_closed' | 'quick_options_show_greeting'>>({});
 
   // Load the saved settings into the form once, before the first paint.
   if (data?.settings && !billingLoading && !hydrated) {
@@ -186,6 +189,14 @@ function ChatGeneralSettings({ workspaceId, mode, canManageSigningSecret }: { wo
     setEmailCaptureTiming(s.email_capture_timing ?? (s.require_email_before_chat ? 'before_handoff' : 'never'));
     setRequirePhone(s.require_phone_after_email);
     setWelcomeMessage(s.welcome_message);
+    setSavedQuickOptions({
+      quick_options: s.quick_options ?? [],
+      quick_options_show_when_closed: s.quick_options_show_when_closed ?? true,
+      quick_options_show_greeting: s.quick_options_show_greeting ?? true,
+    });
+    setQuickOptions(s.quick_options ?? []);
+    setQuickOptionsShowWhenClosed(s.quick_options_show_when_closed ?? true);
+    setQuickOptionsShowGreeting(s.quick_options_show_greeting ?? true);
     setPrivacyNoticeEnabled(s.privacy_notice_enabled ?? false);
     setPrivacyPolicyUrl(s.privacy_policy_url ?? '');
     setPrivacyNoticeText(s.privacy_notice_text || DEFAULT_PRIVACY_NOTICE_TEXT);
@@ -258,6 +269,9 @@ function ChatGeneralSettings({ workspaceId, mode, canManageSigningSecret }: { wo
     require_email_before_chat: emailCaptureTiming !== 'never',
     require_phone_after_email: requirePhone,
     welcome_message: welcomeMessage,
+    quick_options: quickOptions,
+    quick_options_show_when_closed: quickOptionsShowWhenClosed,
+    quick_options_show_greeting: quickOptionsShowGreeting,
     privacy_notice_enabled: privacyNoticeEnabled,
     privacy_policy_url: privacyPolicyUrl.trim(),
     privacy_notice_text: privacyNoticeText.trim(),
@@ -322,12 +336,19 @@ function ChatGeneralSettings({ workspaceId, mode, canManageSigningSecret }: { wo
   };
   const autosave = useSettingsAutosave({
     scopeKey: workspaceId,
-    enabled: hydrated && !billingLoading && !privacyNoticeError && !scheduleHasIssue,
+    enabled: hydrated && !billingLoading && !privacyNoticeError && !scheduleHasIssue && quickOptions.every((option) => option.label.trim()),
     value: settingsDraft,
     // The hook captures this baseline only once after the form is hydrated.
     // Later query refreshes must not replace edits made while a save is pending.
     savedValue: hydrated ? settingsDraft : null,
-    save: (draft: ChatSettingsDraft) => updateMutation.mutateAsync(draft),
+    save: async (draft: ChatSettingsDraft) => {
+      const patch = { ...draft };
+      if (JSON.stringify(draft.quick_options) === JSON.stringify(savedQuickOptions.quick_options)) delete patch.quick_options;
+      if (draft.quick_options_show_when_closed === savedQuickOptions.quick_options_show_when_closed) delete patch.quick_options_show_when_closed;
+      if (draft.quick_options_show_greeting === savedQuickOptions.quick_options_show_greeting) delete patch.quick_options_show_greeting;
+      await updateMutation.mutateAsync(patch);
+      setSavedQuickOptions(draft);
+    },
     delayMs: 800,
   });
 
@@ -685,8 +706,11 @@ function Dashboard() {
       launcherPosition={launcherPosition}
       launcherIcon={launcherIcon}
       welcomeMessage={welcomeMessage}
+      quickOptions={quickOptions.filter((option) => option.label.trim()).map(({ id, label }) => ({ id, label }))}
+      showQuickOptionsWhenClosed={quickOptionsShowWhenClosed}
+      showQuickOptionsGreeting={quickOptionsShowGreeting}
       privacyNotice={{ enabled: privacyNoticeEnabled, policyUrl: privacyPolicyUrl, text: privacyNoticeText }}
-      initialView={isExpanded('privacy') ? 'conversation' : previewInitialView}
+      initialView={isExpanded('privacy') || isExpanded('greeting') ? 'conversation' : 'home'}
       workspaceName={widgetName || workspace?.name}
       aiDisplayName={aiDisplayName}
       avatarUrl={widgetAvatarUrl}
@@ -1177,93 +1201,44 @@ function Dashboard() {
           <div className="accordion-animate" data-open={isExpanded('appearance')}>
             <div>
             <div className="border-t border-border px-6 py-6 space-y-6">
-              {/* Widget Identity */}
+              {/* Names */}
               <div className="space-y-3">
-                <div>
-                  <Label className="text-sm font-medium">Widget Identity</Label>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Customize the name and avatar your customers see in the widget.
+                <Label className="text-sm font-medium">Names</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="widget-display-name" className="text-xs text-muted-foreground">Display name</Label>
+                  <Input
+                    id="widget-display-name"
+                    value={widgetName}
+                    onChange={(e) => setWidgetName(e.target.value)}
+                    placeholder={workspace?.name || 'Support'}
+                    className="text-sm"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Shown in the widget header and conversations. Defaults to your workspace name.
                   </p>
                 </div>
-                <div className="flex items-start gap-4">
-                  <div className="shrink-0">
-                    {widgetAvatarUrl ? (
-                      <div className="relative group">
-                        <img
-                          src={widgetAvatarUrl}
-                          alt="Widget avatar"
-                          className="h-14 w-14 rounded-full border object-cover cursor-pointer"
-                          onClick={() => avatarInputRef.current?.click()}
-                        />
-                        <button
-                          onClick={() => setWidgetAvatarUrl('')}
-                          className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          &times;
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        className="h-14 w-14 rounded-full border-2 border-dashed flex items-center justify-center cursor-pointer hover:border-muted-foreground/50 transition-colors"
-                        onClick={() => avatarInputRef.current?.click()}
-                      >
-                        <span className="text-lg font-semibold text-muted-foreground/50">
-                          {(widgetName || workspace?.name || 'S').charAt(0).toUpperCase()}
-                        </span>
-                      </div>
-                    )}
-                    <input
-                      ref={avatarInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/svg+xml"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          if (!file.type.startsWith('image/')) {
-                            toast.error('Please select an image file');
-                            return;
-                          }
-                          if (file.size > 2 * 1024 * 1024) {
-                            toast.error('Image must be under 2MB');
-                            return;
-                          }
-                          const reader = new FileReader();
-                          reader.onload = () => setWidgetAvatarUrl(reader.result as string);
-                          reader.readAsDataURL(file);
-                        }
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-                  <div className="flex-1 space-y-1.5">
-                    <Label className="text-xs text-muted-foreground">Display Name</Label>
-                    <Input
-                      value={widgetName}
-                      onChange={(e) => setWidgetName(e.target.value)}
-                      placeholder={workspace?.name || 'Support'}
-                      className="text-sm"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Shown in the widget header and conversations. Defaults to your workspace name.
-                    </p>
-                  </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-display-name" className="text-xs text-muted-foreground">AI assistant name</Label>
+                  <Input id="ai-display-name" value={aiDisplayName} maxLength={80} onChange={(e) => setAIDisplayName(e.target.value)} placeholder="Helpin AI" className="text-sm" />
+                  <p className="text-xs text-muted-foreground">Visitors will still see that the assistant is AI.</p>
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="ai-display-name">AI assistant name</Label>
-                <Input id="ai-display-name" value={aiDisplayName} maxLength={80} onChange={(e) => setAIDisplayName(e.target.value)} placeholder="Helpin AI" />
-                <p className="text-xs text-muted-foreground">Visitors will still see that the assistant is AI.</p>
               </div>
               {/* Logo */}
               <div className="space-y-3">
                 <div>
                   <Label className="text-sm font-medium">Logo</Label>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    The image that appears at the top of your widget. Recommended size: 512x512 pixels.
+                    Shown at the top of the widget, in the conversation header and next to AI replies. Recommended size: 512x512 pixels.
                   </p>
                 </div>
+                {widgetAvatarUrl && (
+                  <p className="text-xs text-muted-foreground">
+                    An older avatar is still shown in conversations instead of this logo.{' '}
+                    <button type="button" className="text-primary font-medium hover:underline" onClick={() => setWidgetAvatarUrl('')}>
+                      Use the logo instead
+                    </button>
+                  </p>
+                )}
                 {logoUrl ? (
                   <div className="flex items-center gap-4">
                     <img
@@ -1466,13 +1441,45 @@ function Dashboard() {
                 </>
               )}
 
-              <WelcomeMessageSettings
-                value={welcomeMessage}
-                aiFirst={aiFirst}
-                onChange={setWelcomeMessage}
-                onFocus={() => setPreviewInitialView('conversation')}
-              />
             </div>
+            </div>
+          </div>
+        </div>
+
+        <div className={supportSectionClass}>
+          <button
+            type="button"
+            onClick={() => toggleSection('greeting')}
+            aria-expanded={isExpanded('greeting')}
+            className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <CursorPointer01Icon className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Greeting and quick options</p>
+              <p className="text-sm text-muted-foreground">What visitors see first, and buttons that start a conversation in the right inbox.</p>
+            </div>
+            <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('greeting') && 'rotate-180')} />
+          </button>
+          <div className="accordion-animate" data-open={isExpanded('greeting')}>
+            <div>
+              <div className="border-t border-border px-6 py-6 space-y-6">
+                <WelcomeMessageSettings
+                  value={welcomeMessage}
+                  aiFirst={aiFirst}
+                  onChange={setWelcomeMessage}
+                />
+                <QuickOptionsSettings
+                  workspaceId={workspaceId}
+                  options={quickOptions}
+                  showWhenClosed={quickOptionsShowWhenClosed}
+                  onChange={setQuickOptions}
+                  onShowWhenClosedChange={setQuickOptionsShowWhenClosed}
+                  showGreeting={quickOptionsShowGreeting}
+                  onShowGreetingChange={setQuickOptionsShowGreeting}
+                />
+              </div>
             </div>
           </div>
         </div>

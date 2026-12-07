@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/mail"
@@ -639,10 +640,20 @@ func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, wo
 // createWidgetConversation commits contact, conversation, session and first message
 // together. Re-read the token after admission: a request may have loaded it before
 // deletion revoked it. No identity writes or realtime events escape a rollback.
-func (s *SupportInboxService) createWidgetConversation(ctx context.Context, session *model.SupportWidgetSession, subject, content string) (*model.SupportWidgetSession, *model.SupportMessage, error) {
+func (s *SupportInboxService) createWidgetConversation(ctx context.Context, session *model.SupportWidgetSession, subject, content string, quickOption *model.SupportWidgetQuickOption) (*model.SupportWidgetSession, *model.SupportMessage, error) {
+	var optionMailboxID *string
+	var optionTagIDs []string
+	if quickOption != nil {
+		optionMailboxID, optionTagIDs = quickOption.MailboxID, quickOption.TagIDs
+	}
 	// Routing may consult services on the base connection; prepare it before
 	// opening admission so even a single-connection pool remains usable.
-	mailboxID, mailbox, err := s.maybeApplyMailboxRoutingForChannel(ctx, session.WorkspaceID, nil, true, "widget")
+	mailboxID, mailbox, err := s.maybeApplyMailboxRoutingForChannel(ctx, session.WorkspaceID, optionMailboxID, true, "widget")
+	if optionMailboxID != nil && errors.Is(err, errMailboxUnavailable) {
+		// The option's inbox was archived after the widget cached its config.
+		slog.WarnContext(ctx, "quick option inbox unavailable, using default routing", "workspace_id", session.WorkspaceID, "mailbox_id", *optionMailboxID, "error", err)
+		mailboxID, mailbox, err = s.maybeApplyMailboxRoutingForChannel(ctx, session.WorkspaceID, nil, true, "widget")
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -711,6 +722,12 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 		if err := sessionRepo.Update(ctx, session); err != nil {
 			return err
 		}
+		for _, tagID := range optionTagIDs {
+			// Tags deleted after the widget cached its config are skipped.
+			if err := repository.NewSupportTagRepository(tx).AddConversationTag(ctx, session.WorkspaceID, ticket.ID, tagID); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
 		message = widgetCustomerMessage(session, content)
 		return s.messageRepo.WithTx(tx).Create(ctx, message)
 	})
@@ -718,6 +735,33 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 		s.notificationService.notifySupportAssignment(ctx, createdTicket, derefString(createdTicket.AssignedUserID), "")
 	}
 	return session, message, err
+}
+
+// widgetQuickOption finds a configured quick option. An unknown ID, such as
+// one deleted after the widget cached its config, gets default routing.
+func (s *SupportInboxService) widgetQuickOption(ctx context.Context, workspaceID, id string) (*model.SupportWidgetQuickOption, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, nil
+	}
+	inst, err := s.installationRepo.GetByWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("load widget quick options: %w", err)
+	}
+	if inst == nil {
+		return nil, nil
+	}
+	var settings struct {
+		QuickOptions []model.SupportWidgetQuickOption `json:"quick_options"`
+	}
+	if err := json.Unmarshal([]byte(inst.Settings), &settings); err != nil {
+		return nil, fmt.Errorf("decode widget quick options: %w", err)
+	}
+	for _, option := range settings.QuickOptions {
+		if option.ID == id {
+			return &option, nil
+		}
+	}
+	return nil, nil
 }
 
 func widgetCustomerMessage(session *model.SupportWidgetSession, content string) *model.SupportMessage {
@@ -734,7 +778,7 @@ func widgetCustomerMessage(session *model.SupportWidgetSession, content string) 
 }
 
 // WidgetCreateMessage creates a message from an external widget user.
-func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionToken, content string, attachmentIDs []string) (*model.SupportMessage, error) {
+func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionToken, content string, attachmentIDs []string, quickOptionID string) (*model.SupportMessage, error) {
 	session, err := s.GetWidgetSession(ctx, sessionToken)
 	if err != nil {
 		return nil, err
@@ -774,7 +818,11 @@ func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionTo
 
 	var msg *model.SupportMessage
 	if session.ConversationID == nil {
-		session, msg, err = s.createWidgetConversation(ctx, session, conversationSubject, content)
+		option, err := s.widgetQuickOption(ctx, session.WorkspaceID, quickOptionID)
+		if err != nil {
+			return nil, err
+		}
+		session, msg, err = s.createWidgetConversation(ctx, session, conversationSubject, content, option)
 		if err != nil {
 			return nil, err
 		}
@@ -862,7 +910,7 @@ func (s *SupportInboxService) runWidgetPostMessageAutomation(ctx context.Context
 
 	if shouldAutomaticallyProcessSupportAI(settings) && s.supportAIService != nil {
 		conv, convErr := s.conversationRepo.GetByID(ctx, workspaceID, conversationID, "", model.RoleOwner)
-		if convErr != nil || conv == nil || supportConversationHumanOwned(conv) || conv.CustomerRequestedHumanAt != nil || derefString(conv.AIState) == "escalated" || derefString(conv.FlowState) == model.SupportConversationFlowStateAssignedToHuman {
+		if convErr != nil || conv == nil || !model.SupportAIReplyAllowed(settings, conv, nil) || supportConversationHumanOwned(conv) || conv.CustomerRequestedHumanAt != nil || derefString(conv.AIState) == "escalated" || derefString(conv.FlowState) == model.SupportConversationFlowStateAssignedToHuman {
 			return
 		}
 
@@ -961,6 +1009,10 @@ func (s *SupportInboxService) maybeAutoRunConversationAgent(ctx context.Context,
 		if err != nil {
 			slog.ErrorContext(ctx, "support widget auto-run: get conversation failed", "workspace_id", workspaceID, "conversation_id", conversationID, "error", err)
 		}
+		return
+	}
+
+	if !model.SupportAIReplyAllowed(settings, conversation, nil) {
 		return
 	}
 
@@ -1204,6 +1256,10 @@ func (s *SupportInboxService) buildWidgetConfigResponse(ctx context.Context, ins
 
 	now := time.Now()
 	customerTeammates := s.customerTeammates(ctx, inst.WorkspaceID, settings.BusinessHoursTimezone, now)
+	quickOptions := make([]model.WidgetQuickOption, 0, len(settings.QuickOptions))
+	for _, option := range settings.QuickOptions {
+		quickOptions = append(quickOptions, model.WidgetQuickOption{ID: option.ID, Label: option.Label})
+	}
 
 	return &model.WidgetConfigResponse{
 		AIDisplayName: settings.AIDisplayName,
@@ -1237,6 +1293,10 @@ func (s *SupportInboxService) buildWidgetConfigResponse(ctx context.Context, ins
 		Availability:       buildWidgetAvailability(settings, now, customerTeammates.anyAvailable()),
 		AvailableTeammates: s.listWidgetTeammates(ctx, inst.WorkspaceID, customerTeammates, 5),
 		HelpSpaces:         helpSpaces,
+
+		QuickOptions:               quickOptions,
+		QuickOptionsShowWhenClosed: settings.QuickOptionsShowWhenClosed,
+		QuickOptionsShowGreeting:   settings.QuickOptionsShowGreeting,
 	}, nil
 }
 
@@ -1270,8 +1330,9 @@ func (s *SupportInboxService) applyHelpCenterWidgetBranding(ctx context.Context,
 	if settings.LogoURL == "" {
 		settings.LogoURL = mark
 	}
+	// The avatar is no longer set separately in Settings: it follows the logo.
 	if settings.WidgetAvatarURL == "" {
-		settings.WidgetAvatarURL = mark
+		settings.WidgetAvatarURL = settings.LogoURL
 	}
 }
 

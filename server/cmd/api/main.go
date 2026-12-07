@@ -1666,7 +1666,7 @@ func main() {
 	commandService.SetSupportFollowUpService(supportFollowUpService)
 	supportInboxService.SetFollowUpRepository(supportFollowUpRepo)
 	if agentRuntimeProjectionService != nil {
-		agentRuntimeProjectionService.SetSupportChatPauseHook(supportChatService.OnSupportChatRunPaused)
+		agentRuntimeProjectionService.SetSupportChatRunHook(supportChatService.OnSupportChatRunStateChanged)
 	}
 	if projectionCtx != nil {
 		portalAIDispatchService := service.NewPortalAIDispatchService(repository.NewPortalAIDispatchRepository(db), supportAIService)

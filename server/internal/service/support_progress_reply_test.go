@@ -23,6 +23,7 @@ func setupSupportProgressTest(t *testing.T) (*SupportChatService, *InternalComma
 		target_id TEXT NOT NULL,
 		model_tier TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL,
+		completed_at DATETIME,
 		external_runtime TEXT,
 		external_runtime_id TEXT,
 		input BLOB NOT NULL DEFAULT '{}',
@@ -116,7 +117,7 @@ func TestSupportResearchAcknowledgmentKeepsTurnOpenForFinalAnswer(t *testing.T) 
 	if _, claimed, _ := chat.processingRepo.BeginAttempt(ctx, "ws", "source", "conv"); claimed {
 		t.Fatal("redelivery reclaimed a waiting turn")
 	}
-	chat.OnSupportChatRunPaused(ctx, run)
+	chat.OnSupportChatRunStateChanged(ctx, run)
 	var afterPause model.AIMessageProcessing
 	if err := db.First(&afterPause, "id = ?", row.ID).Error; err != nil {
 		t.Fatal(err)
@@ -426,5 +427,61 @@ func TestSupportSendReplyRejectsPlaceholderText(t *testing.T) {
 	messages, err := chat.messageRepo.ListByConversation(ctx, "ws", "conv", false)
 	if err != nil || len(messages) != 1 {
 		t.Fatalf("placeholder reply published: %d %v", len(messages), err)
+	}
+}
+
+func TestSupportRunFailsBeforeFirstReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, change string
+		sweep, want  bool
+	}{
+		{name: "event", want: true},
+		{name: "missed event", sweep: true, want: true},
+		{name: "successor starting", change: "UPDATE ai_message_processing SET created_at = datetime('now', '+1 hour')"},
+		{name: "run replaced", change: "UPDATE support_conversations SET ai_active_run_id='successor'"},
+		{name: "visitor sent another message", change: "UPDATE support_conversations SET last_public_message_id='newer'"},
+		{name: "already answered", change: "UPDATE ai_message_processing SET status='completed'"},
+		{name: "teammate took over", change: "UPDATE support_conversations SET human_takeover=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			chat, commands, db, _, run, _ := setupSupportProgressTest(t)
+			chat.runRepo = commands.agentRunRepo
+			chat.supportAIService.handoffRepo = repository.NewAgentHandoffRepository(db)
+			now := time.Now().UTC()
+			run.Status, run.CompletedAt = model.AgentRunStatusFailed, &now
+			mustExec(t, db, "DELETE FROM command_bar_plans")
+			mustExec(t, db, "UPDATE support_conversations SET last_public_message_id='source', ai_control_version=0")
+			mustExec(t, db, "UPDATE ai_message_processing SET updated_at=?, created_at=?", now.Add(-time.Minute), now.Add(-time.Minute))
+			mustExec(t, db, "UPDATE agent_runs SET status='failed', completed_at=?, input=?", now, []byte(run.Input))
+			if tc.change != "" {
+				mustExec(t, db, tc.change)
+			}
+			if tc.sweep {
+				mustExec(t, db, "ALTER TABLE agent_runs ADD COLUMN updated_at DATETIME")
+				mustExec(t, db, "ALTER TABLE agent_runs ADD COLUMN created_at DATETIME")
+				mustExec(t, db, "ALTER TABLE agent_runs ADD COLUMN pause_reason TEXT")
+				if err := chat.SweepSupportChat(ctx, time.Second, 10); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				chat.OnSupportChatRunStateChanged(ctx, run)
+				chat.OnSupportChatRunStateChanged(ctx, run)
+			}
+			var conv model.SupportConversation
+			if err := db.First(&conv).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got := derefString(conv.AIState) == "escalated"; got != tc.want {
+				t.Fatalf("handoff=%v want %v", got, tc.want)
+			}
+			var row model.AIMessageProcessing
+			if err := db.First(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.want && (row.Status != "completed" || conv.AIControlVersion != 1 || conv.AIActiveRunID != nil) {
+				t.Fatalf("failed turn still open or handoff duplicated: status=%q control version=%d run=%v", row.Status, conv.AIControlVersion, conv.AIActiveRunID)
+			}
+		})
 	}
 }

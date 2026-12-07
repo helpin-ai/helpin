@@ -2,11 +2,13 @@ import { useAttachmentUploads } from '../hooks/useAttachmentUploads';
 import type { UploadAttachment } from '../hooks/useAttachmentUploads';
 import { FunctionComponent } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ActiveTeammate, Conversation, Message, WidgetConfig } from '../types';
+import type { ActiveTeammate, Conversation, Message, WidgetConfig, WidgetQuickOption } from '../types';
 import { MessageList } from './MessageList';
 import { getPrivacyPolicyURL, widgetEmailCollectionState } from '@helpin-ai/shared';
 import { PrivacyNotice } from './PrivacyNotice';
 import { ComposeBar } from './ComposeBar';
+import { QuickReplies } from './QuickReplies';
+import { LogoImg } from './LogoImg';
 import { TypingIndicator } from './TypingIndicator';
 import { OptionalPhoneForm, PreChatForm } from './PreChatForm';
 import { ImageLightbox } from './ImageLightbox';
@@ -19,6 +21,8 @@ import { availabilityStatusText } from '../utils';
 
 
 interface ConversationViewProps {
+  initialMessage?: string;
+  onQuickReply?: (option: WidgetQuickOption) => void;
   draftPrivacyDismissed?: boolean;
   onDismissDraftPrivacy?: () => void;
   config: WidgetConfig;
@@ -54,6 +58,8 @@ interface ConversationViewProps {
 }
 
 export const ConversationView: FunctionComponent<ConversationViewProps> = ({
+  initialMessage,
+  onQuickReply,
   draftPrivacyDismissed = false,
   onDismissDraftPrivacy,
   config,
@@ -127,7 +133,6 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   const logoUrl = config.branding?.logoUrl;
   const avatarUrl = config.branding?.avatarUrl;
   const identityAvatar = avatarUrl || logoUrl;
-  const brandColor = config.branding?.primaryColor || '#6366f1';
   const availability = config.availability;
   const aiFirst = Boolean(config.features?.aiFirst);
   const welcomeMessage = resolveWelcomeMessage(config.branding?.welcomeMessage, aiFirst);
@@ -460,20 +465,19 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
               )}
             </div>
           ) : avatarUrl ? (
-            <img
+            <LogoImg
               src={avatarUrl}
               alt={aiFirst && !showHumanHandoffState ? aiDisplayName : workspaceName}
               className="helpin-conversation-logo helpin-agent-avatar"
+              colorScheme={config.branding?.colorScheme}
             />
           ) : logoUrl ? (
-            <div
-              className="helpin-conversation-logo helpin-conversation-logo--brand"
-              style={{ backgroundColor: brandColor }}
-            >
-              <img
+            <div className="helpin-conversation-logo helpin-conversation-logo--brand">
+              <LogoImg
                 src={logoUrl}
                 alt={aiFirst && !showHumanHandoffState ? aiDisplayName : workspaceName}
                 className="helpin-conversation-brand-logo"
+                colorScheme={config.branding?.colorScheme}
               />
             </div>
           ) : (
@@ -692,6 +696,10 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
         </div>
       ) : <ComposeBar
         draftScope={conversationKey}
+        initialMessage={initialMessage}
+        suggestions={onQuickReply && config.quickOptions?.length && !conversation?.id && !messages.some(message => message.role === 'customer') ? (
+          <QuickReplies config={config} onSelect={onQuickReply} inWindow />
+        ) : null}
         notice={showPrivacyNotice && policyUrl ? (
           <PrivacyNotice
             key={`${config.workspaceId}:${conversationKey}`}

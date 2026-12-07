@@ -1394,6 +1394,14 @@ export interface BusinessHoursDay {
   slots?: BusinessHoursSlot[];
 }
 
+/** A widget button that starts a conversation in an inbox with tags. */
+export interface SupportWidgetQuickOption {
+  id: string;
+  label: string;
+  mailbox_id?: string | null;
+  tag_ids?: string[];
+}
+
 export interface SupportInboxSettings {
   allow_cross_customer_merge?: boolean;
  translation_enabled?: boolean;
@@ -1405,6 +1413,9 @@ export interface SupportInboxSettings {
   require_email_before_chat: boolean;
   require_phone_after_email: boolean;
   welcome_message: string;
+  quick_options?: SupportWidgetQuickOption[];
+  quick_options_show_when_closed?: boolean;
+  quick_options_show_greeting?: boolean;
   privacy_notice_enabled?: boolean;
   privacy_policy_url?: string;
   privacy_notice_text?: string;

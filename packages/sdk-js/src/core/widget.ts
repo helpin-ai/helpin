@@ -2,7 +2,7 @@ import { createWidgetTelemetry } from '../transport/widget-telemetry';
 import { compareMessageOrder, widgetEmailCollectionState } from '@helpin-ai/shared';
 import { widgetOrigin, widgetURL, widgetSocketURL } from './urls';
 import { mountWidget, unmountWidget, SYSTEM_EVENT_TYPES } from '@helpin-ai/widget-core';
-import type { WidgetConfig, Message, Conversation, WidgetView } from '@helpin-ai/widget-core';
+import type { WidgetConfig, WidgetQuickOption, Message, Conversation, WidgetView } from '@helpin-ai/widget-core';
 // @ts-ignore — Vite ?inline import returns CSS as a string
 import widgetStyles from '@helpin-ai/widget-core/styles?inline';
 import type { IdentityVerification } from './types';
@@ -87,6 +87,8 @@ type PendingOutgoingMessage = {
   lastSentConnection: number;
   expectsAIReply?: boolean;
   hasBeenSent?: boolean;
+  /** Routes and tags the conversation this message creates. */
+  quickOptionId?: string;
 };
 
 const MAX_WS_RETRIES = 10;
@@ -146,6 +148,8 @@ export class WidgetManager {
   private connectionIssueStartedAt: number | null = null;
   private isShutdown = false;
   private hasBeenOpened = false;
+  private launcherBubbleDismissed = false;
+  private quickOptionDraft?: WidgetQuickOption;
   private host = 'client.helpin.ai';
   private widgetKey: string | null = null;
   private anonymousId: string | null = null;
@@ -313,6 +317,8 @@ export class WidgetManager {
     this.stopTyping();
     this.restoreDocumentTitle();
     this.unregisterTitleNotificationListeners();
+    this.quickOptionDraft = undefined;
+    this.launcherBubbleDismissed = false;
     this.config = null;
     this.widgetConfig = null;
     this.isVisible = false;
@@ -377,6 +383,7 @@ export class WidgetManager {
   open(): void {
     this.isVisible = true;
     this.isOpen = true;
+    this.dismissLauncherBubble();
     this.unlockReceivedMessageSound();
     this.unlockSentMessageSound();
     if (!this.hasBeenOpened && this.currentView === 'home') {
@@ -621,11 +628,24 @@ export class WidgetManager {
       messages: this.messages,
       isOpen: this.isOpen,
       onClose: () => this.closeFromUser(),
-      onSendMessage: (content: string, attachmentIds?: string[]) => this.handleSendMessage(content, { attachmentIds }),
+      initialMessage: this.activeConversationId ? undefined : this.quickOptionDraft?.label,
+      onSendMessage: (content: string, attachmentIds?: string[]) => {
+        const draft = this.quickOptionDraft;
+        const quickOptionId = !this.activeConversationId && draft?.label === content ? draft.id : undefined;
+        this.handleSendMessage(content, { attachmentIds, quickOptionId });
+      },
       onSendMessageFromHome: (content: string) => this.handleSendMessage(content, { startNewConversation: true }),
-      onQuickReply: (content: string) => this.handleSendMessage(content),
+      onQuickReply: (option: WidgetQuickOption) => this.sendQuickOption(option),
+      showLauncherBubble: this.shouldShowLauncherBubble(),
+      onDismissLauncherBubble: () => {
+        this.dismissLauncherBubble();
+        this.render();
+      },
       onUploadAttachment: (file: File, localId: string, options?: AttachmentUploadOptions) => this.handleUploadAttachment(file, localId, options),
-      onTyping: (content: string) => this.handleTyping(content),
+      onTyping: (content: string) => {
+        if (content !== this.quickOptionDraft?.label) this.quickOptionDraft = undefined;
+        this.handleTyping(content);
+      },
       showPreChatForm: showPreChat,
       contactCaptureCompleted: this.preChatDone,
       onCaptureEmail: (email, phone) => this.handleCaptureEmail(email, phone),
@@ -663,6 +683,7 @@ export class WidgetManager {
       csatSubmitted: this.activeConversationId ? this.hasSubmittedCsat(this.activeConversationId) : false,
       onCsatSubmit: (rating: number, feedback?: string) => this.handleCsatSubmit(rating, feedback),
       onViewChange: (view: WidgetView) => {
+        if (view !== 'conversation') this.quickOptionDraft = undefined;
         this.currentView = view;
         if (view !== 'help-article') {
           this.openArticleRequest = null;
@@ -911,6 +932,7 @@ export class WidgetManager {
   // ─── Message Handling ──────────────────────────────────────
 
   private resetActiveConversation(): void {
+    this.quickOptionDraft = undefined;
     this.waitingForEmail = false;
     this.clearAIResponseStreams();
     this.activeConversationId = null;
@@ -1284,9 +1306,47 @@ export class WidgetManager {
     this.aiProgressLabel = undefined;
   }
 
-  private handleSendMessage(content: string, options: { startNewConversation?: boolean; attachmentIds?: string[] } = {}): void {
+  private launcherBubbleStorageKey(): string | null {
+    return this.widgetKey ? `helpin_launcher_bubble_dismissed_${this.widgetKey}` : null;
+  }
+
+  private dismissLauncherBubble(): void {
+    this.launcherBubbleDismissed = true;
+    const key = this.launcherBubbleStorageKey();
+    try {
+      if (key) sessionStorage.setItem(key, '1');
+    } catch { /* storage may be unavailable */ }
+  }
+
+  /** The bubble waits for the session's conversations so a returning visitor never sees it flash. */
+  private shouldShowLauncherBubble(): boolean {
+    if (this.launcherBubbleDismissed || !this.sessionToken || this.conversations.length > 0) return false;
+    if (!this.widgetConfig?.quickOptions?.length || this.widgetConfig.quickOptionsShowWhenClosed === false) return false;
+    const key = this.launcherBubbleStorageKey();
+    try {
+      if (key && sessionStorage.getItem(key) === '1') return false;
+    } catch { /* storage may be unavailable */ }
+    return true;
+  }
+
+  private sendQuickOption(option: WidgetQuickOption): void {
+    this.currentView = 'conversation';
+    if (!this.isOpen) {
+      if (this.widgetConfig?.privacyNotice?.enabled) {
+        this.resetActiveConversation();
+        this.quickOptionDraft = option;
+        this.openFromUser();
+        return;
+      }
+      this.openFromUser();
+    }
+    this.handleSendMessage(option.label, { startNewConversation: true, quickOptionId: option.id });
+  }
+
+  private handleSendMessage(content: string, options: { startNewConversation?: boolean; attachmentIds?: string[]; quickOptionId?: string } = {}): void {
     if (!content.trim() && (!options.attachmentIds || options.attachmentIds.length === 0)) return;
 
+    this.quickOptionDraft = undefined;
     if (options.startNewConversation) {
       this.resetActiveConversation();
     }
@@ -1315,7 +1375,9 @@ export class WidgetManager {
       'resolved_by_human',
     ]);
     const expectsAIReply = Boolean(
-      this.widgetConfig?.features?.aiEnabled &&
+      // Routed inboxes can disable AI. Let server progress events start their indicator.
+      !options.quickOptionId &&
+        this.widgetConfig?.features?.aiEnabled &&
         this.widgetConfig?.features?.aiFirst &&
         !this.messages.some((message) => message.role === 'agent') &&
         activeConversation?.aiState !== 'escalated' &&
@@ -1334,6 +1396,7 @@ export class WidgetManager {
       queuedAt: Date.now(),
       lastSentConnection: -1,
       expectsAIReply,
+      quickOptionId: options.quickOptionId,
     });
     this.persistPendingOutgoingMessages();
     this.flushPendingOutgoingMessages();
@@ -1402,6 +1465,9 @@ export class WidgetManager {
       const payload: Record<string, unknown> = { content: pending.content };
       if (pending.attachmentIds && pending.attachmentIds.length > 0) {
         payload.attachment_ids = pending.attachmentIds;
+      }
+      if (pending.quickOptionId) {
+        payload.quick_option_id = pending.quickOptionId;
       }
       this.wsSend('message:send', payload);
       pending.lastSentConnection = this.connectionGeneration;

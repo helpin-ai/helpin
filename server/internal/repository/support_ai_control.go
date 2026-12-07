@@ -32,9 +32,14 @@ func (r *SupportConversationRepository) ChangeAIControlWithInvestigation(ctx con
 // ChangeAIControlWithCodeCheck queues the investigation like
 // ChangeAIControlWithInvestigation and, only when the job is new, posts its
 // running card in the same transaction. posted reports whether the card was added.
-func (r *SupportConversationRepository) ChangeAIControlWithCodeCheck(ctx context.Context, workspaceID, id string, change func(*model.SupportConversation) (map[string]any, *model.SupportMessage, error), investigation *model.SupportInvestigation, card *model.SupportMessage, messages ...*model.SupportMessage) (previousRun string, changed, posted bool, err error) {
+func (r *SupportConversationRepository) ChangeAIControlWithCodeCheck(ctx context.Context, workspaceID, id string, change func(*model.SupportConversation) (map[string]any, *model.SupportMessage, error), investigation *model.SupportInvestigation, card *model.SupportMessage, settleSourceID string, messages ...*model.SupportMessage) (previousRun string, changed, posted bool, err error) {
 	previousRun, changed, err = r.ChangeAIControlWithHook(ctx, workspaceID, id, change, func(tx *gorm.DB) error {
 		posted = false
+		if settleSourceID != "" {
+			if err := NewAIMessageProcessingRepository(tx).CompleteSource(ctx, workspaceID, id, settleSourceID); err != nil {
+				return err
+			}
+		}
 		queued, err := queueSupportInvestigationJob(tx, investigation, workspaceID, id)
 		if err != nil || !queued || card == nil {
 			return err

@@ -152,7 +152,7 @@ func TestMergeWidgetReplyKeepsOriginalSessionAndAttachment(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := env.service.supportInboxService.SetAttachmentService(NewSupportAttachmentService(attachmentRepo, nil))
-	reply, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Here is the receipt", []string{attachment.ID})
+	reply, err := svc.WidgetCreateMessage(ctx, session.SessionToken, "Here is the receipt", []string{attachment.ID}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

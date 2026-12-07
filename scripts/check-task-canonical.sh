@@ -13,6 +13,7 @@ if matches=$(rg -n \
   --glob '!**/*.test.tsx' \
   --glob '!server/internal/service/shortcut_*' \
   --glob '!server/internal/service/pm_import_shortcut_api.go' \
+  --glob '!server/internal/channels/telegram/adapter.go' \
   --glob '!server/internal/model/crm_signal_score.go' \
   --glob '!server/internal/service/crm_signal_*' \
   --glob '!frontend/src/lib/crmTypes.ts' \

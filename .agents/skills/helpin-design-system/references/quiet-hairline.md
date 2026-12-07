@@ -15,6 +15,8 @@ Source review on 2026-09-18 confirmed the listed light palette, 93.75% root scal
 Dark tokens map to shared dark semantics; contrast and interaction accessibility
 still require verification in the rendered screen.
 
+The embeddable chat widget (`packages/widget-core`) is not held to this reference. It runs on customers' sites under their brand and follows its own widget conventions: flat list rows with inset hairlines, quiet cards on Home, a filled help search, and the customer's brand color for its main action.
+
 ## The one rule
 
 Structure comes primarily from hairlines, whitespace, and type weight. Avoid decorative boxes, bordered inputs, rounded field outlines, cards, pills, tinted status chips, filled section wells, and decorative shadows outside the functional patterns below. Default to a 1px divider and a clear section label; preserve containers that communicate a meaningful settings group.

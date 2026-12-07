@@ -1,6 +1,6 @@
 import { FunctionComponent } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { ChevronLeftIcon, ChevronRightIcon, FileTextIcon, XIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from './icons';
 import {
   buildHelpArticleKey,
   fetchHelpArticles,
@@ -147,7 +147,6 @@ export const HelpCollectionView: FunctionComponent<HelpCollectionViewProps> = ({
           <div className="helpin-help-loading-list" role="status" aria-label="Loading articles">
             {[0, 1, 2].map((item) => (
               <div className="helpin-help-link-skeleton" key={item}>
-                <span className="helpin-help-link-skeleton-icon" />
                 <span className="helpin-help-link-skeleton-copy">
                   <span className="helpin-help-link-skeleton-line helpin-help-link-skeleton-line-title" />
                   <span className="helpin-help-link-skeleton-line helpin-help-link-skeleton-line-desc" />
@@ -168,7 +167,6 @@ export const HelpCollectionView: FunctionComponent<HelpCollectionViewProps> = ({
                 className="helpin-help-link"
                 onClick={() => onSelectCollection?.(buildHelpCollectionKey(child.collection.slug, child.collection.public_id))}
               >
-                <FileTextIcon size={20} />
                 <div className="helpin-help-link-text">
                   <span className="helpin-help-link-title">{child.collection.name}</span>
                   <span className="helpin-help-link-desc">
@@ -188,12 +186,8 @@ export const HelpCollectionView: FunctionComponent<HelpCollectionViewProps> = ({
                 className="helpin-help-link"
                 onClick={() => onSelectArticle(article.article_key || buildHelpArticleKey(article.slug, article.public_id))}
               >
-                <FileTextIcon size={20} />
                 <div className="helpin-help-link-text">
                   <span className="helpin-help-link-title">{article.title}</span>
-                  {article.excerpt && (
-                    <span className="helpin-help-link-desc">{article.excerpt}</span>
-                  )}
                 </div>
                 <ChevronRightIcon size={16} class="helpin-help-link-arrow" />
               </button>

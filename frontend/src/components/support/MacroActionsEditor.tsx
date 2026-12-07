@@ -7,10 +7,10 @@ import type { SupportConversationActions } from '@/lib/pmTypes'
 import { MACRO_SNOOZE_OPTIONS } from '@/lib/supportMacros'
 import { cn } from '@/lib/utils'
 
-const NO_CHANGE = '__none__'
+export const NO_CHANGE = '__none__'
 const UNASSIGN = '__unassign__'
 
-function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="space-y-1">
       <Label htmlFor={id} className="text-[11px] font-medium text-muted-foreground">{label}</Label>
@@ -19,22 +19,24 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   )
 }
 
-function ActionSelect({
+export function ActionSelect({
   id,
   value,
   onChange,
   options,
+  noneLabel = 'No change',
 }: {
   id: string
   value: string
   onChange: (value: string) => void
   options: { value: string; label: string }[]
+  noneLabel?: string
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id} className="h-8 w-full text-xs"><SelectValue /></SelectTrigger>
       <SelectContent>
-        <SelectItem value={NO_CHANGE}>No change</SelectItem>
+        <SelectItem value={NO_CHANGE}>{noneLabel}</SelectItem>
         {options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>
     </Select>

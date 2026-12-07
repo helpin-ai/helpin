@@ -62,6 +62,43 @@ test('boots the widget and shows the workspace name before a teammate replies', 
   await expect(page.locator('.helpin-message-list')).toContainText('Initial message')
 })
 
+const salesOption = { id: 'sales', label: 'Talk to sales' }
+
+for (const edit of [false, true]) {
+  test(`closed quick option waits for Send with a privacy notice (edit=${edit})`, async ({ page }) => {
+    await bootWidget(page, {
+      newVisitor: true,
+      quickOptions: [salesOption],
+      privacyNotice: { enabled: true, policyUrl: 'https://example.com/privacy', text: 'Read our policy.' },
+    })
+    await page.getByRole('button', { name: salesOption.label }).click()
+    await expect(page.getByRole('complementary', { name: 'Chat privacy notice' })).toBeVisible()
+    const input = page.locator('.helpin-compose-input')
+    await expect(input).toHaveValue(salesOption.label)
+    const outgoing = () => page.evaluate(() => window.__widgetE2E!.getSentMessages().filter(frame => frame.type === 'message:send'))
+    expect(await outgoing()).toEqual([])
+
+    const content = edit ? 'Help with my invoice' : salesOption.label
+    if (edit) await input.fill(content)
+    await page.getByRole('button', { name: 'Send message' }).click()
+    await expect.poll(outgoing).toEqual([{ type: 'message:send', data: edit ? { content } : { content, quick_option_id: salesOption.id } }])
+  })
+}
+
+test('quick options hide while a file is attached and return after removal', async ({ page }) => {
+  await bootWidget(page, { newVisitor: true, quickOptions: [salesOption] })
+  await openWidget(page)
+  const pill = page.getByRole('button', { name: salesOption.label })
+  await expect(pill).toBeVisible()
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'invoice.txt', mimeType: 'text/plain', buffer: Buffer.from('receipt'),
+  })
+  await expect(page.getByText('7 B · Ready to send')).toBeVisible()
+  await expect(pill).toBeHidden()
+  await page.getByRole('button', { name: 'Remove invoice.txt' }).click()
+  await expect(pill).toBeVisible()
+})
+
 for (const width of [1280, 390]) {
   for (const widgetPosition of ['bottom-left', 'bottom-right'] as const) {
     test(`positions the launcher and chat window at ${widgetPosition} on a ${width}px viewport`, async ({ page }) => {
@@ -99,7 +136,7 @@ test('shows unread state on the launcher and in the messages list', async ({ pag
   })
 
   await expect(page.locator('.helpin-conversation-item')).toContainText('Initial message')
-  await expect(page.locator('.helpin-conversation-item-badge')).toHaveText('2')
+  await expect(page.locator('.helpin-conversation-item-unread')).toHaveAttribute('aria-label', '2 unread')
 })
 
 test('renders a clickable bare URL and a link preview when the customer sends a link', async ({ page }) => {

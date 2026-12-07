@@ -129,7 +129,7 @@ func TestContactAnonymizationWidgetAdmissionPostgres(t *testing.T) {
 	if _, err := inbox.contactRepo.DeleteAnonymizingSupport(ctx, ws, contact); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := inbox.createWidgetConversation(ctx, session, "Question", "Retain message"); err == nil {
+	if _, _, err := inbox.createWidgetConversation(ctx, session, "Question", "Retain message", nil); err == nil {
 		t.Fatal("stale session was admitted")
 	}
 	privacyCheck(t, db, `SELECT count(*)=0 FROM crm_contacts WHERE workspace_id=?`, ws)
@@ -151,7 +151,7 @@ func TestContactAnonymizationWidgetRollbackPostgres(t *testing.T) {
 			privacyExec(t, db, `CREATE OR REPLACE FUNCTION reject_privacy_test_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected admission failure'; END $$`)
 			privacyExec(t, db, "CREATE TRIGGER reject_privacy_test_write BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION reject_privacy_test_write()")
 			t.Cleanup(func() { privacyExec(t, db, "DROP TRIGGER reject_privacy_test_write ON "+table) })
-			if _, _, err := inbox.createWidgetConversation(ctx, session, "Question", "Keep text"); err == nil {
+			if _, _, err := inbox.createWidgetConversation(ctx, session, "Question", "Keep text", nil); err == nil {
 				t.Fatal("injected failure was ignored")
 			}
 			privacyCheck(t, db, `SELECT count(*)=0 FROM crm_contacts WHERE workspace_id=?`, ws)
@@ -350,7 +350,7 @@ func TestContactAnonymizationWaitsForWidgetCreationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Callback().Create().Remove(name)
-	_, msg, err := inbox.createWidgetConversation(ctx, session, "Question", "Retain first message")
+	_, msg, err := inbox.createWidgetConversation(ctx, session, "Question", "Retain first message", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
