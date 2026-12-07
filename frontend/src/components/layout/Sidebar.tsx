@@ -1,5 +1,4 @@
 import { helpinClient } from '@/lib/helpin';
-import { useRequestTypes } from '@/hooks/queries/useCustomFields';
 import { filterWorkspaceNav } from '@/lib/workspaceSurface';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
@@ -9,16 +8,12 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useSetup, useWorkspaceAccess, usePermissions } from '@/hooks/queries';
 import { useGlobalCreateStore } from '@/stores/globalCreateStore';
-import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { useRealtimeFallbackPolling } from '@/hooks/useRealtimeFallbackPolling';
 import { useQuery } from '@tanstack/react-query';
-import { useArchiveMailbox, useInboxScopes, useSupportBuiltinInboxViews, useSupportInboxViewCounts, useUnreadStats } from '@/hooks/queries/useSupport';
-import { useCreateSupportInboxView, useDeleteSupportInboxView, useSupportTags, useSupportInboxViews, useUpdateSupportInboxView } from '@/hooks/queries/useSupport';
+import { useUnreadStats } from '@/hooks/queries/useSupport';
 import { automationService } from '@/lib/services/automationService';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn, getInitials } from '@/lib/utils';
-import { buildSupportInboxSearch } from '@/lib/supportInboxRouting';
-import { supportInboxCountMailboxScope } from '@/lib/supportInboxFilters';
 import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams';
 import {
   Sidebar as ShellSidebar,
@@ -50,11 +45,9 @@ import { SetupRailNav } from './sidebar/SetupRailNav';
 import { SettingsRailNav } from './sidebar/SettingsRailNav';
 import { StandardRailNav } from './sidebar/StandardRailNav';
 import { CrmRailNav } from './sidebar/CrmRailNav';
-import { SupportRailNav } from './sidebar/SupportRailNav';
+import { SupportSidebarNav, SupportViewEditor } from './sidebar/SupportSidebarNav';
+import { useSupportBuiltinViewFilters } from './sidebar/useSupportBuiltinViewFilters';
 import { useSetupGuideEnabled } from '@/hooks/useSetupGuideEnabled';
-import type { SupportInboxView } from '@/lib/pmTypes';
-import { SupportViewEditDialog } from '@/components/support/SupportViewEditDialog';
-import { useSLAPolicies } from '@/hooks/queries/useSupportOperations';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -74,59 +67,10 @@ export function Sidebar() {
   const { data: setup } = useSetup(setupGuideEnabled ? workspaceId : undefined);
   const { isAdmin, canManageSettings, canManageTeams, canEditDocs, permissionSet, canAccessModule, modules } = usePermissions(access);
   const hasSupportModule = canAccessModule('support');
-  const {
-    navFilter,
-    setNavFilter,
-    selectedMailboxId,
-    setSelectedMailboxId,
-    activeCustomViewId,
-    applyCustomView,
-    searchQuery,
-    createCustomViewOpen,
-    setCreateCustomViewOpen,
-    setBuiltinViewFilters,
-    setTeamInboxDialogOpen,
-    setEditMailboxId,
-  } = useSupportInboxStore();
-
-  const { data: inboxScopes } = useInboxScopes(workspaceId ?? '', hasSupportModule);
-  const { data: customViews = [] } = useSupportInboxViews(workspaceId ?? '', hasSupportModule);
-  const { data: customViewCounts = [] } = useSupportInboxViewCounts(workspaceId ?? '', hasSupportModule);
-  const { data: builtinViews } = useSupportBuiltinInboxViews(workspaceId ?? '', hasSupportModule);
-  const inboxUnreadMailboxScope = supportInboxCountMailboxScope('all');
+  // Same query as the support nav's own, so React Query shares the request.
   const { data: unreadStats } = useUnreadStats(workspaceId ?? '', undefined, hasSupportModule);
-  const { data: inboxUnreadStats } = useUnreadStats(workspaceId ?? '', inboxUnreadMailboxScope, hasSupportModule);
-  const globalUnreadStats = unreadStats;
-  const archiveMailbox = useArchiveMailbox(workspaceId ?? '');
-  const updateSupportInboxView = useUpdateSupportInboxView(workspaceId ?? '');
-  const createSupportInboxView = useCreateSupportInboxView(workspaceId ?? '');
-  const deleteSupportInboxView = useDeleteSupportInboxView(workspaceId ?? '');
-  const [editingSupportView, setEditingSupportView] = useState<SupportInboxView | null>(null);
-  const { data: supportViewTags = [] } = useSupportTags(editingSupportView || createCustomViewOpen ? workspaceId ?? '' : '');
-  const { data: slaPolicies } = useSLAPolicies(workspaceId ?? '', !!editingSupportView || createCustomViewOpen);
-  const { requestTypes } = useRequestTypes(workspaceId ?? '', !!editingSupportView || createCustomViewOpen);
   const totalSupportUnread = supportModuleUnreadCount(unreadStats);
-  const sortedCustomViews = useMemo(
-    () => [...customViews].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
-    [customViews],
-  );
-  const customViewCountMap = useMemo(
-    () => Object.fromEntries(customViewCounts.map((count) => [count.view_id, count])),
-    [customViewCounts],
-  );
-
-  const builtinViewFilterMap = useMemo(
-    () => Object.fromEntries(
-      (builtinViews ?? [])
-        .filter((view) => view.view_key)
-        .map((view) => [view.view_key as string, view.filters]),
-    ),
-    [builtinViews],
-  );
-
-  useEffect(() => {
-    setBuiltinViewFilters(builtinViewFilterMap);
-  }, [builtinViewFilterMap, setBuiltinViewFilters]);
+  useSupportBuiltinViewFilters(workspaceId ?? '', hasSupportModule);
 
   const attentionPolling = useRealtimeFallbackPolling(!!workspaceId);
   const { data: agentAttentionCount = 0 } = useQuery({
@@ -317,23 +261,6 @@ export function Sidebar() {
     });
   };
 
-  const selectSupportView = (view: SupportInboxView) => {
-    applyCustomView(view);
-    const next = useSupportInboxStore.getState();
-    navigate({
-      to: `/w/${wsSlug}/support`,
-      search: buildSupportInboxSearch({
-        navFilter: next.navFilter,
-        selectedMailboxId: next.selectedMailboxId,
-        statusFilter: next.statusFilter,
-        searchQuery: next.searchQuery,
-        activeCustomViewId: view.id,
-        listFilters: next.conversationListFilters,
-        includeFilterParams: false,
-      }),
-    });
-  };
-
   return (
     <>
     <ShellSidebar collapsible="offcanvas" className="border-r border-border/70 bg-[#f0f0f2] dark:border-transparent dark:bg-sidebar">
@@ -422,53 +349,12 @@ export function Sidebar() {
             )}
 
             {activeRail === 'support' && (
-              <SupportRailNav
-                navFilter={navFilter}
-                unreadStats={unreadStats}
-                inboxUnreadStats={inboxUnreadStats}
-                globalUnreadStats={globalUnreadStats}
-                inboxScopes={inboxScopes}
-                selectedMailboxId={selectedMailboxId}
-                activeCustomViewId={activeCustomViewId}
-                currentUserId={user?.id}
-                customViews={sortedCustomViews}
-                customViewCounts={customViewCountMap}
-                canManageSettings={canManageSettings}
+              <SupportSidebarNav
+                workspaceId={workspaceId ?? ''}
                 wsSlug={wsSlug}
-                pathname={location.pathname}
-                onNavFilterChange={(filter) => {
-                  const nextSearch = buildSupportInboxSearch({
-                    navFilter: filter,
-                    selectedMailboxId: 'all',
-                    statusFilter: 'all',
-                    searchQuery,
-                  });
-                  setNavFilter(filter);
-                  navigate({ to: `/w/${wsSlug}/support`, search: nextSearch });
-                }}
-                onMailboxSelect={(id) => {
-                  const nextSearch = buildSupportInboxSearch({
-                    navFilter: 'inbox',
-                    selectedMailboxId: id,
-                    statusFilter: 'all',
-                    searchQuery,
-                  });
-                  setSelectedMailboxId(id);
-                  navigate({ to: `/w/${wsSlug}/support`, search: nextSearch });
-                }}
-                onCustomViewSelect={selectSupportView}
-                onCreateCustomView={() => setCreateCustomViewOpen(true)}
-                onEditCustomView={(view) => {
-                  setEditingSupportView(view);
-                }}
-                onDeleteCustomView={(view) => {
-                  if (!window.confirm(`Delete "${view.name}"?`)) return;
-                  deleteSupportInboxView.mutate(view.id);
-                }}
-                onCreateMailbox={() => { setEditMailboxId(null); setTeamInboxDialogOpen(true); }}
-                onEditMailbox={(id) => { setEditMailboxId(id); setTeamInboxDialogOpen(true); }}
-                onArchiveMailbox={(id) => archiveMailbox.mutate(id)}
-                onNavigate={(to) => navigate({ to })}
+                canManageSettings={canManageSettings}
+                currentUserId={user?.id}
+                enabled={hasSupportModule}
               />
             )}
 
@@ -511,28 +397,13 @@ export function Sidebar() {
         <TrialBanner />
       </SidebarContent>
     </ShellSidebar>
-    {(editingSupportView || createCustomViewOpen) && <SupportViewEditDialog
-      key={editingSupportView?.id ?? 'create'}
-      view={editingSupportView ?? undefined}
+    {/* Outside ShellSidebar: it remounts at the mobile breakpoint and would drop a draft view. */}
+    <SupportViewEditor
+      workspaceId={workspaceId ?? ''}
+      wsSlug={wsSlug}
       canManageSettings={canManageSettings}
-      tags={supportViewTags}
-      mailboxes={inboxScopes?.mailboxes ?? []}
-      slaEnabled={slaPolicies?.some(policy => policy.enabled) ?? true}
-      requestTypes={requestTypes}
-      isPending={editingSupportView ? updateSupportInboxView.isPending : createSupportInboxView.isPending}
-      onClose={() => { setEditingSupportView(null); setCreateCustomViewOpen(false); }}
-      onSave={(values) => {
-        if (editingSupportView) {
-          updateSupportInboxView.mutate({ id: editingSupportView.id, ...values }, {
-            onSuccess: () => setEditingSupportView(null),
-          });
-        } else {
-          createSupportInboxView.mutate({ ...values, is_shared: values.is_shared ?? false }, {
-            onSuccess: (view) => { setCreateCustomViewOpen(false); selectSupportView(view); },
-          });
-        }
-      }}
-    />}
+      enabled={hasSupportModule}
+    />
     </>
   );
 }

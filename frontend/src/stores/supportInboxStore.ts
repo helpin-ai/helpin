@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { registerAppRefreshGuard } from '@/lib/appLoadRecovery';
 import type { ConversationListFilters } from '@/lib/supportInboxFilters';
+import type { SupportInboxView } from '@/lib/pmTypes';
 import { defaultConversationListFiltersForNav, parseSupportInboxViewFilters } from '@/lib/supportInboxFilters';
 
 export type NavFilter = 'inbox' | 'mine' | 'waiting' | 'snoozed' | 'resolved' | 'spam' | 'ai_active' | 'resolved_by_ai';
@@ -172,7 +173,10 @@ interface SupportInboxState {
   agentDraft: { conversationId: string; text: string } | null;
   // Create dialog
   createDialogOpen: boolean;
-  createCustomViewOpen: boolean;
+  // The open custom-view editor (view null = create). Held here, not in the sidebar, so it
+  // survives the sidebar remounting on resize, and tied to its workspace so a workspace
+  // switch can't save one workspace's view into another.
+  customViewEditor: { workspaceId: string; view: SupportInboxView | null } | null;
   teamInboxDialogOpen: boolean;
   editMailboxId: string | null;
   // Mobile
@@ -214,7 +218,8 @@ interface SupportInboxState {
   askAgentWithDraft: (conversationId: string, text: string) => void;
   clearAgentDraft: () => void;
   setCreateDialogOpen: (open: boolean) => void;
-  setCreateCustomViewOpen: (open: boolean) => void;
+  openCustomViewEditor: (workspaceId: string, view?: SupportInboxView) => void;
+  closeCustomViewEditor: () => void;
   setTeamInboxDialogOpen: (open: boolean) => void;
   setEditMailboxId: (id: string | null) => void;
   setActivePanel: (panel: ActivePanel) => void;
@@ -244,7 +249,7 @@ export const useSupportInboxStore = create<SupportInboxState>((set, get) => {
     detailSidebarMode: 'details',
     agentDraft: null,
     createDialogOpen: false,
-    createCustomViewOpen: false,
+    customViewEditor: null,
     teamInboxDialogOpen: false,
     editMailboxId: null,
     activePanel: 'list',
@@ -434,7 +439,8 @@ export const useSupportInboxStore = create<SupportInboxState>((set, get) => {
     askAgentWithDraft: (conversationId, text) => set({ detailSidebarMode: 'agents', agentDraft: { conversationId, text } }),
     clearAgentDraft: () => set({ agentDraft: null }),
     setCreateDialogOpen: (open) => set({ createDialogOpen: open }),
-    setCreateCustomViewOpen: (open) => set({ createCustomViewOpen: open }),
+    openCustomViewEditor: (workspaceId, view) => set({ customViewEditor: { workspaceId, view: view ?? null } }),
+    closeCustomViewEditor: () => set({ customViewEditor: null }),
     setTeamInboxDialogOpen: (open) => set({ teamInboxDialogOpen: open, ...(!open && { editMailboxId: null }) }),
     setEditMailboxId: (id) => set({ editMailboxId: id }),
     setActivePanel: (panel) => set({ activePanel: panel }),
