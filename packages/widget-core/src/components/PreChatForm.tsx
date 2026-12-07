@@ -94,7 +94,10 @@ export const PreChatForm: FunctionComponent<PreChatFormProps> = ({
         <button type="button" className="helpin-email-dismiss" aria-label="Dismiss email request" onClick={onDismiss}><XIcon size={16} /></button>
       )}
       <div className="helpin-human-contact-card__heading">
-        <label className="helpin-human-contact-card__title" htmlFor="helpin-prechat-email">{emailTitle}</label>
+        <label
+          className={notifications ? 'helpin-human-contact-card__description' : 'helpin-human-contact-card__title'}
+          htmlFor="helpin-prechat-email"
+        >{emailTitle}</label>
         {!notifications && <span className="helpin-human-contact-card__description">{emailDescription}</span>}
       </div>
       <form noValidate onSubmit={handleEmailSubmit} className="helpin-human-contact-form">
