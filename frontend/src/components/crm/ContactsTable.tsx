@@ -69,7 +69,7 @@ import { BulkActionsBar } from '@/components/crm/BulkActionsBar';
 import type { CRMContact, LifecycleStage, LeadStatus } from '@/lib/crmTypes';
 import { shouldFetchNextContactPage } from '@/lib/contactInfiniteScroll';
 import type { AssignableMember } from '@/lib/types';
-import { LIFECYCLE_BADGE_CLASSNAMES, LIFECYCLE_STAGE_OPTIONS } from '@/lib/crmLifecycle';
+import { LEAD_STATUS_OPTIONS, LIFECYCLE_BADGE_CLASSNAMES, LIFECYCLE_STAGE_OPTIONS } from '@/lib/crmLifecycle';
 
 type GroupByOption = 'none' | 'lifecycle_stage' | 'lead_status' | 'owner';
 
@@ -87,12 +87,6 @@ const GROUP_COLUMN_MAP: Record<GroupByOption, string | null> = {
   owner: 'ownerName',
 };
 
-const LEAD_STATUSES: { value: LeadStatus; label: string }[] = [
-  { value: 'new', label: 'New' },
-  { value: 'open', label: 'Open' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'unqualified', label: 'Unqualified' },
-];
 
 
 const columnHelper = createColumnHelper<CRMContact>();
@@ -1096,7 +1090,7 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
           }
         }}
       >
-        {LEAD_STATUSES.map((s) => (
+        {LEAD_STATUS_OPTIONS.map((s) => (
           <option key={s.value} value={s.value}>
             {s.label}
           </option>

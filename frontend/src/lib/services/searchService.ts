@@ -38,6 +38,12 @@ export interface WorkspaceSearchResponse {
   searched_entity_types: WorkspaceSearchEntityType[];
 }
 
+export interface WorkspaceSearchCounts {
+  counts: Partial<Record<WorkspaceSearchEntityType, number>>;
+  /** Types whose count stopped at a ceiling; the real number is higher. */
+  capped: WorkspaceSearchEntityType[];
+}
+
 export type WorkspaceSearchEntityType =
   | 'support_conversation'
   | 'task'
@@ -67,5 +73,11 @@ export const searchService = {
     if (params.offset) search.set('offset', String(params.offset));
     if (params.perType) search.set('per_type', String(params.perType));
     return api.get<WorkspaceSearchResponse>(`/search/workspace?${search.toString()}`, options);
+  },
+  /** How many results each type has for the query, with the same matching and access as searchWorkspace. */
+  countWorkspace: (workspaceId: string, params: { q: string; types?: WorkspaceSearchEntityType[] }, options?: RequestInit) => {
+    const search = new URLSearchParams({ workspace_id: workspaceId, q: params.q });
+    if (params.types?.length) search.set('types', params.types.join(','));
+    return api.get<WorkspaceSearchCounts>(`/search/workspace/counts?${search.toString()}`, options);
   },
 };

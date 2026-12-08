@@ -32,6 +32,14 @@ func (r *recordingWorkspaceSearcher) SearchWorkspaceForActor(_ context.Context, 
 	return &service.WorkspaceSearchResult{Limit: limit, Offset: offset}, nil
 }
 
+func (r *recordingWorkspaceSearcher) CountWorkspaceForActor(_ context.Context, meta model.InternalCommandContext, query string, types []string) (*service.WorkspaceSearchCounts, error) {
+	r.meta, r.query, r.types = meta, query, types
+	if r.err != nil {
+		return nil, r.err
+	}
+	return &service.WorkspaceSearchCounts{Counts: map[string]int{"task": 42}, Capped: []string{}}, nil
+}
+
 func searchWorkspaceRequest(target string, actor *authorization.Actor) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, target, nil)
 	req.Header.Set("X-Workspace-ID", "ws-1")
@@ -91,6 +99,61 @@ func TestSearchWorkspaceRejectsBadRequests(t *testing.T) {
 				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.want, rec.Body.String())
 			}
 			if tt.want == http.StatusInternalServerError && strings.Contains(rec.Body.String(), "pq:") {
+				t.Fatalf("internal error leaked: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestCountWorkspacePassesActorAndTypes(t *testing.T) {
+	searcher := &recordingWorkspaceSearcher{}
+	h := NewSearchHandler(nil, searcher)
+	actor := &authorization.Actor{UserID: "user-1", Role: "member", TeamMemberships: []authorization.TeamRole{{TeamID: "team-1"}}}
+	rec := httptest.NewRecorder()
+
+	h.CountWorkspace(rec, searchWorkspaceRequest("/search/workspace/counts?q=+refund+&types=task,crm_deal", actor))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if searcher.query != "refund" || len(searcher.types) != 2 || searcher.types[1] != "crm_deal" {
+		t.Fatalf("unexpected params: %#v", searcher)
+	}
+	if searcher.meta.ActorID != "user-1" || len(searcher.meta.ActorTeamIDs) != 1 {
+		t.Fatalf("meta = %#v", searcher.meta)
+	}
+	var body service.WorkspaceSearchCounts
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body.Counts["task"] != 42 {
+		t.Fatalf("counts = %#v", body.Counts)
+	}
+}
+
+func TestCountWorkspaceRejectsBadRequests(t *testing.T) {
+	actor := &authorization.Actor{UserID: "user-1", Role: "member"}
+	tests := []struct {
+		name   string
+		target string
+		actor  *authorization.Actor
+		err    error
+		want   int
+	}{
+		{name: "missing query", target: "/search/workspace/counts?q=", actor: actor, want: http.StatusBadRequest},
+		{name: "missing actor", target: "/search/workspace/counts?q=a", want: http.StatusForbidden},
+		{name: "unsupported type", target: "/search/workspace/counts?q=a&types=nope", actor: actor, err: errors.New(`entity_types contains unsupported type "nope"`), want: http.StatusBadRequest},
+		{name: "internal failure is sanitized", target: "/search/workspace/counts?q=a", actor: actor, err: errors.New("pq: connection refused"), want: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := NewSearchHandler(nil, &recordingWorkspaceSearcher{err: tt.err})
+			rec := httptest.NewRecorder()
+			h.CountWorkspace(rec, searchWorkspaceRequest(tt.target, tt.actor))
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.want, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), "pq:") {
 				t.Fatalf("internal error leaked: %s", rec.Body.String())
 			}
 		})

@@ -17,6 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTitle } from '@/hooks/useTitle';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useAuthStore } from '@/stores/authStore';
+import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
 import {
   hasSupportConversationSearchInput,
   useSupportConversationSearch,
@@ -159,10 +161,13 @@ export function SupportSearchToolbar({
   onClear,
   onClose,
   embedded = false,
+  teammates = [],
 }: {
   draft: SupportSearchRouteSearch;
   mailboxes: SupportMailbox[];
   tags: SupportTag[];
+  /** Other teammates by user ID, offered after the assignment options. */
+  teammates?: { value: string; label: string }[];
   onDraftChange: (key: keyof SupportSearchRouteSearch, value: string | number | undefined) => void;
   onSubmit: (event?: FormEvent) => void;
   onClear: () => void;
@@ -234,7 +239,7 @@ export function SupportSearchToolbar({
           multiple
           showLabel
           label="Assignee"
-          options={assignmentOptions}
+          options={[...assignmentOptions, ...teammates]}
           selected={splitFilterValues(draft.assigned_to)}
           onChange={(next) => onDraftChange('assigned_to', joinFilterValues(next))}
         />
@@ -366,6 +371,12 @@ export function SupportSearchPage({ embedded = false }: { embedded?: boolean } =
   const { data, isFetching, error } = useSupportConversationSearch(workspaceId, activeSearch, hasInput);
   const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
   const { data: tags = [] } = useSupportTags(workspaceId);
+  const { data: members = [] } = useWorkspaceMembers(workspaceId);
+  const userId = useAuthStore((state) => state.user?.id);
+  // "Assigned to me" already covers the signed-in user.
+  const teammates = members
+    .filter((member) => member.user_id !== userId)
+    .map((member) => ({ value: member.user_id, label: member.full_name || member.email }));
 
   useEffect(() => {
     setDraft(activeSearch);
@@ -461,6 +472,7 @@ export function SupportSearchPage({ embedded = false }: { embedded?: boolean } =
         draft={draft}
         mailboxes={mailboxes}
         tags={tags}
+        teammates={teammates}
         onDraftChange={updateDraft}
         onSubmit={applySearch}
         onClear={clearSearch}

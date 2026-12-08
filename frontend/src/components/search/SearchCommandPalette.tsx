@@ -1,5 +1,5 @@
 import { reloadToUpdate, useAppUpdate } from '@/lib/appUpdates';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowReloadHorizontalIcon,
@@ -7,7 +7,6 @@ import {
   Briefcase01Icon,
   BubbleChatIcon,
   Building03Icon,
-  Cancel01Icon,
   Clock01Icon,
   DollarCircleIcon,
   File01Icon,
@@ -37,33 +36,35 @@ import {
   type WorkspaceSearchEntityType,
   type WorkspaceSearchItem,
 } from '@/lib/services/searchService';
-import { supportService } from '@/lib/services/supportService';
-import { useSupportMailboxes, useSupportTags } from '@/hooks/queries/useSupport';
-import type { SupportConversationSearchResult } from '@/lib/pmTypes';
 import {
   SEARCH_FILTER_KEYS,
   activeSearchFilterToken,
-  addSearchFilter,
-  appsForSearchFilters,
   describeSearchFilters,
   effectiveSearchFilters,
   extractSearchFilterTokens,
-  hasSupportSearchFilters,
+  filteredSearchGroup,
+  focusSearchFilter,
   loadRecentSearches,
   matchSearchFilterOptions,
   recentSearchId,
   saveRecentSearch,
+  searchFilterFocus,
+  searchFilterLabel,
   searchFilterOptions,
+  searchFilterToken,
   searchFilterTypes,
+  serializeSearchFilters,
   setSearchFilterValues,
-  supportSearchFiltersApply,
   supportSearchParams,
   type RecentSearch,
   type SearchFilter,
+  type SearchFilterGroup,
   type SearchFilterKey,
   type SearchFilterOption,
 } from '@/lib/searchFilters';
-import { QuietFilterDropdown } from '@/components/design-system/quiet';
+import { searchFilteredGroup } from '@/lib/searchFilterQueries';
+import { useSearchFilterSources } from '@/hooks/useSearchFilterSources';
+import { SearchFilterBar } from '@/components/search/SearchFilterBar';
 import {
   SEARCH_APPS,
   SEARCH_ENTITY_LABELS,
@@ -97,18 +98,7 @@ const ENTITY_ICONS: Record<WorkspaceSearchEntityType, { icon: ComponentType<{ cl
 };
 
 const PALETTE_SUGGESTION_LIMIT = 8;
-
-/** Same title fallback as the workspace search endpoint uses for conversations. */
-function conversationSearchItem(result: SupportConversationSearchResult): WorkspaceSearchItem {
-  const { conversation } = result;
-  return {
-    entity_type: 'support_conversation',
-    id: conversation.id,
-    key: result.display_id > 0 ? String(result.display_id) : undefined,
-    title: conversation.subject?.trim() || conversation.customer_name?.trim() || conversation.customer_email?.trim() || 'Conversation',
-    context: result.snippet?.trim() || undefined,
-  };
-}
+const NO_MODULES: string[] = [];
 
 function addApps(current: SearchAppId[], next: SearchAppId[]) {
   return next.reduce((acc, app) => (acc.includes(app) ? acc : [...acc, app]), current);
@@ -142,11 +132,9 @@ export function SearchCommandPalette({
   const abortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const slug = workspace?.slug ?? '';
-  const canSearchSupport = access?.modules?.includes('support') ?? false;
-  // Tag and inbox names are only needed to resolve support filters, so load them while the box is open.
-  const { data: tags = [] } = useSupportTags(open && canSearchSupport ? workspace?.id ?? '' : '');
-  const { data: mailboxes = [] } = useSupportMailboxes(open && canSearchSupport ? workspace?.id ?? '' : '');
-  const sources = useMemo(() => ({ tags, mailboxes }), [tags, mailboxes]);
+  const modules = access?.modules ?? NO_MODULES;
+  // Names for filter values are only needed while the box is open.
+  const sources = useSearchFilterSources(workspace?.id ?? '', open, modules);
 
   // Each opening starts in the app the user is in, unless the opener chose a scope.
   useEffect(() => {
@@ -162,40 +150,39 @@ export function SearchCommandPalette({
     setSearching(false);
   }, [open, initialApps, slug, workspace?.id]);
 
-  const activeToken = activeSearchFilterToken(query);
+  // One result type's filters apply at a time; filters outside the scope stay in state until it returns.
+  const focus = searchFilterFocus(filters, apps, modules);
+  const activeToken = activeSearchFilterToken(query, focus);
   const text = (activeToken ? query.slice(0, activeToken.start) : query).trim();
   const suggestions = activeToken
     ? matchSearchFilterOptions(activeToken.key, activeToken.partial, sources)
         .filter((option) => activeToken.key === 'in' || !filters.some((f) => f.key === activeToken.key && f.value === option.value))
         .slice(0, PALETTE_SUGGESTION_LIMIT)
     : [];
-  // Filters outside the current scope stay in state but stop applying until the scope includes them again.
-  const supportApplies = supportSearchFiltersApply(filters, apps, canSearchSupport);
-  const active = effectiveSearchFilters(filters, apps, canSearchSupport);
-  const supportFiltered = hasSupportSearchFilters(active);
-  const supportParams = supportSearchParams(active);
+  const active = effectiveSearchFilters(filters, apps, modules);
+  const filteredGroup = filteredSearchGroup(active);
+  const groupFilters = active.filter((f) => f.key !== 'type');
   const activeTypes = searchFilterTypes(active);
-  // Support filters only apply to conversations; a type filter narrows to those types.
-  const types: WorkspaceSearchEntityType[] = supportFiltered
-    ? ['support_conversation']
-    : activeTypes.length ? activeTypes : searchTypesForApps(apps);
+  const types: WorkspaceSearchEntityType[] = activeTypes.length ? activeTypes : searchTypesForApps(apps);
   // The search effect keys on these strings so it reruns only when the request changes.
   const typesKey = types.join(',');
-  const supportParamsKey = JSON.stringify(supportParams);
+  // JSON, since free text such as From can hold any character.
+  const filtersKey = filteredGroup ? JSON.stringify([filteredGroup, groupFilters.map(({ key, value }) => [key, value])]) : '';
 
-  // A typed filter brings its app into scope (from "All" it narrows to that app), so it always applies.
-  const applyFilters = useCallback((nextFilters: SearchFilter[], nextApps: SearchAppId[]) => {
-    if (nextFilters.length) setFilters((current) => nextFilters.reduce(addSearchFilter, current));
-    const needed = [...nextApps, ...appsForSearchFilters(nextFilters)];
-    if (needed.length) setApps((current) => addApps(current, needed));
-  }, []);
+  // A typed filter brings its type into focus, adding its app to the scope, so it always applies.
+  const applyFilters = (nextFilters: SearchFilter[], nextApps: SearchAppId[]) => {
+    let next = { filters, apps: addApps(apps, nextApps) };
+    for (const filter of nextFilters) next = focusSearchFilter(next.filters, next.apps, filter, modules);
+    if (next.filters !== filters) setFilters(next.filters);
+    if (next.apps !== apps) setApps(next.apps);
+  };
 
   const setFilterValues = (key: SearchFilterKey, values: string[]) => {
     setFilters((current) => setSearchFilterValues(current, key, values, sources));
   };
 
   const handleQueryChange = (next: string) => {
-    const extracted = extractSearchFilterTokens(next, sources);
+    const extracted = extractSearchFilterTokens(next, sources, focus);
     applyFilters(extracted.filters, extracted.apps);
     setQuery(extracted.text);
   };
@@ -208,14 +195,13 @@ export function SearchCommandPalette({
   };
 
   const startFilter = (key: SearchFilterKey) => {
-    setQuery((current) => `${current && !current.endsWith(' ') ? `${current} ` : current}${key}:`);
+    setQuery((current) => `${current && !current.endsWith(' ') ? `${current} ` : current}${searchFilterToken(key)}:`);
     inputRef.current?.focus();
   };
 
   useEffect(() => {
     const q = text;
-    const isSupportSearch = supportParamsKey !== '{}';
-    if (!workspace?.id || (!q && !isSupportSearch)) {
+    if (!workspace?.id || (!q && !filtersKey)) {
       setResults([]);
       setSearching(false);
       return;
@@ -229,14 +215,15 @@ export function SearchCommandPalette({
       const controller = new AbortController();
       abortRef.current = controller;
       let items: WorkspaceSearchItem[] = [];
-      if (isSupportSearch) {
-        const { data } = await supportService.searchConversations(workspace.id, {
-          q: q || undefined,
-          ...(JSON.parse(supportParamsKey) as ReturnType<typeof supportSearchParams>),
-          sort: q ? undefined : 'newest',
-          per_page: PALETTE_ITEMS_PER_GROUP,
-        });
-        items = data?.data.map(conversationSearchItem) ?? [];
+      if (filtersKey) {
+        // Filtered searches go to the app's own list, which applies the filters.
+        const [group, pairs] = JSON.parse(filtersKey) as [SearchFilterGroup, [SearchFilterKey, string][]];
+        const requestFilters = pairs.map(([key, value]) => ({ key, value, label: '' }));
+        try {
+          items = (await searchFilteredGroup(workspace.id, group, q, requestFilters, { page: 1, perPage: PALETTE_ITEMS_PER_GROUP })).items;
+        } catch {
+          items = [];
+        }
       } else {
         const { data, error } = await searchService.searchWorkspace(
           workspace.id,
@@ -254,7 +241,7 @@ export function SearchCommandPalette({
       clearTimeout(timerRef.current ?? undefined);
       abortRef.current?.abort();
     };
-  }, [text, typesKey, supportParamsKey, workspace?.id]);
+  }, [text, typesKey, filtersKey, workspace?.id]);
 
   const toggleApp = (app: SearchAppId | 'all') => {
     if (app === 'all') {
@@ -277,25 +264,25 @@ export function SearchCommandPalette({
     if (!window.location.pathname.startsWith(`/w/${slug}/search`)) {
       window.sessionStorage.setItem(searchReturnKey(slug), here);
     }
-    // Support alone, or any support filter, opens straight into the full conversation search with those filters.
-    const type = supportFiltered || (apps.length === 1 && apps[0] === 'support')
+    // Support alone, or any filter, opens straight into that type's results with the filters.
+    const type = filteredGroup ?? (apps.length === 1 && apps[0] === 'support'
       ? 'support_conversation'
-      : activeTypes.length === 1 ? activeTypes[0] : undefined;
+      : activeTypes.length === 1 ? activeTypes[0] : undefined);
+    // Conversation filters ride as the conversation search's own params; other filters as `f`.
+    const filterParams = filteredGroup === 'support_conversation'
+      ? supportSearchParams(groupFilters)
+      : { f: serializeSearchFilters(groupFilters) };
     void navigate({
       to: '/w/$slug/search',
       params: { slug },
-      search: { q: q || undefined, apps: serializeSearchApps(apps), type, ...(supportFiltered ? supportParams : {}) } as never,
+      search: { q: q || undefined, apps: serializeSearchApps(apps), type, ...filterParams } as never,
     });
   };
 
   const openResult = (item: WorkspaceSearchItem) => {
     rememberSearch();
     onOpenChange(false);
-    const { href, fullReload } = searchResultHref(slug, item);
-    if (fullReload) {
-      window.location.assign(href);
-      return;
-    }
+    const { href } = searchResultHref(slug, item);
     void navigate({ to: href });
   };
 
@@ -328,16 +315,18 @@ export function SearchCommandPalette({
   })).filter((item) => matchesQuery(item.label, text));
 
   const groups = groupSearchResults(results);
-  const hasQuery = text.length > 0 || supportFiltered;
+  const hasQuery = text.length > 0 || filteredGroup !== null;
   const scopeLabel = searchScopeLabel(apps);
-  const resultsLabel = supportFiltered ? 'Support' : activeTypes.length ? activeTypes.map((type) => SEARCH_ENTITY_LABELS[type]).join(', ') : scopeLabel;
+  const resultsLabel = filteredGroup
+    ? SEARCH_ENTITY_LABELS[filteredGroup]
+    : activeTypes.length ? activeTypes.map((type) => SEARCH_ENTITY_LABELS[type]).join(', ') : scopeLabel;
   const showNav = !activeToken && active.length === 0;
   const showRecent = !query && active.length === 0 && recent.length > 0;
   const scopeTypes = searchTypesForApps(apps) as string[];
   const typeOptions = searchFilterOptions('type', sources).filter((option) => scopeTypes.includes(option.value));
-  // Conversation filters show once conversations are the focus: Support selected, or Type set to Conversations.
-  const filterDefs = SEARCH_FILTER_KEYS.filter((def) => (def.supportOnly ? supportApplies : typeOptions.length > 1));
-  const filterValues = (key: SearchFilterKey) => filters.filter((f) => f.key === key).map((f) => f.value);
+  // A type's filters show once it is the focus: its app alone (Support, Projects), or Type set to it alone.
+  const filterDefs = SEARCH_FILTER_KEYS.filter((def) => (def.group ? def.group === focus : typeOptions.length > 1));
+  const shortcutHints = SEARCH_FILTER_KEYS.filter((def) => def.group && def.group === focus && def.token).slice(0, 2);
 
   return (
     <CommandDialog
@@ -345,7 +334,7 @@ export function SearchCommandPalette({
       onOpenChange={onOpenChange}
       title="Search"
       description={`Search across ${workspace?.name ?? 'workspace'}`}
-      className="self-start justify-self-center border-border/70 shadow-xl sm:mt-[12vh] sm:max-w-2xl"
+      className="self-start justify-self-center border-border/70 shadow-xl sm:mt-[10vh] sm:max-w-4xl"
       showCloseButton={false}
       shouldFilter={false}
     >
@@ -363,51 +352,20 @@ export function SearchCommandPalette({
           <ScopeOption key={app.id} label={app.label} active={apps.includes(app.id)} onClick={() => toggleApp(app.id)} />
         ))}
       </div>
-      {filterDefs.length > 0 && (
-        <div data-slot="search-filters" role="group" aria-label="Filters" className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1">
-          {filterDefs.map((def) => {
-            const selected = filterValues(def.key);
-            if (def.input === 'text') {
-              return (
-                <TextFilter
-                  key={def.key}
-                  label={def.label}
-                  value={selected[0]}
-                  onEdit={() => startFilter(def.key)}
-                  onClear={() => setFilterValues(def.key, [])}
-                />
-              );
-            }
-            const options = def.key === 'type' ? typeOptions : searchFilterOptions(def.key, sources);
-            return (
-              <QuietFilterDropdown
-                key={def.key}
-                multiple
-                label={def.label}
-                emptyLabel={def.label}
-                showLabel={selected.length > 0 ? 'inline' : false}
-                searchable={options.length > 7}
-                options={options.map(({ value, label }) => ({ value, label }))}
-                selected={selected}
-                // Single-value filters reuse the multi-select menu for its clear button and keep the latest pick.
-                onChange={(values) => setFilterValues(def.key, def.input === 'single' ? values.slice(-1) : values)}
-              />
-            );
-          })}
-          {active.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setFilters([])}
-              className="ml-auto rounded-sm px-2 text-[12.5px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-      )}
-      <CommandList>
+      <SearchFilterBar
+        defs={filterDefs}
+        filters={filters}
+        sources={sources}
+        typeOptions={typeOptions}
+        showClear={active.length > 0}
+        onChange={setFilterValues}
+        onClear={() => setFilters([])}
+        onEditText={startFilter}
+        className="border-b px-2 py-1"
+      />
+      <CommandList className="max-h-[min(60vh,560px)]">
         {suggestions.length > 0 && activeToken && (
-          <CommandGroup heading={activeToken.key === 'in' ? 'Search in' : SEARCH_FILTER_KEYS.find((f) => f.key === activeToken.key)?.label}>
+          <CommandGroup heading={searchFilterLabel(activeToken.key)}>
             {suggestions.map((option) => (
               <CommandItem
                 key={option.value}
@@ -415,7 +373,7 @@ export function SearchCommandPalette({
                 onSelect={() => pickSuggestion(option)}
                 className="cursor-pointer"
               >
-                <span className="font-mono text-xs text-muted-foreground">{activeToken.key}:{option.token}</span>
+                <span className="font-mono text-xs text-muted-foreground">{searchFilterToken(activeToken.key)}:{option.token}</span>
                 <span className="truncate">{activeToken.key === 'from' ? `Customer email contains “${option.label}”` : option.label}</span>
               </CommandItem>
             ))}
@@ -446,7 +404,7 @@ export function SearchCommandPalette({
             <CommandItem value="__search_results" onSelect={openResultsPage} className="cursor-pointer">
               <Search01Icon className="h-4 w-4 text-muted-foreground" />
               <span className="truncate">
-                {text ? `Search “${text}” in ${resultsLabel}` : 'Show conversations matching these filters'}
+                {text ? `Search “${text}” in ${resultsLabel}` : `Show ${resultsLabel.toLowerCase()} matching these filters`}
               </span>
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">All results</span>
             </CommandItem>
@@ -560,8 +518,9 @@ export function SearchCommandPalette({
         <span className="ml-auto hidden sm:inline">
           Type <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">in:</kbd>{' '}
           <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">type:</kbd>
-          {canSearchSupport && <> <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">is:</kbd>{' '}
-            <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">from:</kbd></>} to filter
+          {shortcutHints.map((def) => (
+            <span key={def.key}> <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">{def.token}:</kbd></span>
+          ))} to filter
         </span>
       </div>
     </CommandDialog>
@@ -587,35 +546,3 @@ function ScopeOption({ label, active, onClick }: { label: string; active: boolea
 }
 
 const keepInputFocus = (event: MouseEvent) => event.preventDefault();
-
-/** A free-text filter beside the dropdowns: clicking it starts typing `key:` in the search box. */
-function TextFilter({ label, value, onEdit, onClear }: { label: string; value?: string; onEdit: () => void; onClear: () => void }) {
-  return (
-    <span className="inline-flex min-w-0 items-center">
-      <button
-        type="button"
-        onMouseDown={keepInputFocus}
-        onClick={onEdit}
-        aria-label={value ? `${label}: ${value}` : `Filter by ${label.toLowerCase()}`}
-        className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-ui text-quiet-text-secondary hover:bg-quiet-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quiet-field"
-      >
-        {value ? (
-          <>
-            <span className="shrink-0 text-quiet-text-tertiary">{label}:</span>
-            <span className="max-w-40 truncate">{value}</span>
-          </>
-        ) : label}
-      </button>
-      {value && (
-        <button
-          type="button"
-          aria-label={`Clear ${label} filter`}
-          onClick={onClear}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-quiet-text-secondary hover:bg-quiet-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quiet-field"
-        >
-          <Cancel01Icon aria-hidden="true" className="size-3.5" />
-        </button>
-      )}
-    </span>
-  );
-}

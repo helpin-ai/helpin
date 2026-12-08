@@ -11,10 +11,19 @@ import (
 
 type stubWorkspaceSearchProvider struct {
 	response *model.SearchResponse
+	counts   map[string]int
 }
 
 func (s stubWorkspaceSearchProvider) SearchLimit(context.Context, string, string, int) (*model.SearchResponse, error) {
 	return s.response, nil
+}
+
+func (s stubWorkspaceSearchProvider) CountMatches(_ context.Context, _, _ string, types []string, _ []string) (map[string]int, error) {
+	counts := map[string]int{}
+	for _, entityType := range types {
+		counts[entityType] = s.counts[entityType]
+	}
+	return counts, nil
 }
 
 func TestSearchWorkspaceRanksExactTaskKeyAndPaginates(t *testing.T) {
@@ -161,5 +170,35 @@ func TestCapWorkspaceSearchItemsPerTypeKeepsTopOfEachType(t *testing.T) {
 	}
 	if uncapped := capWorkspaceSearchItemsPerType(items[:3], 0); len(uncapped) != 3 {
 		t.Fatalf("zero limit should not cap, got %d", len(uncapped))
+	}
+}
+
+func TestCountWorkspaceForActorCountsOnlyReadableTypes(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	env.service.SetAuthorizationService(authorization.NewAuthzService(nil, nil, nil))
+	env.service.workspaceSearch = stubWorkspaceSearchProvider{counts: map[string]int{"task": 7, "epic": 2}}
+	meta := env.meta("workspace", env.workspaceID)
+	meta.ActorRole = "role-without-crm-access"
+
+	result, err := env.service.CountWorkspaceForActor(context.Background(), meta, " refund ", []string{"task", "epic", "crm_company", "support_conversation"})
+	if err != nil {
+		t.Fatalf("count workspace for actor: %v", err)
+	}
+	if len(result.Counts) != 2 || result.Counts["task"] != 7 || result.Counts["epic"] != 2 {
+		t.Fatalf("counts = %#v, want task and epic only", result.Counts)
+	}
+	if len(result.Capped) != 0 {
+		t.Fatalf("capped = %#v", result.Capped)
+	}
+}
+
+func TestCountWorkspaceForActorRejectsBadInput(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	meta := env.meta("workspace", env.workspaceID)
+	if _, err := env.service.CountWorkspaceForActor(context.Background(), meta, "  ", nil); err == nil {
+		t.Fatal("empty query should fail")
+	}
+	if _, err := env.service.CountWorkspaceForActor(context.Background(), meta, "a", []string{"nope"}); err == nil {
+		t.Fatal("unsupported type should fail")
 	}
 }

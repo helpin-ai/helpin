@@ -67,10 +67,12 @@ func taskListFilters(r *http.Request) (model.PMTaskFilters, error) {
 	}
 	stateType := queryStringPtr(r, "state_type")
 	if stateType != nil {
-		switch *stateType {
-		case model.PMStateTypeBacklog, model.PMStateTypeUnstarted, model.PMStateTypeStarted, model.PMStateTypeDone:
-		default:
-			return model.PMTaskFilters{}, errors.New("invalid state_type query param")
+		for _, value := range strings.Split(*stateType, ",") {
+			switch strings.TrimSpace(value) {
+			case model.PMStateTypeBacklog, model.PMStateTypeUnstarted, model.PMStateTypeStarted, model.PMStateTypeDone:
+			default:
+				return model.PMTaskFilters{}, errors.New("invalid state_type query param")
+			}
 		}
 	}
 	return model.PMTaskFilters{

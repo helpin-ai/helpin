@@ -196,6 +196,8 @@ export const queryKeys = {
 
     search: (wsId: string, query: string) => ['pm', wsId, 'search', query] as const,
     workspaceSearch: (wsId: string, params: unknown) => ['pm', wsId, 'workspace-search', params] as const,
+    workspaceSearchCounts: (wsId: string, params: unknown) => ['pm', wsId, 'workspace-search-counts', params] as const,
+    filteredSearch: (wsId: string, params: unknown) => ['pm', wsId, 'filtered-search', params] as const,
   },
 
   agents: {

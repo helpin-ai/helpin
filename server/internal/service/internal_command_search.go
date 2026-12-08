@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -35,6 +36,7 @@ type workspaceSearchInput struct {
 
 type workspaceSearchProvider interface {
 	SearchLimit(ctx context.Context, workspaceID, query string, limit int) (*model.SearchResponse, error)
+	CountMatches(ctx context.Context, workspaceID, query string, types []string, taskTeamIDs []string) (map[string]int, error)
 }
 
 type workspaceSearchItem struct {
@@ -128,6 +130,82 @@ func (s *InternalCommandService) SearchWorkspaceForActor(ctx context.Context, me
 		return nil, errCommandInput("per_type must be between 0 and 50")
 	}
 	return s.searchWorkspace(ctx, meta, req, true)
+}
+
+// WorkspaceSearchCounts holds how many results of each type a search has.
+type WorkspaceSearchCounts struct {
+	Counts map[string]int `json:"counts"`
+	// Capped lists types whose count stopped at a ceiling; the real number is higher.
+	Capped []string `json:"capped"`
+}
+
+// CountWorkspaceForActor counts every result of each requested type that the
+// member can see, using the same matching as SearchWorkspaceForActor.
+// Requested types the member cannot read are left out.
+func (s *InternalCommandService) CountWorkspaceForActor(ctx context.Context, meta model.InternalCommandContext, query string, entityTypes []string) (*WorkspaceSearchCounts, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errCommandInput("query is required")
+	}
+	if len(query) > 500 {
+		return nil, errCommandInput("query must be 500 characters or fewer")
+	}
+	requested, err := normalizeWorkspaceSearchTypes(entityTypes)
+	if err != nil {
+		return nil, err
+	}
+	allowed := s.allowedWorkspaceSearchTypes(meta)
+	if len(requested) == 0 {
+		requested = orderedAllowedWorkspaceSearchTypes(allowed)
+	}
+	var coreTypes, crmTypes []string
+	countSupport := false
+	for _, entityType := range requested {
+		switch {
+		case !allowed[entityType]:
+		case strings.HasPrefix(entityType, "crm_"):
+			crmTypes = append(crmTypes, entityType)
+		case entityType == "support_conversation":
+			countSupport = true
+		default:
+			coreTypes = append(coreTypes, entityType)
+		}
+	}
+	result := &WorkspaceSearchCounts{Counts: map[string]int{}, Capped: []string{}}
+	if len(coreTypes) > 0 && s.workspaceSearch != nil {
+		agentTeams, err := commandAgentTeamFilter(meta)
+		if err != nil {
+			return nil, err
+		}
+		counts, err := s.workspaceSearch.CountMatches(ctx, meta.WorkspaceID, query, coreTypes, intersectAccessibleTeamIDs(agentTeams, accessibleTeamIDs(ctx)))
+		if err != nil {
+			return nil, fmt.Errorf("count workspace entities: %w", err)
+		}
+		maps.Copy(result.Counts, counts)
+	}
+	if len(crmTypes) > 0 && s.crmSearch != nil {
+		counts, err := s.crmSearch.CountMatches(ctx, meta.WorkspaceID, query, crmTypes)
+		if err != nil {
+			return nil, fmt.Errorf("count CRM entities: %w", err)
+		}
+		maps.Copy(result.Counts, counts)
+	}
+	if countSupport && s.supportInboxService != nil {
+		response, err := s.supportInboxService.SearchConversations(ctx, SupportConversationSearchParams{
+			WorkspaceID: meta.WorkspaceID,
+			UserID:      meta.ActorID,
+			Query:       query,
+			Pagination:  model.PMPagination{Page: 1, PerPage: 1},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("count support conversations: %w", err)
+		}
+		result.Counts["support_conversation"] = response.Total
+		if response.Meta.TotalCapped {
+			result.Capped = append(result.Capped, "support_conversation")
+		}
+	}
+	return result, nil
 }
 
 func (s *InternalCommandService) searchWorkspace(ctx context.Context, meta model.InternalCommandContext, req workspaceSearchInput, dropInaccessible bool) (*WorkspaceSearchResult, error) {

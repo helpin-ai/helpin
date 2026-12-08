@@ -41,6 +41,10 @@ vi.mock('@/hooks/queries/useSupport', async () => {
   }
 })
 
+vi.mock('@/hooks/queries/useWorkspaces', () => ({
+  useWorkspaceMembers: vi.fn(() => ({ data: [{ id: 'wm-ana', user_id: 'u-ana', role: 'member', email: 'ana@example.com', full_name: 'Ana Ruiz' }] })),
+}))
+
 import { SupportSearchPage, SupportSearchToolbar } from '../SupportSearch'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -128,6 +132,31 @@ describe('SupportSearchToolbar', () => {
     expect(rendered.container.textContent).not.toContain('Customer email')
 
     rendered.cleanup()
+  })
+
+  it('names a teammate picked as assignee', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => {
+      root.render(
+        <SupportSearchToolbar
+          draft={{ assigned_to: 'u-ana' }}
+          mailboxes={[]}
+          tags={[]}
+          teammates={[{ value: 'u-ana', label: 'Ana Ruiz' }]}
+          onDraftChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onClear={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.querySelector('[data-slot="support-search-filter-row"]')?.textContent).toContain('Ana Ruiz')
+
+    act(() => root.unmount())
+    container.remove()
   })
 
   it('drops its own query box and close button inside the unified search page but keeps filters and Apply', () => {

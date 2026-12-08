@@ -254,3 +254,62 @@ func (r *SearchRepository) SearchLimit(ctx context.Context, workspaceID, query s
 		Documents:  documents,
 	}, nil
 }
+
+// CountMatches counts, for each requested core type, every record SearchLimit
+// could return for the query, without its result limit. Keys are workspace
+// search entity types (task, epic, sprint, objective, document,
+// workspace_member). taskTeamIDs limits tasks that belong to a team to those
+// teams, as search does; nil means no limit.
+func (r *SearchRepository) CountMatches(ctx context.Context, workspaceID, query string, taskKeyDisplayID int, types []string, taskTeamIDs []string) (map[string]int, error) {
+	counts := make(map[string]int, len(types))
+	normalizedQuery := normalizeSearchText(query)
+	if normalizedQuery == "" && taskKeyDisplayID <= 0 {
+		for _, entityType := range types {
+			counts[entityType] = 0
+		}
+		return counts, nil
+	}
+	pattern := "%" + normalizedQuery + "%"
+	nameMatch := normalizedSearchColumn("name") + " LIKE ?"
+	for _, entityType := range types {
+		var (
+			sql  string
+			args []any
+		)
+		switch entityType {
+		case "task":
+			sql = `SELECT COUNT(*) FROM pm_tasks WHERE workspace_id = ? AND archived = false AND (` + taskSearchPredicate() + ` OR display_id = ?)`
+			args = []any{workspaceID, pattern, pattern, pattern, taskKeyDisplayID}
+			if taskTeamIDs != nil {
+				if len(taskTeamIDs) == 0 {
+					sql += ` AND team_id IS NULL`
+				} else {
+					sql += ` AND (team_id IS NULL OR team_id IN ?)`
+					args = append(args, taskTeamIDs)
+				}
+			}
+		case "epic":
+			sql, args = `SELECT COUNT(*) FROM pm_epics WHERE workspace_id = ? AND archived = false AND `+nameMatch, []any{workspaceID, pattern}
+		case "sprint":
+			sql, args = `SELECT COUNT(*) FROM pm_sprints WHERE workspace_id = ? AND archived = false AND `+nameMatch, []any{workspaceID, pattern}
+		case "objective":
+			sql, args = `SELECT COUNT(*) FROM pm_objectives WHERE workspace_id = ? AND archived = false AND `+nameMatch, []any{workspaceID, pattern}
+		case "workspace_member":
+			sql = `SELECT COUNT(*) FROM workspace_members wm WHERE wm.workspace_id = ? AND wm.status IN ('active', 'pending')
+				AND (` + normalizedSearchColumn("wm.display_name") + ` LIKE ? OR ` + normalizedSearchColumn("wm.email") + ` LIKE ?)`
+			args = []any{workspaceID, pattern, pattern}
+		case "document":
+			sql = `SELECT COUNT(*) FROM docs_documents WHERE workspace_id = ? AND deleted_at IS NULL AND status != 'archived'
+				AND ` + normalizedSearchColumn("title") + ` LIKE ?`
+			args = []any{workspaceID, pattern}
+		default:
+			continue
+		}
+		var count int64
+		if err := r.db.WithContext(ctx).Raw(sql, args...).Scan(&count).Error; err != nil {
+			return nil, fmt.Errorf("count %s matches: %w", entityType, err)
+		}
+		counts[entityType] = int(count)
+	}
+	return counts, nil
+}

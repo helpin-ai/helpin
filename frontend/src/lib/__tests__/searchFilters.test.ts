@@ -3,18 +3,25 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   activeSearchFilterToken,
   addSearchFilter,
-  appsForSearchFilters,
+  contactSearchParams,
   createdFromDate,
+  dealSearchParams,
   describeSearchFilters,
   effectiveSearchFilters,
   extractSearchFilterTokens,
+  filteredSearchGroup,
+  focusSearchFilter,
   loadRecentSearches,
   matchSearchFilterOptions,
+  parseSearchFilters,
   saveRecentSearch,
+  searchFilterFocus,
+  searchFilterOptions,
   searchFilterTypes,
+  serializeSearchFilters,
   setSearchFilterValues,
-  supportSearchFiltersApply,
   supportSearchParams,
+  taskSearchParams,
   type SearchFilter,
   type SearchFilterSources,
 } from '../searchFilters';
@@ -22,7 +29,16 @@ import {
 const sources: SearchFilterSources = {
   tags: [{ id: 't1', name: 'Billing issue' }, { id: 't2', name: 'bug' }, { id: 't3', name: 'Debug log' }],
   mailboxes: [{ id: 'm1', name: 'Billing' }],
+  members: [
+    { id: 'wm-zoe', userId: 'u-zoe', name: 'Zoe Park', me: false },
+    { id: 'wm-ana', userId: 'u-ana', name: 'Ana Ruiz', me: false },
+    { id: 'wm-me', userId: 'u-me', name: 'Sam Lee', me: true },
+  ],
+  labels: [{ id: 'l1', name: 'Frontend' }],
+  sprints: [{ id: 's1', name: 'Sprint 12' }],
+  stages: [{ id: 'st1', name: 'Sales · Proposal' }],
 };
+const ALL_MODULES = ['support', 'pm', 'crm', 'docs'];
 
 const open: SearchFilter = { key: 'is', value: 'open', label: 'Open' };
 const tasks: SearchFilter = { key: 'type', value: 'task', label: 'Tasks' };
@@ -56,6 +72,22 @@ describe('extractSearchFilterTokens', () => {
   });
 });
 
+describe('typed filters follow the focus', () => {
+  it('sends shared words to the focused group, conversations otherwise', () => {
+    expect(activeSearchFilterToken('priority:h', 'task')?.key).toBe('task_priority');
+    expect(activeSearchFilterToken('priority:h')?.key).toBe('priority');
+    expect(activeSearchFilterToken('created:', 'crm_contact')?.key).toBe('contact_created');
+    expect(activeSearchFilterToken('owner:', 'crm_contact')?.key).toBe('contact_owner');
+    expect(activeSearchFilterToken('owner:')?.key).toBe('deal_owner');
+    const out = extractSearchFilterTokens('assignee:me state:todo label:frontend sprint:sprint-12 priority:urgent ', sources, 'task');
+    expect(out.filters.map((f) => `${f.key}:${f.value}`)).toEqual([
+      'task_assignee:wm-me', 'state:unstarted', 'label:l1', 'sprint:s1', 'task_priority:urgent',
+    ]);
+    const crm = extractSearchFilterTokens('stage:proposal lifecycle:customer lead:in_progress close:overdue ', { ...sources, stages: [{ id: 'st1', name: 'Proposal' }] });
+    expect(crm.filters.map((f) => `${f.key}:${f.value}`)).toEqual(['stage:st1', 'lifecycle:customer', 'lead:in_progress', 'close:overdue']);
+  });
+});
+
 describe('activeSearchFilterToken', () => {
   it('finds the filter being typed at the end only', () => {
     expect(activeSearchFilterToken('refund status:op')).toEqual({ key: 'is', partial: 'op', start: 7 });
@@ -68,7 +100,7 @@ describe('activeSearchFilterToken', () => {
 describe('matchSearchFilterOptions', () => {
   it('prefers prefix matches and searches labels', () => {
     expect(matchSearchFilterOptions('tag', 'bug', sources).map((o) => o.value)).toEqual(['t2', 't3']);
-    expect(matchSearchFilterOptions('assignee', '', sources)).toHaveLength(4);
+    expect(matchSearchFilterOptions('assignee', '', sources)).toHaveLength(6);
     expect(matchSearchFilterOptions('in', 'proj', sources).map((o) => o.value)).toEqual(['pm']);
     expect(matchSearchFilterOptions('created', '', sources).map((o) => o.value)).toEqual(['today', '7d', '30d', '90d', '12m']);
   });
@@ -97,27 +129,66 @@ describe('addSearchFilter and setSearchFilterValues', () => {
   });
 });
 
-describe('scope rules', () => {
-  it('names the app each filter needs', () => {
-    expect(appsForSearchFilters([open, tasks, { key: 'type', value: 'workspace_member', label: 'People' }])).toEqual(['support', 'pm']);
+describe('filter focus', () => {
+  const stateDone: SearchFilter = { key: 'state', value: 'done', label: 'Done' };
+  const deals: SearchFilter = { key: 'type', value: 'crm_deal', label: 'Deals' };
+
+  it('focuses one result type: the only Type picked, or the main type of the only app', () => {
+    expect(searchFilterFocus([], ['support'], ALL_MODULES)).toBe('support_conversation');
+    expect(searchFilterFocus([], ['pm'], ALL_MODULES)).toBe('task');
+    // CRM holds contacts, companies and deals, so it needs Type.
+    expect(searchFilterFocus([], ['crm'], ALL_MODULES)).toBeNull();
+    expect(searchFilterFocus([deals], ['crm'], ALL_MODULES)).toBe('crm_deal');
+    expect(searchFilterFocus([conversations], [], ALL_MODULES)).toBe('support_conversation');
+    // Mixed scopes have no focus: "All", two apps, or two types.
+    expect(searchFilterFocus([], [], ALL_MODULES)).toBeNull();
+    expect(searchFilterFocus([], ['support', 'crm'], ALL_MODULES)).toBeNull();
+    expect(searchFilterFocus([tasks, conversations], ['support', 'pm'], ALL_MODULES)).toBeNull();
+    // Companies have no filters of their own.
+    expect(searchFilterFocus([{ key: 'type', value: 'crm_company', label: 'Companies' }], ['crm'], ALL_MODULES)).toBeNull();
+    // Type values outside the scope do not count.
+    expect(searchFilterFocus([tasks], ['support'], ALL_MODULES)).toBe('support_conversation');
   });
 
-  it('applies conversation filters only when conversations are the focus', () => {
-    expect(supportSearchFiltersApply([open], ['support'], true)).toBe(true);
-    expect(supportSearchFiltersApply([open], ['support', 'crm'], true)).toBe(true);
-    // "All" mixes every app, so conversation filters wait for Support or Type: Conversations.
-    expect(supportSearchFiltersApply([open], [], true)).toBe(false);
-    expect(supportSearchFiltersApply([open, conversations], [], true)).toBe(true);
-    expect(supportSearchFiltersApply([open], ['pm'], true)).toBe(false);
-    expect(supportSearchFiltersApply([open, tasks], ['support', 'pm'], true)).toBe(false);
-    expect(supportSearchFiltersApply([open], ['support'], false)).toBe(false);
+  it('needs the app module for its filters', () => {
+    expect(searchFilterFocus([], ['support'], ['pm'])).toBeNull();
+    expect(searchFilterFocus([deals], ['crm'], ['support'])).toBeNull();
   });
 
-  it('keeps filters outside the scope but stops applying them', () => {
-    expect(effectiveSearchFilters([open, tasks], ['support'], true)).toEqual([open]);
-    expect(effectiveSearchFilters([open, tasks], ['pm'], true)).toEqual([tasks]);
-    expect(effectiveSearchFilters([open, tasks], ['support', 'pm'], true)).toEqual([tasks]);
-    expect(effectiveSearchFilters([open, conversations], [], true)).toEqual([open, conversations]);
+  it('applies only the focused group and keeps the rest for later', () => {
+    expect(effectiveSearchFilters([open, stateDone], ['support'], ALL_MODULES)).toEqual([open]);
+    expect(effectiveSearchFilters([open, stateDone], ['pm'], ALL_MODULES)).toEqual([stateDone]);
+    expect(effectiveSearchFilters([open, tasks, stateDone], ['support', 'pm'], ALL_MODULES)).toEqual([tasks, stateDone]);
+    expect(effectiveSearchFilters([open, stateDone], ['support', 'pm'], ALL_MODULES)).toEqual([]);
+    expect(filteredSearchGroup([tasks, stateDone])).toBe('task');
+    expect(filteredSearchGroup([tasks])).toBeNull();
+  });
+
+  it('brings a typed filter into focus', () => {
+    // From Projects, a conversation filter adds Support and picks Type: Conversations.
+    const fromProjects = focusSearchFilter([], ['pm'], open, ALL_MODULES);
+    expect(fromProjects.apps).toEqual(['pm', 'support']);
+    expect(searchFilterTypes(fromProjects.filters)).toEqual(['support_conversation']);
+    expect(searchFilterFocus(fromProjects.filters, fromProjects.apps, ALL_MODULES)).toBe('support_conversation');
+    // From All it narrows to the app, which is focus enough for Support.
+    expect(focusSearchFilter([], [], open, ALL_MODULES)).toEqual({ filters: [open], apps: ['support'] });
+    // A deal filter needs Type: Deals, replacing other types.
+    const deal = focusSearchFilter([tasks], ['crm'], { key: 'stage', value: 'st1', label: 'Proposal' }, ALL_MODULES);
+    expect(deal.filters.map((f) => `${f.key}:${f.value}`)).toEqual(['stage:st1', 'type:crm_deal']);
+    // Already in focus: nothing else changes.
+    expect(focusSearchFilter([], ['support'], open, ALL_MODULES)).toEqual({ filters: [open], apps: ['support'] });
+  });
+});
+
+describe('teammate options', () => {
+  it('lists the signed-in user first as "(you)", and leaves them out of conversation assignment', () => {
+    expect(searchFilterOptions('task_assignee', sources).map((o) => o.label)).toEqual(['Sam Lee (you)', 'Ana Ruiz', 'Zoe Park', 'Unassigned']);
+    expect(searchFilterOptions('task_assignee', sources)[0]).toEqual({ value: 'wm-me', label: 'Sam Lee (you)', token: 'me' });
+    expect(searchFilterOptions('assignee', sources).slice(4)).toEqual([
+      { value: 'u-ana', label: 'Ana Ruiz', token: 'ana-ruiz' },
+      { value: 'u-zoe', label: 'Zoe Park', token: 'zoe-park' },
+    ]);
+    expect(searchFilterOptions('deal_owner', sources).map((o) => o.value)).toEqual(['wm-me', 'wm-ana', 'wm-zoe']);
   });
 });
 
@@ -153,6 +224,85 @@ describe('supportSearchParams', () => {
     expect(createdFromDate('today', now)).toBe('2026-01-03');
     expect(createdFromDate('7d', now)).toBe('2025-12-27');
     expect(createdFromDate('12m', now)).toBe('2025-01-03');
+  });
+});
+
+describe('task, deal and contact params', () => {
+  const now = new Date(2026, 11, 8, 15);
+
+  it('maps task filters to the task list params, joining several values', () => {
+    expect(taskSearchParams([
+      { key: 'state', value: 'started', label: 'In progress' },
+      { key: 'state', value: 'done', label: 'Done' },
+      { key: 'task_assignee', value: 'wm-me', label: 'Me' },
+      { key: 'task_assignee', value: 'unassigned', label: 'Unassigned' },
+      { key: 'task_priority', value: 'high', label: 'High' },
+      { key: 'label', value: 'l1', label: 'Frontend' },
+      { key: 'sprint', value: 's1', label: 'Sprint 12' },
+      { key: 'task_type', value: 'bug', label: 'Bug' },
+      open,
+    ])).toEqual({
+      state_type: 'started,done',
+      owner_member_ids: 'wm-me,unassigned',
+      priority: 'high',
+      label_id: 'l1',
+      sprint_id: 's1',
+      task_type: 'bug',
+    });
+  });
+
+  it('builds query-builder rules for deals', () => {
+    const params = dealSearchParams([
+      { key: 'stage', value: 'st1', label: 'Proposal' },
+      { key: 'stage', value: 'st2', label: 'Won' },
+      { key: 'deal_owner', value: 'wm-ana', label: 'Ana' },
+      { key: 'close', value: 'next30', label: 'Next 30 days' },
+      { key: 'deal_created', value: '7d', label: 'Last 7 days' },
+    ], now);
+    expect(JSON.parse(params.filters!)).toEqual({
+      logic: 'and',
+      rules: [
+        { field: 'stage_id', operator: 'is_any_of', values: ['st1', 'st2'] },
+        { field: 'owner_member_id', operator: 'is_any_of', values: ['wm-ana'] },
+        { field: 'close_date', operator: 'between', values: ['2026-12-08', '2027-01-07'] },
+        { field: 'created_at', operator: 'on_or_after', value: '2026-12-01' },
+      ],
+    });
+    expect(JSON.parse(dealSearchParams([{ key: 'close', value: 'overdue', label: 'Past' }], now).filters!).rules)
+      .toEqual([{ field: 'close_date', operator: 'before', value: '2026-12-08' }]);
+    expect(dealSearchParams([], now)).toEqual({});
+  });
+
+  it('builds query-builder rules for contacts', () => {
+    const params = contactSearchParams([
+      { key: 'lifecycle', value: 'lead', label: 'Lead' },
+      { key: 'lifecycle', value: 'customer', label: 'Customer' },
+      { key: 'lead', value: 'open', label: 'Open' },
+      { key: 'contact_owner', value: 'wm-me', label: 'Me' },
+      { key: 'contact_created', value: '30d', label: 'Last 30 days' },
+    ], now);
+    expect(JSON.parse(params.filters!).rules).toEqual([
+      { field: 'lifecycle_stage', operator: 'is_any_of', values: ['lead', 'customer'] },
+      { field: 'lead_status', operator: 'is_any_of', values: ['open'] },
+      { field: 'owner_member_id', operator: 'is_any_of', values: ['wm-me'] },
+      { field: 'created_at', operator: 'on_or_after', value: '2026-11-08' },
+    ]);
+  });
+});
+
+describe('results page filters in the URL', () => {
+  it('round-trips filters, naming values from sources and dropping unknown keys', () => {
+    const filters: SearchFilter[] = [
+      { key: 'state', value: 'done', label: 'Done' },
+      { key: 'label', value: 'l1', label: 'Frontend' },
+      { key: 'task_assignee', value: 'unassigned', label: 'Unassigned' },
+    ];
+    const raw = serializeSearchFilters(filters);
+    expect(raw).toBe('state:done,label:l1,task_assignee:unassigned');
+    expect(parseSearchFilters(raw, sources)).toEqual(filters);
+    expect(parseSearchFilters('nope:1,state:,label:gone,:x', sources)).toEqual([{ key: 'label', value: 'gone', label: 'gone' }]);
+    expect(parseSearchFilters(undefined, sources)).toEqual([]);
+    expect(serializeSearchFilters([])).toBeUndefined();
   });
 });
 

@@ -35,6 +35,22 @@ func TestPMTaskListFiltersRejectsInvalidStateType(t *testing.T) {
 	}
 }
 
+func TestPMTaskListFiltersAcceptsSeveralStateTypes(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/pm/tasks?state_type=started,+done", nil)
+
+	filters, err := taskListFilters(req)
+	if err != nil {
+		t.Fatalf("taskListFilters: %v", err)
+	}
+	if filters.StateType == nil || *filters.StateType != "started, done" {
+		t.Fatalf("state_type = %v", filters.StateType)
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/api/pm/tasks?state_type=started,waiting", nil)
+	if _, err := taskListFilters(bad); err == nil {
+		t.Fatal("taskListFilters should reject a list with an invalid state_type")
+	}
+}
+
 func TestPMTaskUpdateErrorStatusMapsForbidden(t *testing.T) {
 	err := &model.ErrForbidden{Message: "you do not have access to this team's resources"}
 

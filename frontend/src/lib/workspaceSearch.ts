@@ -86,13 +86,13 @@ export function isSearchEntityType(value: unknown): value is WorkspaceSearchEnti
  * Where a result opens. Tasks use a full page load like the palette always has,
  * because the task panel is driven by the `?task=` param on the tasks page.
  */
-export function searchResultHref(slug: string, item: Pick<WorkspaceSearchItem, 'entity_type' | 'id' | 'key'>): { href: string; fullReload?: boolean } {
+export function searchResultHref(slug: string, item: Pick<WorkspaceSearchItem, 'entity_type' | 'id' | 'key'>): { href: string } {
   const base = `/w/${slug}`;
   switch (item.entity_type) {
     case 'support_conversation':
       return { href: `${base}/support/${item.id}` };
     case 'task':
-      return { href: `${base}/pm/tasks?task=${encodeURIComponent(item.key || item.id)}`, fullReload: true };
+      return { href: `${base}/pm/tasks/${item.id}` };
     case 'epic':
       return { href: `${base}/pm/epics/${item.id}` };
     case 'sprint':

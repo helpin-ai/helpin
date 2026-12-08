@@ -62,7 +62,7 @@ describe('searchScopeLabel', () => {
 
 describe('searchResultHref', () => {
   it('opens tasks by key with a full reload and other types by route', () => {
-    expect(searchResultHref('acme', { entity_type: 'task', id: 't1', key: 'HLP-12' })).toEqual({ href: '/w/acme/pm/tasks?task=HLP-12', fullReload: true });
+    expect(searchResultHref('acme', { entity_type: 'task', id: 't1', key: 'HLP-12' })).toEqual({ href: '/w/acme/pm/tasks/t1' });
     expect(searchResultHref('acme', { entity_type: 'support_conversation', id: 'c1', key: '41' })).toEqual({ href: '/w/acme/support/c1' });
     expect(searchResultHref('acme', { entity_type: 'crm_deal', id: 'd1' })).toEqual({ href: '/w/acme/crm/deals/d1' });
   });
