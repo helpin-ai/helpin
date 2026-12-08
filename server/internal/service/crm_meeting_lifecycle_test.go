@@ -22,6 +22,7 @@ import (
 
 type fakeMeetingProvider struct {
 	name            string
+	startedBotName  string
 	captureID       string
 	event           *meetingcapture.ProviderEvent
 	transcript      *meetingcapture.Transcript
@@ -45,7 +46,8 @@ func (f *fakeMeetingProvider) GetRecording(context.Context, string) (*meetingcap
 func (f *fakeMeetingProvider) GetStatus(context.Context, string) (*meetingcapture.Capture, error) {
 	return nil, nil
 }
-func (f *fakeMeetingProvider) StartCapture(_ context.Context, _ meetingcapture.StartCaptureInput) (*meetingcapture.Capture, error) {
+func (f *fakeMeetingProvider) StartCapture(_ context.Context, input meetingcapture.StartCaptureInput) (*meetingcapture.Capture, error) {
+	f.startedBotName = input.BotName
 	f.startCalls++
 	return &meetingcapture.Capture{ProviderCaptureID: f.captureID, ProviderStatus: "joining", Status: model.CRMMeetingStatusJoining}, nil
 }

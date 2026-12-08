@@ -189,6 +189,9 @@ type CRMMeetingActionItem struct {
 
 func (CRMMeetingActionItem) TableName() string { return "crm_meeting_action_items" }
 
+// DefaultMeetingBotName is the participant name used for branded meeting captures.
+const DefaultMeetingBotName = "Helpin.ai Notetaker"
+
 // CRMMeetingSettings controls workspace meeting capture and retention defaults.
 type CRMMeetingSettings struct {
 	WorkspaceID             string    `json:"workspace_id" gorm:"type:uuid;primaryKey"`
@@ -205,6 +208,8 @@ type CRMMeetingSettings struct {
 	AudioRetentionDays      int       `json:"audio_retention_days" gorm:"not null;default:30"`
 	CreatedAt               time.Time `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt               time.Time `json:"updated_at" gorm:"autoUpdateTime"`
+	// BotNameLocked means the workspace must use the default participant name.
+	BotNameLocked bool `json:"bot_name_locked" gorm:"-"`
 	// CaptureProvider is the deployment-selected capture provider (recall or vexa).
 	CaptureProvider string `json:"capture_provider" gorm:"-"`
 	// CaptureConfigured reports whether the server has credentials for CaptureProvider.

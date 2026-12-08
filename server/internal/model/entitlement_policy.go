@@ -12,6 +12,7 @@ const (
 	EntitlementFeatureMultilingualHelpCenter EntitlementFeature = "multilingual_help_center"
 	EntitlementFeatureAIArticleTranslation   EntitlementFeature = "ai_article_translation"
 	EntitlementFeatureDealAutomation         EntitlementFeature = "deal_automation"
+	EntitlementFeatureCustomNotetakerName    EntitlementFeature = "custom_notetaker_name"
 	EntitlementFeatureRemoveBranding         EntitlementFeature = "remove_branding"
 )
 

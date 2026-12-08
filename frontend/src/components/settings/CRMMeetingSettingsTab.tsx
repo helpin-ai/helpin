@@ -33,7 +33,7 @@ export function CRMMeetingSettingsTab({ workspaceId, canManage }: { workspaceId:
     );
   }
 
-  const formKey = `${data.settings.updated_at ?? 'defaults'}:${data.settings.enabled}`;
+  const formKey = `${data.settings.updated_at ?? 'defaults'}:${data.settings.enabled}:${Boolean(data.settings.bot_name_locked)}`;
   return <CRMMeetingSettingsForm key={formKey} workspaceId={workspaceId} canManage={canManage} data={data} />;
 }
 
@@ -51,18 +51,19 @@ function CRMMeetingSettingsForm({
   const [botName, setBotName] = useState(data.settings.bot_name);
   const [autoJoinMode, setAutoJoinMode] = useState(data.settings.auto_join_mode);
   const [recordAudio, setRecordAudio] = useState(data.settings.record_audio_by_default);
+  const nameChanged = !data.settings.bot_name_locked && botName.trim() !== data.settings.bot_name;
   const isDirty = useMemo(() => (
     enabled !== data.settings.enabled
-    || botName.trim() !== data.settings.bot_name
+    || nameChanged
     || autoJoinMode !== data.settings.auto_join_mode
     || recordAudio !== data.settings.record_audio_by_default
-  ), [autoJoinMode, botName, data.settings, enabled, recordAudio]);
+  ), [autoJoinMode, data.settings, enabled, nameChanged, recordAudio]);
 
   const save = async () => {
     try {
       await updateSettings.mutateAsync({
         enabled,
-        bot_name: botName.trim(),
+        ...(nameChanged && { bot_name: botName.trim() }),
         auto_join_mode: autoJoinMode,
         record_audio_by_default: recordAudio,
       });
@@ -101,8 +102,23 @@ function CRMMeetingSettingsForm({
           <Separator />
 
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center">
-            <Label htmlFor="meeting-bot-name" className="text-sm font-medium">Notetaker name</Label>
-            <Input id="meeting-bot-name" value={botName} onChange={(event) => setBotName(event.target.value)} disabled={!canManage || !enabled} maxLength={100} placeholder="Helpin.ai Notetaker" />
+            <div>
+              <Label htmlFor="meeting-bot-name" className="text-sm font-medium">Notetaker name</Label>
+              {data.settings.bot_name_locked && (
+                <p id="meeting-bot-name-policy" className="mt-1 text-xs text-muted-foreground">
+                  Your workspace plan uses the default notetaker name.
+                </p>
+              )}
+            </div>
+            <Input
+              id="meeting-bot-name"
+              value={botName}
+              onChange={(event) => setBotName(event.target.value)}
+              disabled={!canManage || !enabled || data.settings.bot_name_locked}
+              aria-describedby={data.settings.bot_name_locked ? 'meeting-bot-name-policy' : undefined}
+              maxLength={100}
+              placeholder="Helpin.ai Notetaker"
+            />
           </div>
 
           <Separator />

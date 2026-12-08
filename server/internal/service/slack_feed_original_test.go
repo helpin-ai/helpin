@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +66,65 @@ func TestSlackOriginalMessageExpandAndCollapse(t *testing.T) {
 		if last["type"] != "actions" || button["value"] != "thread" {
 			t.Fatal("toggle is not bound to the main thread")
 		}
+	}
+}
+
+func TestSlackOriginalDeliveryPostsOnlyFollowups(t *testing.T) {
+	fix := newChannelFixture(t)
+	for _, statement := range []string{
+		"CREATE TABLE support_messages(id TEXT PRIMARY KEY, workspace_id TEXT, conversation_id TEXT, sender_type TEXT, message_type TEXT, is_internal BOOLEAN, content TEXT, created_at DATETIME, deleted_at DATETIME)",
+		"CREATE TABLE support_attachments(id TEXT, workspace_id TEXT, message_id TEXT, file_name TEXT, is_uploaded BOOLEAN, content_id TEXT, created_at DATETIME)",
+		"CREATE TABLE slack_feed_receipts(thread_id TEXT, part_key TEXT, slack_ts TEXT, PRIMARY KEY(thread_id, part_key))",
+	} {
+		mustExec(t, fix.db, statement)
+	}
+	body := strings.Repeat("Checkout failed. ", 25)
+	for i, id := range []string{"original", "followup"} {
+		mustExec(t, fix.db, "INSERT INTO support_messages VALUES (?,?,'ticket','customer','reply',false,?,?,NULL)", id, fix.workspace, body, time.Unix(int64(i), 0).UTC())
+	}
+	var posts int
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			TS     string
+			Blocks json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		switch r.URL.Path {
+		case "/chat.update":
+			if req.TS == "1.0" && !strings.Contains(string(req.Blocks), "See more") {
+				t.Error("ticket card lost the expandable original")
+			}
+		case "/chat.postMessage":
+			posts++
+			if !strings.Contains(string(req.Blocks), "#message-followup") {
+				t.Error("posted the original as a thread reply")
+			}
+		default:
+			t.Errorf("unexpected Slack method %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"ok":true,"ts":"2.0"}`)
+	}))
+	defer stub.Close()
+	fix.svc.inbox = &SupportInboxService{messageRepo: repository.NewSupportMessageRepository(fix.db)}
+	s := NewSlackService(fix.svc, repository.NewSlackRepository(fix.db), SlackConfig{})
+	s.api.BaseURL = stub.URL + "/"
+	for _, id := range []string{"followup", "original", "original", "followup"} {
+		f := &feedContext{
+			conv:    &model.SupportConversation{ID: "ticket", WorkspaceID: fix.workspace, Status: "resolved", Channel: "widget"},
+			thread:  &repository.FeedThread{ID: "thread", RootTS: "1.0", Permalink: "link"},
+			account: &model.SupportChannelAccount{WorkspaceID: fix.workspace},
+		}
+		if err := s.refreshFeedCard(context.Background(), f); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.deliverFeedMessage(context.Background(), f, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posts != 1 {
+		t.Fatalf("got %d thread posts for two identically worded messages, want one follow-up", posts)
 	}
 }
 

@@ -38,6 +38,7 @@ it('coalesces focus and polling, announces once, and clears availability after r
     expect(checkAppVersion).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(300_000);
     expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith('A new update is available', expect.objectContaining({ duration: Infinity }));
     expect(useAppUpdate.getState().available).toBe(true);
     vi.mocked(checkAppVersion).mockResolvedValue('current');
     await vi.advanceTimersByTimeAsync(300_000);

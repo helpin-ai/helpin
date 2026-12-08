@@ -43,7 +43,7 @@ function announce(build: string) {
   toast.info('A new update is available', {
     id: toastId,
     description: 'Finish what you’re doing, then reload when you’re ready.',
-    duration: 12_000,
+    duration: Infinity,
     classNames: {
       toast: '!grid grid-cols-[auto_minmax(0,1fr)_auto]',
       closeButton: 'col-start-3 row-start-1',

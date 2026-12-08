@@ -165,6 +165,7 @@ export interface CRMMeetingSettings {
   workspace_id: string;
   enabled: boolean;
   bot_name: string;
+  bot_name_locked?: boolean;
   auto_join_mode: 'manual' | 'external' | 'all';
   record_audio_by_default: boolean;
   default_visibility: CRMMeetingVisibility;
