@@ -9,6 +9,7 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
 func TestArchiveAndRestoreTask(t *testing.T) {
@@ -76,6 +77,62 @@ func (f fakeMCPPMCommentLister) List(context.Context, string, string) ([]model.C
 
 func jsonContains(encoded []byte, fragment string) bool {
 	return strings.Contains(string(encoded), fragment)
+}
+
+func TestMCPGetTaskReferenceCompatibility(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	mustExec(t, env.db, "UPDATE workspaces SET workspace_key = 'TST' WHERE id = ?", env.workspaceID)
+	const taskID = "00000000-0000-4000-8000-000000000123"
+	seedPMCommandTask(t, env.db, taskID, env.workspaceID, "team-b", "wf-b", "state-b", "", "", 123)
+	mustExec(t, env.db, "CREATE TABLE mcp_workspace_policies (workspace_id text primary key)")
+	mustExec(t, env.db, `CREATE TABLE mcp_audit_events (id text primary key, workspace_id text, user_id text, service_principal_id text, client_name text, access_route text, request_client text, event_type text, tool_name text, outcome text, connection_id text, reason_code text, request_hash text, result_hash text, duration_ms integer, created_at datetime)`)
+	authz := authorization.NewAuthzService(env.db, authorization.NewGORMMemberRepository(env.db), repository.NewWorkspaceModuleGrantRepository(env.db))
+	env.service.SetAuthorizationService(authz)
+	svc := NewMCPService(repository.NewMCPRepository(env.db), nil, nil, authz, nil, env.service, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, MCPServiceConfig{ServerEnabled: true})
+	principal := model.MCPPrincipal{UserID: env.actorID, WorkspaceID: env.workspaceID, Scopes: []string{MCPScopePMRead}, Toolsets: []string{MCPToolsetPM}}
+	schema := svc.tools["get_task"].InputSchema
+	properties := schema["properties"].(map[string]any)
+	if len(properties) != 1 || properties["task_id"] == nil {
+		t.Fatalf("unexpected public fields: %v", schema)
+	}
+	for _, tc := range []struct{ name, args string }{
+		{"canonical UUID", `{"task_id":"` + taskID + `"}`},
+		{"canonical key", `{"task_id":"TST-123"}`},
+		{"legacy key", `{"task_key":"tst-123"}`},
+		{"matching keys", `{"task_id":"TST-123","task_key":" tst-123 "}`},
+		{"matching UUIDs", `{"task_id":"` + taskID + `","task_key":"` + taskID + `"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.ExecuteTool(context.Background(), &principal, "get_task", json.RawMessage(tc.args))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Data.(*agentTaskDetail).Task.ID != taskID {
+				t.Fatalf("unexpected task: %+v", got.Data)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, args string }{
+		{"missing reference", `{}`}, {"wrong alias type", `{"task_key":123}`},
+		{"unknown field", `{"task_id":"TST-123","extra":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.ExecuteTool(context.Background(), &principal, "get_task", json.RawMessage(tc.args))
+			if !errors.Is(err, ErrMCPInvalidArguments) {
+				t.Fatalf("expected a schema error, got %v", err)
+			}
+		})
+	}
+	_, err := svc.ExecuteTool(context.Background(), &principal, "get_task", json.RawMessage(`{"task_id":"TST-123","task_key":"TST-456"}`))
+	var toolErr *MCPToolError
+	if !errors.As(err, &toolErr) || toolErr.Code != MCPErrorCodeInvalidInput || !strings.Contains(toolErr.Message, `{"task_id":"USE-488"}`) {
+		t.Fatalf("expected a correction for conflicting references, got %v", err)
+	}
+	principal.UserID = "user-2" // Member of team-a only.
+	_, err = svc.ExecuteTool(context.Background(), &principal, "get_task", json.RawMessage(`{"task_id":"TST-123","task_key":"TST-123"}`))
+	if !errors.As(err, &toolErr) || toolErr.Code != MCPErrorCodeNotFound {
+		t.Fatalf("expected inaccessible task to be hidden, got %v", err)
+	}
 }
 
 func TestResolveMCPTaskKeyArgument(t *testing.T) {

@@ -872,8 +872,11 @@ func (s *InternalCommandService) getAgentTaskDetail(ctx context.Context, meta mo
 	// task_key is accepted for callers using the previous two-field contract.
 	taskID := strings.TrimSpace(req.TaskID)
 	key := strings.ToUpper(strings.TrimSpace(req.TaskKey))
-	if key != "" && taskID != "" && !strings.EqualFold(key, taskID) {
-		return nil, errCommandArguments(`conflicting task references. Pass one task_id, for example {"task_id":"USE-488"}`)
+	if key != "" && taskID != "" {
+		if !strings.EqualFold(key, taskID) {
+			return nil, errCommandArguments(`conflicting task references. Pass one task_id, for example {"task_id":"USE-488"}`)
+		}
+		key = ""
 	}
 	if key == "" && searchTaskKeyPattern.MatchString(strings.ToUpper(taskID)) {
 		key = taskID

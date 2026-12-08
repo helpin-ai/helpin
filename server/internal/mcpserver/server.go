@@ -101,7 +101,7 @@ func (h *Handler) serverForRequest(r *http.Request) *mcp.Server {
 			defer cancel()
 			result, err := h.service.ExecuteTool(callCtx, principal, definition.Name, request.Params.Arguments)
 			if err != nil {
-				message := publicToolError(err)
+				message := publicToolError(definition.Name, err)
 				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: message}}}, nil
 			}
 			return toolCallResult(result), nil
@@ -316,7 +316,7 @@ func bearerToken(header string) string {
 	return parts[1]
 }
 
-func publicToolError(err error) string {
+func publicToolError(tool string, err error) string {
 	var toolErr *service.MCPToolError
 	if errors.As(err, &toolErr) {
 		return toolErr.Code + ": " + toolErr.Message
@@ -331,6 +331,12 @@ func publicToolError(err error) string {
 	case errors.Is(err, service.ErrMCPConflict):
 		return "That idempotency key was already used for a different request. Use a new stable key."
 	case errors.Is(err, service.ErrMCPInvalidArguments):
+		switch tool {
+		case "get_task":
+			return `Pass the task UUID or key in task_id, for example {"task_id":"USE-488"}.`
+		case "get_document_blocks":
+			return `Start with {"document_id":"<document UUID>","format":"markdown"}. Valid formats are markdown, json, and summary.`
+		}
 		return "The arguments do not match this tool's published schema. Check required fields and value types."
 	case errors.Is(err, service.ErrMCPRateLimited):
 		return "This Helpin operation reached a safety limit. Retry later or wait for an active agent run to finish."

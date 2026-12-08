@@ -79,10 +79,13 @@ func (s *MCPService) ExecuteTool(ctx context.Context, principal *model.MCPPrinci
 	}
 
 	executionContext := authorization.WithActor(ctx, actor)
-	cleanArguments, err = s.resolveMCPTaskKeyArgument(executionContext, effective, actor, cleanArguments)
-	if err != nil {
-		s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
-		return nil, err
+	// get_task compares both references before resolving the task under the caller's access.
+	if name != "get_task" {
+		cleanArguments, err = s.resolveMCPTaskKeyArgument(executionContext, effective, actor, cleanArguments)
+		if err != nil {
+			s.audit(ctx, effective, "tool.call", name, "error", mcpReasonCode(err), cleanArguments, nil)
+			return nil, err
+		}
 	}
 	var result *MCPToolResult
 	if conversationID != "" {
@@ -1195,8 +1198,7 @@ func (s *MCPService) accessibleMCPTask(
 	return task, nil
 }
 
-// resolveMCPTaskKeyArgument lets every tool accept a human task key such as
-// HEL-120 in task_id by rewriting it to the task's ID before dispatch.
+// resolveMCPTaskKeyArgument adapts a human key for tools that expect a UUID in task_id.
 func (s *MCPService) resolveMCPTaskKeyArgument(
 	ctx context.Context,
 	principal *model.MCPPrincipal,

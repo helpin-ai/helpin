@@ -254,6 +254,27 @@ func mcpToolTitle(name string) string {
 	return strings.Join(words, " ")
 }
 
+// Older read arguments remain valid on the wire. Discovery exposes the current fields.
+func acceptedMCPInputSchema(tool MCPToolDefinition) map[string]any {
+	switch tool.Name {
+	case "get_task":
+		schema := cloneMCPSchema(tool.InputSchema)
+		schema["properties"].(map[string]any)["task_key"] = map[string]any{"type": "string", "minLength": 1}
+		delete(schema, "required")
+		schema["anyOf"] = []map[string]any{
+			{"required": []string{"task_id"}},
+			{"required": []string{"task_key"}},
+		}
+		return schema
+	case "get_document_blocks":
+		schema := cloneMCPSchema(tool.InputSchema)
+		schema["properties"].(map[string]any)["include_content"] = map[string]any{"type": "boolean"}
+		return schema
+	default:
+		return tool.InputSchema
+	}
+}
+
 func cloneMCPSchema(schema map[string]any) map[string]any {
 	encoded, err := json.Marshal(schema)
 	if err != nil {

@@ -201,13 +201,7 @@ func NewMCPService(
 	service.toolSchemas = make(map[string]*jsonschema.Resolved)
 	for _, tool := range service.buildToolCatalog() {
 		service.tools[tool.Name] = tool
-		accepted := tool.InputSchema
-		if tool.Name == "get_document_blocks" {
-			// Existing clients can still submit the old flag. New clients see only format.
-			accepted = cloneMCPSchema(accepted)
-			accepted["properties"].(map[string]any)["include_content"] = map[string]any{"type": "boolean"}
-		}
-		if resolved, err := resolveMCPToolSchema(accepted); err == nil {
+		if resolved, err := resolveMCPToolSchema(acceptedMCPInputSchema(tool)); err == nil {
 			service.toolSchemas[tool.Name] = resolved
 		}
 	}
