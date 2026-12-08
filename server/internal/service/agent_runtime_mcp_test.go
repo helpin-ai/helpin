@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	agentruntime "github.com/helpin-ai/agent-runtime-go"
@@ -33,6 +34,43 @@ func TestAgentRuntimeProviderCatalogIncludesAllCommandTools(t *testing.T) {
 	}
 	if _, ok := byName["list_buyer_signals"]; ok {
 		t.Fatal("legacy aliases must not be published")
+	}
+	for _, tc := range []struct{ name, field, legacy string }{
+		{"get_task", "task_id", "task_key"},
+		{"get_document_blocks", "format", "include_content"},
+	} {
+		var schema struct{ Properties map[string]json.RawMessage }
+		if err := json.Unmarshal(byName[tc.name].InputSchema, &schema); err != nil || schema.Properties[tc.field] == nil || schema.Properties[tc.legacy] != nil {
+			t.Errorf("%s input schema: %s", tc.name, byName[tc.name].InputSchema)
+		}
+	}
+}
+
+func TestProviderReadErrorsDistinguishInvalidArguments(t *testing.T) {
+	env := newPMCommandTestEnv(t)
+	host := NewAgentRuntimeHostService("helpin", nil, nil, nil, nil, nil, nil, nil, nil, nil, env.service, nil)
+	for _, tc := range []struct{ name, tool, input, correction string }{
+		{"bad task reference", "get_task", `{"task_id":"not-a-task"}`, `{"task_id":"USE-488"}`},
+		{"conflicting references", "get_task", `{"task_id":"USE-488","task_key":"USE-489"}`, `{"task_id":"USE-488"}`},
+		{"bad format", "get_document_blocks", `{"document_id":"d","format":"raw"}`, `{"format":"markdown"}`},
+		{"unknown task", "get_task", `{"task_id":"00000000-0000-4000-8000-000000000209"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := host.CallProviderTool(context.Background(), agentruntime.ProviderToolCallRequest{
+				Meta:     agentruntime.CommandExecutionContext{AppID: "helpin", WorkspaceID: env.workspaceID, TargetType: "workspace", TargetID: env.workspaceID},
+				ToolName: tc.tool, Input: json.RawMessage(tc.input),
+			})
+			if err != nil || !result.IsError || len(result.Content) != 1 {
+				t.Fatalf("provider error = %#v, %v", result, err)
+			}
+			if tc.correction == "" {
+				if len(result.StructuredContent) != 0 || !strings.Contains(result.Content[0].Text, "not found") {
+					t.Fatalf("unexpected lookup error: %+v", result)
+				}
+			} else if string(result.StructuredContent) != `{"error_code":"invalid_tool_arguments"}` || !strings.Contains(result.Content[0].Text, tc.correction) {
+				t.Fatalf("missing argument correction: %+v", result)
+			}
+		})
 	}
 }
 

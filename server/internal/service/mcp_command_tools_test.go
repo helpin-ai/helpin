@@ -41,6 +41,31 @@ func commandToolByName(t *testing.T, service *MCPService, name string) MCPToolDe
 	return MCPToolDefinition{}
 }
 
+func TestMCPDocumentReadAcceptsLegacyFlagWithoutAdvertisingIt(t *testing.T) {
+	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	service := NewMCPService(nil, nil, nil, nil, nil, commands, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, MCPServiceConfig{})
+	const tool = "get_document_blocks"
+	props := service.tools[tool].InputSchema["properties"].(map[string]any)
+	if props["format"] == nil || props["include_content"] != nil {
+		t.Fatalf("unexpected advertised document read fields: %v", props)
+	}
+	for _, tc := range []struct {
+		args  string
+		valid bool
+	}{
+		{`{"document_id":"doc","include_content":true}`, true},
+		{`{"document_id":"doc","format":"markdown","include_content":false}`, true},
+		{`{"document_id":"doc","include_content":"true"}`, false},
+		{`{"document_id":"doc","unexpected":true}`, false},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			if err := service.validateMCPToolArguments(tool, json.RawMessage(tc.args)); (err == nil) != tc.valid {
+				t.Fatalf("validation error = %v, want valid=%v", err, tc.valid)
+			}
+		})
+	}
+}
+
 func TestMCPAddTaskCommentWithoutRunContext(t *testing.T) {
 	env := newPMCommandTestEnv(t)
 	seedPMCommandTask(t, env.db, "task-a", env.workspaceID, "team-a", "wf-a", "state-a", "", "", 1)

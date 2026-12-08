@@ -481,15 +481,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		Alias:       "get_task",
 		Category:    "PM / Tasks",
 		Description: "Get one accessible task by UUID or human task key with its state, team, owners, labels, epic or sprint references, deadline, blocking metadata, and attachments. Use read_task_attachment for file content.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"task_id":  optionalIDSchema("Optional task UUID. Omit to use task_key or the current task target."),
-				"task_key": map[string]any{"type": "string", "description": "Optional human task key, for example USE-488."},
-			},
-			"required":             []string{},
-			"additionalProperties": false,
-		},
+		InputSchema: entityIDSchema("task_id", "Task UUID or human task key such as USE-488. Omit for the current task target."),
 	},
 	{
 		CommandName: "pm.update_task",

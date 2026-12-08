@@ -1067,7 +1067,12 @@ func (s *AgentRuntimeHostService) ExecuteCommand(ctx context.Context, req agentr
 	}
 	output, err := s.commandService.Execute(commandCtx, meta, strings.TrimSpace(req.CommandName), req.Input)
 	if err != nil {
-		return &agentruntime.CommandExecutionResponse{Error: err.Error()}, nil
+		response := &agentruntime.CommandExecutionResponse{Error: err.Error()}
+		var commandErr *CommandError
+		if errors.As(err, &commandErr) && commandErr.invalidArguments {
+			response.Output = json.RawMessage(`{"error_code":"invalid_tool_arguments"}`)
+		}
+		return response, nil
 	}
 	return &agentruntime.CommandExecutionResponse{Output: output}, nil
 }
