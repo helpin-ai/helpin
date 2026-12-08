@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CheckListIcon } from '@/lib/icons';
-import { buildPanelNavGroups, buildRailItems, deriveActiveRail, projectCreateOptions, supportModuleUnreadCount, teamSubItems } from '../config';
+import { buildPanelNavGroups, buildRailItems, deriveActiveRail, deriveSearchRail, projectCreateOptions, supportModuleUnreadCount, teamSubItems } from '../config';
 
 describe('workspace rail navigation', () => {
   it('drives the Support indicator from the global personal unread total', () => {
@@ -68,6 +68,14 @@ describe('setup success rail navigation', () => {
 
   it('treats the setup route as its own active rail', () => {
     expect(deriveActiveRail('/w/acme/setup')).toBe('setup');
+  });
+
+  it('keeps the rail search was opened from on the search page', () => {
+    expect(deriveSearchRail('/w/acme/support/abc?x=1', 'pm')).toBe('support');
+    expect(deriveSearchRail('/w/acme/crm/deals', undefined)).toBe('crm');
+    expect(deriveSearchRail('/w/acme/search?q=a', 'docs')).toBe('docs');
+    expect(deriveSearchRail(null, 'support,crm')).toBe('support');
+    expect(deriveSearchRail(null, undefined)).toBe('projects');
   });
 });
 

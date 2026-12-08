@@ -25,7 +25,7 @@ import { TrialBanner } from '@edition';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
 import { useSupportTeammatePresence, useUpdateMySupportTeammatePresence } from '@/hooks/queries/useSupport';
 import { DocsRailNav } from './sidebar/DocsRailNav';
-import { buildPanelNavGroups, buildRailItems, deriveActiveRail, projectCreateOptions, supportModuleUnreadCount } from './sidebar/config';
+import { buildPanelNavGroups, buildRailItems, deriveActiveRail, deriveSearchRail, projectCreateOptions, supportModuleUnreadCount } from './sidebar/config';
 import { isSidebarLinkActive, isTeamSubLinkActive, type SidebarNavigateTarget } from './sidebar/navigation';
 import { ProjectsTeamsNav } from './sidebar/ProjectsTeamsNav';
 import {
@@ -48,6 +48,7 @@ import { CrmRailNav } from './sidebar/CrmRailNav';
 import { SupportSidebarNav, SupportViewEditor } from './sidebar/SupportSidebarNav';
 import { useSupportBuiltinViewFilters } from './sidebar/useSupportBuiltinViewFilters';
 import { useSetupGuideEnabled } from '@/hooks/useSetupGuideEnabled';
+import { searchReturnKey } from '@/lib/workspaceSearch';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -59,7 +60,9 @@ export function Sidebar() {
 
   const wsSlug = currentWorkspace?.slug ?? '';
   const workspaceId = currentWorkspace?.id;
-  const activeRail = deriveActiveRail(location.pathname);
+  const activeRail = location.pathname === `/w/${wsSlug}/search`
+    ? deriveSearchRail(window.sessionStorage.getItem(searchReturnKey(wsSlug)), (location.search as { apps?: unknown }).apps)
+    : deriveActiveRail(location.pathname);
   const initials = getInitials(user?.full_name || user?.email);
 
   const { data: access } = useWorkspaceAccess(workspaceId ?? '');
