@@ -31,6 +31,10 @@ This folder contains the composable pieces that make up the app sidebar shell in
   - Settings-specific grouped nav with collapsible section groups.
 - `SupportRailNav.tsx`
   - Support rail filters, AI section, and Team Inboxes.
+- `SupportSidebarNav.tsx`
+  - Feeds `SupportRailNav` its data and URL-backed navigation. The web sidebar and `apps/support-desktop` both render it, so put support sidebar wiring here, not in either app. Its `SupportViewEditor` (create and edit custom views) must be rendered next to the sidebar, not inside it: the web sidebar remounts at the mobile breakpoint and would discard a draft.
+- `useSupportBuiltinViewFilters.ts`
+  - Loads saved built-in inbox view filters into the inbox store. `SupportSidebarNav` calls it, and the web sidebar also calls it on every page so the filters are ready before the inbox opens.
 - `ProjectsTeamsNav.tsx`
   - Team-scoped project navigation.
 - `DocsRailNav.tsx`

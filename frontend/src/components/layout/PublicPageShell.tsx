@@ -16,17 +16,19 @@ interface PublicPageShellProps {
   brandPanel?: boolean;
   /** Show a light and dark mode switch in the header. */
   themeToggle?: boolean;
+  /** Link the logo and header to helpin.ai. The desktop app turns this off: a link there would replace the app. */
+  websiteLinks?: boolean;
 }
 
-export function PublicPageShell({ children, headerAction, contentWidth = 'narrow', brandPanel = true, themeToggle = false }: PublicPageShellProps) {
-  const action = headerAction ?? (
+export function PublicPageShell({ children, headerAction, contentWidth = 'narrow', brandPanel = true, themeToggle = false, websiteLinks = true }: PublicPageShellProps) {
+  const action = headerAction ?? (websiteLinks && (
     <a href="https://helpin.ai" className="public-page-back">Back to website <span aria-hidden="true">↗</span></a>
-  );
+  ));
   return (
     <div className={cn('public-page', !brandPanel && 'public-page--solo')}>
       <div className="public-page-main">
         <header className="public-page-header">
-          <a href="https://helpin.ai" aria-label="Helpin home"><HelpinLogo /></a>
+          {websiteLinks ? <a href="https://helpin.ai" aria-label="Helpin home"><HelpinLogo /></a> : <HelpinLogo />}
           {themeToggle ? <div className="flex items-center gap-3"><ThemeToggle />{action}</div> : action}
         </header>
         <main className={cn('public-page-content', contentWidth === 'wide' && 'public-page-content--wide')}>{children}</main>

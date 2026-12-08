@@ -396,6 +396,8 @@
 /api/public/shares/{token}
 /api/public/support/team-reply/{token}/
 /api/search/
+/api/search/workspace
+/api/search/workspace/counts
 /api/settings/
 /api/settings/ai-automations
 /api/settings/ai-automations/executions

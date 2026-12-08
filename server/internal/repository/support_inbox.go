@@ -1374,6 +1374,15 @@ func (r *SupportConversationRepository) applyConversationAssignmentFilter(query 
 			args = append(args, userID)
 		case "none":
 			conditions = append(conditions, "1 = 0")
+		default:
+			// A teammate's user ID filters to conversations assigned to them.
+			teammateID := strings.TrimSpace(filter)
+			if uuid.Validate(teammateID) != nil || seen[teammateID] {
+				continue
+			}
+			seen[teammateID] = true
+			conditions = append(conditions, fmt.Sprintf("%s.assigned_user_id = ?", alias))
+			args = append(args, teammateID)
 		}
 	}
 	if len(conditions) == 0 {

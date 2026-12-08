@@ -67,7 +67,7 @@ export function QuietConversationComposer({
       data-quiet-conversation-composer=""
       data-tone={tone}
       className={cn(
-        'relative rounded-xl border border-border/40 bg-card transition-colors',
+        'relative rounded-xl border border-border bg-card transition-colors',
         focused && (tone === 'note' ? 'border-amber-400 dark:border-amber-500' : 'border-blue-500 dark:border-blue-400'),
         tone === 'note' && 'bg-amber-50/50 dark:bg-amber-950/10',
         className,

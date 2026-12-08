@@ -41,6 +41,10 @@ vi.mock('@/hooks/queries/useSupport', async () => {
   }
 })
 
+vi.mock('@/hooks/queries/useWorkspaces', () => ({
+  useWorkspaceMembers: vi.fn(() => ({ data: [{ id: 'wm-ana', user_id: 'u-ana', role: 'member', email: 'ana@example.com', full_name: 'Ana Ruiz' }] })),
+}))
+
 import { SupportSearchPage, SupportSearchToolbar } from '../SupportSearch'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -128,6 +132,60 @@ describe('SupportSearchToolbar', () => {
     expect(rendered.container.textContent).not.toContain('Customer email')
 
     rendered.cleanup()
+  })
+
+  it('names a teammate picked as assignee', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => {
+      root.render(
+        <SupportSearchToolbar
+          draft={{ assigned_to: 'u-ana' }}
+          mailboxes={[]}
+          tags={[]}
+          teammates={[{ value: 'u-ana', label: 'Ana Ruiz' }]}
+          onDraftChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onClear={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      )
+    })
+
+    expect(container.querySelector('[data-slot="support-search-filter-row"]')?.textContent).toContain('Ana Ruiz')
+
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('drops its own query box and close button inside the unified search page but keeps filters and Apply', () => {
+    routerMocks.search = { q: 'rota', apps: 'support,pm' }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<SupportSearchPage embedded />)
+    })
+
+    expect(container.querySelector('[data-slot="support-search-primary-row"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Close search"]')).toBeNull()
+    const filterRow = container.querySelector('[data-slot="support-search-filter-row"]')
+    expect(filterRow?.textContent).toContain('Status')
+    const apply = Array.from(filterRow?.querySelectorAll('button') ?? []).find((button) => button.textContent?.trim() === 'Apply')
+    expect(apply).toBeTruthy()
+
+    act(() => apply?.click())
+
+    expect(routerMocks.navigate).toHaveBeenCalledWith({
+      to: '/w/$slug/search',
+      params: { slug: 'test-workspace' },
+      search: expect.objectContaining({ q: 'rota', apps: 'support,pm', type: 'support_conversation', page: 1 }),
+    })
+
+    act(() => root.unmount())
+    container.remove()
   })
 
   it('does not show the introductory search section before a search is started', () => {

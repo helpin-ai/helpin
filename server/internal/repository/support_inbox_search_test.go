@@ -367,3 +367,53 @@ func TestSupportSearchFindsEmailNoticeHistory(t *testing.T) {
 		t.Fatalf("notice missing from search: %+v", resp)
 	}
 }
+
+func TestSupportConversationRepositorySearchFiltersByTeammate(t *testing.T) {
+	db := setupSupportConversationSearchTestDB(t)
+	repo := NewSupportConversationRepository(db)
+	wsID := "workspace-teammate"
+	base := time.Date(2026, 6, 30, 10, 0, 0, 0, time.UTC)
+	alice, bob := "0b6f9f5e-8d3c-4a57-9a43-1f0c2a9b7a11", "6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a44"
+	for i, conversation := range []model.SupportConversation{
+		{ID: "alice-open", AssignedUserID: &alice},
+		{ID: "bob-open", AssignedUserID: &bob},
+		{ID: "nobody-open"},
+	} {
+		conversation.WorkspaceID = wsID
+		conversation.DisplayID = 50 + i
+		conversation.Subject = conversation.ID
+		conversation.Status = model.SupportConversationStatusOpen
+		conversation.CreatedAt = base
+		conversation.UpdatedAt = base.Add(time.Duration(i) * time.Minute)
+		insertSearchConversation(t, db, conversation)
+	}
+
+	tests := []struct {
+		name       string
+		assignedTo []string
+		want       []string
+	}{
+		{name: "one teammate", assignedTo: []string{alice}, want: []string{"alice-open"}},
+		{name: "teammate or unassigned", assignedTo: []string{alice, "unassigned"}, want: []string{"alice-open", "nobody-open"}},
+		{name: "two teammates", assignedTo: []string{bob, alice}, want: []string{"alice-open", "bob-open"}},
+		{name: "not an id matches nothing", assignedTo: []string{"alice"}, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := repo.Search(context.Background(), ConversationRepositorySearchParams{
+				SupportConversationSearchParams: model.SupportConversationSearchParams{
+					WorkspaceID: wsID,
+					AssignedTo:  tt.assignedTo,
+					Pagination:  model.PMPagination{Page: 1, PerPage: 50},
+				},
+				Role: model.RoleAdmin,
+			})
+			if err != nil {
+				t.Fatalf("Search: %v", err)
+			}
+			if got := searchResultIDs(resp.Data); !stringSlicesEqual(got, tt.want) {
+				t.Fatalf("ids = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

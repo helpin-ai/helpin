@@ -22,6 +22,7 @@ import { useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts';
 import { TeamInboxDialog } from './TeamInboxDialog';
 import { buildSupportInboxSearch, navFilterFromView, normalizeSupportInboxRouteSearch } from '@/lib/supportInboxRouting';
 import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, defaultStatesForNav, parseConversationSortOrder, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, type ConversationStateFilter } from '@/lib/supportInboxFilters';
+import { useSearchCommandStore } from '@/stores/searchCommandStore';
 
 const LazySupportAgentSidebar = lazy(() => import('./SupportAgentSidebar').then((module) => ({ default: module.SupportAgentSidebar })));
 const LazyConversationDetailSidebar = lazy(() => import('./ConversationDetailSidebar').then((module) => ({ default: module.ConversationDetailSidebar })));
@@ -148,17 +149,10 @@ export function SupportInboxLayout() {
     if (!slug) return;
     void navigate({ to: '/w/$slug/settings/inboxes-routing', params: { slug }, search: { tab: 'routing', create_inbox: false } });
   }, [navigate, slug]);
+  const openSearch = useSearchCommandStore((state) => state.openSearch);
   const handleSupportSearchClick = useCallback(() => {
-    if (!slug) return;
-    if (typeof window !== 'undefined') {
-      const returnTo = `${window.location.pathname}${window.location.search}`;
-      const supportPath = `/w/${slug}/support`;
-      if (returnTo.startsWith(supportPath) && !returnTo.startsWith(`${supportPath}/search`)) {
-        window.sessionStorage.setItem(`support-search-return:${slug}`, returnTo);
-      }
-    }
-    void navigate({ to: '/w/$slug/support/search', params: { slug }, search: {} as never });
-  }, [navigate, slug]);
+    openSearch(['support']);
+  }, [openSearch]);
   const handleCloseAgentSidebar = useCallback(() => {
     setDetailSidebarMode('details');
     window.setTimeout(() => {
@@ -455,13 +449,13 @@ export function SupportInboxLayout() {
   return (
     <div className="flex h-full flex-col">
       {routingUsage?.triage_enabled && routingUsage.exhausted ? (
-        <div className="flex flex-col gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="flex flex-col gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-200">
           <span>AI routing limit reached for today. Manual rules still run; AI routing resumes after the daily reset.</span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 w-fit border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-100 dark:hover:bg-amber-900/40"
+            className="h-7 w-fit border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-[oklch(0.24_0.025_75)] dark:text-amber-100 dark:hover:bg-amber-900/40"
             onClick={handleRoutingSettingsClick}
           >
             Manage routing

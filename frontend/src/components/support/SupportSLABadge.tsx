@@ -6,9 +6,9 @@ import { SUPPORT_SLA_METRIC_SHORT, describeSLAItem, supportSLAChip, type Support
 import { cn } from '@/lib/utils'
 
 const TONE_CLASS: Record<SupportSLATone, string> = {
-  breached: 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300',
-  urgent: 'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/40 dark:text-orange-300',
-  warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200',
+  breached: 'border-red-200 bg-red-50 text-red-700 dark:border-[oklch(0.4_0.09_22)] dark:bg-[oklch(0.25_0.035_22)] dark:text-red-300',
+  urgent: 'border-orange-200 bg-orange-50 text-orange-700 dark:border-[oklch(0.4_0.08_50)] dark:bg-[oklch(0.25_0.03_50)] dark:text-orange-300',
+  warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-200',
   ok: 'border-border bg-muted/50 text-muted-foreground',
 }
 

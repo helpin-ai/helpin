@@ -1931,7 +1931,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       data-support-reply-composer
       aria-busy={isRewriting || updateNoteMutation.isPending}
       className={cn(
-        'relative mx-3 mb-4 min-h-[146px] shrink-0 rounded-xl border border-border/40 bg-card transition-colors',
+        'relative mx-3 mb-4 min-h-[146px] shrink-0 rounded-xl border border-border bg-card transition-colors',
         editorFocused && (
           isNote
             ? 'border-amber-400 dark:border-amber-500'
@@ -1951,7 +1951,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       <div inert={isRewriting || updateNoteMutation.isPending}>
       {!editingNote && draftAudience.changed && <div role="alert" className="flex items-center justify-between gap-3 border-b px-3 py-2 text-xs"><span>The conversation changed. Review who will receive this draft.</span><Button variant="outline" size="sm" onClick={draftAudience.acknowledge}>Use current recipients</Button></div>}
       {primaryRecipientUnconfirmed && !isNote && (
-        <div className="flex flex-col gap-2 rounded-t-xl border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+        <div className="flex flex-col gap-2 rounded-t-xl border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-100">
           <div className="flex items-start gap-2">
             <Mail01Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <p className="min-w-0">Support was copied on this email. Confirm who replies should go to before sending.</p>

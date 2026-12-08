@@ -17,6 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTitle } from '@/hooks/useTitle';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useAuthStore } from '@/stores/authStore';
+import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
 import {
   hasSupportConversationSearchInput,
   useSupportConversationSearch,
@@ -158,21 +160,27 @@ export function SupportSearchToolbar({
   onSubmit,
   onClear,
   onClose,
+  embedded = false,
+  teammates = [],
 }: {
   draft: SupportSearchRouteSearch;
   mailboxes: SupportMailbox[];
   tags: SupportTag[];
+  /** Other teammates by user ID, offered after the assignment options. */
+  teammates?: { value: string; label: string }[];
   onDraftChange: (key: keyof SupportSearchRouteSearch, value: string | number | undefined) => void;
   onSubmit: (event?: FormEvent) => void;
   onClear: () => void;
   onClose: () => void;
+  /** Inside the unified search page, which owns the query box and close action. */
+  embedded?: boolean;
 }) {
   const hasAnyFilter = hasSupportConversationSearchInput(draft);
   const moreCount = detailedFilterCount(draft);
 
   return (
     <form onSubmit={onSubmit} className="ui-divider-bottom-fade flex flex-col gap-2 px-4 pb-2 pt-3 md:px-6">
-      <div data-slot="support-search-primary-row" className="flex flex-col gap-2 lg:flex-row lg:items-center">
+      {!embedded && <div data-slot="support-search-primary-row" className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <div className="min-w-0 flex-1">
           <QuietSearchInput
             autoFocus
@@ -208,7 +216,7 @@ export function SupportSearchToolbar({
             </Tooltip>
           </TooltipProvider>
         </div>
-      </div>
+      </div>}
 
       <div data-slot="support-search-filter-row" className="flex flex-wrap items-end gap-2">
         <QuietFilterDropdown
@@ -231,7 +239,7 @@ export function SupportSearchToolbar({
           multiple
           showLabel
           label="Assignee"
-          options={assignmentOptions}
+          options={[...assignmentOptions, ...teammates]}
           selected={splitFilterValues(draft.assigned_to)}
           onChange={(next) => onDraftChange('assigned_to', joinFilterValues(next))}
         />
@@ -295,6 +303,16 @@ export function SupportSearchToolbar({
           </Popover>
         </div>
 
+        {embedded ? (
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-muted-foreground/0">&nbsp;</span>
+            <Button type="submit" size="sm" className="h-7 gap-1.5 px-2.5 text-xs">
+              <Search01Icon className="h-3.5 w-3.5" />
+              Apply
+            </Button>
+          </div>
+        ) : null}
+
         {hasAnyFilter ? (
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] font-medium text-muted-foreground/0">&nbsp;</span>
@@ -328,13 +346,22 @@ export function SupportSearchToolbar({
   );
 }
 
-export function SupportSearchPage() {
-  useTitle('Support Search');
+export function SupportSearchPage({ embedded = false }: { embedded?: boolean } = {}) {
+  useTitle(embedded ? 'Search' : 'Support Search');
   const workspace = useWorkspaceStore((state) => state.currentWorkspace);
   const workspaceId = workspace?.id ?? '';
   const slug = workspace?.slug ?? '';
   const navigate = useNavigate();
-  const routeSearch = normalizeSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  const rawSearch = useSearch({ strict: false }) as Record<string, unknown>;
+  const routeSearch = normalizeSearch(rawSearch);
+  // Searches live on the unified results page; keep the chosen apps when filters change.
+  const searchScope = {
+    apps: typeof rawSearch.apps === 'string' ? rawSearch.apps : 'support',
+    type: 'support_conversation',
+  };
+  const goToSearch = (search: SupportSearchRouteSearch) => {
+    void navigate({ to: '/w/$slug/search', params: { slug }, search: { ...search, ...searchScope } as never });
+  };
   const activeSearch = useMemo(
     () => cleanedSearch({ ...routeSearch, per_page: routeSearch.per_page ?? SEARCH_PER_PAGE }),
     [routeSearch],
@@ -344,6 +371,12 @@ export function SupportSearchPage() {
   const { data, isFetching, error } = useSupportConversationSearch(workspaceId, activeSearch, hasInput);
   const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
   const { data: tags = [] } = useSupportTags(workspaceId);
+  const { data: members = [] } = useWorkspaceMembers(workspaceId);
+  const userId = useAuthStore((state) => state.user?.id);
+  // "Assigned to me" already covers the signed-in user.
+  const teammates = members
+    .filter((member) => member.user_id !== userId)
+    .map((member) => ({ value: member.user_id, label: member.full_name || member.email }));
 
   useEffect(() => {
     setDraft(activeSearch);
@@ -355,16 +388,12 @@ export function SupportSearchPage() {
 
   const applySearch = (event?: FormEvent) => {
     event?.preventDefault();
-    void navigate({
-      to: '/w/$slug/support/search',
-      params: { slug },
-      search: cleanedSearch({ ...draft, page: 1, per_page: SEARCH_PER_PAGE }) as never,
-    });
+    goToSearch(cleanedSearch({ ...draft, page: 1, per_page: SEARCH_PER_PAGE }));
   };
 
   const clearSearch = () => {
     setDraft({});
-    void navigate({ to: '/w/$slug/support/search', params: { slug }, search: {} as never });
+    goToSearch({});
   };
 
   const navigateToSupportReturn = (returnTo: string | null) => {
@@ -409,11 +438,7 @@ export function SupportSearchPage() {
   };
 
   const setPage = (page: number) => {
-    void navigate({
-      to: '/w/$slug/support/search',
-      params: { slug },
-      search: cleanedSearch({ ...activeSearch, page, per_page: SEARCH_PER_PAGE }) as never,
-    });
+    goToSearch(cleanedSearch({ ...activeSearch, page, per_page: SEARCH_PER_PAGE }));
   };
 
   const openConversation = (conversationId: string, mailboxId?: string | null) => {
@@ -447,10 +472,12 @@ export function SupportSearchPage() {
         draft={draft}
         mailboxes={mailboxes}
         tags={tags}
+        teammates={teammates}
         onDraftChange={updateDraft}
         onSubmit={applySearch}
         onClear={clearSearch}
         onClose={closeSearch}
+        embedded={embedded}
       />
 
       <div className="flex min-h-0 flex-1 flex-col">

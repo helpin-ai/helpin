@@ -7,18 +7,17 @@ const host = process.env.TAURI_DEV_HOST
 const frontendSrc = path.resolve(__dirname, '../../frontend/src')
 const desktopSrc = path.resolve(__dirname, './src')
 
+// public/brand copies frontend/public/brand: shared components such as HelpinLogo
+// load it by absolute path. Update both together.
 export default defineConfig({
   clearScreen: false,
   plugins: [react(), tailwindcss()],
   resolve: {
     dedupe: ['react', 'react-dom', '@tanstack/react-query', 'zustand'],
     alias: [
+      { find: '@/hooks/useDesktopNotifications', replacement: path.resolve(__dirname, './src/shims/useDesktopNotifications.ts') },
       { find: '@/components/agents/AISettingsLink', replacement: path.resolve(__dirname, './src/shims/AISettingsLink.tsx') },
       { find: '@edition', replacement: path.resolve(frontendSrc, process.env.VITE_EDITION === 'ee' ? 'ee/edition' : 'edition/community') },
-      {
-        find: '@/components/pm/task-detail/taskRouteNavigation',
-        replacement: path.resolve(__dirname, './src/shims/taskRouteNavigation.ts'),
-      },
       {
         find: '@desktop',
         replacement: desktopSrc,

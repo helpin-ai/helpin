@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { LabelBadge, LabelPicker } from '../LabelPicker'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -50,48 +50,62 @@ describe('LabelBadge', () => {
     container.remove()
   })
 
-  it('uses a consistent color summary for table labels while keeping Add visible', () => {
+  const tableLabels = [
+    { id: 'label-1', name: 'Frontend', color: '#22c55e' },
+    { id: 'label-2', name: 'Customer request', color: '#3b82f6' },
+    { id: 'label-3', name: 'High confidence', color: '#f59e0b' },
+  ].map((label) => ({
+    ...label,
+    workspace_id: 'ws-1',
+    team_id: null,
+    archived: false,
+    created_at: '',
+    updated_at: '',
+  }))
+
+  function renderTableLabels(viewportWidth: number, labelsWidth: number) {
+    // jsdom has no layout, so give the viewport and the hidden measure row their widths.
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(viewportWidth)
+    const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(labelsWidth)
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    const labels = [
-      { id: 'label-1', name: 'Frontend', color: '#22c55e' },
-      { id: 'label-2', name: 'Customer request', color: '#3b82f6' },
-      { id: 'label-3', name: 'High confidence', color: '#f59e0b' },
-    ].map((label) => ({
-      ...label,
-      workspace_id: 'ws-1',
-      team_id: null,
-      archived: false,
-      created_at: '',
-      updated_at: '',
-    }))
-
     act(() => {
       root.render(
         <TooltipProvider>
           <LabelPicker
             workspaceId="ws-1"
-            selectedLabelIds={labels.map((label) => label.id)}
-            labels={labels}
+            selectedLabelIds={tableLabels.map((label) => label.id)}
+            labels={tableLabels}
             onChange={() => {}}
             singleLine
           />
         </TooltipProvider>,
       )
     })
+    const viewport = container.querySelector('[data-slot="label-picker-viewport"]') as HTMLElement
+    const cleanup = () => {
+      act(() => root.unmount())
+      container.remove()
+      clientWidth.mockRestore()
+      scrollWidth.mockRestore()
+    }
+    return { container, viewport, cleanup }
+  }
 
-    const viewport = container.querySelector('[data-slot="label-picker-viewport"]')
-    expect(viewport).toBeTruthy()
-
-    expect(container.querySelector('[aria-label="Frontend, Customer request, High confidence"]')).toBeTruthy()
-    expect(container.querySelector('[data-slot="label-picker-measure"]')).toBeNull()
-    expect(container.textContent).not.toContain('Frontend')
+  it('shows label chips in a table cell when they fit', () => {
+    const { container, viewport, cleanup } = renderTableLabels(300, 200)
+    expect(viewport.querySelectorAll(':scope > div:not([aria-hidden]) [data-tag-chip]')).toHaveLength(3)
+    expect(container.querySelector('[aria-label="Frontend, Customer request, High confidence"]')).toBeNull()
     expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Add')).toBe(true)
+    cleanup()
+  })
 
-    act(() => {
-      root.unmount()
-    })
-    container.remove()
+  it('collapses to colour dots when the labels do not fit', () => {
+    const { container, viewport, cleanup } = renderTableLabels(80, 200)
+    expect(container.querySelector('[aria-label="Frontend, Customer request, High confidence"]')).toBeTruthy()
+    expect(viewport.querySelectorAll(':scope > div:not([aria-hidden]) [data-tag-chip]')).toHaveLength(0)
+    expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent?.trim() === 'Add')).toBe(true)
+    cleanup()
   })
 })

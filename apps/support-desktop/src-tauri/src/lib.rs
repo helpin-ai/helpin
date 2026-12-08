@@ -33,6 +33,7 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![desktop_shell_info])
         .setup(|app| {
@@ -103,8 +104,16 @@ pub fn run() {
                 .item(&tray_quit)
                 .build()?;
 
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().cloned().expect("app icon"))
+            // macOS menu bar icons are monochrome templates the system tints for light and dark bars.
+            #[cfg(target_os = "macos")]
+            let tray = TrayIconBuilder::new()
+                .icon(tauri::include_image!("icons/tray-template.png"))
+                .icon_as_template(true);
+            #[cfg(not(target_os = "macos"))]
+            let tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().cloned().expect("app icon"));
+
+            tray
                 .tooltip("Helpin Support")
                 .menu(&tray_menu)
                 .on_menu_event(|app_handle, event| {

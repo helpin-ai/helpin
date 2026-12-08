@@ -45,7 +45,8 @@ type SidebarAccountMenuProps = {
   onPresenceChange: (value: 'online' | 'away' | 'offline' | 'auto') => void;
   onProfile: () => void;
   onSettings: () => void;
-  onWorkspaces: () => void;
+  /** Omit to hide "All Workspaces"; the desktop app switches workspaces from the sidebar. */
+  onWorkspaces?: () => void;
   onGetHelp?: () => void;
   onSignOut: () => void;
   /** Admin console URL; shown only to platform admins on deployments that have one. */
@@ -189,10 +190,12 @@ export function SidebarAccountMenu({
           <Setting07Icon className="h-4 w-4" />
           <span>Settings</span>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onWorkspaces}>
-          <UserGroupIcon className="h-4 w-4" />
-          <span>All Workspaces</span>
-        </DropdownMenuItem>
+        {onWorkspaces && (
+          <DropdownMenuItem onClick={onWorkspaces}>
+            <UserGroupIcon className="h-4 w-4" />
+            <span>All Workspaces</span>
+          </DropdownMenuItem>
+        )}
         {adminConsoleUrl && (
           <DropdownMenuItem asChild>
             <a href={adminConsoleUrl} target="_blank" rel="noopener noreferrer">

@@ -17,18 +17,17 @@ import type { SupportConversation } from '@/lib/pmTypes';
 import { timeAgo, getInitial, getAvatarColor, getCustomerAvatarSeed } from './helpers';
 import {
   getConversationRowVisualState,
-  getSupportTagPillStyle,
   isNotePreview,
   stripNotePrefix,
 } from './conversationRowVisual';
 import { SupportAskAgentActivity } from './SupportAskAgentActivity';
+import { TagChip } from '@/components/design-system/tag-chip';
 import { ConversationActionsMenu, type ConversationActionMoveOption } from './ConversationActionsMenu';
 
 // Re-exported from the pure helper module so existing importers (tests, other
 // surfaces) keep resolving these from './ConversationRow'.
 export {
   getConversationRowVisualState,
-  getSupportTagPillStyle,
   getVisibleSupportTagCount,
 } from './conversationRowVisual';
 export type { ConversationRowVisualState } from './conversationRowVisual';
@@ -283,19 +282,10 @@ const UserTagStrip = memo(function UserTagStrip({
   return (
     <div className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden">
       {visibleTags.map((tag) => (
-        <span
-          key={tag.id}
-          className="inline-flex max-w-[7rem] shrink-0 items-center rounded-full border border-border/70 bg-background/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
-          title={tag.name}
-          style={getSupportTagPillStyle(tag.color)}
-        >
-          <span className="min-w-0 truncate">{tag.name}</span>
-        </span>
+        <TagChip key={tag.id} name={tag.name} color={tag.color} size="compact" showDot={false} className="max-w-[7rem] shrink-0" />
       ))}
       {hiddenCount > 0 ? (
-        <span className="inline-flex shrink-0 items-center rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
-          +{hiddenCount}
-        </span>
+        <TagChip name={`+${hiddenCount}`} size="compact" showDot={false} className="shrink-0" />
       ) : null}
     </div>
   );

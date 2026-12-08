@@ -1,4 +1,4 @@
-import type { SupportRealtimeEvent } from '@helpin-ai/support-core'
+import type { WSEvent } from '@/hooks/useWebSocket'
 import { isTauriDesktop } from './desktopHost'
 import { revealDesktopWindow } from './desktopWindow'
 
@@ -108,12 +108,12 @@ export async function setupNotificationClickListener() {
 
 // ── Dedupe helpers ──────────────────────────────────────────
 
-function dedupeKey(event: SupportRealtimeEvent): string {
+function dedupeKey(event: WSEvent): string {
   if (event.event_id) return event.event_id
   return `${event.entity}:${event.entity_id}:${event.sent_at ?? ''}`
 }
 
-function reserveNotification(event: SupportRealtimeEvent): string | null {
+function reserveNotification(event: WSEvent): string | null {
   const key = dedupeKey(event)
   if (recentlySeen.has(key) || pendingNotifications.has(key)) return null
 
@@ -171,7 +171,7 @@ export interface SupportNotificationContext {
  * Called from the desktop's `onEvent` callback.
  */
 export function handleSupportRealtimeEvent(
-  event: SupportRealtimeEvent,
+  event: WSEvent,
   ctx: SupportNotificationContext,
 ) {
   // Only notify for new messages.

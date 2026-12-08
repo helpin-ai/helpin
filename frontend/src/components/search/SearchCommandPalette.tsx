@@ -1,15 +1,20 @@
 import { reloadToUpdate, useAppUpdate } from '@/lib/appUpdates';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowReloadHorizontalIcon,
   BookOpen01Icon,
   Briefcase01Icon,
+  BubbleChatIcon,
+  Building03Icon,
+  Clock01Icon,
+  DollarCircleIcon,
   File01Icon,
   FolderKanbanIcon,
   Loading01Icon,
   Message01Icon,
   RecordIcon,
+  Search01Icon,
   Target01Icon,
   Target02Icon,
   UserIcon,
@@ -23,26 +28,86 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useSearchCommandStore } from '@/stores/searchCommandStore';
 import { getSettingsSidebarGroups } from '@/lib/settingsSections';
 import { usePermissions, useWorkspaceAccess } from '@/hooks/queries';
 import {
   searchService,
-  type SearchResponse,
-  type SearchResult,
+  type WorkspaceSearchEntityType,
+  type WorkspaceSearchItem,
 } from '@/lib/services/searchService';
 import {
-  buildSearchCommandValue,
-  buildTaskCommandValue,
-} from '@/components/search/searchCommandPaletteModel';
+  SEARCH_FILTER_KEYS,
+  activeSearchFilterToken,
+  describeSearchFilters,
+  effectiveSearchFilters,
+  extractSearchFilterTokens,
+  filteredSearchGroup,
+  focusSearchFilter,
+  loadRecentSearches,
+  matchSearchFilterOptions,
+  recentSearchId,
+  saveRecentSearch,
+  searchFilterFocus,
+  searchFilterLabel,
+  searchFilterOptions,
+  searchFilterToken,
+  searchFilterTypes,
+  serializeSearchFilters,
+  setSearchFilterValues,
+  supportSearchParams,
+  type RecentSearch,
+  type SearchFilter,
+  type SearchFilterGroup,
+  type SearchFilterKey,
+  type SearchFilterOption,
+} from '@/lib/searchFilters';
+import { searchFilteredGroup } from '@/lib/searchFilterQueries';
+import { useSearchFilterSources } from '@/hooks/useSearchFilterSources';
+import { SearchFilterBar } from '@/components/search/SearchFilterBar';
+import {
+  SEARCH_APPS,
+  SEARCH_ENTITY_LABELS,
+  groupSearchResults,
+  searchAppFromPath,
+  searchResultHref,
+  searchReturnKey,
+  searchScopeLabel,
+  searchTypesForApps,
+  serializeSearchApps,
+  showContext,
+  type SearchAppId,
+} from '@/lib/workspaceSearch';
+import { normalizeCommandSearchText } from '@/components/search/searchCommandPaletteModel';
+import { cn } from '@/lib/utils';
 
-const EMPTY: SearchResponse = {
-  tasks: [],
-  epics: [],
-  sprints: [],
-  objectives: [],
-  members: [],
-  documents: [],
+const PALETTE_RESULT_LIMIT = 40;
+const PALETTE_ITEMS_PER_GROUP = 5;
+
+const ENTITY_ICONS: Record<WorkspaceSearchEntityType, { icon: ComponentType<{ className?: string }>; className: string }> = {
+  support_conversation: { icon: BubbleChatIcon, className: 'text-sky-500' },
+  task: { icon: RecordIcon, className: 'text-blue-500' },
+  epic: { icon: BookOpen01Icon, className: 'text-purple-500' },
+  sprint: { icon: Target02Icon, className: 'text-green-500' },
+  objective: { icon: Target01Icon, className: 'text-orange-500' },
+  document: { icon: File01Icon, className: 'text-blue-400' },
+  crm_contact: { icon: UserIcon, className: 'text-emerald-500' },
+  crm_company: { icon: Building03Icon, className: 'text-emerald-600' },
+  crm_deal: { icon: DollarCircleIcon, className: 'text-amber-500' },
+  workspace_member: { icon: UserIcon, className: 'text-cyan-500' },
 };
+
+const PALETTE_SUGGESTION_LIMIT = 8;
+const NO_MODULES: string[] = [];
+
+function addApps(current: SearchAppId[], next: SearchAppId[]) {
+  return next.reduce((acc, app) => (acc.includes(app) ? acc : [...acc, app]), current);
+}
+
+function matchesQuery(label: string, query: string) {
+  const needle = normalizeCommandSearchText(query);
+  return !needle || normalizeCommandSearchText(label).includes(needle);
+}
 
 export function SearchCommandPalette({
   open,
@@ -54,27 +119,90 @@ export function SearchCommandPalette({
   const updateAvailable = useAppUpdate(state => state.available);
   const navigate = useNavigate();
   const workspace = useWorkspaceStore((s) => s.currentWorkspace);
+  const initialApps = useSearchCommandStore((s) => s.initialApps);
   const { data: access } = useWorkspaceAccess(workspace?.id ?? '');
   const permissions = usePermissions(access);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResponse>(EMPTY);
+  const [apps, setApps] = useState<SearchAppId[]>([]);
+  const [filters, setFilters] = useState<SearchFilter[]>([]);
+  const [recent, setRecent] = useState<RecentSearch[]>([]);
+  const [results, setResults] = useState<WorkspaceSearchItem[]>([]);
   const [searching, setSearching] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const slug = workspace?.slug ?? '';
+  const modules = access?.modules ?? NO_MODULES;
+  // Names for filter values are only needed while the box is open.
+  const sources = useSearchFilterSources(workspace?.id ?? '', open, modules);
 
-  // Reset state when dialog closes
+  // Each opening starts in the app the user is in, unless the opener chose a scope.
   useEffect(() => {
-    if (!open) {
-      setQuery('');
-      setResults(EMPTY);
-      setSearching(false);
+    if (open) {
+      const current = searchAppFromPath(window.location.pathname, slug);
+      setApps(initialApps ?? (current ? [current] : []));
+      setRecent(workspace?.id ? loadRecentSearches(workspace.id) : []);
+      return;
     }
-  }, [open]);
+    setQuery('');
+    setFilters([]);
+    setResults([]);
+    setSearching(false);
+  }, [open, initialApps, slug, workspace?.id]);
 
-  // Debounced search
+  // One result type's filters apply at a time; filters outside the scope stay in state until it returns.
+  const focus = searchFilterFocus(filters, apps, modules);
+  const activeToken = activeSearchFilterToken(query, focus);
+  const text = (activeToken ? query.slice(0, activeToken.start) : query).trim();
+  const suggestions = activeToken
+    ? matchSearchFilterOptions(activeToken.key, activeToken.partial, sources)
+        .filter((option) => activeToken.key === 'in' || !filters.some((f) => f.key === activeToken.key && f.value === option.value))
+        .slice(0, PALETTE_SUGGESTION_LIMIT)
+    : [];
+  const active = effectiveSearchFilters(filters, apps, modules);
+  const filteredGroup = filteredSearchGroup(active);
+  const groupFilters = active.filter((f) => f.key !== 'type');
+  const activeTypes = searchFilterTypes(active);
+  const types: WorkspaceSearchEntityType[] = activeTypes.length ? activeTypes : searchTypesForApps(apps);
+  // The search effect keys on these strings so it reruns only when the request changes.
+  const typesKey = types.join(',');
+  // JSON, since free text such as From can hold any character.
+  const filtersKey = filteredGroup ? JSON.stringify([filteredGroup, groupFilters.map(({ key, value }) => [key, value])]) : '';
+
+  // A typed filter brings its type into focus, adding its app to the scope, so it always applies.
+  const applyFilters = (nextFilters: SearchFilter[], nextApps: SearchAppId[]) => {
+    let next = { filters, apps: addApps(apps, nextApps) };
+    for (const filter of nextFilters) next = focusSearchFilter(next.filters, next.apps, filter, modules);
+    if (next.filters !== filters) setFilters(next.filters);
+    if (next.apps !== apps) setApps(next.apps);
+  };
+
+  const setFilterValues = (key: SearchFilterKey, values: string[]) => {
+    setFilters((current) => setSearchFilterValues(current, key, values, sources));
+  };
+
+  const handleQueryChange = (next: string) => {
+    const extracted = extractSearchFilterTokens(next, sources, focus);
+    applyFilters(extracted.filters, extracted.apps);
+    setQuery(extracted.text);
+  };
+
+  const pickSuggestion = (option: SearchFilterOption) => {
+    if (!activeToken) return;
+    if (activeToken.key === 'in') applyFilters([], [option.value as SearchAppId]);
+    else applyFilters([{ key: activeToken.key, value: option.value, label: option.label }], []);
+    setQuery(query.slice(0, activeToken.start));
+  };
+
+  const startFilter = (key: SearchFilterKey) => {
+    setQuery((current) => `${current && !current.endsWith(' ') ? `${current} ` : current}${searchFilterToken(key)}:`);
+    inputRef.current?.focus();
+  };
+
   useEffect(() => {
-    if (!workspace?.id || !query.trim()) {
-      setResults(EMPTY);
+    const q = text;
+    if (!workspace?.id || (!q && !filtersKey)) {
+      setResults([]);
       setSearching(false);
       return;
     }
@@ -86,33 +214,97 @@ export function SearchCommandPalette({
     timerRef.current = setTimeout(async () => {
       const controller = new AbortController();
       abortRef.current = controller;
-      const { data, error } = await searchService.search(workspace.id, query.trim(), {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      if (error || !data) {
-        setResults(EMPTY);
+      let items: WorkspaceSearchItem[] = [];
+      if (filtersKey) {
+        // Filtered searches go to the app's own list, which applies the filters.
+        const [group, pairs] = JSON.parse(filtersKey) as [SearchFilterGroup, [SearchFilterKey, string][]];
+        const requestFilters = pairs.map(([key, value]) => ({ key, value, label: '' }));
+        try {
+          items = (await searchFilteredGroup(workspace.id, group, q, requestFilters, { page: 1, perPage: PALETTE_ITEMS_PER_GROUP })).items;
+        } catch {
+          items = [];
+        }
       } else {
-        setResults(data);
+        const { data, error } = await searchService.searchWorkspace(
+          workspace.id,
+          { q, types: typesKey.split(',') as WorkspaceSearchEntityType[], limit: PALETTE_RESULT_LIMIT, perType: PALETTE_ITEMS_PER_GROUP },
+          { signal: controller.signal },
+        );
+        items = error || !data ? [] : data.results;
       }
+      if (controller.signal.aborted) return;
+      setResults(items);
       setSearching(false);
-    }, 400);
+    }, 300);
 
     return () => {
       clearTimeout(timerRef.current ?? undefined);
       abortRef.current?.abort();
     };
-  }, [query, workspace?.id]);
+  }, [text, typesKey, filtersKey, workspace?.id]);
 
-  const slug = workspace?.slug ?? '';
-  const taskResults = results.tasks;
+  const toggleApp = (app: SearchAppId | 'all') => {
+    if (app === 'all') {
+      setApps([]);
+      return;
+    }
+    setApps((current) => (current.includes(app) ? current.filter((id) => id !== app) : [...current, app]));
+  };
+
+  const workspaceId = workspace?.id;
+  const rememberSearch = () => {
+    if (workspaceId) saveRecentSearch(workspaceId, { q: text, apps, filters: active });
+  };
+
+  const openResultsPage = () => {
+    const q = text;
+    rememberSearch();
+    onOpenChange(false);
+    const here = `${window.location.pathname}${window.location.search}`;
+    if (!window.location.pathname.startsWith(`/w/${slug}/search`)) {
+      window.sessionStorage.setItem(searchReturnKey(slug), here);
+    }
+    // Support alone, or any filter, opens straight into that type's results with the filters.
+    const type = filteredGroup ?? (apps.length === 1 && apps[0] === 'support'
+      ? 'support_conversation'
+      : activeTypes.length === 1 ? activeTypes[0] : undefined);
+    // Conversation filters ride as the conversation search's own params; other filters as `f`.
+    const filterParams = filteredGroup === 'support_conversation'
+      ? supportSearchParams(groupFilters)
+      : { f: serializeSearchFilters(groupFilters) };
+    void navigate({
+      to: '/w/$slug/search',
+      params: { slug },
+      search: { q: q || undefined, apps: serializeSearchApps(apps), type, ...filterParams } as never,
+    });
+  };
+
+  const openResult = (item: WorkspaceSearchItem) => {
+    rememberSearch();
+    onOpenChange(false);
+    const { href } = searchResultHref(slug, item);
+    void navigate({ to: href });
+  };
+
+  const restoreRecent = (entry: RecentSearch) => {
+    setQuery(entry.q);
+    setApps(entry.apps);
+    setFilters(entry.filters);
+  };
+
+  const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Tab' && suggestions.length > 0) {
+      event.preventDefault();
+      pickSuggestion(suggestions[0]);
+    }
+  };
 
   const quickNavItems = [
     { label: 'Projects', icon: FolderKanbanIcon, path: `/w/${slug}/pm/my-work` },
     { label: 'CRM', icon: Briefcase01Icon, path: `/w/${slug}/crm/contacts` },
     { label: 'Support', icon: Message01Icon, path: `/w/${slug}/support` },
     { label: 'Docs', icon: File01Icon, path: `/w/${slug}/docs` },
-  ];
+  ].filter((item) => matchesQuery(item.label, text));
 
   const settingsNavItems = getSettingsSidebarGroups(
     permissions.canManageSettings, permissions.permissionSet, permissions.modules,
@@ -120,39 +312,21 @@ export function SearchCommandPalette({
     label: s.label,
     icon: s.icon,
     path: `/w/${slug}/settings/${s.id}`,
-  }));
+  })).filter((item) => matchesQuery(item.label, text));
 
-  type EntityType = 'task' | 'epic' | 'sprint' | 'objective' | 'member' | 'document';
-
-  const handleSelect = useCallback(
-    (type: EntityType, item: SearchResult) => {
-      onOpenChange(false);
-      switch (type) {
-        case 'task':
-          window.location.assign(`/w/${slug}/pm/tasks?task=${item.task_key || item.display_id}`);
-          break;
-        case 'epic':
-          navigate({ to: '/w/$slug/pm/epics/$epicId', params: { slug, epicId: item.id } });
-          break;
-        case 'sprint':
-          navigate({ to: '/w/$slug/pm/sprints/$sprintId', params: { slug, sprintId: item.id } });
-          break;
-        case 'objective':
-          navigate({
-            to: '/w/$slug/pm/objectives/$objectiveId',
-            params: { slug, objectiveId: item.id },
-          });
-          break;
-        case 'member':
-          navigate({ to: '/w/$slug/settings/$section', params: { slug, section: 'members' } });
-          break;
-        case 'document':
-          navigate({ to: '/w/$slug/docs/documents/$docId', params: { slug, docId: item.id } });
-          break;
-      }
-    },
-    [navigate, slug, onOpenChange],
-  );
+  const groups = groupSearchResults(results);
+  const hasQuery = text.length > 0 || filteredGroup !== null;
+  const scopeLabel = searchScopeLabel(apps);
+  const resultsLabel = filteredGroup
+    ? SEARCH_ENTITY_LABELS[filteredGroup]
+    : activeTypes.length ? activeTypes.map((type) => SEARCH_ENTITY_LABELS[type]).join(', ') : scopeLabel;
+  const showNav = !activeToken && active.length === 0;
+  const showRecent = !query && active.length === 0 && recent.length > 0;
+  const scopeTypes = searchTypesForApps(apps) as string[];
+  const typeOptions = searchFilterOptions('type', sources).filter((option) => scopeTypes.includes(option.value));
+  // A type's filters show once it is the focus: its app alone (Support, Projects), or Type set to it alone.
+  const filterDefs = SEARCH_FILTER_KEYS.filter((def) => (def.group ? def.group === focus : typeOptions.length > 1));
+  const shortcutHints = SEARCH_FILTER_KEYS.filter((def) => def.group && def.group === focus && def.token).slice(0, 2);
 
   return (
     <CommandDialog
@@ -160,25 +334,120 @@ export function SearchCommandPalette({
       onOpenChange={onOpenChange}
       title="Search"
       description={`Search across ${workspace?.name ?? 'workspace'}`}
-      className="self-start justify-self-center border-border/70 shadow-xl sm:mt-[12vh] sm:max-w-2xl"
+      className="self-start justify-self-center border-border/70 shadow-xl sm:mt-[10vh] sm:max-w-4xl"
       showCloseButton={false}
+      shouldFilter={false}
     >
       <CommandInput
-        placeholder="Search tasks, epics, docs, people…"
+        placeholder={`Search ${scopeLabel}…`}
         value={query}
-        onValueChange={setQuery}
+        onValueChange={handleQueryChange}
+        onKeyDown={handleInputKeyDown}
+        ref={inputRef}
       />
-      <CommandList>
-        {searching && (
+      <div data-slot="search-scope" role="group" aria-label="Search in" className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-nowrap border-b px-4 py-2 text-[12.5px]">
+        <span className="text-muted-foreground">Search in</span>
+        <ScopeOption label="All" active={apps.length === 0} onClick={() => toggleApp('all')} />
+        {SEARCH_APPS.map((app) => (
+          <ScopeOption key={app.id} label={app.label} active={apps.includes(app.id)} onClick={() => toggleApp(app.id)} />
+        ))}
+      </div>
+      <SearchFilterBar
+        defs={filterDefs}
+        filters={filters}
+        sources={sources}
+        typeOptions={typeOptions}
+        showClear={active.length > 0}
+        onChange={setFilterValues}
+        onClear={() => setFilters([])}
+        onEditText={startFilter}
+        className="border-b px-2 py-1"
+      />
+      <CommandList className="max-h-[min(60vh,560px)]">
+        {suggestions.length > 0 && activeToken && (
+          <CommandGroup heading={searchFilterLabel(activeToken.key)}>
+            {suggestions.map((option) => (
+              <CommandItem
+                key={option.value}
+                value={`__filter:${activeToken.key}:${option.value}`}
+                onSelect={() => pickSuggestion(option)}
+                className="cursor-pointer"
+              >
+                <span className="font-mono text-xs text-muted-foreground">{searchFilterToken(activeToken.key)}:{option.token}</span>
+                <span className="truncate">{activeToken.key === 'from' ? `Customer email contains “${option.label}”` : option.label}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
+        {showRecent && (
+          <CommandGroup heading="Recent">
+            {recent.map((entry) => (
+              <CommandItem
+                key={recentSearchId(entry)}
+                value={`__recent:${recentSearchId(entry)}`}
+                onSelect={() => restoreRecent(entry)}
+                className="cursor-pointer"
+              >
+                <Clock01Icon className="h-4 w-4 text-muted-foreground" />
+                <span className="truncate">{entry.q || 'Filters only'}</span>
+                <span className="ml-auto max-w-[55%] shrink truncate text-xs text-muted-foreground">
+                  {[searchScopeLabel(entry.apps), ...describeSearchFilters(entry.filters)].join(' · ')}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
+        {hasQuery && !activeToken && (
+          <CommandGroup>
+            <CommandItem value="__search_results" onSelect={openResultsPage} className="cursor-pointer">
+              <Search01Icon className="h-4 w-4 text-muted-foreground" />
+              <span className="truncate">
+                {text ? `Search “${text}” in ${resultsLabel}` : `Show ${resultsLabel.toLowerCase()} matching these filters`}
+              </span>
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">All results</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
+
+        {hasQuery && searching && results.length === 0 && (
           <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
             <Loading01Icon className="h-4 w-4 animate-spin" />
             Searching...
           </div>
         )}
 
-        {!searching && <CommandEmpty>No results found.</CommandEmpty>}
+        {!searching && !activeToken && <CommandEmpty>No results found.</CommandEmpty>}
 
-        {updateAvailable && (
+        {groups.map((group) => {
+          const { icon: Icon, className } = ENTITY_ICONS[group.type];
+          return (
+            <CommandGroup key={group.type} heading={SEARCH_ENTITY_LABELS[group.type]}>
+              {group.items.slice(0, PALETTE_ITEMS_PER_GROUP).map((item) => (
+                <CommandItem
+                  key={`${item.entity_type}:${item.id}`}
+                  value={`${item.entity_type}:${item.id}`}
+                  onSelect={() => openResult(item)}
+                  className="cursor-pointer"
+                >
+                  <Icon className={cn('h-4 w-4', className)} />
+                  {item.key && (
+                    <span className="mr-1 shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">
+                      {item.entity_type === 'support_conversation' ? `#${item.key}` : item.key}
+                    </span>
+                  )}
+                  <span className="truncate">{item.title}</span>
+                  {showContext(item) && (
+                    <span className="ml-auto max-w-[45%] shrink truncate text-xs text-muted-foreground">{item.context}</span>
+                  )}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          );
+        })}
+
+        {showNav && updateAvailable && matchesQuery('Reload to update Helpin refresh', text) && (
           <CommandGroup heading="Helpin">
             <CommandItem value="Reload to update Helpin refresh" onSelect={() => {
               onOpenChange(false);
@@ -189,138 +458,38 @@ export function SearchCommandPalette({
             </CommandItem>
           </CommandGroup>
         )}
-        <CommandGroup heading="Go to">
-          {quickNavItems.map((item) => (
-            <CommandItem
-              key={item.label}
-              value={`nav-${item.label}`}
-              onSelect={() => {
-                onOpenChange(false);
-                navigate({ to: item.path });
-              }}
-              className="cursor-pointer"
-            >
-              <item.icon className="h-4 w-4 text-muted-foreground" />
-              <span>{item.label}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Settings">
-          {settingsNavItems.map((item) => (
-            <CommandItem
-              key={item.label}
-              value={`settings-${item.label}`}
-              onSelect={() => {
-                onOpenChange(false);
-                navigate({ to: item.path });
-              }}
-              className="cursor-pointer"
-            >
-              <item.icon className="h-4 w-4 text-muted-foreground" />
-              <span>{item.label}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-
-        {taskResults.length > 0 && (
-          <CommandGroup heading="Tasks">
-            {taskResults.map((item) => (
+        {showNav && quickNavItems.length > 0 && (
+          <CommandGroup heading="Go to">
+            {quickNavItems.map((item) => (
               <CommandItem
-                key={item.id}
-                value={buildTaskCommandValue(item)}
-                onSelect={() => handleSelect('task', item)}
+                key={item.label}
+                value={`nav-${item.label}`}
+                onSelect={() => {
+                  onOpenChange(false);
+                  navigate({ to: item.path });
+                }}
                 className="cursor-pointer"
               >
-                <RecordIcon className="h-4 w-4 text-blue-500" />
-                <span className="mr-1 shrink-0 whitespace-nowrap text-xs font-mono text-muted-foreground">
-                  {item.task_key || `#${item.display_id}`}
-                </span>
-                <span className="truncate">{item.name}</span>
+                <item.icon className="h-4 w-4 text-muted-foreground" />
+                <span>{item.label}</span>
               </CommandItem>
             ))}
           </CommandGroup>
         )}
-
-        {results.epics.length > 0 && (
-          <CommandGroup heading="Epics">
-            {results.epics.map((item) => (
+        {showNav && settingsNavItems.length > 0 && (
+          <CommandGroup heading="Settings">
+            {settingsNavItems.map((item) => (
               <CommandItem
-                key={item.id}
-                value={buildSearchCommandValue('epic', item)}
-                onSelect={() => handleSelect('epic', item)}
+                key={item.label}
+                value={`settings-${item.label}`}
+                onSelect={() => {
+                  onOpenChange(false);
+                  navigate({ to: item.path });
+                }}
                 className="cursor-pointer"
               >
-                <BookOpen01Icon className="h-4 w-4 text-purple-500" />
-                <span className="truncate">{item.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
-        {results.sprints.length > 0 && (
-          <CommandGroup heading="Sprints">
-            {results.sprints.map((item) => (
-              <CommandItem
-                key={item.id}
-                value={buildSearchCommandValue('sprint', item)}
-                onSelect={() => handleSelect('sprint', item)}
-                className="cursor-pointer"
-              >
-                <Target02Icon className="h-4 w-4 text-green-500" />
-                <span className="truncate">{item.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
-        {results.objectives.length > 0 && (
-          <CommandGroup heading="Objectives">
-            {results.objectives.map((item) => (
-              <CommandItem
-                key={item.id}
-                value={buildSearchCommandValue('objective', item)}
-                onSelect={() => handleSelect('objective', item)}
-                className="cursor-pointer"
-              >
-                <Target01Icon className="h-4 w-4 text-orange-500" />
-                <span className="truncate">{item.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
-        {(results.documents?.length ?? 0) > 0 && (
-          <CommandGroup heading="Documents">
-            {results.documents.map((item) => (
-              <CommandItem
-                key={item.id}
-                value={buildSearchCommandValue('document', item)}
-                onSelect={() => handleSelect('document', item)}
-                className="cursor-pointer"
-              >
-                <File01Icon className="h-4 w-4 text-blue-400" />
-                <span className="truncate">{item.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
-        {results.members.length > 0 && (
-          <CommandGroup heading="Members">
-            {results.members.map((item) => (
-              <CommandItem
-                key={item.id}
-                value={buildSearchCommandValue('member', item)}
-                onSelect={() => handleSelect('member', item)}
-                className="cursor-pointer"
-              >
-                <UserIcon className="h-4 w-4 text-cyan-500" />
-                <span className="truncate">{item.name}</span>
-                {item.team_name && (
-                  <span className="ml-auto text-xs text-muted-foreground truncate">
-                    {item.team_name}
-                  </span>
-                )}
+                <item.icon className="h-4 w-4 text-muted-foreground" />
+                <span>{item.label}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -334,13 +503,46 @@ export function SearchCommandPalette({
         </span>
         <span>
           <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] font-mono">↵</kbd>{' '}
-          Open
+          {suggestions.length > 0 ? 'Add filter' : hasQuery ? 'All results' : 'Open'}
         </span>
+        {suggestions.length > 0 && (
+          <span>
+            <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] font-mono">Tab</kbd>{' '}
+            First match
+          </span>
+        )}
         <span>
           <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[10px] font-mono">Esc</kbd>{' '}
           Close
+        </span>
+        <span className="ml-auto hidden sm:inline">
+          Type <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">in:</kbd>{' '}
+          <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">type:</kbd>
+          {shortcutHints.map((def) => (
+            <span key={def.key}> <kbd className="rounded border bg-muted px-1 py-0.5 text-[10px] font-mono">{def.token}:</kbd></span>
+          ))} to filter
         </span>
       </div>
     </CommandDialog>
   );
 }
+
+function ScopeOption({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      // Keep focus in the search box so typing and Enter keep working after a scope change.
+      onMouseDown={keepInputFocus}
+      onClick={onClick}
+      className={cn(
+        'rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        active ? 'font-semibold text-foreground' : 'font-normal text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {label}
+    </button>
+  );
+}
+
+const keepInputFocus = (event: MouseEvent) => event.preventDefault();

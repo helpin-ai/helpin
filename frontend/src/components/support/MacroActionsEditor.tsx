@@ -5,7 +5,7 @@ import { useInboxScopes, useSupportTags } from '@/hooks/queries/useSupport'
 import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces'
 import type { SupportConversationActions } from '@/lib/pmTypes'
 import { MACRO_SNOOZE_OPTIONS } from '@/lib/supportMacros'
-import { cn } from '@/lib/utils'
+import { TagChip } from '@/components/design-system/tag-chip'
 
 export const NO_CHANGE = '__none__'
 const UNASSIGN = '__unassign__'
@@ -51,7 +51,7 @@ function TagPills({
   onToggle,
 }: {
   label: string
-  tags: { id: string; name: string }[]
+  tags: { id: string; name: string; color?: string | null }[]
   selected: string[]
   disabled: string[]
   onToggle: (id: string) => void
@@ -70,12 +70,10 @@ function TagPills({
               aria-pressed={selected.includes(tag.id)}
               disabled={disabled.includes(tag.id)}
               onClick={() => onToggle(tag.id)}
-              className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-40',
-                selected.includes(tag.id) ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:bg-muted',
-              )}
+              className="rounded-sm transition-opacity hover:opacity-80 disabled:opacity-40"
             >
-              {tag.name}
+              {/* Selected tags show their colour; unselected ones stay neutral. */}
+              <TagChip name={tag.name} color={selected.includes(tag.id) ? tag.color : null} showDot={selected.includes(tag.id)} />
             </button>
           ))}
         </div>

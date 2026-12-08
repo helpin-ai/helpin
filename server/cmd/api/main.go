@@ -2080,7 +2080,7 @@ func main() {
 		PMChecklistItem:     handler.NewPMChecklistItemHandler(pmChecklistItemService),
 		PMExternalLink:      handler.NewPMExternalLinkHandler(pmExternalLinkService),
 		PMView:              handler.NewPMViewHandler(pmViewService),
-		Search:              handler.NewSearchHandler(searchService),
+		Search:              handler.NewSearchHandler(searchService, commandService),
 		CommandBar:          handler.NewCommandBarHandler(commandBarService, authzService),
 		DockChat:            handler.NewDockChatHandler(dockChatService, agentService),
 		VoiceInput:          handler.NewVoiceInputHandler(voiceInputService),

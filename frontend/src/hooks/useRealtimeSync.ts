@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { useDesktopNotifications } from './useDesktopNotifications'
+import { useDesktopNotifications } from '@/hooks/useDesktopNotifications'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isViewingNotificationTarget } from '@/lib/notificationView'
@@ -239,8 +239,17 @@ function patchAgentRunCache(current: unknown, event: WSEvent): unknown {
   return changed ? { ...current, data: nextData } : current
 }
 
-export function useRealtimeSync(workspaceId: string): { wsSend: WSSend } {
+interface RealtimeSyncOptions {
+  /** Also receives every event, after the cache handling. The desktop app uses it for OS notifications. */
+  onEvent?: (event: WSEvent) => void
+}
+
+export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOptions = {}): { wsSend: WSSend } {
   const queryClient = useQueryClient()
+  const extraOnEventRef = useRef(options.onEvent)
+  useEffect(() => {
+    extraOnEventRef.current = options.onEvent
+  }, [options.onEvent])
   const deliverDesktop = useDesktopNotifications(workspaceId)
   const agentRunTracker = useRef(createAgentRunUpdateTracker())
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -945,7 +954,12 @@ export function useRealtimeSync(workspaceId: string): { wsSend: WSSend } {
     }
   }, [workspaceId, selfId])
 
-  const { send: wsSend, isConnected } = useWebSocket({ workspaceId, onEvent, onPresenceSnapshot, onDocsPresenceSnapshot })
+  const handleEvent = useCallback((event: WSEvent) => {
+    onEvent(event)
+    extraOnEventRef.current?.(event)
+  }, [onEvent])
+
+  const { send: wsSend, isConnected } = useWebSocket({ workspaceId, onEvent: handleEvent, onPresenceSnapshot, onDocsPresenceSnapshot })
 
   const previousConnection = useRef({ workspaceId, selfId, connected: isConnected })
   useEffect(() => {

@@ -9,6 +9,6 @@ describe('ReplyComposer chrome', () => {
     expect(source).toContain('border-blue-500 dark:border-blue-400');
     expect(source).not.toContain('border-ring bg-background ring-1 ring-ring/40');
     expect(source).toContain('border-amber-400 dark:border-amber-500');
-    expect(source).toContain('rounded-xl border border-border/40 bg-card');
+    expect(source).toContain('rounded-xl border border-border bg-card');
   });
 });
