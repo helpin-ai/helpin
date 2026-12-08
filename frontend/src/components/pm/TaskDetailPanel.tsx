@@ -63,7 +63,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { RichTextMentionContent } from '@/components/pm/RichTextMentionContent';
+import { TaskDescriptionContent } from '@/components/pm/TaskDescriptionContent';
 import { Attachments } from '@/components/pm/Attachments';
 import { ChecklistItems } from '@/components/pm/ChecklistItems';
 import { ExternalLinks } from '@/components/pm/ExternalLinks';
@@ -1431,8 +1431,8 @@ function TaskDetailPanelBody({
             ) : (
               <div className="relative min-h-9 pr-12">
                 {form.description ? (
-                  <RichTextMentionContent
-                    html={form.description}
+                  <TaskDescriptionContent
+                    content={form.description}
                     members={assignableMembers}
                     teams={mentionTeams}
                     variant="pm"
