@@ -1140,11 +1140,21 @@ export function flowTriggerSummary(rule: AutomationRule, statesById: Map<string,
   return { label, value: triggerValue };
 }
 
-export function flowActionSummary(rule: AutomationRule, statesById: Map<string, WorkflowState>, agentNames: Map<string, string>): FlowSummary {
+export function flowAgentDirectory(agents: ReadonlyArray<Pick<Agent, 'id' | 'name'>>, lookupComplete: boolean) {
+  const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+  return {
+    name: (id: string) => names.get(id),
+    isMissing: (id: string) => !id || (lookupComplete && !names.has(id)),
+  };
+}
+
+type FlowAgentDirectory = ReturnType<typeof flowAgentDirectory>;
+
+export function flowActionSummary(rule: AutomationRule, statesById: Map<string, WorkflowState>, agentNames: FlowAgentDirectory): FlowSummary {
   const targetStateId = stringValue(rule.action_config?.target_state_id);
   const targetStateName = statesById.get(targetStateId)?.name;
   const agentId = stringValue(rule.action_config?.agent_id);
-  const agentName = agentNames.get(agentId);
+  const agentName = agentNames.name(agentId);
 
   let actionVerb = rule.action_type.replaceAll('_', ' ');
   let actionValue = '';
@@ -1170,7 +1180,7 @@ export function flowActionSummary(rule: AutomationRule, statesById: Map<string, 
   };
 }
 
-function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>) {
+function flowIsIncomplete(rule: AutomationRule, agentNames: FlowAgentDirectory) {
   if (rule.trigger_type === 'crm.playbook.work_due') return !stringValue(rule.trigger_config?.playbook_id);
   if (isWorkflowTrigger(rule.trigger_type)) {
     if (!rule.workflow_id || !stringValue(rule.trigger_config?.state_id)) return true;
@@ -1199,7 +1209,7 @@ function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>)
   if (rule.action_type === 'start_agent_run') {
     const agentId = stringValue(rule.action_config?.agent_id);
     const targetType = stringValue(rule.action_config?.target_type) || 'event';
-    if (!agentId || !agentNames.has(agentId)) return true;
+    if (agentNames.isMissing(agentId)) return true;
     if (requiresExplicitAgentTarget(rule.trigger_type) && targetType === 'event') return true;
     if (targetType !== 'event' && targetType !== 'workspace' && !stringValue(rule.action_config?.target_id)) return true;
   }
@@ -1213,11 +1223,11 @@ function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>)
   return false;
 }
 
-function flowRunNowBlocker(rule: AutomationRule, agentNames: Map<string, string>) {
+function flowRunNowBlocker(rule: AutomationRule, agentNames: FlowAgentDirectory) {
   if (rule.trigger_type !== 'cron') return 'Run now is only available for scheduled flows. Event flows run when their trigger happens.';
   if (rule.action_type !== 'start_agent_run') return 'Run now is only supported for agent flows.';
   const agentId = stringValue(rule.action_config?.agent_id);
-  if (!agentId || !agentNames.has(agentId)) return 'Complete the flow setup before running it.';
+  if (agentNames.isMissing(agentId)) return 'Complete the flow setup before running it.';
   const targetType = stringValue(rule.action_config?.target_type) || 'event';
   const targetId = stringValue(rule.action_config?.target_id);
   if (rule.trigger_type === 'cron' && targetType === 'event') return '';
@@ -1242,7 +1252,7 @@ function flowNeedsReview(healthItem?: AutomationInventoryItem) {
   return readMetricBoolean(metrics, ['needs_review', 'pending_review', 'requires_review', 'flagged']);
 }
 
-function deriveFlowState(rule: AutomationRule, agentNames: Map<string, string>, healthItem?: AutomationInventoryItem): FlowState {
+function deriveFlowState(rule: AutomationRule, agentNames: FlowAgentDirectory, healthItem?: AutomationInventoryItem): FlowState {
   if (rule.trigger_type === 'crm.playbook.work_due') return 'playbook';
   if (flowIsIncomplete(rule, agentNames)) return 'incomplete';
   if (healthItem?.health.last_error_at) return 'error';
@@ -1392,7 +1402,7 @@ export function flowDetailsSections({
   rule: AutomationRule;
   workflows?: WorkflowWithStates[];
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   teamName?: string;
   healthItem?: AutomationInventoryItem;
   timezone?: string;
@@ -1402,7 +1412,7 @@ export function flowDetailsSections({
   const workflowName = workflows.find((workflow) => workflow.workflow.id === draft.workflowId)?.workflow.name;
   const triggerStateName = statesById.get(draft.triggerStateId)?.name;
   const destinationStateName = statesById.get(draft.targetStateId)?.name;
-  const agentName = agentNames.get(draft.agentId);
+  const agentName = agentNames.name(draft.agentId);
   const additionalContext = stringValue(rule.action_config?.additional_context).trim();
   const nextRunLabel = flowNextRunLabel(rule);
   const triggerRunLabel = flowTriggerRunLabel(rule);
@@ -1569,7 +1579,7 @@ export function FlowRow({
 }: {
   rule: AutomationRule;
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   teamName?: string;
   healthItem?: AutomationInventoryItem;
   workspaceSlug?: string;
@@ -1586,8 +1596,8 @@ export function FlowRow({
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isIncomplete = flowIsIncomplete(rule, agentNames);
   const agentId = stringValue(rule.action_config?.agent_id);
-  const agentName = agentNames.get(agentId);
-  const agentMissing = rule.action_type === 'start_agent_run' && (!agentId || !agentNames.has(agentId));
+  const agentName = agentNames.name(agentId);
+  const agentMissing = rule.action_type === 'start_agent_run' && agentNames.isMissing(agentId);
   const flowState = deriveFlowState(rule, agentNames, healthItem);
   const { totalRuns, lastRunStatus, nextRunAt } = flowMetricValues(healthItem);
   const trigger = flowTriggerSummary(rule, statesById, timezone);
@@ -1760,7 +1770,7 @@ function FlowDetails({
   workspaceSlug?: string;
   workspaceName?: string;
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   healthItem?: AutomationInventoryItem;
   timezone: string;
   canEdit: boolean;
@@ -1781,7 +1791,7 @@ function FlowDetails({
   const trigger = rule ? flowTriggerSummary(rule, statesById, timezone) : null;
   const action = rule ? flowActionSummary(rule, statesById, agentNames) : null;
   const agentId = rule ? stringValue(rule.action_config?.agent_id) : '';
-  const agentName = agentNames.get(agentId);
+  const agentName = agentNames.name(agentId);
   const flowState = rule ? deriveFlowState(rule, agentNames, healthItem) : 'active';
   const stateStyle = FLOW_STATE_STYLES[flowState];
   const metrics = flowMetricValues(healthItem);
@@ -2945,7 +2955,7 @@ export function AutomationFlowsPage({
   const inventoryQuery = useAutomationOverview(workspaceId);
   const flowTemplatesQuery = useAutomationFlowTemplates(workspaceId);
   const uninstallFlowTemplate = useUninstallAutomationFlowTemplate(workspaceId);
-  const { data: agents = [] } = useAgents(workspaceId);
+  const { data: agents = [], isSuccess: agentsLoaded, fetchStatus: agentsFetchStatus, refetch: refetchAgents } = useAgents(workspaceId);
   const { data: workflows = [] } = useWorkflows(workspaceId);
   const rulesQuery = useAutomationFlows(workspaceId);
   const { teams } = useWorkspaceTeams(workspaceId);
@@ -2992,7 +3002,10 @@ export function AutomationFlowsPage({
 
   const authoredFlows = rulesQuery.data ?? [];
   const statesById = useMemo(() => buildStateIndex(workflows), [workflows]);
-  const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
+  const agentNames = useMemo(
+    () => flowAgentDirectory(agents, agentsLoaded && agentsFetchStatus === 'idle'),
+    [agents, agentsLoaded, agentsFetchStatus],
+  );
   const flowHealth = useMemo(() => {
     const map = new Map<string, AutomationInventoryItem>();
     for (const item of inventoryQuery.data?.items ?? []) {
@@ -3055,7 +3068,7 @@ export function AutomationFlowsPage({
       return search.show_trigger_title || triggerLabel(search.show_trigger);
     }
     if (search.agent_id) {
-      return agentNames.get(search.agent_id) ?? search.agent_id;
+      return agentNames.name(search.agent_id) ?? search.agent_id;
     }
     if (search.workflow) {
       return workflows.find((item) => item.workflow.id === search.workflow)?.workflow.name ?? search.workflow;
@@ -3148,7 +3161,9 @@ export function AutomationFlowsPage({
     setSelectedFlowId(null);
     setBuilder({ flow: rule });
   };
-  const handleBuilderSaved = useCallback(() => { void refreshAll(); }, [refreshAll]);
+  const handleBuilderSaved = useCallback(() => {
+    void Promise.all([refetchAgents(), refreshAll()]);
+  }, [refetchAgents, refreshAll]);
 
   const handleToggle = async (rule: AutomationRule) => {
     if (rule.trigger_type === 'crm.playbook.work_due') { toast.info('Manage this Flow from its CRM Playbook.'); return; }

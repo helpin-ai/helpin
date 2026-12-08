@@ -27,7 +27,7 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 			wantID := "chat"
 			if mode == "template" {
 				state.TemplateKey = "advance_on_approval"
-				input = json.RawMessage(`{"template_inputs":{"workflow_id":"workflow","from_state_id":"from","to_state_id":"to"},"summary":"Approved tasks move to **Done**.","paused":true}`)
+				input = json.RawMessage(`{"template_inputs":{"workflow_id":"workflow","from_state_id":"from","to_state_id":"to"},"paused":true}`)
 			}
 			if mode == "docs setup" {
 				state.TemplateKey = "update_docs_from_merged_prs"
