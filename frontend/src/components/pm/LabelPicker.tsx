@@ -35,7 +35,7 @@ interface LabelBadgeProps {
 }
 
 export function LabelBadge({ label, onRemove, className }: LabelBadgeProps) {
-  return <TagChip name={label.name} color={label.color} onRemove={onRemove} className={className} />;
+  return <TagChip name={label.name} color={label.color} showDot={false} onRemove={onRemove} className={className} />;
 }
 
 // ── LabelPicker ─────────────────────────────────────────────────────
@@ -148,7 +148,7 @@ export function LabelPicker({
     />
   ));
   const rowChips = selectedLabels.map((label) => (
-    <TagChip key={label.id} name={label.name} color={label.color} size="compact" className="shrink-0" />
+    <TagChip key={label.id} name={label.name} color={label.color} size="compact" showDot={false} className="shrink-0" />
   ));
   const visibleColorLabels = selectedLabels.slice(0, 10);
   const hiddenColorCount = selectedLabels.length - visibleColorLabels.length;
