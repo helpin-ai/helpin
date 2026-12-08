@@ -45,6 +45,7 @@ import { Route as AuthenticatedWSlugTeamGoalsRouteImport } from './routes/_authe
 import { Route as AuthenticatedWSlugTasksRouteImport } from './routes/_authenticated/w/$slug/tasks'
 import { Route as AuthenticatedWSlugSupportRouteImport } from './routes/_authenticated/w/$slug/support'
 import { Route as AuthenticatedWSlugSetupRouteImport } from './routes/_authenticated/w/$slug/setup'
+import { Route as AuthenticatedWSlugSearchRouteImport } from './routes/_authenticated/w/$slug/search'
 import { Route as AuthenticatedWSlugNotificationsRouteImport } from './routes/_authenticated/w/$slug/notifications'
 import { Route as AuthenticatedWSlugDocsRouteImport } from './routes/_authenticated/w/$slug/docs'
 import { Route as AuthenticatedWSlugDashboardRouteImport } from './routes/_authenticated/w/$slug/dashboard'
@@ -340,6 +341,12 @@ const AuthenticatedWSlugSetupRoute = AuthenticatedWSlugSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AuthenticatedWSlugRoute,
 } as any)
+const AuthenticatedWSlugSearchRoute =
+  AuthenticatedWSlugSearchRouteImport.update({
+    id: '/search',
+    path: '/search',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugNotificationsRoute =
   AuthenticatedWSlugNotificationsRouteImport.update({
     id: '/notifications',
@@ -1033,6 +1040,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/dashboard': typeof AuthenticatedWSlugDashboardRoute
   '/w/$slug/docs': typeof AuthenticatedWSlugDocsRouteWithChildren
   '/w/$slug/notifications': typeof AuthenticatedWSlugNotificationsRoute
+  '/w/$slug/search': typeof AuthenticatedWSlugSearchRoute
   '/w/$slug/setup': typeof AuthenticatedWSlugSetupRoute
   '/w/$slug/support': typeof AuthenticatedWSlugSupportInboxRouteWithChildren
   '/w/$slug/tasks': typeof AuthenticatedWSlugTasksRoute
@@ -1174,6 +1182,7 @@ export interface FileRoutesByTo {
   '/oauth/slack/callback': typeof AuthenticatedOauthSlackCallbackRoute
   '/w/$slug/dashboard': typeof AuthenticatedWSlugDashboardRoute
   '/w/$slug/notifications': typeof AuthenticatedWSlugNotificationsRoute
+  '/w/$slug/search': typeof AuthenticatedWSlugSearchRoute
   '/w/$slug/setup': typeof AuthenticatedWSlugSetupRoute
   '/w/$slug/support': typeof AuthenticatedWSlugSupportInboxIndexRoute
   '/w/$slug/tasks': typeof AuthenticatedWSlugTasksRoute
@@ -1320,6 +1329,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/dashboard': typeof AuthenticatedWSlugDashboardRoute
   '/_authenticated/w/$slug/docs': typeof AuthenticatedWSlugDocsRouteWithChildren
   '/_authenticated/w/$slug/notifications': typeof AuthenticatedWSlugNotificationsRoute
+  '/_authenticated/w/$slug/search': typeof AuthenticatedWSlugSearchRoute
   '/_authenticated/w/$slug/setup': typeof AuthenticatedWSlugSetupRoute
   '/_authenticated/w/$slug/support': typeof AuthenticatedWSlugSupportRouteWithChildren
   '/_authenticated/w/$slug/tasks': typeof AuthenticatedWSlugTasksRoute
@@ -1469,6 +1479,7 @@ export interface FileRouteTypes {
     | '/w/$slug/dashboard'
     | '/w/$slug/docs'
     | '/w/$slug/notifications'
+    | '/w/$slug/search'
     | '/w/$slug/setup'
     | '/w/$slug/support'
     | '/w/$slug/tasks'
@@ -1610,6 +1621,7 @@ export interface FileRouteTypes {
     | '/oauth/slack/callback'
     | '/w/$slug/dashboard'
     | '/w/$slug/notifications'
+    | '/w/$slug/search'
     | '/w/$slug/setup'
     | '/w/$slug/support'
     | '/w/$slug/tasks'
@@ -1755,6 +1767,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/dashboard'
     | '/_authenticated/w/$slug/docs'
     | '/_authenticated/w/$slug/notifications'
+    | '/_authenticated/w/$slug/search'
     | '/_authenticated/w/$slug/setup'
     | '/_authenticated/w/$slug/support'
     | '/_authenticated/w/$slug/tasks'
@@ -2140,6 +2153,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/w/$slug/setup'
       preLoaderRoute: typeof AuthenticatedWSlugSetupRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/search': {
+      id: '/_authenticated/w/$slug/search'
+      path: '/search'
+      fullPath: '/w/$slug/search'
+      preLoaderRoute: typeof AuthenticatedWSlugSearchRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/notifications': {
@@ -3094,6 +3114,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugDashboardRoute: typeof AuthenticatedWSlugDashboardRoute
   AuthenticatedWSlugDocsRoute: typeof AuthenticatedWSlugDocsRouteWithChildren
   AuthenticatedWSlugNotificationsRoute: typeof AuthenticatedWSlugNotificationsRoute
+  AuthenticatedWSlugSearchRoute: typeof AuthenticatedWSlugSearchRoute
   AuthenticatedWSlugSetupRoute: typeof AuthenticatedWSlugSetupRoute
   AuthenticatedWSlugSupportRoute: typeof AuthenticatedWSlugSupportRouteWithChildren
   AuthenticatedWSlugTasksRoute: typeof AuthenticatedWSlugTasksRoute
@@ -3172,6 +3193,7 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
   AuthenticatedWSlugDashboardRoute: AuthenticatedWSlugDashboardRoute,
   AuthenticatedWSlugDocsRoute: AuthenticatedWSlugDocsRouteWithChildren,
   AuthenticatedWSlugNotificationsRoute: AuthenticatedWSlugNotificationsRoute,
+  AuthenticatedWSlugSearchRoute: AuthenticatedWSlugSearchRoute,
   AuthenticatedWSlugSetupRoute: AuthenticatedWSlugSetupRoute,
   AuthenticatedWSlugSupportRoute: AuthenticatedWSlugSupportRouteWithChildren,
   AuthenticatedWSlugTasksRoute: AuthenticatedWSlugTasksRoute,

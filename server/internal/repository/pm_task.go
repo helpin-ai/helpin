@@ -103,18 +103,65 @@ func applyTaskStringFilter(q *gorm.DB, column string, value *string) *gorm.DB {
 	return q.Where(column+" IN ?", values)
 }
 
+// TaskOwnerUnassigned is the owner filter value for tasks without owners.
+const TaskOwnerUnassigned = "unassigned"
+
 func applyTaskOwnerMemberIDsFilter(q *gorm.DB, memberIDs []string) *gorm.DB {
 	if len(memberIDs) == 0 {
 		return q
 	}
-	return q.Where(`EXISTS (
+	ids := make([]string, 0, len(memberIDs))
+	unassigned := false
+	for _, id := range memberIDs {
+		if id == TaskOwnerUnassigned {
+			unassigned = true
+			continue
+		}
+		ids = append(ids, id)
+	}
+	ownerExists := `EXISTS (
 		SELECT 1
 		FROM pm_task_owners po
 		JOIN workspace_members wm ON wm.user_id = po.user_id
 		WHERE po.task_id = pm_tasks.id
 		  AND wm.workspace_id = pm_tasks.workspace_id
 		  AND wm.id IN ?
-	)`, memberIDs)
+	)`
+	noOwner := `NOT EXISTS (SELECT 1 FROM pm_task_owners po WHERE po.task_id = pm_tasks.id)`
+	switch {
+	case unassigned && len(ids) > 0:
+		return q.Where("("+ownerExists+" OR "+noOwner+")", ids)
+	case unassigned:
+		return q.Where(noOwner)
+	default:
+		return q.Where(ownerExists, ids)
+	}
+}
+
+// applyTaskStateTypeFilter keeps tasks whose workflow state has one of the
+// comma-separated state types.
+func applyTaskStateTypeFilter(q *gorm.DB, value *string) *gorm.DB {
+	values := splitFilterValues(value)
+	if len(values) == 0 {
+		return q
+	}
+	return q.Where("pm_tasks.workflow_state_id IN (SELECT id FROM pm_workflow_states WHERE state_type IN ?)", values)
+}
+
+// applyTaskSearchFilter matches words the same way workspace search does, so
+// a filtered task list finds the same tasks as an unfiltered search.
+func applyTaskSearchFilter(q *gorm.DB, value *string) *gorm.DB {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return q
+	}
+	normalized := normalizeSearchText(*value)
+	// The punctuation-blind match needs Postgres regexp_replace; other databases (SQLite in tests) match plainly.
+	if normalized == "" || q.Dialector == nil || q.Dialector.Name() != "postgres" {
+		search := "%" + strings.ToLower(strings.TrimSpace(*value)) + "%"
+		return q.Where("(LOWER(pm_tasks.name) LIKE ? OR LOWER(COALESCE(pm_tasks.description, '')) LIKE ? OR CAST(pm_tasks.display_id AS TEXT) LIKE ?)", search, search, search)
+	}
+	pattern := "%" + normalized + "%"
+	return q.Where(taskSearchPredicate(), pattern, pattern, pattern)
 }
 
 func applyTaskAssociationFilter(q *gorm.DB, objectType string, value *string) *gorm.DB {
@@ -363,10 +410,7 @@ func (r *PMTaskRepository) ListSummary(ctx context.Context, workspaceID string, 
 func (r *PMTaskRepository) list(ctx context.Context, workspaceID string, filters model.PMTaskFilters, pagination model.PMPagination, summary bool) ([]model.BoardTask, int64, error) {
 	query := r.db.WithContext(ctx).Model(&model.PMTask{}).Where("workspace_id = ?", workspaceID)
 
-	if filters.Search != nil && strings.TrimSpace(*filters.Search) != "" {
-		search := "%" + strings.ToLower(strings.TrimSpace(*filters.Search)) + "%"
-		query = query.Where("(LOWER(pm_tasks.name) LIKE ? OR LOWER(COALESCE(pm_tasks.description, '')) LIKE ? OR CAST(pm_tasks.display_id AS TEXT) LIKE ?)", search, search, search)
-	}
+	query = applyTaskSearchFilter(query, filters.Search)
 	query = applyTaskStringFilter(query, "pm_tasks.team_id", filters.TeamID)
 	query = applyTaskStringFilter(query, "pm_tasks.epic_id", filters.EpicID)
 	query = applyTaskStringFilter(query, "pm_tasks.sprint_id", filters.SprintID)
@@ -377,12 +421,7 @@ func (r *PMTaskRepository) list(ctx context.Context, workspaceID string, filters
 	query = applyTaskSupportConversationFilter(query, filters.SupportConversationID)
 	query = applyTaskStringFilter(query, "pm_tasks.workflow_id", filters.WorkflowID)
 	query = applyTaskStringFilter(query, "pm_tasks.workflow_state_id", filters.WorkflowStateID)
-	if filters.StateType != nil && strings.TrimSpace(*filters.StateType) != "" {
-		query = query.Where(
-			"pm_tasks.workflow_state_id IN (SELECT id FROM pm_workflow_states WHERE state_type = ?)",
-			strings.TrimSpace(*filters.StateType),
-		)
-	}
+	query = applyTaskStateTypeFilter(query, filters.StateType)
 	query = applyTaskStringFilter(query, "pm_tasks.task_type", filters.TaskType)
 	query = applyTaskOwnerMemberIDsFilter(query, filters.OwnerMemberIDs)
 	query = applyTaskStringFilter(query, "pm_tasks.priority", filters.Priority)
@@ -1531,12 +1570,7 @@ func (r *PMTaskRepository) applyBoardFilters(q *gorm.DB, filters model.PMTaskFil
 	q = applyTaskStringFilter(q, "pm_tasks.task_type", filters.TaskType)
 	q = applyTaskStringFilter(q, "pm_tasks.epic_id", filters.EpicID)
 	q = applyTaskStringFilter(q, "pm_tasks.sprint_id", filters.SprintID)
-	if filters.StateType != nil && strings.TrimSpace(*filters.StateType) != "" {
-		q = q.Where(
-			"pm_tasks.workflow_state_id IN (SELECT id FROM pm_workflow_states WHERE state_type = ?)",
-			strings.TrimSpace(*filters.StateType),
-		)
-	}
+	q = applyTaskStateTypeFilter(q, filters.StateType)
 	q = applyTaskAssociationFilter(q, model.CRMObjectContact, filters.ContactID)
 	q = applyTaskAssociationFilter(q, model.CRMObjectCompany, filters.CompanyID)
 	q = applyTaskCompanyRollupFilter(q, filters.CompanyRollupID)

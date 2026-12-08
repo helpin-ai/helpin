@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
-import { ArrowLeft02Icon, Cancel01Icon, Delete01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, Settings02Icon, Tag01Icon } from '@/lib/icons';
+import { ArrowLeft02Icon, Delete01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, Settings02Icon, Tag01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { InlineDeleteConfirm } from '@/components/ui/inline-delete-confirm';
@@ -18,6 +18,8 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { ColorPicker, PRESET_COLORS } from '@/components/pm/ColorPicker';
+import { TagChip } from '@/components/design-system/tag-chip';
+import { TAG_COLOR_PALETTE } from '@/components/design-system/tagColor';
 import {
   useAddConversationTag,
   useCreateSupportTag,
@@ -28,25 +30,14 @@ import {
 } from '@/hooks/queries/useSupport';
 import type { SupportSystemTag, SupportTag } from '@/lib/pmTypes';
 import { cn } from '@/lib/utils';
-import { getSupportTagStyle, hexToRgb, normalizeHexColor, tintBg, tintBorder } from './supportTagColorStyle';
+import { hexToRgb, normalizeHexColor, tintBg, tintBorder } from './supportTagColorStyle';
 
 export const SUPPORT_SYSTEM_TAGS: Record<SupportSystemTag, { name: string; color: string }> = {
   ai_handoff: { name: 'AI handoff', color: '#e58c3a' },
   ai_resolved: { name: 'AI resolved', color: '#45a557' },
 };
 
-const AUTO_TAG_COLORS = [
-  '#5e6ad2',
-  '#4e8fea',
-  '#3daed4',
-  '#2da88e',
-  '#45a557',
-  '#e2564a',
-  '#e54e78',
-  '#b44ec9',
-  '#8b5cf6',
-  '#788596',
-];
+const AUTO_TAG_COLORS = TAG_COLOR_PALETTE;
 
 function colorDistance(a: string, b: string) {
   const left = hexToRgb(a);
@@ -92,34 +83,7 @@ export function SupportTagBadge({
   className?: string;
   showDot?: boolean;
 }) {
-  const tagColor = normalizeHexColor(color);
-  return (
-    <span
-      className={cn(
-        'inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-sm border-[0.5px] px-2 text-[11px] font-medium',
-        className,
-      )}
-      style={getSupportTagStyle(color)}
-    >
-      {showDot && (
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: tagColor ?? 'var(--muted-foreground)' }} />
-      )}
-      <span className="min-w-0 truncate">{name}</span>
-      {onRemove && (
-        <button
-          type="button"
-          aria-label={`Remove ${name}`}
-          className="ml-0.5 rounded-sm opacity-60 transition-opacity hover:opacity-100"
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove();
-          }}
-        >
-          <Cancel01Icon className="h-3 w-3" />
-        </button>
-      )}
-    </span>
-  );
+  return <TagChip name={name} color={color} onRemove={onRemove} className={className} showDot={showDot} />;
 }
 
 function ManageTagsDialog({

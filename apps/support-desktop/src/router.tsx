@@ -15,10 +15,13 @@ import { useQuery } from '@tanstack/react-query'
 import { workspacesService } from '@/lib/services/workspacesService'
 import { useAuthStore } from '@/stores/authStore'
 import type { User } from '@/lib/types'
+import { DesktopNavigationGuard } from '@desktop/components/DesktopNavigationGuard'
+import { DesktopTitleBar } from '@desktop/components/DesktopTitleBar'
 import { LoginPage } from '@desktop/pages/login-page'
 import { OpenInWebPage } from '@desktop/pages/open-in-web-page'
 import { SupportWorkspacePage } from '@desktop/pages/support-workspace-page'
-import { WorkspacesPage } from '@desktop/pages/workspaces-page'
+import { NoWorkspacePage } from '@desktop/pages/no-workspace-page'
+import { pickLandingWorkspace } from '@desktop/lib/landingWorkspace'
 
 export interface RouterContext {
   auth: {
@@ -51,11 +54,15 @@ const loginRoute = createRoute({
   component: LoginRouteComponent,
 })
 
-const workspacesRoute = createRoute({
+// The web workspace list (shared components still link to it). The app itself lands
+// straight in an inbox and switches workspaces from the sidebar.
+const workspacesRoute = webPageRoute('/workspaces')
+
+const noWorkspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/workspaces',
+  path: '/no-workspace',
   beforeLoad: requireAuth,
-  component: WorkspacesPage,
+  component: NoWorkspacePage,
 })
 
 const supportWorkspaceRoute = createRoute({
@@ -100,6 +107,11 @@ const pmTaskRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/w/$slug/pm/tasks/$taskId',
   beforeLoad: requireAuth,
+  // Same search as the web task route; the task panel's agent runs set `run`.
+  validateSearch: (search: Record<string, unknown>) => ({
+    team: typeof search.team === 'string' ? search.team : undefined,
+    run: search.run != null ? String(search.run) : undefined,
+  }),
   component: () => (
     <OpenInWebPage
       title="Open Task"
@@ -190,6 +202,35 @@ const supportSearchRoute = createRoute({
   ),
 })
 
+// Stubs for web pages the task, deal and contact panels link to. Clicks never
+// reach these (DesktopNavigationGuard opens the browser); they exist so the
+// panels' typed navigation compiles and a direct load still has a page.
+function webPageRoute<TPath extends string>(path: TPath) {
+  return createRoute({
+    getParentRoute: () => rootRoute,
+    path,
+    beforeLoad: requireAuth,
+    component: () => (
+      <OpenInWebPage
+        title="Open in Helpin"
+        pathBuilder={(params) => path.replace(/\$(\w+)/g, (_, key: string) => params[key] ?? '')}
+      />
+    ),
+  })
+}
+
+const crmContactsRoute = webPageRoute('/w/$slug/crm/contacts')
+const crmMeetingRoute = webPageRoute('/w/$slug/crm/meetings/$meetingId')
+const pmTasksRoute = webPageRoute('/w/$slug/pm/tasks')
+// The search box's "All results" page lives on the web.
+const searchRoute = webPageRoute('/w/$slug/search')
+const pmObjectiveRoute = webPageRoute('/w/$slug/pm/objectives/$objectiveId')
+const pmEpicRoute = webPageRoute('/w/$slug/pm/epics/$epicId')
+const pmSprintRoute = webPageRoute('/w/$slug/pm/sprints/$sprintId')
+// Without these, /support/coverage and /support/reports matched /support/$conversationId.
+const supportCoverageRoute = webPageRoute('/w/$slug/support/coverage')
+const supportReportsRoute = webPageRoute('/w/$slug/support/reports')
+
 // Catch-all: any web route this desktop app does not implement natively opens in
 // the browser instead of dead-ending on "not found". More specific routes above
 // win; this only matches leftover paths at runtime.
@@ -209,6 +250,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   workspacesRoute,
+  noWorkspaceRoute,
   supportWorkspaceRoute,
   supportConversationRoute,
   crmContactRoute,
@@ -216,6 +258,15 @@ const routeTree = rootRoute.addChildren([
   crmCompanyRoute,
   docsDocumentRoute,
   pmTaskRoute,
+  crmContactsRoute,
+  crmMeetingRoute,
+  pmTasksRoute,
+  searchRoute,
+  pmObjectiveRoute,
+  pmEpicRoute,
+  pmSprintRoute,
+  supportCoverageRoute,
+  supportReportsRoute,
   chatSettingsRoute,
   billingSettingsRoute,
   inboxesRoutingSettingsRoute,
@@ -277,6 +328,8 @@ function RootComponent() {
       <TooltipProvider>
         <ConfirmProvider>
           <TauriThemeListener />
+          <DesktopNavigationGuard />
+          <DesktopTitleBar />
           <Outlet />
         </ConfirmProvider>
       </TooltipProvider>
@@ -288,7 +341,7 @@ function IndexPage() {
   const user = useAuthStore((state) => state.user)
   const loading = useAuthStore((state) => state.loading)
 
-  const { data: workspaces } = useQuery({
+  const { data: workspaces, isPending } = useQuery({
     queryKey: ['desktop-index-workspaces'],
     queryFn: async () => {
       const response = await workspacesService.list()
@@ -298,7 +351,7 @@ function IndexPage() {
     staleTime: 60_000,
   })
 
-  if (loading) {
+  if (loading || (user && isPending)) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
@@ -310,20 +363,12 @@ function IndexPage() {
     return <Navigate to="/login" />
   }
 
-  if (!workspaces || workspaces.length === 0) {
-    return <Navigate to="/workspaces" />
+  const landing = pickLandingWorkspace(workspaces ?? [], user)
+  if (!landing) {
+    return <Navigate to="/no-workspace" />
   }
 
-  const defaultWorkspace = user.default_workspace_id
-    ? workspaces.find((workspace) => workspace.id === user.default_workspace_id) ?? null
-    : null
-
-  return (
-    <Navigate
-      to="/w/$slug/support"
-      params={{ slug: (defaultWorkspace ?? workspaces[0]).slug }}
-    />
-  )
+  return <Navigate to="/w/$slug/support" params={{ slug: landing.slug }} />
 }
 
 function LoginRouteComponent() {

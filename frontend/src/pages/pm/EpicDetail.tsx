@@ -1,3 +1,4 @@
+import { LabelBadge } from '@/components/pm/LabelPicker';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { TeamColorMark } from '@/components/workspace/TeamLabel';
 import { DetailMetadataRow as MetadataRow } from '@/components/pm/DetailMetadataRow';
@@ -1390,9 +1391,7 @@ export function EpicDetailPage() {
               <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Labels</h4>
               <div className="flex flex-wrap gap-1">
                 {epic.labels.map((l) => (
-                  <span key={l.id} className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                    {l.name}
-                  </span>
+                  <LabelBadge key={l.id} label={l} />
                 ))}
               </div>
             </div>

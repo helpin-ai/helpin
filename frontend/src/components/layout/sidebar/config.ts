@@ -50,6 +50,15 @@ export function deriveActiveRail(pathname: string): RailId {
   return 'projects';
 }
 
+const SEARCH_APP_RAILS: Record<string, RailId> = { support: 'support', pm: 'projects', crm: 'crm', docs: 'docs' };
+
+/** The search page has no app of its own: keep the rail of the page search was opened from, else of the first searched app. */
+export function deriveSearchRail(returnTo: string | null, apps: unknown): RailId {
+  if (returnTo && !/^\/w\/[^/]+\/search(?:[/?]|$)/.test(returnTo)) return deriveActiveRail(returnTo.split('?')[0]);
+  const firstApp = typeof apps === 'string' ? apps.split(',')[0] : '';
+  return SEARCH_APP_RAILS[firstApp] ?? 'projects';
+}
+
 export const teamSubItems: { key: string; label: string; icon: IconComponent; path: string }[] = [
   { key: 'tasks', label: 'Tasks', icon: CheckListIcon, path: 'tasks' },
   { key: 'epics', label: 'Epics', icon: Layers01Icon, path: 'epics' },

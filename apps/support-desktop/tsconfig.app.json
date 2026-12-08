@@ -20,11 +20,11 @@
     "noUncheckedSideEffectImports": true,
     "baseUrl": ".",
     "paths": {
+      "@/hooks/useDesktopNotifications": ["./src/shims/useDesktopNotifications.ts"],
       "@/components/agents/AISettingsLink": ["./src/shims/AISettingsLink.tsx"],
       "@edition": ["../../frontend/src/edition/community"],
       "@edition/*": ["../../frontend/src/edition/community/*"],
       "@desktop/*": ["./src/*"],
-      "@/components/pm/task-detail/taskRouteNavigation": ["./src/shims/taskRouteNavigation.ts"],
       "@/*": ["../../frontend/src/*"],
       "@helpin-ai/support-core": ["../../packages/support-core/src/index.ts"],
       "@helpin-ai/shared": ["../../packages/shared/src/index.ts"]

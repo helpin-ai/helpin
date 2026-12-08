@@ -119,3 +119,34 @@ func (s *CRMSearchService) SearchLimit(ctx context.Context, workspaceID, query s
 
 	return results, nil
 }
+
+// CountMatches counts every contact, company and deal the query matches, for
+// the requested workspace search types (crm_contact, crm_company, crm_deal).
+func (s *CRMSearchService) CountMatches(ctx context.Context, workspaceID, query string, types []string) (map[string]int, error) {
+	if workspaceID == "" || query == "" {
+		return nil, fmt.Errorf("workspace_id and query are required")
+	}
+	counts := make(map[string]int, len(types))
+	one := model.PMPagination{Page: 1, PerPage: 1}
+	for _, entityType := range types {
+		var (
+			total int64
+			err   error
+		)
+		switch entityType {
+		case "crm_contact":
+			_, total, err = s.contactRepo.List(ctx, workspaceID, model.CRMContactListFilters{Search: &query}, one)
+		case "crm_company":
+			_, total, err = s.companyRepo.List(ctx, workspaceID, model.CRMCompanyListFilters{Search: &query}, one)
+		case "crm_deal":
+			_, total, err = s.dealRepo.List(ctx, workspaceID, model.CRMDealListFilters{Search: &query}, one)
+		default:
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("count %s matches: %w", entityType, err)
+		}
+		counts[entityType] = int(total)
+	}
+	return counts, nil
+}

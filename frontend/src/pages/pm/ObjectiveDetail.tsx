@@ -1,3 +1,4 @@
+import { LabelBadge } from '@/components/pm/LabelPicker';
 import { useAppRefreshGuard } from '@/hooks/useAppRefreshGuard';
 import { TeamColorMark, TeamLabel } from '@/components/workspace/TeamLabel';
 import { EPIC_PICKER_WIDTH } from '@/components/pm/epicPickerGroups';
@@ -862,9 +863,7 @@ export function ObjectiveDetailPage() {
                 <MetadataRow icon={InformationCircleIcon} label="Labels">
                   <div className="flex flex-wrap gap-1">
                     {data.labels.map((l) => (
-                      <span key={l.id} className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                        {l.name}
-                      </span>
+                      <LabelBadge key={l.id} label={l} />
                     ))}
                   </div>
                 </MetadataRow>

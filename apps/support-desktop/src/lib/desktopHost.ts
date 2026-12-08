@@ -14,6 +14,11 @@ export function isTauriDesktop() {
   return typeof window !== 'undefined' && typeof window.__TAURI_INTERNALS__ !== 'undefined'
 }
 
+/** macOS windows use an overlay title bar: content runs under the traffic lights. */
+export function usesOverlayTitleBar() {
+  return isTauriDesktop() && /Mac/.test(navigator.userAgent)
+}
+
 export async function getDesktopShellInfo() {
   if (!isTauriDesktop()) {
     return null

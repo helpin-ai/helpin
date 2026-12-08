@@ -94,7 +94,7 @@ function TypingIndicatorBar({ conversationId }: { conversationId: string | null 
     <div className="flex justify-start mt-2 animate-in fade-in slide-in-from-left-2 duration-200">
       {/* Avatar placeholder matching customer bubble layout */}
       <div className="mr-2 flex w-7 shrink-0 flex-col justify-end">
-        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 dark:bg-blue-950/30 shadow-sm">
+        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] shadow-sm">
           <span className="flex gap-0.5 text-sm leading-none text-blue-400">
             <span className="animate-bounce [animation-delay:0ms]">·</span>
             <span className="animate-bounce [animation-delay:150ms]">·</span>
@@ -103,7 +103,7 @@ function TypingIndicatorBar({ conversationId }: { conversationId: string | null 
         </div>
       </div>
       <div className="max-w-[70%]">
-        <div className="rounded-2xl rounded-bl-sm bg-blue-50 dark:bg-blue-950/30 px-3.5 py-2 text-sm leading-relaxed text-blue-900 dark:text-blue-100">
+        <div className="rounded-2xl rounded-bl-sm bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] px-3.5 py-2 text-sm leading-relaxed text-blue-900 dark:text-blue-100">
           {typingState ? (
             <p className="whitespace-pre-wrap italic opacity-60">{typingState}</p>
           ) : (
@@ -1004,7 +1004,7 @@ export function MessageThread({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 gap-1 border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-950/50"
+                className="h-7 gap-1 border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-[oklch(0.4_0.09_22)] dark:bg-[oklch(0.25_0.035_22)] dark:text-red-300 dark:hover:bg-red-950/50"
                 onClick={() => updateStatus.mutate({ conversationId: conversation.id, status: 'open' as ConversationStatus })}
               >
                 <CancelCircleIcon className="h-3.5 w-3.5" />
@@ -1049,8 +1049,8 @@ export function MessageThread({
       {conversation && triageBanner && (
         <div className={`border-b px-4 py-3 ${
           triageBanner.kind === 'suggested'
-            ? 'bg-amber-50/70 dark:bg-amber-950/20'
-            : 'bg-emerald-50/70 dark:bg-emerald-950/20'
+            ? 'bg-amber-50/70 dark:bg-[oklch(0.24_0.025_75)]'
+            : 'bg-emerald-50/70 dark:bg-[oklch(0.24_0.025_160)]'
         }`}>
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -1133,7 +1133,7 @@ export function MessageThread({
       <div className="relative min-h-0 min-w-0 flex-1">
       <ScrollArea
         ref={scrollAreaRef}
-        className="h-full min-w-0 bg-muted/20 dark:bg-sidebar [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0 [&>[data-slot=scroll-area-viewport]>div]:!max-w-full"
+        className="h-full min-w-0 dark:bg-sidebar [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0 [&>[data-slot=scroll-area-viewport]>div]:!max-w-full"
       >
         <div data-support-message-list className="w-full min-w-0 max-w-full overflow-x-hidden px-4 pb-10 pt-2">
           {isThreadLoading && <MessageSkeleton />}
@@ -1225,8 +1225,8 @@ export function MessageThread({
       </div>
       </div>
 
-      {/* Soft gradient fade between thread and composer */}
-      <div className="pointer-events-none h-3 -mt-3 relative z-10 bg-gradient-to-t from-background to-transparent" />
+      {/* Soft gradient fade between thread and composer; thread and composer share one surface (dark: sidebar). */}
+      <div className="pointer-events-none h-3 -mt-3 relative z-10 bg-gradient-to-t from-background to-transparent dark:from-sidebar" />
 
       {/* Reserve the editor's space immediately. Its key isolates drafts and
           attachments when switching between already cached conversations. */}

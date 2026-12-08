@@ -1,4 +1,4 @@
-import type { LifecycleStage } from './crmTypes';
+import type { LeadStatus, LifecycleStage } from './crmTypes';
 
 /** CRM lifecycle stages in funnel order, with display labels and compact labels for tight menus. */
 export const LIFECYCLE_STAGE_OPTIONS: { value: LifecycleStage; label: string; shortLabel?: string }[] = [
@@ -9,6 +9,14 @@ export const LIFECYCLE_STAGE_OPTIONS: { value: LifecycleStage; label: string; sh
   { value: 'opportunity', label: 'Opportunity' },
   { value: 'customer', label: 'Customer' },
   { value: 'evangelist', label: 'Evangelist' },
+];
+
+/** Contact lead statuses with display labels. */
+export const LEAD_STATUS_OPTIONS: { value: LeadStatus; label: string }[] = [
+  { value: 'new', label: 'New' },
+  { value: 'open', label: 'Open' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'unqualified', label: 'Unqualified' },
 ];
 
 /** Badge colors shared with the CRM contacts table. */

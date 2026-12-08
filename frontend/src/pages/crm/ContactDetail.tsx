@@ -72,7 +72,9 @@ import { ContactDealsView, ContactMeetingsView, ContactSupportView } from '@/com
 import { ContactHeader } from '@/components/crm/contact-detail/ContactHeader';
 import { RailSection } from '@/components/crm/contact-detail/RailSection';
 import { CompanyRailCard } from '@/components/crm/contact-detail/CompanyRailCard';
-import { SupportTagBadge } from '@/components/support/SupportTagPicker';
+import { TagChip } from '@/components/design-system/tag-chip';
+// CRM labels are stored as plain names, so their colour comes from the name.
+import { tagColorFromName } from '@/components/design-system/tagColor';
 import { SocialPlatformIcon } from '@/components/docs/helpcenter/SocialPlatformIcon';
 import { useRegisterPageContext } from '@/components/command-bar/pageContext';
 import { crmSearchService } from '@/lib/services/crmService';
@@ -1351,10 +1353,13 @@ export function ContactDetailPage({
                         {normalizeCRMContactLabels(form.labels).length > 0 && (
                           <div className="flex flex-wrap gap-1">
                             {normalizeCRMContactLabels(form.labels).map((label) => (
-                              <SupportTagBadge
+                              <TagChip
                                 key={label}
                                 name={label}
-                                className="h-4 max-w-[120px] px-1.5 text-[10px]"
+                                color={tagColorFromName(label)}
+                                size="compact"
+                                showDot={false}
+                                className="max-w-[120px]"
                               />
                             ))}
                           </div>

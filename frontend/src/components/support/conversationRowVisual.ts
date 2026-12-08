@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { getSupportTagStyle } from './supportTagColorStyle';
+import { tintBg, tintBorder } from './supportTagColorStyle';
 
 /**
  * Pure visual helpers for a support conversation row.
@@ -72,6 +72,7 @@ export function getVisibleSupportTagCount(tagWidths: number[], availableWidth: n
   return visibleCount > 0 ? visibleCount : 1;
 }
 
+/** Tag pill colours for the mobile app, which cannot load the web TagChip: a tint fill and border. */
 export function getSupportTagPillStyle(color: string | null | undefined): CSSProperties {
-  return getSupportTagStyle(color);
+  return { backgroundColor: tintBg(color) ?? 'var(--muted)', borderColor: tintBorder(color) ?? 'var(--border)' };
 }

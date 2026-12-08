@@ -28,7 +28,7 @@ export function SupportCSATEvent({
   const changed = details.previousRating !== undefined && details.previousRating !== details.rating
   return (
     <div className="my-5 flex justify-center animate-in fade-in duration-300" data-support-csat-event>
-      <div className="max-w-[85%] rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-2.5 text-xs shadow-sm dark:border-amber-900/50 dark:bg-amber-950/20">
+      <div className="max-w-[85%] rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-2.5 text-xs shadow-sm dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.24_0.025_75)]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-950 dark:text-amber-100">
           <span className="font-medium">{customerName || 'Customer'} {changed ? 'changed their rating' : 'rated this conversation'}</span>
           <SupportCSATStars rating={details.rating} />

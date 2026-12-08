@@ -1171,6 +1171,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Use(middleware.RequireWorkspaceID)
 				r.Use(wsActive)
 				r.With(requirePerm(authorization.PermSearchRead)).Get("/", h.Search.Search)
+				r.With(requirePerm(authorization.PermSearchRead)).Get("/workspace", h.Search.SearchWorkspace)
+				r.With(requirePerm(authorization.PermSearchRead)).Get("/workspace/counts", h.Search.CountWorkspace)
 			})
 
 			r.Route("/command-bar", func(r chi.Router) {

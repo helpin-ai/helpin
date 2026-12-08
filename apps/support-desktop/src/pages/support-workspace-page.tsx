@@ -1,15 +1,20 @@
 import { useCallback, useEffect } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useSupportRealtime, type SupportRealtimeEvent } from '@helpin-ai/support-core'
 import { useSupportInboxStore } from '@/stores/supportInboxStore'
 import { SupportInboxLayout } from '@/components/support/SupportInboxLayout'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import { API_BASE } from '@/lib/api'
+import { useRealtimeSync } from '@/hooks/useRealtimeSync'
+import type { WSEvent } from '@/hooks/useWebSocket'
 import { workspacesService } from '@/lib/services/workspacesService'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { useAuthStore } from '@/stores/authStore'
+import { GlobalDealPanel } from '@/components/crm/GlobalDealPanel'
+import { GlobalTaskPanel } from '@/components/pm/GlobalTaskPanel'
+import { WorkspaceCommandSearch } from '@/components/layout/WorkspaceCommandSearch'
+import { DesktopContactPanel } from '@desktop/components/DesktopContactPanel'
 import { DesktopSupportSidebar } from '@desktop/components/DesktopSupportSidebar'
+import { rememberLastWorkspace } from '@desktop/lib/landingWorkspace'
 import { handleSupportRealtimeEvent, ensureNotificationPermission } from '@desktop/lib/desktopNotifications'
 
 export function SupportWorkspacePage() {
@@ -39,7 +44,7 @@ export function SupportWorkspacePage() {
   }, [])
 
   const handleRealtimeEvent = useCallback(
-    (event: SupportRealtimeEvent) => {
+    (event: WSEvent) => {
       handleSupportRealtimeEvent(event, {
         currentUserId,
         selectedConversationId: visibleConversationId,
@@ -49,18 +54,15 @@ export function SupportWorkspacePage() {
     [currentUserId, visibleConversationId, params.slug],
   )
 
-  useSupportRealtime({
-    apiBase: API_BASE,
-    workspaceId,
-    selectedConversationId: params.conversationId ?? null,
-    onEvent: handleRealtimeEvent,
-  })
+  // Same live-update path as the web app; desktop adds OS notifications on top.
+  useRealtimeSync(workspaceId, { onEvent: handleRealtimeEvent })
 
   useEffect(() => {
     if (workspaceQuery.data) {
       setCurrentWorkspace(workspaceQuery.data)
+      if (currentUserId) rememberLastWorkspace(currentUserId, workspaceQuery.data.slug)
     }
-  }, [setCurrentWorkspace, workspaceQuery.data])
+  }, [currentUserId, setCurrentWorkspace, workspaceQuery.data])
 
   if (workspaceQuery.isLoading || (workspaceQuery.data && currentWorkspace?.id !== workspaceQuery.data.id)) {
     return (
@@ -91,6 +93,12 @@ export function SupportWorkspacePage() {
         <SidebarInset className="relative min-w-0 overflow-hidden">
           <SupportInboxLayout />
         </SidebarInset>
+        {/* Tasks, deals and contacts open over the inbox; see DesktopNavigationGuard. */}
+        <GlobalTaskPanel workspaceId={workspaceId} />
+        {/* Results open through DesktopNavigationGuard: conversations here, tasks in the panel, the rest in the browser. */}
+        <WorkspaceCommandSearch />
+        <GlobalDealPanel workspaceId={workspaceId} />
+        <DesktopContactPanel />
       </SidebarProvider>
       </div>
     </div>
