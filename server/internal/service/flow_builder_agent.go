@@ -11,8 +11,10 @@ import (
 
 func flowBuilderContextSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-		"include_agent_options": map[string]any{"type": "boolean"},
-		"repository_id":         map[string]any{"type": "string"},
+		"include_agent_options": map[string]any{"type": "boolean", "description": "Only for explicit agent customization. Omit on initial setup."},
+		"repository_id":         map[string]any{"type": "string", "description": "Look up branches only when needed."},
+		"query":                 map[string]any{"type": "string", "description": "Filter template choices, branches, tools or skills by name."},
+		"offset":                map[string]any{"type": "integer", "minimum": 0, "description": "Continue from a returned next_offset."},
 	}}
 }
 

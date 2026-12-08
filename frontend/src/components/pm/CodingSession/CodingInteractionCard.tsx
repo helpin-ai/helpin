@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown02Icon, ArrowUp02Icon, CheckmarkCircle02Icon, ExpandIcon, File01Icon, GitCommitIcon, SecurityCheckIcon } from '@/lib/icons';
 
+import { CancelRunAction, type RunCancellation } from '@/components/agents/CancelRunAction';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -21,6 +22,7 @@ import { MarkdownContent } from './MarkdownContent';
 interface Props {
   interaction: CodingSessionInteraction;
   acting: string | null;
+  cancellation?: RunCancellation;
   onResolve: (interactionId: string, responsePayload: Record<string, unknown>, followupMessage?: string) => void;
   compact?: boolean;
   availablePreviewPanelKey?: string | null;
@@ -41,14 +43,15 @@ export function CodingInteractionCard(props: Props) {
   return <CodingInteractionCardContent key={props.interaction.interaction_id} {...props} />;
 }
 
-function CodingInteractionCardContent({ interaction, acting, onResolve, compact = false, availablePreviewPanelKey, attachedPreview, onViewPreview }: Props) {
+function CodingInteractionCardContent({ interaction, acting, onResolve, cancellation, compact = false, availablePreviewPanelKey, attachedPreview, onViewPreview }: Props) {
   const [questionAnswers, setQuestionAnswers] = useState<Record<string, QuestionAnswerState>>({});
   const [followupMessage, setFollowupMessage] = useState('');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedFindingIDs, setSelectedFindingIDs] = useState<string[]>([]);
   const [approvalPreviewExpanded, setApprovalPreviewExpanded] = useState(false);
 
-  const isBusy = acting !== null;
+  const isBusy = acting !== null || Boolean(cancellation?.pending);
+  const cancelAction = <CancelRunAction cancellation={cancellation} disabled={isBusy} />;
   const requestPayload = interaction.request_payload ?? {};
 
   if (interaction.interaction_kind === 'request_user_input') {
@@ -142,6 +145,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
             })}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
+            {cancelAction}
             {showStepper ? (
               <Button
                 size="sm"
@@ -241,6 +245,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
             })}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
+            {cancelAction}
             {showStepper ? (
               <Button
                 size="sm"
@@ -391,6 +396,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
           disabled={isBusy}
         />
         <div className="mt-4 flex flex-wrap gap-2">
+          {cancelAction}
           <Button
             size="sm"
             className={approveButtonClassName}
@@ -501,6 +507,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
           className="mt-5 flex flex-wrap gap-2 border-t border-border/60 pt-4"
           data-coding-session-approval-actions
         >
+          {cancelAction}
           <Button
             size="sm"
             className={approveButtonClassName}
@@ -546,6 +553,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
           compact={compact}
         />
         <div className="mt-4 flex flex-wrap gap-2">
+          {cancelAction}
           <Button
             size="sm"
             disabled={isBusy}
@@ -598,6 +606,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
           disabled={isBusy}
         />
         <div className="mt-4 flex flex-wrap gap-2">
+          {cancelAction}
           {decisions.map((decision) => (
             <Button
               key={decision}
@@ -625,6 +634,7 @@ function CodingInteractionCardContent({ interaction, acting, onResolve, compact 
       <pre className="overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-100">
         {JSON.stringify(interaction.request_payload, null, 2)}
       </pre>
+      {cancelAction}
     </InteractionShell>
   );
 }

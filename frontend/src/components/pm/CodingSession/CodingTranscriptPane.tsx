@@ -27,6 +27,7 @@ import type { CodingSessionComposerState } from './codingSessionComposer';
 import type { PublishedPreview } from '@/components/pm/runPreviews';
 import { AgentLiveStatus } from '@/components/agents/dock/AgentLiveStatus';
 import { resolveAgentLiveProgress } from '@/components/agents/dock/agentProgress';
+import { CancelRunAction, type RunCancellation } from '@/components/agents/CancelRunAction';
 import { CodingInteractionCard } from './CodingInteractionCard';
 import { CodingReviewHistoryPanel, type CodingReviewHistoryItem } from './CodingReviewHistoryPanel';
 import {
@@ -70,6 +71,7 @@ export function CodingTranscriptPane({
   attachedPreview,
   onViewPreview,
   onApproveRun,
+  cancellation,
   onResolveInteraction,
 }: {
   promptArtifact?: AgentRunArtifact | null;
@@ -92,6 +94,7 @@ export function CodingTranscriptPane({
   attachedPreview?: PublishedPreview | null;
   onViewPreview?: (panelKey: string) => void;
   onApproveRun?: () => void;
+  cancellation?: RunCancellation;
   onResolveInteraction?: (interactionId: string, responsePayload: Record<string, unknown>, followupMessage?: string) => void;
 }) {
   const timelineView = useDockStore(state => state.transcriptView === 'timeline');
@@ -457,6 +460,7 @@ export function CodingTranscriptPane({
           attachedPreview={attachedPreview ?? null}
           reviewArtifacts={reviewArtifacts}
           onViewPreview={onViewPreview}
+          cancellation={cancellation}
           onApproveRun={onApproveRun}
           onResolveInteraction={onResolveInteraction ?? (() => {})}
         />
@@ -538,6 +542,7 @@ function InterruptionOverlay({
   onViewPreview,
   reviewArtifacts,
   onApproveRun,
+  cancellation,
   onResolveInteraction,
 }: {
   session: CodingSession | null;
@@ -548,6 +553,7 @@ function InterruptionOverlay({
   reviewArtifacts: CodingReviewHistoryItem[];
   onViewPreview?: (panelKey: string) => void;
   onApproveRun?: () => void;
+  cancellation?: RunCancellation;
   onResolveInteraction: (interactionId: string, responsePayload: Record<string, unknown>, followupMessage?: string) => void;
 }) {
   return (
@@ -578,7 +584,8 @@ function InterruptionOverlay({
                 Approve this run to let the agent begin.
               </p>
             </div>
-            <Button size="sm" onClick={onApproveRun} disabled={!onApproveRun || acting !== null}>
+            <CancelRunAction cancellation={cancellation} disabled={acting !== null} />
+            <Button size="sm" onClick={onApproveRun} disabled={!onApproveRun || acting !== null || cancellation?.pending}>
               {acting === 'approve-run' ? 'Approving…' : 'Approve'}
             </Button>
           </div>
@@ -608,6 +615,7 @@ function InterruptionOverlay({
       {activeInteraction ? (
         <CodingInteractionCard
           interaction={activeInteraction}
+          cancellation={cancellation}
           acting={acting}
           onResolve={onResolveInteraction}
           availablePreviewPanelKey={availablePreviewPanelKey}

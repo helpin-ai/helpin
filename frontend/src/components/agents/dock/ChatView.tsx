@@ -32,6 +32,7 @@ import { DockTranscript, type DockMessageSubmission } from './DockTranscript';
 import { DockPlanConfirmCard } from './DockPlanConfirmCard';
 import { ExecutionStrip } from './ExecutionStrip';
 import { PendingInteractionCard } from './PendingInteractionCard';
+import type { RunCancellation } from '../CancelRunAction';
 import { DockInteractionLayer } from './DockInteractionLayer';
 import { CodingPlanPanel } from '@/components/pm/CodingSession/CodingPlanPanel';
 import type { AskAgentAvatarState } from '@/components/agents/AskAgentAvatar';
@@ -70,7 +71,7 @@ export interface ChatTaskSurface {
   onDetailChange?: (detail: DockChatDetail | null) => void;
   onError?: (error: unknown) => boolean;
   renderPreview?: (detail: DockChatDetail | null, interaction: CodingSessionInteraction | null, insert: (message: string) => void) => ReactNode;
-  renderInteraction?: (interaction: CodingSessionInteraction, detail: DockChatDetail | null, resolve: (interactionId: string, payload: { response_payload: Record<string, unknown>; followup_message?: string }) => Promise<{error: string | null}>) => ReactNode;
+  renderInteraction?: (interaction: CodingSessionInteraction, detail: DockChatDetail | null, resolve: (interactionId: string, payload: { response_payload: Record<string, unknown>; followup_message?: string }) => Promise<{error: string | null}>, cancellation: RunCancellation) => ReactNode;
 }
 
 interface ChatViewProps {
@@ -642,7 +643,7 @@ export function ChatView({
   const steeringBusy = useRef(false);
   const canSteer = steering.canSteer && !readOnly && !stopping && !pausing && !resuming
     && !['pausing', 'resuming', 'cancelling'].includes(run?.execution_stage ?? '');
-  const effectiveInteraction = readOnly || run?.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
+  const effectiveInteraction = readOnly || (run && !runActive) || run?.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
   const dockConfirm = effectiveInteraction ? parseDockPlanConfirm(effectiveInteraction.request_payload) : null;
   const composer = resolveDockComposerState(
     run ? { status: run.status, pause_reason: run.pause_reason } : null,
@@ -845,7 +846,7 @@ export function ChatView({
 
   const canPause = run?.status === 'queued' || run?.status === 'running';
   const canResume = run?.status === 'paused' && run.pause_reason === 'manual';
-  const canStop = runActive && (canPause || canResume);
+  const canStop = runActive && (canPause || canResume || run?.pause_reason === 'human_input' || run?.pause_reason === 'human_approval');
   const pausePending = pausing || run?.execution_stage === 'pausing';
   const resumePending = resuming || run?.execution_stage === 'resuming';
   const cancellationPending = stopping || run?.execution_stage === 'cancelling';
@@ -875,10 +876,10 @@ export function ChatView({
     }
   }, [chatId, resumePending, refetch, refreshDetail, workspaceId]);
   const handleStop = useCallback(async () => {
-    if (!chatId || cancellationPending) return;
+    if (!chatId || !run?.id || cancellationPending) return;
     setStopping(true);
     try {
-      const res = await dockChatService.cancelChatRun(workspaceId, chatId);
+      const res = await dockChatService.cancelChatRun(workspaceId, chatId, run.id);
       if (res.error) {
         toast.error(res.error);
         return;
@@ -890,7 +891,9 @@ export function ChatView({
     } finally {
       setStopping(false);
     }
-  }, [cancellationPending, chatId, refetch, refreshDetail, workspaceId]);
+  }, [cancellationPending, chatId, refetch, refreshDetail, run?.id, workspaceId]);
+
+  const cancellation = { onCancel: handleStop, pending: cancellationPending };
 
   const initialTaskSent = useRef(false);
   useEffect(() => {
@@ -1027,8 +1030,9 @@ export function ChatView({
     <DockInteractionLayer
       active={active}
       interactionId={effectiveInteraction?.interaction_id}
-      prompt={effectiveInteraction && <TaskSurfaceInteraction surface={taskSurface} interaction={effectiveInteraction} detail={detail} onResolve={resolveInteraction} fallback={dockConfirm ? (
+      prompt={effectiveInteraction && <TaskSurfaceInteraction surface={taskSurface} interaction={effectiveInteraction} detail={detail} onResolve={resolveInteraction} cancellation={cancellation} fallback={dockConfirm ? (
         <DockPlanConfirmCard
+          cancellation={cancellation}
           payload={dockConfirm}
           workspaceId={workspaceId}
           onDecision={(decision, note) => resolveInteraction(effectiveInteraction.interaction_id, {
@@ -1040,6 +1044,7 @@ export function ChatView({
           workspaceId={workspaceId}
           runId={run.id}
           interaction={effectiveInteraction}
+          cancellation={cancellation}
           resolve={resolveInteraction}
           onResolved={() => {
             clearPendingInteraction(effectiveInteraction.interaction_id);
@@ -1294,12 +1299,13 @@ function TaskSurfacePreview({render,detail,interaction,onChange}: {
   return render(detail,interaction,onChange);
 }
 
-function TaskSurfaceInteraction({surface,detail,interaction,onResolve,fallback}: {
+function TaskSurfaceInteraction({surface,detail,interaction,onResolve,cancellation,fallback}: {
   surface?: ChatTaskSurface;
   detail: DockChatDetail | null;
   interaction: CodingSessionInteraction;
   onResolve: Parameters<NonNullable<ChatTaskSurface['renderInteraction']>>[2];
+  cancellation: RunCancellation;
   fallback: ReactNode;
 }) {
-  return surface?.renderInteraction?.(interaction,detail,onResolve) ?? fallback;
+  return surface?.renderInteraction?.(interaction,detail,onResolve,cancellation) ?? fallback;
 }

@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
+import { AskAgentsDock } from "@/components/agents/AskAgentsDock";
+import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { FlowBuilderDrawer } from "@/components/automation/FlowBuilderDrawer";
 import { useAuthStore } from "@/stores/authStore";
 import type {
@@ -15,7 +17,11 @@ import "@/index.css";
 
 if (import.meta.env.MODE !== "test")
   throw new Error("This fixture is only available to browser tests");
-installFlowBuilderFixture();
+const questionFixture = new URLSearchParams(location.search).has("questions");
+installFlowBuilderFixture(questionFixture);
+if (questionFixture) {
+  useWorkspaceStore.setState({ currentWorkspace: { id: "preview-workspace", name: "Example", slug: "example" } as never });
+}
 useAuthStore.setState({
   user: { id: "preview-user", full_name: "You" } as never,
   loading: false,
@@ -64,6 +70,7 @@ createRoot(document.getElementById("root")!).render(
   >
     <TooltipProvider>
       <FlowBuilderTestHarness />
+      {questionFixture && <AskAgentsDock />}
     </TooltipProvider>
   </QueryClientProvider>,
 );

@@ -454,7 +454,7 @@ export function AskAgentsDock({
   }, [activeChatId, activeRunId, collapsed, embedded, tab]);
 
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || hiddenByModal) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target;
       const editable = target instanceof Element
@@ -473,10 +473,10 @@ export function AskAgentsDock({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [closeDock, collapsed, embedded, newChat, openDock]);
+  }, [closeDock, collapsed, embedded, hiddenByModal, newChat, openDock]);
 
   useEffect(() => {
-    if (embedded || collapsed) return;
+    if (embedded || collapsed || hiddenByModal) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !panelRef.current) return;
       const focusable = Array.from(panelRef.current.querySelectorAll<HTMLElement>(
@@ -499,7 +499,7 @@ export function AskAgentsDock({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [collapsed, embedded]);
+  }, [collapsed, embedded, hiddenByModal]);
 
   useEffect(() => {
     if (embedded || collapsed) return;
@@ -649,6 +649,7 @@ export function AskAgentsDock({
   return createPortal(
     <div
       data-helpin-dock="true"
+      inert={hiddenByModal}
       aria-hidden={hiddenByModal || undefined}
       className={cn('agent-dock-root fixed inset-0 z-[60]', hiddenByModal && 'pointer-events-none opacity-0')}
     >

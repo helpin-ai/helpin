@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { SecurityCheckIcon } from '@/lib/icons';
 
 import { PendingInteractionCard } from '@/components/agents/dock/PendingInteractionCard';
@@ -14,6 +15,7 @@ interface AIRunApprovalCardProps {
   conversationId: string;
   /** Discover approvals only while the conversation is AI-handled. */
   enabled: boolean;
+  canCancel: boolean;
 }
 
 const EMPTY_RESULT = { run_id: '', interactions: [] as CodingSessionInteraction[] };
@@ -26,8 +28,9 @@ type ApprovalEventDetail = Partial<WSEvent> & { status?: string; update_kind?: s
  * the message thread so pending approvals are visible without opening the run
  * sheet.
  */
-export function AIRunApprovalCard({ workspaceId, conversationId, enabled }: AIRunApprovalCardProps) {
+export function AIRunApprovalCard({ workspaceId, conversationId, enabled, canCancel }: AIRunApprovalCardProps) {
   const queryClient = useQueryClient();
+  const [cancellingRun, setCancellingRun] = useState<string | null>(null);
   const polling = useRealtimeFallbackPolling(enabled && !!workspaceId && !!conversationId);
   const queryKey = useMemo(() => ['support', workspaceId, 'conversations', conversationId, 'ai-run-interactions'], [workspaceId, conversationId]);
   const runState = useRef<{ workspaceId: string; conversationId: string; id: string; status: string } | null>(null);
@@ -138,6 +141,19 @@ export function AIRunApprovalCard({ workspaceId, conversationId, enabled }: AIRu
     }));
   if (!enabled || !data?.run_id || pending.length === 0) return null;
 
+  const runId = data.run_id;
+  async function cancelRun() {
+    setCancellingRun(runId);
+    try {
+      const result = await supportService.cancelAIRun(workspaceId, conversationId, runId);
+      if (result.error) throw new Error(result.error);
+      await refetch();
+    } catch (error) {
+      setCancellingRun(null);
+      toast.error(error instanceof Error ? error.message : 'Could not cancel the run');
+    }
+  }
+
   return (
     <Card className="mx-4 mt-2 space-y-2 border-amber-500/40 bg-amber-500/5 p-3">
       <div className="flex items-center gap-2">
@@ -148,7 +164,8 @@ export function AIRunApprovalCard({ workspaceId, conversationId, enabled }: AIRu
         <PendingInteractionCard
           key={interaction.interaction_id}
           workspaceId={workspaceId}
-          runId={data.run_id}
+          runId={runId}
+          cancellation={canCancel ? { onCancel: cancelRun, pending: cancellingRun === runId } : undefined}
           interaction={interaction}
           onResolved={() => void refetch()}
           resolve={async (interactionId, payload) => {

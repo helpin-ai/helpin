@@ -444,6 +444,10 @@ export const supportService = {
     api.get<{ run_id: string; interactions: import('@/lib/pmTypes').CodingSessionInteraction[] }>(
       `/support/inbox/conversations/${conversationId}/ai-run/interactions${qs(workspaceId)}`,
     ),
+  cancelAIRun: (workspaceId: string, conversationId: string, runId: string) =>
+    api.post<import('@/lib/pmTypes').AgentRun>(
+      `/support/inbox/conversations/${conversationId}/ai-run/${runId}/cancel${qs(workspaceId)}`, {},
+    ),
   resolveAIRunInteraction: (
     workspaceId: string,
     conversationId: string,

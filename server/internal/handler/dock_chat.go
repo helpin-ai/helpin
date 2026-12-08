@@ -278,6 +278,10 @@ func (h *DockChatHandler) CancelChatRun(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if expected := r.URL.Query().Get("run_id"); expected != "" && expected != run.ID {
+		writeError(w, http.StatusConflict, "the active chat run has changed")
+		return
+	}
 	cancelled, err := h.agentService.CancelRun(r.Context(), getWorkspaceID(r), run.ID, middleware.GetUserID(r.Context()))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

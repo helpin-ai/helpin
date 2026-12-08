@@ -365,6 +365,8 @@ export function CodingSessionSurface({
     }
   }, [load]);
 
+  const cancelRun = () => void runAction('cancel', () => codingSessionService.cancel(workspaceId, activeSessionId));
+
   const resolveInteraction = useCallback(async (
     interactionId: string,
     responsePayload: Record<string, unknown>,
@@ -524,7 +526,7 @@ export function CodingSessionSurface({
         onRefresh={() => void load()}
         refreshing={loading}
         acting={acting}
-        onCancelRun={() => void runAction('cancel', () => codingSessionService.cancel(workspaceId, activeSessionId))}
+        onCancelRun={cancelRun}
       />
 
       {canSuggestHandoff && session?.delivery_mode !== 'preview' && completedSessionAgent && completedPersonaKeys ? (
@@ -613,6 +615,7 @@ export function CodingSessionSurface({
           availablePreviewPanelKey={approvalPreviewPanelKey}
           attachedPreview={approvalPreview}
           onViewPreview={handleViewPreview}
+          cancellation={session && ['queued', 'running', 'paused'].includes(session.status) ? { onCancel: cancelRun, pending: acting === 'cancel' || session.execution_stage === 'cancelling' } : undefined}
           onApproveRun={() => void approveRunGate()}
           onResolveInteraction={(interactionId, responsePayload, followupMessage) => void resolveInteraction(interactionId, responsePayload, followupMessage)}
         />

@@ -106,6 +106,21 @@ func TestDockEventListsSnapshotOptOutPreservesAccess(t *testing.T) {
 	}
 }
 
+func TestCancelChatRunRejectsStalePrompt(t *testing.T) {
+	h, db := newDockEventsTestHandler(t)
+	req := newDockEventsRequest(t, "chat", "run_id=previous", "ws-1", "owner")
+	req.Method = http.MethodPost
+	recorder := httptest.NewRecorder()
+	h.CancelChatRun(recorder, req)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want conflict: %s", recorder.Code, recorder.Body.String())
+	}
+	var status string
+	if err := db.Table("agent_runs").Where("id = ?", "chat-run").Pluck("status", &status).Error; err != nil || status != "paused" {
+		t.Fatalf("current run status = %q, err = %v", status, err)
+	}
+}
+
 func newDockEventsTestHandler(t *testing.T) (*DockChatHandler, *gorm.DB) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:dock_events_%d?mode=memory&cache=shared", time.Now().UnixNano())), &gorm.Config{})

@@ -3,14 +3,17 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RunCancellation } from '@/components/agents/CancelRunAction';
 import { AIRunApprovalCard } from '../AIRunApprovalCard';
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore';
 
-const mocks = vi.hoisted(() => ({ listAIRunInteractions: vi.fn(), resolveAIRunInteraction: vi.fn() }));
+const mocks = vi.hoisted(() => ({ listAIRunInteractions: vi.fn(), resolveAIRunInteraction: vi.fn(), cancelAIRun: vi.fn() }));
 vi.mock('@/lib/services/supportService', () => ({ supportService: mocks }));
 vi.mock('@/lib/icons', () => ({ SecurityCheckIcon: () => null }));
 vi.mock('@/components/agents/dock/PendingInteractionCard', () => ({
-  PendingInteractionCard: ({ interaction }: { interaction: { interaction_id: string } }) => <span>{interaction.interaction_id}</span>,
+  PendingInteractionCard: ({ interaction, cancellation }: { interaction: { interaction_id: string }; cancellation?: RunCancellation }) => (
+    <div>{interaction.interaction_id}{cancellation && <button onClick={cancellation.onCancel} disabled={cancellation.pending}>Cancel run</button>}</div>
+  ),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -32,8 +35,8 @@ let container: HTMLDivElement;
 let client: QueryClient;
 let visible: boolean;
 let online: boolean;
-async function mount(enabled = true) {
-  await act(async () => root.render(<QueryClientProvider client={client}><AIRunApprovalCard workspaceId="ws-1" conversationId="conv-1" enabled={enabled} /></QueryClientProvider>));
+async function mount(enabled = true, canCancel = true) {
+  await act(async () => root.render(<QueryClientProvider client={client}><AIRunApprovalCard workspaceId="ws-1" conversationId="conv-1" enabled={enabled} canCancel={canCancel} /></QueryClientProvider>));
   await tick(1);
 }
 async function tick(ms = 250) {
@@ -61,6 +64,17 @@ afterEach(() => {
 });
 
 describe('AI run approval recovery', () => {
+  it('cancels the displayed run and disables the prompt while cancellation settles', async () => {
+    mocks.listAIRunInteractions.mockResolvedValue(response('run-1', true));
+    mocks.cancelAIRun.mockResolvedValue({ data: { id: 'run-1', execution_stage: 'cancelling' }, error: null });
+    await mount(true, false);
+    expect(container.querySelector('button')).toBeNull();
+    await mount();
+    await act(async () => container.querySelector('button')!.click());
+    expect(mocks.cancelAIRun).toHaveBeenCalledWith('ws-1', 'conv-1', 'run-1');
+    expect(container.querySelector('button')?.disabled).toBe(true);
+  });
+
   it('does not keep polling a conversation without an active run', async () => {
     mocks.listAIRunInteractions.mockResolvedValue({ data: null, error: 'no run', status: 404 });
     await mount();

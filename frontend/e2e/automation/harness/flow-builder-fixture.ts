@@ -18,7 +18,7 @@ export const fixtureFlow = {
   created_at: now(),
   updated_at: now(),
 };
-export function installFlowBuilderFixture() {
+export function installFlowBuilderFixture(questionFixture: boolean) {
   const nativeFetch = window.fetch.bind(window);
   let serial = 0;
   const chats = new Map<
@@ -28,6 +28,7 @@ export function installFlowBuilderFixture() {
       state: FlowBuilderState;
       messages: AgentRunMessage[];
       events: CodingSessionEvent[];
+      cancelled: boolean;
       pause: string;
       turn: number;
       editing: boolean;
@@ -98,6 +99,7 @@ export function installFlowBuilderFixture() {
         state,
         messages: [],
         events: [],
+        cancelled: false,
         pause: "awaiting_user_message",
         turn: 0,
         editing: !!body.flow_id,
@@ -105,6 +107,9 @@ export function installFlowBuilderFixture() {
       });
       return send(chat);
     }
+    if (path === "/dock/chats") return send({ chats: Array.from(chats.values(), c => c.chat) });
+    if (path === "/dock/pins") return send({ chats: [], runs: [] });
+    if (path === "/dock/runs") return send({ runs: [] });
     const id = path.match(/\/dock\/chats\/([^/]+)/)?.[1];
     const c = id ? chats.get(id) : undefined;
     if (!c) return send([]);
@@ -118,7 +123,7 @@ export function installFlowBuilderFixture() {
       target_id: "preview-workspace",
       runtime_kind: "native_sdk",
       invocation_mode: "interactive",
-      status: "paused",
+      status: c.cancelled ? "cancelled" : "paused",
       pause_reason: c.pause,
       created_at: now(),
       updated_at: now(),
@@ -207,7 +212,21 @@ export function installFlowBuilderFixture() {
           "assistant",
           "This flow runs **Code Reviewer** when **a pull request opens** in **acme/web-app** targeting **main**. It is currently **active**.\n\nWhat would you like to change?",
         );
-      else if (c.turn === 1) {
+      else if (c.turn === 1 && questionFixture) {
+        c.pause = "human_input";
+        event("interaction.requested", {
+          interaction_id: "setup-questions",
+          request_schema_version: "helpin.v1",
+          interaction_kind: "request_user_input",
+          status: "pending",
+          request_payload: {
+            questions: [
+              { id: "repo", question: "Which repository?", options: [{ label: "Example repo" }] },
+              { id: "space", question: "Which Docs space?", options: [{ label: "Engineering" }] },
+            ],
+          },
+        });
+      } else if (c.turn === 1) {
         // A validation probe can persist before all questions are answered.
         c.state.draft = { ...fixtureFlow, description: "Validation probe." };
         c.state.revision = "probe-revision";
@@ -220,6 +239,17 @@ export function installFlowBuilderFixture() {
     if (path.endsWith("/title")) return send(c.chat);
     if (path.endsWith("/run/events"))
       return send({ events: c.events, next_sequence_no: c.events.length });
+    if (path.endsWith("/run/interactions")) {
+      return send({ interactions: [] });
+    }
+    if (path.endsWith("/run/cancel") && init?.method === "POST") {
+      if (url.searchParams.get("run_id") !== c.runId) return new Response(null, { status: 409 });
+      c.cancelled = true;
+      c.pause = "none";
+      const pending = c.events.filter(e => e.type === "interaction.requested").at(-1)!;
+      event("interaction.cancelled", { ...pending.payload, status: "cancelled" });
+      return send(run());
+    }
     if (path.endsWith("/resolve")) {
       const pending = c.events
         .filter((e) => e.type === "interaction.requested")
@@ -243,7 +273,7 @@ export function installFlowBuilderFixture() {
         );
       } else {
         c.turn++;
-        message("user", body.followup_message || "Make changes");
+        if (body.followup_message) message("user", body.followup_message);
         propose(body.followup_message || "");
       }
       return send(payload);

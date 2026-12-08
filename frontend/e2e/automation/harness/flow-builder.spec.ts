@@ -90,3 +90,38 @@ for (const mode of ['custom', 'template']) {
     await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   });
 }
+
+for (const stage of ['input', 'approval', 'save']) {
+  test(`multi-question flow stays in the drawer through ${stage}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${path}?mode=template&questions`, { waitUntil: 'domcontentloaded' });
+    const sheet = page.locator('[data-slot="sheet-content"]');
+    const dock = page.locator('[data-helpin-dock]');
+    await expect(sheet.getByText('Question 1 of 2')).toBeVisible();
+    await expect(dock).toHaveAttribute('inert', '');
+    const dockReceivesClicks = await dock.locator('.agent-dock-trigger').evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return Boolean(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('[data-helpin-dock]'));
+    });
+    expect(dockReceivesClicks).toBe(false);
+    await sheet.getByRole('button', { name: 'Example repo' }).click();
+    await sheet.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(sheet.getByText('Question 2 of 2')).toBeVisible();
+    if (stage !== 'input') {
+      await sheet.getByRole('button', { name: 'Engineering' }).click();
+      await sheet.getByRole('button', { name: 'Submit answers' }).click();
+      await expect(sheet.getByRole('button', { name: 'Yes, create flow' })).toBeVisible();
+    }
+    if (stage === 'save') {
+      await sheet.getByRole('button', { name: 'Yes, create flow' }).click();
+      await expect(sheet.getByRole('button', { name: 'Done' })).toBeVisible();
+      return;
+    }
+    await sheet.getByRole('button', { name: 'Cancel run', exact: true }).click();
+    await expect(sheet.getByRole('dialog', { name: 'Agent needs your response' })).toHaveCount(0);
+    const detail = await page.evaluate(async () => (await fetch('/api/dock/chats/preview-chat-1')).json());
+    expect(detail.run.status).toBe('cancelled');
+    expect(detail.chat.flow_builder.created_flow_id).toBeUndefined();
+    await expect(sheet).toBeVisible();
+  });
+}

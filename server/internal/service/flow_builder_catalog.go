@@ -50,6 +50,12 @@ type flowBuilderCatalog struct {
 }
 
 func (s *DockChatService) flowCatalog(ctx context.Context, chat *model.DockChat, actor *authorization.Actor) (flowBuilderCatalog, error) {
+	return s.loadFlowCatalog(ctx, chat, actor, false)
+}
+
+// Setup reads only the reference types used by the selected template. Preview
+// and save use the full catalog for authoritative validation.
+func (s *DockChatService) loadFlowCatalog(ctx context.Context, chat *model.DockChat, actor *authorization.Actor, templateSetup bool) (flowBuilderCatalog, error) {
 	c := flowBuilderCatalog{WorkspaceID: chat.WorkspaceID, Timezone: "UTC", SourceRule: chat.FlowBuilder.SourceRule}
 	workspace, err := s.commandService.workspaceRepo.GetByID(ctx, chat.WorkspaceID)
 	if err != nil {
@@ -69,29 +75,6 @@ func (s *DockChatService) flowCatalog(ctx context.Context, chat *model.DockChat,
 	now := time.Now().In(location)
 	_, offset := now.Zone()
 	c.UTCOffsetMinutes, c.CurrentTime = offset/60, now.Format(time.RFC3339)
-	agents, err := s.agentService.ListAgentsForActor(ctx, chat.WorkspaceID, actor)
-	if err != nil {
-		return c, err
-	}
-	for _, a := range agents {
-		c.Agents = append(c.Agents, flowBuilderAgent{ID: a.ID, Name: a.Name, Targets: parseJSONStringSlice(a.AllowedTargets), PresetKey: a.PresetKey, SourcePresetKey: a.SourcePresetKey})
-	}
-	repos, err := s.flowBuilder.engine.gitService.ListRepositories(ctx, chat.WorkspaceID)
-	if err != nil {
-		return c, err
-	}
-	for _, r := range repos {
-		c.Repositories = append(c.Repositories, flowBuilderRepository{r.ID, r.FullName})
-	}
-	c.Workflows, err = s.flowBuilder.engine.workflowRepo.ListByWorkspace(ctx, chat.WorkspaceID)
-	if err != nil {
-		return c, err
-	}
-	c.Teams, err = s.commandService.workspaceRepo.ListTeams(ctx, chat.WorkspaceID)
-	if err != nil {
-		return c, err
-	}
-	c.SemanticConditions = s.flowBuilder.engine.jevDecisions.SemanticConditionAvailability(chat.WorkspaceID).Available
 	if chat.FlowBuilder.TemplateKey != "" {
 		tmpl, ok := s.flowBuilder.registry.Get(chat.FlowBuilder.TemplateKey)
 		if !ok {
@@ -99,6 +82,46 @@ func (s *DockChatService) flowCatalog(ctx context.Context, chat *model.DockChat,
 		}
 		c.Template = &tmpl
 	}
+	needs := func(kinds ...string) bool {
+		return !templateSetup || c.Template == nil || slices.ContainsFunc(c.Template.Inputs, func(input flowtemplates.Input) bool {
+			return slices.Contains(kinds, input.Type)
+		})
+	}
+	if needs("agent") {
+		agents, err := s.agentService.ListAgentsForActor(ctx, chat.WorkspaceID, actor)
+		if err != nil {
+			return c, err
+		}
+		for _, a := range agents {
+			if templateSetup && c.Template != nil && c.Template.Agent.PickExisting != nil &&
+				c.Template.Agent.PickExisting.Constraints.ValidateAgent(&a) != nil {
+				continue
+			}
+			c.Agents = append(c.Agents, flowBuilderAgent{ID: a.ID, Name: a.Name, Targets: parseJSONStringSlice(a.AllowedTargets), PresetKey: a.PresetKey, SourcePresetKey: a.SourcePresetKey})
+		}
+	}
+	if needs("repository", "branch") {
+		repos, err := s.flowBuilder.engine.gitService.ListRepositories(ctx, chat.WorkspaceID)
+		if err != nil {
+			return c, err
+		}
+		for _, r := range repos {
+			c.Repositories = append(c.Repositories, flowBuilderRepository{r.ID, r.FullName})
+		}
+	}
+	if needs("workflow", "state", "workflow_state") {
+		c.Workflows, err = s.flowBuilder.engine.workflowRepo.ListByWorkspace(ctx, chat.WorkspaceID)
+		if err != nil {
+			return c, err
+		}
+	}
+	if needs("team") {
+		c.Teams, err = s.commandService.workspaceRepo.ListTeams(ctx, chat.WorkspaceID)
+		if err != nil {
+			return c, err
+		}
+	}
+	c.SemanticConditions = s.flowBuilder.engine.jevDecisions.SemanticConditionAvailability(chat.WorkspaceID).Available
 	return c, nil
 }
 

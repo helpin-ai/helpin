@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { CodingInteractionCard } from '@/components/pm/CodingSession/CodingInteractionCard';
+import { codingSessionService } from '@/lib/services/codingSessionService';
+import type { RunCancellation } from '../CancelRunAction';
 import { agentService } from '@/lib/services/agentService';
 import type { CodingSessionInteraction } from '@/lib/pmTypes';
 
@@ -10,6 +12,7 @@ interface PendingInteractionCardProps {
   interaction: CodingSessionInteraction;
   /** Called after a successful resolve so the caller can refetch run state. */
   onResolved?: () => void;
+  cancellation?: RunCancellation;
   /**
    * Optional resolve override. The dock chat view supplies a chat-scoped
    * resolver (/dock/chats/{id}/interactions/...) so users without PM
@@ -35,6 +38,7 @@ export function PendingInteractionCard({
   interaction,
   onResolved,
   resolve,
+  cancellation,
 }: PendingInteractionCardProps) {
   const [acting, setActing] = useState<string | null>(null);
 
@@ -62,10 +66,23 @@ export function PendingInteractionCard({
     }
   };
 
+  // Delegated runs use the same PM scope as their default interaction resolver.
+  const cancelDelegatedRun = async () => {
+    setActing('cancel');
+    try {
+      const result = await codingSessionService.cancel(workspaceId, runId);
+      if (result.error) { toast.error(result.error); return; }
+      onResolved?.();
+    } finally {
+      setActing(null);
+    }
+  };
+
   return (
     <CodingInteractionCard
       interaction={interaction}
       acting={acting}
+      cancellation={cancellation ?? (resolve ? undefined : { onCancel: cancelDelegatedRun, pending: acting === 'cancel' })}
       onResolve={handleResolve}
       compact
     />

@@ -1355,7 +1355,7 @@ describe('AskAgentsDock', () => {
     });
     await flush();
 
-    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1');
+    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1', 'run-1');
   });
 
   it('pauses an active chat run without cancelling it', async () => {
@@ -1471,7 +1471,7 @@ describe('AskAgentsDock', () => {
     await act(async () => stopButton?.click());
     await flush();
 
-    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1');
+    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1', 'run-1');
   });
 
   it('renders an inline error with retry when sending fails', async () => {
