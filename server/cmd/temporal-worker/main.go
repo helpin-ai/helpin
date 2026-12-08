@@ -717,6 +717,7 @@ func main() {
 	meetingCaptureService := service.NewCRMMeetingService(
 		crmMeetingRepo, nil, nil, recallMeetingProvider, vexaMeetingProvider,
 	).SetCaptureProvider(cfg.CRMMeetingCaptureProvider).
+		SetEntitlementService(editionServices.Entitlements).
 		SetAIUsageMeter(service.NewTokenPricedAIUsageMeter(aiUsageService))
 	meetingActivities := temporalapp.NewCRMMeetingActivities(meetingProcessor).SetCaptureLauncher(meetingCaptureService).SetFollowUpRouter(meetingProcessor)
 

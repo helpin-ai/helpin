@@ -46,6 +46,7 @@ type CRMMeetingService struct {
 	providers        map[string]meetingCaptureProvider
 	captureProvider  string
 	processing       meetingProcessingRunner
+	entitlements     EntitlementPolicy
 	recordingStore   meetingRecordingStore
 	aiUsageMeter     *AIUsageMeter
 	captureScheduler meetingCaptureScheduler
@@ -80,6 +81,12 @@ func (s *CRMMeetingService) SetCaptureProvider(name string) *CRMMeetingService {
 		name = model.CRMMeetingProviderRecall
 	}
 	s.captureProvider = name
+	return s
+}
+
+// SetEntitlementService applies edition policy to custom notetaker names.
+func (s *CRMMeetingService) SetEntitlementService(policy EntitlementPolicy) *CRMMeetingService {
+	s.entitlements = policy
 	return s
 }
 
@@ -360,6 +367,11 @@ func (s *CRMMeetingService) startCaptureLocked(
 	if err != nil {
 		return nil, err
 	}
+	if settings.BotName != model.DefaultMeetingBotName {
+		if err := s.checkBotNamePolicy(ctx, settings, nil); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.preflightCapture(ctx, workspaceID, meetingID, idempotencyKey, provider); err != nil {
 		return nil, err
 	}
@@ -369,7 +381,7 @@ func (s *CRMMeetingService) startCaptureLocked(
 		MeetingURL:      meeting.MeetingURL,
 		Platform:        meeting.Platform,
 		NativeMeetingID: meeting.NativeMeetingID,
-		BotName:         settings.BotName,
+		BotName:         effectiveMeetingBotName(settings),
 		RecordAudio:     meeting.RecordAudio,
 	})
 	if err != nil {
@@ -552,11 +564,38 @@ func (s *CRMMeetingService) GetSettings(ctx context.Context, workspaceID string)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkBotNamePolicy(ctx, settings, nil); err != nil {
+		return nil, err
+	}
 	s.describeCapture(settings)
 	return settings, nil
 }
 
+func (s *CRMMeetingService) checkBotNamePolicy(ctx context.Context, settings *model.CRMMeetingSettings, requested *string) error {
+	if s.entitlements == nil {
+		return nil
+	}
+	err := s.entitlements.RequireFeature(ctx, settings.WorkspaceID, model.EntitlementFeatureCustomNotetakerName)
+	var denied *EntitlementError
+	if !errors.As(err, &denied) {
+		return err
+	}
+	settings.BotNameLocked = true
+	if requested != nil && strings.TrimSpace(*requested) != model.DefaultMeetingBotName {
+		return err
+	}
+	return nil
+}
+
+func effectiveMeetingBotName(settings *model.CRMMeetingSettings) string {
+	if settings.BotNameLocked {
+		return model.DefaultMeetingBotName
+	}
+	return settings.BotName
+}
+
 func (s *CRMMeetingService) describeCapture(settings *model.CRMMeetingSettings) {
+	settings.BotName = effectiveMeetingBotName(settings)
 	settings.CaptureProvider, settings.CaptureConfigured = s.CaptureAvailability()
 }
 
@@ -568,6 +607,9 @@ func (s *CRMMeetingService) UpdateSettings(
 ) (*model.CRMMeetingSettings, error) {
 	settings, err := s.repo.GetSettings(ctx, workspaceID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkBotNamePolicy(ctx, settings, req.BotName); err != nil {
 		return nil, err
 	}
 	applyMeetingSettingsPatch(settings, req)
