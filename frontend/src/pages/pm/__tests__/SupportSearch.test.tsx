@@ -130,6 +130,35 @@ describe('SupportSearchToolbar', () => {
     rendered.cleanup()
   })
 
+  it('drops its own query box and close button inside the unified search page but keeps filters and Apply', () => {
+    routerMocks.search = { q: 'rota', apps: 'support,pm' }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    act(() => {
+      root.render(<SupportSearchPage embedded />)
+    })
+
+    expect(container.querySelector('[data-slot="support-search-primary-row"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Close search"]')).toBeNull()
+    const filterRow = container.querySelector('[data-slot="support-search-filter-row"]')
+    expect(filterRow?.textContent).toContain('Status')
+    const apply = Array.from(filterRow?.querySelectorAll('button') ?? []).find((button) => button.textContent?.trim() === 'Apply')
+    expect(apply).toBeTruthy()
+
+    act(() => apply?.click())
+
+    expect(routerMocks.navigate).toHaveBeenCalledWith({
+      to: '/w/$slug/search',
+      params: { slug: 'test-workspace' },
+      search: expect.objectContaining({ q: 'rota', apps: 'support,pm', type: 'support_conversation', page: 1 }),
+    })
+
+    act(() => root.unmount())
+    container.remove()
+  })
+
   it('does not show the introductory search section before a search is started', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)

@@ -22,6 +22,7 @@ import { useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts';
 import { TeamInboxDialog } from './TeamInboxDialog';
 import { buildSupportInboxSearch, navFilterFromView, normalizeSupportInboxRouteSearch } from '@/lib/supportInboxRouting';
 import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, defaultStatesForNav, parseConversationSortOrder, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, type ConversationStateFilter } from '@/lib/supportInboxFilters';
+import { useSearchCommandStore } from '@/stores/searchCommandStore';
 
 const LazySupportAgentSidebar = lazy(() => import('./SupportAgentSidebar').then((module) => ({ default: module.SupportAgentSidebar })));
 const LazyConversationDetailSidebar = lazy(() => import('./ConversationDetailSidebar').then((module) => ({ default: module.ConversationDetailSidebar })));
@@ -148,17 +149,10 @@ export function SupportInboxLayout() {
     if (!slug) return;
     void navigate({ to: '/w/$slug/settings/inboxes-routing', params: { slug }, search: { tab: 'routing', create_inbox: false } });
   }, [navigate, slug]);
+  const openSearch = useSearchCommandStore((state) => state.openSearch);
   const handleSupportSearchClick = useCallback(() => {
-    if (!slug) return;
-    if (typeof window !== 'undefined') {
-      const returnTo = `${window.location.pathname}${window.location.search}`;
-      const supportPath = `/w/${slug}/support`;
-      if (returnTo.startsWith(supportPath) && !returnTo.startsWith(`${supportPath}/search`)) {
-        window.sessionStorage.setItem(`support-search-return:${slug}`, returnTo);
-      }
-    }
-    void navigate({ to: '/w/$slug/support/search', params: { slug }, search: {} as never });
-  }, [navigate, slug]);
+    openSearch(['support']);
+  }, [openSearch]);
   const handleCloseAgentSidebar = useCallback(() => {
     setDetailSidebarMode('details');
     window.setTimeout(() => {
