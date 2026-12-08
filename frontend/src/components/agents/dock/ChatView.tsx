@@ -13,7 +13,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { AIConnectionSelection } from '@/lib/services/aiConnectionService';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { ArrowRight01Icon, ArrowUp01Icon, Loading01Icon } from '@/lib/icons';
+import { AlertCircleIcon, ArrowRight01Icon, ArrowUp01Icon, Loading01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePageContextState } from '@/components/command-bar/pageContext';
@@ -243,6 +243,7 @@ export function ChatView({
 
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.id === workspaceId ? state.currentWorkspace.slug : undefined);
   const run = detail?.run ?? null;
+  const slackChat = detail?.chat.slack_thread ? detail.chat : null;
   useNotificationView(workspaceId, 'chat', chatId, active);
   useNotificationView(workspaceId, 'run', run?.id, active);
   const executionEnabled = detail?.chat.execution_enabled ?? draftExecutionEnabled;
@@ -1057,6 +1058,12 @@ export function ChatView({
       <div className={`relative flex min-h-0 flex-col ${showIntroComposer ? 'shrink-0' : 'flex-1'}`}>
       <div ref={scrollRef} data-agent-dock-chat-scroll className={`${activityStyles.activityHost} min-h-0 overflow-y-auto ${showIntroComposer ? 'px-5 pb-3 pt-5 sm:px-6' : 'flex-1 px-5 pb-24 pt-3 sm:px-6'}`}>
       <div className="space-y-3">
+        {slackChat?.slack_parent_excerpt && !nextMessagesBefore && (
+          <blockquote className="space-y-1 border-s-2 border-quiet-divider-strong ps-3 text-xs text-quiet-text-secondary">
+            <p className="font-medium">{slackChat.slack_channel_label?.startsWith('#') ? `Earlier in ${slackChat.slack_channel_label}` : 'Earlier in this Slack thread'}</p>
+            <p className="whitespace-pre-wrap break-words">{slackChat.slack_parent_author && <strong className="me-1.5 font-medium text-foreground">{slackChat.slack_parent_author}</strong>}{slackChat.slack_parent_excerpt}</p>
+          </blockquote>
+        )}
         {(detail?.chat.initial_context ?? contextMessage) && <DockContextMessage message={(detail?.chat.initial_context ?? contextMessage)!} compact={hasTranscriptMessages} />}
 		{nextMessagesBefore && (
 		  <div className="flex justify-center">
@@ -1162,7 +1169,16 @@ export function ChatView({
             </div>
           </div>
         )}
-        {taskSurface && run?.status === 'failed' && !sending && (
+        {slackChat && run?.status === 'failed' && !sending && (
+          <div role="alert" className="space-y-1 py-2 text-sm">
+            <p className="flex items-center gap-1.5 font-medium text-destructive">
+              <AlertCircleIcon className="size-4 shrink-0" aria-hidden="true" />
+              {visibleTurn.answered ? 'Agent run failed' : 'Agent failed before answering'}
+            </p>
+            {detail?.slack_failure_reason && <p className="text-quiet-text-secondary">{detail.slack_failure_reason}</p>}
+          </div>
+        )}
+        {taskSurface && !slackChat && run?.status === 'failed' && !sending && (
           <div role="alert" className="flex items-start justify-between gap-3 py-3 text-sm text-destructive">
             <p>The agent couldn’t complete this request. Try sending your message again.</p>
             {run.error_message && (
@@ -1220,7 +1236,7 @@ export function ChatView({
                 voiceIdentity={chatId ?? 'draft'}
                 active={active}
                 mode="conversation"
-                executionPicker={!taskSurface && !coverageContext && (!chatId || (detail && detail.chat.user_id === currentUserId)) ? (
+                executionPicker={!taskSurface && !coverageContext && !slackChat && (!chatId || (detail && detail.chat.user_id === currentUserId)) ? (
                   <DockExecutionPicker
                     enabled={Boolean(executionEnabled)}
                     disabled={executionPickerDisabled}
@@ -1278,7 +1294,7 @@ export function ChatView({
                 pausing={pausePending}
                 onResume={canResume && !cancellationPending ? () => void handleResume() : undefined}
                 resuming={resumePending}
-                placeholder={cancellationPending ? 'Stopping agent…' : pausePending ? 'Pausing agent…' : resumePending ? 'Resuming agent…' : canSteer ? 'Send instructions to this run…' : taskSurface?.placeholder ?? composer.placeholder}
+                placeholder={cancellationPending ? 'Stopping agent…' : pausePending ? 'Pausing agent…' : resumePending ? 'Resuming agent…' : canSteer ? 'Send instructions to this run…' : taskSurface?.placeholder ?? (slackChat && composer.enabled && !effectiveInteraction ? 'Continue privately in Helpin…' : composer.placeholder)}
                 showShortcutHint={showComposerShortcutHint}
               />
           </div>

@@ -3,7 +3,7 @@ import type { StarterSuggestion } from './dock/starterSuggestions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { ArrowDown01Icon, Cancel01Icon, CheckmarkCircle02Icon, CollapseIcon, ExpandIcon, GlobeIcon, LinkSquare01Icon, LockIcon, MoreVerticalIcon, UserGroupIcon } from '@/lib/icons';
+import { ArrowDown01Icon, ArrowUpRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CollapseIcon, ExpandIcon, GlobeIcon, LinkSquare01Icon, LockIcon, MoreVerticalIcon, SlackIcon, UserGroupIcon } from '@/lib/icons';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AskAgentAvatar, type AskAgentAvatarState } from '@/components/agents/AskAgentAvatar';
 import { deriveAskAgentAvatarState } from '@/components/agents/askAgentPresence';
@@ -29,7 +29,8 @@ import { DockRoster } from './dock/DockRoster';
 import { ChatView } from './dock/ChatView';
 import { DockRunView } from './dock/DockRunView';
 import { useAgentRunStream, type AgentRunStreamFetchers } from './dock/useAgentRunStream';
-import { dockRunContext, dockRunTitle, presentDockRun } from './dock/dockPresentation';
+import { dockChatDisplayTitle, dockRunContext, dockRunTitle, presentDockRun } from './dock/dockPresentation';
+import { slackMessageOrigin } from '@/components/support/SlackMessageSource';
 import { buildCodingSessionPath } from '@/lib/codingSessionSurface';
 import { AnimatedDockChatTitle } from './dock/AnimatedDockChatTitle';
 import { usePageContext } from '@/components/command-bar/pageContext';
@@ -881,6 +882,8 @@ function DockPaneHeader({
   const [editingTitle, setEditingTitle] = useState(false);
   const [title, setTitle] = useState(chat?.title ?? '');
   const headerRun = tab === 'agents' ? run : null;
+  const slackChat = tab === 'chats' && chat?.slack_thread ? chat : null;
+  const threadLink = slackMessageOrigin(slackChat?.slack_permalink) ? slackChat?.slack_permalink : undefined;
   const presentation = headerRun ? presentDockRun(headerRun.run.status, headerRun.run.pause_reason, headerRun.attention_kind) : null;
   const fullPath = headerRun ? buildCodingSessionPath(workspaceSlug, headerRun.run.id) : null;
 
@@ -894,7 +897,7 @@ function DockPaneHeader({
   };
 
   return (
-    <header data-dock-header tabIndex={-1} className="flex min-h-[51px] items-center gap-2.5 border-b border-[#f1efea] px-3.5 py-2.5 outline-none dark:border-[#302f2b]">
+    <header data-dock-header tabIndex={-1} className={cn('@container/header flex min-h-[51px] items-center gap-2.5 border-b border-[#f1efea] px-3.5 py-2.5 outline-none dark:border-[#302f2b]', slackChat && 'flex-wrap gap-y-0.5')}>
       {run && tab === 'agents' ? (
         <AgentAvatar name={run.agent.name} presetKey={run.agent.preset_key} iconKey={run.agent.icon_key} className="h-[26px] w-[26px] rounded-[8px] border-0 shadow-none" />
       ) : (
@@ -919,7 +922,7 @@ function DockPaneHeader({
           <span className="block truncate text-[13.5px] font-semibold text-[#1c1b19] dark:text-[#eeeae1]">
             {tab === 'agents'
               ? (run ? dockRunTitle(run) : 'Agent runs')
-              : <AnimatedDockChatTitle title={chat?.title.trim() || chatPlaceholder?.title || 'New chat'} />}
+              : <AnimatedDockChatTitle title={dockChatDisplayTitle(chat, chatPlaceholder?.title || 'New chat')} />}
           </span>
         )}
         {tab === 'agents' && run ? (
@@ -928,18 +931,28 @@ function DockPaneHeader({
           <DockChatVisibilityControl
             chat={chat}
             workspaceName={workspaceName}
-            editable={chat.user_id === currentUserId}
+            editable={!chat.slack_thread && chat.user_id === currentUserId}
             onChange={(visibility) => onUpdateVisibility(chat.id, visibility)}
           />
         ) : (
           <span className="block truncate text-[10.5px] text-[#a5a29b]">{chatPlaceholder?.subtitle || 'Only you can see this'}</span>
         )}
+        {slackChat && !threadLink && <span className="block text-[11px] text-quiet-text-tertiary">Thread link unavailable</span>}
       </span>
       {presentation ? (
         <span className="shrink-0 rounded-full px-2 py-[3px] text-[11px] font-semibold" style={{ backgroundColor: presentation.chipBackground, color: presentation.chipForeground }}>
           {presentation.label}
         </span>
       ) : null}
+      <div className={slackChat ? 'agent-dock-slack-toolbar contents' : 'contents'}>
+      {threadLink && (
+        <a href={threadLink} target="_blank" rel="noopener noreferrer" aria-label="Open Slack thread"
+          title="Open Slack thread" className="inline-flex min-h-8 shrink-0 items-center justify-center gap-1 rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring @max-[370px]/header:size-8">
+          <SlackIcon className="size-3.5" aria-hidden="true" />
+          <span className="hidden @min-[370px]/header:inline">Open Slack thread</span>
+          <ArrowUpRight01Icon className="hidden size-3 @min-[370px]/header:inline" aria-hidden="true" />
+        </a>
+      )}
       <DockTranscriptViewPicker />
       <div data-dock-actions className="flex items-center gap-0.5">
       {fullPath ? (
@@ -991,6 +1004,7 @@ function DockPaneHeader({
         </TooltipTrigger>
         <TooltipContent side="top" className="z-[70]">{closeLabel}</TooltipContent>
       </Tooltip>
+      </div>
       </div>
     </header>
   );

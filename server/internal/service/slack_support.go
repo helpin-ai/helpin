@@ -18,24 +18,42 @@ import (
 )
 
 // Look at the exact parent only. A nearby channel message may refer to a different customer.
-func (s *SlackService) slackReferenceText(ctx context.Context, token string, m slack.Message) (string, error) {
+func (s *SlackService) slackReferenceText(ctx context.Context, token string, m *slack.Message) (string, error) {
 	if m.ThreadTS == "" || m.ThreadTS == m.TS || slackSupportLink.MatchString(m.Text) || slackTaskLink.MatchString(m.Text) || slackTaskKey.MatchString(m.Text) {
 		return m.Text, nil
 	}
-	var page struct{ Messages []slack.Message }
-	params := url.Values{"channel": {m.Destination()}, "latest": {m.ThreadTS}, "inclusive": {"true"}, "limit": {"1"}}
-	if err := s.api.Get(ctx, token, "conversations.history", params, &page); err != nil {
+	parent, err := s.slackParentText(ctx, token, m)
+	if err != nil {
 		slog.WarnContext(ctx, "Slack parent message lookup failed", "error", err)
 		return "", errors.New("I couldn’t read the parent message. Paste the Helpin link in your reply.")
 	}
-	if len(page.Messages) == 1 && page.Messages[0].TS == m.ThreadTS {
-		return page.Messages[0].Text, nil
+	if parent != "" {
+		return parent, nil
 	}
 	return m.Text, nil
 }
 
+func (s *SlackService) slackParentText(ctx context.Context, token string, m *slack.Message) (string, error) {
+	if m.ThreadTS == "" || m.ThreadTS == m.TS {
+		return "", nil
+	}
+	if m.Parent != nil {
+		return m.Parent.Text, nil
+	}
+	var page struct{ Messages []slack.Message }
+	params := url.Values{"channel": {m.Destination()}, "latest": {m.ThreadTS}, "inclusive": {"true"}, "limit": {"1"}}
+	if err := s.api.Get(ctx, token, "conversations.history", params, &page); err != nil {
+		return "", err
+	}
+	m.Parent = &slack.Message{}
+	if len(page.Messages) == 1 && page.Messages[0].TS == m.ThreadTS {
+		m.Parent = &page.Messages[0]
+	}
+	return m.Parent.Text, nil
+}
+
 func (s *SlackService) referencedConversation(ctx context.Context, token string, m slack.Message) (string, error) {
-	text, err := s.slackReferenceText(ctx, token, m)
+	text, err := s.slackReferenceText(ctx, token, &m)
 	if err != nil {
 		return "", err
 	}
@@ -228,7 +246,7 @@ func (s *SlackService) internalSupportAnswer(ctx context.Context, a *model.Suppo
 				}
 			}
 		}
-		return s.agentQuestion(ctx, a, token, m, actor, refs...)
+		return s.agentQuestion(ctx, a, token, route, m, actor, refs...)
 	}
 	ctx, progress := s.startProgress(ctx, token, m, "Reading the support conversation…")
 	defer s.finishProgress(ctx, token, m, progress)

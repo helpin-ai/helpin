@@ -1,5 +1,5 @@
 import type { AgentRunStatus, AgentRunPauseReason } from '@/lib/pmTypes';
-import type { DockRunSummary } from '@/lib/dockTypes';
+import type { DockChat, DockRunSummary } from '@/lib/dockTypes';
 
 export type DockRunGroup = 'needs_you' | 'running' | 'recent';
 export type DockRunTone = 'attention' | 'running' | 'paused' | 'failed' | 'done' | 'cancelled' | 'queued';
@@ -112,4 +112,12 @@ export function relativeDockTime(value?: string | null, now = Date.now()): strin
   if (hours < 24) return `${hours}h`;
   const days = Math.round(hours / 24);
   return `${days}d`;
+}
+
+/** Keep the Slack source in the displayed title, including after a rename. */
+export function dockChatDisplayTitle(chat: DockChat | null, fallback = 'Untitled chat'): string {
+  const title = chat?.title.trim() || fallback;
+  if (!chat?.slack_thread) return title;
+  if (chat.slack_channel_label) return `${title.replace(/^Slack · /, '')} · Slack ${chat.slack_channel_label}`;
+  return title.startsWith('Slack · ') ? title : `${title} · Slack`;
 }

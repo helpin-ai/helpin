@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
 import { AnimatedDockChatTitle } from './AnimatedDockChatTitle';
 import {
+  dockChatDisplayTitle,
   dockRunSubtitle,
   dockRunTitle,
   presentDockRun,
@@ -57,17 +58,19 @@ const ACTIVE_GROUPS: Array<{ key: DockRunGroup; label: string; dot: string }> = 
   { key: 'running', label: 'Running', dot: '#059669' },
 ];
 
-type DockChatPresence = 'running' | 'paused' | 'stopped';
+type DockChatPresence = 'running' | 'paused' | 'stopped' | 'failed';
 
 const DOCK_CHAT_IDLE_TIMEOUT_MS = 72 * 60 * 60 * 1000;
 
 const CHAT_PRESENCE: Record<DockChatPresence, { label: string; color: string }> = {
+  failed: { label: 'Failed', color: 'var(--destructive)' },
   running: { label: 'Running', color: '#16a34a' },
   paused: { label: 'Paused', color: '#d97706' },
   stopped: { label: 'Stopped', color: '#a5a29b' },
 };
 
 function dockChatPresence(chat: DockChat): DockChatPresence {
+  if (chat.active_run_status === 'failed') return 'failed';
   if (chat.active_run_status === 'queued' || chat.active_run_status === 'running') return 'running';
   if (chat.active_run_status === 'paused') return 'paused';
   if (!chat.active_run_status && chat.active_run_id) {
@@ -278,6 +281,7 @@ function ChatRows(props: DockRosterProps) {
       {chats.map((chat) => {
         const presence = dockChatPresence(chat);
         const presentation = CHAT_PRESENCE[presence];
+        const title = dockChatDisplayTitle(chat);
         return (
           <div
             key={chat.id}
@@ -307,7 +311,7 @@ function ChatRows(props: DockRosterProps) {
           ) : (
             <button
               type="button"
-              aria-label={`${chat.title.trim() || 'Untitled chat'}, ${presentation.label}`}
+              aria-label={`${title}, ${presentation.label}`}
               aria-current={props.selectedChatId === chat.id ? 'true' : undefined}
               className="flex min-w-0 flex-1 items-center gap-[9px] text-start"
               onClick={() => props.onSelectChat(chat.id)}
@@ -316,9 +320,10 @@ function ChatRows(props: DockRosterProps) {
               <ChatStatusIndicator presence={presence} className="agent-dock-chat-row-dot" />
               <span className="agent-dock-roster-copy min-w-0 flex-1">
                 <span className="block truncate text-[12.5px] font-medium text-[#1c1b19] dark:text-[#eeeae1]">
-                  <AnimatedDockChatTitle title={chat.title.trim() || 'Untitled chat'} />
+                  <AnimatedDockChatTitle title={title} />
                 </span>
               </span>
+              {presence === 'failed' && <span className="agent-dock-roster-copy text-[11px] text-destructive">Failed</span>}
               <time className={rosterTimeClass} dateTime={chat.last_message_at ?? chat.updated_at} data-agent-dock-chat-time>
                 {relativeDockTime(chat.last_message_at ?? chat.updated_at)}
               </time>
@@ -327,7 +332,7 @@ function ChatRows(props: DockRosterProps) {
           <ChatVisibility chat={chat} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" aria-label={`Actions for ${chat.title || 'Untitled chat'}`} className={rosterMenuClass}>
+              <button type="button" aria-label={`Actions for ${title}`} className={rosterMenuClass}>
                 <MoreHorizontalIcon className="h-3.5 w-3.5" />
               </button>
             </DropdownMenuTrigger>
@@ -371,7 +376,7 @@ function RosterGroupHeader({ id, label, count }: { id: string; label: string; co
 }
 
 function ChatMarker({ chat }: { chat: DockChat }) {
-  const label = chat.title.trim() || 'Untitled chat';
+  const label = dockChatDisplayTitle(chat);
   const initial = label.match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() ?? '·';
   return (
     <span
@@ -405,8 +410,8 @@ function ChatStatusIndicator({ presence, compact = false, className }: { presenc
     );
   }
   return (
-    <span className={common} aria-hidden data-agent-dock-chat-status="stopped">
-      <span className={cn('rounded-[2px] bg-[#a5a29b]', compact ? 'h-1.5 w-1.5' : 'h-2 w-2')} />
+    <span className={common} aria-hidden data-agent-dock-chat-status={presence}>
+      <span className={cn('rounded-[2px]', presence === 'failed' ? 'bg-destructive' : 'bg-[#a5a29b]', compact ? 'h-1.5 w-1.5' : 'h-2 w-2')} />
     </span>
   );
 }

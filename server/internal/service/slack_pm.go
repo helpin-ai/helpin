@@ -200,7 +200,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		return s.promptLink(ctx, a, token, m)
 	}
 	if slackHelp(m.Text, a.Handle) {
-		return s.agentQuestion(authorization.WithActor(ctx, actor), a, token, m, actor)
+		return s.agentQuestion(authorization.WithActor(ctx, actor), a, token, route, m, actor)
 	}
 	linked, err := s.repo.ThreadTask(ctx, a.ID, m.Channel, m.Root())
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 	}
 	reference := m.Text
 	if linked == "" {
-		reference, err = s.slackReferenceText(ctx, token, m)
+		reference, err = s.slackReferenceText(ctx, token, &m)
 	}
 	if err != nil {
 		return s.private(ctx, token, m, err.Error())
@@ -225,7 +225,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		return err
 	}
 	if !allowed || !s.authz.Can(actor, authorization.PermPMRead) {
-		return s.agentQuestion(authorization.WithActor(ctx, actor), a, token, m, actor)
+		return s.agentQuestion(authorization.WithActor(ctx, actor), a, token, route, m, actor)
 	}
 	ctx = authorization.WithActor(ctx, actor)
 
@@ -287,7 +287,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 			return err
 		}
 		if !a.AIRepliesDisabled && s.dock != nil && slackCommand(m.Text) != "link" {
-			return s.agentQuestion(ctx, a, token, m, actor, slackRecord{Kind: "task", ID: task.Task.ID, Label: task.Task.TaskKey, URL: s.appURL + "/w/" + ws.Slug + "/pm/tasks/" + task.Task.ID})
+			return s.agentQuestion(ctx, a, token, route, m, actor, slackRecord{Kind: "task", ID: task.Task.ID, Label: task.Task.TaskKey, URL: s.appURL + "/w/" + ws.Slug + "/pm/tasks/" + task.Task.ID})
 		}
 		ctx, progress := s.startProgress(ctx, token, m, "Reading the task…")
 		defer s.finishProgress(ctx, token, m, progress)
@@ -325,7 +325,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		return s.reply(ctx, token, m, info, false, blocks...)
 	}
 	if !s.authz.Can(actor, authorization.PermPMEdit) {
-		return s.agentQuestion(ctx, a, token, m, actor)
+		return s.agentQuestion(ctx, a, token, route, m, actor)
 	}
 	if !slackDraftRequest(m.Text, a.Handle) {
 		if !a.AIRepliesDisabled && s.channels.inbox.supportAIService != nil {
@@ -338,7 +338,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 				return s.offerDraft(ctx, a, token, route, m, actor, nil)
 			}
 		}
-		return s.agentQuestion(ctx, a, token, m, actor)
+		return s.agentQuestion(ctx, a, token, route, m, actor)
 	}
 	return s.offerDraft(ctx, a, token, route, m, actor, nil)
 }

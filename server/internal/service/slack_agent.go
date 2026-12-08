@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -231,7 +231,7 @@ func (s *SlackService) directAgent(ctx context.Context, a *model.SupportChannelA
 	if slackDraftRequest(m.Text, a.Handle) {
 		return s.offerDraft(ctx, a, token, route, m, actor, nil)
 	}
-	return s.agentQuestion(ctx, a, token, m, actor)
+	return s.agentQuestion(ctx, a, token, route, m, actor)
 }
 
 type slackAgentResult struct {
@@ -245,7 +245,7 @@ type slackAgentResult struct {
 
 type slackRecord struct{ Kind, ID, Label, URL string }
 
-func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message, actor *authorization.Actor, records ...slackRecord) error {
+func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChannelAccount, token string, route *model.SlackRoute, m slack.Message, actor *authorization.Actor, records ...slackRecord) error {
 	access, err := slackMemberAccess(ctx, s.authz, actor)
 	if err != nil {
 		return err
@@ -261,10 +261,6 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 	}
 	chatID := access.chatID(a.ID, m, actor)
 	content := strings.TrimSpace(strings.ReplaceAll(m.Text, "<@"+a.Handle+">", ""))
-	if err = s.repo.EnsureAgentChat(ctx, a.WorkspaceID, actor.UserID, chatID, "Slack · "+truncate(content, 80)); err != nil {
-		return err
-	}
-	clientID := inboundStableID("slack-turn:" + chatID + ":" + m.TS)
 	ctx, progress := s.startProgress(ctx, token, m, "")
 	queued := false
 	defer func() {
@@ -272,9 +268,18 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 			s.finishProgress(ctx, token, m, progress)
 		}
 	}()
-	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content}
+	chat := &model.DockChat{ID: chatID, WorkspaceID: a.WorkspaceID, UserID: actor.UserID, Title: "Slack · " + truncate(content, 80)}
+	s.populateAgentChatSource(ctx, token, route, m, chat)
+	if err = s.repo.EnsureAgentChat(ctx, chat); err != nil {
+		return err
+	}
+	clientID := inboundStableID("slack-turn:" + chatID + ":" + m.TS)
+	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content, PageContext: map[string]any{}}
+	if chat.SlackParentExcerpt != "" {
+		req.PageContext["slack_parent_excerpt"] = chat.SlackParentExcerpt
+	}
 	if len(records) > 0 {
-		req.PageContext = map[string]any{"referenced_records": records}
+		req.PageContext["referenced_records"] = records
 	}
 	if access.Docs && m.ThreadTS != "" && strings.Contains(strings.ToLower(content), "thread") {
 		history, notice := s.draftThreadHistory(ctx, token, m)
@@ -286,15 +291,12 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 				break
 			}
 		}
-		if req.PageContext == nil {
-			req.PageContext = map[string]any{}
-		}
 		req.PageContext["slack_thread_messages"] = truncate(thread.String(), 16000)
 		if notice != "" {
 			req.PageContext["slack_history_notice"] = notice
 		}
 	}
-	ctx = model.WithSlackSource(ctx, s.sourceURL(ctx, token, m.Destination(), m.Root()))
+	ctx = model.WithSlackSource(ctx, chat.SlackPermalink)
 	detail, err := s.dock.SendMessage(ctx, a.WorkspaceID, actor.UserID, chatID, req)
 	if err != nil {
 		s.channels.logger.WarnContext(ctx, "Slack Ask Agent turn could not start", "workspace_id", a.WorkspaceID, "error", err)
@@ -314,6 +316,44 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 	err = s.channels.jobs.Create(ctx, &model.SupportInboundJob{ID: inboundStableID("slack-result:" + clientID), WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, Kind: SlackAgentReplyJob, SubjectKey: &subject, Payload: string(p), Status: "pending", AvailableAt: s.channels.now()})
 	queued = err == nil
 	return err
+}
+
+func (s *SlackService) populateAgentChatSource(ctx context.Context, token string, route *model.SlackRoute, m slack.Message, chat *model.DockChat) {
+	chat.SlackPermalink = s.sourceURL(ctx, token, m.Destination(), m.Root())
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	chat.SlackChannelLabel = s.agentChannelLabel(ctx, token, route, m)
+	parent, err := s.slackParentText(ctx, token, &m)
+	if err != nil {
+		s.channels.logger.DebugContext(ctx, "Slack agent parent excerpt unavailable", "error", err)
+		return
+	}
+	chat.SlackParentExcerpt = truncate(strings.TrimSpace(parent), 360)
+	if chat.SlackParentExcerpt != "" && m.Parent.User != "" {
+		person, err := s.slackPerson(ctx, token, m.Parent.User)
+		if err == nil && person.ID == m.Parent.User {
+			chat.SlackParentAuthor = truncate(person.displayName(), 120)
+		}
+	}
+}
+
+func (s *SlackService) agentChannelLabel(ctx context.Context, token string, route *model.SlackRoute, m slack.Message) string {
+	if slackDirect(m) {
+		return "DM"
+	}
+	name := route.ChannelName
+	if name == "" {
+		var info struct{ Channel SlackChannel }
+		if err := s.api.Get(ctx, token, "conversations.info", url.Values{"channel": {m.Destination()}}, &info); err != nil {
+			s.channels.logger.DebugContext(ctx, "Slack agent channel name unavailable", "error", err)
+			return ""
+		}
+		name = info.Channel.Name
+	}
+	if name == "" {
+		return ""
+	}
+	return "#" + strings.TrimPrefix(name, "#")
 }
 
 func (s *SlackService) deliverAgentAnswer(ctx context.Context, job *model.SupportInboundJob) error {
