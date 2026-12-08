@@ -1,5 +1,6 @@
 import { describeMergeDestination } from "@/lib/branchLabels";
 import type { ReactNode } from "react";
+import Markdown from "react-markdown";
 import type { WorkflowWithStates } from "@/lib/pmTypes";
 import type { FlowBuilderState } from "@/lib/flowBuilderTypes";
 const triggerLabels: Record<string, string> = {
@@ -207,6 +208,7 @@ export function FlowBuilderPreview({
   let actionDescription: ReactNode = (
     <>
       run <strong>{agentName}</strong>
+      {state.creates_agent && state.agent ? " (created with this flow)" : ""}
       {targetName && targetName !== repository ? (
         <>
           {" "}
@@ -269,9 +271,14 @@ export function FlowBuilderPreview({
         .
       </p>
       {draft.summary && (
-        <p>
-          <Prose>{draft.summary}</Prose>
-        </p>
+        <div className="space-y-1 break-words [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li+li]:mt-1">
+          <Markdown
+            allowedElements={["p", "ul", "ol", "li", "strong", "em", "code"]}
+            unwrapDisallowed
+          >
+            {draft.summary}
+          </Markdown>
+        </div>
       )}
       {conditions.length > 0 && (
         <p>
@@ -333,11 +340,6 @@ export function FlowBuilderPreview({
           )}
         </p>
       )}
-      {state.agent && state.creates_agent && (
-        <p>
-          This also creates an agent named <strong>{state.agent.name}</strong>.
-        </p>
-      )}
       {draft.trigger_type === "cron" &&
         nextRun &&
         state.timezone &&
@@ -374,6 +376,11 @@ export function FlowBuilderPreview({
           .
         </p>
       )}
+      <p>
+        It {state.created_flow_id || !state.revision ? "is" : "will be"}{" "}
+        <strong>{draft.paused ? "paused" : "active"}</strong>
+        {state.revision && !state.created_flow_id ? " after you confirm" : ""}.
+      </p>
       {(tools.length > 0 ||
         skills.length > 0 ||
         targets.length > 0 ||
@@ -415,11 +422,6 @@ export function FlowBuilderPreview({
           </p>
         </details>
       )}
-      <p>
-        It {state.created_flow_id || !state.revision ? "is" : "will be"}{" "}
-        <strong>{draft.paused ? "paused" : "active"}</strong>
-        {state.revision && !state.created_flow_id ? " after you confirm" : ""}.
-      </p>
       {instructions && (
         <details className="text-quiet-text-secondary">
           <summary className="cursor-pointer">Instructions</summary>

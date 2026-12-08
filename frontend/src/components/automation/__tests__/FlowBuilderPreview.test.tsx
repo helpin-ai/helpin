@@ -22,6 +22,22 @@ const state: FlowBuilderState = {
   },
 };
 describe("FlowBuilderPreview", () => {
+  it("renders the AI review as a short list with the destination and review mode emphasized", () => {
+    const review = {
+      ...state,
+      draft: {
+        ...state.draft!,
+        summary: "- Check articles in **Getting started**.\n- Send edits for **review**.",
+      },
+    };
+    const html = renderToStaticMarkup(
+      <FlowBuilderPreview state={review} agents={[]} workflows={[]} />,
+    );
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<li>Check articles in <strong>Getting started</strong>.</li>");
+    expect(html).toContain("<li>Send edits for <strong>review</strong>.</li>");
+  });
+
   it("shows exact and semantic conditions without invented scope", () => {
     const html = renderToStaticMarkup(
       <FlowBuilderPreview
@@ -103,7 +119,7 @@ describe("complete flow review", () => {
     const html = renderToStaticMarkup(
       <FlowBuilderPreview state={review} agents={[]} workflows={[]} />,
     );
-    expect(html).not.toContain("also creates an agent");
+    expect(html).not.toContain("created with this flow");
   });
 });
 
