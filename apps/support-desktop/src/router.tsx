@@ -222,6 +222,8 @@ function webPageRoute<TPath extends string>(path: TPath) {
 const crmContactsRoute = webPageRoute('/w/$slug/crm/contacts')
 const crmMeetingRoute = webPageRoute('/w/$slug/crm/meetings/$meetingId')
 const pmTasksRoute = webPageRoute('/w/$slug/pm/tasks')
+// The search box's "All results" page lives on the web.
+const searchRoute = webPageRoute('/w/$slug/search')
 const pmObjectiveRoute = webPageRoute('/w/$slug/pm/objectives/$objectiveId')
 const pmEpicRoute = webPageRoute('/w/$slug/pm/epics/$epicId')
 const pmSprintRoute = webPageRoute('/w/$slug/pm/sprints/$sprintId')
@@ -259,6 +261,7 @@ const routeTree = rootRoute.addChildren([
   crmContactsRoute,
   crmMeetingRoute,
   pmTasksRoute,
+  searchRoute,
   pmObjectiveRoute,
   pmEpicRoute,
   pmSprintRoute,

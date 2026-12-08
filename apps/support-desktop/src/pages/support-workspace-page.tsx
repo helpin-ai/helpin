@@ -11,6 +11,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { useAuthStore } from '@/stores/authStore'
 import { GlobalDealPanel } from '@/components/crm/GlobalDealPanel'
 import { GlobalTaskPanel } from '@/components/pm/GlobalTaskPanel'
+import { WorkspaceCommandSearch } from '@/components/layout/WorkspaceCommandSearch'
 import { DesktopContactPanel } from '@desktop/components/DesktopContactPanel'
 import { DesktopSupportSidebar } from '@desktop/components/DesktopSupportSidebar'
 import { rememberLastWorkspace } from '@desktop/lib/landingWorkspace'
@@ -94,6 +95,8 @@ export function SupportWorkspacePage() {
         </SidebarInset>
         {/* Tasks, deals and contacts open over the inbox; see DesktopNavigationGuard. */}
         <GlobalTaskPanel workspaceId={workspaceId} />
+        {/* Results open through DesktopNavigationGuard: conversations here, tasks in the panel, the rest in the browser. */}
+        <WorkspaceCommandSearch />
         <GlobalDealPanel workspaceId={workspaceId} />
         <DesktopContactPanel />
       </SidebarProvider>
