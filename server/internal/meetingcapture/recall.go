@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
@@ -40,7 +39,7 @@ func buildRecallBotImage() string {
 		logoBoxSize  = 288
 	)
 	canvas := image.NewRGBA(image.Rect(0, 0, canvasWidth, canvasHeight))
-	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.RGBA{R: 248, G: 248, B: 247, A: 255}), image.Point{}, draw.Src)
+	draw.Draw(canvas, canvas.Bounds(), image.Black, image.Point{}, draw.Src)
 
 	sourceBounds := source.Bounds()
 	logoWidth := logoBoxSize

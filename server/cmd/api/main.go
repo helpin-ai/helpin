@@ -1733,6 +1733,7 @@ func main() {
 	ruleEngine.SetEntitlementService(entitlementService)
 	docsDocumentService.SetEntitlementService(entitlementService)
 	docsHelpcenterTranslationService.SetEntitlementService(entitlementService)
+	crmMeetingService.SetEntitlementService(entitlementService)
 	crmContactService.SetEntitlementService(entitlementService)
 	crmImportService.SetEntitlementService(entitlementService)
 	dealAutomationService.SetEntitlementService(entitlementService)

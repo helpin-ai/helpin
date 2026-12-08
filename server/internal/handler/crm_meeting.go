@@ -214,7 +214,7 @@ func (h *CRMMeetingHandler) UpdateSettings(w http.ResponseWriter, r *http.Reques
 		if writeMeetingCaptureNotConfigured(w, err) {
 			return
 		}
-		writeError(w, meetingErrorStatus(err), err.Error())
+		writeBillingAwareError(w, meetingErrorStatus(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, settings)

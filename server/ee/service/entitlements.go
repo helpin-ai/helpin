@@ -21,6 +21,13 @@ func (s *EntitlementService) RequireFeature(ctx context.Context, workspaceID str
 	if s == nil || s.billing == nil {
 		return nil
 	}
+	if feature == model.EntitlementFeatureCustomNotetakerName {
+		exempt, err := s.billing.repo.HasLegacyNotetakerNameAccess(ctx, workspaceID)
+		if err != nil || exempt {
+			return err
+		}
+		feature = EntitlementFeatureRemoveBranding
+	}
 	summary, err := s.billing.GetWorkspaceBilling(ctx, workspaceID)
 	if err != nil {
 		return err

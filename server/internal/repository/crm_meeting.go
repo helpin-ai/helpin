@@ -438,7 +438,7 @@ func defaultMeetingSettings(workspaceID string) *model.CRMMeetingSettings {
 		WorkspaceID:             workspaceID,
 		Enabled:                 true,
 		DefaultProvider:         model.CRMMeetingProviderRecall,
-		BotName:                 "Helpin.ai Notetaker",
+		BotName:                 model.DefaultMeetingBotName,
 		AutoJoinMode:            "manual",
 		RecordAudioByDefault:    true,
 		DefaultVisibility:       model.CRMMeetingVisibilityWorkspace,

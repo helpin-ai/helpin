@@ -31,6 +31,15 @@ func NewBillingRepository(db *gorm.DB) *BillingRepository {
 	return &BillingRepository{db: db}
 }
 
+// HasLegacyNotetakerNameAccess checks the exemption captured when name restrictions launched.
+func (r *BillingRepository) HasLegacyNotetakerNameAccess(ctx context.Context, workspaceID string) (bool, error) {
+	var exempt bool
+	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (
+		SELECT 1 FROM crm_meeting_settings WHERE workspace_id = ? AND legacy_custom_notetaker_name
+	)`, workspaceID).Scan(&exempt).Error
+	return exempt, err
+}
+
 // GetByWorkspaceIDForUpdate serializes subscription changes with writes to the
 // workspace's billing state. Call it inside a lifecycle transaction.
 func (r *BillingRepository) GetByWorkspaceIDForUpdate(ctx context.Context, workspaceID string) (*model.WorkspaceBilling, error) {
