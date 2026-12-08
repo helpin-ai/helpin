@@ -94,6 +94,7 @@ func (s *SlackService) feedOriginalMessage(ctx context.Context, f *feedContext) 
 	if err != nil || message == nil {
 		return nil, "", err
 	}
+	f.originalMessageID = message.ID
 	body, rich, _, err := s.feedContent(ctx, f, message)
 	if err != nil {
 		return nil, "", err

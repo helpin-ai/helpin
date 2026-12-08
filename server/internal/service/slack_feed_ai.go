@@ -157,9 +157,6 @@ func (s *SlackService) writeFeedAIUpdate(ctx context.Context, f *feedContext, id
 		map[string]any{"type": "context", "elements": []any{slackText(title)}},
 		slackMarkdown(summary), slackButtons(buttons...),
 	}
-	if len(buttons) > 1 {
-		blocks = append(blocks, feedInternalNotesHint())
-	}
 	fallback := title + " · " + f.conv.Subject + "\n" + supportTranscriptPlainText(renderSupportTranscriptMessageHTML(summary)) + "\n" + reportURL
 	receiptKey := id + ":ai_summary"
 	encoded, err := json.Marshal(blocks)
@@ -171,7 +168,7 @@ func (s *SlackService) writeFeedAIUpdate(ctx context.Context, f *feedContext, id
 	if err != nil || previous == rendered {
 		return err
 	}
-	if err := s.writeFeedReply(ctx, f, id, fallback, blocks); err != nil {
+	if err := s.writeFeedReply(ctx, f, id, fallback, blocks, len(buttons) > 1); err != nil {
 		return err
 	}
 	return s.repo.SaveFeedReceipt(ctx, f.thread.ID, receiptKey, rendered)
