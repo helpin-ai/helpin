@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Loading01Icon,
   PlusSignIcon,
@@ -52,7 +52,7 @@ interface LabelPickerProps {
   triggerClassName?: string;
   /** Show only the trigger button, no badges — used for compact inline table cells */
   triggerOnly?: boolean;
-  /** Use a compact color summary with names available on hover. */
+  /** Keep labels on one line; when they don't fit, collapse to colour dots with names on hover. */
   singleLine?: boolean;
   /** Label ids present on some but not all items in the selection (rendered italic + muted). */
   partialLabelIds?: string[];
@@ -73,6 +73,9 @@ export function LabelPicker({
 }: LabelPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [labelsOverflow, setLabelsOverflow] = useState(false);
+  const labelsViewportRef = useRef<HTMLDivElement>(null);
+  const labelsMeasureRef = useRef<HTMLDivElement>(null);
   const [creating, setCreating] = useState(false);
 
   const availableLabels = labels.filter((l) => {
@@ -83,6 +86,22 @@ export function LabelPicker({
   const selectedLabels = availableLabels.filter((l) =>
     selectedLabelIds.includes(l.id),
   );
+  const selectedLabelKey = selectedLabels.map((label) => label.id).join(',');
+
+  useLayoutEffect(() => {
+    if (!singleLine || triggerOnly || !selectedLabelKey) return;
+    const viewport = labelsViewportRef.current;
+    const measure = labelsMeasureRef.current;
+    if (!viewport || !measure) return;
+
+    const updateOverflow = () => setLabelsOverflow(measure.scrollWidth > viewport.clientWidth + 1);
+    updateOverflow();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateOverflow);
+    observer.observe(viewport);
+    observer.observe(measure);
+    return () => observer.disconnect();
+  }, [selectedLabelKey, singleLine, triggerOnly]);
 
   const toggleLabel = (labelId: string) => {
     if (selectedLabelIds.includes(labelId)) {
@@ -128,6 +147,9 @@ export function LabelPicker({
       onRemove={() => removeLabel(label.id)}
     />
   ));
+  const rowChips = selectedLabels.map((label) => (
+    <TagChip key={label.id} name={label.name} color={label.color} size="compact" className="shrink-0" />
+  ));
   const visibleColorLabels = selectedLabels.slice(0, 10);
   const hiddenColorCount = selectedLabels.length - visibleColorLabels.length;
 
@@ -141,58 +163,71 @@ export function LabelPicker({
     >
       {!triggerOnly && singleLine && selectedLabels.length > 0 ? (
         <div
+          ref={labelsViewportRef}
           data-slot="label-picker-viewport"
           className="relative min-w-0 flex-1 overflow-hidden"
         >
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                className="flex h-5 min-w-0 items-center gap-1 overflow-hidden px-0.5"
-                aria-label={selectedLabels
-                  .map((label) => label.name)
-                  .join(', ')}
-              >
-                {visibleColorLabels.map((label) => (
+          {labelsOverflow ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className="flex h-5 min-w-0 items-center gap-1 overflow-hidden px-0.5"
+                  aria-label={selectedLabels
+                    .map((label) => label.name)
+                    .join(', ')}
+                >
+                  {visibleColorLabels.map((label) => (
+                    <span
+                      key={label.id}
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: label.color?.startsWith('#')
+                          ? label.color
+                          : label.color
+                            ? `#${label.color}`
+                            : 'var(--muted-foreground)',
+                      }}
+                    />
+                  ))}
+                  {hiddenColorCount > 0 ? (
+                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                      +{hiddenColorCount}
+                    </span>
+                  ) : null}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="flex max-w-64 flex-col items-start gap-1 py-2">
+                {selectedLabels.map((label) => (
                   <span
                     key={label.id}
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: label.color?.startsWith('#')
-                        ? label.color
-                        : label.color
-                          ? `#${label.color}`
-                          : 'var(--muted-foreground)',
-                    }}
-                  />
-                ))}
-                {hiddenColorCount > 0 ? (
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
-                    +{hiddenColorCount}
+                    className="flex max-w-full items-center gap-1.5"
+                  >
+                    <span
+                      className="size-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: label.color?.startsWith('#')
+                          ? label.color
+                          : label.color
+                            ? `#${label.color}`
+                            : 'var(--muted-foreground)',
+                      }}
+                    />
+                    <span className="truncate">{label.name}</span>
                   </span>
-                ) : null}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-64 flex-col items-start gap-1 py-2">
-              {selectedLabels.map((label) => (
-                <span
-                  key={label.id}
-                  className="flex max-w-full items-center gap-1.5"
-                >
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: label.color?.startsWith('#')
-                        ? label.color
-                        : label.color
-                          ? `#${label.color}`
-                          : 'var(--muted-foreground)',
-                    }}
-                  />
-                  <span className="truncate">{label.name}</span>
-                </span>
-              ))}
-            </TooltipContent>
-          </Tooltip>
+                ))}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <div className="flex min-w-0 items-center gap-1 overflow-hidden">{rowChips}</div>
+          )}
+          <div
+            ref={labelsMeasureRef}
+            data-slot="label-picker-measure"
+            aria-hidden="true"
+            className="invisible absolute left-0 top-0 flex w-max items-center gap-1"
+          >
+            {rowChips}
+          </div>
         </div>
       ) : !triggerOnly ? (
         labelBadges
