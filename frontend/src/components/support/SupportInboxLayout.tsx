@@ -449,13 +449,13 @@ export function SupportInboxLayout() {
   return (
     <div className="flex h-full flex-col">
       {routingUsage?.triage_enabled && routingUsage.exhausted ? (
-        <div className="flex flex-col gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="flex flex-col gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-200">
           <span>AI routing limit reached for today. Manual rules still run; AI routing resumes after the daily reset.</span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 w-fit border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-100 dark:hover:bg-amber-900/40"
+            className="h-7 w-fit border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:border-amber-800 dark:bg-[oklch(0.24_0.025_75)] dark:text-amber-100 dark:hover:bg-amber-900/40"
             onClick={handleRoutingSettingsClick}
           >
             Manage routing

@@ -773,7 +773,7 @@ export const MessageBubble = memo(function MessageBubble({
         )
       : null;
     const statePillClass = stateEventKind === 'resolved'
-      ? 'rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 shadow-sm dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200'
+      ? 'rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 shadow-sm dark:border-[oklch(0.38_0.06_160)] dark:bg-[oklch(0.25_0.03_160)] dark:text-emerald-200'
       : 'rounded-full bg-slate-700 px-4 py-2 text-white shadow-sm';
     const resolvedActorAvatar = stateEventKind === 'resolved' ? (
       showAIAvatar ? aiStatusAvatar : resolvedAvatarUrl ? (
