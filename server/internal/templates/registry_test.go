@@ -176,6 +176,22 @@ func TestEmbeddedSystemRegistryLoads(t *testing.T) {
 	}
 }
 
+func TestMergedPRDocsTemplateAcceptsAnyDocsSpace(t *testing.T) {
+	tmpl, ok := mustTestRegistry(t).Get("update_docs_from_merged_prs")
+	if !ok {
+		t.Fatal("update_docs_from_merged_prs template not found")
+	}
+	for _, input := range tmpl.Inputs {
+		if input.Key == "docs_space_id" {
+			if input.Type != "space" || input.SpaceType != "any" {
+				t.Fatalf("docs_space_id has type %q and space_type %q, want space and any", input.Type, input.SpaceType)
+			}
+			return
+		}
+	}
+	t.Fatal("docs_space_id input not found")
+}
+
 func TestBuyingSignalToTaskUsesCanonicalSignalTaxonomy(t *testing.T) {
 	registry, err := LoadSystemRegistry()
 	if err != nil {

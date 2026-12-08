@@ -2,7 +2,7 @@ key: update_docs_from_merged_prs
 version: 1
 name: Update docs from merged PRs
 icon: file-text
-short_description: Checks the docs against each merged pull request and updates the articles the change made stale.
+short_description: Checks internal docs or Help Center articles after each merged PR. By default, it proposes edits to outdated articles for review.
 categories: [docs, engineering]
 agent:
   create:
@@ -86,10 +86,11 @@ inputs:
     help_text: Only PRs merged into this branch start the docs check.
   - key: docs_space_id
     type: space
+    space_type: any
     required: true
     label: Docs space
     section: Which docs should it keep current?
-    help_text: The agent searches and updates documents in this space only.
+    help_text: Choose the internal Docs space or Help Center space the agent should check.
   - key: docs_collection_id
     type: collection
     required: false
@@ -103,14 +104,14 @@ inputs:
     default: propose
     label: How should it change existing docs?
     section: How should it apply updates?
-    help_text: Proposals wait for a person to review them. Direct edits change the document as soon as the run finishes.
+    help_text: Choose whether a reviewer approves changes to existing articles or the agent edits them directly.
     options:
       - { value: propose, label: Propose changes for review }
       - { value: direct, label: Edit documents directly }
 flow:
   action: start_agent_run
   name_template: "Docs updates for {{repo_full_name}}"
-  description_template: "When a pull request is merged into {{repo_full_name}}, run {{agent_name}} to check the docs and update what the change made stale."
+  description_template: "After each PR merges into {{base_branch}} in {{repo_full_name}}, {{agent_name}} checks the selected Docs space for articles affected by the change."
   target:
     from_input: repository_id
   parameters:
