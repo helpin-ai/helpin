@@ -16,7 +16,7 @@ interface TagChipProps {
 
 /**
  * The one tag and label chip for support tags, task labels and CRM labels:
- * a hairline outline on a tint of the tag colour, a colour dot and the name.
+ * a borderless pale tint of the tag colour with deep same-hue text, an optional dot and the name.
  */
 export function TagChip({ name, color, size = 'default', showDot = true, onRemove, className }: TagChipProps) {
   const compact = size === 'compact';
@@ -26,13 +26,13 @@ export function TagChip({ name, color, size = 'default', showDot = true, onRemov
       title={name}
       data-tag-chip
       className={cn(
-        'inline-flex max-w-full min-w-0 items-center overflow-hidden rounded-sm border-[0.5px] font-medium text-foreground/80',
+        'inline-flex max-w-full min-w-0 items-center overflow-hidden rounded-sm font-medium',
         // Both sizes use 11px text; compact only trims height and padding.
         compact ? 'h-[18px] gap-0.5 px-1.5 text-[11px]' : 'h-5 gap-1 px-2 text-[11px]',
-        // Dark backgrounds need a stronger tint for the colour to read, especially without the dot.
+        // Colour recipe lives in index.css (.tag-chip-tinted) because it needs a fallback for older browsers.
         hex
-          ? 'border-[color-mix(in_srgb,var(--tag-color)_35%,transparent)] bg-[color-mix(in_srgb,var(--tag-color)_15%,transparent)] dark:border-[color-mix(in_srgb,var(--tag-color)_50%,transparent)] dark:bg-[color-mix(in_srgb,var(--tag-color)_24%,transparent)]'
-          : 'border-border bg-muted',
+          ? 'tag-chip-tinted'
+          : 'bg-muted text-foreground/80',
         className,
       )}
       style={hex ? ({ '--tag-color': hex } as CSSProperties) : undefined}

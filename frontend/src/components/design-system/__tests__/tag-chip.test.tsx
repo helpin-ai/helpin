@@ -24,11 +24,10 @@ afterEach(() => {
 })
 
 describe('TagChip', () => {
-  it('tints by the tag colour, more strongly in dark mode', () => {
+  it('tints by the tag colour with deep same-hue text, like the app status badges', () => {
     const chip = render(<TagChip name="Billing" color="2563EB" />)
     expect(chip.style.getPropertyValue('--tag-color')).toBe('#2563eb')
-    expect(chip.className).toContain('bg-[color-mix(in_srgb,var(--tag-color)_15%,transparent)]')
-    expect(chip.className).toContain('dark:bg-[color-mix(in_srgb,var(--tag-color)_24%,transparent)]')
+    expect(chip.className).toContain('tag-chip-tinted')
   })
 
   it('stays neutral without a colour', () => {

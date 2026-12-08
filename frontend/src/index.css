@@ -216,6 +216,23 @@
 }
 
 @layer components {
+  /* TagChip colour: fixed OKLCH lightness with the tag's hue, so every tag has the same weight.
+     Pale fill + deep same-hue text, the status-badge recipe. The color-mix lines are the
+     fallback for browsers without relative colour syntax (Safari < 18). */
+  .tag-chip-tinted {
+    background-color: color-mix(in oklab, var(--tag-color) 14%, var(--background));
+    color: color-mix(in oklab, var(--tag-color) 65%, black);
+    background-color: oklch(from var(--tag-color) 0.95 calc(c * 0.3) h);
+    color: oklch(from var(--tag-color) 0.45 min(c, 0.16) h);
+  }
+
+  .dark .tag-chip-tinted {
+    background-color: color-mix(in oklab, var(--tag-color) 24%, var(--background));
+    color: color-mix(in oklab, var(--tag-color) 45%, white);
+    background-color: oklch(from var(--tag-color) 0.3 calc(c * 0.4) h);
+    color: oklch(from var(--tag-color) 0.86 calc(c * 0.5) h);
+  }
+
   .ui-divider-bottom-fade {
     position: relative;
   }
