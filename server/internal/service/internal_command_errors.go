@@ -23,6 +23,8 @@ const (
 type CommandError struct {
 	Kind    CommandErrorKind
 	Message string
+	// invalidArguments identifies failures that cannot change until the tool input changes.
+	invalidArguments bool
 }
 
 // Error implements error. It returns Message unchanged so existing callers
@@ -39,4 +41,8 @@ func errCommandNotFound(entity string) error {
 // be caller-supplied values or constants, never data loaded from storage.
 func errCommandInput(format string, args ...any) error {
 	return &CommandError{Kind: CommandErrorInvalidInput, Message: fmt.Sprintf(format, args...)}
+}
+
+func errCommandArguments(message string) error {
+	return &CommandError{Kind: CommandErrorInvalidInput, Message: message, invalidArguments: true}
 }

@@ -67,3 +67,21 @@ func (h *SupportInboxHandler) ResolveAIRunInteraction(w http.ResponseWriter, r *
 	}
 	writeJSON(w, http.StatusOK, interaction)
 }
+
+// CancelAIRun stops the specific run shown in the writable conversation.
+func (h *SupportInboxHandler) CancelAIRun(w http.ResponseWriter, r *http.Request) {
+	runID, ok := h.resolveConversationAIRunID(w, r)
+	if !ok {
+		return
+	}
+	if runID != chi.URLParam(r, "runID") {
+		writeError(w, http.StatusConflict, "the active conversation run has changed")
+		return
+	}
+	run, err := h.agentService.CancelRun(r.Context(), getWorkspaceID(r), runID, middleware.GetUserID(r.Context()))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}

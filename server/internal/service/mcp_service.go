@@ -201,7 +201,7 @@ func NewMCPService(
 	service.toolSchemas = make(map[string]*jsonschema.Resolved)
 	for _, tool := range service.buildToolCatalog() {
 		service.tools[tool.Name] = tool
-		if resolved, err := resolveMCPToolSchema(tool.InputSchema); err == nil {
+		if resolved, err := resolveMCPToolSchema(acceptedMCPInputSchema(tool)); err == nil {
 			service.toolSchemas[tool.Name] = resolved
 		}
 	}

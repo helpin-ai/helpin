@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CancelRunAction, type RunCancellation } from '@/components/agents/CancelRunAction';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReactNode } from "react";
@@ -7,8 +8,10 @@ export function FlowBuilderConfirmation({
   valid,
   preview,
   onResolve,
+  cancellation,
 }: {
   editing: boolean;
+  cancellation?: RunCancellation;
   valid: boolean;
   preview: ReactNode;
   onResolve: (
@@ -20,8 +23,9 @@ export function FlowBuilderConfirmation({
 }) {
   const [changing, setChanging] = useState(false),
     [note, setNote] = useState(""),
-    [busy, setBusy] = useState(false),
+    [sending, setBusy] = useState(false),
     [error, setError] = useState("");
+  const busy = sending || Boolean(cancellation?.pending);
   const resolve = async (decision: "approve" | "request_changes") => {
     setBusy(true);
     setError("");
@@ -60,7 +64,8 @@ export function FlowBuilderConfirmation({
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        <CancelRunAction cancellation={cancellation} disabled={busy} />
         {changing ? (
           <>
             <Button
@@ -74,7 +79,7 @@ export function FlowBuilderConfirmation({
               disabled={busy || !note.trim()}
               onClick={() => void resolve("request_changes")}
             >
-              {busy ? "Sending…" : "Send changes"}
+              {sending ? "Sending…" : "Send changes"}
             </Button>
           </>
         ) : (
@@ -90,7 +95,7 @@ export function FlowBuilderConfirmation({
               disabled={busy || !valid}
               onClick={() => void resolve("approve")}
             >
-              {busy
+              {sending
                 ? "Confirming…"
                 : editing
                   ? "Yes, save changes"

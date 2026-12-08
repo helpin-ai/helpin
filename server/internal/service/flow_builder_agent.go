@@ -11,8 +11,18 @@ import (
 
 func flowBuilderContextSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-		"include_agent_options": map[string]any{"type": "boolean"},
-		"repository_id":         map[string]any{"type": "string"},
+		"draft": map[string]any{"type": "object", "description": "Optional partial custom flow draft using the preview_flow fields. Check what is missing without changing the saved draft."},
+		"lookups": map[string]any{"type": "array", "maxItems": 8, "description": "Custom flow choices. Search by name and reuse unambiguous selections. State choices require a workflow.", "items": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"kind"}, "properties": map[string]any{
+				"kind":  map[string]any{"type": "string", "enum": []string{"repositories", "agents", "teams", "workflows", "states"}},
+				"query": map[string]any{"type": "string"}, "offset": map[string]any{"type": "integer", "minimum": 0},
+				"workflow_id": map[string]any{"type": "string", "description": "Selected workflow for states."},
+				"target_type": map[string]any{"type": "string", "description": "Filter agents by supported target."},
+			}}},
+		"include_agent_options": map[string]any{"type": "boolean", "description": "Only for explicit agent customization. Omit on initial setup."},
+		"repository_id":         map[string]any{"type": "string", "description": "Look up branches only when needed."},
+		"query":                 map[string]any{"type": "string", "description": "Filter template choices, branches, tools or skills by name."},
+		"offset":                map[string]any{"type": "integer", "minimum": 0, "description": "Continue from a returned next_offset."},
 	}}
 }
 

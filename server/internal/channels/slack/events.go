@@ -58,6 +58,9 @@ type Message struct {
 	ThreadTS         string `json:"thread_ts"`
 	Text             string `json:"text"`
 	Files            []File `json:"files"`
+
+	// Parent caches the exact thread root during routing of a single event.
+	Parent *Message `json:"-"`
 }
 
 // File holds only the metadata required to schedule an authenticated download.

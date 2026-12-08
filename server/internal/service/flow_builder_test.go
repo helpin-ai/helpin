@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestFlowBuilderRejectsUnknownReferencesAndUnsupportedConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := valid
 			tt.change(&d)
-			err := validateFlowBuilderCatalog(d, catalog)
+			err := customFlowIssues(d, catalog).err()
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error=%v, wantErr=%v", err, tt.wantErr)
 			}
@@ -153,5 +154,26 @@ func TestFlowBuilderRequiresAutomationAdminAndPrivateOwner(t *testing.T) {
 	svc.authz = authorization.NewAuthzService(nil, dockChatMemberRepo{}, dockChatModuleRepo{})
 	if _, err := svc.authorizeFlowBuilder(context.Background(), chat, "owner"); err == nil {
 		t.Fatal("non-admin accepted")
+	}
+}
+
+func TestFlowBuilderChoicePaginationKeepsMatchesReachable(t *testing.T) {
+	rows := []string{"Zulu", "Alpha", "Omega"}
+	for i := 0; i < 16; i++ {
+		rows = append(rows, fmt.Sprintf("Repo %02d", i))
+	}
+	key := func(v string) string { return v }
+	first, next := flowChoicePage(rows, flowBuilderContextOptions{}, key)
+	if len(first) != 16 || next != 16 {
+		t.Fatalf("first page: %v, %d", first, next)
+	}
+	last, next := flowChoicePage(rows, flowBuilderContextOptions{Offset: next}, key)
+	got := append(slices.Clone(first), last...)
+	if next != 0 || !slices.Equal(got, slices.Sorted(slices.Values(rows))) {
+		t.Fatalf("combined pages: %v", got)
+	}
+	match, next := flowChoicePage(rows, flowBuilderContextOptions{Query: "zUL"}, key)
+	if next != 0 || !slices.Equal(match, []string{"Zulu"}) {
+		t.Fatalf("search: %v", match)
 	}
 }

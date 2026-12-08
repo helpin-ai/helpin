@@ -63,7 +63,7 @@ func (s *AgentRuntimeHostService) CallProviderTool(ctx context.Context, req agen
 		return nil, err
 	}
 	if strings.TrimSpace(response.Error) != "" {
-		return &agentruntime.ToolCallResult{Content: []agentruntime.ContentItem{{Type: "text", Text: response.Error}}, IsError: true}, nil
+		return &agentruntime.ToolCallResult{Content: []agentruntime.ContentItem{{Type: "text", Text: response.Error}}, StructuredContent: response.Output, IsError: true}, nil
 	}
 	structured := response.Output
 	if len(structured) == 0 {

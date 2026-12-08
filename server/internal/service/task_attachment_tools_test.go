@@ -20,17 +20,18 @@ import (
 
 func TestTaskReadToolsIncludeAttachments(t *testing.T) {
 	env := newPMCommandTestEnv(t)
-	seedPMCommandTask(t, env.db, "task-a", "ws-1", "team-a", "wf-a", "state-a", "", "", 105)
+	const taskID = "00000000-0000-4000-8000-000000000105"
+	seedPMCommandTask(t, env.db, taskID, "ws-1", "team-a", "wf-a", "state-a", "", "", 105)
 	seedPMCommandTask(t, env.db, "task-b", "ws-1", "team-a", "wf-a", "state-a", "", "", 106)
-	mustExec(t, env.db, "INSERT INTO pm_comments(id, entity_type, entity_id, author_id, body) VALUES ('comment-1', 'task', 'task-a', 'actor-1', 'See plan')")
+	mustExec(t, env.db, "INSERT INTO pm_comments(id, entity_type, entity_id, author_id, body) VALUES ('comment-1', 'task', ?, 'actor-1', 'See plan')", taskID)
 	mustExec(t, env.db, `INSERT INTO pm_attachments(id,workspace_id,entity_type,entity_id,file_name,file_size,content_type,storage_key,uploaded_by_id,uploaded_by_agent_id,is_uploaded,created_at)
 		VALUES ('file-1','ws-1','comment','comment-1','plan.md',7,'text/markdown','private-plan','actor-1','agent-1',true,CURRENT_TIMESTAMP)`)
 	env.service.SetReleaseFactsProvider(NewReleaseFactsService(nil, nil, repository.NewPMTaskRepository(env.db), nil, nil, nil, nil, nil, repository.NewWorkspaceRepository(env.db), nil))
 	ctx := context.Background()
 	meta := env.meta("workspace", "ws-1")
 	for _, tc := range []struct{ name, args string }{
-		{"pm.get_task", `{"task_id":"task-a"}`},
-		{"release.get_task_context", `{"task_ids":["task-a","task-b"]}`},
+		{"pm.get_task", `{"task_id":"` + taskID + `"}`},
+		{"release.get_task_context", `{"task_ids":["` + taskID + `","task-b"]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := env.service.Execute(ctx, meta, tc.name, json.RawMessage(tc.args))
@@ -136,7 +137,8 @@ func TestTaskAttachmentToolsReachAgents(t *testing.T) {
 func TestTaskAttachmentsRuntimeProvider(t *testing.T) {
 	env := newPMCommandTestEnv(t)
 	mustExec(t, env.db, "UPDATE workspaces SET workspace_key = 'TST' WHERE id = 'ws-1'")
-	seedPMCommandTask(t, env.db, "task-b", "ws-1", "team-b", "wf-b", "state-b", "", "", 123)
+	const taskID = "00000000-0000-4000-8000-000000000123"
+	seedPMCommandTask(t, env.db, taskID, "ws-1", "team-b", "wf-b", "state-b", "", "", 123)
 	authz := authorization.NewAuthzService(env.db, authorization.NewGORMMemberRepository(env.db), repository.NewWorkspaceModuleGrantRepository(env.db))
 	env.service.SetAuthorizationService(authz)
 	agentDB := setupAgentScopeTestDB(t)
@@ -164,7 +166,7 @@ func TestTaskAttachmentsRuntimeProvider(t *testing.T) {
 		{"app.log", "application/octet-stream", "INFO done"}, {"design.png", "image/png", "\x89PNG\x00"},
 	} {
 		id := fmt.Sprintf("file-%d", i)
-		mustExec(t, env.db, `INSERT INTO pm_attachments(id,workspace_id,entity_type,entity_id,file_name,content_type,file_size,storage_key,is_uploaded) VALUES(?, 'ws-1','task','task-b',?,?,?,'private-plan',true)`, id, tc.name, tc.mime, len(tc.content))
+		mustExec(t, env.db, `INSERT INTO pm_attachments(id,workspace_id,entity_type,entity_id,file_name,content_type,file_size,storage_key,is_uploaded) VALUES(?, 'ws-1','task',?,?,?,?,'private-plan',true)`, id, taskID, tc.name, tc.mime, len(tc.content))
 		env.service.SetTaskFileStore(testMCPFileStore(tc.content))
 		req.Input = mustJSON(map[string]any{"task_id": "TST-123", "attachment_id": id})
 		result, err := host.CallProviderTool(context.Background(), req)
@@ -231,9 +233,9 @@ func TestTaskAttachmentsRuntimeProvider(t *testing.T) {
 			req.Meta.ExternalActorID, req.Meta.TargetType, req.Meta.TargetID = tc.actor, tc.targetType, tc.targetID
 			for _, name := range []string{"get_task", "get_task_context", "list_task_attachments", "read_task_attachment", "analyze_task_attachment"} {
 				req.ToolName = name
-				args := map[string]any{"task_id": "task-b"}
+				args := map[string]any{"task_id": taskID}
 				if name == "get_task_context" {
-					args = map[string]any{"task_ids": []string{"task-b"}}
+					args = map[string]any{"task_ids": []string{taskID}}
 				}
 				if name == "read_task_attachment" || name == "analyze_task_attachment" {
 					args["attachment_id"] = "file-5"

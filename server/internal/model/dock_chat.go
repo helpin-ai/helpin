@@ -19,7 +19,11 @@ const (
 // backed the chat carry AgentRun.DockChatID, so the full history is a real FK
 // chain rather than a heuristic match.
 type DockChat struct {
-	SlackThread           bool                `json:"-" gorm:"->;not null;default:false"`
+	SlackThread           bool                `json:"slack_thread,omitempty" gorm:"->;not null;default:false"`
+	SlackPermalink        string              `json:"slack_permalink,omitempty" gorm:"->;type:text"`
+	SlackChannelLabel     string              `json:"slack_channel_label,omitempty" gorm:"->;type:text"`
+	SlackParentExcerpt    string              `json:"slack_parent_excerpt,omitempty" gorm:"->;type:text"`
+	SlackParentAuthor     string              `json:"slack_parent_author,omitempty" gorm:"->;type:text"`
 	FlowBuilder           *FlowBuilderState   `json:"flow_builder,omitempty" gorm:"type:jsonb;serializer:json"`
 	CoverageGapID         *string             `json:"coverage_gap_id,omitempty" gorm:"type:uuid;index"`
 	InitialContext        *DockContextMessage `json:"initial_context,omitempty" gorm:"type:jsonb;serializer:json"`
@@ -117,13 +121,14 @@ type GenerateDockChatTitleRequest struct {
 // DockChatDetail is the read model returned for a single chat: the chat row
 // plus a summary of its current backing run and the plans launched from it.
 type DockChatDetail struct {
-	WorkPlans       []CodingSessionRunPlan  `json:"work_plans,omitempty"`
-	Chat            DockChat                `json:"chat"`
-	Run             *AgentRun               `json:"run,omitempty"`
-	AcceptedMessage *AgentRunMessage        `json:"accepted_message,omitempty"`
-	Artifacts       []AgentRunArtifact      `json:"artifacts,omitempty"`
-	PlanIDs         []string                `json:"plan_ids"`
-	Plans           []CommandBarPlanSummary `json:"plans,omitempty"`
+	SlackFailureReason string                  `json:"slack_failure_reason,omitempty"`
+	WorkPlans          []CodingSessionRunPlan  `json:"work_plans,omitempty"`
+	Chat               DockChat                `json:"chat"`
+	Run                *AgentRun               `json:"run,omitempty"`
+	AcceptedMessage    *AgentRunMessage        `json:"accepted_message,omitempty"`
+	Artifacts          []AgentRunArtifact      `json:"artifacts,omitempty"`
+	PlanIDs            []string                `json:"plan_ids"`
+	Plans              []CommandBarPlanSummary `json:"plans,omitempty"`
 }
 
 // DockChatMessageListResponse is one stable cursor page of persisted messages

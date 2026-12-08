@@ -1308,10 +1308,16 @@ func (e *AutomationRuleEngine) EnsureScheduledRules(ctx context.Context) error {
 // --- Validation ---
 
 func (e *AutomationRuleEngine) validateRuleRequest(triggerType string, triggerConfig json.RawMessage, actionType string, actionConfig json.RawMessage) error {
+	if err := validateRuleTrigger(triggerType, triggerConfig); err != nil {
+		return err
+	}
+	return validateRuleAction(triggerType, actionType, actionConfig)
+}
+
+func validateRuleTrigger(triggerType string, triggerConfig json.RawMessage) error {
 	if _, err := parseSemanticFlowCondition(triggerType, triggerConfig); err != nil {
 		return err
 	}
-
 	switch triggerType {
 	case model.TriggerTaskStateEntered:
 		var cfg model.TriggerConfigStateEntered
@@ -1412,6 +1418,10 @@ func (e *AutomationRuleEngine) validateRuleRequest(triggerType string, triggerCo
 		return fmt.Errorf("unsupported trigger_type: %s", triggerType)
 	}
 
+	return nil
+}
+
+func validateRuleAction(triggerType, actionType string, actionConfig json.RawMessage) error {
 	switch actionType {
 	case model.ActionRunAgent:
 		return fmt.Errorf("action_type %s is no longer supported", actionType)

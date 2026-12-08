@@ -13,7 +13,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { AIConnectionSelection } from '@/lib/services/aiConnectionService';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { ArrowRight01Icon, ArrowUp01Icon, Loading01Icon } from '@/lib/icons';
+import { AlertCircleIcon, ArrowRight01Icon, ArrowUp01Icon, Loading01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePageContextState } from '@/components/command-bar/pageContext';
@@ -32,6 +32,7 @@ import { DockTranscript, type DockMessageSubmission } from './DockTranscript';
 import { DockPlanConfirmCard } from './DockPlanConfirmCard';
 import { ExecutionStrip } from './ExecutionStrip';
 import { PendingInteractionCard } from './PendingInteractionCard';
+import type { RunCancellation } from '../CancelRunAction';
 import { DockInteractionLayer } from './DockInteractionLayer';
 import { CodingPlanPanel } from '@/components/pm/CodingSession/CodingPlanPanel';
 import type { AskAgentAvatarState } from '@/components/agents/AskAgentAvatar';
@@ -70,7 +71,7 @@ export interface ChatTaskSurface {
   onDetailChange?: (detail: DockChatDetail | null) => void;
   onError?: (error: unknown) => boolean;
   renderPreview?: (detail: DockChatDetail | null, interaction: CodingSessionInteraction | null, insert: (message: string) => void) => ReactNode;
-  renderInteraction?: (interaction: CodingSessionInteraction, detail: DockChatDetail | null, resolve: (interactionId: string, payload: { response_payload: Record<string, unknown>; followup_message?: string }) => Promise<{error: string | null}>) => ReactNode;
+  renderInteraction?: (interaction: CodingSessionInteraction, detail: DockChatDetail | null, resolve: (interactionId: string, payload: { response_payload: Record<string, unknown>; followup_message?: string }) => Promise<{error: string | null}>, cancellation: RunCancellation) => ReactNode;
 }
 
 interface ChatViewProps {
@@ -242,6 +243,7 @@ export function ChatView({
 
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.id === workspaceId ? state.currentWorkspace.slug : undefined);
   const run = detail?.run ?? null;
+  const slackChat = detail?.chat.slack_thread ? detail.chat : null;
   useNotificationView(workspaceId, 'chat', chatId, active);
   useNotificationView(workspaceId, 'run', run?.id, active);
   const executionEnabled = detail?.chat.execution_enabled ?? draftExecutionEnabled;
@@ -642,7 +644,7 @@ export function ChatView({
   const steeringBusy = useRef(false);
   const canSteer = steering.canSteer && !readOnly && !stopping && !pausing && !resuming
     && !['pausing', 'resuming', 'cancelling'].includes(run?.execution_stage ?? '');
-  const effectiveInteraction = readOnly || run?.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
+  const effectiveInteraction = readOnly || (run && !runActive) || run?.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
   const dockConfirm = effectiveInteraction ? parseDockPlanConfirm(effectiveInteraction.request_payload) : null;
   const composer = resolveDockComposerState(
     run ? { status: run.status, pause_reason: run.pause_reason } : null,
@@ -845,7 +847,7 @@ export function ChatView({
 
   const canPause = run?.status === 'queued' || run?.status === 'running';
   const canResume = run?.status === 'paused' && run.pause_reason === 'manual';
-  const canStop = runActive && (canPause || canResume);
+  const canStop = runActive && (canPause || canResume || run?.pause_reason === 'human_input' || run?.pause_reason === 'human_approval');
   const pausePending = pausing || run?.execution_stage === 'pausing';
   const resumePending = resuming || run?.execution_stage === 'resuming';
   const cancellationPending = stopping || run?.execution_stage === 'cancelling';
@@ -875,10 +877,10 @@ export function ChatView({
     }
   }, [chatId, resumePending, refetch, refreshDetail, workspaceId]);
   const handleStop = useCallback(async () => {
-    if (!chatId || cancellationPending) return;
+    if (!chatId || !run?.id || cancellationPending) return;
     setStopping(true);
     try {
-      const res = await dockChatService.cancelChatRun(workspaceId, chatId);
+      const res = await dockChatService.cancelChatRun(workspaceId, chatId, run.id);
       if (res.error) {
         toast.error(res.error);
         return;
@@ -890,7 +892,9 @@ export function ChatView({
     } finally {
       setStopping(false);
     }
-  }, [cancellationPending, chatId, refetch, refreshDetail, workspaceId]);
+  }, [cancellationPending, chatId, refetch, refreshDetail, run?.id, workspaceId]);
+
+  const cancellation = { onCancel: handleStop, pending: cancellationPending };
 
   const initialTaskSent = useRef(false);
   useEffect(() => {
@@ -1027,8 +1031,9 @@ export function ChatView({
     <DockInteractionLayer
       active={active}
       interactionId={effectiveInteraction?.interaction_id}
-      prompt={effectiveInteraction && <TaskSurfaceInteraction surface={taskSurface} interaction={effectiveInteraction} detail={detail} onResolve={resolveInteraction} fallback={dockConfirm ? (
+      prompt={effectiveInteraction && <TaskSurfaceInteraction surface={taskSurface} interaction={effectiveInteraction} detail={detail} onResolve={resolveInteraction} cancellation={cancellation} fallback={dockConfirm ? (
         <DockPlanConfirmCard
+          cancellation={cancellation}
           payload={dockConfirm}
           workspaceId={workspaceId}
           onDecision={(decision, note) => resolveInteraction(effectiveInteraction.interaction_id, {
@@ -1040,6 +1045,7 @@ export function ChatView({
           workspaceId={workspaceId}
           runId={run.id}
           interaction={effectiveInteraction}
+          cancellation={cancellation}
           resolve={resolveInteraction}
           onResolved={() => {
             clearPendingInteraction(effectiveInteraction.interaction_id);
@@ -1052,6 +1058,12 @@ export function ChatView({
       <div className={`relative flex min-h-0 flex-col ${showIntroComposer ? 'shrink-0' : 'flex-1'}`}>
       <div ref={scrollRef} data-agent-dock-chat-scroll className={`${activityStyles.activityHost} min-h-0 overflow-y-auto ${showIntroComposer ? 'px-5 pb-3 pt-5 sm:px-6' : 'flex-1 px-5 pb-24 pt-3 sm:px-6'}`}>
       <div className="space-y-3">
+        {slackChat?.slack_parent_excerpt && !nextMessagesBefore && (
+          <blockquote className="space-y-1 border-s-2 border-quiet-divider-strong ps-3 text-xs text-quiet-text-secondary">
+            <p className="font-medium">{slackChat.slack_channel_label?.startsWith('#') ? `Earlier in ${slackChat.slack_channel_label}` : 'Earlier in this Slack thread'}</p>
+            <p className="whitespace-pre-wrap break-words">{slackChat.slack_parent_author && <strong className="me-1.5 font-medium text-foreground">{slackChat.slack_parent_author}</strong>}{slackChat.slack_parent_excerpt}</p>
+          </blockquote>
+        )}
         {(detail?.chat.initial_context ?? contextMessage) && <DockContextMessage message={(detail?.chat.initial_context ?? contextMessage)!} compact={hasTranscriptMessages} />}
 		{nextMessagesBefore && (
 		  <div className="flex justify-center">
@@ -1157,7 +1169,16 @@ export function ChatView({
             </div>
           </div>
         )}
-        {taskSurface && run?.status === 'failed' && !sending && (
+        {slackChat && run?.status === 'failed' && !sending && (
+          <div role="alert" className="space-y-1 py-2 text-sm">
+            <p className="flex items-center gap-1.5 font-medium text-destructive">
+              <AlertCircleIcon className="size-4 shrink-0" aria-hidden="true" />
+              {visibleTurn.answered ? 'Agent run failed' : 'Agent failed before answering'}
+            </p>
+            {detail?.slack_failure_reason && <p className="text-quiet-text-secondary">{detail.slack_failure_reason}</p>}
+          </div>
+        )}
+        {taskSurface && !slackChat && run?.status === 'failed' && !sending && (
           <div role="alert" className="flex items-start justify-between gap-3 py-3 text-sm text-destructive">
             <p>The agent couldn’t complete this request. Try sending your message again.</p>
             {run.error_message && (
@@ -1215,7 +1236,7 @@ export function ChatView({
                 voiceIdentity={chatId ?? 'draft'}
                 active={active}
                 mode="conversation"
-                executionPicker={!taskSurface && !coverageContext && (!chatId || (detail && detail.chat.user_id === currentUserId)) ? (
+                executionPicker={!taskSurface && !coverageContext && !slackChat && (!chatId || (detail && detail.chat.user_id === currentUserId)) ? (
                   <DockExecutionPicker
                     enabled={Boolean(executionEnabled)}
                     disabled={executionPickerDisabled}
@@ -1273,7 +1294,7 @@ export function ChatView({
                 pausing={pausePending}
                 onResume={canResume && !cancellationPending ? () => void handleResume() : undefined}
                 resuming={resumePending}
-                placeholder={cancellationPending ? 'Stopping agent…' : pausePending ? 'Pausing agent…' : resumePending ? 'Resuming agent…' : canSteer ? 'Send instructions to this run…' : taskSurface?.placeholder ?? composer.placeholder}
+                placeholder={cancellationPending ? 'Stopping agent…' : pausePending ? 'Pausing agent…' : resumePending ? 'Resuming agent…' : canSteer ? 'Send instructions to this run…' : taskSurface?.placeholder ?? (slackChat && composer.enabled && !effectiveInteraction ? 'Continue privately in Helpin…' : composer.placeholder)}
                 showShortcutHint={showComposerShortcutHint}
               />
           </div>
@@ -1294,12 +1315,13 @@ function TaskSurfacePreview({render,detail,interaction,onChange}: {
   return render(detail,interaction,onChange);
 }
 
-function TaskSurfaceInteraction({surface,detail,interaction,onResolve,fallback}: {
+function TaskSurfaceInteraction({surface,detail,interaction,onResolve,cancellation,fallback}: {
   surface?: ChatTaskSurface;
   detail: DockChatDetail | null;
   interaction: CodingSessionInteraction;
   onResolve: Parameters<NonNullable<ChatTaskSurface['renderInteraction']>>[2];
+  cancellation: RunCancellation;
   fallback: ReactNode;
 }) {
-  return surface?.renderInteraction?.(interaction,detail,onResolve) ?? fallback;
+  return surface?.renderInteraction?.(interaction,detail,onResolve,cancellation) ?? fallback;
 }

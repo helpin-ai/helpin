@@ -414,6 +414,9 @@ importers:
       mammoth:
         specifier: ^1.12.0
         version: 1.12.0
+      mdast-util-from-markdown:
+        specifier: 2.0.3
+        version: 2.0.3
       mermaid:
         specifier: ^11.14.0
         version: 11.14.0

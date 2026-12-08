@@ -672,6 +672,9 @@ func (s *DockChatService) chatDetail(ctx context.Context, chat *model.DockChat) 
 		if run != nil {
 			model.NormalizeAgentRunPauseState(run)
 			detail.Chat.ActiveRunStatus = run.Status
+			if chat.SlackThread && run.Status == model.AgentRunStatusFailed {
+				detail.SlackFailureReason = slackFailureReason(errors.New(derefString(run.ErrorMessage)), "If you requested a change, check the record in Helpin before retrying.")
+			}
 		}
 		detail.Run = run
 	}

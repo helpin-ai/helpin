@@ -416,6 +416,51 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
 }
 
 describe('AskAgentsDock', () => {
+  it('shows a private Slack chat with its source, parent quote, and normal timeline', async () => {
+    const permalink = 'https://example.slack.com/archives/C123/p1710000000000001';
+    const chat: DockChat = {
+      ...CHAT, title: 'Slack · Review checklist', slack_thread: true, slack_channel_label: '#team',
+      slack_permalink: permalink, slack_parent_excerpt: 'The checklist has two open items.', slack_parent_author: 'Alex',
+    };
+    mocks.listChats.mockResolvedValue({ data: { chats: [chat] }, error: null });
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ chat }), error: null });
+    const turn = { workspace_id: 'ws-1', run_id: 'run-1', dock_chat_id: chat.id, created_at: '2026-08-01T00:00:00Z' };
+    mocks.listMessages.mockResolvedValue({ data: { next_before: null, messages: [
+      { ...turn, id: 'question', role: 'user', content: 'Which items are blocked?', message_type: 'prompt', sequence_no: 1, dock_chat_sequence: 1 },
+      { ...turn, id: 'work:answer', role: 'assistant', content: '', message_type: 'status', sequence_no: 2, dock_chat_sequence: 2,
+        dock_work_summary: { message_id: 'answer', duration_ms: 3000, activity_count: 2 } },
+      { ...turn, id: 'answer', role: 'assistant', content: 'The invite flow is blocked.', message_type: 'assistant_final', sequence_no: 3, dock_chat_sequence: 3 },
+    ] }, error: null });
+    await renderDock();
+    await waitForText('The invite flow is blocked.');
+    expect(document.querySelector('blockquote')?.textContent).toContain('The checklist has two open items.');
+    expect(document.querySelector('blockquote strong')?.textContent).toBe('Alex');
+    expect(document.querySelector('[data-dock-work-disclosure] button')?.textContent).toContain('Work completed');
+    const header = document.querySelector('[data-dock-header]')!;
+    const link = header.querySelector('a[aria-label="Open Slack thread"]');
+    expect(link?.getAttribute('href')).toBe(permalink);
+    expect(link?.getAttribute('target')).toBe('_blank');
+    expect(link?.nextElementSibling?.getAttribute('aria-label')).toBe('Conversation view');
+    expect(header.textContent).toContain('Review checklist · Slack #team');
+    expect(document.querySelector('[aria-label="Review checklist · Slack #team, Stopped"]')).not.toBeNull();
+    expect(document.querySelector('textarea')?.placeholder).toBe('Continue privately in Helpin…');
+  });
+
+  it('explains a failed Slack turn without a source link or recorded work', async () => {
+    const chat: DockChat = { ...CHAT, title: 'Slack · done', slack_thread: true, active_run_status: 'failed' };
+    const run = { ...DOCK_RUN.run, status: 'failed' as const };
+    const reason = 'The agent needs a tool that is unavailable.';
+    mocks.listChats.mockResolvedValue({ data: { chats: [chat] }, error: null });
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ chat, run, slack_failure_reason: reason }), error: null });
+    await renderDock();
+    await waitForText(reason);
+    expect(document.querySelector('[data-dock-header]')?.textContent).toContain('Thread link unavailable');
+    expect(document.querySelector('a[aria-label="Open Slack thread"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Slack · done, Failed"]')).not.toBeNull();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Agent failed before answering');
+    expect(document.querySelector('[data-dock-work-disclosure]')).toBeNull();
+  });
+
   it.each(['icon', 'attention', 'notification'])('opens an off-page Ask Agent approval through its %s', async (entry) => {
     const run = { ...DOCK_RUN.run, id: 'ask-run', dock_chat_id: 'older-chat', target_type: 'workspace', target_info: undefined };
     const chat = { ...CHAT, id: 'older-chat', title: 'Earlier investigation', active_run_id: run.id };
@@ -1355,7 +1400,7 @@ describe('AskAgentsDock', () => {
     });
     await flush();
 
-    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1');
+    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1', 'run-1');
   });
 
   it('pauses an active chat run without cancelling it', async () => {
@@ -1471,7 +1516,7 @@ describe('AskAgentsDock', () => {
     await act(async () => stopButton?.click());
     await flush();
 
-    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1');
+    expect(mocks.cancelChatRun).toHaveBeenCalledWith('ws-1', 'chat-1', 'run-1');
   });
 
   it('renders an inline error with retry when sending fails', async () => {

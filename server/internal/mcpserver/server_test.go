@@ -71,6 +71,7 @@ func TestRequestLimiterSharesActorBudgetAcrossTokens(t *testing.T) {
 func TestPublicToolErrorSurfacesTypedCodes(t *testing.T) {
 	tests := []struct {
 		name string
+		tool string
 		err  error
 		want string
 	}{
@@ -81,13 +82,24 @@ func TestPublicToolErrorSurfacesTypedCodes(t *testing.T) {
 		},
 		{
 			name: "sentinel errors keep their public message",
+			tool: "get_task",
 			err:  service.ErrMCPNotFound,
 			want: "The requested Helpin record was not found in the connected workspace.",
+		},
+		{
+			name: "task schema failure shows a corrected call", tool: "get_task",
+			err:  service.ErrMCPInvalidArguments,
+			want: `Pass the task UUID or key in task_id, for example {"task_id":"USE-488"}.`,
+		},
+		{
+			name: "document schema failure shows a corrected call", tool: "get_document_blocks",
+			err:  service.ErrMCPInvalidArguments,
+			want: `Start with {"document_id":"<document UUID>","format":"markdown"}. Valid formats are markdown, json, and summary.`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := publicToolError(tt.err); got != tt.want {
+			if got := publicToolError(tt.tool, tt.err); got != tt.want {
 				t.Fatalf("publicToolError() = %q, want %q", got, tt.want)
 			}
 		})

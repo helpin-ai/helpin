@@ -152,6 +152,40 @@ func TestDocumentWorkflowReadsCompleteContentAndNavigatesSections(t *testing.T) 
 	}
 }
 
+func TestDocumentWorkflowReadFormatCompatibility(t *testing.T) {
+	svc, meta := documentWorkflowFixture(t, "Check the retry interval.")
+	for _, tc := range []struct {
+		name, format, want string
+		include            *bool
+	}{
+		{"default", "", "markdown", nil},
+		{"legacy full", "", "json", boolPtr(true)},
+		{"legacy preview", "", "summary", boolPtr(false)},
+		{"explicit markdown", "markdown", "markdown", boolPtr(true)},
+		{"explicit json", "json", "json", boolPtr(false)},
+		{"explicit summary", "summary", "summary", boolPtr(true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{"document_id": meta.TargetID, "query": "retry"}
+			if tc.format != "" {
+				args["format"] = tc.format
+			}
+			if tc.include != nil {
+				args["include_content"] = *tc.include
+			}
+			result := executeDocumentWorkflow(t, svc, meta, "get_document_blocks", args)
+			blocks := decodeDocumentField[[]documentReadBlock](t, result, "blocks")
+			if decodeDocumentField[string](t, result, "format") != tc.want || len(blocks) != 1 || !blocks[0].Match {
+				t.Fatalf("unexpected result: %v", result)
+			}
+			block := blocks[0]
+			if (block.Markdown != "") != (tc.want == "markdown") || (len(block.Content) > 0) != (tc.want == "json") || (block.ContentText != "") != (tc.want == "summary" || tc.name == "legacy full") {
+				t.Fatalf("unexpected %s block: %+v", tc.want, block)
+			}
+		})
+	}
+}
+
 func TestDocumentWorkflowContinuesOversizedBlocksWithoutLoss(t *testing.T) {
 	for _, format := range []string{"markdown", "json"} {
 		t.Run(format, func(t *testing.T) {

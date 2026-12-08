@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { CancelRunAction, type RunCancellation } from '../CancelRunAction';
 import { Button } from '@/components/ui/button';
 import { QuietUnderlineTextarea } from '@/components/design-system/quiet';
 import type { DockPlanConfirmPayload, DockPlanConfirmStep } from '@/lib/dockTypes';
@@ -8,6 +9,7 @@ import { useAIProfiles } from '@/hooks/queries/useAIProfiles';
 interface DockPlanConfirmCardProps {
   payload: DockPlanConfirmPayload;
   workspaceId?: string;
+  cancellation?: RunCancellation;
   onDecision: (decision: 'approve' | 'request_changes', note?: string) => Promise<{ error: string | null }>;
 }
 
@@ -19,7 +21,7 @@ interface DockPlanConfirmCardProps {
  * matches the approved payload, so this card is the human gate, not the
  * enforcement point.
  */
-export function DockPlanConfirmCard({ payload, onDecision, workspaceId = '' }: DockPlanConfirmCardProps) {
+export function DockPlanConfirmCard({ payload, onDecision, cancellation, workspaceId = '' }: DockPlanConfirmCardProps) {
   const [acting, setActing] = useState<'approve' | 'request_changes' | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
@@ -35,6 +37,8 @@ export function DockPlanConfirmCard({ payload, onDecision, workspaceId = '' }: D
     }
   };
 
+  const busy = acting !== null || Boolean(cancellation?.pending);
+  const cancelAction = <CancelRunAction cancellation={cancellation} disabled={busy} />;
   const action = payload.action ?? payload.raw_input?.action ?? {};
   const profiles = useAIProfiles(workspaceId, { enabled: !!workspaceId && !!action.epic_id });
   const approvedProfile = profiles.data?.find((profile) => profile.id === action.ai_profile_id);
@@ -111,26 +115,28 @@ export function DockPlanConfirmCard({ payload, onDecision, workspaceId = '' }: D
             onChange={(e) => setNote(e.target.value)}
             placeholder="What should change? (optional)"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {cancelAction}
             <Button
               size="sm"
               variant="outline"
-              disabled={acting !== null}
+              disabled={busy}
               onClick={() => void decide('request_changes', note)}
             >
               {acting === 'request_changes' ? 'Sending…' : 'Send'}
             </Button>
-            <Button size="sm" variant="ghost" disabled={acting !== null} onClick={() => setRejecting(false)}>
-              Cancel
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
+              Back
             </Button>
           </div>
         </div>
       ) : (
-        <div className="mt-3 flex items-center gap-2 border-t border-border/60 pt-3">
-          <Button size="sm" disabled={acting !== null} onClick={() => void decide('approve')}>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+          {cancelAction}
+          <Button size="sm" disabled={busy} onClick={() => void decide('approve')}>
             {acting === 'approve' ? 'Approving…' : 'Approve'}
           </Button>
-          <Button size="sm" variant="outline" disabled={acting !== null} onClick={() => setRejecting(true)}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
             Not now
           </Button>
         </div>

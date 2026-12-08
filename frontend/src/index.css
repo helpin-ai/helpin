@@ -574,6 +574,22 @@
   }
 }
 
+@container header (max-width: 480px) {
+  .agent-dock-slack-toolbar {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+}
+
+@container header (max-width: 275px) {
+  .agent-dock-slack-toolbar .agent-dock-header-action {
+    width: 32px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ask-agent-avatar * {
     animation: none !important;

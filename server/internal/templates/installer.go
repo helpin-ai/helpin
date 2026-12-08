@@ -226,7 +226,7 @@ func (i *Installer) resolveAgent(ctx context.Context, tx *gorm.DB, tmpl Template
 		if err != nil {
 			return nil, internalErrorf(err, "could not load agent")
 		}
-		if err := validatePickedAgent(tmpl.Agent.PickExisting.Constraints, &agent); err != nil {
+		if err := tmpl.Agent.PickExisting.Constraints.ValidateAgent(&agent); err != nil {
 			return nil, validationErrorf("%s", err.Error())
 		}
 		return &agent, nil
@@ -536,6 +536,18 @@ func buildActionConfig(tmpl Template, workspaceID string, inputs map[string]any,
 	}
 }
 
+// MissingRequiredInputs returns all visible, unanswered required fields in manifest order.
+// Callers supply effective values, including any template defaults they apply.
+func MissingRequiredInputs(tmpl Template, inputs map[string]any) []string {
+	missing := []string{}
+	for _, input := range tmpl.Inputs {
+		if input.Required && templateInputVisible(input, inputs) && inputValueBlank(inputs[input.Key]) {
+			missing = append(missing, input.Key)
+		}
+	}
+	return missing
+}
+
 func validateInstallInputs(tmpl Template, inputs map[string]any) error {
 	for _, input := range tmpl.Inputs {
 		if !templateInputVisible(input, inputs) {
@@ -718,7 +730,8 @@ func stringSliceInputValue(value any) []string {
 	}
 }
 
-func validatePickedAgent(constraints PickExistingConstraints, agent *model.Agent) error {
+// ValidateAgent checks whether an existing agent can be selected for this template.
+func (constraints PickExistingConstraints) ValidateAgent(agent *model.Agent) error {
 	if len(constraints.Presets) > 0 && !stringSetContains(constraints.Presets, agent.PresetKey) && !stringSetContains(constraints.Presets, agent.SourcePresetKey) {
 		return fmt.Errorf("agent %q does not match required preset", agent.ID)
 	}

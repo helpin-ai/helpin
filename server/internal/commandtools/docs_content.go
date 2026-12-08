@@ -30,7 +30,6 @@ var documentReadTools = []RuntimeToolMetadata{
 			"offset":          map[string]any{"type": "integer", "minimum": 0},
 			"limit":           map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Sequential page size, default 40. Follow next_offset for the next page, or next_cursor to finish a budget-limited page."},
 			"format":          map[string]any{"type": "string", "enum": []string{"markdown", "json", "summary"}},
-			"include_content": map[string]any{"type": "boolean", "description": "Compatibility option: true returns full node JSON; false returns compact previews. Prefer format."},
 			"cursor":          documentString("Exact next_cursor. Continue using document_id and cursor only. Markdown fragments are readable text slices with block id and character offset. Concatenate only item_json fragments before decoding."),
 		})},
 	{CommandName: "docs.edit_document", Alias: "edit_document", Category: "Docs",

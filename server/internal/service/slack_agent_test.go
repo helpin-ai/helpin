@@ -23,6 +23,7 @@ import (
 
 type slackTestAsk struct {
 	chat, client string
+	pageContext  map[string]any
 	calls        int
 	startErr     error
 }
@@ -31,6 +32,7 @@ func (f *slackTestAsk) SendMessage(_ context.Context, workspace, user, chat stri
 	f.calls++
 	f.chat = chat
 	f.client = req.ClientMessageID
+	f.pageContext = req.PageContext
 	if req.Content != "Which tasks are blocked?" || workspace == "" || user != "helpin-member" {
 		return nil, fmt.Errorf("unexpected turn")
 	}
@@ -103,6 +105,75 @@ func TestSlackAgentDMDelivery(t *testing.T) {
 	}
 }
 
+const slackAgentChatTable = `CREATE TABLE dock_chats (
+	id text PRIMARY KEY, workspace_id text, user_id text, title text, visibility text, slack_thread boolean,
+	slack_permalink text, slack_channel_label text, slack_parent_excerpt text, slack_parent_author text,
+	created_at datetime, updated_at datetime)`
+
+func TestSlackAgentChatSavesThreadSource(t *testing.T) {
+	ctx := context.Background()
+	f := newChannelFixture(t)
+	account := f.connect(t, f.workspace)
+	account.AIRepliesDisabled = false
+	mustExec(t, f.db, slackAgentChatTable)
+	s := NewSlackService(f.svc, repository.NewSlackRepository(f.db), SlackConfig{})
+	s.authz = authorization.NewAuthzService(f.db, dockChatAdminMemberRepo{}, nil)
+	agent := &slackTestAsk{}
+	s.dock = agent
+	actor, err := s.authz.ResolveActor(ctx, f.workspace, "helpin-member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const permalink = "https://example.slack.com/archives/C2/p101"
+	const parent = "The checklist has two open items."
+	parentReads := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/conversations.history":
+			parentReads++
+			if r.FormValue("channel") != "C2" || r.FormValue("latest") != "10.1" {
+				t.Error("did not request the original thread in its current channel")
+			}
+			fmt.Fprintf(w, `{"ok":true,"messages":[{"ts":"10.1","user":"U2","text":%q}]}`, parent)
+		case "/chat.getPermalink":
+			fmt.Fprintf(w, `{"ok":true,"permalink":%q}`, permalink)
+		case "/users.info":
+			if r.FormValue("user") != "U2" {
+				t.Error("did not request the parent author's profile")
+			}
+			fmt.Fprint(w, `{"ok":true,"user":{"id":"U2","profile":{"display_name":"Alex"}}}`)
+		case "/agents.sessions.setStatus":
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Error("unexpected Slack method", r.URL.Path)
+		}
+	}))
+	defer api.Close()
+	s.api.BaseURL = api.URL + "/"
+	m := slack.Message{Type: "app_mention", Channel: "C1", CurrentChannelID: "C2", User: "U1", TS: "11.1", ThreadTS: "10.1", Text: "Which tasks are blocked?"}
+	route := &model.SlackRoute{ChannelID: m.Channel, ChannelName: "team"}
+	if ref, err := s.slackReferenceText(ctx, "token", &m); err != nil || ref != parent {
+		t.Fatal("missing parent during routing", ref, err)
+	}
+	if err := s.agentQuestion(ctx, account, "token", route, m, actor); err != nil {
+		t.Fatal(err)
+	}
+	if parentReads != 1 || agent.pageContext["slack_parent_excerpt"] != parent {
+		t.Fatal("wrong parent context for the accepted turn", parentReads, agent.pageContext)
+	}
+	mustExec(t, f.db, "UPDATE dock_chats SET title='Renamed' WHERE id=?", agent.chat)
+	if err := s.repo.EnsureAgentChat(ctx, &model.DockChat{ID: agent.chat, WorkspaceID: f.workspace, UserID: actor.UserID, Title: "Later question", SlackParentExcerpt: "Later context"}); err != nil {
+		t.Fatal(err)
+	}
+	var chat model.DockChat
+	if err := f.db.First(&chat, "id = ?", agent.chat).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !chat.SlackThread || chat.Visibility != model.DockChatVisibilityPrivate || chat.SlackPermalink != permalink || chat.SlackChannelLabel != "#team" || chat.SlackParentExcerpt != parent || chat.SlackParentAuthor != "Alex" || chat.Title != "Renamed" {
+		t.Fatalf("wrong private chat source after a later delivery: %+v", chat)
+	}
+}
+
 func TestSlackFailureAdvice(t *testing.T) {
 	const fallback = "I couldn’t confirm the result."
 	for _, tc := range []struct {
@@ -137,7 +208,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 		"UPDATE support_channel_accounts SET provider='slack',ai_replies_disabled=false",
 		"CREATE TABLE agent_runs(id text,workspace_id text,status text,error_message text)",
 		"CREATE TABLE slack_members(account_id text,slack_user text,user_id text)",
-		"CREATE TABLE dock_chats(id text PRIMARY KEY,workspace_id text,user_id text,title text,visibility text,slack_thread boolean,created_at datetime,updated_at datetime)",
+		slackAgentChatTable,
 		"CREATE TABLE agent_run_messages(id text,workspace_id text,run_id text,dock_chat_id text,dock_chat_sequence integer,role text,message_type text,content text,tool_invocations text)",
 	} {
 		if err := f.db.Exec(query).Error; err != nil {
@@ -213,6 +284,10 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	work(SlackEventJob, false)
 	if agent.calls != 1 || agent.chat == "" {
 		t.Fatal("agent was not invoked once")
+	}
+	var chat model.DockChat
+	if err := f.db.First(&chat, "id = ?", agent.chat).Error; err != nil || !chat.SlackThread || chat.SlackChannelLabel != "DM" || chat.SlackPermalink != "" || chat.SlackParentExcerpt != "" {
+		t.Fatalf("unexpected DM source: %+v, %v", chat, err)
 	}
 	if outcome == "launch rejected" {
 		work(SlackAgentReplyJob, false)

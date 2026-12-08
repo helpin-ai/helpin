@@ -184,7 +184,7 @@ function FlowBuilderConversation({
       onDetailChange: detailChanged,
       onError: showError,
       // Drafts can be validation probes; show the summary only for final approval.
-      renderInteraction: (interaction, detail, resolve) => {
+      renderInteraction: (interaction, detail, resolve, cancellation) => {
         if (!isFlowApproval(interaction)) return undefined;
         const payload = interaction.request_payload as {
           action?: {
@@ -204,6 +204,7 @@ function FlowBuilderConversation({
           <FlowBuilderConfirmation
             key={interaction.interaction_id}
             editing={!!flow}
+            cancellation={cancellation}
             valid={valid}
             preview={valid ? preview(detail) : null}
             onResolve={(decision, message) =>

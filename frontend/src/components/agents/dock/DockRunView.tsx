@@ -132,7 +132,7 @@ export function DockRunView({
     if (node && autoFollowRef.current) node.scrollTop = node.scrollHeight;
   }, [streamState, sendError]);
 
-  const interaction = effectiveRun.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
+  const interaction = ['cancelled', 'failed', 'completed'].includes(effectiveRun.status) || effectiveRun.pause_reason === 'manual' ? null : pendingInteraction ?? fallbackInteraction;
   const resolveInteraction = useCallback(async (
     interactionId: string,
     payload: { response_payload: Record<string, unknown>; followup_message?: string },
@@ -193,10 +193,14 @@ export function DockRunView({
   const stop = async () => {
     if (cancellationPending) return;
     setStopping(true);
-    const result = await dockChatService.cancelRun(workspaceId, run.id);
-    if (result.error) toast.error(result.error);
-    else onRunChanged();
-    setStopping(false);
+    try {
+      const result = await dockChatService.cancelRun(workspaceId, run.id);
+      if (result.error) { toast.error(result.error); return; }
+      onRunChanged();
+      await refetch();
+    } finally {
+      setStopping(false);
+    }
   };
 
   const pause = async () => {
@@ -228,7 +232,7 @@ export function DockRunView({
     || (effectiveRun.status === 'paused' && (effectiveRun.pause_reason === 'human_input' || effectiveRun.pause_reason === 'awaiting_user_message') && !interaction);
   const canPause = effectiveRun.status === 'queued' || effectiveRun.status === 'running';
   const canResume = effectiveRun.status === 'paused' && effectiveRun.pause_reason === 'manual';
-  const canStop = canPause || canResume;
+  const canStop = canPause || effectiveRun.status === 'paused' && ['manual', 'human_input', 'human_approval'].includes(effectiveRun.pause_reason ?? '');
   const pausePending = pausing || effectiveRun.execution_stage === 'pausing';
   const resumePending = resuming || effectiveRun.execution_stage === 'resuming';
   const cancellationPending = stopping || effectiveRun.execution_stage === 'cancelling';
@@ -242,6 +246,7 @@ export function DockRunView({
           workspaceId={workspaceId}
           runId={run.id}
           interaction={interaction}
+          cancellation={{ onCancel: stop, pending: cancellationPending }}
           resolve={resolveInteraction}
           onResolved={onRunChanged}
         />

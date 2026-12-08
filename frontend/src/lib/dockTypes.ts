@@ -13,6 +13,11 @@ import type {
 
 /** One dock conversation with creator-owned settings and explicit visibility. */
 export interface DockChat {
+  slack_thread?: boolean
+  slack_permalink?: string
+  slack_channel_label?: string
+  slack_parent_excerpt?: string
+  slack_parent_author?: string
   flow_builder?: import('./flowBuilderTypes').FlowBuilderState;
   execution_enabled?: boolean
   id: string
@@ -50,6 +55,7 @@ export interface DockContextSource {
 }
 
 export interface DockChatDetail {
+  slack_failure_reason?: string
   work_plans?: import('@/lib/pmTypes').RunPlanArtifact[]
   chat: DockChat
   run?: AgentRun | null

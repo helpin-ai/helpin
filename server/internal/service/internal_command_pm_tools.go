@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -863,22 +865,41 @@ func (s *InternalCommandService) getAgentTaskDetail(ctx context.Context, meta mo
 		TaskKey string `json:"task_key"`
 	}
 	if len(input) > 0 {
-		if err := json.Unmarshal(input, &req); err != nil {
-			return nil, errCommandInput("invalid task arguments")
+		if err := decodeStrictInternalCommandInput(input, &req); err != nil {
+			return nil, errCommandArguments(`pass a task UUID or key, for example {"task_id":"USE-488"}`)
 		}
 	}
-	if strings.TrimSpace(req.TaskID) != "" && strings.TrimSpace(req.TaskKey) != "" {
-		return nil, errCommandInput("provide only one of task_id or task_key")
+	// task_key is accepted for callers using the previous two-field contract.
+	taskID := strings.TrimSpace(req.TaskID)
+	key := strings.ToUpper(strings.TrimSpace(req.TaskKey))
+	if key != "" && taskID != "" {
+		if !strings.EqualFold(key, taskID) {
+			return nil, errCommandArguments(`conflicting task references. Pass one task_id, for example {"task_id":"USE-488"}`)
+		}
+		key = ""
 	}
-	taskID := req.TaskID
-	if strings.TrimSpace(req.TaskKey) != "" {
-		var err error
-		taskID, err = s.resolveCommandTaskKey(ctx, meta, req.TaskKey)
-		if err != nil {
+	if key == "" && searchTaskKeyPattern.MatchString(strings.ToUpper(taskID)) {
+		key = taskID
+	}
+	var detail *model.TaskDetail
+	var err error
+	switch {
+	case key != "":
+		if err := s.requireTaskReadAccess(ctx); err != nil {
 			return nil, err
 		}
+		detail, err = s.readCommandTaskByKey(ctx, meta, key)
+	case taskID != "":
+		id, parseErr := uuid.Parse(taskID)
+		if parseErr != nil {
+			return nil, errCommandArguments(`task_id must be a UUID or a task key, for example {"task_id":"USE-488"}`)
+		}
+		detail, err = s.readCommandTask(ctx, meta, id.String())
+	case normalizeCommandBarTargetType(meta.TargetType) == "task" && strings.TrimSpace(meta.TargetID) != "":
+		detail, err = s.readCommandTask(ctx, meta, "")
+	default:
+		return nil, errCommandArguments(`pass a task UUID or key, for example {"task_id":"USE-488"}`)
 	}
-	detail, err := s.readCommandTask(ctx, meta, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -890,17 +911,25 @@ func (s *InternalCommandService) getAgentTaskDetail(ctx context.Context, meta mo
 }
 
 func (s *InternalCommandService) resolveCommandTaskKey(ctx context.Context, meta model.InternalCommandContext, taskKey string) (string, error) {
+	detail, err := s.readCommandTaskByKey(ctx, meta, taskKey)
+	if err != nil {
+		return "", err
+	}
+	return detail.Task.ID, nil
+}
+
+func (s *InternalCommandService) readCommandTaskByKey(ctx context.Context, meta model.InternalCommandContext, taskKey string) (*model.TaskDetail, error) {
 	taskKey = strings.ToUpper(strings.TrimSpace(taskKey))
 	match := searchTaskKeyPattern.FindStringSubmatch(taskKey)
 	if match == nil {
-		return "", errCommandInput("task_key must look like USE-488")
+		return nil, errCommandArguments("use a task key such as USE-488")
 	}
 	displayID, err := strconv.Atoi(match[2])
 	if err != nil || displayID <= 0 {
-		return "", errCommandInput("task_key must look like USE-488")
+		return nil, errCommandArguments("use a task key such as USE-488")
 	}
 	if s.taskService == nil {
-		return "", fmt.Errorf("task service is not configured")
+		return nil, fmt.Errorf("task service is not configured")
 	}
 	workspaceKey := strings.TrimSpace(s.taskService.GetWorkspaceKey(ctx, meta.WorkspaceID))
 	if !strings.EqualFold(match[1], workspaceKey) {
@@ -910,17 +939,17 @@ func (s *InternalCommandService) resolveCommandTaskKey(ctx context.Context, meta
 			validAlias = lookupErr == nil && workspace != nil && workspace.ID == meta.WorkspaceID
 		}
 		if !validAlias {
-			return "", errCommandNotFound("task")
+			return nil, errCommandNotFound("task")
 		}
 	}
 	detail, err := s.taskService.GetByDisplayID(ctx, meta.WorkspaceID, displayID)
 	if err != nil || detail == nil || detail.Task.WorkspaceID != meta.WorkspaceID {
-		return "", errCommandNotFound("task")
+		return nil, errCommandNotFound("task")
 	}
 	if err := s.validateTaskWithinTarget(ctx, meta, &detail.Task); err != nil {
-		return "", err
+		return nil, err
 	}
-	return detail.Task.ID, nil
+	return detail, nil
 }
 
 func (s *InternalCommandService) executeUpdatePMTask(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {

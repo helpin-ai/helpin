@@ -46,30 +46,30 @@ func (s *InternalCommandService) executeGetDocumentBlocks(ctx context.Context, m
 func (s *InternalCommandService) executeDocumentRead(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage, tool string) (json.RawMessage, error) {
 	var req documentReadRequest
 	if err := decodeStrictInternalCommandInput(input, &req); err != nil {
-		return nil, fmt.Errorf("parse document read: %w", err)
+		return nil, errCommandArguments(fmt.Sprintf(`invalid document read arguments (%v). Start with {"document_id":"<document UUID>"}`, err))
 	}
 	var cursor documentReadCursor
 	if req.Cursor != "" {
 		if len(req.Cursor) > 16000 {
-			return nil, fmt.Errorf("invalid document cursor")
+			return nil, errCommandArguments("invalid document cursor. Use the exact next_cursor from the previous page, or omit cursor to start again")
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(req.Cursor)
 		if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Tool != tool || len(cursor.Version) != 64 || cursor.Request.DocumentID == "" || cursor.Position < 0 || cursor.Character < 0 {
-			return nil, fmt.Errorf("invalid document cursor")
+			return nil, errCommandArguments("invalid document cursor. Use the exact next_cursor from the previous page, or omit cursor to start again")
 		}
 		if req.DocumentID != "" && req.DocumentID != cursor.Request.DocumentID {
-			return nil, fmt.Errorf("cursor belongs to another document")
+			return nil, errCommandArguments("cursor belongs to another document. Use the document_id from the previous page")
 		}
 		supplied := req
 		supplied.DocumentID = ""
 		supplied.Cursor = ""
 		empty, _ := json.Marshal(supplied)
 		if string(empty) != `{"document_id":""}` {
-			return nil, fmt.Errorf("use cursor with document_id only; do not change its selection")
+			return nil, errCommandArguments("use cursor with document_id only. The cursor already contains the selection")
 		}
 		req = cursor.Request
 		if req.Cursor != "" {
-			return nil, fmt.Errorf("invalid nested document cursor")
+			return nil, errCommandArguments("invalid nested document cursor. Omit cursor to start again")
 		}
 	}
 	req.DocumentID = strings.TrimSpace(firstNonEmptyCommand(req.DocumentID, currentDocumentTargetID(meta)))
@@ -77,7 +77,11 @@ func (s *InternalCommandService) executeDocumentRead(ctx context.Context, meta m
 	req.SectionID = strings.TrimSpace(req.SectionID)
 	req.AnchorBlockID = strings.TrimSpace(req.AnchorBlockID)
 	if req.DocumentID == "" {
-		return nil, errCommandInput("document_id is required")
+		return nil, errCommandArguments("document_id is required")
+	}
+	// The modern format is authoritative when an older client also supplies its flag.
+	if tool == "get_document_blocks" && req.Format != "" {
+		req.Include = nil
 	}
 	if err := validateDocumentReadRequest(req, tool); err != nil {
 		return nil, err
@@ -229,25 +233,22 @@ func (s *InternalCommandService) executeDocumentRead(ctx context.Context, meta m
 
 func validateDocumentReadRequest(req documentReadRequest, tool string) error {
 	if req.Mode != "" && req.Mode != "auto" && req.Mode != "full" && req.Mode != "outline" {
-		return errCommandInput("mode must be auto, full, or outline")
-	}
-	if req.Format != "" && req.Include != nil {
-		return fmt.Errorf("choose format or include_content, not both")
+		return errCommandArguments("mode must be auto, full, or outline")
 	}
 	if req.Around != nil && req.AnchorBlockID == "" && req.Query == "" {
-		return fmt.Errorf("around requires anchor_block_id or query")
+		return errCommandArguments(`around requires a search or anchor. With your document_id, pass {"query":"search terms","around":1}`)
 	}
 	if req.Format != "" && req.Format != "markdown" && req.Format != "json" && req.Format != "summary" {
-		return errCommandInput("format must be markdown, json, or summary")
+		return errCommandArguments(`format must be markdown, json, or summary. With your document_id, pass {"format":"markdown"}`)
 	}
 	if req.Offset < 0 || req.Limit < 0 || req.Limit > 100 {
-		return errCommandInput("offset must be >= 0 and limit between 1 and 100 when provided")
+		return errCommandArguments("offset must be >= 0 and limit between 1 and 100 when provided")
 	}
 	if req.Around != nil && (*req.Around < 0 || *req.Around > 25) {
-		return errCommandInput("around must be between 0 and 25")
+		return errCommandArguments("around must be between 0 and 25")
 	}
 	if len(req.BlockIDs) > 100 || len(req.Query) > 500 {
-		return fmt.Errorf("provide at most 100 block_ids and a query of at most 500 characters")
+		return errCommandArguments("provide at most 100 block_ids and a query of at most 500 characters")
 	}
 	selectors := 0
 	for _, set := range []bool{len(req.BlockIDs) > 0, req.AnchorBlockID != "", req.SectionID != "", strings.TrimSpace(req.Query) != "", req.Offset > 0} {
@@ -256,10 +257,10 @@ func validateDocumentReadRequest(req documentReadRequest, tool string) error {
 		}
 	}
 	if selectors > 1 {
-		return fmt.Errorf("choose one selector: block_ids, anchor_block_id, section_id, query, or offset")
+		return errCommandArguments(`choose one selector: block_ids, anchor_block_id, section_id, query, or offset. For example, pass {"query":"search terms"} with your document_id`)
 	}
 	if tool == "read_document" && (selectors > 0 || req.Include != nil || req.Around != nil || req.Format != "" || req.Limit != 0) {
-		return fmt.Errorf("use get_document_blocks for selected blocks, sections, search, or JSON")
+		return errCommandArguments("use get_document_blocks for selected blocks, sections, search, or JSON")
 	}
 	return nil
 }

@@ -394,9 +394,18 @@ func (r *SlackRepository) RecordCard(ctx context.Context, a, channel, root, ts s
 }
 
 // EnsureAgentChat gives concurrent deliveries in one private thread a single Dock conversation.
-func (r *SlackRepository) EnsureAgentChat(ctx context.Context, workspace, user, id, title string) error {
-	return r.db.WithContext(ctx).Exec(`INSERT INTO dock_chats (id,workspace_id,user_id,title,visibility,slack_thread,created_at,updated_at)
-        VALUES (?,?,?,?,'private',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT (id) DO NOTHING`, id, workspace, user, title).Error
+func (r *SlackRepository) EnsureAgentChat(ctx context.Context, chat *model.DockChat) error {
+	return r.db.WithContext(ctx).Exec(`INSERT INTO dock_chats
+		(id, workspace_id, user_id, title, slack_permalink, slack_channel_label, slack_parent_excerpt, slack_parent_author,
+		 visibility, slack_thread, created_at, updated_at)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), 'private', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (id) DO UPDATE SET
+			slack_permalink = COALESCE(excluded.slack_permalink, dock_chats.slack_permalink),
+			slack_channel_label = COALESCE(excluded.slack_channel_label, dock_chats.slack_channel_label)
+		WHERE dock_chats.slack_thread AND dock_chats.user_id = excluded.user_id
+			AND dock_chats.workspace_id = excluded.workspace_id`,
+		chat.ID, chat.WorkspaceID, chat.UserID, chat.Title, chat.SlackPermalink,
+		chat.SlackChannelLabel, chat.SlackParentExcerpt, chat.SlackParentAuthor).Error
 }
 
 // Limit projections to the accepted turn even after the same run has resumed.

@@ -315,7 +315,7 @@ func TestPMCommandCreateTask(t *testing.T) {
 func TestPMCommandGetTask(t *testing.T) {
 	env := newPMCommandTestEnv(t)
 	seedPMCommandTask(t, env.db, "task-a", "ws-1", "team-a", "wf-a", "state-a", "epic-a", "sprint-a", 1)
-	seedPMCommandTask(t, env.db, "task-other", "ws-2", "team-other", "wf-other", "state-other", "", "sprint-other", 1)
+	seedPMCommandTask(t, env.db, "00000000-0000-4000-8000-000000000209", "ws-2", "team-other", "wf-other", "state-other", "", "sprint-other", 1)
 	out, err := env.service.Execute(context.Background(), env.meta("task", "task-a"), "pm.get_task", json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatalf("get task: %v", err)
@@ -323,7 +323,7 @@ func TestPMCommandGetTask(t *testing.T) {
 	if !strings.Contains(string(out), `"task_id":"task-a"`) || !strings.Contains(string(out), `"sprint_id":"sprint-a"`) {
 		t.Fatalf("unexpected task output: %s", out)
 	}
-	if _, err := env.service.Execute(context.Background(), env.meta("workspace", "ws-1"), "pm.get_task", json.RawMessage(`{"task_id":"task-other"}`)); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := env.service.Execute(context.Background(), env.meta("workspace", "ws-1"), "pm.get_task", json.RawMessage(`{"task_id":"00000000-0000-4000-8000-000000000209"}`)); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("expected cross-workspace rejection, got %v", err)
 	}
 }
@@ -521,14 +521,34 @@ func TestPMCommandTaskProjectionDoesNotLeakOwnerOrLabelInternals(t *testing.T) {
 func TestPMCommandGetTaskAcceptsHumanTaskKey(t *testing.T) {
 	env := newPMCommandTestEnv(t)
 	mustExec(t, env.db, `UPDATE workspaces SET workspace_key = ? WHERE id = ?`, "USE", env.workspaceID)
-	seedPMCommandTask(t, env.db, "task-key", "ws-1", "team-a", "wf-a", "state-a", "", "", 488)
+	const taskID = "00000000-0000-4000-8000-000000000488"
+	seedPMCommandTask(t, env.db, taskID, "ws-1", "team-a", "wf-a", "state-a", "", "", 488)
 
-	out, err := env.service.Execute(context.Background(), env.meta("workspace", env.workspaceID), "pm.get_task", json.RawMessage(`{"task_key":"use-488"}`))
-	if err != nil {
-		t.Fatalf("get task by key: %v", err)
+	for _, tc := range []struct{ name, input string }{
+		{"canonical key", `{"task_id":"use-488"}`},
+		{"UUID", `{"task_id":"` + taskID + `"}`},
+		{"legacy key", `{"task_key":"use-488"}`},
+		{"matching references", `{"task_id":"USE-488","task_key":"use-488"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := env.service.Execute(context.Background(), env.meta("workspace", env.workspaceID), "pm.get_task", json.RawMessage(tc.input))
+			if err != nil || !strings.Contains(string(out), `"task_id":"`+taskID+`"`) || !strings.Contains(string(out), `"task_key":"USE-488"`) {
+				t.Fatalf("get task = %s, %v", out, err)
+			}
+		})
 	}
-	if !strings.Contains(string(out), `"task_id":"task-key"`) || !strings.Contains(string(out), `"task_key":"USE-488"`) {
-		t.Fatalf("unexpected task-key result: %s", out)
+
+	for _, tc := range []struct{ targetType, targetID, reference string }{
+		{"task", "different-task", "USE-488"},
+		{"epic", "unrelated-epic", "USE-488"},
+		{"workspace", env.workspaceID, "OTHER-488"},
+	} {
+		t.Run(tc.targetType+" scope", func(t *testing.T) {
+			_, err := env.service.Execute(context.Background(), env.meta(tc.targetType, tc.targetID), "pm.get_task", mustJSON(map[string]string{"task_id": tc.reference}))
+			if err == nil {
+				t.Fatalf("resolved %s outside its scope", tc.reference)
+			}
+		})
 	}
 
 	provider := &fakeReleaseFactsProvider{}
@@ -536,7 +556,7 @@ func TestPMCommandGetTaskAcceptsHumanTaskKey(t *testing.T) {
 	if _, err := env.service.Execute(context.Background(), env.meta("workspace", env.workspaceID), "release.get_task_context", json.RawMessage(`{"task_keys":["USE-488"]}`)); err != nil {
 		t.Fatalf("get task context by key: %v", err)
 	}
-	if provider.taskReq == nil || len(provider.taskReq.TaskIDs) != 1 || provider.taskReq.TaskIDs[0] != "task-key" {
+	if provider.taskReq == nil || len(provider.taskReq.TaskIDs) != 1 || provider.taskReq.TaskIDs[0] != taskID {
 		t.Fatalf("task context did not resolve the human key: %#v", provider.taskReq)
 	}
 }

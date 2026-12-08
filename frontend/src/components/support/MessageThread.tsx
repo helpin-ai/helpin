@@ -1114,6 +1114,7 @@ export function MessageThread({
           workspaceId={workspaceId}
           conversationId={conversation.id}
           enabled={isAIActiveConversation(conversation)}
+          canCancel={!conversation.merged_into_id && !conversation.anonymized_at && !!access?.permissions?.includes('support.edit')}
         />
       )}
 
