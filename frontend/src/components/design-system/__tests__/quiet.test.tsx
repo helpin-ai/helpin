@@ -14,7 +14,7 @@ describe('Quiet Hairline primitives', () => {
 
     expect(markup).toContain('data-quiet-conversation-composer');
     expect(markup).toContain('rounded-xl');
-    expect(markup).toContain('border-border/40');
+    expect(markup).toContain('border border-border bg-card');
     expect(focusedMarkup).toContain('border-blue-500');
     expect(focusedMarkup).toContain('dark:border-blue-400');
     expect(focusedMarkup).not.toContain('ring-');

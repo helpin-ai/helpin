@@ -1931,7 +1931,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       data-support-reply-composer
       aria-busy={isRewriting || updateNoteMutation.isPending}
       className={cn(
-        'relative mx-3 mb-4 min-h-[146px] shrink-0 rounded-xl border border-border/40 bg-card transition-colors',
+        'relative mx-3 mb-4 min-h-[146px] shrink-0 rounded-xl border border-border bg-card transition-colors',
         editorFocused && (
           isNote
             ? 'border-amber-400 dark:border-amber-500'
