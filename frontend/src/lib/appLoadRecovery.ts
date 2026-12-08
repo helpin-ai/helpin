@@ -5,8 +5,14 @@ export function isAppLoadError(error: unknown): boolean {
 }
 
 function entryScripts(doc: Document): string[] {
-  return Array.from(doc.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'))
-    .map(script => new URL(script.getAttribute('src')!, document.baseURI).href).sort();
+  // Vite emits assets/index-<hash>.js for the app and serves src/main.tsx in dev.
+  // The support widget adds its own module to the live document after startup.
+  const base = new URL(import.meta.env.BASE_URL, document.baseURI).href;
+  return Array.from(doc.querySelectorAll<HTMLScriptElement>('script[type="module"][src]'),
+    script => new URL(script.getAttribute('src')!, document.baseURI))
+    .filter(url => url.href === base + 'src/main.tsx' ||
+      (url.href.startsWith(base + 'assets/index-') && url.pathname.endsWith('.js')))
+    .map(url => url.href).sort();
 }
 
 export function getAppBuildKey(): string {

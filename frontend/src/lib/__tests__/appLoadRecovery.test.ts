@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkAppVersion, installAppLoadRecovery, isAppLoadError, prepareAppRefresh, registerAppRefreshGuard } from '../appLoadRecovery';
+import { checkAppVersion, getAppBuildKey, installAppLoadRecovery, isAppLoadError, prepareAppRefresh, registerAppRefreshGuard } from '../appLoadRecovery';
 
 const shell = (entry: string) => `<html><head></head><body><div id="root"></div><script type="module" src="${entry}"></script></body></html>`;
 const reply = (body: string, status = 200, type = 'text/html') => new Response(body, { status, headers: { 'Content-Type': type } });
@@ -25,6 +25,20 @@ describe('release recovery', () => {
     vi.mocked(fetch).mockResolvedValue(reply(shell('/assets/index-new.js')));
     expect(await checkAppVersion()).toBe('updated');
     expect(fetch).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }));
+  });
+
+  it('identifies the app build independently of the hosted widget module', async () => {
+    const build = getAppBuildKey();
+    const widget = document.createElement('script');
+    widget.type = 'module';
+    widget.src = 'https://cdn.example.test/helpin.widget.js';
+    document.body.appendChild(widget);
+    vi.mocked(fetch).mockResolvedValueOnce(reply(shell('/assets/index-old.js')))
+      .mockResolvedValueOnce(reply(shell('/assets/index-new.js')));
+
+    expect(await checkAppVersion()).toBe('current');
+    expect(getAppBuildKey()).toBe(build);
+    expect(await checkAppVersion()).toBe('updated');
   });
 
   it('does not claim an update for the same release, a login page, or an HTTP failure', async () => {
