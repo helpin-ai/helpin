@@ -81,7 +81,11 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 				if !slices.Equal(setup.Missing, []string{"repository_id", "docs_space_id"}) || setup.Values["base_branch"] != "main" || setup.Values["update_mode"] != "propose" {
 					t.Fatalf("incorrect setup fields: %s", result)
 				}
-				if len(setup.Template.Inputs) == 0 || !reflect.DeepEqual(setup.Choices["spaces"], []flowBuilderChoice{{ID: "inside", Name: "Engineering", Type: "internal"}}) || len(setup.Choices["repositories"]) != 1 || setup.Choices["repositories"][0].ID != "repo" {
+				wantSpaces := []flowBuilderChoice{
+					{ID: "inside", Name: "Engineering", Type: "internal"},
+					{ID: "outside", Name: "Help Center", Type: "external_capable"},
+				}
+				if len(setup.Template.Inputs) == 0 || !reflect.DeepEqual(setup.Choices["spaces"], wantSpaces) || len(setup.Choices["repositories"]) != 1 || setup.Choices["repositories"][0].ID != "repo" {
 					t.Fatalf("incorrect template choices: %s", result)
 				}
 				for _, unrelated := range []string{"system_prompt", "allowed_tools", "custom_contract", "workflows", "branches"} {
@@ -100,7 +104,7 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 				if _, err := commands.executeFlowBuilderContext(ctx, meta, json.RawMessage(`{"repository_id":"unavailable"}`)); err == nil || !strings.Contains(err.Error(), "connected repository") {
 					t.Fatalf("unexpected branch lookup for unavailable repository: %v", err)
 				}
-				receipt, err := commands.executePreviewFlow(ctx, meta, json.RawMessage(`{"template_inputs":{"repository_id":"repo","docs_space_id":"inside"},"summary":"Propose documentation updates in Engineering."}`))
+				receipt, err := commands.executePreviewFlow(ctx, meta, json.RawMessage(`{"template_inputs":{"repository_id":"repo","docs_space_id":"outside"},"summary":"Propose article updates in Help Center."}`))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -115,6 +119,9 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 				saved, err := chats.GetByID(ctx, "ws", "chat")
 				if err != nil || saved == nil || saved.FlowBuilder == nil || saved.FlowBuilder.Agent == nil || saved.FlowBuilder.Agent.SystemPrompt == nil || saved.FlowBuilder.CreatedFlowID != "" {
 					t.Fatalf("preview did not preserve the full reviewable draft: %v", err)
+				}
+				if draft := saved.FlowBuilder.Draft; draft == nil || draft.TemplateInputs["docs_space_id"] != "outside" {
+					t.Fatal("reviewed draft lost the selected Help Center space")
 				}
 				return
 			}
