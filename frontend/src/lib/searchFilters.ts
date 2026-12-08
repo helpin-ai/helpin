@@ -35,7 +35,7 @@ export interface SearchFilterOption {
   token: string;
 }
 
-export interface SearchFilterMember {
+interface SearchFilterMember {
   /** Workspace member ID, used by task and CRM owner filters. */
   id: string;
   /** User ID, used by conversation assignment. */

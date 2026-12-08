@@ -18,7 +18,7 @@ export interface FilteredSearchPage {
 }
 
 /** Same title fallback as the workspace search endpoint uses for conversations. */
-export function conversationSearchItem(result: SupportConversationSearchResult): WorkspaceSearchItem {
+function conversationSearchItem(result: SupportConversationSearchResult): WorkspaceSearchItem {
   const { conversation } = result;
   return {
     entity_type: 'support_conversation',
