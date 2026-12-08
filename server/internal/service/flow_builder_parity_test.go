@@ -128,11 +128,11 @@ func TestFlowBuilderEditingTemplatePreservesInstallerFields(t *testing.T) {
 	d := model.FlowBuilderDraft{Name: "Updated name", TriggerType: model.TriggerGitHubReleasePub, TriggerConfig: json.RawMessage(`{"repo_full_name":"example/app"}`), ActionType: model.ActionStartAgentRun, ActionConfig: original.ActionConfig}
 	// Installer-owned parameters must not prevent a rename or unrelated edit.
 	c.SourceRule = &original
-	if err := validateFlowBuilderCatalog(d, c); err != nil {
+	if err := customFlowIssues(d, c).err(); err != nil {
 		t.Fatal(err)
 	}
 	d.ActionConfig = json.RawMessage(`{"agent_id":"agent","target_type":"repository","target_id":"repo","invented_parameter":true}`)
-	if err := validateFlowBuilderCatalog(d, c); err == nil {
+	if err := customFlowIssues(d, c).err(); err == nil {
 		t.Fatal("invented action setting accepted")
 	}
 }
@@ -206,7 +206,7 @@ func TestFlowBuilderSupportsEveryFormerTrigger(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := validateFlowBuilderCatalog(d, c); err != nil {
+			if err := customFlowIssues(d, c).err(); err != nil {
 				t.Fatalf("catalog: %v", err)
 			}
 			if err := engine.validateRuleRequest(d.TriggerType, d.TriggerConfig, d.ActionType, d.ActionConfig); err != nil {
@@ -217,7 +217,7 @@ func TestFlowBuilderSupportsEveryFormerTrigger(t *testing.T) {
 	for _, action := range []struct{ kind, config string }{{model.ActionMoveToState, `{"target_state_id":"to"}`}, {model.ActionMergeBranch, `{"target_branch":"main"}`}} {
 		t.Run(action.kind, func(t *testing.T) {
 			d := model.FlowBuilderDraft{Name: "Task flow", WorkflowID: stringPointer("workflow"), TriggerType: model.TriggerAgentRunApproved, TriggerConfig: json.RawMessage(`{"state_id":"from"}`), ActionType: action.kind, ActionConfig: json.RawMessage(action.config)}
-			if err := validateFlowBuilderCatalog(d, c); err != nil {
+			if err := customFlowIssues(d, c).err(); err != nil {
 				t.Fatal(err)
 			}
 		})

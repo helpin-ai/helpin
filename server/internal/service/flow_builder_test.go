@@ -55,7 +55,7 @@ func TestFlowBuilderRejectsUnknownReferencesAndUnsupportedConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := valid
 			tt.change(&d)
-			err := validateFlowBuilderCatalog(d, catalog)
+			err := customFlowIssues(d, catalog).err()
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error=%v, wantErr=%v", err, tt.wantErr)
 			}

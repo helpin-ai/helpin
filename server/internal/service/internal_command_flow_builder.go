@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
+	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/commandtools"
@@ -19,7 +21,7 @@ func (s *InternalCommandService) registerFlowBuilderCommands() {
 		schema            map[string]any
 		execute           func(context.Context, model.InternalCommandContext, json.RawMessage) (json.RawMessage, error)
 	}{
-		{"get_flow_builder_context", "Start with {} for selected template inputs, defaults, missing fields and eligible workspace choices, or the custom flow contract. Use query and offset for further choices. Set include_agent_options only for explicit agent customization, or repository_id for branch lookup. Only available in a flow builder conversation.", flowBuilderContextSchema(), s.executeFlowBuilderContext},
+		{"get_flow_builder_context", "Start with {} for selected template inputs, defaults, missing fields and eligible workspace choices, or the compact custom flow contract. For custom flows batch named lookups or pass a partial draft to check requirements without writing. Use query and offset for further choices. Set include_agent_options only for explicit agent customization, or repository_id for branch lookup. Only available in a flow builder conversation.", flowBuilderContextSchema(), s.executeFlowBuilderContext},
 		{"preview_flow", "Validate and save a flow draft without creating it. For a selected template use template_inputs (and optional agent_name/agent_overrides); trigger/action are derived by the installer. After success describe the flow and call request_approval with phase flow_confirm and the returned approval action. A revision replaces all earlier drafts.", flowBuilderDraftSchema(), s.executePreviewFlow},
 		{"save_flow", "Save exactly the reviewed flow, updating the existing flow when editing, after a resolved flow_confirm approval. Pass only approval_interaction_id. Never creates without explicit approval; retries return the same flow.", map[string]any{"type": "object", "properties": map[string]any{"approval_interaction_id": map[string]any{"type": "string"}}, "required": []string{"approval_interaction_id"}, "additionalProperties": false}, s.executeCreateFlow},
 	} {
@@ -133,16 +135,16 @@ func (s *InternalCommandService) executeFlowBuilderContext(ctx context.Context, 
 		lookups["timezone"] = catalog.Timezone
 	}
 	if catalog.Template != nil {
+		if len(options.Lookups) > 0 || len(options.Draft) > 0 {
+			return nil, fmt.Errorf("lookups and draft are for custom flows")
+		}
 		return s.templateSetupContext(ctx, chat, actor, catalog, options, lookups, nextOffsets)
 	}
-	if len(lookups) > 0 {
-		return json.Marshal(map[string]any{"catalog": lookups, "next_offsets": nextOffsets})
-	}
-	return json.Marshal(map[string]any{"catalog": catalog, "current": chat.FlowBuilder, "custom_contract": map[string]any{"trigger_fields": map[string]any{"task.state_entered": flowTriggerFields("task.state_entered"), "agent_run.approved": flowTriggerFields("agent_run.approved"), "github.push": flowTriggerFields("github.push"), "github.pull_request_opened": flowTriggerFields("github.pull_request_opened"), "github.pull_request_merged": flowTriggerFields("github.pull_request_merged"), "github.pull_request_closed": flowTriggerFields("github.pull_request_closed"), "github.pull_request_review_requested": flowTriggerFields("github.pull_request_review_requested"), "github.release_published": flowTriggerFields("github.release_published"), "github.check_suite_completed": flowTriggerFields("github.check_suite_completed"), "cron": flowTriggerFields("cron")}, "gitlab": "gitlab.push, gitlab.merge_request_opened, gitlab.merge_request_merged, gitlab.merge_request_closed, gitlab.release_published, gitlab.pipeline_completed use matching GitHub fields", "actions": map[string]any{"start_agent_run": []string{"agent_id", "target_type", "target_id", "additional_context", "base_branch", "working_branch", "output"}, "move_to_state": []string{"target_state_id"}, "merge_branch": []string{"target_branch"}}}})
+	return s.customFlowContext(ctx, chat, actor, catalog, options, lookups, nextOffsets)
 }
 
 func (s *InternalCommandService) executePreviewFlow(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
-	chat, _, actor, err := s.flowBuilderCommandChat(ctx, meta)
+	chat, run, actor, err := s.flowBuilderCommandChat(ctx, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +161,21 @@ func (s *InternalCommandService) executePreviewFlow(ctx context.Context, meta mo
 		result, e = s.flowBuilderChat.previewFlow(ctx, fresh, actor, draft)
 		return e
 	})
+	if chat.FlowBuilder.TemplateKey == "" {
+		start := run.CreatedAt
+		if run.StartedAt != nil {
+			start = *run.StartedAt
+		}
+		outcome := "valid"
+		if err != nil {
+			outcome = "failed"
+		}
+		log := slog.With("workspace_id", chat.WorkspaceID, "run_id", run.ID, "outcome", outcome, "reported_input_tokens", run.InputTokens, "reported_cached_input_tokens", run.CachedInputTokens)
+		if !start.IsZero() {
+			log = log.With("ms_since_run_start", time.Since(start).Milliseconds())
+		}
+		log.InfoContext(ctx, "custom flow preview attempt")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -222,11 +239,11 @@ func (s *InternalCommandService) executeCreateFlow(ctx context.Context, meta mod
 		if err := validateFlowApproval(state, chat.UserID, interaction, action, latest); err != nil {
 			return err
 		}
-		catalog, err := s.flowBuilderChat.flowCatalog(ctx, fresh, actor)
+		d := *state.Draft
+		catalog, err := s.flowBuilderChat.flowDraftCatalog(ctx, fresh, actor, d)
 		if err != nil {
 			return err
 		}
-		d := *state.Draft
 		if err := s.flowBuilderChat.validateFlowAgentTools(ctx, chat.WorkspaceID, d); err != nil {
 			return err
 		}
@@ -248,13 +265,17 @@ func (s *InternalCommandService) executeCreateFlow(ctx context.Context, meta mod
 			if err := s.flowBuilderChat.validateFlowTemplateReferences(ctx, chat.WorkspaceID, *catalog.Template, d.TemplateInputs, catalog); err != nil {
 				return err
 			}
-		} else {
-			if err := validateFlowBuilderCatalog(d, catalog); err != nil {
+			if err := s.flowBuilderChat.validateFlowDraft(ctx, chat.WorkspaceID, d, state.SourceRule); err != nil {
 				return err
 			}
-		}
-		if err := s.flowBuilderChat.validateFlowDraft(ctx, chat.WorkspaceID, d, state.SourceRule); err != nil {
-			return err
+		} else {
+			issues, err := s.flowBuilderChat.checkCustomFlow(ctx, d, catalog)
+			if err != nil {
+				return err
+			}
+			if err = issues.err(); err != nil {
+				return err
+			}
 		}
 		if state.SourceRule != nil {
 			current, err := engine.GetRule(ctx, chat.WorkspaceID, state.SourceRule.ID)

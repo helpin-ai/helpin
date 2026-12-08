@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"gorm.io/gorm"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -18,38 +20,8 @@ import (
 func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 	for _, mode := range []string{"custom", "template", "edit", "docs setup"} {
 		t.Run(mode, func(t *testing.T) {
-			db := setupRuleEngineTestDB(t)
-			for _, sql := range []string{
-				`CREATE TABLE pm_activity_log(id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),workspace_id TEXT,entity_type TEXT,entity_id TEXT,actor_id TEXT,event_type TEXT,action TEXT,field_name TEXT,old_value TEXT,new_value TEXT,metadata BLOB,created_at DATETIME)`,
-				`CREATE TABLE dock_chats(id TEXT PRIMARY KEY,workspace_id TEXT,user_id TEXT,title TEXT,visibility TEXT,flow_builder TEXT,active_run_id TEXT,archived_at DATETIME,updated_at DATETIME)`,
-				`CREATE TABLE agents(id TEXT,workspace_id TEXT,name TEXT,is_system BOOLEAN,created_at DATETIME)`,
-				`CREATE TABLE agent_runs(id TEXT PRIMARY KEY,workspace_id TEXT,dock_chat_id TEXT,external_runtime TEXT,external_runtime_id TEXT)`,
-				`CREATE TABLE agent_run_messages(id TEXT,workspace_id TEXT,dock_chat_id TEXT,role TEXT,actor_user_id TEXT,message_type TEXT,dock_chat_sequence INTEGER,created_at DATETIME)`,
-				`CREATE TABLE agent_run_interactions(id TEXT PRIMARY KEY,workspace_id TEXT,run_id TEXT,interaction_kind TEXT,status TEXT,request_payload BLOB,response_payload BLOB,resolved_by TEXT,runtime_metadata BLOB)`,
-				`CREATE TABLE workspace_teams(id TEXT,workspace_id TEXT,name TEXT)`,
-				`CREATE TABLE pm_workflows(id TEXT,workspace_id TEXT,name TEXT,team_id TEXT,created_at DATETIME)`,
-				`INSERT INTO workspaces(id,name,timezone) VALUES('ws','Example','Asia/Kolkata')`,
-				`INSERT INTO pm_workflows VALUES('workflow','ws','Delivery',NULL,CURRENT_TIMESTAMP)`,
-				`INSERT INTO pm_workflow_states(id,workflow_id,name,state_type,position) VALUES('from','workflow','Review','started',1),('to','workflow','Done','done',2)`,
-				`INSERT INTO agent_runs VALUES('run','ws','chat','','')`,
-				`INSERT INTO agent_run_messages VALUES('request','ws','chat','user','owner','prompt',1,CURRENT_TIMESTAMP)`,
-			} {
-				if err := db.Exec(sql).Error; err != nil {
-					t.Fatal(err)
-				}
-			}
-			registry, err := flowtemplates.LoadSystemRegistry()
-			if err != nil {
-				t.Fatal(err)
-			}
-			rules := repository.NewAutomationRuleRepository(db)
-			engine := NewAutomationRuleEngine(rules, nil, nil, nil, nil, nil, nil, nil)
-			engine.workflowRepo = repository.NewPMWorkflowRepository(db)
-			engine.gitService = &GitService{repoRepo: repository.NewGitRepositoryRepository(db)}
-			chats := repository.NewDockChatRepository(db)
-			commands := &InternalCommandService{dockChatRepo: chats, agentRunRepo: repository.NewAgentRunRepository(db), agentRunInteractionRepo: repository.NewAgentRunInteractionRepository(db), workspaceRepo: repository.NewWorkspaceRepository(db)}
-			svc := (&DockChatService{chatRepo: chats, commandService: commands, agentService: &AgentService{agentRepo: repository.NewAgentRepository(db)}, authz: authorization.NewAuthzService(nil, dockChatAdminMemberRepo{}, dockChatModuleRepo{})}).SetFlowBuilder(engine, registry, flowtemplates.NewInstaller(db, registry))
-			commands.SetFlowBuilderChat(svc)
+			db, commands, engine := newFlowBuilderToolFixture(t)
+			chats, rules := commands.dockChatRepo, engine.ruleRepo
 			state := &model.FlowBuilderState{}
 			input := json.RawMessage(`{"name":"Move approved work","workflow_id":"workflow","trigger_type":"agent_run.approved","trigger_config":{"state_id":"from"},"action_type":"move_to_state","action_config":{"target_state_id":"to"},"paused":true}`)
 			wantID := "chat"
@@ -109,7 +81,7 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 				if !slices.Equal(setup.Missing, []string{"repository_id", "docs_space_id"}) || setup.Values["base_branch"] != "main" || setup.Values["update_mode"] != "propose" {
 					t.Fatalf("incorrect setup fields: %s", result)
 				}
-				if len(setup.Template.Inputs) == 0 || !slices.Equal(setup.Choices["spaces"], []flowBuilderChoice{{ID: "inside", Name: "Engineering", Type: "internal"}}) || len(setup.Choices["repositories"]) != 1 || setup.Choices["repositories"][0].ID != "repo" {
+				if len(setup.Template.Inputs) == 0 || !reflect.DeepEqual(setup.Choices["spaces"], []flowBuilderChoice{{ID: "inside", Name: "Engineering", Type: "internal"}}) || len(setup.Choices["repositories"]) != 1 || setup.Choices["repositories"][0].ID != "repo" {
 					t.Fatalf("incorrect template choices: %s", result)
 				}
 				for _, unrelated := range []string{"system_prompt", "allowed_tools", "custom_contract", "workflows", "branches"} {
@@ -200,4 +172,41 @@ func TestFlowBuilderToolsCreateTemplateAndEdit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newFlowBuilderToolFixture(t *testing.T) (*gorm.DB, *InternalCommandService, *AutomationRuleEngine) {
+	t.Helper()
+	db := setupRuleEngineTestDB(t)
+	for _, sql := range []string{
+		`CREATE TABLE pm_activity_log(id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),workspace_id TEXT,entity_type TEXT,entity_id TEXT,actor_id TEXT,event_type TEXT,action TEXT,field_name TEXT,old_value TEXT,new_value TEXT,metadata BLOB,created_at DATETIME)`,
+		`CREATE TABLE dock_chats(id TEXT PRIMARY KEY,workspace_id TEXT,user_id TEXT,title TEXT,visibility TEXT,flow_builder TEXT,active_run_id TEXT,archived_at DATETIME,updated_at DATETIME)`,
+		`CREATE TABLE agents(id TEXT,workspace_id TEXT,name TEXT,is_system BOOLEAN,created_at DATETIME)`,
+		`CREATE TABLE agent_runs(id TEXT PRIMARY KEY,workspace_id TEXT,dock_chat_id TEXT,external_runtime TEXT,external_runtime_id TEXT)`,
+		`CREATE TABLE agent_run_messages(id TEXT,workspace_id TEXT,dock_chat_id TEXT,role TEXT,actor_user_id TEXT,message_type TEXT,dock_chat_sequence INTEGER,created_at DATETIME)`,
+		`CREATE TABLE agent_run_interactions(id TEXT PRIMARY KEY,workspace_id TEXT,run_id TEXT,interaction_kind TEXT,status TEXT,request_payload BLOB,response_payload BLOB,resolved_by TEXT,runtime_metadata BLOB)`,
+		`CREATE TABLE workspace_teams(id TEXT,workspace_id TEXT,name TEXT)`,
+		`CREATE TABLE pm_workflows(id TEXT,workspace_id TEXT,name TEXT,team_id TEXT,created_at DATETIME)`,
+		`INSERT INTO workspaces(id,name,timezone) VALUES('ws','Example','Asia/Kolkata')`,
+		`INSERT INTO pm_workflows VALUES('workflow','ws','Delivery',NULL,CURRENT_TIMESTAMP)`,
+		`INSERT INTO pm_workflow_states(id,workflow_id,name,state_type,position) VALUES('from','workflow','Review','started',1),('to','workflow','Done','done',2)`,
+		`INSERT INTO agent_runs VALUES('run','ws','chat','','')`,
+		`INSERT INTO agent_run_messages VALUES('request','ws','chat','user','owner','prompt',1,CURRENT_TIMESTAMP)`,
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry, err := flowtemplates.LoadSystemRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := repository.NewAutomationRuleRepository(db)
+	engine := NewAutomationRuleEngine(rules, nil, nil, nil, nil, nil, nil, nil)
+	engine.workflowRepo = repository.NewPMWorkflowRepository(db)
+	engine.gitService = &GitService{repoRepo: repository.NewGitRepositoryRepository(db)}
+	chats := repository.NewDockChatRepository(db)
+	commands := &InternalCommandService{dockChatRepo: chats, agentRunRepo: repository.NewAgentRunRepository(db), agentRunInteractionRepo: repository.NewAgentRunInteractionRepository(db), workspaceRepo: repository.NewWorkspaceRepository(db)}
+	svc := (&DockChatService{chatRepo: chats, commandService: commands, agentService: &AgentService{agentRepo: repository.NewAgentRepository(db)}, authz: authorization.NewAuthzService(nil, dockChatAdminMemberRepo{}, dockChatModuleRepo{})}).SetFlowBuilder(engine, registry, flowtemplates.NewInstaller(db, registry))
+	commands.SetFlowBuilderChat(svc)
+	return db, commands, engine
 }

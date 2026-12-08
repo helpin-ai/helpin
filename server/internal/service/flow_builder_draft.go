@@ -64,12 +64,21 @@ func decodeFlowDraft(input json.RawMessage, previous *model.FlowBuilderDraft) (m
 			if err != nil {
 				return draft, err
 			}
+		} else {
+			if _, suppliedConfig := supplied["trigger_config"]; !suppliedConfig {
+				draft.TriggerConfig = nil
+			}
+			if _, explicit := supplied["semantic_condition"]; !explicit {
+				draft.SemanticCondition = ""
+			}
 		}
 		if draft.ActionType == previous.ActionType {
 			draft.ActionConfig, err = merge("action_config", previous.ActionConfig, draft.ActionConfig)
 			if err != nil {
 				return draft, err
 			}
+		} else if _, suppliedConfig := supplied["action_config"]; !suppliedConfig {
+			draft.ActionConfig = nil
 		}
 		// A new proposal must supply its own explanation after a user asks for changes.
 		if _, ok := supplied["summary"]; !ok {
@@ -79,6 +88,9 @@ func decodeFlowDraft(input json.RawMessage, previous *model.FlowBuilderDraft) (m
 	// semantic_condition is also exposed as a convenient top-level setting.
 	// Keep its stored trigger representation in sync when either form changes.
 	var trigger map[string]json.RawMessage
+	if len(draft.TriggerConfig) == 0 && draft.SemanticCondition != "" {
+		draft.TriggerConfig = json.RawMessage(`{}`)
+	}
 	if len(draft.TriggerConfig) > 0 {
 		if err := json.Unmarshal(draft.TriggerConfig, &trigger); err != nil {
 			return draft, err

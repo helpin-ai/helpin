@@ -10,23 +10,20 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 	flowtemplates "github.com/helpin-ai/helpin/server/internal/templates"
 )
 
 type flowBuilderContextOptions struct {
-	IncludeAgentOptions bool   `json:"include_agent_options"`
-	RepositoryID        string `json:"repository_id"`
-	Query               string `json:"query"`
-	Offset              int    `json:"offset"`
+	Lookups             []repository.FlowBuilderLookup `json:"lookups"`
+	Draft               json.RawMessage                `json:"draft"`
+	IncludeAgentOptions bool                           `json:"include_agent_options"`
+	RepositoryID        string                         `json:"repository_id"`
+	Query               string                         `json:"query"`
+	Offset              int                            `json:"offset"`
 }
 
-type flowBuilderChoice struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Type       string `json:"type,omitempty"`
-	TeamID     string `json:"team_id,omitempty"`
-	WorkflowID string `json:"workflow_id,omitempty"`
-}
+type flowBuilderChoice = repository.FlowBuilderChoice
 
 func effectiveFlowTemplateInputs(t flowtemplates.Template, supplied map[string]any) map[string]any {
 	values := make(map[string]any, len(t.Inputs))
