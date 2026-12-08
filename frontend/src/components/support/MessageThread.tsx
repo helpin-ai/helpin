@@ -1225,8 +1225,8 @@ export function MessageThread({
       </div>
       </div>
 
-      {/* Soft gradient fade between thread and composer */}
-      <div className="pointer-events-none h-3 -mt-3 relative z-10 bg-gradient-to-t from-background to-transparent" />
+      {/* Soft gradient fade between thread and composer; ends on the thread's own surface (dark: sidebar). */}
+      <div className="pointer-events-none h-3 -mt-3 relative z-10 bg-gradient-to-t from-background to-transparent dark:from-sidebar" />
 
       {/* Reserve the editor's space immediately. Its key isolates drafts and
           attachments when switching between already cached conversations. */}

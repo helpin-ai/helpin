@@ -5,7 +5,7 @@ import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { formatMessageTime, formatTimestamp } from './helpers';
 
 const cardRow = 'grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2.5 border-t border-amber-200/60 py-2 first:border-t-0 first:pt-0 dark:border-amber-900/40';
-const cardFrame = 'w-full max-w-xl rounded-lg border border-amber-200/70 bg-amber-50/60 p-3 dark:border-amber-900/50 dark:bg-amber-950/20';
+const cardFrame = 'w-full max-w-xl rounded-lg border border-amber-200/70 bg-amber-50/60 p-3 dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.24_0.025_75)]';
 
 export function CardRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className={cardRow}>

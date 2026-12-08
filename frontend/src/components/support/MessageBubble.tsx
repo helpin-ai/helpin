@@ -788,9 +788,9 @@ export const MessageBubble = memo(function MessageBubble({
     // Routing events use a neutral muted style with leading avatar; state
     // transitions keep the stronger slate pill so they stay visually distinct.
     if (isRoutingEvent) {
-      const escalationPillClass = 'rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200';
+      const escalationPillClass = 'rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-200';
       const defaultPillClass = 'rounded-full px-3 py-1 text-xs text-muted-foreground';
-      const slaBreachPillClass = 'rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200';
+      const slaBreachPillClass = 'rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-800 dark:border-[oklch(0.4_0.09_22)] dark:bg-[oklch(0.25_0.035_22)] dark:text-red-200';
       return (
         <div className="my-5 flex items-center justify-center gap-2 animate-in fade-in duration-300">
           <Tooltip>
@@ -922,7 +922,7 @@ export const MessageBubble = memo(function MessageBubble({
             <MessageActionsMenu alignSide="left" {...noteActions} />
             <Tooltip>
               <TooltipTrigger asChild>
-                <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:bg-amber-950/20 ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
+                <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:bg-[oklch(0.26_0.03_80)] ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
                   <div className="mb-1.5 flex items-center gap-1.5">
                     <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                     <span className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -1045,7 +1045,7 @@ export const MessageBubble = memo(function MessageBubble({
                       className={`flow-root rounded-2xl border border-border/40 px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] ${
                         isCustomer
                           ? `bg-muted text-foreground/85 dark:text-foreground ${isLastInGroup ? 'rounded-bl-sm' : ''}`
-                          : `bg-blue-50 text-foreground/85 dark:bg-blue-950/40 dark:text-foreground ${isLastInGroup ? 'rounded-br-sm' : ''}`
+                          : `bg-blue-50 text-foreground/85 dark:bg-[oklch(0.27_0.035_255)] dark:text-foreground ${isLastInGroup ? 'rounded-br-sm' : ''}`
                       } ${hasTableContent || (hasEmailBody && !renderEmailBodyAsForwardedText) ? 'overflow-hidden' : ''}`}
                     >
                       {hasEmailBody && !renderEmailBodyAsForwardedText ? (
