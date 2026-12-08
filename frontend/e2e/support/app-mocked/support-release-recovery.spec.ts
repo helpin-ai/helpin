@@ -114,12 +114,18 @@ test('announces an update once and keeps a dismissed update in the account menu'
   await notice.getByRole('button', { name: /close/i }).click();
   await expect(notice).toHaveCount(0);
 
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('dialog', { name: 'Search', exact: true });
+  await search.getByRole('combobox').fill('update available');
+  await expect(search.getByRole('option', { name: 'Update available Reload', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   const draft = composer(page).locator('[contenteditable=true]');
   await draft.fill('Keep this reply across an update');
   await page.getByRole('button', { name: 'Account menu' }).click();
   await Promise.all([
     page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
-    page.getByRole('menuitem', { name: 'Reload to update' }).click(),
+    page.getByRole('menuitem', { name: 'Update available Reload', exact: true }).getByText('Reload', { exact: true }).click(),
   ]);
   await expect(draft).toHaveText('Keep this reply across an update');
   await expect(notice).toHaveCount(0);

@@ -447,14 +447,15 @@ export function SearchCommandPalette({
           );
         })}
 
-        {showNav && updateAvailable && matchesQuery('Reload to update Helpin refresh', text) && (
+        {showNav && updateAvailable && matchesQuery('Update available Reload to update Helpin refresh', text) && (
           <CommandGroup heading="Helpin">
-            <CommandItem value="Reload to update Helpin refresh" onSelect={() => {
+            <CommandItem value="Update available Reload" onSelect={() => {
               onOpenChange(false);
               void reloadToUpdate();
             }}>
               <ArrowReloadHorizontalIcon className="h-4 w-4 text-muted-foreground" />
-              Reload to update
+              <span>Update available</span>
+              <span className="ml-auto underline underline-offset-2">Reload</span>
             </CommandItem>
           </CommandGroup>
         )}

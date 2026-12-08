@@ -208,7 +208,8 @@ export function SidebarAccountMenu({
         {updateAvailable && (
           <DropdownMenuItem onSelect={() => { void reloadToUpdate(); }}>
             <ArrowReloadHorizontalIcon className="h-4 w-4" />
-            <span>Reload to update</span>
+            <span>Update available</span>
+            <span className="ml-auto underline underline-offset-2">Reload</span>
           </DropdownMenuItem>
         )}
         {onGetHelp && <DropdownMenuItem onClick={onGetHelp}>
