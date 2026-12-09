@@ -2,7 +2,7 @@ import { FlowBuilderDrawer } from '@/components/automation/FlowBuilderDrawer';
 import { FlowSemanticConditionField } from '@/components/automation/FlowSemanticConditionField';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight01Icon, FilterIcon, MoreHorizontalIcon, PlusSignIcon } from '@/lib/icons';
+import { ArrowRight01Icon, Cancel01Icon, FilterIcon, MoreHorizontalIcon, PlusSignIcon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { UpgradeRequiredDialog } from '@edition';
 import { AutomationShell } from '@/components/automation/AutomationShell';
@@ -14,7 +14,7 @@ import { BASE_BRANCH_TOKEN, TASK_BRANCH_TOKEN, describeMergeInto, describeRunBra
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1813,34 +1813,37 @@ function FlowDetails({
     <>
         {rule ? (
           <>
-            <DialogHeader className="sticky top-0 z-10 border-b border-border bg-popover px-[22px] py-[18px] pr-14">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <DialogHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border bg-popover px-4 py-4 sm:px-[22px]">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: stateStyle.color }} aria-hidden="true" />
-                <DialogTitle className="truncate text-sm font-semibold">{rule.name}</DialogTitle>
+                <DialogTitle className="line-clamp-2 min-w-0 break-words text-sm font-semibold sm:truncate" title={rule.name}>{rule.name}</DialogTitle>
               </div>
               <DialogDescription className="sr-only">Details and actions for {rule.name}</DialogDescription>
-              {(canEdit && !managed || managed && workspaceSlug || rule.trigger_type === 'cron' && canRunNowAction) ? (
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  {managed && workspaceSlug ? <Button size="sm" asChild><a href={`/w/${encodeURIComponent(workspaceSlug)}/crm/playbooks/${encodeURIComponent(stringValue(rule.trigger_config?.playbook_id))}`}>Manage in Playbook Setup</a></Button> : null}
-                  {canEdit && !managed ? <Button size="sm" onClick={() => onEdit(rule)}>Edit flow</Button> : null}
-                  {rule.trigger_type === 'cron' && canRunNowAction ? (
-                    <TooltipProvider><Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="sm" disabled={!canRunNow} onClick={() => onRunNow(rule)}>{runningNow ? 'Running…' : 'Run now'}</Button></span></TooltipTrigger>{runNowBlocker ? <TooltipContent>{runNowBlocker}</TooltipContent> : null}</Tooltip></TooltipProvider>
-                  ) : null}
-                  {canEdit && !managed ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon-sm" aria-label="More flow actions">
-                          <MoreHorizontalIcon className="size-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => onToggle(rule)}>{rule.enabled ? 'Pause flow' : 'Enable flow'}</DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(rule)}>Delete flow</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
-                </div>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                {managed && workspaceSlug ? <Button size="sm" asChild><a href={`/w/${encodeURIComponent(workspaceSlug)}/crm/playbooks/${encodeURIComponent(stringValue(rule.trigger_config?.playbook_id))}`}>Manage in Playbook Setup</a></Button> : null}
+                {canEdit && !managed ? <Button size="sm" onClick={() => onEdit(rule)}>Edit flow</Button> : null}
+                {rule.trigger_type === 'cron' && canRunNowAction ? (
+                  <TooltipProvider><Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="sm" disabled={!canRunNow} onClick={() => onRunNow(rule)}>{runningNow ? 'Running…' : 'Run now'}</Button></span></TooltipTrigger>{runNowBlocker ? <TooltipContent>{runNowBlocker}</TooltipContent> : null}</Tooltip></TooltipProvider>
+                ) : null}
+                {canEdit && !managed ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label="More flow actions">
+                        <MoreHorizontalIcon className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => onToggle(rule)}>{rule.enabled ? 'Pause flow' : 'Enable flow'}</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onSelect={() => onDelete(rule)}>Delete flow</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+                <DialogClose asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Close" className="text-muted-foreground">
+                    <Cancel01Icon className="size-4" />
+                  </Button>
+                </DialogClose>
+              </div>
             </DialogHeader>
 
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[22px] pt-[22px] pb-16">
@@ -3281,7 +3284,7 @@ export function AutomationFlowsPage({
         onConfirm={() => void handleConfirmDeleteFlow()}
       />
       <Dialog open={!!selectedRule} onOpenChange={(open) => { if (!open) closeFlowDialog(); }}>
-        <DialogContent className={FLOW_DIALOG_CLASS}>
+        <DialogContent className={FLOW_DIALOG_CLASS} showCloseButton={false}>
           <FlowDetails
             rule={selectedRule}
             workspaceId={workspaceId}
