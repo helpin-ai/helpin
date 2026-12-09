@@ -1,5 +1,6 @@
 import { usePermissions, useWorkspaceAccess } from '@/hooks/queries/useSession';
 import { useUpdateConversationEmailRecipients } from '@/hooks/queries/useSupport';
+import { ArrowDown01Icon, Mail01Icon } from '@/lib/icons';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import type { SupportConversation, SupportMessage, SupportReturnedEmail } from '@/lib/pmTypes';
 
@@ -15,13 +16,13 @@ function ReceiptHeaders({ receipt }: { receipt: SupportReturnedEmail }) {
     ['In-Reply-To', receipt.in_reply_to],
   ];
   return (
-    <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+    <dl className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
       {headers
         .filter(([, value]) => value)
         .map(([label, value]) => (
           <div key={label} className="contents">
             <dt>{label}</dt>
-            <dd className="min-w-0 break-all text-foreground">{value}</dd>
+            <dd className="min-w-0 wrap-anywhere text-foreground">{value}</dd>
           </div>
         ))}
     </dl>
@@ -64,7 +65,7 @@ export function ReturnedEmailDisclosure({
     conversation &&
     candidates.map((address) => (
       <li key={address} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="break-all text-foreground">{address}</span>
+        <span className="min-w-0 wrap-anywhere font-medium text-foreground">{address}</span>
         {canRemove && (
           <button
             type="button"
@@ -90,11 +91,13 @@ export function ReturnedEmailDisclosure({
       </li>
     ));
   return (
-    <details className="mt-1 ml-auto w-fit max-w-full rounded-md text-xs text-muted-foreground">
-      <summary className="cursor-pointer rounded-sm py-1 focus-visible:outline-ring">
-        This inbox received a copy of this reply.
+    <details className="group/receipt mx-auto my-3 w-full max-w-md text-xs leading-relaxed text-muted-foreground">
+      <summary className="mx-auto flex w-fit max-w-full cursor-pointer list-none items-center justify-center gap-1.5 rounded-md px-2 py-1 text-center hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <Mail01Icon aria-hidden="true" className="size-3.5 shrink-0" />
+        <span>This inbox received a copy of this reply.</span>
+        <ArrowDown01Icon aria-hidden="true" className="size-3 shrink-0 group-open/receipt:rotate-180" />
       </summary>
-      <div className="my-1 space-y-3 border-l pl-3">
+      <div className="mt-2 divide-y divide-border/70 rounded-lg border border-border/70 bg-muted/20 px-4 text-left [&>*]:py-3">
         {message.returned_emails?.map((receipt, index) => (
           <ReceiptHeaders key={index} receipt={receipt} />
         ))}
