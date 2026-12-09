@@ -6,12 +6,13 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await page.route('**/api/**', route => route.fulfill({ json: [] }))
     await page.goto(`${baseURL}/e2e/support/harness/support-answer-feedback-harness.html`, { waitUntil: 'domcontentloaded' })
-    const rows = page.locator('[data-slot="support-answer-feedback"]:visible')
-    await expect(rows).toHaveCount(2, { timeout: 60_000 })
+    const feedback = page.locator('[data-slot="support-answer-feedback"]:visible')
+    const bubbles = page.locator('[data-slot="support-message-bubble"]').filter({ has: feedback })
+    await expect(bubbles).toHaveCount(2, { timeout: 60_000 })
     for (let index = 0; index < 2; index++) {
-      const row = rows.nth(index)
-      const wrapper = row.locator('..')
-      const frame = wrapper.locator('[data-slot="support-message-bubble-frame"]')
+      const bubble = bubbles.nth(index)
+      const row = bubble.locator(feedback)
+      const frame = bubble.locator('[data-slot="support-message-bubble-frame"]')
       const frameBox = (await frame.boundingBox())!
       const badgeBox = (await row.boundingBox())!
       expect(badgeBox.y).toBeGreaterThanOrEqual(frameBox.y + frameBox.height)
