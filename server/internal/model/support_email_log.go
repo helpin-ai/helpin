@@ -14,7 +14,7 @@ type SupportEmailLog struct {
 	FromDisplayName           string          `json:"from_display_name,omitempty" gorm:"size:255"`
 	FromSource                string          `json:"from_source,omitempty" gorm:"size:80"`
 	FromFallbackReason        string          `json:"from_fallback_reason,omitempty" gorm:"size:120"`
-	ToEmail                   string          `json:"to_email" gorm:"size:255"`
+	ToEmail                   string          `json:"to_email" gorm:"type:text"`
 	ReplyTo                   string          `json:"reply_to,omitempty" gorm:"size:255"`
 	RecipientAddress          string          `json:"recipient_address,omitempty" gorm:"size:255"`
 	CCEmails                  DocsStringArray `json:"cc_emails,omitempty" gorm:"type:text[]"`
