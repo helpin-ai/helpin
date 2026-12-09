@@ -2072,7 +2072,8 @@ func (r *PMTaskRepository) ListMemberColumnTasks(ctx context.Context, workspaceI
 	}
 
 	var total int64
-	if err := taskQuery.Distinct("pm_tasks.id").Count(&total).Error; err != nil {
+	// Count on a copy: Distinct would otherwise stay on taskQuery and break the page query below.
+	if err := taskQuery.Session(&gorm.Session{}).Distinct("pm_tasks.id").Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count member column tasks: %w", err)
 	}
 

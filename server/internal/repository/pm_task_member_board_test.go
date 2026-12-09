@@ -75,6 +75,10 @@ func TestPMTaskRepository_MemberBoardOrdering(t *testing.T) {
 			if got[i] != want[i] {
 				t.Fatalf("tasks[%d] = %q, want %q (got full order %v)", i, got[i], want[i], got)
 			}
+			// The count's DISTINCT id must not leak into the page query: Postgres rejects it with this ORDER BY.
+			if tasks[i].Name != want[i] {
+				t.Fatalf("tasks[%d].Name = %q, want %q: page query selected only the id", i, tasks[i].Name, want[i])
+			}
 		}
 	})
 
