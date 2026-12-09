@@ -1392,7 +1392,7 @@ function TaskDetailPanelBody({
           {/* Description */}
           <div
             className={cn(
-              'group/desc relative rounded-lg pb-3 transition-[box-shadow,background-color]',
+              'task-epic-description group/desc relative rounded-lg pb-3 transition-[box-shadow,background-color]',
               descriptionDragging && 'bg-primary/5 ring-1 ring-primary/50',
             )}
             onDragEnter={handleDescriptionDragEnter}

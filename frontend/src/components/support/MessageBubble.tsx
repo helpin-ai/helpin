@@ -930,7 +930,7 @@ export const MessageBubble = memo(function MessageBubble({
                     </span>
                   </div>
                   {hasDisplayContent && (
-                    <div className="prose-chat inline text-sm leading-relaxed text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
+                    <div className="prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
                       <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
                     </div>
                   )}
@@ -944,7 +944,7 @@ export const MessageBubble = memo(function MessageBubble({
                       {investigationReport?.engineering && (
                         <details>
                           <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-amber-100">Engineering details</summary>
-                          <div className="prose-chat mt-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+                          <div className="prose-chat mt-2 text-body text-amber-900 dark:text-amber-200">
                             <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
                           </div>
                         </details>
@@ -1042,10 +1042,10 @@ export const MessageBubble = memo(function MessageBubble({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div
-                      className={`flow-root rounded-2xl border border-border/40 px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] ${
+                      className={`rich-text-soft text-body flow-root rounded-2xl border border-border/40 px-3.5 py-2 [overflow-wrap:anywhere] ${
                         isCustomer
-                          ? `bg-muted text-foreground/85 dark:text-foreground ${isLastInGroup ? 'rounded-bl-sm' : ''}`
-                          : `bg-blue-50 text-foreground/85 dark:bg-[oklch(0.27_0.035_255)] dark:text-foreground ${isLastInGroup ? 'rounded-br-sm' : ''}`
+                          ? `bg-muted ${isLastInGroup ? 'rounded-bl-sm' : ''}`
+                          : `bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] ${isLastInGroup ? 'rounded-br-sm' : ''}`
                       } ${hasTableContent || (hasEmailBody && !renderEmailBodyAsForwardedText) ? 'overflow-hidden' : ''}`}
                     >
                       {hasEmailBody && !renderEmailBodyAsForwardedText ? (
