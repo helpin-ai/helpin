@@ -4,7 +4,7 @@ import { TeamColorMark } from '@/components/workspace/TeamLabel';
 import { DetailMetadataRow as MetadataRow } from '@/components/pm/DetailMetadataRow';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type SetStateAction } from 'react';
 import { getRouteApi, useLocation, useNavigate } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useTitle } from '@/hooks/useTitle';
 import { EpicColorControl } from '@/components/pm/EpicColorControl';
@@ -77,7 +77,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
-import type { ActivityLogEntry, AttachmentResponse, CommentWithAuthor, CreateTaskRequest, EpicWithStats, EpicHealth, LinkEpicTasksResponse, Task, UpdateEpicRequest, StateType, WorkflowWithStates } from '@/lib/pmTypes';
+import type { AttachmentResponse, CommentWithAuthor, CreateTaskRequest, EpicWithStats, EpicHealth, LinkEpicTasksResponse, Task, UpdateEpicRequest, StateType, WorkflowWithStates } from '@/lib/pmTypes';
 import { getEpicTaskCount } from '@/lib/pmTypes';
 import { getWorkflowStateTone, STATE_TYPE_ICON_CONFIG } from '@/lib/pmConstants';
 import { SaveIndicator } from '@/components/pm/SaveIndicator';
@@ -272,8 +272,15 @@ export function EpicDetailPage() {
   const [descriptionDragging, setDescriptionDragging] = useState(false);
   const [comments, setComments] = useState<CommentWithAuthor[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
-  const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
-  const [activityLoading, setActivityLoading] = useState(true);
+  const activityQuery = useInfiniteQuery({
+    queryKey: [...queryKeys.pm.epic(workspaceId ?? '', epicId), 'activity'],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => unwrap(await pmEpicService.listActivity(workspaceId!, epicId, pageParam, 30)),
+    getNextPageParam: page => page.page < page.total_pages ? page.page + 1 : undefined,
+    enabled: !!workspaceId && !!epicId,
+  });
+  const activity = useMemo(() => activityQuery.data?.pages.flatMap(page => page.data) ?? [], [activityQuery.data]);
+  const reloadActivity = activityQuery.refetch;
   const [taskListGroupBy, setTaskListGroupBy] = useState<TaskListGroupByOption>('none');
   const savedDescriptionRef = useRef('');
   const savedDescriptionEpicIdRef = useRef('');
@@ -410,23 +417,10 @@ export function EpicDetailPage() {
     setCommentsLoading(false);
   }, [workspaceId, epicId]);
 
-  const reloadActivity = useCallback(async () => {
-    if (!workspaceId) {
-      setActivity([]);
-      setActivityLoading(false);
-      return;
-    }
-    const res = await pmEpicService.listActivity(workspaceId, epicId, 1, 30);
-    setActivity(res.data?.data ?? []);
-    setActivityLoading(false);
-  }, [workspaceId, epicId]);
-
   useEffect(() => {
     setCommentsLoading(true);
-    setActivityLoading(true);
     void reloadComments();
-    void reloadActivity();
-  }, [reloadComments, reloadActivity]);
+  }, [reloadComments]);
 
   useEffect(() => {
     const handleEpicChildUpdated = (event: Event) => {
@@ -1099,7 +1093,12 @@ export function EpicDetailPage() {
               comments={comments}
               activity={activity}
               commentsLoading={commentsLoading}
-              activityLoading={activityLoading}
+              activityLoading={activityQuery.isLoading}
+              activityError={activityQuery.isError}
+              hasEarlier={activityQuery.hasNextPage}
+              loadingEarlier={activityQuery.isFetching}
+              onLoadEarlier={() => void activityQuery.fetchNextPage()}
+              onRetry={() => void (activityQuery.isFetchNextPageError ? activityQuery.fetchNextPage() : reloadActivity())}
               currentUserId={currentUser?.id}
               teams={mentionTeams}
               members={assignableMembers}

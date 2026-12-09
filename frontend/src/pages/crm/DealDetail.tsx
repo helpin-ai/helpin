@@ -328,7 +328,7 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
 						}} />
 					</QuietSection>
 					<LinkedTasksPanel workspaceId={wsId} workspaceSlug={wsSlug} dealId={dealId} presentation="borderless" onTaskActivityChange={() => void timeline.refetch()} />
-					<ActivityTimeline timelineItems={timelineItems} timelineFilter={timelineFilter} onTimelineFilterChange={setTimelineFilter} onTimelineItemOpen={openTimelineSource} hasNextPage={timeline.hasNextPage} isFetchingNextPage={timeline.isFetchingNextPage} isTimelineLoading={timeline.isLoading} onLoadMore={() => void timeline.fetchNextPage()} workspaceId={wsId} dealId={dealId} onActivityCreated={() => void timeline.refetch()} onActivityDeleted={() => void timeline.refetch()} presentation="borderless" filterControl="dropdown" heading="Activity" />
+					<ActivityTimeline members={assignableMembers} timelineItems={timelineItems} timelineFilter={timelineFilter} onTimelineFilterChange={setTimelineFilter} onTimelineItemOpen={openTimelineSource} hasNextPage={timeline.hasNextPage} isFetchingNextPage={timeline.isFetchingNextPage} isTimelineLoading={timeline.isLoading} onLoadMore={() => void timeline.fetchNextPage()} workspaceId={wsId} dealId={dealId} onActivityCreated={() => void timeline.refetch()} onActivityDeleted={() => void timeline.refetch()} presentation="borderless" filterControl="dropdown" heading="Activity" />
 				</main>}
 				railClassName="px-4 py-5 pb-16 sm:px-6 lg:px-5 lg:pb-40"
 				rail={<>

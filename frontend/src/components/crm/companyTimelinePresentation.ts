@@ -1,3 +1,4 @@
+import { readableTaskAction, taskActionValues } from '@/components/pm/activityValues';
 import type { CRMTimelineItem } from '@/lib/crmTypes';
 
 export interface CRMTimelinePresentation {
@@ -50,11 +51,14 @@ function actionWithoutEntity(description: string, noun: string, fallback: string
   return clean(description.replace(new RegExp(`\\bthis ${noun}\\b`, 'i'), ''));
 }
 
+function dealStageValues(item: CRMTimelineItem): string[] {
+  if (item.kind !== 'deal' || item.event_type !== 'deal.stage_changed') return [];
+  const match = clean(item.description).match(/\bmoved(?: this deal)?(?: from (.+))? to (.+)$/i);
+  return match ? match.slice(1).filter(Boolean) : [];
+}
+
 function dealStageDestination(item: CRMTimelineItem) {
-  if (item.kind !== 'deal' || item.event_type !== 'deal.stage_changed') return '';
-  const description = clean(item.description);
-  const match = description.match(/\bmoved(?: this deal)?(?: from .+)? to (.+)$/i);
-  return clean(match?.[1]).toLocaleLowerCase();
+  return dealStageValues(item).at(-1)?.toLocaleLowerCase() ?? '';
 }
 
 function isDetailedDealStageChange(item: CRMTimelineItem) {
@@ -103,14 +107,15 @@ function compactPresentation(item: CRMTimelineItem): CRMTimelinePresentation {
 
   if (item.kind === 'task') {
     const task = entityLabel(item, 'task');
-    const action = actionWithoutEntity(description, 'task', 'updated');
-    return { ...base, label: `${task} ${action}`, attribution: actor, emphasizedValues: [item.entity?.display_id ?? '', entityName(item)] };
+    const readableAction = readableTaskAction(description);
+    const action = actionWithoutEntity(readableAction, 'task', 'updated');
+    return { ...base, label: `${task} ${action}`, attribution: actor, emphasizedValues: [item.entity?.display_id ?? '', entityName(item), ...taskActionValues(readableAction)] };
   }
 
   if (item.kind === 'deal') {
     const deal = dealLabel(item);
-    const action = actionWithoutEntity(description, 'deal', 'updated');
-    return { ...base, label: `${deal} ${action}`, attribution: actor, emphasizedValues: [item.entity?.display_id ?? '', entityName(item)] };
+    const action = actionWithoutEntity(readableTaskAction(description), 'deal', 'updated');
+    return { ...base, label: `${deal} ${action}`, attribution: actor, emphasizedValues: [item.entity?.display_id ?? '', entityName(item), ...dealStageValues(item)] };
   }
 
   if (item.kind === 'support') {

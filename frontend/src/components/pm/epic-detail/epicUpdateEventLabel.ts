@@ -23,7 +23,9 @@ function metadataString(entry: ActivityLogEntry, key: string) {
 }
 
 function readableValue(entry: ActivityLogEntry, side: 'old' | 'new') {
-  return metadataString(entry, `${side}_label`) || entry.activity[`${side}_value`]?.trim() || '';
+  const raw = entry.activity[`${side}_value`]?.trim() || '';
+  const reference = /_ids?$/.test(entry.activity.field_name ?? '') || entry.activity.field_name === 'label';
+  return metadataString(entry, `${side}_label`) || (reference && raw ? '(unavailable)' : raw);
 }
 
 function quoted(value: string) {
@@ -217,10 +219,10 @@ export function epicActivityPresentation(entry: ActivityLogEntry): EpicActivityP
     };
   }
 
-  const actorName = getActivityActorLabel(entry.activity.action, entry.actor);
+  const actorName = !entry.actor && entry.activity.actor_id ? 'Unknown user' : getActivityActorLabel(entry.activity.action, entry.actor);
   return {
     title: `${actorName} ${activityAction(entry)}`,
-    emphasizedValues: [humanActorName, ...activityValueEmphasis(entry)],
+    emphasizedValues: [actorName, ...activityValueEmphasis(entry)],
   };
 }
 

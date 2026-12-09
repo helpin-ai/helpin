@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { QuietTextAction } from "@/components/design-system/quiet";
+import { SlackSourceLabel } from "@/components/support/SlackMessageSource";
 import { CommentThread } from "@/components/pm/CommentThread";
 import { UpdateActivityRow } from "@/components/pm/UpdateActivityRow";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -80,18 +82,23 @@ function EpicActivityRow({ entry }: { entry: ActivityLogEntry }) {
   const humanActor = presentation.agent?.automated ? undefined : entry.actor;
 
   return (
-    <UpdateActivityRow
-      label={presentation.title}
-      occurredAt={entry.activity.created_at}
-      emphasizedValues={presentation.emphasizedValues}
-      detail={presentation.detail}
-      clientName={entry.activity.metadata?.mcp_client_name}
-      humanActor={humanActor}
-      agent={presentation.agent ? {
-        name: presentation.agent.agentName,
-        presetKey: presentation.agent.agentPresetKey,
-      } : undefined}
-    />
+    <div>
+      <UpdateActivityRow
+        label={presentation.title}
+        occurredAt={entry.activity.created_at}
+        emphasizedValues={presentation.emphasizedValues}
+        detail={presentation.detail}
+        clientName={entry.activity.metadata?.mcp_client_name}
+        humanActor={humanActor}
+        agent={presentation.agent ? {
+          name: presentation.agent.agentName,
+          presetKey: presentation.agent.agentPresetKey,
+        } : undefined}
+      />
+      {entry.activity.metadata?.via === "slack" && (
+        <div className="-mt-2 mb-2 pl-11"><SlackSourceLabel href={entry.activity.metadata.slack_permalink} /></div>
+      )}
+    </div>
   );
 }
 
@@ -102,6 +109,11 @@ interface EpicUpdatesViewProps {
   activity: ActivityLogEntry[];
   commentsLoading: boolean;
   activityLoading: boolean;
+  activityError: boolean;
+  hasEarlier: boolean;
+  loadingEarlier: boolean;
+  onLoadEarlier: () => void;
+  onRetry: () => void;
   currentUserId?: string;
   teams: Pick<WorkspaceTeam, "id" | "name" | "handle">[];
   members: AssignableMember[];
@@ -114,7 +126,9 @@ export function EpicUpdatesView(props: EpicUpdatesViewProps) {
     () => buildEpicUpdateEntries(props.comments, props.activity, filter),
     [props.activity, props.comments, filter],
   );
-  const loading = props.commentsLoading || props.activityLoading;
+  const showsChanges = filter !== "discussion";
+  const loading = (filter !== "changes" && props.commentsLoading) || (showsChanges && props.activityLoading);
+  const changesFailed = showsChanges && props.activityError;
 
   const updateSingleComment = (
     commentId: string,
@@ -174,7 +188,7 @@ export function EpicUpdatesView(props: EpicUpdatesViewProps) {
           <Loading01Icon className="h-4 w-4 animate-spin" />
           Loading updates…
         </div>
-      ) : entries.length === 0 ? (
+      ) : entries.length === 0 && !changesFailed ? (
         <p className="py-8 text-sm text-muted-foreground">No updates yet.</p>
       ) : (
         <div className="min-w-0 divide-y divide-border/50 overflow-hidden">
@@ -202,6 +216,16 @@ export function EpicUpdatesView(props: EpicUpdatesViewProps) {
             ),
           )}
         </div>
+      )}
+      {changesFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn’t load changes. <QuietTextAction onClick={props.onRetry}>Retry</QuietTextAction>
+        </p>
+      )}
+      {showsChanges && props.hasEarlier && !changesFailed && (
+        <QuietTextAction disabled={props.loadingEarlier} onClick={props.onLoadEarlier}>
+          {props.loadingEarlier ? "Loading…" : "Show earlier updates"}
+        </QuietTextAction>
       )}
     </div>
   );

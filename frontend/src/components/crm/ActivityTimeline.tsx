@@ -1,6 +1,6 @@
 import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { Briefcase01Icon, Calendar01Icon, CheckListIcon, Delete01Icon, DollarCircleIcon, PencilEdit01Icon, Loading01Icon, Mail01Icon, Message01Icon, SparklesIcon, TelephoneIcon } from '@/lib/icons';
 import { toast } from 'sonner';
@@ -10,11 +10,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
+import { UserAvatar } from '@/components/pm/UserAvatar';
 import { EmphasizedActivityLabel, UpdateActivityRow } from '@/components/pm/UpdateActivityRow';
 import { compactUpdateTime } from '@/components/pm/updateActivityTime';
 import { MarkdownContent } from '@/components/pm/CodingSession/MarkdownContent';
 import { getOptionalSectionActionClass } from '@/components/pm/optionalSectionActionPill';
 import { useCreateCRMActivity, useDeleteCRMActivity, useEmailAccounts, useUpdateCRMActivity } from '@/hooks/queries/useCRM';
+import type { AssignableMember } from '@/lib/types';
 import type { CRMActivity, CRMActivityType, CRMTimelineFilter, CRMTimelineItem } from '@/lib/crmTypes';
 import { cn } from '@/lib/utils';
 import { crmTimelinePresentation, dedupeCRMTimelineItems, type CRMTimelinePresentation } from './companyTimelinePresentation';
@@ -23,6 +25,7 @@ import { CRMEmailComposerDialog } from './CRMEmailComposerDialog';
 interface ActivityTimelineProps {
   activities?: CRMActivity[];
   timelineItems?: CRMTimelineItem[];
+  members?: AssignableMember[];
   timelineFilter?: CRMTimelineFilter;
   onTimelineFilterChange?: (filter: CRMTimelineFilter) => void;
   onTimelineItemOpen?: (item: CRMTimelineItem) => void;
@@ -98,6 +101,7 @@ const timelineIcons: Record<CRMTimelineItem['kind'], typeof Message01Icon> = {
 function ContentTimelineEntry({
   item,
   presentation,
+  member,
   icon: Icon,
   borderless,
   onOpen,
@@ -106,6 +110,7 @@ function ContentTimelineEntry({
 }: {
   item: CRMTimelineItem;
   presentation: CRMTimelinePresentation;
+  member?: AssignableMember;
   icon: typeof Message01Icon;
   borderless: boolean;
   onOpen?: () => void;
@@ -139,9 +144,13 @@ function ContentTimelineEntry({
   return (
     <div className={cn('group grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3 py-3.5', borderless && (isEmailPreview ? 'pl-4 pr-2 sm:pl-6 sm:pr-3 lg:pl-10 lg:pr-4' : 'px-4 sm:px-6 lg:px-10'))}>
       <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <Icon className="h-3.5 w-3.5" />
-        </span>
+        {presentation.actorKind === 'human' && presentation.attribution ? (
+          <UserAvatar name={presentation.attribution} avatarUrl={member?.avatar_url} avatarStyle={member?.avatar_style} avatarSeed={member?.avatar_seed} avatarBackgroundMode={member?.avatar_background_mode} avatarBackgroundColor={member?.avatar_background_color} className="h-5 w-5" />
+        ) : (
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <Icon className="h-3.5 w-3.5" />
+          </span>
+        )}
       </span>
 
       <div className="min-w-0">
@@ -157,7 +166,7 @@ function ContentTimelineEntry({
           )}
           {presentation.attribution && (
             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-              by <span className="font-medium text-foreground/80">{presentation.attribution}</span>
+              by <strong className="font-semibold text-foreground/90">{presentation.attribution}</strong>
             </span>
           )}
           {(item.can_edit || item.can_delete) && (
@@ -225,6 +234,7 @@ function ContentTimelineEntry({
 export function ActivityTimeline({
   activities = [],
   timelineItems,
+  members,
   timelineFilter,
   onTimelineFilterChange,
   onTimelineItemOpen,
@@ -244,6 +254,14 @@ export function ActivityTimeline({
   actionTypes,
   heading = 'Activity',
 }: ActivityTimelineProps) {
+  const memberById = useMemo(() => {
+    const byId = new Map<string, AssignableMember>();
+    for (const member of members ?? []) {
+      byId.set(member.id, member);
+      if (member.user_id) byId.set(member.user_id, member);
+    }
+    return byId;
+  }, [members]);
   const borderless = presentation === 'borderless';
   const activityFormId = useId();
   const [filterType, setFilterType] = useState<CRMTimelineFilter>('all');
@@ -441,7 +459,12 @@ export function ActivityTimeline({
           {displayedTimelineItems
             ? displayedTimelineItems.map((item) => {
                 const Icon = timelineIcons[item.kind] ?? Message01Icon;
-                const itemPresentation = crmTimelinePresentation(item);
+                const member = item.actor?.id ? memberById.get(item.actor.id) : undefined;
+                const actorName = member?.display_name || member?.email;
+                const creditedItem = item.actor && !item.actor.name && actorName
+                  ? { ...item, actor: { ...item.actor, name: actorName } }
+                  : item;
+                const itemPresentation = crmTimelinePresentation(creditedItem);
                 const interactive = !item.can_edit && !!onTimelineItemOpen;
 
                 if (itemPresentation.mode === 'content') {
@@ -450,6 +473,7 @@ export function ActivityTimeline({
                       key={item.id}
                       item={item}
                       presentation={itemPresentation}
+                      member={member}
                       icon={Icon}
                       borderless={borderless}
                       onOpen={interactive ? () => onTimelineItemOpen?.(item) : undefined}
@@ -462,12 +486,12 @@ export function ActivityTimeline({
                 return (
                   <div key={item.id} className={cn(borderless && 'px-2 sm:px-4 lg:px-8')}>
                     <UpdateActivityRow
-                      label={itemPresentation.label}
+                      label={itemPresentation.attribution ? `${itemPresentation.label} · by ${itemPresentation.attribution}` : itemPresentation.label}
                       clientName={item.mcp_client_name}
                       occurredAt={item.occurred_at}
-                      emphasizedValues={itemPresentation.emphasizedValues}
+                      emphasizedValues={[...itemPresentation.emphasizedValues, itemPresentation.attribution ?? '']}
+                      humanActor={itemPresentation.actorKind === 'human' && itemPresentation.attribution ? { ...member, full_name: itemPresentation.attribution } : undefined}
                       fallbackIcon={<Icon className="h-3.5 w-3.5" />}
-                      actionLabel={itemPresentation.attribution ? `by ${itemPresentation.attribution}` : undefined}
                       onClick={interactive ? () => onTimelineItemOpen?.(item) : undefined}
                     />
                   </div>

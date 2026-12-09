@@ -47,6 +47,7 @@ import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
+  useAssignableMembers,
   useContact,
   useUpdateContact,
   useDeleteContact,
@@ -587,6 +588,7 @@ export function ContactDetailPage({
   const { data: meetingsData } = useContactCalendar(wsId, contactId);
   const { data: activitiesData, refetch: refetchActivities } = useContactActivities(wsId, contactId);
   const [activityFilter, setActivityFilter] = useState<CRMTimelineFilter>('all');
+  const { data: assignableMembers } = useAssignableMembers(wsId);
   const timeline = useContactTimeline(wsId, contactId, activityFilter);
   const notesTimeline = useContactTimeline(wsId, contactId, 'note', activeTab === 'notes');
   const callsTimeline = useContactTimeline(wsId, contactId, 'call', activeTab === 'calls');
@@ -1110,6 +1112,7 @@ export function ContactDetailPage({
                 />
               </section>
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={timeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter={activityFilter}
                 onTimelineFilterChange={setActivityFilter}
@@ -1153,6 +1156,7 @@ export function ContactDetailPage({
           {activeTab === 'calls' && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={callsTimeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter="call"
                 onTimelineItemOpen={openTimelineSource}
@@ -1199,6 +1203,7 @@ export function ContactDetailPage({
           {activeTab === 'notes' && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={notesTimeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter="note"
                 onTimelineItemOpen={openTimelineSource}

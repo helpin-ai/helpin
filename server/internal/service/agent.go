@@ -115,6 +115,12 @@ func agentRunActivityMetadata(agent *model.Agent, run *model.AgentRun, action st
 		"runtime_kind": string(run.RuntimeKind),
 		"run_id":       run.ID,
 	}
+	var input struct {
+		Trigger model.AgentRunTriggerContext `json:"trigger"`
+	}
+	if json.Unmarshal(run.Input, &input) == nil && input.Trigger.Source != "" {
+		md["trigger_source"] = input.Trigger.Source
+	}
 	if agent != nil {
 		md["agent_id"] = agent.ID
 		md["agent_name"] = agent.Name

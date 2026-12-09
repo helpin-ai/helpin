@@ -333,7 +333,10 @@ describe('Objectives redesign', () => {
     const entry = (id: string, value: string) => ({ activity: { id, workspace_id: 'ws', entity_type: 'key_result', entity_id: 'kr', actor_id: 'alice-user', action: 'updated', field_name: 'current_value', new_value: value, created_at: '2026-09-26T12:00:00Z' } });
     vi.mocked(pmObjectiveService.keyResultActivity).mockImplementation(async (_ws, _id, page) => response({ data: page === 1 ? [entry('a', '18'), entry('b', '16')] : [entry('c', '14')], total: 3, page: page ?? 1, per_page: 2, total_pages: 2 }));
     const { container } = await render('/w/acme/pm/objectives/one');
-    expect(container.textContent).toContain('Alice changed the current value to 18');
+    await vi.waitFor(async () => {
+      await act(settle);
+      expect(container.textContent).toContain('Alice changed the current value to 18');
+    });
     expect(container.textContent).not.toContain('changed the current value to 16');
     await act(async () => button(container, 'Show 2 earlier updates').click());
     expect(container.textContent).toContain('changed the current value to 16');

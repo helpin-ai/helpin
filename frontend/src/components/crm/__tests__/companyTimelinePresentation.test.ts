@@ -122,6 +122,8 @@ describe('companyTimelinePresentation', () => {
 
     expect(deal.label).toBe('DEAL-2 · Pro plan moved from Presentation Scheduled to Decision Maker Bought-In');
     expect(deal.attribution).toBe('Amad Ali');
+    expect(deal.emphasizedValues).toContain('Presentation Scheduled');
+    expect(deal.emphasizedValues).toContain('Decision Maker Bought-In');
   });
 });
 

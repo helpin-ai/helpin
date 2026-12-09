@@ -2346,3 +2346,51 @@ func TestPMTaskService_ManagerPermissions(t *testing.T) {
 		}
 	})
 }
+
+func TestTaskEditsRecordReadableActivity(t *testing.T) {
+	env := newTaskTestEnv(t)
+	ctx := context.Background()
+	task := createTestTask(t, env, "Initial title")
+	title, description := "Release notes", "An internal draft"
+	req := model.UpdateTaskRequest{Name: &title, Description: &description, WorkflowStateID: &env.stInProgress}
+	for range 2 {
+		if _, err := env.svc.Update(ctx, task.Task.ID, req, env.userID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _, err := env.svc.ListActivity(ctx, task.Task.ID, model.PMPagination{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := map[string]int{}
+	for _, entry := range entries {
+		item := entry.Activity
+		if item.FieldName == nil {
+			continue
+		}
+		if entry.Actor == nil || entry.Actor.FullName != "Story Admin" {
+			t.Fatalf("missing actor for %q", *item.FieldName)
+		}
+		changes[*item.FieldName]++
+		switch *item.FieldName {
+		case "name":
+			if derefString(item.OldValue) != "Initial title" || derefString(item.NewValue) != title {
+				t.Fatalf("rename: %+v", item)
+			}
+		case "description":
+			if item.OldValue != nil || item.NewValue != nil {
+				t.Fatal("description body recorded in activity")
+			}
+		case "workflow_state_id":
+			var meta map[string]string
+			if err := json.Unmarshal(item.Metadata, &meta); err != nil || meta["old_label"] != "To Do" || meta["new_label"] != "In Progress" {
+				t.Fatalf("state labels: %s (%v)", item.Metadata, err)
+			}
+		}
+	}
+	for _, field := range []string{"name", "description", "workflow_state_id"} {
+		if changes[field] != 1 {
+			t.Fatalf("%s logged %d times", field, changes[field])
+		}
+	}
+}
