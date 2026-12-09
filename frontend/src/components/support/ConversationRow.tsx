@@ -447,7 +447,7 @@ export const ConversationRow = memo(function ConversationRow({
               <ChannelIcon source={conversation.source} />
               <span
                 data-conversation-customer-name="true"
-                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[13.5px] leading-tight ${visualState.usesUnreadTypography ? 'font-semibold text-foreground' : 'font-medium text-foreground/90'}`}
+                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[13.9px] leading-tight ${visualState.usesUnreadTypography ? 'font-semibold text-foreground' : 'font-medium text-foreground/90'}`}
               >
                 {displayName}
               </span>
