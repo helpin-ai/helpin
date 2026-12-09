@@ -358,8 +358,8 @@
 /api/pm/tasks
 /api/pm/tasks/board
 /api/pm/tasks/board/column
-/api/pm/tasks/board/members
-/api/pm/tasks/board/members/column
+/api/pm/tasks/board/grid
+/api/pm/tasks/board/grid/cell
 /api/pm/tasks/counts
 /api/pm/tasks/display/{displayID}
 /api/pm/tasks/{id}

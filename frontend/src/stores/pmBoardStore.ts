@@ -4,10 +4,14 @@ import type {
   PMView,
   Task,
   TaskGroup,
-  TaskMemberColumn,
+  TaskBoardGridCell,
   TaskStateColumn,
   StateType,
   WorkflowWithStates,
+  Priority,
+  Severity,
+  TaskType,
+  UpdateTaskRequest,
 } from '@/lib/pmTypes';
 import { pmWorkflowService } from '@/lib/services/pmWorkflowService';
 import { pmTaskService } from '@/lib/services/pmTaskService';
@@ -36,12 +40,44 @@ interface MovePayload {
   debugTraceID?: string;
 }
 
-interface MemberMovePayload {
+/** Tasks shown per swimlane cell before "Show more". */
+const GRID_PER_CELL = 10;
+
+/** Board swimlane layout: columns by state or state category, rows by one task field. */
+export interface BoardGridLayout {
+  columns: 'state' | 'state_type';
+  groupBy: 'owner' | 'task_type' | 'priority' | 'severity' | 'epic' | 'sprint';
+}
+
+interface GridMovePayload {
   workspaceId: string;
   taskId: string;
-  fromMemberId: string | null;
-  toMemberId: string | null;
-  toIndex: number;
+  fromGroup: string;
+  toGroup: string;
+  toStateId: string;
+}
+
+export const gridCellKey = (group: string, column: string) => `${group}|${column}`;
+
+/** The task update for dropping a card in another swimlane. Member lanes swap only that member. */
+export function gridLaneUpdate(task: Task, groupBy: BoardGridLayout['groupBy'], fromGroup: string, toGroup: string): UpdateTaskRequest {
+  if (fromGroup === toGroup) return {};
+  switch (groupBy) {
+    case 'owner': {
+      const owners = (task.owner_member_ids ?? []).filter((id) => id !== fromGroup);
+      return { owner_member_ids: toGroup && !owners.includes(toGroup) ? [...owners, toGroup] : owners };
+    }
+    case 'priority':
+      return { priority: toGroup as Priority };
+    case 'severity':
+      return { severity: toGroup as Severity };
+    case 'task_type':
+      return { task_type: toGroup as TaskType };
+    case 'epic':
+      return { epic_id: toGroup };
+    case 'sprint':
+      return { sprint_id: toGroup };
+  }
 }
 
 interface PMBoardState {
@@ -57,9 +93,11 @@ interface PMBoardState {
   /** Map of state IDs currently loading more tasks. */
   columnLoading: Record<string, boolean>;
 
-  // Member board state
-  memberColumns: TaskMemberColumn[];
-  memberColumnLoading: Record<string, boolean>;
+  // Swimlane board state
+  gridLayout: BoardGridLayout | null;
+  gridCells: TaskBoardGridCell[];
+  gridLoading: boolean;
+  gridCellLoading: Record<string, boolean>;
 
   // View state
   views: PMView[];
@@ -78,10 +116,12 @@ interface PMBoardState {
   /** Incremental patch: add, update, remove, or move a single task in the board state. Returns true when reconciled locally. */
   patchTask: (action: 'created' | 'updated' | 'deleted' | 'moved', taskId: string, task?: Task) => boolean;
 
-  // Member board actions
-  loadMemberBoard: (memberIds?: string[], includeEmpty?: boolean) => Promise<void>;
-  loadMoreMemberColumn: (memberId: string | null) => Promise<void>;
-  moveMemberTask: (payload: MemberMovePayload) => Promise<void>;
+  // Swimlane board actions
+  /** Loads the swimlane cells for a layout; null leaves swimlane mode. */
+  loadGrid: (layout: BoardGridLayout | null) => Promise<void>;
+  loadMoreGridCell: (group: string, column: string) => Promise<void>;
+  /** Moves a card to another swimlane and/or state. Returns false when nothing changed or the update failed. */
+  moveGridTask: (payload: GridMovePayload) => Promise<boolean>;
 
 
   // View actions
@@ -311,6 +351,7 @@ function saveActiveViewId(workspaceId: string, id: string) {
 
 export const usePMBoardStore = create<PMBoardState>((set, get) => {
   let latestBoardFetchRequest = 0;
+  let latestGridRequest = '';
 
   const runBoardFetch = async (
     args: BoardFetchArgs,
@@ -355,6 +396,8 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       error: null,
       ...(options.onSuccess?.() ?? {}),
     });
+    const gridLayout = get().gridLayout;
+    if (gridLayout) void get().loadGrid(gridLayout);
     return columns;
   };
 
@@ -380,9 +423,11 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
   filters: {},
   columnLoading: {},
 
-  // Member board state
-  memberColumns: [],
-  memberColumnLoading: {},
+  // Swimlane board state
+  gridLayout: null,
+  gridCells: [],
+  gridLoading: false,
+  gridCellLoading: {},
 
   // View state
   views: [],
@@ -858,130 +903,97 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     return true;
   },
 
-  // ── Member board actions ─────────────────────────────────────────
+  // ── Swimlane board actions ───────────────────────────────────────
 
-  loadMemberBoard: async (memberIds, includeEmpty) => {
-    const { workspaceId, workflow, teamId, filters } = get();
+  loadGrid: async (layout) => {
+    if (!layout) {
+      latestGridRequest = '';
+      set({ gridLayout: null, gridCells: [], gridLoading: false, gridCellLoading: {} });
+      return;
+    }
+    const { workspaceId, workflow, teamId, filters, gridLayout } = get();
     const workflowId = workflow?.workflow.id;
     if (!workspaceId || !workflowId) return;
-    const res = await pmTaskService.listBoardByMember(
-      workspaceId,
-      workflowId,
-      buildApiFilters(teamId, filters),
-      PER_STATE_LIMIT,
-      includeEmpty,
-      memberIds,
-    );
+    const requestKey = JSON.stringify([workspaceId, workflowId, layout, teamId, filters]);
+    latestGridRequest = requestKey;
+    const layoutChanged = gridLayout?.columns !== layout.columns || gridLayout?.groupBy !== layout.groupBy;
+    set(layoutChanged ? { gridLayout: layout, gridCells: [], gridLoading: true, gridCellLoading: {} } : { gridLayout: layout });
+
+    const res = await pmTaskService.listBoardGrid(workspaceId, workflowId, layout, buildApiFilters(teamId, filters), GRID_PER_CELL);
+    if (latestGridRequest !== requestKey) return;
     if (res.error || !res.data) {
-      set({ error: res.error ?? 'Failed to load member board' });
+      set({ gridLoading: false, error: res.error ?? 'Failed to load board' });
       return;
     }
-    set({ memberColumns: res.data });
+    set({ gridCells: res.data, gridLoading: false, gridCellLoading: {} });
   },
 
-  loadMoreMemberColumn: async (memberId: string | null) => {
-    const colKey = memberId ?? '__unassigned__';
-    const { workspaceId, workflow, teamId, filters, memberColumns, memberColumnLoading } = get();
-    const workflowId = workflow?.workflow.id;
-    if (!workspaceId || !workflowId || memberColumnLoading[colKey]) return;
+  loadMoreGridCell: async (group, column) => {
+    const { workspaceId, workflow, teamId, filters, gridLayout, gridCells, gridCellLoading } = get();
+    const key = gridCellKey(group, column);
+    const cell = gridCells.find((c) => c.group === group && c.column === column);
+    if (!workspaceId || !workflow || !gridLayout || !cell?.has_more || gridCellLoading[key]) return;
 
-    const column = memberColumns.find((c) =>
-      memberId ? c.member?.id === memberId : c.member === null,
-    );
-    if (!column || !column.has_more) return;
-
-    set({ memberColumnLoading: { ...memberColumnLoading, [colKey]: true } });
-
-    const offset = column.tasks.length;
-    const res = await pmTaskService.listBoardMemberColumn(
-      workspaceId,
-      workflowId,
-      memberId,
-      offset,
-      COLUMN_PAGE_SIZE,
-      buildApiFilters(teamId, filters),
-    );
-
-    const doneLoading = { ...get().memberColumnLoading };
-    delete doneLoading[colKey];
-
+    set({ gridCellLoading: { ...gridCellLoading, [key]: true } });
+    const res = await pmTaskService.listBoardGridCell(workspaceId, workflow.workflow.id, gridLayout, group, column, cell.tasks.length, COLUMN_PAGE_SIZE, buildApiFilters(teamId, filters));
+    const doneLoading = { ...get().gridCellLoading };
+    delete doneLoading[key];
     if (res.error || !res.data) {
-      set({ memberColumnLoading: doneLoading, error: res.error ?? 'Failed to load more tasks' });
+      set({ gridCellLoading: doneLoading, error: res.error ?? 'Failed to load more tasks' });
       return;
     }
-
-    set((state) => {
-      const cols = state.memberColumns.map((c) => ({ ...c, tasks: [...c.tasks] }));
-      const target = cols.find((c) =>
-        memberId ? c.member?.id === memberId : c.member === null,
-      );
-      if (!target) return { memberColumnLoading: doneLoading };
-
-      const existingIds = new Set(target.tasks.map((s) => s.id));
-      const newTasks = res.data!.tasks.filter((s) => !existingIds.has(s.id));
-      target.tasks = [...target.tasks, ...newTasks];
-      target.has_more = target.tasks.length < res.data!.total;
-
-      return { memberColumns: cols, memberColumnLoading: doneLoading };
-    });
+    const page = res.data;
+    set((state) => ({
+      gridCellLoading: doneLoading,
+      gridCells: state.gridCells.map((c) => {
+        if (c.group !== group || c.column !== column) return c;
+        const known = new Set(c.tasks.map((task) => task.id));
+        const tasks = [...c.tasks, ...page.tasks.filter((task) => !known.has(task.id))];
+        return { ...c, tasks, task_count: page.total, has_more: tasks.length < page.total };
+      }),
+    }));
   },
 
-  moveMemberTask: async ({ workspaceId, taskId, fromMemberId, toMemberId, toIndex }) => {
-    if (fromMemberId === toMemberId) {
-      return;
+  moveGridTask: async ({ workspaceId, taskId, fromGroup, toGroup, toStateId }) => {
+    const { gridLayout, gridCells, workflow } = get();
+    const task = gridCells.find((c) => c.group === fromGroup)?.tasks.find((t) => t.id === taskId);
+    const toState = workflow?.states.find((state) => state.id === toStateId);
+    if (!gridLayout || !task || !toState) return false;
+
+    const payload: UpdateTaskRequest = { ...gridLaneUpdate(task, gridLayout.groupBy, fromGroup, toGroup) };
+    if (toStateId !== task.workflow_state_id) payload.workflow_state_id = toStateId;
+    if (Object.keys(payload).length === 0) return false;
+
+    const columnOf = (stateId: string, stateType?: string) => (gridLayout.columns === 'state' ? stateId : stateType ?? '');
+    const fromColumn = columnOf(task.workflow_state_id, task.state_type);
+    const toColumn = columnOf(toStateId, toState.state_type);
+    const moved: Task = { ...task, ...payload, state_name: toState.name, state_type: toState.state_type, state_color: toState.color } as Task;
+    const points = task.estimate ?? 0;
+    const snapshot = gridCells;
+
+    // Optimistic: take the card out of its cell and put it on top of the target cell.
+    const next = gridCells.map((c) =>
+      c.group === fromGroup && c.column === fromColumn
+        ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId), task_count: Math.max(0, c.task_count - 1), point_total: Math.max(0, c.point_total - points) }
+        : c,
+    );
+    const target = next.findIndex((c) => c.group === toGroup && c.column === toColumn);
+    if (target >= 0) {
+      const cell = next[target]!;
+      next[target] = { ...cell, tasks: [moved, ...cell.tasks.filter((t) => t.id !== taskId)], task_count: cell.task_count + 1, point_total: cell.point_total + points };
+    } else {
+      next.push({ group: toGroup, column: toColumn, tasks: [moved], task_count: 1, point_total: points, has_more: false });
     }
+    set({ gridCells: next });
 
-    const snapshot = get().memberColumns.map((c) => ({ ...c, tasks: [...c.tasks] }));
-    const moveCtx = { workflowId: get().workflow?.workflow.id, teamId: get().teamId };
-    const contextChanged = () => {
-      const s = get();
-      return s.workflow?.workflow.id !== moveCtx.workflowId || s.teamId !== moveCtx.teamId;
-    };
-
-    // Optimistic update
-    set((state) => {
-      const cols = state.memberColumns.map((c) => ({ ...c, tasks: [...c.tasks] }));
-      const fromCol = cols.find((c) =>
-        fromMemberId ? c.member?.id === fromMemberId : c.member === null,
-      );
-      const toCol = cols.find((c) =>
-        toMemberId ? c.member?.id === toMemberId : c.member === null,
-      );
-      if (!fromCol || !toCol) return state;
-
-      const sourceIndex = fromCol.tasks.findIndex((s) => s.id === taskId);
-      if (sourceIndex === -1) return state;
-
-      const [moving] = fromCol.tasks.splice(sourceIndex, 1);
-      if (!moving) return state;
-
-      if (fromMemberId === toMemberId) {
-        fromCol.tasks.splice(toIndex, 0, moving);
-        return { memberColumns: cols };
-      }
-
-      moving.owner_member_ids = toMemberId ? [toMemberId] : [];
-      fromCol.task_count = Math.max(0, fromCol.task_count - 1);
-      fromCol.point_total = Math.max(0, fromCol.point_total - (moving.estimate ?? 0));
-      fromCol.has_more = fromCol.tasks.length < fromCol.task_count;
-
-      toCol.tasks.splice(toIndex, 0, moving);
-      toCol.task_count += 1;
-      toCol.point_total += moving.estimate ?? 0;
-      toCol.has_more = toCol.tasks.length < toCol.task_count;
-
-      return { memberColumns: cols };
-    });
-
-    // Reassign owner only. Member-board ordering is derived from workflow state and task position,
-    // not a separate per-member manual ranking.
-    const updateRes = await pmTaskService.update(workspaceId, taskId, {
-      owner_member_ids: toMemberId ? [toMemberId] : [],
-    });
-    if (updateRes.error && !contextChanged()) {
-      set({ memberColumns: snapshot, error: updateRes.error ?? 'Failed to reassign task' });
-      return;
+    const res = await pmTaskService.update(workspaceId, taskId, payload);
+    if (res.error) {
+      set({ gridCells: snapshot, error: res.error });
+      return false;
     }
+    // Reconcile counts, order and the state board with the server.
+    void get().refreshBoard();
+    return true;
   },
 
   // ── View actions ──────────────────────────────────────────────────

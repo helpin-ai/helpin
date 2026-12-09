@@ -38,47 +38,33 @@ func TestPMTaskRepository_MemberBoardOrdering(t *testing.T) {
 	insertPMTaskMemberBoardTask(t, db, "story-todo-1", workspaceID, workflowID, todoStateID, memberID, 2, 1, now.Add(1*time.Minute))
 	insertPMTaskMemberBoardTask(t, db, "story-todo-2", workspaceID, workflowID, todoStateID, memberID, 3, 5, now.Add(2*time.Minute))
 
-	t.Run("ListByMember orders by workflow state then task position", func(t *testing.T) {
-		columns, err := repo.ListByMember(ctx, workspaceID, workflowID, model.PMTaskFilters{}, 10, false, nil)
-		if err != nil {
-			t.Fatalf("ListByMember: %v", err)
-		}
-		if len(columns) != 1 {
-			t.Fatalf("columns = %d, want 1", len(columns))
-		}
+	grid := BoardGridQuery{WorkspaceID: workspaceID, WorkflowID: workflowID, Columns: BoardGridColumnsState, GroupBy: BoardGridGroupOwner}
 
-		got := []string{
-			columns[0].Tasks[0].ID,
-			columns[0].Tasks[1].ID,
-			columns[0].Tasks[2].ID,
+	t.Run("ListBoardGrid orders each cell by task position", func(t *testing.T) {
+		cells, err := repo.ListBoardGrid(ctx, grid, 10)
+		if err != nil {
+			t.Fatalf("ListBoardGrid: %v", err)
 		}
-		want := []string{"story-todo-1", "story-todo-2", "story-started"}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Fatalf("tasks[%d] = %q, want %q (got full order %v)", i, got[i], want[i], got)
-			}
+		byCell := boardGridTaskIDs(cells)
+		if got := byCell[memberID+"|"+todoStateID]; fmt.Sprint(got) != "[story-todo-1 story-todo-2]" {
+			t.Fatalf("to-do cell = %v, want [story-todo-1 story-todo-2]", got)
+		}
+		if got := byCell[memberID+"|"+doingStateID]; fmt.Sprint(got) != "[story-started]" {
+			t.Fatalf("doing cell = %v, want [story-started]", got)
 		}
 	})
 
-	t.Run("ListMemberColumnTasks uses the same deterministic ordering", func(t *testing.T) {
-		tasks, total, err := repo.ListMemberColumnTasks(ctx, workspaceID, workflowID, testStringPtr(memberID), model.PMTaskFilters{}, 0, 10)
+	t.Run("ListBoardGridCell pages one cell with full tasks", func(t *testing.T) {
+		tasks, total, err := repo.ListBoardGridCell(ctx, grid, memberID, todoStateID, 1, 10)
 		if err != nil {
-			t.Fatalf("ListMemberColumnTasks: %v", err)
+			t.Fatalf("ListBoardGridCell: %v", err)
 		}
-		if total != 3 {
-			t.Fatalf("total = %d, want 3", total)
+		if total != 2 || len(tasks) != 1 || tasks[0].ID != "story-todo-2" {
+			t.Fatalf("total/tasks = %d/%v, want 2/[story-todo-2]", total, taskIDsFromBoardTasks(tasks))
 		}
-
-		got := []string{tasks[0].ID, tasks[1].ID, tasks[2].ID}
-		want := []string{"story-todo-1", "story-todo-2", "story-started"}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Fatalf("tasks[%d] = %q, want %q (got full order %v)", i, got[i], want[i], got)
-			}
-			// The count's DISTINCT id must not leak into the page query: Postgres rejects it with this ORDER BY.
-			if tasks[i].Name != want[i] {
-				t.Fatalf("tasks[%d].Name = %q, want %q: page query selected only the id", i, tasks[i].Name, want[i])
-			}
+		// The count's DISTINCT id must not leak into the page query: Postgres rejects it with this ORDER BY.
+		if tasks[0].Name != "story-todo-2" {
+			t.Fatalf("tasks[0].Name = %q, want story-todo-2: page query selected only the id", tasks[0].Name)
 		}
 	})
 
@@ -178,21 +164,23 @@ func TestPMTaskRepository_TaskSummaryCollectionsOmitRichFields(t *testing.T) {
 		assertSummary(t, tasks[0])
 	})
 
-	t.Run("member board", func(t *testing.T) {
-		columns, err := repo.ListByMember(ctx, workspaceID, workflowID, model.PMTaskFilters{}, 10, false, nil)
+	grid := BoardGridQuery{WorkspaceID: workspaceID, WorkflowID: workflowID, Columns: BoardGridColumnsState, GroupBy: BoardGridGroupOwner}
+
+	t.Run("board grid", func(t *testing.T) {
+		cells, err := repo.ListBoardGrid(ctx, grid, 10)
 		if err != nil {
-			t.Fatalf("ListByMember: %v", err)
+			t.Fatalf("ListBoardGrid: %v", err)
 		}
-		if len(columns) != 1 || len(columns[0].Tasks) != 1 {
-			t.Fatalf("columns/tasks = %d/%d, want 1/1", len(columns), len(columns[0].Tasks))
+		if len(cells) != 1 || len(cells[0].Tasks) != 1 {
+			t.Fatalf("cells = %d, want 1 cell with 1 task", len(cells))
 		}
-		assertSummary(t, columns[0].Tasks[0])
+		assertSummary(t, cells[0].Tasks[0])
 	})
 
-	t.Run("member column", func(t *testing.T) {
-		tasks, total, err := repo.ListMemberColumnTasks(ctx, workspaceID, workflowID, testStringPtr(memberID), model.PMTaskFilters{}, 0, 10)
+	t.Run("board grid cell", func(t *testing.T) {
+		tasks, total, err := repo.ListBoardGridCell(ctx, grid, memberID, todoStateID, 0, 10)
 		if err != nil {
-			t.Fatalf("ListMemberColumnTasks: %v", err)
+			t.Fatalf("ListBoardGridCell: %v", err)
 		}
 		if total != 1 || len(tasks) != 1 {
 			t.Fatalf("total/tasks = %d/%d, want 1/1", total, len(tasks))
@@ -306,44 +294,30 @@ func TestPMTaskRepository_MemberBoardUsesTaskOwnersJoinTable(t *testing.T) {
 	seedPMTaskOwner(t, db, "task-two-owners", "user-owner-a", now)
 	seedPMTaskOwner(t, db, "task-two-owners", "user-owner-b", now.Add(time.Second))
 
-	columns, err := repo.ListByMember(ctx, workspaceID, workflowID, model.PMTaskFilters{}, 10, false, nil)
+	grid := BoardGridQuery{WorkspaceID: workspaceID, WorkflowID: workflowID, Columns: BoardGridColumnsState, GroupBy: BoardGridGroupOwner}
+	cells, err := repo.ListBoardGrid(ctx, grid, 10)
 	if err != nil {
-		t.Fatalf("ListByMember: %v", err)
+		t.Fatalf("ListBoardGrid: %v", err)
 	}
-
-	tasksByColumn := map[string][]string{}
-	for _, column := range columns {
-		key := "__unassigned__"
-		if column.Member != nil {
-			key = column.Member.ID
+	byCell := boardGridTaskIDs(cells)
+	for key, want := range map[string]string{
+		"member-owner-a|" + todoStateID: "[task-two-owners]",
+		"member-owner-b|" + todoStateID: "[task-two-owners]",
+		"|" + todoStateID:               "[task-no-owners]",
+	} {
+		if got := fmt.Sprint(byCell[key]); got != want {
+			t.Fatalf("cell %q = %s, want %s", key, got, want)
 		}
-		tasksByColumn[key] = taskIDsFromBoardTasks(column.Tasks)
 	}
 
-	if got := tasksByColumn["member-owner-a"]; len(got) != 1 || got[0] != "task-two-owners" {
-		t.Fatalf("member-owner-a tasks = %v, want [task-two-owners]", got)
-	}
-	if got := tasksByColumn["member-owner-b"]; len(got) != 1 || got[0] != "task-two-owners" {
-		t.Fatalf("member-owner-b tasks = %v, want [task-two-owners]", got)
-	}
-	if got := tasksByColumn["__unassigned__"]; len(got) != 1 || got[0] != "task-no-owners" {
-		t.Fatalf("unassigned tasks = %v, want [task-no-owners]", got)
-	}
-
-	memberTasks, total, err := repo.ListMemberColumnTasks(ctx, workspaceID, workflowID, testStringPtr("member-owner-b"), model.PMTaskFilters{}, 0, 10)
-	if err != nil {
-		t.Fatalf("ListMemberColumnTasks member: %v", err)
-	}
-	if got := taskIDsFromBoardTasks(memberTasks); total != 1 || len(got) != 1 || got[0] != "task-two-owners" {
-		t.Fatalf("member column total/tasks = %d/%v, want 1/[task-two-owners]", total, got)
-	}
-
-	unassignedTasks, total, err := repo.ListMemberColumnTasks(ctx, workspaceID, workflowID, nil, model.PMTaskFilters{}, 0, 10)
-	if err != nil {
-		t.Fatalf("ListMemberColumnTasks unassigned: %v", err)
-	}
-	if got := taskIDsFromBoardTasks(unassignedTasks); total != 1 || len(got) != 1 || got[0] != "task-no-owners" {
-		t.Fatalf("unassigned column total/tasks = %d/%v, want 1/[task-no-owners]", total, got)
+	for group, want := range map[string]string{"member-owner-b": "task-two-owners", "": "task-no-owners"} {
+		tasks, total, err := repo.ListBoardGridCell(ctx, grid, group, todoStateID, 0, 10)
+		if err != nil {
+			t.Fatalf("ListBoardGridCell %q: %v", group, err)
+		}
+		if got := taskIDsFromBoardTasks(tasks); total != 1 || len(got) != 1 || got[0] != want {
+			t.Fatalf("cell %q total/tasks = %d/%v, want 1/[%s]", group, total, got, want)
+		}
 	}
 }
 
@@ -681,4 +655,131 @@ func containsString(values []string, want string) bool {
 
 func testStringPtr(value string) *string {
 	return &value
+}
+
+func TestPMTaskRepository_BoardGridLayouts(t *testing.T) {
+	t.Parallel()
+
+	db := newPMTaskMemberBoardTestDB(t)
+	repo := NewPMTaskRepository(db)
+	ctx := context.Background()
+
+	const (
+		workspaceID   = "ws-grid"
+		workflowID    = "wf-grid"
+		todoStateID   = "state-grid-todo"
+		doingStateID  = "state-grid-doing"
+		reviewStateID = "state-grid-review"
+		userID        = "user-grid"
+		memberID      = "member-grid"
+	)
+	seedPMTaskMemberBoardUser(t, db, userID, "grid@test.com", "Grid User")
+	seedPMTaskMemberBoardWorkspace(t, db, workspaceID, userID)
+	seedPMTaskMemberBoardMember(t, db, memberID, workspaceID, userID, "Grid User")
+	seedPMTaskMemberBoardWorkflow(t, db, workflowID, workspaceID, todoStateID, doingStateID, "state-grid-done")
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	if err := db.Exec(
+		`INSERT INTO pm_workflow_states (id, workflow_id, name, state_type, position, is_default, created_at, updated_at) VALUES (?, ?, 'Review', 'started', 3, 0, ?, ?)`,
+		reviewStateID, workflowID, now, now,
+	).Error; err != nil {
+		t.Fatalf("seed review state: %v", err)
+	}
+
+	insertPMTaskMemberBoardTask(t, db, "t-doing", workspaceID, workflowID, doingStateID, memberID, 1, 0, now)
+	insertPMTaskMemberBoardTask(t, db, "t-review", workspaceID, workflowID, reviewStateID, memberID, 2, 0, now)
+	insertPMTaskMemberBoardTask(t, db, "t-todo-urgent", workspaceID, workflowID, todoStateID, "", 3, 0, now)
+	insertPMTaskMemberBoardTask(t, db, "t-todo-plain", workspaceID, workflowID, todoStateID, "", 4, 1, now)
+	insertPMTaskMemberBoardTask(t, db, "t-archived", workspaceID, workflowID, todoStateID, "", 5, 2, now)
+	for _, stmt := range []string{
+		`UPDATE pm_tasks SET priority = 'urgent', epic_id = 'epic-1', sprint_id = 'sprint-1', estimate = 3 WHERE id = 't-todo-urgent'`,
+		`UPDATE pm_tasks SET priority = 'high', estimate = 2 WHERE id IN ('t-doing', 't-review')`,
+		`UPDATE pm_tasks SET archived = 1 WHERE id = 't-archived'`,
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatalf("update tasks: %v", err)
+		}
+	}
+
+	layout := func(columns, groupBy string) map[string][]string {
+		t.Helper()
+		cells, err := repo.ListBoardGrid(ctx, BoardGridQuery{
+			WorkspaceID: workspaceID, WorkflowID: workflowID, Columns: columns, GroupBy: groupBy,
+		}, 10)
+		if err != nil {
+			t.Fatalf("ListBoardGrid %s by %s: %v", columns, groupBy, err)
+		}
+		return boardGridTaskIDs(cells)
+	}
+
+	tests := []struct {
+		name    string
+		columns string
+		groupBy string
+		want    map[string]string
+	}{
+		{
+			name: "category column holds every state of its type", columns: BoardGridColumnsStateType, groupBy: BoardGridGroupOwner,
+			want: map[string]string{memberID + "|started": "[t-doing t-review]", "|unstarted": "[t-todo-urgent t-todo-plain]"},
+		},
+		{
+			name: "priority lanes", columns: BoardGridColumnsState, groupBy: BoardGridGroupPriority,
+			want: map[string]string{"urgent|" + todoStateID: "[t-todo-urgent]", "none|" + todoStateID: "[t-todo-plain]", "high|" + reviewStateID: "[t-review]"},
+		},
+		{
+			name: "epic lanes put tasks without an epic in the empty lane", columns: BoardGridColumnsStateType, groupBy: BoardGridGroupEpic,
+			want: map[string]string{"epic-1|unstarted": "[t-todo-urgent]", "|unstarted": "[t-todo-plain]", "|started": "[t-doing t-review]"},
+		},
+		{
+			name: "sprint lanes", columns: BoardGridColumnsStateType, groupBy: BoardGridGroupSprint,
+			want: map[string]string{"sprint-1|unstarted": "[t-todo-urgent]", "|unstarted": "[t-todo-plain]"},
+		},
+		{
+			name: "task type and severity lanes use the stored value", columns: BoardGridColumnsStateType, groupBy: BoardGridGroupTaskType,
+			want: map[string]string{"feature|unstarted": "[t-todo-urgent t-todo-plain]", "feature|started": "[t-doing t-review]"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := layout(tt.columns, tt.groupBy)
+			for key, want := range tt.want {
+				if fmt.Sprint(got[key]) != want {
+					t.Errorf("cell %q = %v, want %s (all cells %v)", key, got[key], want, got)
+				}
+			}
+			for key, ids := range got {
+				for _, id := range ids {
+					if id == "t-archived" {
+						t.Errorf("archived task shown in cell %q", key)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("per-cell limit keeps totals and marks more", func(t *testing.T) {
+		cells, err := repo.ListBoardGrid(ctx, BoardGridQuery{
+			WorkspaceID: workspaceID, WorkflowID: workflowID, Columns: BoardGridColumnsStateType, GroupBy: BoardGridGroupOwner,
+		}, 1)
+		if err != nil {
+			t.Fatalf("ListBoardGrid: %v", err)
+		}
+		for _, cell := range cells {
+			if cell.Group != memberID || cell.Column != "started" {
+				continue
+			}
+			if len(cell.Tasks) != 1 || cell.TaskCount != 2 || cell.PointTotal != 4 || !cell.HasMore {
+				t.Fatalf("cell = %d tasks, count %d, points %d, more %v; want 1, 2, 4, true", len(cell.Tasks), cell.TaskCount, cell.PointTotal, cell.HasMore)
+			}
+			return
+		}
+		t.Fatalf("started cell for %s missing", memberID)
+	})
+}
+
+func boardGridTaskIDs(cells []model.TaskBoardGridCell) map[string][]string {
+	byCell := map[string][]string{}
+	for _, cell := range cells {
+		byCell[cell.Group+"|"+cell.Column] = taskIDsFromBoardTasks(cell.Tasks)
+	}
+	return byCell
 }

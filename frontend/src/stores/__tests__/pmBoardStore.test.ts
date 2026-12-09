@@ -4,8 +4,8 @@ vi.mock('@/lib/services/pmTaskService', () => ({
   pmTaskService: {
     listBoard: vi.fn(),
     listBoardColumn: vi.fn(),
-    listBoardByMember: vi.fn(),
-    listBoardMemberColumn: vi.fn(),
+    listBoardGrid: vi.fn(),
+    listBoardGridCell: vi.fn(),
     create: vi.fn(),
     move: vi.fn(),
     reorder: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('@/lib/services/pmViewService', () => ({
 }))
 
 import { pmTaskService } from '@/lib/services/pmTaskService'
-import { usePMBoardStore } from '../pmBoardStore'
+import { gridLaneUpdate, usePMBoardStore } from '../pmBoardStore'
 
 const mockedTaskService = vi.mocked(pmTaskService)
 
@@ -59,99 +59,112 @@ const makeStateColumn = (overrides: Record<string, unknown>) => ({
   ...overrides,
 })
 
-describe('usePMBoardStore.moveMemberTask', () => {
+describe('usePMBoardStore.moveGridTask', () => {
+  const ownedTask = {
+    id: 'task-1',
+    name: 'Task 1',
+    owner_member_ids: ['member-1', 'member-3'],
+    workflow_state_id: 'state-todo',
+    state_type: 'unstarted',
+    estimate: 2,
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
-    mockedTaskService.reorder.mockResolvedValue({
-      data: null,
-      error: null,
-      status: 200,
-    } as never)
+    // Keep the follow-up refresh pending so the optimistic cells stay observable.
+    mockedTaskService.listBoard.mockReturnValue(new Promise(() => {}) as never)
     usePMBoardStore.setState({
-      workflow: null,
+      workspaceId: 'ws-1',
       teamId: null,
+      filters: {},
       error: null,
-      memberColumns: [
-        {
-          member: { id: 'member-1', display_name: 'Ada', email: 'ada@example.com', role: 'member', status: 'active' },
-          tasks: [
-            {
-              id: 'task-1',
-              name: 'Task 1',
-              owner_member_ids: ['member-1'],
-              workflow_state_id: 'state-todo',
-              position: 0,
-              updated_at: '2026-03-22T00:00:00Z',
-            },
-            {
-              id: 'task-2',
-              name: 'Task 2',
-              owner_member_ids: ['member-1'],
-              workflow_state_id: 'state-todo',
-              position: 1,
-              updated_at: '2026-03-22T00:00:01Z',
-            },
-          ],
-          task_count: 2,
-          point_total: 0,
-          has_more: false,
-        },
-        {
-          member: { id: 'member-2', display_name: 'Grace', email: 'grace@example.com', role: 'member', status: 'active' },
-          tasks: [],
-          task_count: 0,
-          point_total: 0,
-          has_more: false,
-        },
-      ] as never,
+      workflow: {
+        workflow: { id: 'wf-1' },
+        states: [
+          { id: 'state-todo', name: 'To do', state_type: 'unstarted', position: 0 },
+          { id: 'state-doing', name: 'Doing', state_type: 'started', position: 1 },
+        ],
+      } as never,
+      gridLayout: { columns: 'state', groupBy: 'owner' },
+      gridCells: [{ group: 'member-1', column: 'state-todo', tasks: [ownedTask], task_count: 1, point_total: 2, has_more: false }] as never,
     })
   })
 
   afterEach(() => {
-    usePMBoardStore.setState({
-      error: null,
-      memberColumns: [],
-    })
+    usePMBoardStore.setState({ workflow: null, gridLayout: null, gridCells: [], error: null })
   })
 
-  it('does nothing for same-member drag attempts', async () => {
-    const before = structuredClone(usePMBoardStore.getState().memberColumns)
+  it('swaps only the dragged member and changes the state in one update', async () => {
+    mockedTaskService.update.mockResolvedValue({ data: {}, error: null, status: 200 } as never)
 
-    await usePMBoardStore.getState().moveMemberTask({
+    const moved = await usePMBoardStore.getState().moveGridTask({
       workspaceId: 'ws-1',
       taskId: 'task-1',
-      fromMemberId: 'member-1',
-      toMemberId: 'member-1',
-      toIndex: 1,
+      fromGroup: 'member-1',
+      toGroup: 'member-2',
+      toStateId: 'state-doing',
     })
 
-    expect(mockedTaskService.update).not.toHaveBeenCalled()
-    expect(mockedTaskService.reorder).not.toHaveBeenCalled()
-    expect(usePMBoardStore.getState().memberColumns).toEqual(before)
-  })
-
-  it('persists cross-member moves as reassignment only', async () => {
-    mockedTaskService.update.mockResolvedValue({
-      data: { task: { id: 'task-1', owner_member_ids: ['member-2'] } },
-      error: null,
-      status: 200,
-    } as never)
-
-    await usePMBoardStore.getState().moveMemberTask({
-      workspaceId: 'ws-1',
-      taskId: 'task-1',
-      fromMemberId: 'member-1',
-      toMemberId: 'member-2',
-      toIndex: 0,
-    })
-
+    expect(moved).toBe(true)
     expect(mockedTaskService.update).toHaveBeenCalledWith('ws-1', 'task-1', {
-      owner_member_ids: ['member-2'],
+      owner_member_ids: ['member-3', 'member-2'],
+      workflow_state_id: 'state-doing',
     })
-    expect(mockedTaskService.reorder).not.toHaveBeenCalled()
-    expect(usePMBoardStore.getState().memberColumns[0]?.tasks.map((task) => task.id)).toEqual(['task-2'])
-    expect(usePMBoardStore.getState().memberColumns[1]?.tasks.map((task) => task.id)).toEqual(['task-1'])
-    expect(usePMBoardStore.getState().memberColumns[1]?.tasks[0]?.owner_member_ids).toEqual(['member-2'])
+    const cells = usePMBoardStore.getState().gridCells
+    expect(cells.find((c) => c.group === 'member-1')).toEqual(expect.objectContaining({ tasks: [], task_count: 0, point_total: 0 }))
+    expect(cells.find((c) => c.group === 'member-2' && c.column === 'state-doing')).toEqual(
+      expect.objectContaining({ task_count: 1, point_total: 2, tasks: [expect.objectContaining({ id: 'task-1', state_name: 'Doing' })] }),
+    )
+    expect(mockedTaskService.listBoard).toHaveBeenCalled()
+  })
+
+  it('does nothing when dropped back on its own lane and state', async () => {
+    const before = usePMBoardStore.getState().gridCells
+
+    const moved = await usePMBoardStore.getState().moveGridTask({
+      workspaceId: 'ws-1',
+      taskId: 'task-1',
+      fromGroup: 'member-1',
+      toGroup: 'member-1',
+      toStateId: 'state-todo',
+    })
+
+    expect(moved).toBe(false)
+    expect(mockedTaskService.update).not.toHaveBeenCalled()
+    expect(usePMBoardStore.getState().gridCells).toBe(before)
+  })
+
+  it('restores the cells and reports the error when the update fails', async () => {
+    mockedTaskService.update.mockResolvedValue({ data: null, error: 'Sprint is closed', status: 422 } as never)
+    const before = usePMBoardStore.getState().gridCells
+
+    const moved = await usePMBoardStore.getState().moveGridTask({
+      workspaceId: 'ws-1',
+      taskId: 'task-1',
+      fromGroup: 'member-1',
+      toGroup: 'member-2',
+      toStateId: 'state-todo',
+    })
+
+    expect(moved).toBe(false)
+    expect(usePMBoardStore.getState().gridCells).toBe(before)
+    expect(usePMBoardStore.getState().error).toBe('Sprint is closed')
+  })
+})
+
+describe('gridLaneUpdate', () => {
+  const task = { owner_member_ids: ['member-1', 'member-3'] } as never
+
+  it.each([
+    ['owner from Unassigned adds the member', 'owner', '', 'member-2', { owner_member_ids: ['member-1', 'member-3', 'member-2'] }],
+    ['owner to Unassigned removes only that member', 'owner', 'member-1', '', { owner_member_ids: ['member-3'] }],
+    ['owner onto a member who already owns it keeps one entry', 'owner', 'member-1', 'member-3', { owner_member_ids: ['member-3'] }],
+    ['epic No epic lane clears the epic', 'epic', 'epic-1', '', { epic_id: '' }],
+    ['sprint lane sets the sprint', 'sprint', '', 'sprint-2', { sprint_id: 'sprint-2' }],
+    ['priority lane sets the priority', 'priority', 'none', 'high', { priority: 'high' }],
+    ['same lane changes nothing', 'severity', 'minor', 'minor', {}],
+  ] as const)('%s', (_name, groupBy, from, to, want) => {
+    expect(gridLaneUpdate(task, groupBy, from, to)).toEqual(want)
   })
 })
 

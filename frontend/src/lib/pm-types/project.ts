@@ -483,8 +483,11 @@ export interface ColumnTasksResponse {
   total: number;
 }
 
-export interface TaskMemberColumn {
-  member: AssignableMember | null;
+/** One (swimlane, column) cell of a grouped board. `group` is "" for tasks without a value. */
+export interface TaskBoardGridCell {
+  group: string;
+  /** Workflow state id, or state type in category columns. */
+  column: string;
   tasks: Task[];
   task_count: number;
   point_total: number;

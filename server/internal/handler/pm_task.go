@@ -11,6 +11,7 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/service"
 )
 
@@ -153,56 +154,36 @@ func (h *PMTaskHandler) ListBoardColumn(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// ListBoardByMember handles GET /api/pm/tasks/board/members?workflow_id=...&workspace_id=...
-func (h *PMTaskHandler) ListBoardByMember(w http.ResponseWriter, r *http.Request) {
-	workspaceID := getWorkspaceID(r)
-	if workspaceID == "" {
-		writeError(w, http.StatusBadRequest, "workspace_id is required")
+// ListBoardGrid handles GET /api/pm/tasks/board/grid?workflow_id=...&columns=state|state_type&group_by=...
+func (h *PMTaskHandler) ListBoardGrid(w http.ResponseWriter, r *http.Request) {
+	q, ok := boardGridQuery(w, r)
+	if !ok {
 		return
 	}
-	workflowID := r.URL.Query().Get("workflow_id")
-	if workflowID == "" {
-		writeError(w, http.StatusBadRequest, "workflow_id is required")
-		return
-	}
-	filters := boardFilters(r)
-	perMemberLimit := queryInt(r, "per_member_limit", 0)
-	includeEmpty := r.URL.Query().Get("include_empty") == "true"
-	var memberIDs []string
-	if raw := r.URL.Query().Get("member_ids"); raw != "" {
-		memberIDs = strings.Split(raw, ",")
-	}
-	columns, err := h.taskService.ListByMember(r.Context(), workspaceID, workflowID, filters, perMemberLimit, includeEmpty, memberIDs)
+	cells, err := h.taskService.ListBoardGrid(r.Context(), q, queryInt(r, "per_cell", 10))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if columns == nil {
-		columns = []model.TaskMemberColumn{}
+	if cells == nil {
+		cells = []model.TaskBoardGridCell{}
 	}
-	writeJSON(w, http.StatusOK, columns)
+	writeJSON(w, http.StatusOK, cells)
 }
 
-// ListBoardMemberColumn handles GET /api/pm/tasks/board/members/column?workspace_id=...&workflow_id=...&member_id=...
-func (h *PMTaskHandler) ListBoardMemberColumn(w http.ResponseWriter, r *http.Request) {
-	workspaceID := getWorkspaceID(r)
-	if workspaceID == "" {
-		writeError(w, http.StatusBadRequest, "workspace_id is required")
+// ListBoardGridCell handles GET /api/pm/tasks/board/grid/cell?...&group=...&column=...&offset=...&limit=...
+func (h *PMTaskHandler) ListBoardGridCell(w http.ResponseWriter, r *http.Request) {
+	q, ok := boardGridQuery(w, r)
+	if !ok {
 		return
 	}
-	workflowID := r.URL.Query().Get("workflow_id")
-	if workflowID == "" {
-		writeError(w, http.StatusBadRequest, "workflow_id is required")
+	column := r.URL.Query().Get("column")
+	if column == "" {
+		writeError(w, http.StatusBadRequest, "column is required")
 		return
 	}
-	filters := boardFilters(r)
-	offset := queryInt(r, "offset", 0)
-	limit := queryInt(r, "limit", 50)
-	var memberID *string
-	if raw := r.URL.Query().Get("member_id"); raw != "" {
-		memberID = &raw
-	}
-	tasks, total, err := h.taskService.ListMemberColumnTasks(r.Context(), workspaceID, workflowID, memberID, filters, offset, limit)
+	tasks, total, err := h.taskService.ListBoardGridCell(r.Context(), q, r.URL.Query().Get("group"), column,
+		queryInt(r, "offset", 0), queryInt(r, "limit", 50))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -210,10 +191,31 @@ func (h *PMTaskHandler) ListBoardMemberColumn(w http.ResponseWriter, r *http.Req
 	if tasks == nil {
 		tasks = []model.BoardTask{}
 	}
-	writeJSON(w, http.StatusOK, model.ColumnTasksResponse{
-		Tasks: tasks,
-		Total: total,
-	})
+	writeJSON(w, http.StatusOK, model.ColumnTasksResponse{Tasks: tasks, Total: total})
+}
+
+// boardGridQuery reads and validates the layout shared by the board grid endpoints.
+func boardGridQuery(w http.ResponseWriter, r *http.Request) (repository.BoardGridQuery, bool) {
+	q := repository.BoardGridQuery{
+		WorkspaceID: getWorkspaceID(r),
+		WorkflowID:  r.URL.Query().Get("workflow_id"),
+		Columns:     r.URL.Query().Get("columns"),
+		GroupBy:     r.URL.Query().Get("group_by"),
+		Filters:     boardFilters(r),
+	}
+	switch {
+	case q.WorkspaceID == "":
+		writeError(w, http.StatusBadRequest, "workspace_id is required")
+	case q.WorkflowID == "":
+		writeError(w, http.StatusBadRequest, "workflow_id is required")
+	case !repository.ValidBoardGridColumns(q.Columns):
+		writeError(w, http.StatusBadRequest, "columns must be state or state_type")
+	case !repository.ValidBoardGridGroup(q.GroupBy):
+		writeError(w, http.StatusBadRequest, "group_by must be owner, task_type, priority, severity, epic or sprint")
+	default:
+		return q, true
+	}
+	return q, false
 }
 
 func boardFilters(r *http.Request) model.PMTaskFilters {

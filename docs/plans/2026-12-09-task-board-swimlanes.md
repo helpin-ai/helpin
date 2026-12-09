@@ -77,25 +77,22 @@ A **Group by** select sits next to the column control. The options are the list 
 - Category columns are built in the browser from the existing state columns: the tasks are merged, and counts and points are summed.
 - "Load more" in a category loads the next page of each of its states that has more.
 
-**Swimlanes:** one new read endpoint, plus a cell page. They sit next to the existing `/tasks/board/column` and `/tasks/board/members` routes, with the same `pm.read` permission and JSON compression.
+**Swimlanes:** one new read endpoint, plus a cell page. They replace the `/tasks/board/members` routes and keep the board routes' `pm.read` permission and JSON compression.
 
 ```
-GET /workspaces/{id}/pm/tasks/board/grid
-  ?workflow_id=…&columns=state|state_type&group_by=owner|task_type|priority|severity|epic|sprint
-  &per_cell=10&include_empty_groups=true&<existing board filters>
+GET /api/pm/tasks/board/grid
+  ?workspace_id=…&workflow_id=…&columns=state|state_type&group_by=owner|task_type|priority|severity|epic|sprint
+  &per_cell=10&<existing board filters>
 
-{
-  "columns": [{ "key": "<state id or state type>", "label": "…", "state_type": "…", "state_ids": ["…"] }],
-  "groups": [{
-    "key": "<value or empty>", "label": "…", "member": {…} | null,
-    "task_count": 12, "point_total": 30, "completed_points": 8,
-    "cells": { "<column key>": { "tasks": [BoardTask…], "task_count": 4, "point_total": 9, "has_more": false } }
-  }]
-}
+[{ "group": "<lane value or empty>", "column": "<state id or state type>",
+   "tasks": [BoardTask…], "task_count": 4, "point_total": 9, "has_more": false }]
 
-GET /workspaces/{id}/pm/tasks/board/grid/cell
-  ?workflow_id=…&columns=…&group_by=…&column=<key>&group=<key>&offset=10&limit=50&<filters>
+GET /api/pm/tasks/board/grid/cell
+  ?…same layout and filters…&group=<lane>&column=<key>&offset=10&limit=50
+→ { "tasks": [BoardTask…], "total": 14 }
 ```
+
+The server returns only filled cells. The browser already has the members, epics and sprints, so it adds lane labels, lane order, empty lanes and lane totals (`swimlaneLanes.ts`).
 
 - **Two queries, however many lanes:** one aggregate query grouped by (lane key, column key) for counts and points. One task query ranks rows with `ROW_NUMBER() OVER (PARTITION BY lane_key, column_key ORDER BY <board order>)` and keeps the first `per_cell`. This avoids the per-member queries of `ListByMember`.
 - **Lane key per field:**
@@ -110,11 +107,11 @@ GET /workspaces/{id}/pm/tasks/board/grid/cell
 ## Frontend changes
 
 - `boardDisplayStore`:
-  - Replace `groupBy: 'status' | 'members'` with `columns: 'state' | 'state_type'` and `swimlanes` (a `TaskListGroupByOption` other than `workflow_state`), plus `collapsedLanes`.
+  - Replace `groupBy: 'status' | 'members'` with `columns: 'state' | 'state_type'` and `swimlanes` (a `TaskListGroupByOption` other than `workflow_state`). Collapsed lanes are saved per workspace and group field.
   - A stored `'members'` value migrates to `columns: 'state'` and `swimlanes: 'owner'`, so people who used the members board land on its nearest equivalent.
 - Move `COMPANY_TASK_STATE_GROUPS` and `StateDropBlock` out of `components/crm` into a shared PM module, so CRM and the Tasks board use one set of labels and one drop block.
 - **New `BoardSwimlanes` component:** sticky header row, lane dividers (reusing the list group header's parts), cells reusing `TaskCard` and the existing dnd-kit setup.
-  - Lanes are virtualized vertically with `@tanstack/react-virtual`, which the list already uses.
+  - Lanes are not virtualized yet: each cell shows at most 10 cards until "Show more". Virtualize if very large workspaces feel slow.
   - It replaces the member-column rendering in `KanbanBoard.tsx`.
 - `pmBoardStore`: grid state, cell paging and the move action (state plus grouped field) replace `memberColumns`, `loadMemberBoard`, `loadMoreMemberColumn` and `moveMemberTask`. Real-time task events refetch the grid, as they refresh the board today.
 - Follow the Quiet Hairline guide (`.agents/skills/helpin-design-system`): hairline dividers, no extra containers around lanes, shared option selection for the Group by select, and a check in light and dark mode.
@@ -150,8 +147,8 @@ GET /workspaces/{id}/pm/tasks/board/grid/cell
   - Drag a card across a lane and a column.
   - Drop into a category with two states.
 
-## Open questions
+## Decisions (2026-12-09)
 
-1. **Owner swaps.** Dragging a multi-owner task between member lanes: swap only that member (recommended) or replace all owners as today?
-2. **Category labels.** Keep the CRM labels (Backlog, Not started, In progress, Completed) for both boards (recommended), or rename both together?
-3. **Lane limit.** Should very large workspaces cap the number of member lanes shown, or is virtualization enough? I'd start without a cap and measure.
+1. **Owner swaps.** Dragging a multi-owner task between member lanes swaps only that member and keeps the other owners.
+2. **Category labels.** Both boards keep the CRM labels: Backlog, Not Started, In Progress, Completed.
+3. **Lane limit.** No cap on member lanes.

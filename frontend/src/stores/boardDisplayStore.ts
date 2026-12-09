@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { TaskListGroupByOption } from '@/components/pm/task-detail/taskListGrouping';
 
 export const DISPLAY_PROPERTY_LABELS = {
   task_id: 'ID',
@@ -36,7 +37,7 @@ export const LIST_PROPERTY_KEYS: DisplayPropertyKey[] = [
 
 export type DisplayPropertyKey = keyof typeof DISPLAY_PROPERTY_LABELS;
 
-export type DisplayProperties = Record<DisplayPropertyKey, boolean>;
+type DisplayProperties = Record<DisplayPropertyKey, boolean>;
 
 const ALL_ON: DisplayProperties = {
   task_id: true,
@@ -62,69 +63,81 @@ const ALL_ON: DisplayProperties = {
 
 const STORAGE_KEY = (wsId: string) => `pm_board_display_${wsId}`;
 
-export type BoardGroupBy = 'status' | 'members';
+/** Board columns: one per workflow state, or one per state category. */
+type BoardColumnsMode = 'state' | 'state_type';
+/** Board swimlane field: the list view's group-by options without States. */
+export type BoardSwimlaneField = Exclude<TaskListGroupByOption, 'workflow_state'>;
 
-function loadFromStorage(workspaceId: string): { properties: DisplayProperties; showEmptyColumns: boolean; groupBy: BoardGroupBy } {
+interface BoardLayout {
+  properties: DisplayProperties;
+  showEmptyColumns: boolean;
+  columns: BoardColumnsMode;
+  swimlanes: BoardSwimlaneField;
+}
+
+const SWIMLANE_VALUES: BoardSwimlaneField[] = ['none', 'owner', 'task_type', 'priority', 'severity', 'epic', 'sprint'];
+const DEFAULT_LAYOUT: Omit<BoardLayout, 'properties'> = { showEmptyColumns: true, columns: 'state', swimlanes: 'none' };
+
+/** Reads saved board settings. The old members board (`groupBy: 'members'`) becomes Members swimlanes. */
+export function parseBoardLayout(raw: string | null): BoardLayout {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY(workspaceId));
     if (raw) {
       const parsed = JSON.parse(raw);
+      const swimlanes = SWIMLANE_VALUES.includes(parsed.swimlanes) ? parsed.swimlanes : parsed.groupBy === 'members' ? 'owner' : 'none';
       return {
         properties: { ...ALL_ON, ...parsed.properties },
         showEmptyColumns: parsed.showEmptyColumns ?? true,
-        groupBy: parsed.groupBy === 'members' ? 'members' : 'status',
+        columns: parsed.columns === 'state_type' ? 'state_type' : 'state',
+        swimlanes,
       };
     }
-  } catch {}
-  return { properties: { ...ALL_ON }, showEmptyColumns: true, groupBy: 'status' };
+  } catch {
+    // Unreadable settings fall back to the defaults below.
+  }
+  return { properties: { ...ALL_ON }, ...DEFAULT_LAYOUT };
 }
 
-function saveToStorage(workspaceId: string, properties: DisplayProperties, showEmptyColumns: boolean, groupBy: BoardGroupBy) {
+function saveToStorage(workspaceId: string, layout: BoardLayout) {
   try {
-    localStorage.setItem(STORAGE_KEY(workspaceId), JSON.stringify({ properties, showEmptyColumns, groupBy }));
-  } catch {}
+    localStorage.setItem(STORAGE_KEY(workspaceId), JSON.stringify(layout));
+  } catch {
+    // Storage unavailable: settings last for this visit only.
+  }
 }
 
-interface BoardDisplayState {
+interface BoardDisplayState extends BoardLayout {
   workspaceId: string | null;
-  properties: DisplayProperties;
-  showEmptyColumns: boolean;
-  groupBy: BoardGroupBy;
   init: (workspaceId: string) => void;
   toggleProperty: (key: DisplayPropertyKey) => void;
   toggleShowEmptyColumns: () => void;
-  setGroupBy: (value: BoardGroupBy) => void;
+  setColumns: (value: BoardColumnsMode) => void;
+  setSwimlanes: (value: BoardSwimlaneField) => void;
 }
 
-export const useBoardDisplayStore = create<BoardDisplayState>((set, get) => ({
-  workspaceId: null,
-  properties: { ...ALL_ON },
-  showEmptyColumns: true,
-  groupBy: 'status' as BoardGroupBy,
+export const useBoardDisplayStore = create<BoardDisplayState>((set, get) => {
+  const update = (patch: Partial<BoardLayout>) => {
+    set(patch);
+    const { workspaceId, properties, showEmptyColumns, columns, swimlanes } = get();
+    if (workspaceId) saveToStorage(workspaceId, { properties, showEmptyColumns, columns, swimlanes });
+  };
+  return {
+    workspaceId: null,
+    properties: { ...ALL_ON },
+    ...DEFAULT_LAYOUT,
 
-  init: (workspaceId) => {
-    if (get().workspaceId === workspaceId) return;
-    const loaded = loadFromStorage(workspaceId);
-    set({ workspaceId, properties: loaded.properties, showEmptyColumns: loaded.showEmptyColumns, groupBy: loaded.groupBy });
-  },
-
-  toggleProperty: (key) => {
-    const { workspaceId, properties, showEmptyColumns, groupBy } = get();
-    const next = { ...properties, [key]: !properties[key] };
-    set({ properties: next });
-    if (workspaceId) saveToStorage(workspaceId, next, showEmptyColumns, groupBy);
-  },
-
-  toggleShowEmptyColumns: () => {
-    const { workspaceId, properties, showEmptyColumns, groupBy } = get();
-    const next = !showEmptyColumns;
-    set({ showEmptyColumns: next });
-    if (workspaceId) saveToStorage(workspaceId, properties, next, groupBy);
-  },
-
-  setGroupBy: (value) => {
-    const { workspaceId, properties, showEmptyColumns } = get();
-    set({ groupBy: value });
-    if (workspaceId) saveToStorage(workspaceId, properties, showEmptyColumns, value);
-  },
-}));
+    init: (workspaceId) => {
+      if (get().workspaceId === workspaceId) return;
+      let raw: string | null = null;
+      try {
+        raw = localStorage.getItem(STORAGE_KEY(workspaceId));
+      } catch {
+        // Storage unavailable: use the defaults.
+      }
+      set({ workspaceId, ...parseBoardLayout(raw) });
+    },
+    toggleProperty: (key) => update({ properties: { ...get().properties, [key]: !get().properties[key] } }),
+    toggleShowEmptyColumns: () => update({ showEmptyColumns: !get().showEmptyColumns }),
+    setColumns: (columns) => update({ columns }),
+    setSwimlanes: (swimlanes) => update({ swimlanes }),
+  };
+});

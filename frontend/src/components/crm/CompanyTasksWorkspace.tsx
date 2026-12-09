@@ -1,7 +1,7 @@
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
 import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { toast } from 'sonner';
 
@@ -11,6 +11,7 @@ import { QuietSearchInput } from '@/components/design-system/quiet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { BoardDisplayMenu } from '@/components/pm/BoardDisplayMenu';
 import { ListDisplayMenu } from '@/components/pm/ListDisplayMenu';
+import { StateDropBlock } from '@/components/pm/StateDropBlock';
 import { TaskCard } from '@/components/pm/TaskCard';
 import { TaskListView } from '@/components/pm/TaskListView';
 import { TaskFilterBar, TaskFilterProvider, TaskFilterTrigger, TaskOwnerAvatarFilterRow } from '@/components/pm/TaskFilters';
@@ -84,28 +85,6 @@ function useCompanyTaskQuery({ workspaceId, objectType, objectId, userFilters, s
 
 function queryTasks(query: ReturnType<typeof useCompanyTaskQuery>) {
   return query.data?.pages.flatMap((page) => page.data) ?? [];
-}
-
-function StateDropBlock({ state, currentStateId }: { state: WorkflowWithStates['states'][number]; currentStateId: string }) {
-  const isCurrent = state.id === currentStateId;
-  const { setNodeRef, isOver } = useDroppable({
-    id: `${STATE_DROP_PREFIX}${state.id}`,
-    disabled: isCurrent,
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        'flex min-h-12 flex-1 items-center justify-center rounded-md border border-dashed px-3 text-center text-xs font-medium transition-[background-color,border-color,color,opacity] duration-150',
-        isCurrent ? 'border-border/50 bg-muted/45 text-muted-foreground/60' : 'border-border bg-background/90 text-foreground/80',
-        isOver && 'border-primary bg-primary/10 text-primary ring-1 ring-primary/20',
-      )}
-    >
-      <span className="truncate">{state.name}</span>
-      {isCurrent && <span className="ml-1 text-[10px] font-normal">Current</span>}
-    </div>
-  );
 }
 
 interface BoardColumnData {
@@ -301,7 +280,7 @@ function CompanyTaskBoard({
                 {activeTask && (
                   <div className="absolute inset-x-1 bottom-2 top-[44px] z-20 flex flex-col gap-2 bg-background/94 p-2 backdrop-blur-[1px]">
                     {targetStates.length > 0 ? (
-                      targetStates.map((state) => <StateDropBlock key={state.id} state={state} currentStateId={activeTask.workflow_state_id} />)
+                      targetStates.map((state) => <StateDropBlock key={state.id} droppableId={`${STATE_DROP_PREFIX}${state.id}`} name={state.name} isCurrent={state.id === activeTask.workflow_state_id} />)
                     ) : (
                       <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-4 text-center text-xs text-muted-foreground">
                         No {column.label.toLowerCase()} states in this workflow
