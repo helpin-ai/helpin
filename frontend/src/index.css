@@ -824,13 +824,13 @@
   }
 }
 
-/* Task descriptions: 14px body at the default 93.75% app scale. */
+/* Default compact PM rich text. */
 .pm-rich-text {
   font-size: 0.9333rem;
   line-height: 1.25rem;
 }
-/* Support replies match Slack's messages visually: Slack sets 15px Lato on a 22px line,
-   and Inter's taller letters match Lato's x-height at 13.9px. */
+/* Support replies and task/epic descriptions use 13.9px Inter on a 22px line. */
+.task-epic-description .pm-rich-text,
 .support-message-body {
   font-size: 0.9267rem;
   line-height: 1.4667rem;
