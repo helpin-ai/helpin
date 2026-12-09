@@ -617,6 +617,14 @@
   }
 }
 
+/* Reading styles at the app's default 15px root. */
+@theme {
+  --text-body: 0.9267rem;
+  --text-body--line-height: 1.4667rem;
+  --text-article: 1rem;
+  --text-article--line-height: 1.7;
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -794,7 +802,6 @@
 /* Shared rich-text tone. Explicit semantic colors (links, code, mentions, etc.)
    continue to override this inherited default. */
 .rich-text-soft,
-.support-message-body,
 .pm-rich-text,
 .docs-editor-prose {
   --rich-text-soft-foreground: color-mix(in oklab, var(--foreground) 90%, transparent);
@@ -831,11 +838,9 @@
 }
 /* Task and epic descriptions, discussions, and support messages share the same body metrics. */
 .task-epic-description .pm-rich-text,
-.task-epic-comments .pm-rich-text,
-.conversation-body-text,
-.support-message-body {
-  font-size: 0.9267rem;
-  line-height: 1.4667rem;
+.task-epic-comments .pm-rich-text {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 .pm-rich-text :where(p, ol, ul, li, blockquote, dl) {
   line-height: inherit;
@@ -1120,9 +1125,8 @@
 
 /* Docs article rhythm: used by the docs editor and shared read-only documents. */
 .docs-editor-prose {
+  @apply text-article;
   color: var(--rich-text-soft-foreground);
-  font-size: 1rem;
-  line-height: 1.7;
 }
 .docs-editor-prose > *:first-child {
   margin-top: 0;
@@ -1179,7 +1183,7 @@
 }
 .docs-editor-prose p {
   margin: 0 0 1.05rem;
-  line-height: 1.7;
+  line-height: var(--text-article--line-height);
 }
 .docs-editor-prose ul,
 .docs-editor-prose ol {

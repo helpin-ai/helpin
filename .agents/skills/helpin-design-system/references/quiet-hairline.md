@@ -73,12 +73,14 @@ Avatar fallback pairs, selected by the centralized avatar seed, are:
 
 ## Type
 
-Use Helpin's centralized `font-sans` stack. Do not introduce another font. Use only weights 400, 500, and 600.
+Use Helpin's centralized `font-sans` stack. Reading styles inherit the app’s default body weight of 450. Use weights 400, 500, and 600 for explicit UI weight changes.
 
 - Static route page title: `20px / 600`, letter spacing `-.018em`. Identity titles remain `24px / 600`; keep editable entity-name fields at `26px / 600` outside the compact detail-header context.
 - Section or thread title: `20–21px / 600`, `-.018em`.
 - Row title or subject: `13.5px / 600`, `-.008em`; this is the strongest row element.
-- Body prose: `14px / 1.7`, maximum measure `680–760px`, `text-wrap: pretty`.
+- Use `text-body` for task and epic descriptions, posted comments, threaded replies and their editors, and Support messages, internal notes and reply boxes. At the default app scale it gives 13.9px type on a 22px line. Support inbox visitor and customer names use `text-body leading-tight` with the row’s read or unread weight.
+- Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the default app scale it gives 15px type on a 25.5px line.
+- Both reading styles set only size and line height. Each surface owns paragraph spacing, measure, color, and emphasis.
 - UI label: use Helpin's `text-sm` token (about `13.125px` under the current 93.75% root scale); secondary: `12.5px`; meta: `11.5–12px`. Do not use `text-[13px]` for the UI-label role.
 - Dropdown content: explicit `12.2px` through the centralized dropdown typography token and content wrapper.
 - Eyebrow: `12px / 600`, `.06em`, uppercase, muted.

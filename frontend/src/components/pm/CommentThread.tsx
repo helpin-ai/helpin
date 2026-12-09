@@ -1243,7 +1243,7 @@ export function CommentThread({
             avatarBackgroundColor={currentMember?.avatar_background_color}
             className="mt-0.5 h-7 w-7 shrink-0 text-[10px]"
           />
-          <span className={cn('flex min-h-9 flex-1 items-center rounded-md border border-border/70 bg-background px-3 text-muted-foreground transition-colors group-hover/comment-composer:border-primary/30 group-hover/comment-composer:bg-accent/30 group-hover/comment-composer:text-foreground', usesPmRichText ? 'conversation-body-text' : 'text-sm')}>
+          <span className={cn('flex min-h-9 flex-1 items-center rounded-md border border-border/70 bg-background px-3 text-muted-foreground transition-colors group-hover/comment-composer:border-primary/30 group-hover/comment-composer:bg-accent/30 group-hover/comment-composer:text-foreground', usesPmRichText ? 'text-body' : 'text-sm')}>
             Write an update…
           </span>
         </button>
@@ -1376,7 +1376,7 @@ export function CommentThread({
             avatarBackgroundColor={currentMember?.avatar_background_color}
             className="h-7 w-7 text-[10px] shrink-0 mt-0.5"
           />
-          <span className={cn('flex min-h-9 flex-1 items-center rounded-md border border-border/70 bg-background px-3 text-muted-foreground transition-colors group-hover/comment-composer:border-primary/30 group-hover/comment-composer:bg-accent/30 group-hover/comment-composer:text-foreground', usesPmRichText ? 'conversation-body-text' : 'text-sm')}>
+          <span className={cn('flex min-h-9 flex-1 items-center rounded-md border border-border/70 bg-background px-3 text-muted-foreground transition-colors group-hover/comment-composer:border-primary/30 group-hover/comment-composer:bg-accent/30 group-hover/comment-composer:text-foreground', usesPmRichText ? 'text-body' : 'text-sm')}>
             Add a comment...
           </span>
         </button>

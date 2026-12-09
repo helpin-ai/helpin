@@ -1274,7 +1274,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     extensions,
     editorProps: {
       attributes: {
-        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[40px] max-h-[160px] overflow-y-auto conversation-body-text',
+        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[40px] max-h-[160px] overflow-y-auto text-body',
       },
       handleKeyDown: (_view, event) => {
         const currentShortcut = shortcutStateRef.current;
