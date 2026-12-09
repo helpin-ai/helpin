@@ -1431,6 +1431,17 @@ func (s *SupportInboxService) UpdateConversationEmailRecipients(ctx context.Cont
 		return nil, fmt.Errorf("conversation not found")
 	}
 
+	if req.RemoveCCEmail != nil {
+		address, err := normalizeSupportEmailAddress(*req.RemoveCCEmail)
+		if err != nil {
+			return nil, err
+		}
+		if req.PrimaryRecipientEmail != nil || req.PrimaryRecipientName != nil || req.CCEmails != nil || req.ConfirmPrimary != nil {
+			return nil, fmt.Errorf("remove_cc_email must be used on its own")
+		}
+		return s.removeConversationCC(ctx, conv, address, actorID)
+	}
+
 	currentPrimary := strings.TrimSpace(derefString(conv.CustomerEmail))
 	nextPrimary := currentPrimary
 	var nextName *string
@@ -1469,7 +1480,11 @@ func (s *SupportInboxService) UpdateConversationEmailRecipients(ctx context.Cont
 	if currentPrimary != "" && !strings.EqualFold(currentPrimary, nextPrimary) && req.CCEmails == nil {
 		ccEmails = append(ccEmails, currentPrimary)
 	}
-	ccEmails = normalizeSupportEmailListExcluding(ccEmails, nextPrimary)
+	excluded, err := s.recipientExclusions(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	ccEmails = normalizeSupportEmailListExcluding(ccEmails, append(excluded, nextPrimary)...)
 
 	confirmPrimary := false
 	if req.ConfirmPrimary != nil {
@@ -1569,6 +1584,14 @@ func (s *SupportInboxService) GetConversation(ctx context.Context, workspaceID, 
 			slog.ErrorContext(ctx, "hydrate support conversation triage", "error", err, "workspace_id", workspaceID, "conversation_id", id)
 		}
 	}
+	var excluded []string
+	if len(ticket.EmailCC) > 0 || ticket.MergeRevision > 0 {
+		excluded, err = s.recipientExclusions(ctx, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		ticket.EmailCC = normalizeSupportEmailListExcluding(ticket.EmailCC, excluded...)
+	}
 	if ticket.ChannelAccountID != nil {
 		var account model.SupportChannelAccount
 		if err := s.conversationRepo.DB().WithContext(ctx).Select("handle").
@@ -1584,7 +1607,7 @@ func (s *SupportInboxService) GetConversation(ctx context.Context, workspaceID, 
 		}
 		if len(group) > 1 {
 			ticket.ProviderDestinations = mergedProviderDestinations(group)
-			ticket.MergeEmailRecipients = model.SupportMergeEmailAudience(group)
+			ticket.MergeEmailRecipients = normalizeSupportEmailListExcluding(model.SupportMergeEmailAudience(group), excluded...)
 			for _, c := range group {
 				if c.AnonymousID != nil || model.SupportChannelHasChatSession(c.Source) {
 					ticket.MergeHasWidget = true
@@ -1995,7 +2018,7 @@ func (s *SupportInboxService) listConversationMessagesWith(ctx context.Context, 
 	// render rich HTML without a per-message round-trip. Only email messages
 	// need this — widget/in-app chat messages have no email log.
 	if s.emailLogRepo != nil {
-		if conv.MergeRevision > 0 {
+		if includeInternal || conv.MergeRevision > 0 {
 			ids := make([]string, 0, len(messages))
 			for _, m := range messages {
 				ids = append(ids, m.ID)
@@ -2005,6 +2028,9 @@ func (s *SupportInboxService) listConversationMessagesWith(ctx context.Context, 
 				return nil, err
 			}
 			hydrateEmailBodiesFromLogs(messages, logs)
+			if includeInternal {
+				attachReturnedEmails(messages, logs)
+			}
 		} else {
 			hydrateEmailBodies(ctx, s.emailLogRepo, workspaceID, ticketID, messages)
 		}
@@ -2044,6 +2070,9 @@ func hydrateEmailBodies(
 func hydrateEmailBodiesFromLogs(messages []model.SupportMessage, logs []model.SupportEmailLog) {
 	byMessageID := make(map[string]*model.SupportEmailLog, len(logs))
 	for i := range logs {
+		if logs[i].Direction == "returned" {
+			continue
+		}
 		for _, mid := range logs[i].MessageIDs {
 			if mid == "" {
 				continue

@@ -446,6 +446,7 @@
 /api/support/inbox/conversations/{id}/translation/messages
 /api/support/inbox/conversations/{id}/translation/sends
 /api/support/inbox/conversations/{id}/visitor-context
+/api/support/inbox/email-aliases
 /api/support/inbox/email-routes
 /api/support/inbox/email-sender-domains
 /api/support/inbox/email-senders

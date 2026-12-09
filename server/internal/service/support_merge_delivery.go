@@ -20,7 +20,11 @@ func mergedDeliveryConversation(ctx context.Context, repo *repository.SupportCon
 	}
 	result := *c
 	result.ProviderDestinations = mergedProviderDestinations(group)
-	result.MergeEmailRecipients = model.SupportMergeEmailAudience(group)
+	excluded, err := repository.NewSupportEmailRouteRepository(repo.DB()).RecipientExclusions(ctx, c.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	result.MergeEmailRecipients = normalizeSupportEmailListExcluding(model.SupportMergeEmailAudience(group), excluded...)
 	for _, member := range group {
 		if member.AnonymousID != nil || model.SupportChannelHasChatSession(member.Source) {
 			result.MergeHasWidget = true
