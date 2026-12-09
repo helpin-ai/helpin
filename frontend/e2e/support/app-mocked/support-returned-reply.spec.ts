@@ -139,9 +139,13 @@ test('inbox aliases overflow, sticky actions, and the shared alias editor', asyn
   await dialog.getByRole('button', { name: 'Add alias' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('other@example.test', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit other@example.test' }).click();
+  const table = page.getByRole('table', { name: 'Inbox aliases' });
+  await expect(table.getByRole('columnheader')).toHaveText(['Aliases', 'Inbox', 'Actions']);
+  await table.getByRole('button', { name: 'More options for other@example.test' }).click();
+  await page.getByRole('menuitem', { name: 'Edit alias' }).click();
   await dialog.getByLabel('Email address').fill('updated@example.test');
   await dialog.getByRole('button', { name: 'Save changes' }).click();
-  await page.getByRole('button', { name: 'Remove updated@example.test' }).click();
+  await table.getByRole('button', { name: 'More options for updated@example.test' }).click();
+  await page.getByRole('menuitem', { name: 'Remove alias' }).click();
   await expect(page.getByText('updated@example.test', { exact: true })).toHaveCount(0);
 });

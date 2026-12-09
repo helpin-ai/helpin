@@ -649,7 +649,7 @@ function SharedInboxRoutingRow({
   workspaceId: string;
 }) {
   return (
-    <div className="grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px]">
+    <div className="grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px]">
       <div className="flex min-w-0 items-center gap-3">
         <span className="h-5 w-5 shrink-0" />
         <div className="min-w-0">
@@ -662,8 +662,8 @@ function SharedInboxRoutingRow({
       <InboxTableCell label="Email forwarding"><InboxEmailForwardingStatus mailbox={ACTIVE_INBOX_STATUS} route={emailRoute} /></InboxTableCell>
       <InboxTableCell label="Sender address"><InboxSenderCell workspaceId={workspaceId} sender={emailSender} /></InboxTableCell>
       <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} canManage={canManageAliases} /></InboxTableCell>
-      <InboxTableCell label="Routing"><NotApplicableCell /></InboxTableCell>
       <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={workspaceId} /></InboxTableCell>
+      <InboxTableCell label="Routing"><NotApplicableCell /></InboxTableCell>
       <InboxActionsMenu workspaceId={workspaceId} mailboxId="shared" name="Shared inbox" canManageAliases={canManageAliases} />
     </div>
   );
@@ -704,7 +704,7 @@ function SortableInboxRoutingRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        'grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px]',
+        'grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px]',
         !mailbox.active && 'bg-muted/20 opacity-60',
         isDragging && 'opacity-50',
       )}
@@ -736,13 +736,13 @@ function SortableInboxRoutingRow({
       <InboxTableCell label="Email forwarding"><InboxEmailForwardingStatus mailbox={mailbox} route={emailRoute} /></InboxTableCell>
       <InboxTableCell label="Sender address"><InboxSenderCell workspaceId={mailbox.workspace_id} mailbox={mailbox} sender={emailSender} /></InboxTableCell>
       <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} mailboxId={mailbox.id} canManage={canManageAliases} /></InboxTableCell>
+      <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={mailbox.workspace_id} mailbox={mailbox} /></InboxTableCell>
       <InboxTableCell label="Routing"><div className="space-y-1 text-xs">
         {mailbox.active ? <>
           <div className="flex items-center gap-2"><ColumnHeaderTooltip label="Rules" className="w-12 shrink-0 text-muted-foreground" tooltip="Manual rules checked before AI routing." /><ManualRuleBadge mailboxRules={mailboxRules} automatedRoutingEnabled={automatedRoutingEnabled} /></div>
           <div className="flex items-center gap-2"><ColumnHeaderTooltip label="AI" className="w-12 shrink-0 text-muted-foreground" tooltip="AI can route here when no manual rule matches." /><AIFallbackBadge mailbox={mailbox} automatedRoutingEnabled={automatedRoutingEnabled} /></div>
         </> : <span className="text-muted-foreground">Disabled</span>}
       </div></InboxTableCell>
-      <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={mailbox.workspace_id} mailbox={mailbox} /></InboxTableCell>
       <InboxActionsMenu workspaceId={mailbox.workspace_id} mailboxId={mailbox.id} name={mailbox.name} canManageAliases={canManageAliases}
         onEdit={() => onEdit(mailbox)}>
         {mailbox.active ? (
@@ -1040,14 +1040,14 @@ export function ConversationRoutingTab({
           />
 
           <div className="overflow-x-auto"><div className="@min-[768px]:min-w-[1180px]">
-          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px] gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
+          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px] gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
             <ColumnHeaderTooltip label="Inbox" className="pl-8" tooltip="Inbox shown in the support queue." />
             <ColumnHeaderTooltip label="Members" tooltip="People who can access this inbox." />
             <ColumnHeaderTooltip label="Email forwarding" tooltip="Shows whether email forwarding is set up to receive emails in this inbox." />
             <ColumnHeaderTooltip label="Sender address" tooltip="Email address used when this inbox sends replies." />
             <ColumnHeaderTooltip label="Inbox aliases" tooltip="Other addresses for this inbox that Helpin excludes from customer replies." />
-            <ColumnHeaderTooltip label="Routing" tooltip="Rules are checked first; AI routing runs when no rule matches." />
             <ColumnHeaderTooltip label="AI replies" tooltip="Effective automatic reply mode for this inbox, separate from routing." />
+            <ColumnHeaderTooltip label="Routing" tooltip="Rules are checked first; AI routing runs when no rule matches." />
             <span className="sticky right-0 z-10 -mr-6 self-stretch border-l bg-card px-2 text-center">Actions</span>
           </div>
 

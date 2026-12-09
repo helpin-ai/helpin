@@ -24,7 +24,7 @@ export function getTeamInboxDialogSteps(): TeamInboxDialogStep[] {
     {
       label: 'Email & Slack',
       description: 'Manage this inbox’s email addresses and Slack connection.',
-      fields: ['email_forwarding', 'inbox_aliases', 'sender_address', 'slack_channel'],
+      fields: ['email_forwarding', 'sender_address', 'inbox_aliases', 'slack_channel'],
     },
   ];
 }
