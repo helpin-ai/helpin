@@ -10,6 +10,7 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
 func TestExecuteDocsLifecycleMCPToolPublish(t *testing.T) {
@@ -60,6 +61,54 @@ func TestExecuteDocsLifecycleMCPToolPublish(t *testing.T) {
 			}
 			if env.embeddings.queued != 1 {
 				t.Fatalf("embedding sync queued %d times, want 1", env.embeddings.queued)
+			}
+		})
+	}
+}
+
+func TestMCPPublishUsesCreatedDraft(t *testing.T) {
+	db := setupPublishDocsDB(t)
+	env := setupMCPDocsLifecycleTest(t, model.DocStatusDraft, model.SpaceTypeInternal)
+	space := model.DocsSpace{ID: "space-1", WorkspaceID: env.principal.WorkspaceID, Name: "Internal", Slug: "internal", Type: model.SpaceTypeInternal, Visibility: model.SpaceVisibilityWorkspaceWide, CreatedBy: env.actor.UserID}
+	if err := db.Create(&space).Error; err != nil {
+		t.Fatal(err)
+	}
+	docs := NewDocsDocumentService(repository.NewDocsDocumentRepository(db), repository.NewDocsSpaceRepository(db), nil, false)
+	env.service.documents, env.service.docsLifecycle = docs, docs
+	env.service.commands = NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	env.service.commands.SetDocsCreateDependencies(docs, nil)
+	result, err := executeMCPCommandToolWith(t, env.service, env.actor.WorkspaceID, env.actor.UserID, "create_document", `{"space_id":"space-1","title":"Getting started"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := result.Data.(map[string]any)
+	if receipt["status"] != model.DocStatusDraft || receipt["id"] == "" {
+		t.Fatalf("invalid draft receipt %v", receipt)
+	}
+	result, err = env.run("publish_document", string(mustJSON(map[string]any{"document_id": receipt["id"]})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := result.Data.(map[string]any)
+	if state["status"] != model.DocStatusPublished || state["document_id"] != receipt["id"] {
+		t.Fatalf("publish returned %v for draft %v", state, receipt["id"])
+	}
+}
+
+func TestMCPPublishAcceptsDocumentLinksFromConversation(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const link = "https://app.example.test/w/workspace/docs/documents/" + id
+	for _, tc := range []struct{ tool, args string }{
+		{"publish_document", `{"document_id":"` + link + `"}`},
+		{"publish_documents", `{"document_ids":["` + link + `","helpin://documents/` + id + `"]}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			env := setupMCPDocsLifecycleTest(t, model.DocStatusDraft, model.SpaceTypeInternal)
+			doc := env.documents.documents["document-1"]
+			doc.ID = id
+			env.documents.documents[id] = doc
+			if _, err := env.run(tc.tool, tc.args); err != nil || env.lifecycle.publishCalls != 1 || doc.Status != model.DocStatusPublished {
+				t.Fatalf("publish: status=%q calls=%d err=%v", doc.Status, env.lifecycle.publishCalls, err)
 			}
 		})
 	}

@@ -22,7 +22,7 @@ import (
 // native docs search and product publish tools.
 func (s *InternalCommandService) registerDocsRuntimeToolCommands() {
 	s.registerPublishDocumentCommand()
-	s.registerSlackPublishDocumentCommand()
+	s.registerRequestedPublishCommands()
 	s.register(InternalCommandDefinition{
 		Name: "docs.edit_document", Module: "docs", Mutating: true,
 		Tool: mustCommandToolMetadata("docs.edit_document"), Execute: s.executeEditDocument,
@@ -355,7 +355,7 @@ func (s *InternalCommandService) executeSearchDocuments(ctx context.Context, met
 		}
 	}
 	var draftViewer string
-	if scope := slackDocsScopeFrom(ctx); scope != nil {
+	if scope := memberDocsScopeFrom(ctx); scope != nil {
 		draftViewer = scope.draftViewer
 		if spaces == nil {
 			spaces = scope.spaces
@@ -767,11 +767,15 @@ func (s *InternalCommandService) executePublishDocument(ctx context.Context, met
 	if s.docsDocumentService == nil || s.docsSpaceService == nil {
 		return nil, errors.New("Docs publishing is unavailable")
 	}
-	doc, err := s.docsDocumentService.Get(ctx, strings.TrimSpace(req.DocumentID))
+	id := firstNonEmptyString(normalizePublishDocumentRef(req.DocumentID), currentDocumentTargetID(meta))
+	if id == "" {
+		return nil, errCommandInput("select a document to publish")
+	}
+	doc, err := s.docsDocumentService.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !slackDocsScopeFrom(ctx).canRead(doc) {
+	if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !memberDocsScopeFrom(ctx).canRead(doc) {
 		return nil, errCommandNotFound("document")
 	}
 	space, err := s.docsSpaceService.Get(ctx, doc.SpaceID, internalCommandActor(meta))

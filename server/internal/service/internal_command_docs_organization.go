@@ -312,7 +312,7 @@ func (s *InternalCommandService) registerDocsOrganizationCommands() {
 			}
 			rows := make([]collectionRow, 0, len(collections))
 			for _, collection := range collections {
-				if (spaceID != "" && collection.SpaceID != spaceID) || !slackDocsScopeFrom(ctx).hasSpace(collection.SpaceID) {
+				if (spaceID != "" && collection.SpaceID != spaceID) || !memberDocsScopeFrom(ctx).hasSpace(collection.SpaceID) {
 					continue
 				}
 				rows = append(rows, collectionRow{

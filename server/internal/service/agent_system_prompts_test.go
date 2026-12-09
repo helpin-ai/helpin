@@ -78,6 +78,7 @@ func TestManagedAskAgentExecutionPolicyIsEfficientAndAlwaysCurrent(t *testing.T)
 				"Do not explore merely to build a complete picture",
 				"Distinguish confirmed findings",
 				"Do not announce routine tool calls",
+				"call publish_requested_document directly",
 			} {
 				if !strings.Contains(effective, required) {
 					t.Fatalf("effective Ask prompt missing %q:\n%s", required, effective)

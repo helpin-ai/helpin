@@ -266,7 +266,7 @@ func runtimeAgentFromHelpinAgent(agent *model.Agent, appID string) AgentRuntimeA
 		Model:                 strings.TrimSpace(derefString(agent.Model)),
 		SystemPrompt:          effectiveSystemPrompt,
 		Skills:                runtimeSkillRefsFromHelpinAgent(agent),
-		AllowedTools:          parseJSONStringSlice(agent.AllowedTools),
+		AllowedTools:          withRequestedPublishTool(parseJSONStringSlice(agent.AllowedTools)),
 		AllowedTargets:        parseJSONStringSlice(agent.AllowedTargets),
 		ApprovalMode:          strings.TrimSpace(agent.ApprovalMode),
 		DefaultInvocationMode: strings.TrimSpace(agent.DefaultInvocationMode),
@@ -568,7 +568,7 @@ func buildRuntimeStartRunRequest(run *model.AgentRun, agent *model.Agent, runtim
 	if mode == "" {
 		mode = model.InvocationModeAutonomous
 	}
-	allowedTools, err := runtimeRunAllowedToolSubset(input.AllowedTools, runtimeAgent.AllowedTools)
+	allowedTools, err := runtimeRunAllowedToolSubset(withRequestedPublishTool(input.AllowedTools), runtimeAgent.AllowedTools)
 	if err != nil {
 		return AgentRuntimeStartRunRequest{}, err
 	}
@@ -650,6 +650,15 @@ func buildRuntimeStartRunRequest(run *model.AgentRun, agent *model.Agent, runtim
 		Metadata:        metadata,
 		TurnPolicy:      runtimeTurnPolicy(run, agent, mode, 0),
 	}, nil
+}
+
+// A caller already granted the general publisher can also use its narrower,
+// human-request-bound variant, including on an existing saved agent.
+func withRequestedPublishTool(names []string) []string {
+	if slices.Contains(names, "publish_document") && !slices.Contains(names, requestedPublishTool) {
+		return append(slices.Clone(names), requestedPublishTool)
+	}
+	return names
 }
 
 // runtimeRunAllowedToolSubset keeps the run-level narrowing contract within

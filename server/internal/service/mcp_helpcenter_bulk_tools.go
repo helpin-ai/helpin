@@ -44,7 +44,7 @@ func helpcenterBulkMCPToolDefinitions() []MCPToolDefinition {
 			Name:  "publish_documents",
 			Title: "Publish documents",
 			Description: "Publish up to 50 documents in one call, with the same behavior as publish_document for each. " +
-				"Set only_if_changed to skip documents whose live Help Center article has no unpublished changes. " +
+				"Use the IDs or Helpin document links for the set the user selected. Set only_if_changed to skip documents whose live Help Center article has no unpublished changes. " +
 				"Continues past per-document failures and returns one result per document. " +
 				"Documents not reached before the time budget are listed in remaining_document_ids; call again with them.",
 			InputSchema: withMCPIdempotencyKey(object(map[string]any{
@@ -116,7 +116,7 @@ func (s *MCPService) publishMCPDocuments(
 	ids := make([]string, 0, len(input.DocumentIDs))
 	seen := make(map[string]bool, len(input.DocumentIDs))
 	for _, id := range input.DocumentIDs {
-		id = strings.TrimSpace(id)
+		id = normalizePublishDocumentRef(id)
 		if id == "" || seen[id] {
 			continue
 		}

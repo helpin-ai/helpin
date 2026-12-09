@@ -35,7 +35,8 @@ Safe defaults:
 - keep the connection read-only unless bounded mutations are needed
 - use a stable `idempotency_key` on every mutation
 - poll `get_agent_run`; v1 does not send completion webhooks
-- stop before customer-visible sends, Docs publishing, deletion, member/security changes, or integration management
+- when a user says “publish,” pass the current draft’s ID or Helpin link to `publish_document` using a connection with the `helpin.docs.publish` scope
+- stop before customer-visible sends, deletion, member/security changes, or integration management
 
 ## Workspace onboarding
 
