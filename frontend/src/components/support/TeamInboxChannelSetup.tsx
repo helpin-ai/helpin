@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { useInboxAliases } from '@/hooks/queries/useInboxAliases';
+import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useSupportEmailRoutes, useSupportEmailSenders } from '@/hooks/queries/useSupport';
@@ -60,6 +62,8 @@ export function TeamInboxChannelSetup({ workspaceId, mailboxId }: { workspaceId:
 
   const forwardingRoutes = getInboxForwardingRoutes(routesQuery.data ?? [], mailboxId);
   const unverifiedRoutes = forwardingRoutes.filter((route) => !route.forwarding_verified_at);
+  const aliasQuery = useInboxAliases(workspaceId);
+  const aliases = (aliasQuery.data || []).filter(alias => (alias.mailbox_id ?? null) === (mailboxId ?? null));
   const senderAddress = getInboxSenderAddress(sendersQuery.data ?? [], mailboxId);
   const senderVerified = senderAddress ? isSenderVerified(senderAddress.sender) : false;
 
@@ -140,6 +144,9 @@ export function TeamInboxChannelSetup({ workspaceId, mailboxId }: { workspaceId:
       <SetupSection title="Email forwarding" action={forwarding.action}>
         {forwarding.body}
       </SetupSection>
+      {aliasQuery.canManage && workspaceSlug && <SetupSection title="Inbox aliases" action={{ label: aliases.length ? 'Manage aliases' : 'Add alias', href: inboxAliasSettingsHref(workspaceSlug, mailboxId, !aliases.length) }}>
+        {aliasQuery.isPending ? 'Loading aliases…' : aliasQuery.isError ? 'Could not load inbox aliases.' : aliases.length ? <ul>{aliases.map(alias => <li key={alias.id} className="break-all">{alias.email}</li>)}</ul> : 'Add other addresses customers use to reach this inbox.'}
+      </SetupSection>}
       <SetupSection title="Sender address" action={sender.action}>
         {sender.body}
       </SetupSection>

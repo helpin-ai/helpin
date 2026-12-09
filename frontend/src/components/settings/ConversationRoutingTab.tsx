@@ -1,3 +1,7 @@
+import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { InboxAliasCell } from './InboxAliasCell';
+import { useInboxAliases } from '@/hooks/queries/useInboxAliases';
+import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { InboxAIRepliesCell, InboxSenderCell } from './InboxTableControls';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { SettingsSaveBar } from './SettingsSaveBar';
@@ -625,8 +629,8 @@ function InboxMemberAvatar({ member, className }: { member: SupportMailboxMember
 }
 
 function InboxTableCell({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="flex min-w-0 items-center justify-between gap-3 @min-[1050px]:block">
-    <span className="shrink-0 text-xs text-muted-foreground @min-[1050px]:hidden">{label}</span>
+  return <div className={cn("flex min-w-0 items-center justify-between gap-3 @min-[768px]:block", label === "Actions" && "@min-[768px]:sticky @min-[768px]:right-0 @min-[768px]:z-10 @min-[768px]:-mr-6 @min-[768px]:border-l @min-[768px]:bg-card @min-[768px]:px-2")}>
+    <span className="shrink-0 text-xs text-muted-foreground @min-[768px]:hidden">{label}</span>
     <div className="min-w-0">{children}</div>
   </div>;
 }
@@ -636,14 +640,16 @@ function SharedInboxRoutingRow({
   emailRoute,
   emailSender,
   supportMembers,
+  aliases, canManageAliases,
 }: {
+  aliases: string[]; canManageAliases: boolean;
   emailRoute?: SupportEmailRoute | null;
   emailSender?: SupportEmailSender | null;
   supportMembers: SupportMailboxMember[];
   workspaceId: string;
 }) {
   return (
-    <div className="grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[1050px]:grid-cols-[minmax(180px,1.15fr)_88px_110px_minmax(110px,0.72fr)_160px_110px_72px]">
+    <div className="grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px]">
       <div className="flex min-w-0 items-center gap-3">
         <span className="h-5 w-5 shrink-0" />
         <div className="min-w-0">
@@ -655,9 +661,10 @@ function SharedInboxRoutingRow({
       <InboxTableCell label="Members"><InboxMembersPreview members={supportMembers} /></InboxTableCell>
       <InboxTableCell label="Email forwarding"><InboxEmailForwardingStatus mailbox={ACTIVE_INBOX_STATUS} route={emailRoute} /></InboxTableCell>
       <InboxTableCell label="Sender address"><InboxSenderCell workspaceId={workspaceId} sender={emailSender} /></InboxTableCell>
+      <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} canManage={canManageAliases} /></InboxTableCell>
       <InboxTableCell label="Routing"><NotApplicableCell /></InboxTableCell>
       <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={workspaceId} /></InboxTableCell>
-      <InboxActionsMenu workspaceId={workspaceId} mailboxId="shared" name="Shared inbox" />
+      <InboxActionsMenu workspaceId={workspaceId} mailboxId="shared" name="Shared inbox" canManageAliases={canManageAliases} />
     </div>
   );
 }
@@ -673,7 +680,9 @@ function SortableInboxRoutingRow({
   isArchiving,
   isRestoring,
   automatedRoutingEnabled,
+  aliases, canManageAliases,
 }: {
+  aliases: string[]; canManageAliases: boolean;
   mailbox: SupportMailbox;
   mailboxRules: SupportTriageRule[];
   emailRoute?: SupportEmailRoute | null;
@@ -695,7 +704,7 @@ function SortableInboxRoutingRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        'grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[1050px]:grid-cols-[minmax(180px,1.15fr)_88px_110px_minmax(110px,0.72fr)_160px_110px_72px]',
+        'grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px]',
         !mailbox.active && 'bg-muted/20 opacity-60',
         isDragging && 'opacity-50',
       )}
@@ -726,6 +735,7 @@ function SortableInboxRoutingRow({
       </InboxTableCell>
       <InboxTableCell label="Email forwarding"><InboxEmailForwardingStatus mailbox={mailbox} route={emailRoute} /></InboxTableCell>
       <InboxTableCell label="Sender address"><InboxSenderCell workspaceId={mailbox.workspace_id} mailbox={mailbox} sender={emailSender} /></InboxTableCell>
+      <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} mailboxId={mailbox.id} canManage={canManageAliases} /></InboxTableCell>
       <InboxTableCell label="Routing"><div className="space-y-1 text-xs">
         {mailbox.active ? <>
           <div className="flex items-center gap-2"><ColumnHeaderTooltip label="Rules" className="w-12 shrink-0 text-muted-foreground" tooltip="Manual rules checked before AI routing." /><ManualRuleBadge mailboxRules={mailboxRules} automatedRoutingEnabled={automatedRoutingEnabled} /></div>
@@ -733,7 +743,7 @@ function SortableInboxRoutingRow({
         </> : <span className="text-muted-foreground">Disabled</span>}
       </div></InboxTableCell>
       <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={mailbox.workspace_id} mailbox={mailbox} /></InboxTableCell>
-      <InboxActionsMenu workspaceId={mailbox.workspace_id} mailboxId={mailbox.id} name={mailbox.name}
+      <InboxActionsMenu workspaceId={mailbox.workspace_id} mailboxId={mailbox.id} name={mailbox.name} canManageAliases={canManageAliases}
         onEdit={() => onEdit(mailbox)}>
         {mailbox.active ? (
           <DropdownMenuItem variant="destructive" disabled={isArchiving} onSelect={() => onArchive(mailbox)}>
@@ -749,19 +759,21 @@ function SortableInboxRoutingRow({
   );
 }
 
-function InboxActionsMenu({ workspaceId, mailboxId, name, onEdit, children }: {
-  workspaceId: string; mailboxId: string; name: string; onEdit?: () => void; children?: ReactNode;
+function InboxActionsMenu({ workspaceId, mailboxId, name, canManageAliases, onEdit, children }: {
+  workspaceId: string; mailboxId: string; canManageAliases: boolean; name: string; onEdit?: () => void; children?: ReactNode;
 }) {
   const slack = useInboxSlackChannel(workspaceId, mailboxId);
-  if (!onEdit && !slack) return <InboxTableCell label="Actions"><NotApplicableCell /></InboxTableCell>;
+  const slug = useWorkspaceStore(state => state.currentWorkspace?.slug);
+  if (!onEdit && !slack && !canManageAliases) return <InboxTableCell label="Actions"><NotApplicableCell /></InboxTableCell>;
   return <InboxTableCell label="Actions">
-    <div className="flex @min-[1050px]:justify-center">
+    <div className="flex @min-[768px]:justify-center">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${name}`}><MoreHorizontalIcon /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-max max-w-[calc(100vw-2rem)]">
           {onEdit && <DropdownMenuItem onSelect={onEdit}><PencilEdit01Icon /> Edit inbox</DropdownMenuItem>}
+          {slug && canManageAliases && <DropdownMenuItem asChild><a href={inboxAliasSettingsHref(slug, mailboxId)}>Manage email aliases</a></DropdownMenuItem>}
           {slack && <DropdownMenuItem asChild>
             <a href={slack.href}><SlackIcon />{slack.channelName ? 'Manage Slack channel' : 'Connect Slack'}
               {slack.channelName && <span className="truncate text-xs text-muted-foreground">{slack.channelName}</span>}
@@ -815,6 +827,8 @@ export function ConversationRoutingTab({
   const { data: rules = [] } = useSupportTriageRules(workspaceId);
   const { data: emailRoutes = [] } = useSupportEmailRoutes(workspaceId);
   const { data: emailSenders = [] } = useSupportEmailSenders(workspaceId);
+  const { data: inboxAliases = [], canManage: canManageAliases } = useInboxAliases(workspaceId);
+  const aliasesFor = (id?: string) => inboxAliases.filter(alias => (alias.mailbox_id || undefined) === id).map(alias => alias.email);
   const { data: members = [] } = useAssignableMembers(workspaceId);
   const { data: moduleAccess } = useWorkspaceModuleAccess(workspaceId);
   const { teams, userMemberships } = useWorkspaceTeams(workspaceId);
@@ -1025,19 +1039,21 @@ export function ConversationRoutingTab({
             )}
           />
 
-          <div className="hidden grid-cols-[minmax(180px,1.15fr)_88px_110px_minmax(110px,0.72fr)_160px_110px_72px] gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[1050px]:grid">
+          <div className="overflow-x-auto"><div className="@min-[768px]:min-w-[1180px]">
+          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_144px_105px_60px] gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
             <ColumnHeaderTooltip label="Inbox" className="pl-8" tooltip="Inbox shown in the support queue." />
             <ColumnHeaderTooltip label="Members" tooltip="People who can access this inbox." />
             <ColumnHeaderTooltip label="Email forwarding" tooltip="Shows whether email forwarding is set up to receive emails in this inbox." />
             <ColumnHeaderTooltip label="Sender address" tooltip="Email address used when this inbox sends replies." />
+            <ColumnHeaderTooltip label="Inbox aliases" tooltip="Other addresses for this inbox that Helpin excludes from customer replies." />
             <ColumnHeaderTooltip label="Routing" tooltip="Rules are checked first; AI routing runs when no rule matches." />
             <ColumnHeaderTooltip label="AI replies" tooltip="Effective automatic reply mode for this inbox, separate from routing." />
-            <span className="text-center">Actions</span>
+            <span className="sticky right-0 z-10 -mr-6 self-stretch border-l bg-card px-2 text-center">Actions</span>
           </div>
 
           {mailboxes.length === 0 ? (
             <div>
-              <SharedInboxRoutingRow workspaceId={workspaceId} emailRoute={sharedEmailRoute} emailSender={workspaceDefaultSender} supportMembers={sharedInboxMembers} />
+              <SharedInboxRoutingRow workspaceId={workspaceId} emailRoute={sharedEmailRoute} emailSender={workspaceDefaultSender} supportMembers={sharedInboxMembers} aliases={aliasesFor()} canManageAliases={canManageAliases} />
               <div className="px-6 py-8 text-center">
                 <p className="text-sm font-medium text-foreground">No team inboxes yet</p>
                 <p className="mt-1 text-sm text-muted-foreground">Create an inbox for teams like Billing, Support, or VIP customers.</p>
@@ -1049,13 +1065,14 @@ export function ConversationRoutingTab({
             </div>
           ) : (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SharedInboxRoutingRow workspaceId={workspaceId} emailRoute={sharedEmailRoute} emailSender={workspaceDefaultSender} supportMembers={sharedInboxMembers} />
+              <SharedInboxRoutingRow workspaceId={workspaceId} emailRoute={sharedEmailRoute} emailSender={workspaceDefaultSender} supportMembers={sharedInboxMembers} aliases={aliasesFor()} canManageAliases={canManageAliases} />
               <SortableContext items={activeMailboxes.map((mailbox) => mailbox.id)} strategy={verticalListSortingStrategy}>
                 <div>
                   {activeMailboxes.map((mailbox) => (
                     <SortableInboxRoutingRow
                       key={mailbox.id}
                       mailbox={mailbox}
+                      aliases={aliasesFor(mailbox.id)} canManageAliases={canManageAliases}
                       mailboxRules={rulesByMailbox.get(mailbox.id) ?? []}
                       emailRoute={emailRouteByMailbox.get(mailbox.id) ?? null}
                       emailSender={emailSenderByMailbox.get(mailbox.id) ?? workspaceDefaultSender}
@@ -1071,6 +1088,7 @@ export function ConversationRoutingTab({
                     <SortableInboxRoutingRow
                       key={mailbox.id}
                       mailbox={mailbox}
+                      aliases={aliasesFor(mailbox.id)} canManageAliases={canManageAliases}
                       mailboxRules={rulesByMailbox.get(mailbox.id) ?? []}
                       emailRoute={emailRouteByMailbox.get(mailbox.id) ?? null}
                       emailSender={emailSenderByMailbox.get(mailbox.id) ?? workspaceDefaultSender}
@@ -1086,6 +1104,7 @@ export function ConversationRoutingTab({
               </SortableContext>
             </DndContext>
           )}
+          </div></div>
         </section>
       )}
 

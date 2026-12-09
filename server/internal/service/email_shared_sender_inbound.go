@@ -41,6 +41,11 @@ const (
 //     review, and a person who wrote is told how to reach the business.
 func (s *EmailFallbackService) processUnaddressedInbound(ctx context.Context, payload model.PostmarkInboundPayload, rawPayload string) error {
 	shared := s.sharedSenderRecipient(payload)
+	if shared != "" {
+		if matched, err := s.captureReturnedEmail(ctx, "", nil, payload, rawPayload); err != nil || matched {
+			return err
+		}
+	}
 	conv, err := s.conversationRepliedTo(ctx, payload)
 	if err != nil {
 		return err

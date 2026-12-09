@@ -6,19 +6,25 @@ type InboxesRoutingSearch = {
   tab: InboxesRoutingTab;
   create_inbox: boolean;
   create_sender?: boolean;
+  alias_inbox?: string;
+  alias_email?: string;
+  add_alias?: boolean;
 };
 
 export const Route = createFileRoute('/_authenticated/w/$slug/settings/inboxes-routing')({
   component: InboxesRoutingRoute,
   validateSearch: (search: Record<string, unknown>): InboxesRoutingSearch => ({
     tab: normalizeInboxesRoutingTab(search.tab),
+    alias_inbox: typeof search.alias_inbox === 'string' ? search.alias_inbox : undefined,
+    alias_email: typeof search.alias_email === 'string' ? search.alias_email : undefined,
+    add_alias: search.add_alias === true || search.add_alias === 'true',
     create_sender: search.create_sender === true || search.create_sender === "true",
     create_inbox: search.create_inbox === true || search.create_inbox === 'true',
   }),
 });
 
 function InboxesRoutingRoute() {
-  const { tab, create_inbox: createInbox, create_sender: createSender } = Route.useSearch();
+  const { tab, create_inbox: createInbox, create_sender: createSender, alias_inbox, alias_email, add_alias } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
 
   const handleTabChange = (value: string) => {
@@ -31,7 +37,7 @@ function InboxesRoutingRoute() {
 
   return (
     <SettingsRouteViewport>
-      <InboxesRoutingSettingsPage tab={tab} createInbox={createInbox} createSender={createSender} onTabChange={handleTabChange} />
+      <InboxesRoutingSettingsPage tab={tab} createInbox={createInbox} createSender={createSender} aliasInbox={alias_inbox} aliasEmail={alias_email} addAlias={add_alias} onTabChange={handleTabChange} />
     </SettingsRouteViewport>
   );
 }

@@ -119,7 +119,7 @@ func (r *SupportEmailLogRepository) GetByMessageID(ctx context.Context, workspac
 		var logs []model.SupportEmailLog
 		if err := r.db.WithContext(ctx).
 			Where("workspace_id = ?", workspaceID).
-			Order("created_at DESC").
+			Where("direction <> ?", "returned").Order("created_at DESC").
 			Find(&logs).Error; err != nil {
 			return nil, fmt.Errorf("get support email log by message id: %w", err)
 		}
@@ -134,7 +134,7 @@ func (r *SupportEmailLogRepository) GetByMessageID(ctx context.Context, workspac
 	}
 	var log model.SupportEmailLog
 	if err := r.db.WithContext(ctx).
-		Where("workspace_id = ? AND ? = ANY(message_ids)", workspaceID, messageID).
+		Where("workspace_id = ? AND ? = ANY(message_ids) AND direction <> ?", workspaceID, messageID, "returned").
 		Order("created_at DESC").
 		First(&log).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -178,7 +178,7 @@ func (r *SupportEmailLogRepository) FindConversationByRFCReferences(ctx context.
 
 	var log model.SupportEmailLog
 	if err := r.db.WithContext(ctx).
-		Where("workspace_id = ? AND rfc_message_id IN ?", workspaceID, cleaned).
+		Where("workspace_id = ? AND rfc_message_id IN ? AND direction <> ?", workspaceID, cleaned, "returned").
 		Order("created_at DESC").
 		First(&log).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {

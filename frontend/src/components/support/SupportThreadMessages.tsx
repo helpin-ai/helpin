@@ -11,6 +11,7 @@ import { getSupportReceiptStatus } from './helpers';
 import { foldedSupportAICardIds } from './supportAIActivityModel';
 import { isFollowUpStatusNote } from './supportFollowUpState';
 import { DaySeparator } from './SupportDaySeparator';
+import { ReturnedEmailDisclosure } from './ReturnedEmailDisclosure';
 import { TranslatedMessageBubble } from './TranslatedMessageBubble';
 
 /** Messages a support thread shows; join notices and follow-up status notes stay hidden. */
@@ -130,6 +131,8 @@ export function SupportThreadMessages({
             item.message.sender_user_id ? memberAvatarByUserId.get(item.message.sender_user_id) : undefined
           }
         />
+        {!!item.message.returned_emails?.length && <ReturnedEmailDisclosure workspaceId={workspaceId} slug={workspaceSlug}
+          conversation={conversation} message={item.message} readOnly={readOnly} />}
       </div>
     );
   });

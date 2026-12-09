@@ -1,4 +1,5 @@
 import { SupportEmailForwardingTab, SupportEmailSendersTab, ConversationRoutingTab } from '@/components/settings';
+import { InboxAliasesTab } from '@/components/settings/InboxAliasesTab';
 import { ConversationMergeSetting } from '@/components/settings/ConversationMergeSetting';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SettingsPageFrame } from './SettingsPageFrame';
@@ -9,6 +10,7 @@ export const INBOXES_ROUTING_TABS = [
   { value: 'merging', label: 'Merging' },
   { value: 'email', label: 'Email Forwarding' },
   { value: 'senders', label: 'Sender Addresses' },
+  { value: 'aliases', label: 'Inbox aliases' },
 ] as const;
 
 export type InboxesRoutingTab = (typeof INBOXES_ROUTING_TABS)[number]['value'];
@@ -24,24 +26,28 @@ export function InboxesRoutingSettingsPage({
   tab,
   createInbox = false,
   createSender = false,
+  aliasInbox, aliasEmail, addAlias,
   onTabChange,
 }: {
   tab: InboxesRoutingTab;
   createInbox?: boolean;
   createSender?: boolean;
+  aliasInbox?: string;
+  aliasEmail?: string;
+  addAlias?: boolean;
   onTabChange: (tab: string) => void;
 }) {
   return (
     <SettingsPageFrame section="inboxes-routing">
       {({ workspaceId, currentWorkspaceName, currentWorkspaceWebsiteUrl, permissions }) => (
         <Tabs value={tab} onValueChange={onTabChange}>
-          <TabsList variant="line">
+          <div className="min-w-0 overflow-x-auto"><TabsList variant="line">
             {INBOXES_ROUTING_TABS.map(({ value, label }) => (
               <TabsTrigger key={value} value={value}>
                 {label}
               </TabsTrigger>
             ))}
-          </TabsList>
+          </TabsList></div>
           <TabsContent value="inboxes" className="mt-4">
             <ConversationRoutingTab workspaceId={workspaceId} section="inboxes" createInbox={createInbox} />
           </TabsContent>
@@ -56,6 +62,9 @@ export function InboxesRoutingSettingsPage({
           </TabsContent>
           <TabsContent value="email" className="mt-4">
             <SupportEmailForwardingTab workspaceId={workspaceId} />
+          </TabsContent>
+          <TabsContent value="aliases" className="mt-4">
+            <InboxAliasesTab key={JSON.stringify([workspaceId, aliasInbox, aliasEmail, addAlias])} workspaceId={workspaceId} initialInbox={aliasInbox} initialEmail={aliasEmail} add={addAlias} />
           </TabsContent>
           <TabsContent value="senders" className="mt-4">
             <SupportEmailSendersTab createSender={createSender} workspaceId={workspaceId} workspaceName={currentWorkspaceName} workspaceWebsiteUrl={currentWorkspaceWebsiteUrl} canManage={permissions.has('support.admin')} />

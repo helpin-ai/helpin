@@ -1,3 +1,4 @@
+import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { ForwardingRelativeTime } from './ForwardingRelativeTime';
 import { EmailForwardingSetup } from './EmailForwardingSetup';
 import { emailForwardingInboxHref } from './emailForwardingLinks';
@@ -248,6 +249,7 @@ function MailboxEmailRouteRow({
 }) {
   return (
     <EmailRouteRow
+      mailboxId={mailbox.id}
       title={mailbox.name}
       description={mailbox.linked_team_name ? `Linked team: ${mailbox.linked_team_name}` : 'No linked team'}
       icon={
@@ -269,6 +271,7 @@ function MailboxEmailRouteRow({
 }
 
 function EmailRouteRow({
+  mailboxId,
   title,
   description,
   icon,
@@ -280,6 +283,7 @@ function EmailRouteRow({
   onSendTest,
   onCheck,
 }: {
+  mailboxId?: string;
   title: string;
   description: string;
   icon: ReactNode;
@@ -368,6 +372,7 @@ function EmailRouteRow({
           <EmailForwardingSetup key={route.id} route={route} busy={busy} confirmationHref={confirmationHref} inboxHref={inboxHref} onCopy={onCopy} onSendTest={onSendTest} onCheck={onCheck} />
         </ForwardingSetupTransition>
       )}
+      {workspaceSlug && <a className="ml-11 mt-2 inline-block text-xs text-muted-foreground hover:underline" href={inboxAliasSettingsHref(workspaceSlug, mailboxId)}>Manage email aliases</a>}
       {route && verifiedAt && lastInbound && (
         <p className="ml-11 mt-2 text-xs text-muted-foreground">Last email received <ForwardingRelativeTime value={lastInbound} /></p>
       )}

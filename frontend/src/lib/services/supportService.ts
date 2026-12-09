@@ -50,6 +50,7 @@ import type {
   UpdateSupportMailboxRequest,
   SupportMailboxMember,
   SupportEmailRoute,
+  SupportInboxAlias,
   CreateSupportEmailRouteRequest,
   SupportEmailSender,
   CreateSupportEmailSenderRequest,
@@ -163,6 +164,10 @@ export const supportService = {
     api.post(`/support/inbox/mailboxes/reorder${qs(workspaceId)}`, { mailbox_ids: mailboxIds }),
   listMailboxMembers: (workspaceId: string, mailboxId: string) =>
     api.get<SupportMailboxMember[]>(`/support/inbox/mailboxes/${mailboxId}/members${qs(workspaceId)}`),
+  listInboxAliases: (workspaceId: string) => api.get<SupportInboxAlias[]>(`/support/inbox/email-aliases${qs(workspaceId)}`),
+  createInboxAlias: (workspaceId: string, alias: { email: string; mailbox_id: string | null }) => api.post<SupportInboxAlias>(`/support/inbox/email-aliases${qs(workspaceId)}`, alias),
+  updateInboxAlias: (workspaceId: string, id: string, alias: { email: string; mailbox_id: string | null }) => api.put<SupportInboxAlias>(`/support/inbox/email-aliases/${id}${qs(workspaceId)}`, alias),
+  deleteInboxAlias: (workspaceId: string, id: string) => api.del(`/support/inbox/email-aliases/${id}${qs(workspaceId)}`),
   listEmailRoutes: (workspaceId: string) =>
     api.get<SupportEmailRoute[]>(`/support/inbox/email-routes${qs(workspaceId)}`),
   createEmailRoute: (workspaceId: string, payload: CreateSupportEmailRouteRequest) =>

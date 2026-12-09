@@ -120,6 +120,13 @@ func (s *EmailFallbackService) validateExplicitEmail(ctx context.Context, worksp
 	if !settings.EmailFallbackEnabled {
 		return 0, fmt.Errorf("email delivery is disabled for this workspace")
 	}
+	excluded, err := repository.NewSupportEmailRouteRepository(s.convRepo.DB()).RecipientExclusions(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("unable to verify inbox addresses; try again")
+	}
+	if len(normalizeSupportEmailListExcluding([]string{*conv.CustomerEmail}, excluded...)) == 0 {
+		return 0, fmt.Errorf("choose a customer email address before sending")
+	}
 	for _, address := range append([]string{strings.TrimSpace(*conv.CustomerEmail)}, conv.MergeEmailRecipients...) {
 		if _, err := mail.ParseAddress(address); err != nil {
 			return 0, fmt.Errorf("a recipient email address is invalid; update it before sending")

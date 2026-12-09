@@ -256,6 +256,7 @@ export const queryKeys = {
     inboxViewCounts: (wsId: string) => ['support', wsId, 'inbox-view-counts'] as const,
     builtinInboxViews: (wsId: string) => ['support', wsId, 'builtin-inbox-views'] as const,
     workspaceUnread: () => ['support', 'workspace-unread'] as const,
+    inboxAliases: (wsId: string) => ['support', wsId, 'inbox-aliases'] as const,
     emailRoutes: (wsId: string) => ['support', wsId, 'email-routes'] as const,
     emailSenders: (wsId: string) => ['support', wsId, 'email-senders'] as const,
     emailSenderDomains: (wsId: string) => ['support', wsId, 'email-sender-domains'] as const,
