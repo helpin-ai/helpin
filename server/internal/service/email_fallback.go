@@ -993,11 +993,7 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 		return err
 	}
 	if conv == nil {
-		s.logger.InfoContext(ctx, "postmark inbound conversation not found",
-			"message_id", strings.TrimSpace(payload.MessageID),
-			"conversation_id", conversationID,
-		)
-		return fmt.Errorf("inbound conversation not found")
+		return &repository.InboundUndeliverableError{Reason: "The conversation named in the reply address no longer exists."}
 	}
 	return s.processInboundConversationReply(ctx, conv, nil, payload, rawPayload)
 }

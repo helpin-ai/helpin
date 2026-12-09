@@ -106,34 +106,43 @@ func TestInboundReplyAllAddsVisibleParticipantsOnce(t *testing.T) {
 }
 
 func TestInboundReceiptDurability(t *testing.T) {
-	env := setupEmailFallbackInboundTestEnv(t, model.DefaultSupportInboxSettings())
-	ctx := context.Background()
-	p := model.PostmarkInboundPayload{MessageID: "durable-test", FromFull: model.PostmarkAddress{Email: "person@example.com"}, To: "invalid@example.com", TextBody: "Retain this email"}
-	if err := env.service.AcceptInboundEmail(ctx, p, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.service.AcceptInboundEmail(ctx, p, ""); err != nil {
-		t.Fatal(err)
-	}
-	var count int64
-	env.convRepo.DB().Table("support_inbound_jobs").Count(&count)
-	if count != 1 {
-		t.Fatalf("duplicate receipt: %d", count)
-	}
-	if err := env.service.processNextInboundJob(ctx, "email"); err != nil {
-		t.Fatal(err)
-	}
-	var row struct {
-		Status    string
-		Payload   string
-		Attempts  int
-		LastError string
-	}
-	env.convRepo.DB().Table("support_inbound_jobs").First(&row)
-	// No retry can route it, so it fails at once instead of sitting in the
-	// backlog, and keeps its content for an admin to recover.
-	if row.Status != "failed" || row.Payload == "" || row.Attempts != 1 || !strings.Contains(row.LastError, "invalid@example.com") {
-		t.Fatalf("unroutable email must stay recoverable with a reason: %+v", row)
+	for _, tc := range []struct {
+		name, to, reason string
+	}{
+		{"unrouted address", "invalid@example.com", "invalid@example.com"},
+		{"missing conversation", "conv-" + uuid.NewString() + "@replies.example.com", "conversation named in the reply address no longer exists"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := setupEmailFallbackInboundTestEnv(t, model.DefaultSupportInboxSettings())
+			ctx := context.Background()
+			p := model.PostmarkInboundPayload{MessageID: "durable-test", FromFull: model.PostmarkAddress{Email: "person@example.com"}, To: tc.to, TextBody: "Retain this email"}
+			if err := env.service.AcceptInboundEmail(ctx, p, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := env.service.AcceptInboundEmail(ctx, p, ""); err != nil {
+				t.Fatal(err)
+			}
+			var count int64
+			env.convRepo.DB().Table("support_inbound_jobs").Count(&count)
+			if count != 1 {
+				t.Fatalf("duplicate receipt: %d", count)
+			}
+			if err := env.service.processNextInboundJob(ctx, "email"); err != nil {
+				t.Fatal(err)
+			}
+			var row struct {
+				Status    string
+				Payload   string
+				Attempts  int
+				LastError string
+			}
+			env.convRepo.DB().Table("support_inbound_jobs").First(&row)
+			// No retry can route it, so it fails at once instead of sitting in the
+			// backlog, and keeps its content for an admin to recover.
+			if row.Status != "failed" || row.Payload == "" || row.Attempts != 1 || !strings.Contains(row.LastError, tc.reason) {
+				t.Fatalf("unroutable email must stay recoverable with a reason: %+v", row)
+			}
+		})
 	}
 }
 
