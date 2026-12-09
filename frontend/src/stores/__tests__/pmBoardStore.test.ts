@@ -95,6 +95,8 @@ describe('usePMBoardStore.moveGridTask', () => {
   })
 
   it('swaps only the dragged member and changes the state in one update', async () => {
+    const cellsBefore = usePMBoardStore.getState().gridCells
+    usePMBoardStore.setState({ gridCells: [{ ...cellsBefore[0]!, column: 'state-doing', tasks: [] }, ...cellsBefore] })
     mockedTaskService.update.mockResolvedValue({ data: {}, error: null, status: 200 } as never)
 
     const moved = await usePMBoardStore.getState().moveGridTask({
@@ -111,7 +113,7 @@ describe('usePMBoardStore.moveGridTask', () => {
       workflow_state_id: 'state-doing',
     })
     const cells = usePMBoardStore.getState().gridCells
-    expect(cells.find((c) => c.group === 'member-1')).toEqual(expect.objectContaining({ tasks: [], task_count: 0, point_total: 0 }))
+    expect(cells.find((c) => c.group === 'member-1' && c.column === 'state-todo')).toEqual(expect.objectContaining({ tasks: [], task_count: 0, point_total: 0 }))
     expect(cells.find((c) => c.group === 'member-2' && c.column === 'state-doing')).toEqual(
       expect.objectContaining({ task_count: 1, point_total: 2, tasks: [expect.objectContaining({ id: 'task-1', state_name: 'Doing' })] }),
     )
@@ -132,6 +134,20 @@ describe('usePMBoardStore.moveGridTask', () => {
     expect(moved).toBe(false)
     expect(mockedTaskService.update).not.toHaveBeenCalled()
     expect(usePMBoardStore.getState().gridCells).toBe(before)
+  })
+
+  it('ignores a failed move and a page from the previous workspace', async () => {
+    const cell = { ...usePMBoardStore.getState().gridCells[0]!, has_more: true }
+    usePMBoardStore.setState({ gridCells: [cell] })
+    mockedTaskService.listBoardGridCell.mockResolvedValue({ data: { tasks: [ownedTask], total: 4 }, error: null } as never)
+    mockedTaskService.update.mockResolvedValue({ data: null, error: 'Old move failed' } as never)
+    const page = usePMBoardStore.getState().loadMoreGridCell(cell.group, cell.column)
+    const move = usePMBoardStore.getState().moveGridTask({ workspaceId: 'ws-1', taskId: ownedTask.id, fromGroup: cell.group, toGroup: 'member-2', toStateId: cell.column })
+    const newCells = [{ ...cell, tasks: [] }]
+    usePMBoardStore.setState({ workspaceId: 'ws-2', gridCells: newCells, gridCellLoading: {} })
+    await Promise.all([page, move])
+    expect(usePMBoardStore.getState().gridCells).toBe(newCells)
+    expect(usePMBoardStore.getState().error).toBeNull()
   })
 
   it('restores the cells and reports the error when the update fails', async () => {

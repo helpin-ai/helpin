@@ -59,6 +59,14 @@ interface GridMovePayload {
 
 export const gridCellKey = (group: string, column: string) => `${group}|${column}`;
 
+export function findGridTask(cells: TaskBoardGridCell[], group: string, taskId: string) {
+  for (const cell of cells) {
+    if (cell.group !== group) continue;
+    const task = cell.tasks.find((candidate) => candidate.id === taskId);
+    if (task) return task;
+  }
+}
+
 /** The task update for dropping a card in another swimlane. Member lanes swap only that member. */
 export function gridLaneUpdate(task: Task, groupBy: BoardGridLayout['groupBy'], fromGroup: string, toGroup: string): UpdateTaskRequest {
   if (fromGroup === toGroup) return {};
@@ -351,7 +359,12 @@ function saveActiveViewId(workspaceId: string, id: string) {
 
 export const usePMBoardStore = create<PMBoardState>((set, get) => {
   let latestBoardFetchRequest = 0;
-  let latestGridRequest = '';
+  let latestGridRequest = 0;
+  let gridScope = '';
+  const currentGridScope = () => {
+    const { workspaceId, workflow, teamId, filters, gridLayout } = get();
+    return JSON.stringify([workspaceId, workflow?.workflow.id, teamId, filters, gridLayout]);
+  };
 
   const runBoardFetch = async (
     args: BoardFetchArgs,
@@ -436,9 +449,15 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
 
   loadBoard: async (workspaceId, workflowId) => {
     cancelPendingFilterFetch();
+    if (get().workspaceId !== workspaceId) {
+      ++latestBoardFetchRequest;
+      ++latestGridRequest;
+      set({ workflow: null, workflows: [], columns: [], gridCells: [], gridCellLoading: {}, gridLoading: false });
+    }
     set({ loading: true, error: null, workspaceId });
 
     const workflowRes = await pmWorkflowService.list(workspaceId);
+    if (get().workspaceId !== workspaceId) return;
     if (workflowRes.error || !workflowRes.data) {
       set({ loading: false, error: workflowRes.error ?? 'Failed to load workflows' });
       return;
@@ -458,6 +477,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       selected = findTeamWorkflow(workflows, teamId);
       if (!selected) {
         const resolved = await pmWorkflowService.resolveTeamWorkflow(workspaceId, teamId);
+        if (get().workspaceId !== workspaceId || get().teamId !== teamId) return;
         if (resolved.error || !resolved.data) {
           set({
             loading: false,
@@ -519,6 +539,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       selected = findTeamWorkflow(workflows, teamId);
       if (!selected) {
         const resolved = await pmWorkflowService.resolveTeamWorkflow(workspaceId, teamId);
+        if (get().workspaceId !== workspaceId || get().teamId !== teamId) return;
         if (resolved.error || !resolved.data) {
           set({ error: resolved.error ?? 'Failed to resolve team workflow' });
           return;
@@ -907,20 +928,22 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
 
   loadGrid: async (layout) => {
     if (!layout) {
-      latestGridRequest = '';
+      ++latestGridRequest;
+      gridScope = '';
       set({ gridLayout: null, gridCells: [], gridLoading: false, gridCellLoading: {} });
       return;
     }
-    const { workspaceId, workflow, teamId, filters, gridLayout } = get();
+    const { workspaceId, workflow, teamId, filters } = get();
     const workflowId = workflow?.workflow.id;
     if (!workspaceId || !workflowId) return;
-    const requestKey = JSON.stringify([workspaceId, workflowId, layout, teamId, filters]);
-    latestGridRequest = requestKey;
-    const layoutChanged = gridLayout?.columns !== layout.columns || gridLayout?.groupBy !== layout.groupBy;
-    set(layoutChanged ? { gridLayout: layout, gridCells: [], gridLoading: true, gridCellLoading: {} } : { gridLayout: layout });
+    const request = ++latestGridRequest;
+    set({ gridLayout: layout, gridCellLoading: {} });
+    const scope = currentGridScope();
+    if (gridScope !== scope) set({ gridCells: [], gridLoading: true });
+    gridScope = scope;
 
     const res = await pmTaskService.listBoardGrid(workspaceId, workflowId, layout, buildApiFilters(teamId, filters), GRID_PER_CELL);
-    if (latestGridRequest !== requestKey) return;
+    if (latestGridRequest !== request || currentGridScope() !== scope) return;
     if (res.error || !res.data) {
       set({ gridLoading: false, error: res.error ?? 'Failed to load board' });
       return;
@@ -935,7 +958,10 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     if (!workspaceId || !workflow || !gridLayout || !cell?.has_more || gridCellLoading[key]) return;
 
     set({ gridCellLoading: { ...gridCellLoading, [key]: true } });
+    const request = latestGridRequest;
+    const scope = currentGridScope();
     const res = await pmTaskService.listBoardGridCell(workspaceId, workflow.workflow.id, gridLayout, group, column, cell.tasks.length, COLUMN_PAGE_SIZE, buildApiFilters(teamId, filters));
+    if (request !== latestGridRequest || currentGridScope() !== scope) return;
     const doneLoading = { ...get().gridCellLoading };
     delete doneLoading[key];
     if (res.error || !res.data) {
@@ -956,7 +982,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
 
   moveGridTask: async ({ workspaceId, taskId, fromGroup, toGroup, toStateId }) => {
     const { gridLayout, gridCells, workflow } = get();
-    const task = gridCells.find((c) => c.group === fromGroup)?.tasks.find((t) => t.id === taskId);
+    const task = findGridTask(gridCells, fromGroup, taskId);
     const toState = workflow?.states.find((state) => state.id === toStateId);
     if (!gridLayout || !task || !toState) return false;
 
@@ -970,6 +996,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     const moved: Task = { ...task, ...payload, state_name: toState.name, state_type: toState.state_type, state_color: toState.color } as Task;
     const points = task.estimate ?? 0;
     const snapshot = gridCells;
+    const scope = currentGridScope();
 
     // Optimistic: take the card out of its cell and put it on top of the target cell.
     const next = gridCells.map((c) =>
@@ -987,8 +1014,13 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     set({ gridCells: next });
 
     const res = await pmTaskService.update(workspaceId, taskId, payload);
+    if (currentGridScope() !== scope) return false;
     if (res.error) {
-      set({ gridCells: snapshot, error: res.error });
+      if (get().gridCells === next) set({ gridCells: snapshot, error: res.error });
+      else {
+        void get().refreshBoard();
+        set({ error: res.error });
+      }
       return false;
     }
     // Reconcile counts, order and the state board with the server.

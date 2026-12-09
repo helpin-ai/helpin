@@ -22,7 +22,7 @@ import { ChartColumnIcon, StickyNote01Icon } from '@/lib/pmIcons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
+import { findGridTask, usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
 import type { CreateTaskRequest, Task, TaskStateColumn } from '@/lib/pmTypes';
 import { pmTaskService } from '@/lib/services/pmTaskService';
 import { StateTypeIcon } from '@/lib/pmConstants';
@@ -654,7 +654,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       if (gridLayout) {
         const dragged = parseGridDragId(activeId);
         activeGridLane.current = dragged?.lane ?? null;
-        const task = dragged ? gridCells.find((cell) => cell.group === dragged.lane)?.tasks.find((t) => t.id === dragged.taskId) : undefined;
+        const task = dragged ? findGridTask(gridCells, dragged.lane, dragged.taskId) : undefined;
         dragManager.setActiveTask(task ?? null);
         return;
       }
@@ -785,14 +785,13 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         const dragged = parseGridDragId(activeId);
         const fromLane = activeGridLane.current;
         activeGridLane.current = null;
-        const findTask = (lane: string, taskId: string) => gridCells.find((cell) => cell.group === lane)?.tasks.find((t) => t.id === taskId);
         const overCard = parseGridDragId(overId);
-        const target = parseGridDropId(overId) ?? (overCard ? { lane: overCard.lane, stateId: findTask(overCard.lane, overCard.taskId)?.workflow_state_id ?? '' } : null);
+        const target = parseGridDropId(overId) ?? (overCard ? { lane: overCard.lane, stateId: findGridTask(gridCells, overCard.lane, overCard.taskId)?.workflow_state_id ?? '' } : null);
         if (!dragged || fromLane === null || !target?.stateId) {
           clearDragPreview();
           return;
         }
-        const fromStateId = findTask(fromLane, dragged.taskId)?.workflow_state_id;
+        const fromStateId = findGridTask(gridCells, fromLane, dragged.taskId)?.workflow_state_id;
         await commitDropBeforeClearingPreview({
           commit: async () => {
             const moved = await moveGridTask({ workspaceId, taskId: dragged.taskId, fromGroup: fromLane, toGroup: target.lane, toStateId: target.stateId });
