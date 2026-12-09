@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -933,6 +934,10 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 			"email_log_id", existing.ID,
 		)
 		return s.retryInboundCustomerAIRequest(ctx, existing)
+	}
+
+	if err := validateInboundSenderLength(payload); err != nil {
+		return err
 	}
 
 	resolvedConversationID := inboundConversationID(payload)
@@ -4180,6 +4185,14 @@ func (s *EmailFallbackService) storeRouteConfirmationConversation(ctx context.Co
 	route.ConfirmationConversationID = strPtr(conversationID)
 	if err := s.supportInboxService.emailRouteRepo.Update(ctx, route); err != nil {
 		return fmt.Errorf("store forwarding confirmation conversation: %w", err)
+	}
+	return nil
+}
+
+func validateInboundSenderLength(payload model.PostmarkInboundPayload) error {
+	// from_email is varchar(255), which PostgreSQL measures in characters.
+	if utf8.RuneCountInString(inboundEmailAddress(payload)) > 255 {
+		return &repository.InboundUndeliverableError{Reason: "The sender email address exceeds the 255-character limit."}
 	}
 	return nil
 }

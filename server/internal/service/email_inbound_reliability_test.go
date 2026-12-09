@@ -107,15 +107,17 @@ func TestInboundReplyAllAddsVisibleParticipantsOnce(t *testing.T) {
 
 func TestInboundReceiptDurability(t *testing.T) {
 	for _, tc := range []struct {
-		name, to, reason string
+		name, to, sender, reason string
 	}{
-		{"unrouted address", "invalid@example.com", "invalid@example.com"},
-		{"missing conversation", "conv-" + uuid.NewString() + "@replies.example.com", "conversation named in the reply address no longer exists"},
+		{"unrouted address", "invalid@example.com", "person@example.com", "invalid@example.com"},
+		{"missing conversation", "conv-" + uuid.NewString() + "@replies.example.com", "person@example.com", "conversation named in the reply address no longer exists"},
+		{"oversized sender", "invalid@example.com", strings.Repeat("x", 244) + "@example.com", "sender email address exceeds"},
+		{"sender at storage limit", "invalid@example.com", strings.Repeat("é", 243) + "@example.com", "invalid@example.com"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := setupEmailFallbackInboundTestEnv(t, model.DefaultSupportInboxSettings())
 			ctx := context.Background()
-			p := model.PostmarkInboundPayload{MessageID: "durable-test", FromFull: model.PostmarkAddress{Email: "person@example.com"}, To: tc.to, TextBody: "Retain this email"}
+			p := model.PostmarkInboundPayload{MessageID: "durable-test", FromFull: model.PostmarkAddress{Email: tc.sender}, To: tc.to, TextBody: "Retain this email"}
 			if err := env.service.AcceptInboundEmail(ctx, p, ""); err != nil {
 				t.Fatal(err)
 			}
