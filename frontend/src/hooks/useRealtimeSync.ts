@@ -17,7 +17,7 @@ import { isForegroundNetworkAvailable } from './useRealtimeFallbackPolling'
 import { buildPatchedTaskFromDetail } from '@/components/pm/task-detail/taskDetailEventPayload'
 import { isSupportConversationListQueryKey, moveConversationToTopForMessageActivity, patchConversationDetailPersonalRead, patchConversationDetailStatus, patchConversationPersonalReadInCache, patchConversationStatusInCache, type SupportConversationListCache, type SupportConversationStatusPatch } from '@/lib/supportQueryCache'
 import { appendMessageToNewestPage, type SupportMessagePages } from '@/lib/supportMessagePages'
-import type { ConversationStatus, SupportConversation, SupportMessage, Task, TaskMemberColumn, TaskStateColumn } from '@/lib/pmTypes'
+import type { ConversationStatus, SupportConversation, SupportMessage, Task, TaskStateColumn } from '@/lib/pmTypes'
 
 const BOARD_ENTITIES = new Set(['task'])
 const CHILD_ENTITIES = new Set(['comment', 'checklist_item', 'attachment', 'external_link', 'task_git_link'])
@@ -158,7 +158,7 @@ function patchAgentRunTaskColumns(columns: TaskStateColumn[], event: WSEvent, no
   return [patched ? nextColumns : columns, patched]
 }
 
-function patchAgentRunTaskMemberColumns(columns: TaskMemberColumn[], event: WSEvent, now: string): [TaskMemberColumn[], boolean] {
+function patchAgentRunTaskCells<T extends { tasks: Task[] }>(columns: T[], event: WSEvent, now: string): [T[], boolean] {
   let patched = false
   const taskId = event.parent_id
 
@@ -185,12 +185,12 @@ function patchBoardTaskLatestRun(event: WSEvent) {
   const now = new Date().toISOString()
   usePMBoardStore.setState((state) => {
     const [columns, columnsPatched] = patchAgentRunTaskColumns(state.columns, event, now)
-    const [memberColumns, memberColumnsPatched] = patchAgentRunTaskMemberColumns(state.memberColumns, event, now)
+    const [gridCells, gridCellsPatched] = patchAgentRunTaskCells(state.gridCells, event, now)
 
-    if (!columnsPatched && !memberColumnsPatched) return state
+    if (!columnsPatched && !gridCellsPatched) return state
     return {
       columns,
-      memberColumns,
+      gridCells,
     }
   })
 }

@@ -14,7 +14,7 @@ import type {
   TaskDetail,
   TaskTemplate,
   TaskLabelLinkRequest,
-  TaskMemberColumn,
+  TaskBoardGridCell,
   TaskStateColumn,
   TaskStateCount,
   TaskUserLinkRequest,
@@ -25,6 +25,20 @@ import type {
 } from '../pmTypes';
 
 const qs = (workspaceId: string) => `workspace_id=${encodeURIComponent(workspaceId)}`;
+
+function boardGridParams(
+  workspaceId: string,
+  workflowId: string,
+  layout: { columns: string; groupBy: string },
+  filters: Record<string, string | undefined> | undefined,
+  extra: Record<string, string | undefined>,
+) {
+  const params = new URLSearchParams({ workspace_id: workspaceId, workflow_id: workflowId, columns: layout.columns, group_by: layout.groupBy });
+  for (const [key, value] of Object.entries({ ...filters, ...extra })) {
+    if (value !== undefined && (value !== '' || key === 'group')) params.set(key, value);
+  }
+  return params.toString();
+}
 
 /** Convert date-only "YYYY-MM-DD" to RFC 3339 "YYYY-MM-DDT00:00:00Z" for Go's time.Time. */
 const toRFC3339 = (v: string | undefined): string | undefined => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : v);
@@ -135,34 +149,10 @@ export const pmTaskService = {
     if (includeOptions?.include_support) params.set('include_support', 'true');
     return api.get<ColumnTasksResponse>(`/pm/tasks/board/column?${params.toString()}`);
   },
-  listBoardByMember: (workspaceId: string, workflowId: string, filters?: Record<string, string | undefined>, perMemberLimit?: number, includeEmpty?: boolean, memberIds?: string[]) => {
-    const params = new URLSearchParams();
-    params.set('workspace_id', workspaceId);
-    params.set('workflow_id', workflowId);
-    if (perMemberLimit && perMemberLimit > 0) params.set('per_member_limit', String(perMemberLimit));
-    if (includeEmpty) params.set('include_empty', 'true');
-    if (memberIds?.length) params.set('member_ids', memberIds.join(','));
-    if (filters) {
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) params.set(key, value);
-      });
-    }
-    return api.get<TaskMemberColumn[]>(`/pm/tasks/board/members?${params.toString()}`);
-  },
-  listBoardMemberColumn: (workspaceId: string, workflowId: string, memberId: string | null, offset: number, limit: number, filters?: Record<string, string | undefined>) => {
-    const params = new URLSearchParams();
-    params.set('workspace_id', workspaceId);
-    params.set('workflow_id', workflowId);
-    if (memberId) params.set('member_id', memberId);
-    params.set('offset', String(offset));
-    params.set('limit', String(limit));
-    if (filters) {
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) params.set(key, value);
-      });
-    }
-    return api.get<ColumnTasksResponse>(`/pm/tasks/board/members/column?${params.toString()}`);
-  },
+  listBoardGrid: (workspaceId: string, workflowId: string, layout: { columns: string; groupBy: string }, filters?: Record<string, string | undefined>, perCell?: number) =>
+    api.get<TaskBoardGridCell[]>(`/pm/tasks/board/grid?${boardGridParams(workspaceId, workflowId, layout, filters, { per_cell: perCell ? String(perCell) : undefined })}`),
+  listBoardGridCell: (workspaceId: string, workflowId: string, layout: { columns: string; groupBy: string }, group: string, column: string, offset: number, limit: number, filters?: Record<string, string | undefined>) =>
+    api.get<ColumnTasksResponse>(`/pm/tasks/board/grid/cell?${boardGridParams(workspaceId, workflowId, layout, filters, { group, column, offset: String(offset), limit: String(limit) })}`),
   countByState: (workspaceId: string, workflowId: string) => api.get<TaskStateCount[]>(`/pm/tasks/counts?${qs(workspaceId)}&workflow_id=${encodeURIComponent(workflowId)}`),
   create: (payload: CreateTaskRequest) =>
     api.post<CreateTaskResponse>(`/pm/tasks?${qs(payload.workspace_id)}`, {

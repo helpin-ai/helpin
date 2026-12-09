@@ -17,13 +17,13 @@ import {
   useDroppable,
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { BotIcon, CollapseIcon, ExpandIcon, Loading01Icon, PlusSignIcon, UserIcon } from '@/lib/icons';
+import { BotIcon, CollapseIcon, ExpandIcon, Loading01Icon, PlusSignIcon } from '@/lib/icons';
 import { ChartColumnIcon, StickyNote01Icon } from '@/lib/pmIcons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
-import type { CreateTaskRequest, Task, TaskMemberColumn, TaskStateColumn } from '@/lib/pmTypes';
+import { findGridTask, usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
+import type { CreateTaskRequest, Task, TaskStateColumn } from '@/lib/pmTypes';
 import { pmTaskService } from '@/lib/services/pmTaskService';
 import { StateTypeIcon } from '@/lib/pmConstants';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
@@ -32,7 +32,6 @@ import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMem
 import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams';
 import { useAuthStore } from '@/stores/authStore';
 import { useAgents, useSession, useAutomationRulesByWorkflow, useTeamFieldVisibilityForTeam, useLabels, useEpics, useSprints } from '@/hooks/queries';
-import { UserAvatar } from './UserAvatar';
 import { TaskCard } from './TaskCard';
 import { CreateTaskModal } from './CreateTaskModal';
 import { TaskFilterProvider, TaskFilterTrigger, TaskFilterBar, TaskOwnerAvatarFilterRow } from './TaskFilters';
@@ -41,7 +40,12 @@ import { ViewBar } from './ViewBar';
 import { BoardDisplayMenu } from './BoardDisplayMenu';
 import { ListDisplayMenu } from './ListDisplayMenu';
 import { BoardToolbarSlot } from './BoardToolbarSlot';
-import { useBoardDisplayStore, type DisplayPropertyKey } from '@/stores/boardDisplayStore';
+import { useBoardDisplayStore, type BoardSwimlaneField, type DisplayPropertyKey } from '@/stores/boardDisplayStore';
+import type { BoardGridLayout } from '@/stores/pmBoardStore';
+import { BoardSwimlanes } from './BoardSwimlanes';
+import { BoardCategoryColumn, STATE_DROP_PREFIX } from './BoardCategoryColumn';
+import { buildSwimlanes, parseGridDragId, parseGridDropId, type BoardColumnDef } from './swimlaneLanes';
+import { STATE_TYPE_GROUPS } from './stateTypeGroups';
 import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
 import { createPMDnDTraceID } from '@/lib/pmDnDDebug';
 import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, useActiveTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget } from './KanbanBoard.dnd';
@@ -316,147 +320,10 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
 });
 Column.displayName = 'Column';
 
-interface MemberColumnProps {
-  column: TaskMemberColumn;
-  collapsed: boolean;
-  isLoadingMore: boolean;
-}
-
-const MemberColumn = memo(function MemberColumn({ column, collapsed, isLoadingMore }: MemberColumnProps) {
-  const { findTeamName, findTeamColor } = useContext(BoardDataContext)!;
-  const callbacksRef = useContext(BoardCallbacksContext)!;
-  const dragManager = useContext(DragPreviewContext)!;
-
-  const colKey = column.member?.id ?? '__unassigned__';
-
-  // Subscribe to drag preview for this column only
-  const tasks = useColumnDragPreview(dragManager, colKey, column.tasks);
-  const dropPlaceholderIndex = useColumnDropPlaceholderIndex(dragManager, colKey, tasks.length);
-  const dropPlaceholderHeight = useDropPlaceholderHeight(dragManager);
-
-  const { setNodeRef, isOver } = useDroppable({ id: colKey });
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const displayName = column.member?.display_name ?? 'Unassigned';
-
-  // Memoize sortable items from preview tasks
-  const sortableItems = useMemo(() => tasks.map((s) => s.id), [tasks]);
-
-  useEffect(() => {
-    if (!column.has_more || isLoadingMore || !scrollRef.current || !loadMoreRef.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          callbacksRef.current.onLoadMoreMember(column.member?.id ?? null);
-        }
-      },
-      { root: scrollRef.current, rootMargin: '0px 0px 160px 0px' },
-    );
-    observer.observe(loadMoreRef.current);
-    return () => observer.disconnect();
-  }, [column.has_more, column.member?.id, column.tasks.length, isLoadingMore, callbacksRef]);
-
-  if (collapsed) {
-    return (
-      <QuickTooltip label={`Expand ${displayName}`}>
-        <section ref={setNodeRef} className={cn('relative flex h-full w-[44px] shrink-0 cursor-pointer flex-col items-center rounded-md border border-border/50 bg-muted/30 pt-3 transition-colors hover:bg-muted/50', isOver && 'bg-accent ring-1 ring-inset ring-border')} onClick={() => callbacksRef.current.onToggleCollapse(colKey)}>
-          <ExpandIcon className="mt-3 mb-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          {column.member ? <UserAvatar name={displayName} avatarUrl={column.member.avatar_url} avatarStyle={column.member.avatar_style} avatarSeed={column.member.avatar_seed} avatarBackgroundMode={column.member.avatar_background_mode} avatarBackgroundColor={column.member.avatar_background_color} className="h-5 w-5 text-[10px]" /> : <UserIcon className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="mt-2 text-xs font-medium text-muted-foreground">{column.task_count}</span>
-          <div className="mt-3 flex flex-1 items-start">
-            <span className="text-xs font-semibold whitespace-nowrap" style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}>
-              {displayName}
-            </span>
-          </div>
-        </section>
-      </QuickTooltip>
-    );
-  }
-
-  return (
-    <section className="flex h-full w-[300px] shrink-0 flex-col">
-      <header className="group/header flex items-center justify-between px-3 pt-4 pb-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 truncate text-sm font-semibold">
-            {column.member ? <UserAvatar name={displayName} avatarUrl={column.member.avatar_url} avatarStyle={column.member.avatar_style} avatarSeed={column.member.avatar_seed} avatarBackgroundMode={column.member.avatar_background_mode} avatarBackgroundColor={column.member.avatar_background_color} className="h-5 w-5 text-[10px]" /> : <UserIcon className="h-4 w-4 shrink-0 text-muted-foreground" />}
-            {displayName}
-          </p>
-          <p className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-            <QuickTooltip label={`${column.task_count} ${column.task_count === 1 ? 'task' : 'tasks'}`}>
-              <span className="inline-flex items-center gap-1.5">
-                <StickyNote01Icon className="h-3 w-3" />
-                {column.task_count}
-              </span>
-            </QuickTooltip>
-            <QuickTooltip label={`${column.point_total} estimate ${column.point_total === 1 ? 'point' : 'points'}`}>
-              <span className="inline-flex items-center gap-1.5">
-                <ChartColumnIcon className="h-3 w-3" />
-                {column.point_total}
-              </span>
-            </QuickTooltip>
-          </p>
-        </div>
-        <div className="flex items-center gap-0.5">
-          <QuickTooltip label="Collapse column">
-            <Button variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover/header:opacity-100 transition-opacity" onClick={() => callbacksRef.current.onToggleCollapse(colKey)}>
-              <CollapseIcon className="h-3.5 w-3.5" />
-            </Button>
-          </QuickTooltip>
-          <QuickTooltip label="Create task">
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => callbacksRef.current.onCreateForMember(column.member?.id ?? null)}>
-              <PlusSignIcon className="h-4 w-4" />
-            </Button>
-          </QuickTooltip>
-        </div>
-      </header>
-
-      <SortableContext items={sortableItems} strategy={verticalListSortingStrategy}>
-        <div
-          ref={(node) => {
-            setNodeRef(node);
-            scrollRef.current = node;
-          }}
-          className={getPMBoardScrollContainerClassName({
-            variant: 'member',
-            isOver,
-          })}
-        >
-          {renderTaskCardsWithPlaceholder({
-            columnId: colKey,
-            tasks,
-            placeholderIndex: dropPlaceholderIndex,
-            placeholderHeight: dropPlaceholderHeight,
-            renderTask: (task) => <TaskCard key={task.id} task={task} teamName={findTeamName(task.team_id)} teamColor={findTeamColor(task.team_id)} showStateBadge />,
-          })}
-
-          {column.has_more ? (
-            <div ref={loadMoreRef} className="flex h-8 items-center justify-center text-xs text-muted-foreground">
-              {isLoadingMore ? (
-                <>
-                  <Loading01Icon className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  Loading more...
-                </>
-              ) : (
-                <span>{column.task_count - column.tasks.length} remaining</span>
-              )}
-            </div>
-          ) : null}
-
-          <Button variant="ghost" className="w-full justify-center text-xs text-muted-foreground" onClick={() => callbacksRef.current.onCreateForMember(column.member?.id ?? null)}>
-            <PlusSignIcon className="h-3.5 w-3.5" />
-            Add task
-          </Button>
-        </div>
-      </SortableContext>
-    </section>
-  );
-});
-MemberColumn.displayName = 'MemberColumn';
-
-const DragOverlayCard = memo(function DragOverlayCard({ manager, resolveTeamName, resolveTeamColor, groupBy }: { manager: DragPreviewManager; resolveTeamName: (id?: string) => string | undefined; resolveTeamColor: (id?: string) => string | null | undefined; groupBy: string }) {
+const DragOverlayCard = memo(function DragOverlayCard({ manager, resolveTeamName, resolveTeamColor, showStateBadge }: { manager: DragPreviewManager; resolveTeamName: (id?: string) => string | undefined; resolveTeamColor: (id?: string) => string | null | undefined; showStateBadge: boolean }) {
   const activeTask = useActiveTask(manager);
   if (!activeTask) return null;
-  return <TaskCard task={activeTask} isOverlay teamName={resolveTeamName(activeTask.team_id)} teamColor={resolveTeamColor(activeTask.team_id)} showStateBadge={groupBy === 'members'} />;
+  return <TaskCard task={activeTask} isOverlay teamName={resolveTeamName(activeTask.team_id)} teamColor={resolveTeamColor(activeTask.team_id)} showStateBadge={showStateBadge} />;
 });
 DragOverlayCard.displayName = 'DragOverlayCard';
 
@@ -479,11 +346,12 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const refreshBoard = usePMBoardStore((state) => state.refreshBoard);
   const loadMoreColumn = usePMBoardStore((state) => state.loadMoreColumn);
   const loadViews = usePMBoardStore((state) => state.loadViews);
-  const memberColumns = usePMBoardStore((state) => state.memberColumns);
-  const memberColumnLoading = usePMBoardStore((state) => state.memberColumnLoading);
-  const loadMemberBoard = usePMBoardStore((state) => state.loadMemberBoard);
-  const loadMoreMemberColumn = usePMBoardStore((state) => state.loadMoreMemberColumn);
-  const moveMemberTask = usePMBoardStore((state) => state.moveMemberTask);
+  const gridCells = usePMBoardStore((state) => state.gridCells);
+  const gridLoading = usePMBoardStore((state) => state.gridLoading);
+  const gridCellLoading = usePMBoardStore((state) => state.gridCellLoading);
+  const loadGrid = usePMBoardStore((state) => state.loadGrid);
+  const loadMoreGridCell = usePMBoardStore((state) => state.loadMoreGridCell);
+  const moveGridTask = usePMBoardStore((state) => state.moveGridTask);
   const allWorkflows = usePMBoardStore((state) => state.workflows);
 
   const currentUser = useAuthStore((s) => s.user);
@@ -496,8 +364,14 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const listFieldVis = useTeamFieldVisibilityForTeam(workspaceId, storeTeamId);
   const ownerNameMap = useMemo(() => buildAssignableMemberNameMap(assignableMembers), [assignableMembers]);
   const showEmptyColumns = useBoardDisplayStore((s) => s.showEmptyColumns);
-  const groupBy = useBoardDisplayStore((s) => s.groupBy);
-  const setGroupBy = useBoardDisplayStore((s) => s.setGroupBy);
+  const columnsMode = useBoardDisplayStore((s) => s.columns);
+  const setColumnsMode = useBoardDisplayStore((s) => s.setColumns);
+  const swimlanes = useBoardDisplayStore((s) => s.swimlanes);
+  const setSwimlanes = useBoardDisplayStore((s) => s.setSwimlanes);
+  const gridLayout = useMemo<BoardGridLayout | null>(
+    () => (swimlanes === 'none' ? null : { columns: columnsMode, groupBy: swimlanes }),
+    [columnsMode, swimlanes],
+  );
   const initDisplay = useBoardDisplayStore((s) => s.init);
   const initialFiltersKey = useMemo(() => JSON.stringify(initialFilters ?? {}), [initialFilters]);
   const appliedInitialFiltersRef = useRef<string | null>(null);
@@ -539,13 +413,11 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     [automatedStateIds, columns],
   );
 
-  // Load member board when groupBy switches to 'members'
-  const activeMemberIds = useMemo(() => assignableMembers.filter((m) => m.status === 'active').map((m) => m.id), [assignableMembers]);
+  // Swimlanes load from the grid endpoint; later board refreshes reload them too (pmBoardStore.runBoardFetch).
+  const workflowId = workflow?.workflow.id;
   useEffect(() => {
-    if (groupBy === 'members' && workflow) {
-      loadMemberBoard(showEmptyColumns ? activeMemberIds : undefined, showEmptyColumns);
-    }
-  }, [groupBy, workflow, showEmptyColumns, activeMemberIds, loadMemberBoard]);
+    if (workflowId) void loadGrid(gridLayout);
+  }, [gridLayout, workflowId, loadGrid]);
 
   // Sync URL team param → store on mount / prop change.
   // No team in the URL means "all work", not "first team".
@@ -571,9 +443,54 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const isDragging = useActiveTask(dragManager) !== null;
   const lastDragOverTime = useRef(0);
   const activeDragTraceID = useRef<string | null>(null);
+  /** Lane the dragged card came from; a multi-owner task sits in several lanes. */
+  const activeGridLane = useRef<string | null>(null);
+
+  const boardColumns = useMemo<BoardColumnDef[]>(() => {
+    if (columnsMode === 'state') {
+      return columns.map((column) => ({
+        key: column.state.id,
+        label: column.state.name,
+        stateType: column.state.state_type,
+        color: column.state.color,
+        states: [column.state],
+        taskCount: column.task_count,
+        pointTotal: column.point_total,
+      }));
+    }
+    return STATE_TYPE_GROUPS.map((group) => {
+      const inGroup = columns.filter((column) => column.state.state_type === group.type);
+      return {
+        key: group.type,
+        label: group.label,
+        stateType: group.type,
+        states: inGroup.map((column) => column.state),
+        taskCount: inGroup.reduce((sum, column) => sum + column.task_count, 0),
+        pointTotal: inGroup.reduce((sum, column) => sum + column.point_total, 0),
+      };
+    });
+  }, [columns, columnsMode]);
+  const visibleBoardColumns = useMemo(
+    () => boardColumns.filter((column) => showEmptyColumns || isDragging || column.taskCount > 0),
+    [boardColumns, showEmptyColumns, isDragging],
+  );
+  const lanes = useMemo(
+    () =>
+      gridLayout
+        ? buildSwimlanes(gridCells, gridLayout.groupBy, {
+            members: assignableMembers,
+            // Empty lanes come from the selected team's epics and sprints only.
+            epics: storeTeamId ? refEpics.filter(({ epic }) => !epic.team_id || epic.team_id === storeTeamId) : refEpics,
+            sprints: storeTeamId ? refSprints.filter(({ sprint }) => !sprint.team_id || sprint.team_id === storeTeamId) : refSprints,
+          }, {
+            showEmpty: showEmptyColumns,
+            doneColumns: new Set(boardColumns.filter((column) => column.stateType === 'done').map((column) => column.key)),
+          })
+        : [],
+    [gridLayout, gridCells, assignableMembers, refEpics, refSprints, storeTeamId, showEmptyColumns, boardColumns],
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [createStateId, setCreateStateId] = useState<string>('');
-  const [createOwnerMemberId, setCreateOwnerMemberId] = useState<string | undefined>(undefined);
   const [seedConfirmOpen, setSeedConfirmOpen] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const showSeedButton = import.meta.env.DEV;
@@ -634,6 +551,11 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     [listFieldVis.epic, listFieldVis.priority, listFieldVis.severity, listFieldVis.sprint, listFieldVis.task_type],
   );
 
+  const swimlaneOptions = useMemo(
+    () => listGroupOptions.filter((option): option is { value: BoardSwimlaneField; label: string } => option.value !== 'workflow_state'),
+    [listGroupOptions],
+  );
+
   const listDisabledKeys = useMemo(() => {
     const keys = new Set<DisplayPropertyKey>();
     if (!listFieldVis.priority) keys.add('priority');
@@ -668,15 +590,11 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   // Refresh board when a task is created via the global modal
   useEffect(() => {
     const handler = () => {
-      if (groupBy === 'members') {
-        loadMemberBoard(showEmptyColumns ? activeMemberIds : undefined, showEmptyColumns);
-      } else {
-        refreshBoard();
-      }
+      refreshBoard();
     };
     window.addEventListener('task-created', handler);
     return () => window.removeEventListener('task-created', handler);
-  }, [refreshBoard, groupBy, loadMemberBoard, showEmptyColumns, activeMemberIds]);
+  }, [refreshBoard]);
 
   const openTask = useCallback(
     (task: Task) => {
@@ -701,18 +619,9 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     [storeTeamId, findTeamName],
   );
   const handleCreateForState = useCallback((stateId: string) => {
-    setCreateOwnerMemberId(undefined);
     setCreateStateId(stateId);
     setCreateOpen(true);
   }, []);
-  const handleCreateForMember = useCallback(
-    (memberId: string | null) => {
-      setCreateOwnerMemberId(memberId ?? undefined);
-      setCreateStateId(workflow?.states[0]?.id || '');
-      setCreateOpen(true);
-    },
-    [workflow],
-  );
 
   // Listen for global panel events to patch board state
   useEffect(() => {
@@ -720,44 +629,13 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       const updated = (e as CustomEvent)?.detail?.task;
       if (!updated) return;
       const task = { ...updated.task };
-      if (groupBy === 'members') {
-        const stateCol = columns.find((c) => c.state.id === task.workflow_state_id);
-        if (stateCol) {
-          task.state_name = stateCol.state.name;
-          task.state_type = stateCol.state.state_type;
-          task.state_color = stateCol.state.color;
-        }
-        const cols = usePMBoardStore.getState().memberColumns;
-        const patched = cols.map((col: TaskMemberColumn) => {
-          const idx = col.tasks.findIndex((s) => s.id === task.id);
-          if (idx < 0) return col;
-          const tasks = [...col.tasks];
-          tasks[idx] = { ...tasks[idx], ...task };
-          return { ...col, tasks };
-        });
-        usePMBoardStore.setState({ memberColumns: patched });
-      } else {
-        if (!patchTask('updated', task.id, task)) refreshBoard();
-      }
+      // Swimlanes reload with the board, since an edit can move a card to another lane.
+      if (!patchTask('updated', task.id, task) || gridLayout) refreshBoard();
     };
     const onArchived = (e: Event) => {
       const taskId = (e as CustomEvent)?.detail?.taskId;
       if (!taskId) return;
-      if (groupBy === 'members') {
-        const cols = usePMBoardStore.getState().memberColumns;
-        const updated = cols.map((col: TaskMemberColumn) => {
-          const idx = col.tasks.findIndex((s) => s.id === taskId);
-          if (idx < 0) return col;
-          return {
-            ...col,
-            tasks: col.tasks.filter((s) => s.id !== taskId),
-            task_count: col.task_count - 1,
-          };
-        });
-        usePMBoardStore.setState({ memberColumns: updated });
-      } else {
-        if (!patchTask('deleted', taskId)) refreshBoard();
-      }
+      if (!patchTask('deleted', taskId) || gridLayout) refreshBoard();
     };
     window.addEventListener('task-panel-updated', onUpdated);
     window.addEventListener('task-panel-archived', onArchived);
@@ -765,7 +643,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       window.removeEventListener('task-panel-updated', onUpdated);
       window.removeEventListener('task-panel-archived', onArchived);
     };
-  }, [groupBy, columns, patchTask, refreshBoard]);
+  }, [gridLayout, patchTask, refreshBoard]);
 
   const onDragStart = useCallback(
     (event: DragStartEvent) => {
@@ -773,6 +651,13 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       const activeId = String(event.active.id);
       activeDragTraceID.current = traceID;
       dragManager.clearColumnOverrides();
+      if (gridLayout) {
+        const dragged = parseGridDragId(activeId);
+        activeGridLane.current = dragged?.lane ?? null;
+        const task = dragged ? findGridTask(gridCells, dragged.lane, dragged.taskId) : undefined;
+        dragManager.setActiveTask(task ?? null);
+        return;
+      }
       dragManager.setDropPlaceholderRect(
         getDragStartTaskRect({
           activeId,
@@ -780,44 +665,27 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           dndRect: event.active.rect.current.initial,
         }),
       );
-      const allTasks = groupBy === 'members' ? memberColumns.flatMap((col) => col.tasks) : columns.flatMap((column) => column.tasks);
-      const task = allTasks.find((item) => item.id === activeId);
+      const task = columns.flatMap((column) => column.tasks).find((item) => item.id === activeId);
       dragManager.setActiveTask(task ?? null);
-      if (task) {
-        if (groupBy === 'members') {
-          const sourceColumn = memberColumns.find((column) => column.tasks.some((candidate) => candidate.id === activeId));
-          const sourceColumnId = sourceColumn?.member?.id ?? (sourceColumn ? '__unassigned__' : null);
-          const sourceIndex = sourceColumn?.tasks.findIndex((candidate) => candidate.id === activeId) ?? -1;
-          if (sourceColumn && sourceColumnId && sourceIndex >= 0) {
-            const preview = getTaskDropPlaceholderPreview({
-              activeId,
-              fromColumnId: sourceColumnId,
-              toColumnId: sourceColumnId,
-              fromTasks: sourceColumn.tasks,
-              toTasks: sourceColumn.tasks,
-              toIndex: sourceIndex,
-            });
-            dragManager.updatePreview(sourceColumnId, sourceColumnId, preview.fromTasks, preview.toTasks, preview.dropTarget.toIndex);
-          }
-        } else {
-          const sourceColumn = columns.find((column) => column.tasks.some((candidate) => candidate.id === activeId));
-          const sourceColumnId = sourceColumn?.state.id;
-          const sourceIndex = sourceColumn?.tasks.findIndex((candidate) => candidate.id === activeId) ?? -1;
-          if (sourceColumn && sourceColumnId && sourceIndex >= 0) {
-            const preview = getTaskDropPlaceholderPreview({
-              activeId,
-              fromColumnId: sourceColumnId,
-              toColumnId: sourceColumnId,
-              fromTasks: sourceColumn.tasks,
-              toTasks: sourceColumn.tasks,
-              toIndex: sourceIndex,
-            });
-            dragManager.updatePreview(sourceColumnId, sourceColumnId, preview.fromTasks, preview.toTasks, preview.dropTarget.toIndex);
-          }
+      // Category columns drop onto per-state blocks, so only state columns preview the placeholder.
+      if (task && columnsMode === 'state') {
+        const sourceColumn = columns.find((column) => column.tasks.some((candidate) => candidate.id === activeId));
+        const sourceColumnId = sourceColumn?.state.id;
+        const sourceIndex = sourceColumn?.tasks.findIndex((candidate) => candidate.id === activeId) ?? -1;
+        if (sourceColumn && sourceColumnId && sourceIndex >= 0) {
+          const preview = getTaskDropPlaceholderPreview({
+            activeId,
+            fromColumnId: sourceColumnId,
+            toColumnId: sourceColumnId,
+            fromTasks: sourceColumn.tasks,
+            toTasks: sourceColumn.tasks,
+            toIndex: sourceIndex,
+          });
+          dragManager.updatePreview(sourceColumnId, sourceColumnId, preview.fromTasks, preview.toTasks, preview.dropTarget.toIndex);
         }
       }
     },
-    [columns, memberColumns, groupBy, dragManager],
+    [columns, gridCells, gridLayout, columnsMode, dragManager],
   );
 
   const onDragOver = useCallback(
@@ -833,66 +701,8 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       const overId = String(over.id);
       if (activeId === overId) return;
 
-      if (groupBy === 'members') {
-        const fromKey = getBaseDragSourceColumnId({
-          activeId,
-          columns: memberColumns.map((col) => ({
-            id: col.member?.id ?? '__unassigned__',
-            tasks: col.tasks,
-          })),
-        });
-        const previousTarget = dragManager.getDropTarget();
-        const r = active.rect.current.translated;
-        const belowMid = r ? r.top + r.height / 2 > over.rect.top + over.rect.height / 2 : false;
-        const target = fromKey
-          ? resolveBoardDropTarget({
-              activeId,
-              fromColumnId: fromKey,
-              overId,
-              pointerBelowMid: belowMid,
-              previewTarget: previousTarget,
-              columns: memberColumns.map((col) => ({
-                id: col.member?.id ?? '__unassigned__',
-                tasks: col.tasks,
-              })),
-            })
-          : null;
-        if (!fromKey || !target) {
-          dragManager.clearColumnOverrides();
-          return;
-        }
-
-        const toKey = target.toColumnId;
-        const fromBase = memberColumns.find((c) => (c.member?.id ?? '__unassigned__') === fromKey);
-        const toBase = memberColumns.find((c) => (c.member?.id ?? '__unassigned__') === toKey);
-        if (!fromBase || !toBase) return;
-
-        const preview = getTaskDropPlaceholderPreview({
-          activeId,
-          fromColumnId: fromKey,
-          toColumnId: toKey,
-          fromTasks: fromBase.tasks,
-          toTasks: toBase.tasks,
-          toIndex: target.toIndex,
-        });
-
-        // Skip no-op updates
-        const currentFrom = dragManager.getColumnTasks(fromKey);
-        const currentTo = dragManager.getColumnTasks(toKey);
-        if (
-          !hasDragPreviewChanged({
-            currentFrom,
-            nextFrom: preview.fromTasks,
-            currentTo,
-            nextTo: preview.toTasks,
-            currentDropTarget: previousTarget,
-            nextDropTarget: preview.dropTarget,
-          })
-        )
-          return;
-
-        dragManager.updatePreview(fromKey, toKey, preview.fromTasks, preview.toTasks, preview.dropTarget.toIndex);
-      } else {
+      if (gridLayout || columnsMode !== 'state') return;
+      {
         // State board path
         const fromStateId = getBaseDragSourceColumnId({
           activeId,
@@ -953,7 +763,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         dragManager.updatePreview(fromStateId, toStateId, preview.fromTasks, preview.toTasks, preview.dropTarget.toIndex);
       }
     },
-    [groupBy, columns, memberColumns, dragManager],
+    [gridLayout, columnsMode, columns, dragManager],
   );
 
   const clearDragPreview = useCallback(() => {
@@ -971,65 +781,41 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       const activeId = String(active.id);
       const overId = String(over.id);
 
-      if (groupBy === 'members') {
-        const fromKey = getBaseDragSourceColumnId({
-          activeId,
-          columns: memberColumns.map((col) => ({
-            id: col.member?.id ?? '__unassigned__',
-            tasks: col.tasks,
-          })),
-        });
-        if (!fromKey) {
+      if (gridLayout) {
+        const dragged = parseGridDragId(activeId);
+        const fromLane = activeGridLane.current;
+        activeGridLane.current = null;
+        const overCard = parseGridDragId(overId);
+        const target = parseGridDropId(overId) ?? (overCard ? { lane: overCard.lane, stateId: findGridTask(gridCells, overCard.lane, overCard.taskId)?.workflow_state_id ?? '' } : null);
+        if (!dragged || fromLane === null || !target?.stateId) {
           clearDragPreview();
           return;
         }
-
-        const overColumn = memberColumns.find((col) => {
-          const key = col.member?.id ?? '__unassigned__';
-          return key === overId || col.tasks.some((s) => s.id === overId);
+        const fromStateId = findGridTask(gridCells, fromLane, dragged.taskId)?.workflow_state_id;
+        await commitDropBeforeClearingPreview({
+          commit: async () => {
+            const moved = await moveGridTask({ workspaceId, taskId: dragged.taskId, fromGroup: fromLane, toGroup: target.lane, toStateId: target.stateId });
+            if (moved) notifyAgentAutoRunStateChange(fromStateId, target.stateId);
+          },
+          clearPreview: clearDragPreview,
         });
-        const overIdx = overColumn?.tasks.findIndex((s) => s.id === overId) ?? -1;
-        const r = active.rect.current.translated;
-        const belowMid = overIdx >= 0 && r ? r.top + r.height / 2 > over.rect.top + over.rect.height / 2 : false;
-        const finalTarget = resolveBoardDropTarget({
-          activeId,
-          previewTarget: dragManager.getDropTarget(),
-          fromColumnId: fromKey,
-          overId,
-          pointerBelowMid: belowMid,
-          columns: memberColumns.map((col) => ({
-            id: col.member?.id ?? '__unassigned__',
-            tasks: col.tasks,
-          })),
-        });
-        const toKey = finalTarget?.toColumnId ?? null;
-        const toIdx = finalTarget?.toIndex ?? 0;
+        return;
+      }
 
-        if (toKey) {
-          if (fromKey === toKey) {
-            clearDragPreview();
-            return;
-          }
-          const fromColumn = memberColumns.find((c) => (c.member?.id ?? '__unassigned__') === fromKey);
-          const toColumn = memberColumns.find((c) => (c.member?.id ?? '__unassigned__') === toKey);
-          if (!fromColumn || !toColumn) {
-            clearDragPreview();
-            return;
-          }
-          await commitDropBeforeClearingPreview({
-            commit: () =>
-              moveMemberTask({
-                workspaceId,
-                taskId: activeId,
-                fromMemberId: fromColumn.member?.id ?? null,
-                toMemberId: toColumn.member?.id ?? null,
-                toIndex: toIdx,
-              }),
-            clearPreview: clearDragPreview,
-          });
-        } else {
+      if (columnsMode === 'state_type') {
+        const fromStateId = columns.find((column) => column.tasks.some((t) => t.id === activeId))?.state.id;
+        const toStateId = overId.startsWith(STATE_DROP_PREFIX) ? overId.slice(STATE_DROP_PREFIX.length) : null;
+        if (!fromStateId || !toStateId || fromStateId === toStateId) {
           clearDragPreview();
+          return;
         }
+        await commitDropBeforeClearingPreview({
+          commit: async () => {
+            const moved = await moveTask({ workspaceId, taskId: activeId, fromStateId, toStateId, toIndex: 0 });
+            if (moved) notifyAgentAutoRunStateChange(fromStateId, toStateId);
+          },
+          clearPreview: clearDragPreview,
+        });
         return;
       }
 
@@ -1119,7 +905,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         });
       }
     },
-    [columns, memberColumns, groupBy, moveTask, moveMemberTask, workspaceId, clearDragPreview, dragManager, notifyAgentAutoRunStateChange],
+    [columns, gridCells, gridLayout, columnsMode, moveTask, moveGridTask, workspaceId, clearDragPreview, dragManager, notifyAgentAutoRunStateChange],
   );
 
   const handleCreate = useCallback(
@@ -1153,9 +939,6 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         return;
       }
       await loadBoard(workspaceId);
-      if (groupBy === 'members') {
-        await loadMemberBoard(showEmptyColumns ? activeMemberIds : undefined, showEmptyColumns);
-      }
       toast.success(`Created ${result?.created ?? 500} test tasks`);
       setSeedConfirmOpen(false);
     } catch (error) {
@@ -1163,48 +946,28 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     } finally {
       setIsSeeding(false);
     }
-  }, [workspaceId, isSeeding, loadBoard, groupBy, loadMemberBoard, showEmptyColumns, activeMemberIds]);
+  }, [workspaceId, isSeeding, loadBoard]);
 
   const handleTaskPatched = useCallback(
     (task: Task) => {
-      if (groupBy === 'members') {
-        // Enrich with state info from workflow columns (read from store directly to avoid dep)
-        const stateColumns = usePMBoardStore.getState().columns;
-        const stateCol = stateColumns.find((c) => c.state.id === task.workflow_state_id);
-        if (stateCol) {
-          task = {
-            ...task,
-            state_name: stateCol.state.name,
-            state_type: stateCol.state.state_type,
-            state_color: stateCol.state.color,
-          };
-        }
-        // Optimistically patch the task in member columns
-        const cols = usePMBoardStore.getState().memberColumns;
-        let previousStateId: string | undefined;
-        const updated = cols.map((col) => {
-          const idx = col.tasks.findIndex((s) => s.id === task.id);
-          if (idx < 0) return col;
-          previousStateId = col.tasks[idx]?.workflow_state_id;
-          const tasks = [...col.tasks];
-          tasks[idx] = { ...tasks[idx], ...task };
-          return { ...col, tasks };
+      const state = usePMBoardStore.getState();
+      const shown = gridLayout ? state.gridCells.flatMap((cell) => cell.tasks) : state.columns.flatMap((column) => column.tasks);
+      const previousStateId = shown.find((candidate) => candidate.id === task.id)?.workflow_state_id;
+      if (gridLayout) {
+        // Patch in place for instant feedback; the refresh moves the card if its lane changed.
+        usePMBoardStore.setState({
+          gridCells: state.gridCells.map((cell) =>
+            cell.tasks.some((t) => t.id === task.id) ? { ...cell, tasks: cell.tasks.map((t) => (t.id === task.id ? { ...t, ...task } : t)) } : cell,
+          ),
         });
-        usePMBoardStore.setState({ memberColumns: updated });
-        notifyAgentAutoRunStateChange(previousStateId, task.workflow_state_id);
-      } else {
-        const previousStateId = usePMBoardStore
-          .getState()
-          .columns.flatMap((column) => column.tasks)
-          .find((candidate) => candidate.id === task.id)?.workflow_state_id;
-        const patched = patchTask('updated', task.id, task);
-        if (!patched) {
-          refreshBoard();
-        }
-        notifyAgentAutoRunStateChange(previousStateId, task.workflow_state_id);
+        patchTask('updated', task.id, task);
+        refreshBoard();
+      } else if (!patchTask('updated', task.id, task)) {
+        refreshBoard();
       }
+      notifyAgentAutoRunStateChange(previousStateId, task.workflow_state_id);
     },
-    [patchTask, refreshBoard, groupBy, notifyAgentAutoRunStateChange],
+    [gridLayout, patchTask, refreshBoard, notifyAgentAutoRunStateChange],
   );
 
   // Memoize context values to avoid re-rendering all consumers
@@ -1229,20 +992,16 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     onOpen: openTask,
     onOpenAgentRun: openAgentRun,
     onCreate: handleCreateForState,
-    onCreateForMember: handleCreateForMember,
     onToggleCollapse: toggleCollapse,
     onLoadMore: loadMoreColumn,
-    onLoadMoreMember: loadMoreMemberColumn,
   });
   boardCallbacksRef.current = {
     onTaskPatched: handleTaskPatched,
     onOpen: openTask,
     onOpenAgentRun: openAgentRun,
     onCreate: handleCreateForState,
-    onCreateForMember: handleCreateForMember,
     onToggleCollapse: toggleCollapse,
     onLoadMore: loadMoreColumn,
-    onLoadMoreMember: loadMoreMemberColumn,
   };
 
   return (
@@ -1285,13 +1044,21 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           <div className="ml-auto flex items-center gap-1 self-center">
             <BoardToolbarSlot>
               {viewMode === 'board' ? (
-                <div className="inline-flex h-7 items-center rounded-md border border-input bg-muted/40 p-0.5 text-xs">
-                  <button className={`rounded px-2 py-0.5 transition-colors ${groupBy === 'status' ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`} onClick={() => setGroupBy('status')}>
-                    By States
-                  </button>
-                  <button className={`rounded px-2 py-0.5 transition-colors ${groupBy === 'members' ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`} onClick={() => setGroupBy('members')}>
-                    By Members
-                  </button>
+                <div className="flex items-center gap-1">
+                  <div className="inline-flex h-7 items-center rounded-md border border-input bg-muted/40 p-0.5 text-xs" role="group" aria-label="Board columns">
+                    {([['state', 'States'], ['state_type', 'Categories']] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={columnsMode === value}
+                        className={cn('rounded px-2 py-0.5 transition-colors', columnsMode === value ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                        onClick={() => setColumnsMode(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <TaskListGroupingDropdown value={swimlanes} options={swimlaneOptions} onChange={setSwimlanes} />
                 </div>
               ) : (
                 <TaskListGroupingDropdown
@@ -1310,7 +1077,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
               ) : null}
               <BoardListViewToggle value={viewMode} onChange={setViewMode} />
             </BoardToolbarSlot>
-            <BoardToolbarSlot>{viewMode === 'board' ? <BoardDisplayMenu /> : <ListDisplayMenu disabledKeys={listDisabledKeys} />}</BoardToolbarSlot>
+            <BoardToolbarSlot>{viewMode === 'board' ? <BoardDisplayMenu emptyLabel={gridLayout ? 'Show empty columns and lanes' : undefined} /> : <ListDisplayMenu disabledKeys={listDisabledKeys} />}</BoardToolbarSlot>
           </div>
         </header>
 
@@ -1330,21 +1097,31 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
             <BoardCallbacksContext.Provider value={boardCallbacksRef}>
               <DragPreviewContext.Provider value={dragManager}>
                 <DndContext sensors={sensors} collisionDetection={closestCenter} measuring={PM_BOARD_DND_MEASURING} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={clearDragPreview}>
-                  <div className="min-h-0 flex-1 overflow-x-auto">
-                    <div className="flex h-full min-w-full gap-1.5 pb-2">
-                      {groupBy === 'members'
-                        ? memberColumns
-                            .filter((col) => showEmptyColumns || isDragging || col.task_count > 0)
-                            .map((col) => {
-                              const colKey = col.member?.id ?? '__unassigned__';
-                              return <MemberColumn key={colKey} column={col} collapsed={collapsedColumns.has(colKey)} isLoadingMore={!!memberColumnLoading[colKey]} />;
-                            })
-                        : columns.filter((column) => showEmptyColumns || isDragging || column.task_count > 0).map((column) => <Column key={column.state.id} column={column} collapsed={collapsedColumns.has(column.state.id)} isLoadingMore={!!columnLoading[column.state.id]} />)}
+                  {gridLayout ? (
+                    <BoardSwimlanes
+                      key={gridLayout.groupBy}
+                      workspaceId={workspaceId}
+                      groupBy={gridLayout.groupBy}
+                      columns={visibleBoardColumns}
+                      lanes={lanes}
+                      loading={gridLoading}
+                      loadingCells={gridCellLoading}
+                      onLoadMore={loadMoreGridCell}
+                    />
+                  ) : (
+                    <div className="min-h-0 flex-1 overflow-x-auto">
+                      <div className="flex h-full min-w-full gap-1.5 pb-2">
+                        {columnsMode === 'state_type'
+                          ? visibleBoardColumns.map((column) => (
+                              <BoardCategoryColumn key={column.key} column={column} stateColumns={columns.filter((c) => c.state.state_type === column.key)} loadingStateIds={columnLoading} />
+                            ))
+                          : columns.filter((column) => showEmptyColumns || isDragging || column.task_count > 0).map((column) => <Column key={column.state.id} column={column} collapsed={collapsedColumns.has(column.state.id)} isLoadingMore={!!columnLoading[column.state.id]} />)}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <DragOverlay>
-                    <DragOverlayCard manager={dragManager} resolveTeamName={resolveTeamName} resolveTeamColor={boardData.findTeamColor} groupBy={groupBy} />
+                    <DragOverlayCard manager={dragManager} resolveTeamName={resolveTeamName} resolveTeamColor={boardData.findTeamColor} showStateBadge={columnsMode === 'state_type'} />
                   </DragOverlay>
                 </DndContext>
               </DragPreviewContext.Provider>
@@ -1354,7 +1131,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
 
         {!loading && viewMode === 'list' && workflow ? <TaskListView workspaceId={workspaceId} workflow={workflow} workflows={allWorkflows} teams={teams} assignableMembers={assignableMembers} epics={refEpics} sprints={refSprints} filters={filters} teamId={storeTeamId} onOpenTask={openTask} groupBy={listGroupBy} onGroupByChange={setListGroupBy} showToolbar={false} bulkTriggerContainer={bulkTriggerSlot} /> : null}
 
-        {workflow ? <CreateTaskModal open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} workflow={workflow} initialStateId={createStateId || workflow.states[0]?.id || ''} initialTeamId={storeTeamId ?? undefined} initialOwnerMemberId={createOwnerMemberId} onCreate={handleCreate} /> : null}
+        {workflow ? <CreateTaskModal open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} workflow={workflow} initialStateId={createStateId || workflow.states[0]?.id || ''} initialTeamId={storeTeamId ?? undefined} onCreate={handleCreate} /> : null}
 
         <ConfirmDialog
           open={seedConfirmOpen}

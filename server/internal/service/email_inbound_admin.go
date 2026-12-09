@@ -213,6 +213,9 @@ func (s *EmailFallbackService) RecoverAdminInboundEmail(ctx context.Context, id,
 }
 
 func (s *EmailFallbackService) processRecoveredInboundEmail(ctx context.Context, job *model.SupportInboundJob, payload model.PostmarkInboundPayload) error {
+	if err := validateInboundSenderLength(payload); err != nil {
+		return err
+	}
 	conv, err := s.findConversationByID(ctx, derefString(job.RecoveryConversationID))
 	if err != nil {
 		return err

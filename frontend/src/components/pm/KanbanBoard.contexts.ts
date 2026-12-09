@@ -19,10 +19,8 @@ export interface BoardCallbacksContextValue {
   onOpen: (task: Task) => void;
   onOpenAgentRun: (task: Task) => void;
   onCreate: (id: string) => void;
-  onCreateForMember: (memberId: string | null) => void;
   onToggleCollapse: (id: string) => void;
   onLoadMore: (id: string) => void;
-  onLoadMoreMember: (memberId: string | null) => void;
 }
 
 /** Holds stable data that changes infrequently (members, agents). Re-renders consumers on change. */

@@ -4,7 +4,7 @@ vi.mock('@/lib/services/pmTaskService', () => ({
   pmTaskService: {
     listBoard: vi.fn(),
     listBoardColumn: vi.fn(),
-    listBoardByMember: vi.fn(),
+    listBoardGrid: vi.fn(),
     listBoardMemberColumn: vi.fn(),
     create: vi.fn(),
     move: vi.fn(),

@@ -65,6 +65,8 @@ interface TaskCardProps {
   /** @deprecated Use BoardCallbacksContext.onTaskPatched instead */
   onEstimateChanged?: (task: Task) => void;
   showStateBadge?: boolean;
+  /** Drag id when the same task can appear twice on a board, e.g. in two owners' swimlanes. Defaults to the task id. */
+  dragId?: string;
 }
 
 const AGENT_OCTAGON_POINTS = '30,2 70,2 98,30 98,70 70,98 30,98 2,70 2,30';
@@ -161,6 +163,7 @@ function TaskCardComponent({
   onSeverityChanged,
   onEstimateChanged,
   showStateBadge = false,
+  dragId,
 }: TaskCardProps) {
   // Consume board contexts (null when used outside KanbanBoard)
   const boardData = useContext(BoardDataContext);
@@ -185,7 +188,7 @@ function TaskCardComponent({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: task.id, disabled: isOverlay, animateLayoutChanges: animateCardLayoutChanges });
+  } = useSortable({ id: dragId ?? task.id, disabled: isOverlay, animateLayoutChanges: animateCardLayoutChanges });
 
   const style = getSortableTaskCardStyle({
     transform,

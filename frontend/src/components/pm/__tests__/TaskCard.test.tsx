@@ -149,10 +149,8 @@ function renderTaskCard(task: Task, props: { isOverlay?: boolean } = {}, epics: 
       onOpen: vi.fn(),
       onOpenAgentRun: vi.fn(),
       onCreate: vi.fn(),
-      onCreateForMember: vi.fn(),
       onToggleCollapse: vi.fn(),
       onLoadMore: vi.fn(),
-      onLoadMoreMember: vi.fn(),
     } satisfies BoardCallbacksContextValue,
   }
 
