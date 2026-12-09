@@ -36,6 +36,21 @@ function Prose({ children }: { children: string }) {
   );
 }
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+function ReviewField({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-x-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+      <dt className="text-quiet-text-secondary">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </div>
+  );
+}
+
 function scheduleLabel(value: unknown) {
   const schedule = text(value);
   const parts = schedule.split(" ");
@@ -183,11 +198,11 @@ export function FlowBuilderPreview({
   const agentSettings = state.creates_agent ? state.agent : undefined;
   const approvalMode = overrides?.approval_mode ?? agentSettings?.approval_mode;
   const approvalDescription: Record<string, string> = {
-    never: "run and take actions without approval",
-    risk_based: "ask for approval before sensitive or destructive actions",
-    mutating_tools: "ask for approval before writes and actions",
-    always: "ask for approval before each run and its actions",
-    preset_default: "use its default approval policy",
+    never: "Runs without approval",
+    risk_based: "Before sensitive or destructive actions",
+    mutating_tools: "Before writes and actions",
+    always: "Before each run and its actions",
+    preset_default: "Agent default",
   };
   const concurrentRuns =
     overrides?.max_concurrent_runs ?? agentSettings?.max_concurrent_runs;
@@ -205,27 +220,22 @@ export function FlowBuilderPreview({
       ? ""
       : text(action.additional_context);
   const event = triggerLabels[draft.trigger_type] ?? draft.trigger_type;
+  const target =
+    targetName && targetName !== repository
+      ? targetName
+      : action.target_type === "workspace"
+        ? "This workspace"
+        : undefined;
   let actionDescription: ReactNode = (
     <>
-      run <strong>{agentName}</strong>
-      {state.creates_agent && state.agent ? " (created with this flow)" : ""}
-      {targetName && targetName !== repository ? (
-        <>
-          {" "}
-          on <strong>{targetName}</strong>
-        </>
-      ) : action.target_type === "workspace" ? (
-        <>
-          {" "}
-          for <strong>this workspace</strong>
-        </>
-      ) : null}
+      Run <strong>{agentName}</strong>
+      {state.creates_agent ? " (new agent)" : ""}
     </>
   );
   if (draft.action_type === "move_to_state")
     actionDescription = (
       <>
-        move the task to{" "}
+        Move the task to{" "}
         <strong>
           {states.find((state) => state.id === action.target_state_id)?.name ??
             "the selected state"}
@@ -235,118 +245,101 @@ export function FlowBuilderPreview({
   if (draft.action_type === "merge_branch")
     actionDescription = (
       <>
-        merge the branch into{" "}
+        Merge into{" "}
         <strong>{describeMergeDestination(text(action.target_branch))}</strong>
       </>
     );
 
+  const summary =
+    draft.action_type === "start_agent_run" ? draft.summary?.trim() : undefined;
+  const description = draft.description?.trim();
+  const showDescription =
+    description &&
+    description !== draft.summary?.trim() &&
+    description !== draft.name;
+  const hasCapabilities =
+    tools.length > 0 ||
+    skills.length > 0 ||
+    targets.length > 0 ||
+    Boolean(
+      overrides?.allowed_tools ||
+      overrides?.skills ||
+      overrides?.allowed_targets,
+    );
+  const showDetails = Boolean(
+    action.base_branch ||
+    action.working_branch ||
+    concurrentRuns ||
+    hasCapabilities ||
+    agentInstructions ||
+    showDescription ||
+    instructions,
+  );
   return (
     <section
       aria-label={state.revision ? "Flow summary" : "Current flow description"}
-      className="my-4 space-y-3 text-sm leading-relaxed"
+      className="my-4 space-y-3 break-words text-sm leading-relaxed"
     >
-      <p>
-        <strong>{draft.name}</strong> will {actionDescription}
-        {draft.trigger_type === "cron" ? (
-          <>
-            {" "}
-            on this schedule: <strong>{scheduleLabel(schedule)}</strong>
-          </>
-        ) : (
-          <>
-            {" "}
-            when{" "}
-            <strong>
-              {event.charAt(0).toLowerCase() + event.slice(1)}
-              {stateName ? ` ${stateName}` : ""}
-            </strong>
-            {repository || workflowName ? (
-              <>
-                {" "}
-                in <strong>{repository || workflowName}</strong>
-              </>
-            ) : null}
-          </>
-        )}
-        .
-      </p>
-      {draft.summary && (
-        <div className="space-y-1 break-words [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li+li]:mt-1">
+      <div>
+        <strong>{draft.name}</strong>
+        <span className="ml-2 text-quiet-text-secondary">
+          {state.revision && !state.created_flow_id
+            ? "After confirmation · "
+            : ""}
+          {draft.paused ? "Paused" : "Active"}
+        </span>
+      </div>
+      {summary ? (
+        <div className="space-y-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
           <Markdown
             allowedElements={["p", "ul", "ol", "li", "strong", "em", "code"]}
             unwrapDisallowed
           >
-            {draft.summary}
+            {summary}
           </Markdown>
         </div>
+      ) : (
+        <p>{actionDescription}.</p>
       )}
-      {conditions.length > 0 && (
-        <p>
-          It runs only when{" "}
-          {conditions.map((condition, index) => (
-            <span key={index}>
-              {index > 0 ? " and " : ""}
-              {condition}
-            </span>
-          ))}
-          .
-        </p>
-      )}
-      {draft.team_id && (
-        <p>
-          It applies to{" "}
-          <strong>
-            {state.labels?.[draft.team_id] || "the selected team"}
-          </strong>
-          .
-        </p>
-      )}
-      {output?.space_id && (
-        <p>
-          The result is saved as a document in{" "}
-          <strong>
-            {[
-              state.labels?.[output.space_id] || "the selected space",
-              output.collection_id
-                ? state.labels?.[output.collection_id]
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" / ")}
-          </strong>
-          .
-        </p>
-      )}
-      {Boolean(action.base_branch || action.working_branch) && (
-        <p>
-          {action.base_branch ? (
-            <>
-              Runs use <strong>{text(action.base_branch)}</strong> as the base
-              branch
-              {action.working_branch ? (
-                <>
-                  {" "}
-                  and <strong>{text(action.working_branch)}</strong> as the
-                  working branch
-                </>
-              ) : null}
-              .
-            </>
+      <dl className="space-y-1">
+        <ReviewField
+          label={draft.trigger_type === "cron" ? "Schedule" : "Trigger"}
+        >
+          {draft.trigger_type === "cron" ? (
+            scheduleLabel(schedule)
           ) : (
             <>
-              Runs use <strong>{text(action.working_branch)}</strong> as the
-              working branch.
+              {event}
+              {stateName && (
+                <>
+                  {" "}
+                  <strong>{stateName}</strong>
+                </>
+              )}
+              {(repository || workflowName) && (
+                <>
+                  {" "}
+                  in <strong>{repository || workflowName}</strong>
+                </>
+              )}
             </>
           )}
-        </p>
-      )}
-      {draft.trigger_type === "cron" &&
-        nextRun &&
-        state.timezone &&
-        state.timezone !== "UTC" && (
-          <p>
-            The next run is{" "}
-            <strong>
+        </ReviewField>
+        {conditions.length > 0 && (
+          <ReviewField label="Only when">
+            {conditions.map((condition, index) => (
+              <span key={index}>
+                {index > 0 && " and "}
+                {condition}
+              </span>
+            ))}
+          </ReviewField>
+        )}
+        {draft.trigger_type === "cron" &&
+          nextRun &&
+          state.timezone &&
+          state.timezone !== "UTC" && (
+            <ReviewField label="Next run">
               {new Intl.DateTimeFormat("en-GB", {
                 timeZone: state.timezone,
                 day: "numeric",
@@ -355,79 +348,102 @@ export function FlowBuilderPreview({
                 minute: "2-digit",
                 hourCycle: "h23",
               }).format(new Date(nextRun))}{" "}
-              ({state.timezone})
-            </strong>
-            . The schedule stays fixed in UTC.
-          </p>
-        )}
-      {approvalMode && approvalDescription[approvalMode] && (
-        <p>
-          The agent will <strong>{approvalDescription[approvalMode]}</strong>
-          {concurrentRuns ? (
-            <>
-              {" "}
-              and allow{" "}
-              <strong>
-                {concurrentRuns} concurrent{" "}
-                {concurrentRuns === 1 ? "run" : "runs"}
-              </strong>
-            </>
-          ) : null}
-          .
-        </p>
-      )}
-      <p>
-        It {state.created_flow_id || !state.revision ? "is" : "will be"}{" "}
-        <strong>{draft.paused ? "paused" : "active"}</strong>
-        {state.revision && !state.created_flow_id ? " after you confirm" : ""}.
-      </p>
-      {(tools.length > 0 ||
-        skills.length > 0 ||
-        targets.length > 0 ||
-        overrides?.allowed_tools ||
-        overrides?.skills) && (
-        <details className="text-quiet-text-secondary">
-          <summary className="cursor-pointer">Agent capabilities</summary>
-          <p className="mt-2">
-            It can work with{" "}
-            <strong>
-              {targets.map((value) => value.replaceAll("_", " ")).join(", ") ||
-                "no working areas"}
-            </strong>
-            , use <strong>{tools.join(", ") || "no tools"}</strong>, and apply{" "}
-            <strong>
-              {skills
-                .map(
-                  (skill) =>
-                    state.labels?.[skill.skill_id ?? skill.key ?? ""] ||
-                    skill.key ||
-                    "the selected skill",
-                )
-                .join(", ") || "no skills"}
-            </strong>
-            .
-          </p>
-          {agentInstructions && (
-            <p className="mt-2 whitespace-pre-wrap">
-              <Prose>{agentInstructions}</Prose>
-            </p>
+              ({state.timezone}). The schedule stays fixed in UTC.
+            </ReviewField>
           )}
-        </details>
-      )}
-      {draft.description && (
-        <details className="text-quiet-text-secondary">
-          <summary className="cursor-pointer">Description</summary>
-          <p className="mt-2 whitespace-pre-wrap">
-            <Prose>{draft.description}</Prose>
-          </p>
-        </details>
-      )}
-      {instructions && (
-        <details className="text-quiet-text-secondary">
-          <summary className="cursor-pointer">Instructions</summary>
-          <p className="mt-2 whitespace-pre-wrap">
-            <Prose>{instructions}</Prose>
-          </p>
+        {draft.team_id && (
+          <ReviewField label="Team">
+            {state.labels?.[draft.team_id] || "Selected team"}
+          </ReviewField>
+        )}
+        {summary && (
+          <ReviewField label={state.creates_agent ? "Creates agent" : "Agent"}>
+            {agentName}
+          </ReviewField>
+        )}
+        {target && <ReviewField label="Target">{target}</ReviewField>}
+        {output?.space_id && (
+          <ReviewField label="Save document in">
+            {[
+              state.labels?.[output.space_id] || "Selected space",
+              output.collection_id &&
+                (state.labels?.[output.collection_id] || "Selected collection"),
+            ]
+              .filter(Boolean)
+              .join(" / ")}
+          </ReviewField>
+        )}
+        {approvalMode && approvalDescription[approvalMode] && (
+          <ReviewField label="Agent approvals">
+            {approvalDescription[approvalMode]}
+          </ReviewField>
+        )}
+      </dl>
+      {showDetails && (
+        <details>
+          <summary className="cursor-pointer text-quiet-text-secondary">
+            Flow details
+          </summary>
+          <dl className="mt-2 space-y-1">
+            {Boolean(action.base_branch) && (
+              <ReviewField label="Base branch">
+                {text(action.base_branch)}
+              </ReviewField>
+            )}
+            {Boolean(action.working_branch) && (
+              <ReviewField label="Working branch">
+                {text(action.working_branch)}
+              </ReviewField>
+            )}
+            {Boolean(concurrentRuns) && (
+              <ReviewField label="Concurrent runs">
+                {concurrentRuns}
+              </ReviewField>
+            )}
+            {hasCapabilities && (
+              <>
+                <ReviewField label="Allowed targets">
+                  {targets
+                    .map((value) => value.replaceAll("_", " "))
+                    .join(", ") || "None"}
+                </ReviewField>
+                <ReviewField label="Tools">
+                  {tools.join(", ") || "None"}
+                </ReviewField>
+                <ReviewField label="Skills">
+                  {skills
+                    .map(
+                      (skill) =>
+                        state.labels?.[skill.skill_id ?? skill.key ?? ""] ||
+                        skill.key ||
+                        "Selected skill",
+                    )
+                    .join(", ") || "None"}
+                </ReviewField>
+              </>
+            )}
+            {showDescription && (
+              <ReviewField label="Description">
+                <span className="whitespace-pre-wrap">
+                  <Prose>{description}</Prose>
+                </span>
+              </ReviewField>
+            )}
+            {instructions && (
+              <ReviewField label="Instructions">
+                <span className="whitespace-pre-wrap">
+                  <Prose>{instructions}</Prose>
+                </span>
+              </ReviewField>
+            )}
+            {agentInstructions && (
+              <ReviewField label="Agent instructions">
+                <span className="whitespace-pre-wrap">
+                  <Prose>{agentInstructions}</Prose>
+                </span>
+              </ReviewField>
+            )}
+          </dl>
         </details>
       )}
     </section>

@@ -35,7 +35,7 @@ test('editing describes the flow, reviews changes as prose, then saves after app
   await reply.press('Enter');
   await expect(page.getByRole('button', { name: 'Yes, save changes' })).toBeVisible();
   const summary = page.getByRole('region', { name: 'Flow summary' });
-  await expect(summary).toContainText('It runs only when');
+  await expect(summary).toContainText('Only when');
   await expect(summary.locator('strong').filter({ hasText: 'main' })).toBeVisible();
   await expect(summary.getByText('When', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Make changes' }).click();

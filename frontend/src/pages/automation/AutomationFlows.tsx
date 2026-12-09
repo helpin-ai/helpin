@@ -2,7 +2,7 @@ import { FlowBuilderDrawer } from '@/components/automation/FlowBuilderDrawer';
 import { FlowSemanticConditionField } from '@/components/automation/FlowSemanticConditionField';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight01Icon, FilterIcon, MoreHorizontalIcon, PlusSignIcon } from '@/lib/icons';
+import { ArrowRight01Icon, Cancel01Icon, FilterIcon, MoreHorizontalIcon, PlusSignIcon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { UpgradeRequiredDialog } from '@edition';
 import { AutomationShell } from '@/components/automation/AutomationShell';
@@ -14,7 +14,7 @@ import { BASE_BRANCH_TOKEN, TASK_BRANCH_TOKEN, describeMergeInto, describeRunBra
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -1140,11 +1140,21 @@ export function flowTriggerSummary(rule: AutomationRule, statesById: Map<string,
   return { label, value: triggerValue };
 }
 
-export function flowActionSummary(rule: AutomationRule, statesById: Map<string, WorkflowState>, agentNames: Map<string, string>): FlowSummary {
+export function flowAgentDirectory(agents: ReadonlyArray<Pick<Agent, 'id' | 'name'>>, lookupComplete: boolean) {
+  const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+  return {
+    name: (id: string) => names.get(id),
+    isMissing: (id: string) => !id || (lookupComplete && !names.has(id)),
+  };
+}
+
+type FlowAgentDirectory = ReturnType<typeof flowAgentDirectory>;
+
+export function flowActionSummary(rule: AutomationRule, statesById: Map<string, WorkflowState>, agentNames: FlowAgentDirectory): FlowSummary {
   const targetStateId = stringValue(rule.action_config?.target_state_id);
   const targetStateName = statesById.get(targetStateId)?.name;
   const agentId = stringValue(rule.action_config?.agent_id);
-  const agentName = agentNames.get(agentId);
+  const agentName = agentNames.name(agentId);
 
   let actionVerb = rule.action_type.replaceAll('_', ' ');
   let actionValue = '';
@@ -1170,7 +1180,7 @@ export function flowActionSummary(rule: AutomationRule, statesById: Map<string, 
   };
 }
 
-function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>) {
+function flowIsIncomplete(rule: AutomationRule, agentNames: FlowAgentDirectory) {
   if (rule.trigger_type === 'crm.playbook.work_due') return !stringValue(rule.trigger_config?.playbook_id);
   if (isWorkflowTrigger(rule.trigger_type)) {
     if (!rule.workflow_id || !stringValue(rule.trigger_config?.state_id)) return true;
@@ -1199,7 +1209,7 @@ function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>)
   if (rule.action_type === 'start_agent_run') {
     const agentId = stringValue(rule.action_config?.agent_id);
     const targetType = stringValue(rule.action_config?.target_type) || 'event';
-    if (!agentId || !agentNames.has(agentId)) return true;
+    if (agentNames.isMissing(agentId)) return true;
     if (requiresExplicitAgentTarget(rule.trigger_type) && targetType === 'event') return true;
     if (targetType !== 'event' && targetType !== 'workspace' && !stringValue(rule.action_config?.target_id)) return true;
   }
@@ -1213,11 +1223,11 @@ function flowIsIncomplete(rule: AutomationRule, agentNames: Map<string, string>)
   return false;
 }
 
-function flowRunNowBlocker(rule: AutomationRule, agentNames: Map<string, string>) {
+function flowRunNowBlocker(rule: AutomationRule, agentNames: FlowAgentDirectory) {
   if (rule.trigger_type !== 'cron') return 'Run now is only available for scheduled flows. Event flows run when their trigger happens.';
   if (rule.action_type !== 'start_agent_run') return 'Run now is only supported for agent flows.';
   const agentId = stringValue(rule.action_config?.agent_id);
-  if (!agentId || !agentNames.has(agentId)) return 'Complete the flow setup before running it.';
+  if (agentNames.isMissing(agentId)) return 'Complete the flow setup before running it.';
   const targetType = stringValue(rule.action_config?.target_type) || 'event';
   const targetId = stringValue(rule.action_config?.target_id);
   if (rule.trigger_type === 'cron' && targetType === 'event') return '';
@@ -1242,7 +1252,7 @@ function flowNeedsReview(healthItem?: AutomationInventoryItem) {
   return readMetricBoolean(metrics, ['needs_review', 'pending_review', 'requires_review', 'flagged']);
 }
 
-function deriveFlowState(rule: AutomationRule, agentNames: Map<string, string>, healthItem?: AutomationInventoryItem): FlowState {
+function deriveFlowState(rule: AutomationRule, agentNames: FlowAgentDirectory, healthItem?: AutomationInventoryItem): FlowState {
   if (rule.trigger_type === 'crm.playbook.work_due') return 'playbook';
   if (flowIsIncomplete(rule, agentNames)) return 'incomplete';
   if (healthItem?.health.last_error_at) return 'error';
@@ -1392,7 +1402,7 @@ export function flowDetailsSections({
   rule: AutomationRule;
   workflows?: WorkflowWithStates[];
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   teamName?: string;
   healthItem?: AutomationInventoryItem;
   timezone?: string;
@@ -1402,7 +1412,7 @@ export function flowDetailsSections({
   const workflowName = workflows.find((workflow) => workflow.workflow.id === draft.workflowId)?.workflow.name;
   const triggerStateName = statesById.get(draft.triggerStateId)?.name;
   const destinationStateName = statesById.get(draft.targetStateId)?.name;
-  const agentName = agentNames.get(draft.agentId);
+  const agentName = agentNames.name(draft.agentId);
   const additionalContext = stringValue(rule.action_config?.additional_context).trim();
   const nextRunLabel = flowNextRunLabel(rule);
   const triggerRunLabel = flowTriggerRunLabel(rule);
@@ -1569,7 +1579,7 @@ export function FlowRow({
 }: {
   rule: AutomationRule;
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   teamName?: string;
   healthItem?: AutomationInventoryItem;
   workspaceSlug?: string;
@@ -1586,8 +1596,8 @@ export function FlowRow({
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isIncomplete = flowIsIncomplete(rule, agentNames);
   const agentId = stringValue(rule.action_config?.agent_id);
-  const agentName = agentNames.get(agentId);
-  const agentMissing = rule.action_type === 'start_agent_run' && (!agentId || !agentNames.has(agentId));
+  const agentName = agentNames.name(agentId);
+  const agentMissing = rule.action_type === 'start_agent_run' && agentNames.isMissing(agentId);
   const flowState = deriveFlowState(rule, agentNames, healthItem);
   const { totalRuns, lastRunStatus, nextRunAt } = flowMetricValues(healthItem);
   const trigger = flowTriggerSummary(rule, statesById, timezone);
@@ -1760,7 +1770,7 @@ function FlowDetails({
   workspaceSlug?: string;
   workspaceName?: string;
   statesById: Map<string, WorkflowState>;
-  agentNames: Map<string, string>;
+  agentNames: FlowAgentDirectory;
   healthItem?: AutomationInventoryItem;
   timezone: string;
   canEdit: boolean;
@@ -1781,7 +1791,7 @@ function FlowDetails({
   const trigger = rule ? flowTriggerSummary(rule, statesById, timezone) : null;
   const action = rule ? flowActionSummary(rule, statesById, agentNames) : null;
   const agentId = rule ? stringValue(rule.action_config?.agent_id) : '';
-  const agentName = agentNames.get(agentId);
+  const agentName = agentNames.name(agentId);
   const flowState = rule ? deriveFlowState(rule, agentNames, healthItem) : 'active';
   const stateStyle = FLOW_STATE_STYLES[flowState];
   const metrics = flowMetricValues(healthItem);
@@ -1803,34 +1813,37 @@ function FlowDetails({
     <>
         {rule ? (
           <>
-            <DialogHeader className="sticky top-0 z-10 border-b border-border bg-popover px-[22px] py-[18px] pr-14">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <DialogHeader className="shrink-0 flex-row items-center justify-between gap-2 border-b border-border bg-popover px-4 py-4 sm:px-[22px]">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: stateStyle.color }} aria-hidden="true" />
-                <DialogTitle className="truncate text-sm font-semibold">{rule.name}</DialogTitle>
+                <DialogTitle className="line-clamp-2 min-w-0 break-words text-sm font-semibold sm:truncate" title={rule.name}>{rule.name}</DialogTitle>
               </div>
               <DialogDescription className="sr-only">Details and actions for {rule.name}</DialogDescription>
-              {(canEdit && !managed || managed && workspaceSlug || rule.trigger_type === 'cron' && canRunNowAction) ? (
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  {managed && workspaceSlug ? <Button size="sm" asChild><a href={`/w/${encodeURIComponent(workspaceSlug)}/crm/playbooks/${encodeURIComponent(stringValue(rule.trigger_config?.playbook_id))}`}>Manage in Playbook Setup</a></Button> : null}
-                  {canEdit && !managed ? <Button size="sm" onClick={() => onEdit(rule)}>Edit flow</Button> : null}
-                  {rule.trigger_type === 'cron' && canRunNowAction ? (
-                    <TooltipProvider><Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="sm" disabled={!canRunNow} onClick={() => onRunNow(rule)}>{runningNow ? 'Running…' : 'Run now'}</Button></span></TooltipTrigger>{runNowBlocker ? <TooltipContent>{runNowBlocker}</TooltipContent> : null}</Tooltip></TooltipProvider>
-                  ) : null}
-                  {canEdit && !managed ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon-sm" aria-label="More flow actions">
-                          <MoreHorizontalIcon className="size-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => onToggle(rule)}>{rule.enabled ? 'Pause flow' : 'Enable flow'}</DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onSelect={() => onDelete(rule)}>Delete flow</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
-                </div>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                {managed && workspaceSlug ? <Button size="sm" asChild><a href={`/w/${encodeURIComponent(workspaceSlug)}/crm/playbooks/${encodeURIComponent(stringValue(rule.trigger_config?.playbook_id))}`}>Manage in Playbook Setup</a></Button> : null}
+                {canEdit && !managed ? <Button size="sm" onClick={() => onEdit(rule)}>Edit flow</Button> : null}
+                {rule.trigger_type === 'cron' && canRunNowAction ? (
+                  <TooltipProvider><Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="sm" disabled={!canRunNow} onClick={() => onRunNow(rule)}>{runningNow ? 'Running…' : 'Run now'}</Button></span></TooltipTrigger>{runNowBlocker ? <TooltipContent>{runNowBlocker}</TooltipContent> : null}</Tooltip></TooltipProvider>
+                ) : null}
+                {canEdit && !managed ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label="More flow actions">
+                        <MoreHorizontalIcon className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => onToggle(rule)}>{rule.enabled ? 'Pause flow' : 'Enable flow'}</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onSelect={() => onDelete(rule)}>Delete flow</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+                <DialogClose asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="Close" className="text-muted-foreground">
+                    <Cancel01Icon className="size-4" />
+                  </Button>
+                </DialogClose>
+              </div>
             </DialogHeader>
 
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[22px] pt-[22px] pb-16">
@@ -2945,7 +2958,7 @@ export function AutomationFlowsPage({
   const inventoryQuery = useAutomationOverview(workspaceId);
   const flowTemplatesQuery = useAutomationFlowTemplates(workspaceId);
   const uninstallFlowTemplate = useUninstallAutomationFlowTemplate(workspaceId);
-  const { data: agents = [] } = useAgents(workspaceId);
+  const { data: agents = [], isSuccess: agentsLoaded, fetchStatus: agentsFetchStatus, refetch: refetchAgents } = useAgents(workspaceId);
   const { data: workflows = [] } = useWorkflows(workspaceId);
   const rulesQuery = useAutomationFlows(workspaceId);
   const { teams } = useWorkspaceTeams(workspaceId);
@@ -2992,7 +3005,10 @@ export function AutomationFlowsPage({
 
   const authoredFlows = rulesQuery.data ?? [];
   const statesById = useMemo(() => buildStateIndex(workflows), [workflows]);
-  const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
+  const agentNames = useMemo(
+    () => flowAgentDirectory(agents, agentsLoaded && agentsFetchStatus === 'idle'),
+    [agents, agentsLoaded, agentsFetchStatus],
+  );
   const flowHealth = useMemo(() => {
     const map = new Map<string, AutomationInventoryItem>();
     for (const item of inventoryQuery.data?.items ?? []) {
@@ -3055,7 +3071,7 @@ export function AutomationFlowsPage({
       return search.show_trigger_title || triggerLabel(search.show_trigger);
     }
     if (search.agent_id) {
-      return agentNames.get(search.agent_id) ?? search.agent_id;
+      return agentNames.name(search.agent_id) ?? search.agent_id;
     }
     if (search.workflow) {
       return workflows.find((item) => item.workflow.id === search.workflow)?.workflow.name ?? search.workflow;
@@ -3148,7 +3164,9 @@ export function AutomationFlowsPage({
     setSelectedFlowId(null);
     setBuilder({ flow: rule });
   };
-  const handleBuilderSaved = useCallback(() => { void refreshAll(); }, [refreshAll]);
+  const handleBuilderSaved = useCallback(() => {
+    void Promise.all([refetchAgents(), refreshAll()]);
+  }, [refetchAgents, refreshAll]);
 
   const handleToggle = async (rule: AutomationRule) => {
     if (rule.trigger_type === 'crm.playbook.work_due') { toast.info('Manage this Flow from its CRM Playbook.'); return; }
@@ -3266,7 +3284,7 @@ export function AutomationFlowsPage({
         onConfirm={() => void handleConfirmDeleteFlow()}
       />
       <Dialog open={!!selectedRule} onOpenChange={(open) => { if (!open) closeFlowDialog(); }}>
-        <DialogContent className={FLOW_DIALOG_CLASS}>
+        <DialogContent className={FLOW_DIALOG_CLASS} showCloseButton={false}>
           <FlowDetails
             rule={selectedRule}
             workspaceId={workspaceId}

@@ -38,6 +38,48 @@ describe("FlowBuilderPreview", () => {
     expect(html).toContain("<li>Send edits for <strong>review</strong>.</li>");
   });
 
+  it("shows the outcome once and keeps optional settings together", () => {
+    const summary = "Propose article edits for review.";
+    const review = {
+      ...state,
+      creates_agent: true,
+      draft: {
+        ...state.draft!,
+        summary,
+        description: summary,
+        paused: true,
+        agent_overrides: { allowed_tools: ["read_file"] },
+      },
+    };
+    const html = renderToStaticMarkup(
+      <FlowBuilderPreview state={review} agents={[{ id: "reviewer", name: "Docs reviewer" }]} workflows={[]} />,
+    );
+    const [reviewText, details] = html.split("<details>");
+    expect(html.split(summary)).toHaveLength(2);
+    expect(html.split("Docs reviewer")).toHaveLength(2);
+    expect(reviewText).toContain("Creates agent");
+    expect(reviewText).toContain("Paused");
+    expect(reviewText).toContain("example/app");
+    expect(reviewText).not.toContain("read_file");
+    expect(details).toContain("Flow details");
+    expect(details).toContain("read_file");
+  });
+
+  it("uses the configured merge destination once for older reviews that also describe it", () => {
+    const review = {
+      ...state,
+      draft: {
+        ...state.draft!,
+        action_type: "merge_branch",
+        action_config: { target_branch: "release-branch" },
+        summary: "Merge into release-branch.",
+      },
+    };
+    const html = renderToStaticMarkup(<FlowBuilderPreview state={review} agents={[]} workflows={[]} />);
+    expect(html.split("release-branch")).toHaveLength(2);
+    expect(html).toContain("<strong>release-branch</strong>");
+  });
+
   it("shows exact and semantic conditions without invented scope", () => {
     const html = renderToStaticMarkup(
       <FlowBuilderPreview
@@ -48,7 +90,7 @@ describe("FlowBuilderPreview", () => {
     );
     expect(html).toContain("main");
     expect(html).toContain("the change concerns authentication");
-    expect(html).toContain("It runs only when");
+    expect(html).toContain("Only when");
     expect(html).toContain("<strong>Code Reviewer</strong>");
     expect(html).not.toContain(">When<");
     expect(html).not.toContain(">Then<");
@@ -119,7 +161,8 @@ describe("complete flow review", () => {
     const html = renderToStaticMarkup(
       <FlowBuilderPreview state={review} agents={[]} workflows={[]} />,
     );
-    expect(html).not.toContain("created with this flow");
+    expect(html).not.toContain("(new agent)");
+    expect(html).not.toContain("Creates agent");
   });
 });
 
