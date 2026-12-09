@@ -5,7 +5,7 @@ import {
   DISPLAY_PROPERTY_LABELS,
   BOARD_PROPERTY_KEYS,
 } from '@/stores/boardDisplayStore';
-export function BoardDisplayMenu() {
+export function BoardDisplayMenu({ emptyLabel = 'Show empty columns' }: { emptyLabel?: string }) {
   const {
     properties,
     showEmptyColumns,
@@ -24,7 +24,7 @@ export function BoardDisplayMenu() {
       }
       footer={
         <label className="flex items-center justify-between gap-2 px-2 py-1.5">
-          <span>Show empty columns</span>
+          <span>{emptyLabel}</span>
           <Switch
             checked={showEmptyColumns}
             onCheckedChange={toggleShowEmptyColumns}

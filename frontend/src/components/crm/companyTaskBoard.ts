@@ -1,11 +1,7 @@
+import { STATE_TYPE_GROUPS } from '@/components/pm/stateTypeGroups';
 import type { StateType, Task, WorkflowWithStates } from '@/lib/pmTypes';
 
-export const COMPANY_TASK_STATE_GROUPS: Array<{ type: StateType; label: string }> = [
-  { type: 'backlog', label: 'Backlog' },
-  { type: 'unstarted', label: 'Not Started' },
-  { type: 'started', label: 'In Progress' },
-  { type: 'done', label: 'Completed' },
-];
+export const COMPANY_TASK_STATE_GROUPS = STATE_TYPE_GROUPS;
 
 export function companyTaskStateMap(workflows: WorkflowWithStates[]) {
   const map = new Map<string, WorkflowWithStates['states'][number]>();

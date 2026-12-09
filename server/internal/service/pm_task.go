@@ -190,7 +190,10 @@ func (s *PMTaskService) populateBoardTasks(ctx context.Context, workspaceID stri
 	if len(tasks) == 0 {
 		return
 	}
-	key := s.getWorkspaceKey(ctx, workspaceID)
+	formatBoardTaskKeys(s.getWorkspaceKey(ctx, workspaceID), tasks)
+}
+
+func formatBoardTaskKeys(key string, tasks []model.BoardTask) {
 	for i := range tasks {
 		tasks[i].TaskKey = model.FormatTaskKey(key, tasks[i].DisplayID)
 		for j := range tasks[i].BlockedByTasks {
@@ -219,19 +222,6 @@ func (s *PMTaskService) populateStateColumns(ctx context.Context, columns []mode
 		return
 	}
 	key := s.getWorkspaceKey(ctx, wsID)
-	for i := range columns {
-		for j := range columns[i].Tasks {
-			columns[i].Tasks[j].TaskKey = model.FormatTaskKey(key, columns[i].Tasks[j].DisplayID)
-		}
-	}
-}
-
-// populateMemberColumns sets TaskKey on all tasks within TaskMemberColumn slices.
-func (s *PMTaskService) populateMemberColumns(ctx context.Context, workspaceID string, columns []model.TaskMemberColumn) {
-	if len(columns) == 0 {
-		return
-	}
-	key := s.getWorkspaceKey(ctx, workspaceID)
 	for i := range columns {
 		for j := range columns[i].Tasks {
 			columns[i].Tasks[j].TaskKey = model.FormatTaskKey(key, columns[i].Tasks[j].DisplayID)
@@ -2279,34 +2269,40 @@ func (s *PMTaskService) ListColumnTasks(ctx context.Context, stateID string, fil
 	return tasks, groups, total, nil
 }
 
-// ListByMember returns board columns grouped by owner member.
-func (s *PMTaskService) ListByMember(ctx context.Context, workspaceID, workflowID string, filters model.PMTaskFilters, perMemberLimit int, includeEmpty bool, memberIDs []string) ([]model.TaskMemberColumn, error) {
-	if workspaceID == "" || workflowID == "" {
+// ListBoardGrid returns the non-empty cells of a board grouped into swimlanes.
+func (s *PMTaskService) ListBoardGrid(ctx context.Context, q repository.BoardGridQuery, perCell int) ([]model.TaskBoardGridCell, error) {
+	if q.WorkspaceID == "" || q.WorkflowID == "" {
 		return nil, errCommandInput("workspace_id and workflow_id are required")
 	}
-	filters.AccessibleTeamIDs = accessibleTeamIDs(ctx)
-	columns, err := s.taskRepo.ListByMember(ctx, workspaceID, workflowID, filters, perMemberLimit, includeEmpty, memberIDs)
+	q.Filters.AccessibleTeamIDs = accessibleTeamIDs(ctx)
+	if perCell <= 0 {
+		perCell = 10
+	}
+	cells, err := s.taskRepo.ListBoardGrid(ctx, q, perCell)
 	if err != nil {
 		return nil, err
 	}
-	s.populateMemberColumns(ctx, workspaceID, columns)
-	return columns, nil
+	key := s.getWorkspaceKey(ctx, q.WorkspaceID)
+	for i := range cells {
+		formatBoardTaskKeys(key, cells[i].Tasks)
+	}
+	return cells, nil
 }
 
-// ListMemberColumnTasks returns a page of tasks for a single member board column.
-func (s *PMTaskService) ListMemberColumnTasks(ctx context.Context, workspaceID, workflowID string, memberID *string, filters model.PMTaskFilters, offset, limit int) ([]model.BoardTask, int, error) {
-	if workspaceID == "" || workflowID == "" {
+// ListBoardGridCell returns one page of a single swimlane cell.
+func (s *PMTaskService) ListBoardGridCell(ctx context.Context, q repository.BoardGridQuery, group, column string, offset, limit int) ([]model.BoardTask, int, error) {
+	if q.WorkspaceID == "" || q.WorkflowID == "" {
 		return nil, 0, errCommandInput("workspace_id and workflow_id are required")
 	}
-	filters.AccessibleTeamIDs = accessibleTeamIDs(ctx)
+	q.Filters.AccessibleTeamIDs = accessibleTeamIDs(ctx)
 	if limit <= 0 {
 		limit = 50
 	}
-	tasks, total, err := s.taskRepo.ListMemberColumnTasks(ctx, workspaceID, workflowID, memberID, filters, offset, limit)
+	tasks, total, err := s.taskRepo.ListBoardGridCell(ctx, q, group, column, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
-	s.populateBoardTasks(ctx, workspaceID, tasks)
+	s.populateBoardTasks(ctx, q.WorkspaceID, tasks)
 	return tasks, total, nil
 }
 

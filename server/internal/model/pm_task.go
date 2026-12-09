@@ -325,13 +325,15 @@ type TaskStateColumn struct {
 	HasMore    bool            `json:"has_more"`
 }
 
-// TaskMemberColumn is the data shape for member-grouped board columns.
-type TaskMemberColumn struct {
-	Member     *AssignableMember `json:"member"`
-	Tasks      []BoardTask       `json:"tasks"`
-	TaskCount  int               `json:"task_count"`
-	PointTotal int               `json:"point_total"`
-	HasMore    bool              `json:"has_more"`
+// TaskBoardGridCell is one (swimlane, column) cell of a grouped board. Group is the
+// swimlane value ("" for no value) and Column is a workflow state id or state type.
+type TaskBoardGridCell struct {
+	Group      string      `json:"group"`
+	Column     string      `json:"column"`
+	Tasks      []BoardTask `json:"tasks"`
+	TaskCount  int         `json:"task_count"`
+	PointTotal int         `json:"point_total"`
+	HasMore    bool        `json:"has_more"`
 }
 
 // ColumnTasksResponse is the paginated payload for a single board column.

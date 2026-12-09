@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,4 +108,22 @@ func TestInboundPendingJobsRespectPrivacyPostgres(t *testing.T) {
 	}
 	privacyExec(t, db, `DELETE FROM support_conversations WHERE id=?`, other)
 	privacyCheck(t, db, `SELECT count(*)=0 FROM support_inbound_jobs WHERE conversation_id=? AND payload<>''`, other)
+}
+
+func TestInboundLongRecipientHeaderPostgres(t *testing.T) {
+	db := privacyServiceDB(t)
+	ctx := context.Background()
+	ws, conv := uuid.NewString(), uuid.NewString()
+	seedContactPrivacyWorkspace(t, db, ws)
+	privacyExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,customer_email,status,channel) VALUES (?,?,1,'Reply','customer@example.com','open','email')`, conv, ws)
+	svc := privacyEmail(t, db, ws)
+	recipient := "conv-" + conv + "@replies.example.com"
+	p := model.PostmarkInboundPayload{MessageID: uuid.NewString(), OriginalRecipient: recipient, To: recipient + strings.Repeat(", other@example.com", 20), From: "customer@example.com", TextBody: "Reply to all"}
+	if err := svc.AcceptInboundEmail(ctx, p, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.processNextInboundJob(ctx, "email"); err != nil {
+		t.Fatal(err)
+	}
+	privacyCheck(t, db, `SELECT count(*)=1 FROM support_email_logs WHERE conversation_id=? AND to_email=?`, conv, p.To)
 }

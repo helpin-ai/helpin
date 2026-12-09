@@ -418,9 +418,10 @@ describe('useRealtimeSync task ordering events', () => {
           has_more: false,
         },
       ] as never,
-      memberColumns: [
+      gridCells: [
         {
-          member: null,
+          group: '',
+          column: 'state-todo',
           tasks: [
             {
               id: 'task-1',
@@ -498,7 +499,7 @@ describe('useRealtimeSync task ordering events', () => {
       latest_run_id: 'run-2',
       latest_run_status: 'running',
     }))
-    expect(state.memberColumns[0]?.tasks[0]).toEqual(expect.objectContaining({
+    expect(state.gridCells[0]?.tasks[0]).toEqual(expect.objectContaining({
       latest_run_id: 'run-2',
       latest_run_status: 'running',
     }))
@@ -525,7 +526,7 @@ describe('useRealtimeSync task ordering events', () => {
         point_total: 0,
         has_more: false,
       }] as never,
-      memberColumns: [],
+      gridCells: [],
     })
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
