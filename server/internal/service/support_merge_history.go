@@ -100,6 +100,7 @@ func (s *SupportInboxService) ConversationSharedHistory(ctx context.Context, wor
 			return nil, err
 		}
 		hydrateEmailBodiesFromLogs(filtered, logs)
+		attachReturnedEmails(filtered, logs)
 	}
 	s.hydrateSourceLinks(ctx, workspaceID, filtered)
 	result := &model.SupportMessagePage{Data: filtered, HasMore: more}

@@ -316,6 +316,8 @@ Uploaded images stay private while the document is a draft. Publishing to the He
 
 Every document tool that takes a `document_id` also enforces Docs space access, so documents in team-only spaces the member cannot open are reported as not found.
 
+When a user says “publish” after creating or selecting a draft, call `publish_document` using the ID already in the conversation. The tool also accepts a Helpin document link. Ask which document to publish when more than one fits.
+
 Document lifecycle tools return typed error codes that clients can act on: `DOCUMENT_LOCKED`, `DOCUMENT_ARCHIVED`, `DOCUMENT_NOT_ARCHIVED`, `DOCUMENT_NOT_PUBLISHED`, and `DOC_IS_PUBLISHED`. Proposal tools add `PROPOSAL_NOT_FOUND` (unknown, or already applied or discarded) and `PROPOSAL_CONFLICT` (the document or block changed after the proposal). Errors are returned as `CODE: message`; `publish_documents` reports the same codes per document, plus `NOT_FOUND`, `NO_UNPUBLISHED_CHANGES` for skips, and `PUBLISH_FAILED`.
 
 A proposal made through MCP is recorded with the connected user as its author, the same way an agent run records one. Applying a proposal needs the same `docs.edit` permission as editing the document directly, so it grants no extra access.

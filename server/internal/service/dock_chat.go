@@ -1158,8 +1158,7 @@ func (s *DockChatService) scopedChatTools(ctx context.Context, workspaceID, user
 			scoped = append(scoped, tool)
 			continue
 		}
-		perms := commandPermissionsForDefinition(def)
-		if len(perms) == 0 || s.authz.CanAny(actor, perms...) {
+		if actorCanRunCommand(s.authz, actor, def) {
 			scoped = append(scoped, tool)
 		}
 	}

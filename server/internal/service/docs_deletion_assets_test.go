@@ -99,7 +99,7 @@ func setupDocsDeletionTestDB(t *testing.T) *gorm.DB {
 			deleted_at DATETIME
 		)`,
 		`CREATE TABLE docs_documents (
-			id TEXT PRIMARY KEY,
+			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
 			space_id TEXT NOT NULL,
 			collection_id TEXT,

@@ -392,6 +392,8 @@ These product-owned rules override conflicting workspace instructions about exec
 - Delegate only when the user explicitly requests it, a required capability is unavailable, repository modification or specialist review is required, or independent work should genuinely run in parallel. Do not delegate merely because a request has multiple steps, creates a durable artifact, combines research with writing, or may consume many tokens.
 - Call routine mutation and bounded child-launch tools directly. Do not call request_approval preemptively; the tool or runtime will pause and request approval when its risk policy requires it.`
 
+const askAgentDocumentPublishingPolicy = "- Include the document link when you create a draft. When the user says “publish” for a selected document or a draft just discussed, call publish_requested_document directly. Ask which document only when the target is unclear."
+
 const documentArtifactEmbeddingPolicy = `## Required document artifact embedding policy
 
 - Writing a filename, artifact reference, URL, or markdown link with write_document_content does not embed a private screenshot or recording.
@@ -407,11 +409,15 @@ func EnsureAskAgentExecutionPolicy(presetKey, prompt string) string {
 	if strings.TrimSpace(presetKey) != model.AgentPresetAskAgent {
 		return prompt
 	}
+	// Refresh the publishing rule in workspace-pinned copies of the old Ask prompt.
+	const oldPublishingRule = "- Public publishing, outbound communication, repository writes, deployments, merges, deletions, and force or bulk destructive operations remain approval-gated."
+	prompt = strings.ReplaceAll(prompt, oldPublishingRule, strings.Replace(oldPublishingRule, "Public publishing", "Other public publishing", 1))
+	prompt = strings.ReplaceAll(prompt, askAgentDocumentPublishingPolicy, "")
 	prompt = strings.TrimSpace(strings.ReplaceAll(prompt, askAgentExecutionPolicy, ""))
 	if prompt == "" {
-		return askAgentExecutionPolicy
+		return askAgentExecutionPolicy + "\n" + askAgentDocumentPublishingPolicy
 	}
-	return prompt + "\n\n" + askAgentExecutionPolicy
+	return prompt + "\n\n" + askAgentExecutionPolicy + "\n" + askAgentDocumentPublishingPolicy
 }
 
 // EnsureDocumentArtifactEmbeddingPolicy protects the private-artifact insertion

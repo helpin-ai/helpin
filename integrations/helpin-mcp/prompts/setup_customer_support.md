@@ -10,6 +10,6 @@ they finish. Browser writes require authorization and the correct signed-in
 identity; do not bypass denied MCP operations through another account. Users
 handle credentials, OAuth consent, and external approvals themselves.
 
-Re-read setup after saved changes. Obtain approval before publishing content,
-sending test messages, or enabling live AI replies. Test the chosen channels and
+Re-read setup after saved changes. Publish the current help document when the user asks.
+Obtain approval before sending test messages or enabling live AI replies. Test the chosen channels and
 human handoff, and report observed outcomes separately from configuration checks.

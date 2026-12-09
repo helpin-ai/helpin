@@ -455,7 +455,7 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 					return nil, errors.New("Slack action unavailable for this member")
 				}
 				if def.Module == "docs" {
-					ctx, err = s.withSlackDocsScope(ctx, actor)
+					ctx, err = s.withMemberDocsScope(ctx, actor)
 					if err != nil {
 						return nil, err
 					}
@@ -1654,7 +1654,7 @@ func (s *InternalCommandService) registerDefaults() {
 			if actor := commandDocsActor(meta); actor != nil {
 				ctx = authorization.WithActor(ctx, actor)
 			}
-			if scope := slackDocsScopeFrom(ctx); scope != nil {
+			if scope := memberDocsScopeFrom(ctx); scope != nil {
 				if err := s.checkSlackDocsDestination(ctx, scope, req.SpaceID, req.CollectionID); err != nil {
 					return nil, err
 				}
@@ -2114,7 +2114,7 @@ func (s *InternalCommandService) requireCommandDocumentInWorkspace(ctx context.C
 	if err != nil {
 		return err
 	}
-	if document == nil || document.WorkspaceID != strings.TrimSpace(workspaceID) || !slackDocsScopeFrom(ctx).canRead(document) {
+	if document == nil || document.WorkspaceID != strings.TrimSpace(workspaceID) || !memberDocsScopeFrom(ctx).canRead(document) {
 		return errCommandNotFound("document")
 	}
 	return nil
@@ -2184,23 +2184,23 @@ func (s *InternalCommandService) authorizeCommandActor(meta model.InternalComman
 	if strings.TrimSpace(meta.ActorRole) == "" {
 		return nil
 	}
-	if len(def.RequiredPermissionsAll) > 0 {
-		actor := internalCommandActor(meta)
-		for _, permission := range def.RequiredPermissionsAll {
-			if !s.authz.Can(actor, permission) {
-				return fmt.Errorf("actor does not have permission to run command %q", def.Name)
-			}
-		}
-		return nil
-	}
-	perms := commandPermissionsForDefinition(def)
-	if len(perms) == 0 {
-		return nil
-	}
-	if !s.authz.CanAny(internalCommandActor(meta), perms...) {
+	if !actorCanRunCommand(s.authz, internalCommandActor(meta), def) {
 		return fmt.Errorf("actor does not have permission to run command %q", def.Name)
 	}
 	return nil
+}
+
+func actorCanRunCommand(authz *authorization.AuthzService, actor *authorization.Actor, def InternalCommandDefinition) bool {
+	if len(def.RequiredPermissionsAll) > 0 {
+		for _, permission := range def.RequiredPermissionsAll {
+			if !authz.Can(actor, permission) {
+				return false
+			}
+		}
+		return true
+	}
+	perms := commandPermissionsForDefinition(def)
+	return len(perms) == 0 || authz.CanAny(actor, perms...)
 }
 
 // commandPermissionsForDefinition maps a command's module and mutation flag to

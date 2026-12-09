@@ -117,6 +117,7 @@ func docsLifecycleMCPToolDefinitions() []MCPToolDefinition {
 			Title: "Publish document",
 			Description: "Publish a document. In an external-capable (Help Center) space this also makes " +
 				"it a live public article; ongoing edits stay private until you publish again. " +
+				"When the user says ‘publish’ or ‘publish it’, pass the document ID from the draft you just created or selected in this conversation. A Helpin document link also works. Ask which document only if the target is unclear. " +
 				"Requires the helpin.docs.publish scope and the docs.publish permission.",
 			InputSchema: withMCPIdempotencyKey(object(map[string]any{
 				"document_id": documentID,
@@ -184,6 +185,9 @@ func (s *MCPService) executeDocsLifecycleMCPTool(
 	var rawValues map[string]json.RawMessage
 	if err := json.Unmarshal(arguments, &rawValues); err != nil {
 		return nil, true, fmt.Errorf("%w: arguments must be a JSON object", ErrMCPInvalidArguments)
+	}
+	if name == "publish_document" {
+		input.DocumentID = normalizePublishDocumentRef(input.DocumentID)
 	}
 	document, err := s.accessibleMCPDocument(ctx, principal, actor, input.DocumentID)
 	if err != nil {

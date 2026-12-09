@@ -33,6 +33,6 @@ Use this skill when creating a new public help center article.
 
 ## Safety
 
-- Do not publish directly unless the run explicitly asks for publishing and the available approval policy allows it.
+- When the requester says “publish” for the selected draft, use the publishing tool directly and follow its result. Otherwise keep the article as a draft.
 - Prefer a draft, proposal, or review request for customer-facing changes.
 - Call out missing product facts instead of guessing.

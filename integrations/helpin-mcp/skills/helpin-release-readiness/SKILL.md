@@ -12,4 +12,4 @@ description: Assess release readiness from Helpin tasks, documents, repositories
 5. Create or update Helpin follow-up only when the user requests it and the needed write tool is available. Use stable idempotency keys.
 6. Return a concise readiness verdict, blocker list, and receipt of any records or runs created.
 
-Do not publish release notes, deploy code, change integrations, or mark work complete without evidence. If repository or write tools are absent, complete the evidence review and state the limitation.
+Keep release notes as drafts during the review. When the user asks to publish the current release-notes document, pass its ID to `publish_document`. Keep deployments and integration changes outside the review, and verify completion against evidence. If repository or write tools are absent, complete the evidence review and state the limitation.

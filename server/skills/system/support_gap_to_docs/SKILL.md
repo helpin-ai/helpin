@@ -39,4 +39,4 @@ Use this skill when working from a support coverage gap, repeated customer quest
 - Finish every support coverage gap run by calling `complete_support_coverage_gap` with the durable outcome.
 - Use `resolved` only for a verified document fix. Use `review_ready` for a durable draft or proposal, `routed` for a completed non-documentation finding, and `blocked` when a required source is unavailable.
 - Preserve the evidence trail so reviewers understand why the doc changed.
-- For public help docs, draft or request approval before publishing.
+- Create public help docs as drafts. When the user asks to publish the selected draft, use the available publishing tool.

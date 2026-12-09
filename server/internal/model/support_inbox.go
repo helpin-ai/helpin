@@ -421,6 +421,7 @@ type SupportMessage struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// Virtual fields — populated by service layer, not stored in DB.
+	ReturnedEmails  []SupportReturnedEmail     `json:"returned_emails,omitempty" gorm:"-"`
 	Attachments     []SupportAttachmentPayload `json:"attachments,omitempty" gorm:"-"`
 	ClientMessageID string                     `json:"client_message_id,omitempty" gorm:"-"`
 	// HTMLBody is the sanitized HTML variant of an inbound email's body, loaded
@@ -1163,6 +1164,7 @@ type UpdateConversationCustomerNameRequest struct {
 
 // UpdateConversationEmailRecipientsRequest confirms or updates who receives email replies.
 type UpdateConversationEmailRecipientsRequest struct {
+	RemoveCCEmail         *string  `json:"remove_cc_email,omitempty"`
 	PrimaryRecipientEmail *string  `json:"primary_recipient_email,omitempty"`
 	PrimaryRecipientName  *string  `json:"primary_recipient_name,omitempty"`
 	CCEmails              []string `json:"cc_emails,omitempty"`
