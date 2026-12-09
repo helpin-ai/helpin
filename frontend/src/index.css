@@ -829,10 +829,11 @@
   font-size: 0.9333rem;
   line-height: 1.25rem;
 }
-/* Support replies use Slack's message size: 15px on a 22px line at the default scale. */
+/* Support replies match Slack's messages visually: Slack sets 15px Lato on a 22px line,
+   and Inter's larger letters need 14px for the same size. */
 .support-message-body {
-  font-size: 1rem;
-  line-height: 1.4667;
+  font-size: 0.9333rem;
+  line-height: 1.4667rem;
 }
 .pm-rich-text :where(p, ol, ul, li, blockquote, dl) {
   line-height: inherit;
