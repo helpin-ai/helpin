@@ -106,6 +106,7 @@ func AutoMigrationModels() []any {
 		&model.SupportMailboxMembership{},
 		&model.SupportTriageRule{},
 		&model.SupportEmailRoute{},
+		&model.SupportInboxAlias{},
 		&model.SupportEmailSender{},
 		&model.SupportEmailSenderMailbox{},
 		&model.SupportEmailSenderDomain{},

@@ -9,6 +9,7 @@ describe('InboxesRoutingSettingsPage tabs', () => {
       'Merging',
       'Email Forwarding',
       'Sender Addresses',
+      'Inbox aliases',
     ]);
   });
 
@@ -19,6 +20,7 @@ describe('InboxesRoutingSettingsPage tabs', () => {
     expect(normalizeInboxesRoutingTab('merging')).toBe('merging');
     expect(normalizeInboxesRoutingTab('email')).toBe('email');
     expect(normalizeInboxesRoutingTab('senders')).toBe('senders');
+    expect(normalizeInboxesRoutingTab('aliases')).toBe('aliases');
     expect(normalizeInboxesRoutingTab('unknown')).toBe('inboxes');
     expect(normalizeInboxesRoutingTab(undefined)).toBe('inboxes');
   });

@@ -1068,6 +1068,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			created_at DATETIME,
 			updated_at DATETIME
 		)`,
+		`CREATE TABLE support_inbox_aliases (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, mailbox_id TEXT, email TEXT NOT NULL, UNIQUE(workspace_id, email))`,
 		`CREATE TABLE support_email_routes (
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,

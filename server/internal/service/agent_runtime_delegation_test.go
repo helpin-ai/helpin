@@ -167,6 +167,31 @@ func TestRuntimeStartRunRequestUsesProjectedAgentToolSubset(t *testing.T) {
 	}
 }
 
+func TestRuntimeStartRunRequestExposesRequestedPublisherWithinGrantedTools(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		agentTools, runTools []string
+		want                 bool
+	}{
+		{"custom publishing agent", []string{"publish_document"}, []string{"publish_document"}, true},
+		{"draft-only agent", []string{"create_document"}, []string{"create_document"}, false},
+		{"run limited to drafting", []string{"create_document", "publish_document"}, []string{"create_document"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := &model.Agent{ID: "agent-1", AllowedTools: mustJSONStringSlice(tc.agentTools)}
+			run := &model.AgentRun{ID: "run-1", AgentID: agent.ID, TargetType: "workspace", TargetID: "workspace-1", Input: mustJSON(model.AgentRunInputPayload{AllowedTools: tc.runTools})}
+			projected := runtimeAgentFromHelpinAgent(agent, "helpin")
+			req, err := runtimeStartRunRequest(run, agent, projected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(req.AllowedTools, requestedPublishTool) != tc.want {
+				t.Fatalf("run tools %v, want requested publisher %t", req.AllowedTools, tc.want)
+			}
+		})
+	}
+}
+
 func TestRuntimeStartRunRequestRejectsDisjointProjectedAgentTools(t *testing.T) {
 	run := &model.AgentRun{
 		ID:         "run-1",

@@ -1010,6 +1010,9 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 	if conv == nil || conv.AnonymizedAt != nil {
 		return nil
 	}
+	if matched, err := s.captureReturnedEmail(ctx, conv.WorkspaceID, route, payload, rawPayload); err != nil || matched {
+		return err
+	}
 	if isEmailFallbackInboundTerminalStatus(conv.Status) {
 		s.logger.InfoContext(ctx, "postmark inbound ignored for terminal conversation",
 			"message_id", strings.TrimSpace(payload.MessageID),
@@ -2258,9 +2261,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if !opts.explicitEmail && len(emailRecipients.CC) == 0 && len(conv.EmailCC) > 0 {
 		emailRecipients.CC = normalizeSupportEmailListExcluding([]string(conv.EmailCC), strings.TrimSpace(derefString(conv.CustomerEmail)))
 	}
-	if recipientCount := 1 + len(emailRecipients.CC) + len(emailRecipients.BCC); recipientCount > 50 {
-		return fmt.Errorf("email recipient count exceeds provider limit")
-	}
 	chatLink, _ := s.buildChatLink(ctx, conv)
 	if !pending[len(pending)-1].CustomerChatVisible() {
 		chatLink = ""
@@ -2352,6 +2352,22 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return fmt.Errorf("email recipient changed during preparation; retry batch")
 		}
 
+		excluded, err := repository.NewSupportEmailRouteRepository(tx).RecipientExclusions(ctx, conv.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		excluded = append(excluded, fromAddress, s.emailClient.FromEmail(), replyTo)
+		deliveryTo := derefString(conv.CustomerEmail)
+		if len(normalizeSupportEmailListExcluding([]string{deliveryTo}, excluded...)) == 0 {
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).UpdateExplicitEmailStatus(ctx, messageIDValues, "blocked", "Choose a customer email address before sending.")
+		}
+		excluded = append(excluded, deliveryTo)
+		emailRecipients.CC = normalizeSupportEmailListExcluding(emailRecipients.CC, excluded...)
+		emailRecipients.BCC = normalizeSupportEmailListExcluding(emailRecipients.BCC, append(excluded, emailRecipients.CC...)...)
+		if 1+len(emailRecipients.CC)+len(emailRecipients.BCC) > 50 {
+			return fmt.Errorf("email recipient count exceeds provider limit")
+		}
 		s.logger.InfoContext(ctx, "email fallback sending via postmark",
 			"workspace_id", conv.WorkspaceID,
 			"conversation_id", conversationID,
@@ -3680,6 +3696,9 @@ func (s *EmailFallbackService) processInboundRoute(ctx context.Context, route *m
 	if route == nil {
 		return nil
 	}
+	if matched, err := s.captureReturnedEmail(ctx, route.WorkspaceID, route, payload, rawPayload); err != nil || matched {
+		return err
+	}
 	isConfirmation := isProviderForwardingConfirmation(payload)
 	consumed, err := s.inspectInboundRouteVerification(ctx, route, payload)
 	if err != nil {
@@ -4314,24 +4333,11 @@ func (s *EmailFallbackService) inboundSupportAddresses(ctx context.Context, work
 		}
 	}
 	if s.supportInboxService != nil {
-		if repo := s.supportInboxService.emailRouteRepo; repo != nil {
-			routes, err := repo.ListByWorkspace(ctx, workspaceID)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range routes {
-				addresses = append(addresses, r.InboundAddress, derefString(r.SourceAddress))
-			}
+		configured, err := s.supportInboxService.recipientExclusions(ctx, workspaceID)
+		if err != nil {
+			return nil, err
 		}
-		if repo := s.supportInboxService.emailSenderRepo; repo != nil {
-			senders, err := repo.ListByWorkspace(ctx, workspaceID)
-			if err != nil {
-				return nil, err
-			}
-			for _, sender := range senders {
-				addresses = append(addresses, sender.Email, sender.ForwardingAddress)
-			}
-		}
+		addresses = append(addresses, configured...)
 	}
 	return normalizedEmailAddressList(addresses), nil
 }

@@ -102,6 +102,9 @@ func (s *SupportInboxService) ListConversationMessagePage(
 				"error", logErr, "conversation_id", conversationID)
 		} else {
 			hydrateEmailBodiesFromLogs(messages, logs)
+			if includeInternal {
+				attachReturnedEmails(messages, logs)
+			}
 		}
 	}
 	s.hydrateChannelDelivery(ctx, workspaceID, conversation, messages)

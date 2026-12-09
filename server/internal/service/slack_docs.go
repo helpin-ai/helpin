@@ -9,16 +9,16 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
-// Slack commands run as the linked member. Carry the visible spaces into
+// For commands acting on behalf of a member, carry their visible spaces into
 // discovery queries and validate direct IDs against the same set.
-type slackDocsScope struct {
+type memberDocsScope struct {
 	spaces      []string
 	draftViewer string
 	workspaceID string
 }
-type slackDocsScopeKey struct{}
+type memberDocsScopeKey struct{}
 
-func (s *InternalCommandService) withSlackDocsScope(ctx context.Context, actor *authorization.Actor) (context.Context, error) {
+func (s *InternalCommandService) withMemberDocsScope(ctx context.Context, actor *authorization.Actor) (context.Context, error) {
 	if s.docsSpaceService == nil {
 		return nil, errors.New("Docs spaces are unavailable")
 	}
@@ -26,27 +26,27 @@ func (s *InternalCommandService) withSlackDocsScope(ctx context.Context, actor *
 	if err != nil {
 		return nil, err
 	}
-	scope := &slackDocsScope{workspaceID: actor.WorkspaceID, spaces: make([]string, 0, len(spaces)), draftViewer: draftViewerFor(actor.UserID, actor.Role)}
+	scope := &memberDocsScope{workspaceID: actor.WorkspaceID, spaces: make([]string, 0, len(spaces)), draftViewer: draftViewerFor(actor.UserID, actor.Role)}
 	for _, space := range spaces {
 		scope.spaces = append(scope.spaces, space.ID)
 	}
-	return context.WithValue(ctx, slackDocsScopeKey{}, scope), nil
+	return context.WithValue(ctx, memberDocsScopeKey{}, scope), nil
 }
 
-func slackDocsScopeFrom(ctx context.Context) *slackDocsScope {
-	scope, _ := ctx.Value(slackDocsScopeKey{}).(*slackDocsScope)
+func memberDocsScopeFrom(ctx context.Context) *memberDocsScope {
+	scope, _ := ctx.Value(memberDocsScopeKey{}).(*memberDocsScope)
 	return scope
 }
 
-func (scope *slackDocsScope) hasSpace(id string) bool {
+func (scope *memberDocsScope) hasSpace(id string) bool {
 	return scope == nil || slices.Contains(scope.spaces, id)
 }
 
-func (scope *slackDocsScope) canRead(doc *model.DocsDocument) bool {
+func (scope *memberDocsScope) canRead(doc *model.DocsDocument) bool {
 	return scope == nil || (doc.WorkspaceID == scope.workspaceID && scope.hasSpace(doc.SpaceID) && (scope.draftViewer == "" || doc.Status != model.DocStatusDraft || doc.CreatedBy == scope.draftViewer))
 }
 
-func (s *InternalCommandService) checkSlackDocsDestination(ctx context.Context, scope *slackDocsScope, spaceID string, collectionID *string) error {
+func (s *InternalCommandService) checkSlackDocsDestination(ctx context.Context, scope *memberDocsScope, spaceID string, collectionID *string) error {
 	if !scope.hasSpace(spaceID) {
 		return errCommandNotFound("space")
 	}

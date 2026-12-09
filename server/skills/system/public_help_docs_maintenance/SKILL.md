@@ -25,5 +25,5 @@ Use this skill when updating existing public help center articles.
 
 ## Review
 
-- Prefer a draft, proposal, or approval request before publishing.
+- Prepare a draft or proposal for review. When asked to publish it, use the publishing tool for that document.
 - Call out public-facing risks, unresolved product facts, and redirect needs.

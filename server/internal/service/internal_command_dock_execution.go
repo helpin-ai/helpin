@@ -339,7 +339,8 @@ func (s *InternalCommandService) authorizeDockMutation(ctx context.Context, meta
 	if s.agentRunRepo == nil || strings.TrimSpace(meta.RunID) == "" || def.Module == "agents" {
 		return nil
 	}
-	if s.runtimeOwnsCommandApproval(ctx, meta) {
+	// The requested-document publisher verifies the current human turn in its handler.
+	if def.toolAlias() == requestedPublishTool || s.runtimeOwnsCommandApproval(ctx, meta) {
 		return nil
 	}
 	run, err := s.resolveCommandRun(ctx, meta)

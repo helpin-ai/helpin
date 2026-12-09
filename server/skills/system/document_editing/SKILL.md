@@ -56,4 +56,4 @@ Use Mermaid or nwdiag for diagrams they can express. For custom layouts, use a f
 
 On a conflict, nothing was applied: reread the affected content, reassess the edit, and retry with its version. After success, use the returned version and changed block revisions; do not reread or repeat a mutation merely to confirm it. An unusually large receipt may be marked `receipt_complete: false`; retrieve only the missing context needed for further work.
 
-Use `write_document_content` for a deliberate full replacement, supplying `expected_version` for existing content. Keep the existing review/proposal workflow when the task requires review; direct editing does not replace publication approval. Inspect authoritative sources before changing factual claims.
+Use `write_document_content` for a deliberate full replacement, supplying `expected_version` for existing content. Keep the existing review/proposal workflow when the task requires review. When asked to publish a selected draft, use the publishing tool directly. Inspect authoritative sources before changing factual claims.

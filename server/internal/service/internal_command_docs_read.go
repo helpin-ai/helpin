@@ -93,7 +93,7 @@ func (s *InternalCommandService) executeDocumentRead(ctx context.Context, meta m
 	if err != nil {
 		return nil, err
 	}
-	if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !slackDocsScopeFrom(ctx).canRead(doc) {
+	if doc == nil || doc.WorkspaceID != meta.WorkspaceID || !memberDocsScopeFrom(ctx).canRead(doc) {
 		return nil, errCommandNotFound("document")
 	}
 	content, blocks, err := s.docsContentService.contentRepo.ReadSnapshot(ctx, req.DocumentID)

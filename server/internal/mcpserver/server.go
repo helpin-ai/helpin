@@ -204,7 +204,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "prepare_release", title: "Prepare a release",
 			description:  "Review Helpin release evidence, blockers, documentation, and durable agent work.",
-			text:         "Confirm context, discover repositories, and search for the release, related tasks, and documents. Separate shipped evidence, blockers, rollout risk, and documentation gaps. Start a Helpin agent only after confirming the agent and target. Do not deploy or publish; return a readiness verdict and receipt.",
+			text:         "Confirm context, discover repositories, and search for the release, related tasks, and documents. Separate shipped evidence, blockers, rollout risk, and documentation gaps. Start a Helpin agent only after confirming the agent and target. Return a readiness verdict and receipt. Keep deployment outside the review. If the user asks to publish a selected release-notes document, use publish_document with its ID.",
 			requiredTool: "search_workspace",
 		},
 		{
@@ -228,7 +228,7 @@ func (h *Handler) addWorkflowPrompts(server *mcp.Server, tools []service.MCPTool
 		{
 			name: "docs_maintenance", title: "Maintain Helpin documentation",
 			description:  "Find stale Helpin documentation and prepare safe draft updates.",
-			text:         "List Docs spaces and collections before choosing a location. Search and read the relevant Helpin documents and linked product work. Identify stale or unsupported claims before editing. Use the narrowest available draft mutation with a stable idempotency key. Create a space or collection only when the user requested a new location. Publish, unpublish, or archive documentation only when the user explicitly asks, and never delete it.",
+			text:         "List Docs spaces and collections before choosing a location. Search and read the relevant Helpin documents and linked product work. Identify stale or unsupported claims before editing. Use the narrowest available draft mutation with a stable idempotency key. Create a space or collection only when the user requested a new location. When the user asks to publish a draft, call publish_document with the ID from the current conversation. Ask which document only when the target is unclear. Unpublish or archive only on request, and never delete documentation.",
 			requiredTool: "list_documents",
 		},
 		{

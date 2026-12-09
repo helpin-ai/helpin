@@ -29,7 +29,6 @@
   "excluded_actions": [
     "record_deletion",
     "customer_message_send",
-    "docs_publish",
     "workspace_security_change",
     "member_management",
     "integration_management"

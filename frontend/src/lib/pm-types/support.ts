@@ -394,6 +394,24 @@ export interface SupportMailboxMember {
   role: string;
 }
 
+export interface SupportInboxAlias {
+  id: string;
+  workspace_id: string;
+  mailbox_id?: string | null;
+  email: string;
+}
+
+export interface SupportReturnedEmail {
+  received_at: string;
+  from: string;
+  to: string;
+  cc?: string[];
+  bcc?: string[];
+  recipient?: string;
+  message_id: string;
+  in_reply_to?: string;
+}
+
 export interface SupportEmailRoute {
   id: string;
   workspace_id: string;
@@ -811,6 +829,7 @@ export const SUPPORT_SYSTEM_EVENT_TYPES = [
 export type SupportSystemEventType = (typeof SUPPORT_SYSTEM_EVENT_TYPES)[number];
 
 export interface SupportMessage {
+  returned_emails?: SupportReturnedEmail[];
  pending_send?: string;
  pending_failure?: string;
  pending_send_id?: string;
@@ -1372,6 +1391,7 @@ export interface UpdateConversationCustomerNameRequest {
 }
 
 export interface UpdateConversationEmailRecipientsRequest {
+  remove_cc_email?: string;
   primary_recipient_email?: string;
   primary_recipient_name?: string;
   cc_emails?: string[];

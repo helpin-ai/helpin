@@ -2,13 +2,19 @@
 
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { queryKeys } from '@/lib/queryKeys';
+import type { Workspace } from '@/lib/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  AutomationFlowsPage,
   defaultTemplateInputs,
   draftFromRule,
   serializeDraft,
   validateDraft,
   FlowRow,
+  flowAgentDirectory,
   flowActionSummary,
   flowDetailsSections,
   filterAutomationFlowsForSearch,
@@ -22,6 +28,11 @@ import {
 } from '../AutomationFlows';
 import type { AutomationRule, FlowTemplateManifest, GitRepository } from '@/lib/pmTypes';
 import type { AutomationInventoryItem } from '@/lib/types';
+
+vi.mock('@/components/automation/FlowBuilderDrawer', () => ({
+  FlowBuilderDrawer: ({ onSaved }: { onSaved: (id: string) => void }) =>
+    <button data-testid="save-reviewed-flow" onClick={() => onSaved('rule-1')}>Save reviewed flow</button>,
+}));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -93,13 +104,59 @@ function healthItem(overrides: Partial<AutomationInventoryItem['health']> = {}):
   };
 }
 
+const knownAgents = flowAgentDirectory([{ id: 'agent-1', name: 'Release Notes Writer agent' }], true);
+
+it('refreshes a fresh agent cache when the builder saves a flow', async () => {
+  const workspaceId = baseRule.workspace_id;
+  const previousWorkspace = useWorkspaceStore.getState().currentWorkspace;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(queryKeys.automation.agents(workspaceId), []);
+  client.setQueryData(queryKeys.automation.flows(workspaceId), []);
+  const pendingAgents = Promise.withResolvers<Response>();
+  const json = (value: unknown) => Response.json(value);
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input).split('?')[0];
+    if (path.endsWith('/automation/agents')) return pendingAgents.promise;
+    if (path.endsWith('/automation/flows')) return json([baseRule]);
+    if (path.endsWith('/settings')) return json({ teams: [], people: [], memberships: [], user_memberships: [] });
+    return json([]);
+  }));
+  try {
+    useWorkspaceStore.setState({ currentWorkspace: { id: workspaceId, name: 'Example', slug: 'example' } as Workspace });
+    render(<QueryClientProvider client={client}>
+      <AutomationFlowsPage search={{ trigger_type: 'github.release_published' }} onSearchChange={() => {}} />
+    </QueryClientProvider>);
+    await act(async () => { await vi.waitFor(() => expect(client.isFetching()).toBe(0)); });
+    const saveButton = container?.querySelector<HTMLButtonElement>('[data-testid="save-reviewed-flow"]');
+    expect(saveButton).toBeTruthy();
+    await act(async () => {
+      saveButton!.click();
+      await vi.waitFor(() => expect(client.getQueryData(queryKeys.automation.flows(workspaceId))).toEqual([baseRule]));
+    });
+    expect(container?.textContent).toContain(baseRule.name);
+    expect(container?.textContent).not.toContain('Missing agent');
+    expect(container?.textContent).not.toContain('Setup incomplete');
+    await act(async () => {
+      pendingAgents.resolve(json([{ id: 'agent-1', name: 'New release agent' }]));
+      await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    });
+    expect(container?.textContent).toContain('New release agent');
+  } finally {
+    act(() => root?.unmount());
+    root = null;
+    client.clear();
+    useWorkspaceStore.setState({ currentWorkspace: previousWorkspace });
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('FlowRow', () => {
   it('shows the flow identity and compact trigger-to-action logic', () => {
     render(
       <FlowRow
         rule={baseRule}
         statesById={new Map()}
-        agentNames={new Map([['agent-1', 'Release Notes Writer agent']])}
+        agentNames={knownAgents}
         canEdit={false}
         canRunNowAction={false}
         onEdit={() => {}}
@@ -133,7 +190,7 @@ describe('FlowRow', () => {
         <FlowRow
           rule={baseRule}
           statesById={new Map()}
-          agentNames={new Map([['agent-1', 'Release Notes Writer agent']])}
+          agentNames={knownAgents}
           canEdit={false}
           canRunNowAction={false}
           onEdit={() => {}}
@@ -150,9 +207,31 @@ describe('FlowRow', () => {
     }
   });
 
-  it('shows the finalized flow statuses', () => {
-    const agentNames = new Map([['agent-1', 'Release Notes Writer agent']]);
+  it('keeps a saved flow usable while the workspace agent list refreshes', () => {
+    const rule = { ...baseRule, trigger_type: 'cron', trigger_config: { schedule: '0 * * * *' } };
+    const props = {
+      rule,
+      statesById: new Map(),
+      canEdit: false,
+      canRunNowAction: true,
+      onEdit: vi.fn(),
+      onRunNow: vi.fn(),
+      onToggle: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    render(<FlowRow {...props} agentNames={flowAgentDirectory([], false)} />);
+    expect(container?.textContent).not.toContain('Missing agent');
+    expect(container?.textContent).not.toContain('Setup incomplete');
 
+    act(() => root?.render(<FlowRow {...props} agentNames={knownAgents} />));
+    expect(container?.textContent).toContain('Release Notes Writer agent');
+
+    act(() => root?.render(<FlowRow {...props} agentNames={flowAgentDirectory([], true)} />));
+    expect(container?.textContent).toContain('Missing agent');
+    expect(container?.textContent).toContain('Setup incomplete');
+  });
+
+  it('shows the finalized flow statuses', () => {
     const cases: Array<{ rule: AutomationRule; healthItem?: AutomationInventoryItem; expected: string }> = [
       { rule: baseRule, expected: 'Active' },
       { rule: { ...baseRule, enabled: false }, expected: 'Paused' },
@@ -166,7 +245,7 @@ describe('FlowRow', () => {
         <FlowRow
           rule={item.rule}
           statesById={new Map()}
-          agentNames={agentNames}
+          agentNames={knownAgents}
           healthItem={item.healthItem}
           canEdit={false}
           canRunNowAction={false}
@@ -194,7 +273,7 @@ describe('FlowRow', () => {
       <FlowRow
         rule={baseRule}
         statesById={new Map()}
-        agentNames={new Map([['agent-1', 'Release Notes Writer agent']])}
+        agentNames={knownAgents}
         canEdit={false}
         canRunNowAction={false}
         onEdit={() => {}}
@@ -212,7 +291,6 @@ describe('FlowRow', () => {
   });
 
   it('prioritizes current, paused, incomplete, scheduled, and trigger-driven states', () => {
-    const agentNames = new Map([['agent-1', 'Release Notes Writer agent']]);
     const cases: Array<{ rule: AutomationRule; healthItem?: AutomationInventoryItem; expected: string[]; absent?: string }> = [
       {
         rule: baseRule,
@@ -233,7 +311,7 @@ describe('FlowRow', () => {
         <FlowRow
           rule={item.rule}
           statesById={new Map()}
-          agentNames={agentNames}
+          agentNames={knownAgents}
           healthItem={item.healthItem}
           canEdit={false}
           canRunNowAction={false}
@@ -263,7 +341,7 @@ describe('FlowRow', () => {
       <FlowRow
         rule={baseRule}
         statesById={new Map()}
-        agentNames={new Map([['agent-1', 'Release Notes Writer agent']])}
+        agentNames={knownAgents}
         healthItem={healthItem({ last_seen_at: '2026-06-08T01:00:00Z', metrics: { total_runs: 7 } })}
         canEdit={false}
         canRunNowAction={false}
@@ -285,7 +363,7 @@ describe('FlowRow', () => {
       <FlowRow
         rule={baseRule}
         statesById={new Map()}
-        agentNames={new Map([['agent-1', 'Release Notes Writer agent']])}
+        agentNames={knownAgents}
         healthItem={healthItem({
           status: 'error',
           last_error_at: '2026-06-08T01:00:00Z',
@@ -320,10 +398,8 @@ describe('filterAutomationFlowsForSearch', () => {
 
 describe('flow row summaries', () => {
   it('separates trigger and action content for table-like rows', () => {
-    const agentNames = new Map([['agent-1', 'Release Notes Writer agent']]);
-
     expect(flowTriggerSummary(baseRule, new Map()).label).toBe('Release published');
-    expect(flowActionSummary(baseRule, new Map(), agentNames).label).toBe('Run Release Notes Writer agent');
+    expect(flowActionSummary(baseRule, new Map(), knownAgents).label).toBe('Run Release Notes Writer agent');
   });
 
   it('builds details sections with trigger, action, scope, instructions, and activity', () => {
@@ -336,7 +412,7 @@ describe('flow row summaries', () => {
         },
       },
       statesById: new Map(),
-      agentNames: new Map([['agent-1', 'Release Notes Writer agent']]),
+      agentNames: knownAgents,
       teamName: 'Docs',
       timezone: 'Asia/Karachi',
     });

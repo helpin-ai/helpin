@@ -360,7 +360,7 @@ func TestDocumentationSkillsDeclareExpectedGuidance(t *testing.T) {
 	cases := map[string][]string{
 		"public_help_doc_writing": {
 			"Write for customers and end users",
-			"Do not publish directly",
+			"use the publishing tool directly",
 			"Place the article in the most specific existing collection",
 		},
 		"api_reference_doc_writing": {

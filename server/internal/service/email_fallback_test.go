@@ -31,6 +31,8 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 type capturedPostmarkRequest struct {
 	From       string `json:"From"`
 	To         string `json:"To"`
+	CC         string `json:"Cc"`
+	BCC        string `json:"Bcc"`
 	Subject    string `json:"Subject"`
 	HtmlBody   string `json:"HtmlBody"`
 	TextBody   string `json:"TextBody"`

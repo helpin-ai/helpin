@@ -1,4 +1,8 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { HelpCircleIcon } from '@/lib/icons';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useInboxAliases } from '@/hooks/queries/useInboxAliases';
+import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useSupportEmailRoutes, useSupportEmailSenders } from '@/hooks/queries/useSupport';
@@ -15,16 +19,38 @@ function StatusBadge({ tone, children }: { tone: 'success' | 'warning'; children
 
 function SetupSection({
   title,
+  help,
   children,
   action,
 }: {
   title: string;
+  help?: string;
   children: ReactNode;
   action?: { label: string; href: string } | null;
 }) {
+  const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className="rounded-lg border p-4">
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h3 className="text-sm font-medium">
+        {help ? (
+          <Tooltip open={helpOpen} onOpenChange={setHelpOpen}>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex cursor-help items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setHelpOpen(true);
+                }}
+              >
+                {title}
+                <HelpCircleIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-64 text-xs leading-relaxed">{help}</TooltipContent>
+          </Tooltip>
+        ) : title}
+      </h3>
       <div className="mt-1 text-sm text-muted-foreground">{children}</div>
       {action && (
         <Button asChild variant="link" size="sm" className="mt-2 h-auto px-0">
@@ -60,6 +86,8 @@ export function TeamInboxChannelSetup({ workspaceId, mailboxId }: { workspaceId:
 
   const forwardingRoutes = getInboxForwardingRoutes(routesQuery.data ?? [], mailboxId);
   const unverifiedRoutes = forwardingRoutes.filter((route) => !route.forwarding_verified_at);
+  const aliasQuery = useInboxAliases(workspaceId);
+  const aliases = (aliasQuery.data || []).filter(alias => (alias.mailbox_id ?? null) === (mailboxId ?? null));
   const senderAddress = getInboxSenderAddress(sendersQuery.data ?? [], mailboxId);
   const senderVerified = senderAddress ? isSenderVerified(senderAddress.sender) : false;
 
@@ -137,12 +165,34 @@ export function TeamInboxChannelSetup({ workspaceId, mailboxId }: { workspaceId:
 
   return (
     <div className="space-y-3">
-      <SetupSection title="Email forwarding" action={forwarding.action}>
+      <SetupSection
+        title="Email forwarding"
+        help="Forward incoming messages from your existing email address to this Helpin inbox so your team can reply here."
+        action={forwarding.action}
+      >
         {forwarding.body}
       </SetupSection>
-      <SetupSection title="Sender address" action={sender.action}>
+      <SetupSection
+        title="Sender address"
+        help="The email address customers see in the From field when your team replies from this inbox."
+        action={sender.action}
+      >
         {sender.body}
       </SetupSection>
+      {aliasQuery.canManage && workspaceSlug && (
+        <SetupSection
+          title="Inbox aliases"
+          help="Other email addresses that reach this inbox. Helpin leaves them off customer replies across your workspace to prevent copies from coming back."
+          action={{
+            label: aliases.length ? 'Manage aliases' : 'Add alias',
+            href: inboxAliasSettingsHref(workspaceSlug, mailboxId, !aliases.length),
+          }}
+        >
+          {aliasQuery.isPending ? 'Loading aliases…' : aliasQuery.isError ? 'Could not load inbox aliases.' : aliases.length
+            ? <ul>{aliases.map(alias => <li key={alias.id} className="break-all">{alias.email}</li>)}</ul>
+            : 'Add other addresses customers use to reach this inbox.'}
+        </SetupSection>
+      )}
       {slack && (
         <SetupSection title="Slack channel" action={{ label: slack.channelName ? 'Manage Slack channel' : 'Connect Slack', href: slack.href }}>
           {slack.channelName
