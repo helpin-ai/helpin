@@ -1042,10 +1042,10 @@ export const MessageBubble = memo(function MessageBubble({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div
-                      className={`flow-root rounded-2xl border border-border/40 px-3.5 py-2 text-sm leading-relaxed [overflow-wrap:anywhere] ${
+                      className={`support-message-body flow-root rounded-2xl border border-border/40 px-3.5 py-2 [overflow-wrap:anywhere] ${
                         isCustomer
-                          ? `bg-muted text-foreground/85 dark:text-foreground ${isLastInGroup ? 'rounded-bl-sm' : ''}`
-                          : `bg-blue-50 text-foreground/85 dark:bg-[oklch(0.27_0.035_255)] dark:text-foreground ${isLastInGroup ? 'rounded-br-sm' : ''}`
+                          ? `bg-muted ${isLastInGroup ? 'rounded-bl-sm' : ''}`
+                          : `bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] ${isLastInGroup ? 'rounded-br-sm' : ''}`
                       } ${hasTableContent || (hasEmailBody && !renderEmailBodyAsForwardedText) ? 'overflow-hidden' : ''}`}
                     >
                       {hasEmailBody && !renderEmailBodyAsForwardedText ? (

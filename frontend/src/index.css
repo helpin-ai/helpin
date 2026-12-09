@@ -794,6 +794,7 @@
 /* Shared rich-text tone. Explicit semantic colors (links, code, mentions, etc.)
    continue to override this inherited default. */
 .rich-text-soft,
+.support-message-body,
 .pm-rich-text,
 .docs-editor-prose {
   --rich-text-soft-foreground: color-mix(in oklab, var(--foreground) 90%, transparent);
@@ -823,9 +824,10 @@
   }
 }
 
-/* Compact PM rich text: 0.9333rem resolves to approximately 14px at the
+/* Task descriptions and support replies: 0.9333rem resolves to approximately 14px at the
    app's 93.75% root scale, while 1.25rem resolves to 18.75px. */
-.pm-rich-text {
+.pm-rich-text,
+.support-message-body {
   font-size: 0.9333rem;
   line-height: 1.25rem;
 }
