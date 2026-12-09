@@ -829,8 +829,10 @@
   font-size: 0.9333rem;
   line-height: 1.25rem;
 }
-/* Support replies and task/epic descriptions use 13.9px Inter on a 22px line. */
+/* Task and epic descriptions, discussions, and support messages share the same body metrics. */
 .task-epic-description .pm-rich-text,
+.task-epic-comments .pm-rich-text,
+.conversation-body-text,
 .support-message-body {
   font-size: 0.9267rem;
   line-height: 1.4667rem;

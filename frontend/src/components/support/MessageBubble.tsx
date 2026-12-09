@@ -930,7 +930,7 @@ export const MessageBubble = memo(function MessageBubble({
                     </span>
                   </div>
                   {hasDisplayContent && (
-                    <div className="prose-chat inline text-sm leading-relaxed text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
+                    <div className="prose-chat inline conversation-body-text text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
                       <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
                     </div>
                   )}
@@ -944,7 +944,7 @@ export const MessageBubble = memo(function MessageBubble({
                       {investigationReport?.engineering && (
                         <details>
                           <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-amber-100">Engineering details</summary>
-                          <div className="prose-chat mt-2 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+                          <div className="prose-chat mt-2 conversation-body-text text-amber-900 dark:text-amber-200">
                             <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
                           </div>
                         </details>
