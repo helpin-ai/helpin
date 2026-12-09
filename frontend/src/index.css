@@ -824,17 +824,15 @@
   }
 }
 
-/* Task descriptions and support replies share a 14px body at the default app scale. */
-.pm-rich-text,
-.support-message-body {
-  font-size: 0.9333rem;
-}
+/* Task descriptions: 14px body at the default 93.75% app scale. */
 .pm-rich-text {
+  font-size: 0.9333rem;
   line-height: 1.25rem;
 }
+/* Support replies use Slack's message size: 15px on a 22px line at the default scale. */
 .support-message-body {
-  /* Preserve the original text-sm / leading-relaxed line spacing. */
-  line-height: calc(var(--text-sm) * var(--leading-relaxed));
+  font-size: 1rem;
+  line-height: 1.4667;
 }
 .pm-rich-text :where(p, ol, ul, li, blockquote, dl) {
   line-height: inherit;
