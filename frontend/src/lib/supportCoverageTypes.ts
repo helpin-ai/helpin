@@ -14,6 +14,9 @@ export type SupportCoverageGapStatus =
 // --- DTOs ---
 
 export interface SupportCoverageGapListItem {
+  follow_decision?: string
+  followed_at?: string
+  new_conversations?: number
   id: string
   workspace_id: string
   topic_id: string | null

@@ -148,6 +148,7 @@ func AutoMigrationModels() []any {
 		&model.SupportEvent{},
 		&model.SupportCoverageTopic{},
 		&model.SupportCoverageGap{},
+		&model.SupportImprovementFollow{},
 		&model.SupportGapEvidence{},
 		&model.SupportGapSuggestion{},
 		&model.SupportCoverageGapArticle{},

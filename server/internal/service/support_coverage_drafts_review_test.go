@@ -253,3 +253,26 @@ func TestCoverageDraftRejectsClosedLockedAndMalformedFixes(t *testing.T) {
 		})
 	}
 }
+
+func TestImprovementDraftFollowsOnlyWhenSaved(t *testing.T) {
+	svc, _, db := coverageDraftReviewFixture(t)
+	if err := db.AutoMigrate(&model.SupportImprovementFollow{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := svc.ApplyReviewedSuggestion(ctx, "ws", "proposal", "user", CoverageSuggestionReview{FollowAfterSave: true, Route: "create_article", TargetSpaceID: "missing"}); err == nil {
+		t.Fatal("draft saved to a missing space")
+	}
+	var n int64
+	count := func(want int64) {
+		t.Helper()
+		if err := db.Model(&model.SupportImprovementFollow{}).Where("workspace_id=? AND user_id=? AND gap_id=?", "ws", "user", "gap").Count(&n).Error; err != nil || n != want {
+			t.Fatalf("follow count %d want %d err %v", n, want, err)
+		}
+	}
+	count(0)
+	if err := svc.ApplyReviewedSuggestion(ctx, "ws", "proposal", "user", CoverageSuggestionReview{FollowAfterSave: true}); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+}

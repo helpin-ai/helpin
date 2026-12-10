@@ -16,6 +16,7 @@ var ErrCoverageDraftReview = repository.ErrCoverageDraftReview
 
 // CoverageSuggestionReview carries the proposal and destination approved by the reviewer.
 type CoverageSuggestionReview struct {
+	FollowAfterSave    bool            `json:"-"`
 	Route              string          `json:"route"`
 	TargetDocumentID   string          `json:"target_document_id"`
 	TargetSpaceID      string          `json:"target_space_id"`
@@ -58,6 +59,11 @@ func (s *SupportCoverageDraftService) ApplyReviewedSuggestion(ctx context.Contex
 			return fmt.Errorf("%w: unsupported save route", ErrCoverageDraftReview)
 		}
 		bound := s.bindReviewTransaction(tx, effects)
+		if review.FollowAfterSave {
+			if err := bound.coverageRepo.SetImprovementFollow(ctx, workspaceID, userID, suggestion.GapID, true, "watch"); err != nil {
+				return err
+			}
+		}
 		if suggestion.SuggestionType == model.SupportCoverageSuggestionCreateArticle {
 			if suggestion.TargetSpaceID == nil || *suggestion.TargetSpaceID == "" {
 				return fmt.Errorf("%w: choose a docs space", ErrCoverageDraftReview)

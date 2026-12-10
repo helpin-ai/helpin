@@ -424,6 +424,8 @@
 /api/support/coverage/v2/topics/{topicId}
 /api/support/email/image-proxy
 /api/support/imports
+/api/support/improvements/
+/api/support/improvements/{gapId}
 /api/support/inbox/attachments/policy
 /api/support/inbox/canned-responses
 /api/support/inbox/canned-responses/search

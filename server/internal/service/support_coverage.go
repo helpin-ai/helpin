@@ -459,3 +459,11 @@ func coverageTruncate(s string, maxLen int) string {
 	}
 	return s[:maxLen]
 }
+
+func (s *SupportCoverageService) SetImprovementFollow(ctx context.Context, workspaceID, userID, gapID string, follow bool, decision string) error {
+	return s.coverageRepo.SetImprovementFollow(ctx, workspaceID, userID, gapID, follow, decision)
+}
+
+func (s *SupportCoverageService) ResolveImprovement(ctx context.Context, workspaceID, userID, gapID string) error {
+	return s.coverageRepo.ResolveImprovement(ctx, workspaceID, userID, gapID)
+}

@@ -355,8 +355,19 @@ func (SupportCoverageGapPairDecision) TableName() string {
 
 // ─── DTOs ──────────────────────────────────────────────────────────────────
 
+// SupportImprovementFollow records when one reviewer started watching an item.
+type SupportImprovementFollow struct {
+	Decision    string    `gorm:"not null;default:watch"`
+	WorkspaceID string    `gorm:"type:uuid;primaryKey"`
+	UserID      string    `gorm:"type:uuid;primaryKey"`
+	GapID       string    `gorm:"type:uuid;primaryKey"`
+	FollowedAt  time.Time `gorm:"not null"`
+}
+
 // SupportCoverageGapFilter controls gap list queries.
 type SupportCoverageGapFilter struct {
+	ImprovementView     string `json:"-"`
+	ReviewerID          string `json:"-"`
 	Status              string `json:"status"`
 	GapKind             string `json:"gap_kind"`
 	GapCategory         string `json:"gap_category"`
@@ -373,6 +384,9 @@ type SupportCoverageGapFilter struct {
 
 // SupportCoverageGapListItem is a row in the gap inbox table.
 type SupportCoverageGapListItem struct {
+	FollowDecision   string     `json:"follow_decision,omitempty"`
+	FollowedAt       *time.Time `json:"followed_at,omitempty"`
+	NewConversations int        `json:"new_conversations,omitempty"`
 	SupportCoverageGap
 	TopicTitle       string  `json:"topic_title"`
 	CanonicalTitle   string  `json:"canonical_title"`

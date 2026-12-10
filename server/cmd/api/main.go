@@ -2189,6 +2189,9 @@ func main() {
 	}
 
 	// Set support event recorder on DocsHandler after handler creation.
+	improvementsPreview := handler.SupportImprovementsAccess{ReviewerEmail: cfg.SupportImprovementsReviewerEmail, LookupUser: userRepo.GetByID}
+	handlers.Workspace.ImprovementsPreview = improvementsPreview
+	handlers.SupportCoverage.ImprovementsPreview = improvementsPreview
 	handlers.Docs.SetSupportEventRecorder(supportEventRecorder)
 	handlers.Docs.SetAIRewriteService(service.NewDocsAIRewriteService(supportLLMProvider))
 	handlers.Docs.SetImageEditService(docsImageEditService)

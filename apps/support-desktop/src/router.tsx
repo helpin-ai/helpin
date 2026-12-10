@@ -228,6 +228,7 @@ const pmObjectiveRoute = webPageRoute('/w/$slug/pm/objectives/$objectiveId')
 const pmEpicRoute = webPageRoute('/w/$slug/pm/epics/$epicId')
 const pmSprintRoute = webPageRoute('/w/$slug/pm/sprints/$sprintId')
 // Without these, /support/coverage and /support/reports matched /support/$conversationId.
+const supportImprovementsRoute = webPageRoute('/w/$slug/support/improvements')
 const supportCoverageRoute = webPageRoute('/w/$slug/support/coverage')
 const supportReportsRoute = webPageRoute('/w/$slug/support/reports')
 
@@ -265,6 +266,7 @@ const routeTree = rootRoute.addChildren([
   pmObjectiveRoute,
   pmEpicRoute,
   pmSprintRoute,
+  supportImprovementsRoute,
   supportCoverageRoute,
   supportReportsRoute,
   chatSettingsRoute,
