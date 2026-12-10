@@ -6,6 +6,7 @@ export type FlowTargetMode = 'event' | 'task' | 'epic' | 'repository' | 'workspa
 export const FLOW_TARGET_MODES = new Set<string>(['event', 'task', 'epic', 'repository', 'workspace', 'crm_deal', 'crm_contact', 'crm_company']);
 
 export type AutomationActivitySearch = Partial<AutomationTriggerExecutionSearchPreset> & {
+  actor_id?: string;
   page?: number;
   execution_id?: string;
   run_id?: string;

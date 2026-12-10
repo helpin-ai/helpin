@@ -529,6 +529,7 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
                 />
               </section>
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={timeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter={activityFilter}
                 onTimelineFilterChange={setActivityFilter}
@@ -550,6 +551,7 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
           {activeTab === 'notes' && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={notesTimeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter="note"
                 onTimelineItemOpen={openTimelineSource}
@@ -576,6 +578,7 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
           {activeTab === 'calls' && (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <ActivityTimeline
+                members={assignableMembers}
                 timelineItems={callsTimeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter="call"
                 onTimelineItemOpen={openTimelineSource}

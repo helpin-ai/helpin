@@ -1507,12 +1507,22 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				}
 				if h.SupportReports != nil {
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/overview", h.SupportReports.Overview)
+					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/unanswered-questions", h.SupportReports.UnansweredQuestions)
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/conversations.csv", h.SupportReports.ExportConversations)
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/sla/conversations", h.SupportReports.SLAConversations)
 				}
 
 				// Docs coverage
 				if h.SupportCoverage != nil {
+					r.Route("/improvements", func(r chi.Router) {
+						r.Use(h.SupportCoverage.ImprovementsPreview.Require)
+						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
+						r.With(requirePerm(authorization.PermSupportRead)).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit)).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
+						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit)).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
+					})
 					r.Route("/coverage", func(r chi.Router) {
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/v2/topics", h.SupportCoverage.ListTopicsV2)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/v2/topics/{topicId}", h.SupportCoverage.GetTopicV2)

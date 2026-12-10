@@ -19,13 +19,14 @@ import (
 
 // SupportCoverageHandler handles docs coverage HTTP endpoints.
 type SupportCoverageHandler struct {
-	coverageSvc       *service.SupportCoverageService
-	eventSvc          *service.SupportEventService
-	draftSvc          *service.SupportCoverageDraftService
-	clusterRebuildSvc *service.SupportCoverageClusterRebuildService
-	coverageV2Svc     *service.SupportCoverageV2Service
-	debounceMu        sync.Mutex
-	debounce          map[string]time.Time
+	ImprovementsPreview SupportImprovementsAccess
+	coverageSvc         *service.SupportCoverageService
+	eventSvc            *service.SupportEventService
+	draftSvc            *service.SupportCoverageDraftService
+	clusterRebuildSvc   *service.SupportCoverageClusterRebuildService
+	coverageV2Svc       *service.SupportCoverageV2Service
+	debounceMu          sync.Mutex
+	debounce            map[string]time.Time
 }
 
 func (h *SupportCoverageHandler) SetCoverageV2Service(v2 *service.SupportCoverageV2Service) *SupportCoverageHandler {
@@ -475,6 +476,14 @@ func (h *SupportCoverageHandler) CreateArticleUpdateSuggestion(w http.ResponseWr
 
 // ApplySuggestion handles POST /api/support/coverage/suggestions/{suggestionId}/apply.
 func (h *SupportCoverageHandler) ApplySuggestion(w http.ResponseWriter, r *http.Request) {
+	h.applySuggestion(w, r, false)
+}
+
+func (h *SupportCoverageHandler) SaveImprovementDraft(w http.ResponseWriter, r *http.Request) {
+	h.applySuggestion(w, r, true)
+}
+
+func (h *SupportCoverageHandler) applySuggestion(w http.ResponseWriter, r *http.Request, follow bool) {
 	if h.draftSvc == nil {
 		writeError(w, http.StatusNotImplemented, "draft service not configured")
 		return
@@ -493,6 +502,7 @@ func (h *SupportCoverageHandler) ApplySuggestion(w http.ResponseWriter, r *http.
 	if req.Route == "" {
 		req.Route = req.SuggestionType
 	}
+	req.FollowAfterSave = follow
 	err := h.draftSvc.ApplyReviewedSuggestion(r.Context(), wsID, suggestionID, userID, req.CoverageSuggestionReview)
 	if err != nil {
 		if errors.Is(err, service.ErrCoverageDraftReview) {

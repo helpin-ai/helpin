@@ -523,7 +523,7 @@ function TaskDetailPanelBody({
   }, []);
 
   useEffect(() => {
-    const updates = updatesSummary.data;
+    const updates = updatesSummary.data?.pages[0];
     if (!updates?.high_water || updates.read_initialized || initializeUpdatesRead.isPending) return;
     initializeUpdatesRead.mutate(updates.high_water);
   }, [initializeUpdatesRead, updatesSummary.data]);

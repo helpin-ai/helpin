@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/base64"
 	"testing"
 	"time"
 
@@ -9,12 +10,12 @@ import (
 
 func TestTaskUpdateCursorRoundTrip(t *testing.T) {
 	want := time.Date(2026, time.August, 11, 12, 34, 56, 789, time.UTC)
-	cursor := encodeTaskUpdateCursor(want)
+	cursor := encodeTaskUpdateCursor(want, "activity:123")
 	got, err := decodeTaskUpdateCursor(cursor)
 	if err != nil {
 		t.Fatalf("decode cursor: %v", err)
 	}
-	if !got.Equal(want) {
+	if !got.Time.Equal(want) || got.ID != "activity:123" {
 		t.Fatalf("decoded time = %v, want %v", got, want)
 	}
 }
@@ -47,13 +48,11 @@ func TestNormalizeTaskStandingBriefOutput(t *testing.T) {
 	}
 }
 
-func TestIsCommentLifecycleActivity(t *testing.T) {
-	for _, action := range []string{"comment_created", "comment_updated", "block_commented"} {
-		if !isCommentLifecycleActivity(action) {
-			t.Fatalf("expected %q to be treated as comment lifecycle activity", action)
-		}
-	}
-	if isCommentLifecycleActivity("workflow_state_changed") {
-		t.Fatal("state changes must remain in the updates feed")
+func TestTaskUpdateLegacyCursor(t *testing.T) {
+	stamp := time.Now().UTC()
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(stamp.Format(time.RFC3339Nano)))
+	got, err := decodeTaskUpdateCursor(cursor)
+	if err != nil || !got.Time.Equal(stamp) || got.ID != "" {
+		t.Fatalf("legacy cursor: %+v, %v", got, err)
 	}
 }

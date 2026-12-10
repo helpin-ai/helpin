@@ -171,7 +171,15 @@ func (m *inboundBacklogMonitor) emailRecovered(ctx context.Context, backlog *mod
 			m.service.logger.ErrorContext(ctx, "reset inbound email backlog alert email", "error", err)
 		}
 	}
-	subject, textBody := inboundBacklogRecoveredEmail(m.service.appBaseURL, backlog)
+	repo := repository.NewSupportInboundJobRepository(m.service.convRepo.DB())
+	failed, err := repo.CountFailedEmailsForReview(ctx)
+	var failedForReview *int64
+	if err != nil {
+		m.service.logger.ErrorContext(ctx, "count failed emails for backlog recovery notice", "error", err)
+	} else {
+		failedForReview = &failed
+	}
+	subject, textBody := inboundBacklogRecoveredEmail(m.service.appBaseURL, backlog, failedForReview)
 	m.sendEmail(ctx, subject, textBody)
 }
 
@@ -207,25 +215,31 @@ func inboundBacklogDelayedEmail(appBaseURL string, backlog *model.InboundEmailBa
 	}
 	textBody = strings.Join([]string{
 		status,
-		"Postmark already accepted these emails, so it won't send them again. They are stored, and they'll be added to their conversations once processing resumes.",
+		"Helpin has stored these emails. Postmark won't send them again. Emails that fail permanently are kept for admin review.",
 		"What to check:\n- The API server logs for \"inbound processing failed\" or \"inbound worker failed\".\n- Email Diagnostics in the platform admin app, which shows the live count.",
 		"While emails stay stuck, this alert repeats at most once an hour. You'll get one more email when they clear.",
 	}, "\n\n")
 	return subject, textBody
 }
 
-func inboundBacklogRecoveredEmail(appBaseURL string, backlog *model.InboundEmailBacklog) (subject, textBody string) {
+func inboundBacklogRecoveredEmail(appBaseURL string, backlog *model.InboundEmailBacklog, failedForReview *int64) (subject, textBody string) {
 	site := inboundBacklogSite(appBaseURL)
-	subject = "Incoming email recovered on " + site
-	waiting := "Every accepted email has reached a conversation."
+	subject = "Incoming email delay cleared on " + site
+	waiting := "No incoming support emails are waiting for processing."
 	if backlog.Waiting > 0 {
 		waiting = fmt.Sprintf("%d waiting right now, none for longer than %d minutes.", backlog.Waiting, int(inboundBacklogAlertAfter/time.Minute))
 	}
-	textBody = strings.Join([]string{
-		fmt.Sprintf("Incoming support emails are reaching their conversations again on %s. %s", site, waiting),
-		"Email Diagnostics in the platform admin app shows the live count.",
-	}, "\n\n")
-	return subject, textBody
+	var review string
+	switch {
+	case failedForReview == nil:
+		review = "The failed email count is unavailable. Check Inbound email in the platform admin app."
+	case *failedForReview == 0:
+		review = "No failed emails are awaiting review on this site."
+	default:
+		subject += fmt.Sprintf(" (%d awaiting review)", *failedForReview)
+		review = fmt.Sprintf("Open Inbound email in the platform admin app to review failed emails (%d across the site).", *failedForReview)
+	}
+	return subject, waiting + "\n\n" + review
 }
 
 // inboundBacklogSite names the installation in alerts, so staging and

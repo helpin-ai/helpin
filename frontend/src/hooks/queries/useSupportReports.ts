@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryUtils'
 import { supportReportsService } from '@/lib/services/supportReportsService'
@@ -9,7 +9,29 @@ export function useSupportReportOverview(workspaceId: string, params: SupportRep
     queryKey: queryKeys.support.reportOverview(workspaceId, params),
     queryFn: () => supportReportsService.overview(workspaceId, params).then(unwrap),
     enabled: Boolean(workspaceId),
-    placeholderData: keepPreviousData,
+    // Keep the report visible during its minute refresh only within the same filter scope.
+    placeholderData: (data, previousQuery) => {
+      const prior = previousQuery?.queryKey[4] as SupportReportParams | undefined
+      if (
+        previousQuery?.queryKey[1] === workspaceId &&
+        prior?.from === params.from &&
+        prior.tz === params.tz &&
+        prior.mailboxIds.length === params.mailboxIds.length &&
+        prior.mailboxIds.every((id, index) => id === params.mailboxIds[index])
+      ) return data
+    },
+    staleTime: 60_000,
+  })
+}
+
+/** The overview already contains the first page. Fetch older questions on demand. */
+export function useOlderUnansweredQuestions(workspaceId: string, params: SupportReportParams, cursor?: string) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.support.reportUnansweredQuestions(workspaceId, params, cursor ?? ''),
+    queryFn: ({ pageParam }) => supportReportsService.unansweredQuestions(workspaceId, params, pageParam).then(unwrap),
+    initialPageParam: cursor ?? '',
+    getNextPageParam: (last) => last.next_cursor,
+    enabled: Boolean(workspaceId && cursor),
     staleTime: 60_000,
   })
 }

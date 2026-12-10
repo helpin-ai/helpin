@@ -52,6 +52,8 @@ export interface SupportReportTopic {
   conversations_created: number
   previous_conversations_created: number
   ai_involved: number
+  ai_resolved?: number
+  ai_handoffs?: number
   ai_resolution_rate: number | null
   ai_handoff_rate: number | null
   first_human_response: SupportReportDuration
@@ -169,5 +171,17 @@ export interface SupportReportHelpAssistant {
   failed: number
   helpful: number
   not_helpful: number
-  unanswered: { question: string; asked_at: string }[]
+  unanswered: SupportReportUnansweredQuestion[]
+  unanswered_next_cursor?: string
+}
+
+export interface SupportReportUnansweredQuestion {
+  question: string
+  asked_at: string
+  count?: number
+}
+
+export interface SupportReportUnansweredPage {
+  data: SupportReportUnansweredQuestion[]
+  next_cursor?: string
 }

@@ -70,7 +70,7 @@ func (r *PMTaskRepository) ApplyTriageLabels(ctx context.Context, scope PMTriage
 			if result.RowsAffected == 0 {
 				continue
 			}
-			metadata, err := json.Marshal(map[string]string{"provider": "typesafe", "assessment_id": assessmentID, "source": "pm_triage", "label_name": label.Name})
+			metadata, err := json.Marshal(map[string]string{"provider": "typesafe", "assessment_id": assessmentID, "source": "pm_triage", "label_name": label.Name, "new_label": label.Name})
 			if err != nil {
 				return err
 			}

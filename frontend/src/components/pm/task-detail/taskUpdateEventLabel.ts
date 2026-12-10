@@ -1,5 +1,6 @@
 import type { AgentPresetKey, AgentRun, TaskUpdateEntry } from '@/lib/pmTypes';
 import { getAgentRunDisplayStatus } from '@/components/pm/agentRunConstants';
+import { activityReferenceId, readableTaskAction, taskActionValues } from '@/components/pm/activityValues';
 import { truncateText } from '@/lib/utils';
 
 export interface TaskUpdateAgentPresentation {
@@ -178,7 +179,11 @@ export function taskUpdateAgentPresentation(
 
   const run = entry.agent_run ?? linkedRun;
   const agentName = readableAgentName(entry);
-  const automated = runTriggerSource(run) === 'automation_rule';
+  const action = normalizeRunAction(entry.activity?.new_value ?? 'updated');
+  const source = metadataString(entry, 'trigger_source') || runTriggerSource(run);
+  // A run's trigger identifies its launch. Later approvals, notes and cancellations have their own actor.
+  const lifecycle = isRunEntry || ['started', 'completed', 'failed'].includes(action);
+  const automated = source === 'automation_rule' && lifecycle;
   const runId = entry.agent_run?.id || metadataString(entry, 'run_id') || undefined;
   const detail = isRunActivity && normalizeRunAction(entry.activity?.new_value ?? '') === 'note_added'
     ? metadataString(entry, 'note_snippet') || undefined
@@ -191,8 +196,8 @@ export function taskUpdateAgentPresentation(
     title: isRunEntry
       ? lifecycleTitle(entry.agent_run!, agentName, automated)
       : automated
-        ? automatedActivityTitle(normalizeRunAction(entry.activity?.new_value ?? 'updated'), agentName)
-        : activityTitle(normalizeRunAction(entry.activity?.new_value ?? 'updated'), agentName, readableActorName(entry)),
+        ? automatedActivityTitle(action, agentName)
+        : activityTitle(action, agentName, readableActorName(entry)),
     detail,
     automated,
   };
@@ -200,14 +205,7 @@ export function taskUpdateAgentPresentation(
 
 export function taskUpdateEventLabel(entry: TaskUpdateEntry, linkedRun?: AgentRun) {
   const agentPresentation = taskUpdateAgentPresentation(entry, linkedRun);
-  if (agentPresentation) {
-    if (agentPresentation.automated) return agentPresentation.title;
-    const action = normalizeRunAction(entry.activity?.new_value ?? '');
-    if (entry.kind === 'change') {
-      return activityTitle(action || 'updated', agentPresentation.agentName, readableActorName(entry));
-    }
-    return agentPresentation.title;
-  }
+  if (agentPresentation) return agentPresentation.title;
   if (entry.kind === 'git' && entry.git_link) {
     if (entry.git_link.pr_number) return `Pull request #${entry.git_link.pr_number} · ${entry.git_link.pr_status ?? 'linked'}`;
     if (entry.git_link.commit_sha) return `Commit ${entry.git_link.commit_sha.slice(0, 7)} linked`;
@@ -229,17 +227,59 @@ export function taskUpdateEventLabel(entry: TaskUpdateEntry, linkedRun?: AgentRu
     if (activity.action.endsWith('_added') || removed) return `${removed ? 'Removed' : 'Added'} ${field} ${value}`;
     return sentenceCase(`${field} changed${oldLabel && newLabel ? ` · ${oldLabel} → ${newLabel}` : newLabel ? ` to ${newLabel}` : ''}`);
   }
+  if (field === 'workflow_state_id' && newLabel) {
+    return oldLabel && oldLabel !== newLabel
+      ? `Moved this task from ${oldLabel} to ${newLabel}`
+      : `Moved this task to ${newLabel}`;
+  }
   if (field.endsWith('_id') || field.endsWith('_ids')) {
     // Legacy events often already contain a readable action. Never replace
     // it with the raw foreign keys retained in the audit record.
-    if (activity.action.includes(' ') && !/[0-9a-f]{8}-[0-9a-f-]{27,}/i.test(activity.action)) return sentenceCase(activity.action);
+    if (activity.action.includes(' ') && !activityReferenceId.test(activity.action)) return sentenceCase(activity.action);
     const name = field.replace(/_ids?$/, '').replace(/_/g, ' ');
+    if (oldLabel && !activity.new_value) return `Cleared ${name} · ${oldLabel}`;
     return sentenceCase(`${name} changed${oldLabel && newLabel ? ` · ${oldLabel} → ${newLabel}` : newLabel ? ` to ${newLabel}` : ''}`);
   }
-  if (activity.field_name && activity.new_value) {
-    return sentenceCase(`${activity.field_name.replace(/_/g, ' ')} changed${activity.old_value ? ` · ${activity.old_value} → ${activity.new_value}` : ` to ${activity.new_value}`}`);
+  if (field === 'name' && activity.new_value) {
+    return activity.old_value ? `Renamed this task from “${activity.old_value}” to “${activity.new_value}”` : `Renamed this task to “${activity.new_value}”`;
   }
-  return sentenceCase(activity.action.replace(/_/g, ' '));
+  if (field === 'description') return 'Updated the description';
+  if (activity.field_name && activity.new_value) {
+    const fieldLabel = activity.field_name.replace(/_/g, ' ');
+    const before = oldLabel || activity.old_value;
+    const after = newLabel || activity.new_value;
+    if (activityReferenceId.test(after) || (before && activityReferenceId.test(before))) return sentenceCase(`updated ${fieldLabel}`);
+    return sentenceCase(`${fieldLabel} changed${before ? ` · ${before} → ${after}` : ` to ${after}`}`);
+  }
+  return sentenceCase(readableTaskAction(activity.action.includes(' ') ? activity.action : activity.action.replace(/_/g, ' ')));
+}
+
+export function taskChangePresentation(entry: TaskUpdateEntry) {
+  const activity = entry.activity;
+  const label = taskUpdateEventLabel(entry);
+  if (!activity) return { label, emphasizedValues: [] };
+  const triaged = activity.metadata?.source === 'pm_triage';
+  const actor = triaged ? undefined : entry.actor;
+  const actorName = triaged ? 'Triage' : readableActorName(entry)
+    || (activity.actor_id ? 'Unknown user' : 'System');
+  const oldLabel = metadataString(entry, 'old_label');
+  const newLabel = metadataString(entry, 'new_label');
+  const values = [actorName, oldLabel, newLabel, ...taskActionValues(activity.action)];
+  if (activity.field_name === 'description') values.push('description');
+  if (activity.field_name === 'delivery_target' && activity.new_value) values.push(deliveryTargetLabel(activity.new_value));
+  if (activity.field_name && !/(_ids?$|^(description|label|owner|follower)$)/.test(activity.field_name)) {
+    values.push(activity.old_value ?? '', activity.new_value ?? '');
+  }
+  // Flow actions already include the rule name as their subject.
+  if (!actor && /^Flow '.+' /.test(label)) {
+    return { label, emphasizedValues: [label.slice(6, label.lastIndexOf("'"))] };
+  }
+  const actionFirst = /^(added|removed|moved|created|assigned|set|cleared|changed|renamed|updated|marked|unblocked|archived|reordered|made)\b/i.test(label);
+  return {
+    label: actionFirst ? `${actorName} ${label[0].toLowerCase()}${label.slice(1)}` : `${actorName} · ${label}`,
+    humanActor: actor,
+    emphasizedValues: values,
+  };
 }
 
 export function filterRedundantAgentLifecycleEntries(entries: TaskUpdateEntry[]) {

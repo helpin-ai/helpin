@@ -1,5 +1,6 @@
+import { QuietTextAction } from '@/components/design-system/quiet';
 import { SlackSourceLabel } from '@/components/support/SlackMessageSource';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GitBranchIcon, Loading01Icon } from '@/lib/icons';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CommentThread } from '@/components/pm/CommentThread';
@@ -7,7 +8,7 @@ import { UpdateActivityRow } from '@/components/pm/UpdateActivityRow';
 import { useMarkTaskUpdatesRead, useTaskUpdates } from '@/hooks/queries';
 import type { AssignableMember, WorkspaceTeam } from '@/lib/types';
 import type { AgentRun, CommentWithAuthor, TaskUpdateEntry, TaskUpdateFilter } from '@/lib/pmTypes';
-import { filterRedundantAgentLifecycleEntries, taskUpdateAgentPresentation, taskUpdateEventLabel } from './taskUpdateEventLabel';
+import { filterRedundantAgentLifecycleEntries, taskChangePresentation, taskUpdateAgentPresentation, taskUpdateEventLabel } from './taskUpdateEventLabel';
 
 interface TaskUpdatesViewProps {
   workspaceId: string;
@@ -41,20 +42,19 @@ function TaskSystemUpdateRow({
   onOpenDelivery: (runId?: string) => void;
 }) {
   const agentActivity = taskUpdateAgentPresentation(entry, linkedRun);
-  const label = agentActivity?.title ?? taskUpdateEventLabel(entry, linkedRun);
+  const change = !agentActivity && entry.kind === 'change' ? taskChangePresentation(entry) : undefined;
+  const label = agentActivity?.title ?? change?.label ?? taskUpdateEventLabel(entry, linkedRun);
   const fromSlack = entry.activity?.metadata?.via === 'slack';
   const sourceName = entry.activity?.metadata?.mcp_client_name;
   const clientName = typeof sourceName === 'string' ? sourceName : undefined;
-  const hasSource = fromSlack || !!clientName;
-  const showActor = hasSource || (agentActivity && !agentActivity.automated && entry.kind === 'change');
-  const humanActor = showActor ? entry.actor : undefined;
+  const humanActor = agentActivity && !agentActivity.automated && entry.kind === 'change' ? entry.actor : change?.humanActor;
   const humanActorName = humanActor?.full_name?.trim() || humanActor?.email?.trim() || '';
   return (
     <div>
       <UpdateActivityRow
-        label={hasSource && humanActorName ? `${humanActorName} · ${label}` : label}
+        label={label}
         occurredAt={entry.occurred_at}
-        emphasizedValues={[humanActorName, agentActivity?.agentName ?? '']}
+        emphasizedValues={change?.emphasizedValues ?? [humanActorName, agentActivity?.agentName ?? '', entry.git_link?.branch ?? '', entry.git_link?.pr_number ? `#${entry.git_link.pr_number}` : '']}
         detail={agentActivity?.detail}
         clientName={clientName}
         humanActor={humanActor}
@@ -69,10 +69,17 @@ function TaskSystemUpdateRow({
 }
 
 export function TaskUpdatesView(props: TaskUpdatesViewProps) {
+  const revealLinkedComment = useCallback((element: HTMLDivElement | null) => {
+    if (element && window.location.hash === '#' + element.id) {
+      element.scrollIntoView({ block: 'center' });
+    }
+  }, []);
   const [filter, setFilter] = useState<TaskUpdateFilter>('all');
   const updatesQuery = useTaskUpdates(props.workspaceId, props.taskId, filter);
   const markRead = useMarkTaskUpdatesRead(props.workspaceId, props.taskId);
-  const data = updatesQuery.data;
+  const pages = updatesQuery.data?.pages;
+  const data = pages?.[0];
+  const loaded = useMemo(() => pages?.flatMap(page => page.data) ?? [], [pages]);
 
   useEffect(() => {
     if (!data?.high_water || markRead.isPending) return;
@@ -81,7 +88,7 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
 
   const entries = useMemo(() => {
     const systemEntries = filterRedundantAgentLifecycleEntries(
-      (data?.data ?? []).filter((entry) => entry.kind !== 'comment'),
+      loaded.filter((entry) => entry.kind !== 'comment'),
     );
     const commentEntries: TaskUpdateEntry[] = filter === 'changes' ? [] : props.comments.map((comment) => ({
       id: `comment:${comment.comment.id}`,
@@ -91,12 +98,12 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
       comment,
     }));
     return [...systemEntries, ...commentEntries].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
-  }, [data?.data, filter, props.comments]);
+  }, [loaded, filter, props.comments]);
   const agentRunsById = useMemo(() => new Map(
-    (data?.data ?? [])
+    loaded
       .filter((entry): entry is TaskUpdateEntry & { agent_run: AgentRun } => entry.kind === 'agent_run' && !!entry.agent_run)
       .map((entry) => [entry.agent_run.id, entry.agent_run]),
-  ), [data?.data]);
+  ), [loaded]);
 
   const updateSingleComment = (commentId: string, next: CommentWithAuthor[]) => {
     const replacement = next.find((item) => item.comment.id === commentId);
@@ -139,12 +146,12 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
 
       {updatesQuery.isLoading ? (
         <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loading01Icon className="h-4 w-4 animate-spin" />Loading updates…</div>
-      ) : entries.length === 0 ? (
+      ) : entries.length === 0 && !updatesQuery.isError ? (
         <p className="py-8 text-sm text-muted-foreground">No updates yet.</p>
       ) : (
         <div className="min-w-0 divide-y divide-border/50 overflow-hidden">
           {entries.map((entry) => entry.kind === 'comment' && entry.comment ? (
-            <div key={entry.id} className="py-2">
+            <div key={entry.id} id={`comment-${entry.comment.comment.id}`} ref={revealLinkedComment} className="scroll-mt-12 py-2 target:bg-muted/50">
               <CommentThread
                 workspaceId={props.workspaceId}
                 entityType="task"
@@ -168,6 +175,12 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
             />
           ))}
         </div>
+      )}
+      {updatesQuery.isError && <p role="alert" className="text-sm text-destructive">Couldn’t load updates. <QuietTextAction onClick={() => void (updatesQuery.isFetchNextPageError ? updatesQuery.fetchNextPage() : updatesQuery.refetch())}>Retry</QuietTextAction></p>}
+      {filter !== 'discussion' && updatesQuery.hasNextPage && !updatesQuery.isFetchNextPageError && (
+        <QuietTextAction disabled={updatesQuery.isFetching} onClick={() => void updatesQuery.fetchNextPage()}>
+          {updatesQuery.isFetchingNextPage ? 'Loading…' : 'Show earlier updates'}
+        </QuietTextAction>
       )}
     </div>
   );

@@ -1,13 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pmTaskService } from '@/lib/services/pmTaskService';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrap } from '@/lib/queryUtils';
 import type { TaskUpdateFilter } from '@/lib/pmTypes';
 
 export function useTaskUpdates(workspaceId: string, taskId: string, filter: TaskUpdateFilter) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.pm.taskUpdates(workspaceId, taskId, filter),
-    queryFn: async () => unwrap(await pmTaskService.listUpdates(workspaceId, taskId, filter)),
+    initialPageParam: '',
+    queryFn: async ({ pageParam }) => unwrap(await pmTaskService.listUpdates(workspaceId, taskId, filter, pageParam)),
+    getNextPageParam: page => page.next_cursor || undefined,
     enabled: !!workspaceId && !!taskId,
   });
 }

@@ -80,6 +80,10 @@ func (s *PMActivityService) log(ctx context.Context, workspaceID, entityType, en
 		rawMetadata = bytes
 	}
 
+	// Automation workers use the literal "system" as a service identity.
+	if actorID != nil && *actorID == "system" {
+		actorID = nil
+	}
 	entry := &model.PMActivityLog{
 		WorkspaceID: workspaceID,
 		EntityType:  entityType,

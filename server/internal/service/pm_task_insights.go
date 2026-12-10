@@ -19,7 +19,6 @@ import (
 const (
 	taskUpdatesDefaultLimit    = 50
 	taskUpdatesMaxLimit        = 100
-	taskInsightsSourceLimit    = 100
 	taskStandingBriefVersion   = "v1"
 	taskStandingBriefMaxTokens = 1200
 )
@@ -95,26 +94,35 @@ func (s *PMTaskInsightsService) ListUpdates(ctx context.Context, workspaceID, ta
 		limit = taskUpdatesMaxLimit
 	}
 
-	entries, err := s.loadUpdateEntries(ctx, workspaceID, taskID)
+	var before taskUpdateCursor
+	if cursor != "" {
+		position, err := decodeTaskUpdateCursor(cursor)
+		if err != nil {
+			return nil, fmt.Errorf("invalid updates cursor")
+		}
+		before = position
+	}
+	entries, err := s.loadUpdateEntries(ctx, workspaceID, taskID, before, limit+1, filter)
 	if err != nil {
 		return nil, err
-	}
-	highWater := time.Time{}
-	for _, entry := range entries {
-		if entry.OccurredAt.After(highWater) {
-			highWater = entry.OccurredAt
-		}
 	}
 	readState, err := s.insightsRepo.GetReadState(ctx, workspaceID, taskID, userID)
 	if err != nil {
 		return nil, err
 	}
-	unread := 0
-	if readState != nil {
-		for _, entry := range entries {
-			if entry.OccurredAt.After(readState.SeenThrough) && !taskUpdateAuthoredBy(entry, userID) {
-				unread++
-			}
+	highWater, unread, err := s.activityRepo.TaskChangeSummary(ctx, workspaceID, taskID, userID, readState)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Kind == model.TaskUpdateKindChange {
+			continue
+		}
+		if entry.OccurredAt.After(highWater) {
+			highWater = entry.OccurredAt
+		}
+		if readState != nil && entry.OccurredAt.After(readState.SeenThrough) && !taskUpdateAuthoredBy(entry, userID) {
+			unread++
 		}
 	}
 
@@ -124,11 +132,9 @@ func (s *PMTaskInsightsService) ListUpdates(ctx context.Context, workspaceID, ta
 		entries = filterTaskUpdateEntries(entries, func(entry model.TaskUpdateEntry) bool { return entry.Kind != model.TaskUpdateKindComment })
 	}
 	if cursor != "" {
-		before, err := decodeTaskUpdateCursor(cursor)
-		if err != nil {
-			return nil, fmt.Errorf("invalid updates cursor")
-		}
-		entries = filterTaskUpdateEntries(entries, func(entry model.TaskUpdateEntry) bool { return entry.OccurredAt.Before(before) })
+		entries = filterTaskUpdateEntries(entries, func(entry model.TaskUpdateEntry) bool {
+			return entry.OccurredAt.Before(before.Time) || (entry.OccurredAt.Equal(before.Time) && entry.ID < before.ID)
+		})
 	}
 
 	response := &model.TaskUpdatesResponse{
@@ -139,7 +145,7 @@ func (s *PMTaskInsightsService) ListUpdates(ctx context.Context, workspaceID, ta
 	}
 	if len(entries) > limit {
 		response.Data = entries[:limit]
-		response.NextCursor = encodeTaskUpdateCursor(entries[limit-1].OccurredAt)
+		response.NextCursor = encodeTaskUpdateCursor(entries[limit-1].OccurredAt, entries[limit-1].ID)
 	} else {
 		response.Data = entries
 	}
@@ -157,14 +163,17 @@ func (s *PMTaskInsightsService) UpdateReadState(ctx context.Context, workspaceID
 	return s.insightsRepo.AdvanceReadState(ctx, workspaceID, taskID, userID, seenThrough, req.InitializeOnly)
 }
 
-func (s *PMTaskInsightsService) loadUpdateEntries(ctx context.Context, workspaceID, taskID string) ([]model.TaskUpdateEntry, error) {
+func (s *PMTaskInsightsService) loadUpdateEntries(ctx context.Context, workspaceID, taskID string, before taskUpdateCursor, limit int, filter string) ([]model.TaskUpdateEntry, error) {
 	comments, err := s.commentRepo.List(ctx, "task", taskID)
 	if err != nil {
 		return nil, err
 	}
-	activity, _, err := s.activityRepo.List(ctx, "task", taskID, model.PMPagination{Page: 1, PerPage: taskInsightsSourceLimit})
-	if err != nil {
-		return nil, err
+	var activity []model.ActivityLogEntry
+	if filter != model.TaskUpdateFilterDiscussion {
+		activity, err = s.activityRepo.ListTaskChanges(ctx, workspaceID, taskID, before.Time, before.ID, limit)
+		if err != nil {
+			return nil, err
+		}
 	}
 	runs, err := s.agentRunRepo.ListByTarget(ctx, workspaceID, "task", taskID)
 	if err != nil {
@@ -198,9 +207,6 @@ func (s *PMTaskInsightsService) loadUpdateEntries(ctx context.Context, workspace
 	}
 	for i := range activity {
 		item := activity[i]
-		if isCommentLifecycleActivity(item.Activity.Action) {
-			continue
-		}
 		entries = append(entries, model.TaskUpdateEntry{
 			ID: "activity:" + item.Activity.ID, Kind: model.TaskUpdateKindChange,
 			OccurredAt: item.Activity.CreatedAt, Actor: item.Actor, Activity: &item.Activity,
@@ -233,10 +239,6 @@ func (s *PMTaskInsightsService) loadUpdateEntries(ctx context.Context, workspace
 	return entries, nil
 }
 
-func isCommentLifecycleActivity(action string) bool {
-	return strings.HasPrefix(action, "comment_") || action == "block_commented"
-}
-
 func taskUpdateAuthoredBy(entry model.TaskUpdateEntry, userID string) bool {
 	if entry.Actor != nil && entry.Actor.ID == userID {
 		return true
@@ -254,16 +256,24 @@ func filterTaskUpdateEntries(entries []model.TaskUpdateEntry, keep func(model.Ta
 	return filtered
 }
 
-func encodeTaskUpdateCursor(value time.Time) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(value.UTC().Format(time.RFC3339Nano)))
+type taskUpdateCursor struct {
+	Time time.Time
+	ID   string
 }
 
-func decodeTaskUpdateCursor(value string) (time.Time, error) {
+func encodeTaskUpdateCursor(value time.Time, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(value.UTC().Format(time.RFC3339Nano) + "|" + id))
+}
+
+func decodeTaskUpdateCursor(value string) (taskUpdateCursor, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil {
-		return time.Time{}, err
+		return taskUpdateCursor{}, err
 	}
-	return time.Parse(time.RFC3339Nano, string(decoded))
+	// Previously issued cursors contain only a timestamp and exclude ties.
+	stamp, id, _ := strings.Cut(string(decoded), "|")
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	return taskUpdateCursor{Time: at, ID: id}, err
 }
 
 func (s *PMTaskInsightsService) GetStandingBrief(ctx context.Context, workspaceID, taskID string) (*model.TaskStandingBriefResponse, error) {

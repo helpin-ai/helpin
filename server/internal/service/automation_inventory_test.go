@@ -744,6 +744,7 @@ func TestAutomationActivityResolvesTargetDisplayInfo(t *testing.T) {
 		)`,
 		`CREATE TABLE pm_epics (
 			id TEXT PRIMARY KEY,
+			team_id TEXT,
 			workspace_id TEXT NOT NULL,
 			name TEXT NOT NULL,
 			health TEXT NOT NULL DEFAULT 'none',
@@ -981,6 +982,7 @@ func TestAutomationActivityResolvesTargetDisplayInfo(t *testing.T) {
 		repository.NewDocsDocumentRepository(db),
 		repository.NewSupportConversationRepository(db),
 		repository.NewCRMContactRepository(db),
+		repository.NewCRMCompanyRepository(db),
 		repository.NewCRMDealRepository(db),
 		repository.NewGitRepositoryRepository(db),
 		repository.NewSupportCoverageRepository(db),

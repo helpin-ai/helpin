@@ -1,13 +1,12 @@
-import { flowConditionOutcomeLabel } from '@/components/automation/FlowSemanticConditionField';
+import { ActivityRunResults } from './ActivityWorkLinks';
+import { ActivityColumnsMenu, AutomationActivityTable, useActivityColumns } from './AutomationActivityTable';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   ArrowReloadHorizontalIcon,
-  ArrowUpRight01Icon,
   ArrowLeft02Icon,
-  BotIcon,
   Cancel01Icon,
   FilterHorizontalIcon,
   Loading01Icon,
@@ -17,10 +16,6 @@ import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AutomationShell } from '@/components/automation/AutomationShell';
 import { QuietEmptyState, QuietMetricBlock, QuietMetricGrid, QuietTextAction } from '@/components/design-system/quiet';
 import { CodingSessionDrawer } from '@/components/pm/CodingSession/CodingSessionDrawer';
-import { openEpicRoute } from '@/components/pm/epic-detail/epicRouteNavigation';
-import { ACTIVE_RUN_STATUSES, getAgentRunDisplayStatus, isPausedAgentRun } from '@/components/pm/agentRunConstants';
-import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
-import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,71 +29,19 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useAgents, useAutomationActivity, useAutomationOverview, useAutomationTriggerCatalog, useWorkspaceAccess, usePermissions } from '@/hooks/queries';
+import { useAgents, useActivityPages, useWorkspaceMembers, useAutomationOverview, useAutomationTriggerCatalog, useWorkspaceAccess, usePermissions } from '@/hooks/queries';
 import { useTitle } from '@/hooks/useTitle';
-import { buildAutomationFlowsPath } from '@/lib/automationUi';
+import { buildAutomationFlowsPath, type AutomationActivitySearch } from '@/lib/automationUi';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrap } from '@/lib/queryUtils';
 import { automationService } from '@/lib/services/automationService';
-import type { Agent, AgentRun } from '@/lib/pmTypes';
 import type {
   AutomationInventoryItem,
-  AutomationTriggerExecutionFilters,
   AutomationTriggerExecutionListItem,
 } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import {
-  buildActivityTargetPresentation,
-  buildExecutionMetadataPresentation,
-  buildExecutionTargetPresentation,
-  formatAttentionWaitDuration,
-  normalizeActivityTargetType,
-  type ActivityTargetPresentation,
-} from './automationActivityRunPresentation';
-
-export type AutomationActivitySearch = {
-  page?: number;
-  execution_id?: string;
-  agent_id?: string;
-  binding_id?: string;
-  trigger_type?: string;
-  status?: string;
-  source?: string;
-  reference_id?: string;
-  run_id?: string;
-  fired_after?: string;
-  fired_before?: string;
-};
-
-const EXECUTIONS_PER_PAGE = 25;
-
-const SHORT_STATUS_LABELS: Record<string, string> = {
-  completed: 'Completed',
-  failed: 'Failed',
-  running: 'Running',
-  queued: 'Queued',
-  paused: 'Paused',
-  awaiting_approval: 'Needs approval',
-  awaiting_input: 'Needs input',
-  awaiting_auth: 'Needs sign-in',
-  cancelled: 'Cancelled',
-  skipped: 'Skipped',
-};
-
-const STATUS_STYLES: Record<string, string> = {
-  completed: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  failed: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400',
-  running: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
-  queued: 'border-border/70 bg-muted/40 text-muted-foreground',
-  paused: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  awaiting_approval: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  awaiting_input: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  awaiting_auth: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  cancelled: 'border-border/70 bg-muted/40 text-muted-foreground',
-  skipped: 'border-border/70 bg-muted/40 text-muted-foreground',
-};
+import { activityTriggerNames, formatDuration, startOfDay } from './automationActivityRunPresentation';
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'queued', label: 'Queued' },
@@ -128,7 +71,7 @@ const DATE_FILTER_OPTIONS = [
   { value: '365d', label: 'Last 12 months' },
 ];
 
-type ActivityFilterKey = 'status' | 'reference_id' | 'agent_id' | 'source' | 'trigger_type' | 'binding_id' | 'date';
+type ActivityFilterKey = 'status' | 'reference_id' | 'actor_id' | 'agent_id' | 'source' | 'trigger_type' | 'binding_id' | 'date';
 type ActivityFilterState = Partial<Record<ActivityFilterKey, string[]>>;
 
 interface ActivityFilterOption {
@@ -185,7 +128,8 @@ function ActivityFilterValueSelect({
                 return (
                   <CommandItem
                     key={option.value}
-                    value={option.label}
+                    value={option.value}
+                    keywords={[option.label]}
                     onSelect={() => {
                       onToggle(option.value);
                       if (definition.singleSelect) setOpen(false);
@@ -313,7 +257,8 @@ function ActivityFilterTrigger({
                   return (
                     <CommandItem
                       key={option.value}
-                      value={option.label}
+                      value={option.value}
+                      keywords={[option.label]}
                       onSelect={() => {
                         onToggle(selectedDefinition.key, option.value);
                         if (selectedDefinition.singleSelect) {
@@ -373,69 +318,9 @@ function ActivityFilterTrigger({
   );
 }
 
-function relativeTime(isoString?: string): string {
-  if (!isoString) return '';
-  const diff = Date.now() - new Date(isoString).getTime();
-  if (Number.isNaN(diff) || diff < 0) return '';
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return 'Yesterday';
-  return `${days}d ago`;
-}
-
-function formatShortDate(isoString?: string) {
-  if (!isoString) return '\u2014';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '\u2014';
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function formatDuration(startIso?: string, endIso?: string) {
-  if (!startIso || !endIso) return '\u2014';
-  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
-  if (Number.isNaN(ms) || ms < 0) return '\u2014';
-  const totalSecs = Math.floor(ms / 1000);
-  if (totalSecs < 60) return `${totalSecs}s`;
-  const mins = Math.floor(totalSecs / 60);
-  const secs = totalSecs % 60;
-  if (mins < 60) return `${mins}m ${secs.toString().padStart(2, '0')}s`;
-  const hours = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  return `${hours}h ${remMins.toString().padStart(2, '0')}m`;
-}
-
 function trimFilterValue(value?: string) {
   const trimmed = value?.trim();
   return trimmed || undefined;
-}
-
-function startOfDay(isoString?: string) {
-  if (!isoString) return '';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '';
-  date.setHours(0, 0, 0, 0);
-  return date.toISOString();
-}
-
-function formatDayGroupLabel(isoString: string) {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return 'Unknown day';
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const diffDays = Math.round((today.getTime() - date.getTime()) / 86_400_000);
-  const absolute = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  if (diffDays === 0) return `Today · ${absolute}`;
-  if (diffDays === 1) return `Yesterday · ${absolute}`;
-  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function getTimeFilterDate(value?: string) {
@@ -493,125 +378,6 @@ function flowIdFromInventoryItem(item: AutomationInventoryItem) {
   return item.scope_type === 'workspace' ? item.scope_id : null;
 }
 
-function sourceLabel(value?: string) {
-  switch (value) {
-    case 'manual':
-      return 'Manual';
-    case 'automation_rule':
-      return 'Flow';
-    case 'schedule':
-      return 'Scheduled';
-    case 'support_widget':
-      return 'Support';
-    case 'command_bar':
-      return 'Command bar';
-    case 'agent_run':
-      return 'Agent run';
-    case 'task_assignment':
-      return 'Assignment';
-    default:
-      return value ? value.replace(/_/g, ' ') : 'Manual';
-  }
-}
-
-function buildExecutionTriggerLabel(item: AutomationTriggerExecutionListItem) {
-  if (item.binding_kind === 'automation_rule' && item.trigger_type === 'manual') return 'Manual run';
-  if (item.trigger_type === 'cron' || item.binding_id === 'automation_rule.cron') return 'Cron';
-  if (item.binding_kind === 'manual') return 'Manual';
-  if (item.binding_kind === 'automation_rule') return item.trigger_title || sourceLabel(item.binding_kind);
-  return item.trigger_title || item.binding_title || sourceLabel(item.binding_kind);
-}
-
-function buildExecutionFlowHref(item: AutomationTriggerExecutionListItem, workspaceSlug?: string) {
-  if (item.reference_type === 'automation_rule' && item.reference_id) {
-    return buildAutomationFlowsPath(workspaceSlug, {
-      show_rule: item.reference_id,
-      show_rule_title: item.reference_title || item.binding_title || item.trigger_title || 'Flow',
-    });
-  }
-  if (item.manage_path) return item.manage_path;
-  if (item.reference_id) {
-    return buildAutomationFlowsPath(workspaceSlug, { target_id: item.reference_id });
-  }
-  return undefined;
-}
-
-function runBlockingLabel(run: AgentRun) {
-  const status = getAgentRunDisplayStatus(run);
-  switch (status) {
-    case 'awaiting_approval':
-      return 'Needs approval';
-    case 'awaiting_auth':
-      return 'Needs sign-in';
-    default:
-      return 'Needs your input';
-  }
-}
-
-function TargetSummaryButton({
-  target,
-  onOpen,
-  className,
-}: {
-  target: ActivityTargetPresentation;
-  onOpen: () => void;
-  className?: string;
-}) {
-  const openTitle = `Open ${target.typeLabel.toLowerCase()}`;
-  const showTypePill = Boolean(target.targetType) && target.targetType !== 'workspace';
-  const titleClasses = cn(
-    'min-w-0 truncate text-left text-sm font-medium text-foreground',
-    target.clickable && 'underline decoration-border underline-offset-4 hover:text-primary',
-  );
-  const content = (
-    <>
-      {showTypePill ? (
-        <span className="inline-flex h-5 shrink-0 items-center rounded-full border border-border/70 bg-muted/40 px-2 text-[10px] font-medium uppercase leading-none tracking-normal text-muted-foreground">
-          {target.typeLabel}
-        </span>
-      ) : null}
-      {target.clickable ? (
-        <Tooltip delayDuration={0}>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpen();
-              }}
-              className={titleClasses}
-              aria-label={openTitle}
-            >
-              {target.primary}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top">{openTitle}</TooltipContent>
-        </Tooltip>
-      ) : (
-        <span className={titleClasses}>{target.primary}</span>
-      )}
-    </>
-  );
-  return (
-    <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
-      {content}
-    </span>
-  );
-}
-
-function runBlockingCopy(run: AgentRun, agent?: Agent) {
-  const status = getAgentRunDisplayStatus(run);
-  const agentName = agent?.name ?? 'Agent';
-  switch (status) {
-    case 'awaiting_approval':
-      return `${agentName} is waiting for approval to continue`;
-    case 'awaiting_auth':
-      return `${agentName} is waiting for authentication to continue`;
-    default:
-      return `${agentName} is waiting for more context to continue`;
-  }
-}
-
 function SparkBars({ values, tone = 'neutral' }: { values: number[]; tone?: 'neutral' | 'good' | 'warn' | 'bad' }) {
   const hasData = values.length > 0 && values.some((value) => value > 0);
   if (!hasData) {
@@ -645,383 +411,6 @@ function SparkBars({ values, tone = 'neutral' }: { values: number[]; tone?: 'neu
   );
 }
 
-function StatusBadge({ status, errorMessage }: { status: string; errorMessage?: string }) {
-  const badge = (
-    <Badge
-      variant="outline"
-      tabIndex={status === 'failed' && errorMessage?.trim() ? 0 : undefined}
-      className={cn('rounded-full px-2.5 py-0.5 text-[11px] font-medium', STATUS_STYLES[status] ?? STATUS_STYLES.queued)}
-    >
-      {SHORT_STATUS_LABELS[status] ?? status}
-    </Badge>
-  );
-
-  if (status !== 'failed' || !errorMessage?.trim()) return badge;
-
-  return (
-    <Tooltip delayDuration={0}>
-      <TooltipTrigger asChild>{badge}</TooltipTrigger>
-      <TooltipContent side="top" className="max-w-sm whitespace-pre-wrap break-words text-xs leading-relaxed">
-        {errorMessage}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-const ACTIVITY_TABLE_GRID_CLASS =
-  'xl:grid-cols-[minmax(15rem,1fr)_12rem_7rem_6.5rem_5.5rem_2.5rem]';
-const NEEDS_ATTENTION_TABLE_GRID_CLASS =
-  'xl:grid-cols-[minmax(15rem,1fr)_11rem_8.5rem_6.5rem_7rem_11.5rem]';
-
-export function ActivityTableHeader() {
-  return (
-    <div
-      className={cn(
-        'hidden items-center gap-4 border-b border-border px-[14px] pb-[9px] text-xs font-medium uppercase tracking-wide text-muted-foreground xl:grid',
-        ACTIVITY_TABLE_GRID_CLASS,
-      )}
-    >
-      <div>Activity</div>
-      <div>Agent</div>
-      <div>Status</div>
-      <div>Started</div>
-      <div>Duration</div>
-      <div />
-    </div>
-  );
-}
-
-export function NeedsAttentionTableHeader() {
-  return (
-    <div
-      className={cn(
-        'hidden items-center gap-4 border-b border-border px-[14px] pb-[9px] text-xs font-medium uppercase tracking-wide text-muted-foreground xl:grid',
-        NEEDS_ATTENTION_TABLE_GRID_CLASS,
-      )}
-    >
-      <div>Activity</div>
-      <div>Agent</div>
-      <div>Status</div>
-      <div>Waiting</div>
-      <div>Started</div>
-      <div className="text-right">Actions</div>
-    </div>
-  );
-}
-
-function AttentionStatusBadge({ run }: { run: AgentRun }) {
-  const badge = (
-    <Badge
-      variant="outline"
-      tabIndex={run.error_message?.trim() ? 0 : undefined}
-      className="rounded-full border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-    >
-      {runBlockingLabel(run)}
-    </Badge>
-  );
-
-  if (!run.error_message?.trim()) return badge;
-
-  return (
-    <Tooltip delayDuration={0}>
-      <TooltipTrigger asChild>{badge}</TooltipTrigger>
-      <TooltipContent side="top" className="max-w-sm whitespace-pre-wrap break-words text-xs leading-relaxed">
-        {run.error_message}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-export function NeedsAttentionTableRow({
-  run,
-  agent,
-  onOpenRun,
-  onOpenTarget,
-  onApprove,
-  approving,
-}: {
-  run: AgentRun;
-  agent?: Agent;
-  onOpenRun: (runId: string) => void;
-  onOpenTarget: (targetType: string, targetId: string) => void;
-  onApprove: (runId: string) => Promise<void>;
-  approving: boolean;
-}) {
-  const displayStatus = getAgentRunDisplayStatus(run);
-  const waitTime = formatAttentionWaitDuration(run.created_at, new Date().toISOString());
-  const needsApproval = displayStatus === 'awaiting_approval';
-  const subtitle = runBlockingCopy(run, agent);
-  const target = buildActivityTargetPresentation({ run });
-
-  return (
-    <div
-      className={cn(
-        'group grid gap-x-4 border-b border-border/60 px-[14px] py-[13px] outline-none transition-colors duration-100 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring xl:items-center',
-        NEEDS_ATTENTION_TABLE_GRID_CLASS,
-      )}
-      role="button"
-      tabIndex={0}
-      aria-label={`Open run for ${target.primary}`}
-      onClick={() => onOpenRun(run.id)}
-      onKeyDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpenRun(run.id);
-        }
-      }}
-    >
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="xl:hidden"><AttentionStatusBadge run={run} /></div>
-          <TargetSummaryButton
-            target={target}
-            onOpen={() => onOpenTarget(target.targetType, target.targetId)}
-            className="flex-1"
-          />
-        </div>
-
-        <p className="mt-1.5 text-xs text-muted-foreground">{subtitle}</p>
-
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground xl:hidden">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-foreground">
-            {agent?.is_system ? (
-              <AgentAvatar agent={agent} className="h-5 w-5 rounded-none border-0 bg-transparent shadow-none" genericBare />
-            ) : (
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/40">
-                <BotIcon className="h-3 w-3" />
-              </span>
-            )}
-            <span className="truncate">{agent?.name ?? 'Agent'}</span>
-          </span>
-          <span className="text-muted-foreground/60">·</span>
-          <span>Waiting <span className="tabular-nums text-foreground/80">{waitTime}</span></span>
-          <span className="text-muted-foreground/60">·</span>
-          <span>{formatShortDate(run.created_at)}</span>
-        </div>
-      </div>
-
-      <div className="hidden min-w-0 items-center gap-1.5 text-sm text-foreground xl:flex">
-        {agent?.is_system ? (
-          <AgentAvatar agent={agent} className="h-5 w-5 rounded-none border-0 bg-transparent shadow-none" genericBare />
-        ) : (
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/40">
-            <BotIcon className="h-3 w-3" />
-          </span>
-        )}
-        <span className="truncate">{agent?.name ?? 'Agent'}</span>
-      </div>
-      <div className="hidden xl:block"><AttentionStatusBadge run={run} /></div>
-      <div className="hidden text-xs tabular-nums text-muted-foreground xl:block">{waitTime}</div>
-      <div className="hidden text-xs text-muted-foreground xl:block">{formatShortDate(run.created_at)}</div>
-
-      <div className="mt-3 flex items-center gap-2 xl:mt-0 xl:justify-end">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-8 px-2 text-muted-foreground hover:text-foreground"
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenRun(run.id);
-          }}
-        >
-          View run
-        </Button>
-        {needsApproval ? (
-          <Button
-            type="button"
-            size="sm"
-            className="h-8"
-            onClick={(event) => {
-              event.stopPropagation();
-              void onApprove(run.id);
-            }}
-            disabled={approving}
-          >
-            {approving ? <Loading01Icon className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-            Approve
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            className="h-8"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenRun(run.id);
-            }}
-          >
-            Respond
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-export function ActivityTableRow({
-  item,
-  agent,
-  run,
-  workspaceSlug,
-  onOpenRun,
-  onOpenFlow,
-  onOpenTarget,
-}: {
-  item: AutomationTriggerExecutionListItem;
-  agent?: Agent;
-  run?: AgentRun;
-  workspaceSlug?: string;
-  onOpenRun: (runId: string) => void;
-  onOpenFlow: (href: string) => void;
-  onOpenTarget: (item: AutomationTriggerExecutionListItem) => void;
-}) {
-  const duration = formatDuration(item.started_at, item.completed_at);
-  const target = buildExecutionTargetPresentation(item, run);
-  const metadata = buildExecutionMetadataPresentation({
-    ...item,
-    trigger_title: buildExecutionTriggerLabel(item),
-  });
-  const flowHref = buildExecutionFlowHref(item, workspaceSlug);
-  const canOpenRun = Boolean(item.run_id);
-
-  const handleRowActivate = canOpenRun ? () => onOpenRun(item.run_id!) : undefined;
-  const agentSummary = (
-    <>
-      {agent?.is_system ? (
-        <AgentAvatar agent={agent} className="h-5 w-5 rounded-none border-0 bg-transparent shadow-none" genericBare />
-      ) : (
-        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/40">
-          <BotIcon className="h-3 w-3" />
-        </span>
-      )}
-      <span className="min-w-0 truncate">{item.condition_outcome ? 'Flow condition' : metadata.subject}</span>
-    </>
-  );
-
-  return (
-    <div
-      className={cn(
-        'group grid grid-cols-[minmax(0,1fr)_2.5rem] gap-x-4 border-b border-border/60 px-[14px] py-[13px] outline-none transition-colors duration-100',
-        ACTIVITY_TABLE_GRID_CLASS,
-        canOpenRun && 'cursor-pointer hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-      )}
-      role={canOpenRun ? 'button' : undefined}
-      tabIndex={canOpenRun ? 0 : undefined}
-      aria-label={canOpenRun ? `Open run for ${target.primary}` : undefined}
-      onClick={handleRowActivate}
-      onKeyDown={
-        handleRowActivate
-          ? (event) => {
-              if (event.target !== event.currentTarget) return;
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                handleRowActivate();
-              }
-            }
-          : undefined
-      }
-    >
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="xl:hidden"><StatusBadge status={item.status} errorMessage={item.error_message} /></div>
-          <TargetSummaryButton
-            target={target}
-            onOpen={() => onOpenTarget(item)}
-            className="flex-1"
-          />
-        </div>
-
-        {item.condition_outcome ? (
-          <p className="mt-1 text-sm text-quiet-text-secondary" title={item.condition_assessment_id ? `Assessment ${item.condition_assessment_id}` : undefined}>
-            {flowConditionOutcomeLabel(item.condition_outcome)}
-          </p>
-        ) : null}
-
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <div className="flex min-w-0 items-center gap-1.5 text-foreground xl:hidden">
-            {agentSummary}
-          </div>
-          {metadata.sourceLabel ? (
-            <>
-              <span className="text-muted-foreground/40 xl:hidden">·</span>
-              {flowHref && metadata.sourceIsFlow ? (
-                <Tooltip delayDuration={0}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onOpenFlow(flowHref);
-                      }}
-                      className="inline-flex min-w-0 items-center gap-1 text-foreground underline decoration-border underline-offset-4 hover:text-primary"
-                      aria-label="Open flow"
-                    >
-                      <ArrowReloadHorizontalIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{metadata.sourceLabel}</span>
-                      <ArrowUpRight01Icon className="h-3 w-3 shrink-0" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top">Open flow</TooltipContent>
-                </Tooltip>
-              ) : (
-                <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
-                  {metadata.sourceIsFlow ? <ArrowReloadHorizontalIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : null}
-                  <span className="truncate">{metadata.sourceLabel}</span>
-                </span>
-              )}
-            </>
-          ) : null}
-          {metadata.triggerLabel ? (
-            <>
-              <span className="text-muted-foreground/40">·</span>
-              <span className="text-foreground">{metadata.triggerLabel}</span>
-            </>
-          ) : null}
-          {item.actor_name ? (
-            <>
-              <span className="text-muted-foreground/40">·</span>
-              <span>By <span className="font-medium text-foreground/80">{item.actor_name}</span></span>
-            </>
-          ) : null}
-        </div>
-
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground xl:hidden">
-          <span className="tabular-nums text-foreground/80">{relativeTime(item.fired_at)}</span>
-          <span className="text-muted-foreground/40">·</span>
-          <span>Duration <span className="tabular-nums text-foreground/80">{duration}</span></span>
-        </div>
-
-      </div>
-
-      <div className="hidden min-w-0 items-center gap-1.5 text-sm text-foreground xl:flex">
-        {agentSummary}
-      </div>
-      <div className="hidden xl:block"><StatusBadge status={item.status} errorMessage={item.error_message} /></div>
-      <div className="hidden text-xs tabular-nums text-muted-foreground xl:block">{relativeTime(item.fired_at)}</div>
-      <div className="hidden text-xs tabular-nums text-muted-foreground xl:block">{duration}</div>
-      <div className="col-start-2 row-start-1 flex self-center justify-end xl:col-auto xl:row-auto">
-        {canOpenRun ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenRun(item.run_id!);
-            }}
-            aria-label="View run"
-          >
-            <ArrowUpRight01Icon className="h-4 w-4" />
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
 export function AutomationActivityPage({
   search,
   onSearchChange,
@@ -1032,30 +421,17 @@ export function AutomationActivityPage({
   useTitle('Automation Activity');
   const workspace = useWorkspaceStore((state) => state.currentWorkspace);
   const workspaceId = workspace?.id ?? '';
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
   const { data: access } = useWorkspaceAccess(workspaceId);
   const permissions = usePermissions(access);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [approvingRunId, setApprovingRunId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'timeline' | 'needs_you' | null>(null);
+  const [selectedActivityTab, setActiveTab] = useState<'timeline' | 'needs_you'>('timeline');
+  const columnSettings = useActivityColumns();
   const [visibleActivityFilterKeys, setVisibleActivityFilterKeys] = useState<ActivityFilterKey[]>([]);
-  const [loadedExecutionPages, setLoadedExecutionPages] = useState(() => Math.max(1, search.page ?? 1));
-  const hasActiveFilter = Boolean(
-    search.execution_id
-      || search.agent_id
-      || search.binding_id
-      || search.trigger_type
-      || search.status
-      || search.source
-      || search.reference_id
-      || search.run_id
-      || search.fired_after
-      || search.fired_before,
-  );
-
   const openRun = useCallback((runId: string) => {
     setSelectedRunId(runId);
     setDrawerOpen(true);
@@ -1072,107 +448,26 @@ export function AutomationActivityPage({
     void navigate({ to: href });
   }, [navigate]);
 
-  const openTargetByType = useCallback((targetTypeValue?: string | null, targetIdValue?: string | null) => {
-    const slug = workspace?.slug;
-    const targetID = targetIdValue?.trim();
-    if (!slug || !targetID) return;
-
-    switch (normalizeActivityTargetType(targetTypeValue)) {
-      case 'task':
-        openTaskRoute(navigate as never, { pathname: location.pathname } as never, slug, targetID);
-        return;
-      case 'epic':
-        openEpicRoute(navigate as never, { pathname: location.pathname } as never, slug, targetID);
-        return;
-      case 'document':
-        void navigate({
-          to: '/w/$slug/docs/documents/$docId' as string,
-          params: { slug, docId: targetID },
-        });
-        return;
-      case 'support_conversation':
-        void navigate({
-          to: '/w/$slug/support/$conversationId' as string,
-          params: { slug, conversationId: targetID },
-        });
-        return;
-      case 'crm_contact':
-        void navigate({
-          to: '/w/$slug/crm/contacts/$contactId' as string,
-          params: { slug, contactId: targetID },
-        });
-        return;
-      case 'crm_company':
-        void navigate({
-          to: '/w/$slug/crm/companies/$companyId' as string,
-          params: { slug, companyId: targetID },
-        });
-        return;
-      case 'crm_deal':
-        openDealRoute(navigate as never, { pathname: location.pathname }, slug, targetID);
-        return;
-      default:
-        return;
-    }
-  }, [location.pathname, navigate, workspace?.slug]);
-
-  const openTarget = useCallback((item: AutomationTriggerExecutionListItem) => {
-    openTargetByType(item.target_type, item.target_id);
-  }, [openTargetByType]);
-
   const { data: agents = [] } = useAgents(workspaceId);
   const overviewQuery = useAutomationOverview(workspaceId, true);
   const triggerCatalogQuery = useAutomationTriggerCatalog(workspaceId, permissions.canManageSettings);
-  const activityFilterSignature = useMemo(
-    () => JSON.stringify({
-      execution_id: trimFilterValue(search.execution_id),
-      agent_id: trimFilterValue(search.agent_id),
-      binding_id: trimFilterValue(search.binding_id),
-      trigger_type: trimFilterValue(search.trigger_type),
-      status: trimFilterValue(search.status),
-      source: trimFilterValue(search.source),
-      reference_id: trimFilterValue(search.reference_id),
-      run_id: trimFilterValue(search.run_id),
-      fired_after: trimFilterValue(search.fired_after),
-      fired_before: trimFilterValue(search.fired_before),
-    }),
-    [
-      search.agent_id,
-      search.binding_id,
-      search.execution_id,
-      search.fired_after,
-      search.fired_before,
-      search.reference_id,
-      search.run_id,
-      search.source,
-      search.status,
-      search.trigger_type,
-    ],
-  );
-
-  useEffect(() => {
-    setLoadedExecutionPages(Math.max(1, search.page ?? 1));
-  }, [activityFilterSignature, search.page]);
-
-  const executionFilters = useMemo<AutomationTriggerExecutionFilters>(
-    () => ({
-      page: 1,
-      per_page: EXECUTIONS_PER_PAGE * loadedExecutionPages,
-      execution_id: trimFilterValue(search.execution_id),
-      agent_id: trimFilterValue(search.agent_id),
-      binding_id: trimFilterValue(search.binding_id),
-      trigger_type: trimFilterValue(search.trigger_type),
-      status: trimFilterValue(search.status),
-      source: trimFilterValue(search.source),
-      reference_id: trimFilterValue(search.reference_id),
-      run_id: trimFilterValue(search.run_id),
-      fired_after: trimFilterValue(search.fired_after),
-      fired_before: trimFilterValue(search.fired_before),
-    }),
-    [loadedExecutionPages, search],
-  );
-
-  const executionsQuery = useAutomationActivity(workspaceId, executionFilters, permissions.canManageSettings);
+  const { data: members } = useWorkspaceMembers(permissions.canManageSettings ? workspaceId : '');
+  const executionsQuery = useActivityPages(workspaceId, search, permissions.canManageSettings);
+  const attentionQuery = useActivityPages(workspaceId, { needs_attention: true }, permissions.canManageSettings);
+  const needsYou = selectedActivityTab === 'needs_you';
+  const pageQuery = needsYou ? attentionQuery : executionsQuery;
+  const attentionTotal = attentionQuery.data?.pages[0]?.total;
+  const total = pageQuery.data?.pages[0]?.total ?? 0;
+  const executions = useMemo(() => {
+    const unique = new Map<string, AutomationTriggerExecutionListItem>();
+    for (const page of pageQuery.data?.pages ?? []) {
+      for (const item of page.data) {
+        if (!unique.has(item.execution_id)) unique.set(item.execution_id, item);
+      }
+    }
+    return Array.from(unique.values());
+  }, [pageQuery.data]);
+  const selectedActivity = executions.find(item => item.run_id === selectedRunId);
   const runsQuery = useQuery({
     queryKey: queryKeys.automation.runs(workspaceId, 1, 100),
     queryFn: async () => {
@@ -1189,18 +484,12 @@ export function AutomationActivityPage({
     staleTime: 15_000,
     refetchInterval: 30_000,
   });
-  const isRefreshing = runsQuery.isFetching || executionsQuery.isFetching || overviewQuery.isFetching;
+  const isRefreshing = runsQuery.isFetching || attentionQuery.isFetching || executionsQuery.isFetching || overviewQuery.isFetching;
 
   const agentList = Array.isArray(agents) ? agents : [];
   const agentById = useMemo(() => new Map(agentList.map((agent) => [agent.id, agent])), [agentList]);
   const rawWorkspaceRuns = runsQuery.data?.data;
   const workspaceRuns = Array.isArray(rawWorkspaceRuns) ? rawWorkspaceRuns : [];
-  const runById = useMemo(() => new Map(workspaceRuns.map((run) => [run.id, run])), [workspaceRuns]);
-  const pausedRuns = useMemo(() => workspaceRuns.filter((run) => ACTIVE_RUN_STATUSES.has(run.status) && isPausedAgentRun(run)), [workspaceRuns]);
-  const rawExecutions = executionsQuery.data?.data;
-  const executions = Array.isArray(rawExecutions) ? rawExecutions : [];
-  const executionTotal = executionsQuery.data?.total ?? 0;
-  const hasMoreExecutions = executions.length < executionTotal;
   const rawItems = overviewQuery.data?.items;
   const items = Array.isArray(rawItems) ? rawItems : [];
   const agentFilterOptions = useMemo(
@@ -1212,17 +501,13 @@ export function AutomationActivityPage({
     [agentList],
   );
   const triggerTypeFilterOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return (triggerCatalogQuery.data ?? [])
-      .filter((trigger) => {
-        if (!trigger.trigger_type || seen.has(trigger.trigger_type)) return false;
-        seen.add(trigger.trigger_type);
-        return true;
-      })
-      .map((trigger) => ({
-        value: trigger.trigger_type,
-        label: trigger.title || trigger.trigger_type,
-      }));
+    const names = new Map(Object.entries(activityTriggerNames));
+    for (const entry of triggerCatalogQuery.data ?? []) {
+      if (entry.trigger_type && !activityTriggerNames[entry.trigger_type]) {
+        names.set(entry.trigger_type, entry.title || entry.trigger_type);
+      }
+    }
+    return Array.from(names, ([value, label]) => ({ value, label }));
   }, [triggerCatalogQuery.data]);
   const triggerSurfaceFilterOptions = useMemo(
     () => (triggerCatalogQuery.data ?? []).map((trigger) => ({
@@ -1235,7 +520,7 @@ export function AutomationActivityPage({
     () => items
       .map((item) => {
         const id = flowIdFromInventoryItem(item);
-        return id ? { value: id, label: item.title || id } : null;
+        return id ? { value: id, label: item.scope_label?.trim() || id } : null;
       })
       .filter((item): item is { value: string; label: string } => Boolean(item)),
     [items],
@@ -1245,17 +530,19 @@ export function AutomationActivityPage({
     () => [
       { key: 'status', label: 'Status', options: STATUS_FILTER_OPTIONS },
       { key: 'reference_id', label: 'Flow', options: flowFilterOptions, searchableValues: true },
+      { key: 'actor_id', label: 'Started by', options: (members ?? []).map(member => ({ value: member.user_id, label: member.full_name || member.email })), searchableValues: true },
       { key: 'agent_id', label: 'Agent', options: agentFilterOptions, searchableValues: true },
       { key: 'trigger_type', label: 'Trigger', options: triggerTypeFilterOptions, searchableValues: true },
       { key: 'binding_id', label: 'Surface', options: triggerSurfaceFilterOptions, searchableValues: true },
       { key: 'source', label: 'Source', options: SOURCE_FILTER_OPTIONS },
       { key: 'date', label: 'Date', options: DATE_FILTER_OPTIONS, singleSelect: true },
     ],
-    [agentFilterOptions, flowFilterOptions, triggerSurfaceFilterOptions, triggerTypeFilterOptions],
+    [members, agentFilterOptions, flowFilterOptions, triggerSurfaceFilterOptions, triggerTypeFilterOptions],
   );
   const activityFilterState = useMemo<ActivityFilterState>(() => ({
     status: multiFilterValues(search.status),
     reference_id: multiFilterValues(search.reference_id),
+    actor_id: multiFilterValues(search.actor_id),
     agent_id: multiFilterValues(search.agent_id),
     trigger_type: multiFilterValues(search.trigger_type),
     binding_id: multiFilterValues(search.binding_id),
@@ -1263,7 +550,7 @@ export function AutomationActivityPage({
       ? multiFilterValues(search.source)
       : [],
     date: selectedDateFilter ? [selectedDateFilter] : [],
-  }), [search.agent_id, search.binding_id, search.reference_id, search.source, search.status, search.trigger_type, selectedDateFilter]);
+  }), [search.actor_id, search.agent_id, search.binding_id, search.reference_id, search.source, search.status, search.trigger_type, selectedDateFilter]);
   const activeActivityFilterKeys = useMemo<ActivityFilterKey[]>(
     () => activityFilterDefinitions
       .map((definition) => definition.key)
@@ -1282,7 +569,7 @@ export function AutomationActivityPage({
     });
   }, [activeActivityFilterKeys]);
 
-  const setMultiFilter = useCallback((key: 'status' | 'agent_id' | 'source' | 'reference_id' | 'trigger_type' | 'binding_id', values: string[]) => {
+  const setMultiFilter = useCallback((key: 'status' | 'actor_id' | 'agent_id' | 'source' | 'reference_id' | 'trigger_type' | 'binding_id', values: string[]) => {
     const value = multiFilterValue(values);
     if (key === 'reference_id') {
       onSearchChange({
@@ -1349,22 +636,6 @@ export function AutomationActivityPage({
     setMultiFilter(key, []);
   }, [setDateFilter, setMultiFilter]);
 
-  const groupedExecutions = useMemo(() => {
-    const groups = new Map<string, AutomationTriggerExecutionListItem[]>();
-    for (const item of executions) {
-      const key = startOfDay(item.fired_at) || 'unknown';
-      const current = groups.get(key) ?? [];
-      current.push(item);
-      groups.set(key, current);
-    }
-
-    return Array.from(groups.entries()).map(([key, rows]) => ({
-      key,
-      label: key === 'unknown' ? 'Unknown day' : formatDayGroupLabel(key),
-      rows,
-    }));
-  }, [executions]);
-
   const recent24hRuns = useMemo(() => {
     const threshold = Date.now() - 86_400_000;
     return workspaceRuns.filter((run) => {
@@ -1401,23 +672,16 @@ export function AutomationActivityPage({
     return Array.from(perDay.values()).slice(-7);
   }, [recent24hRuns]);
 
-  const needsYouBars = useMemo(
-    () => pausedRuns.slice(0, 7).reverse().map((run) => (
-      getAgentRunDisplayStatus(run) === 'awaiting_approval' ? 4 : 2
-    )),
-    [pausedRuns],
-  );
-
-  const oldestBlocked = useMemo(() => {
-    if (pausedRuns.length === 0) return null;
-    const oldest = [...pausedRuns].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())[0];
-    return formatDuration(oldest.created_at, new Date().toISOString());
-  }, [pausedRuns]);
+  const attentionRows = attentionQuery.data?.pages[0]?.data ?? [];
+  const needsYouBars = attentionRows.slice(0, 7).reverse().map(item => item.pause_reason === 'human_approval' ? 4 : 2);
+  const oldest = attentionRows.length > 0 && attentionRows.length === attentionTotal
+    ? attentionRows.at(-1) : undefined;
 
   const handleClearFilters = useCallback(() => {
     onSearchChange({
       page: undefined,
       execution_id: undefined,
+      actor_id: undefined,
       agent_id: undefined,
       binding_id: undefined,
       trigger_type: undefined,
@@ -1441,6 +705,7 @@ export function AutomationActivityPage({
     onSearchChange({
       page: undefined,
       execution_id: undefined,
+      actor_id: undefined,
       agent_id: undefined,
       binding_id: undefined,
       trigger_type: undefined,
@@ -1463,20 +728,20 @@ export function AutomationActivityPage({
   const handleApproveRun = useCallback(async (runId: string) => {
     if (!workspaceId) return;
     setApprovingRunId(runId);
-    const res = await automationService.approveRun(workspaceId, runId);
-    if (res.error) {
-      toast.error('Failed to approve run', { description: res.error });
-    } else {
+    try {
+      unwrap(await automationService.approveRun(workspaceId, runId));
       toast.success('Run approved');
       await Promise.all([
-        runsQuery.refetch(),
-        executionsQuery.refetch(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.automation.activityRoot(workspaceId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.automation.runsRoot(workspaceId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.automation.runAttentionCount(workspaceId) }),
       ]);
+    } catch (error) {
+      toast.error('Failed to approve run', { description: error instanceof Error ? error.message : undefined });
+    } finally {
+      setApprovingRunId(null);
     }
-    setApprovingRunId(null);
-  }, [executionsQuery, runsQuery, workspaceId]);
-
-  const selectedActivityTab = activeTab ?? (pausedRuns.length > 0 && !hasActiveFilter ? 'needs_you' : 'timeline');
+  }, [queryClient, workspaceId]);
 
   if (!workspaceId) {
     return <p className="text-sm text-muted-foreground">Workspace not found.</p>;
@@ -1499,12 +764,12 @@ export function AutomationActivityPage({
   return (
     <AutomationShell
       title="Activity"
-      description="Answer the operator question first: what needs a human, what is healthy, and where the failures are clustering."
+      description="Review agent and flow runs across your workspace."
       actions={(
         <QuietTextAction
           className="gap-1.5"
           disabled={isRefreshing}
-          onClick={() => void Promise.all([runsQuery.refetch(), executionsQuery.refetch(), overviewQuery.refetch()])}
+          onClick={() => void Promise.all([runsQuery.refetch(), executionsQuery.refetch(), attentionQuery.refetch(), overviewQuery.refetch()])}
         >
           {isRefreshing
             ? <Loading01Icon className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -1517,10 +782,10 @@ export function AutomationActivityPage({
         <QuietMetricGrid>
           <QuietMetricBlock
             label="Needs You"
-            value={String(pausedRuns.length)}
-            description={pausedRuns.length > 0 ? `Oldest blocked ${oldestBlocked ?? '\u2014'}` : 'No paused runs waiting on a human'}
-            tone={pausedRuns.length > 0 ? 'warning' : 'neutral'}
-            trailing={<SparkBars values={needsYouBars} tone={pausedRuns.length > 0 ? 'warn' : 'neutral'} />}
+            value={attentionTotal?.toLocaleString() ?? '—'}
+            description={oldest ? `Oldest waiting run · ${formatDuration(oldest.run_created_at || oldest.fired_at, new Date().toISOString())}` : attentionTotal === 0 ? 'No runs waiting on a human' : 'Runs waiting on a human'}
+            tone={Boolean(attentionTotal) ? 'warning' : 'neutral'}
+            trailing={<SparkBars values={needsYouBars} tone={Boolean(attentionTotal) ? 'warn' : 'neutral'} />}
             onClick={openNeedsYouShortcut}
           />
           <QuietMetricBlock
@@ -1579,152 +844,104 @@ export function AutomationActivityPage({
         </QuietMetricGrid>
 
         <Tabs value={selectedActivityTab} onValueChange={(value) => setActiveTab(value as 'timeline' | 'needs_you')} className="space-y-3">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <TabsList variant="quiet">
               <TabsTrigger value="timeline">
                 All runs
               </TabsTrigger>
               <TabsTrigger value="needs_you">
                 Needs you
-                {pausedRuns.length > 0 ? (
-                  <span className="ml-1 text-[11.5px] font-normal tabular-nums text-quiet-muted">{pausedRuns.length}</span>
+                {Boolean(attentionTotal) ? (
+                  <span className="ml-1 text-[11.5px] font-normal tabular-nums text-quiet-muted">{attentionTotal?.toLocaleString()}</span>
                 ) : null}
               </TabsTrigger>
             </TabsList>
-            {selectedActivityTab === 'timeline' ? (
-              <ActivityFilterTrigger
-                definitions={activityFilterDefinitions}
-                filterState={activityFilterState}
-                visibleKeys={visibleActivityFilterKeys}
-                activeCount={activeActivityFilterKeys.length}
-                onAdd={handleActivityFilterAdd}
-                onToggle={handleActivityFilterToggle}
-              />
-            ) : null}
+            <div className="flex items-center gap-1">
+              {selectedActivityTab === 'timeline' ? (
+                <ActivityFilterTrigger
+                  definitions={activityFilterDefinitions}
+                  filterState={activityFilterState}
+                  visibleKeys={visibleActivityFilterKeys}
+                  activeCount={activeActivityFilterKeys.length}
+                  onAdd={handleActivityFilterAdd}
+                  onToggle={handleActivityFilterToggle}
+                />
+              ) : null}
+              <ActivityColumnsMenu {...columnSettings} />
+            </div>
           </div>
 
-          <TabsContent value="needs_you" className="mt-0">
-            {pausedRuns.length > 0 ? (
-              <div>
-                <NeedsAttentionTableHeader />
-                {pausedRuns.map((run) => (
-                  <NeedsAttentionTableRow
-                    key={run.id}
-                    run={run}
-                    agent={agentById.get(run.agent_id)}
-                    onOpenRun={openRun}
-                    onOpenTarget={openTargetByType}
-                    onApprove={handleApproveRun}
-                    approving={approvingRunId === run.id}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="border-y border-border px-6 py-12 text-center text-sm text-muted-foreground">
-                No runs need your attention.
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="timeline" className="mt-0 space-y-3">
-            <div className="flex flex-col gap-2">
-              {visibleActivityFilterKeys.length > 0 ? (
-                <div className="ui-divider-bottom-fade flex flex-wrap items-center justify-start gap-1.5 pb-2">
-                  {activityFilterDefinitions
-                    .filter((definition) => visibleActivityFilterKeys.includes(definition.key))
-                    .map((definition) => (
-                      <ActivityFilterPill
-                        key={definition.key}
-                        definition={definition}
-                        selected={activityFilterState[definition.key] ?? []}
-                        onToggle={(value) => handleActivityFilterToggle(definition.key, value)}
-                        onRemove={() => handleActivityFilterRemove(definition.key)}
-                      />
-                    ))}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-[10px] text-muted-foreground"
-                    onClick={handleActivityClearFilters}
-                  >
-                    Clear all
-                  </Button>
-                </div>
-              ) : null}
-              {search.execution_id || search.run_id ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <p className="text-xs text-muted-foreground">
-                    Showing a linked run. Clear filters to return to the full timeline.
-                  </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-[10px] text-muted-foreground"
-                    onClick={handleActivityClearFilters}
-                  >
-                    Clear all
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-
-            {executionsQuery.isLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-28 w-full rounded-2xl" />
-                <Skeleton className="h-28 w-full rounded-2xl" />
-              </div>
-            ) : executionsQuery.isError ? (
-              <div className="border-y border-destructive/30 bg-destructive/5 px-4 py-4 text-sm text-destructive">
-                Could not load trigger executions
-                {executionsQuery.error instanceof Error ? `: ${executionsQuery.error.message}` : ''}
-              </div>
-            ) : groupedExecutions.length > 0 ? (
-              <div>
-                <ActivityTableHeader />
-                {groupedExecutions.map((group) => (
-                  <div key={group.key}>
-                    <div className="border-b border-border px-[14px] py-2.5">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
-                    </div>
-                    {group.rows.map((item) => (
-                      <ActivityTableRow
-                        key={item.execution_id}
-                        item={item}
-                        agent={agentById.get(item.agent_id)}
-                        run={item.run_id ? runById.get(item.run_id) : undefined}
-                        workspaceSlug={workspace?.slug}
-                        onOpenRun={openRun}
-                        onOpenFlow={openFlow}
-                        onOpenTarget={openTarget}
-                      />
-                    ))}
+          <TabsContent value={selectedActivityTab} className="mt-0 space-y-3">
+            {!needsYou && (visibleActivityFilterKeys.length > 0 || search.execution_id || search.run_id) && (
+              <div className="flex flex-col gap-2">
+                {visibleActivityFilterKeys.length > 0 ? (
+                  <div className="ui-divider-bottom-fade flex flex-wrap items-center justify-start gap-1.5 pb-2">
+                    {activityFilterDefinitions
+                      .filter((definition) => visibleActivityFilterKeys.includes(definition.key))
+                      .map((definition) => (
+                        <ActivityFilterPill
+                          key={definition.key}
+                          definition={definition}
+                          selected={activityFilterState[definition.key] ?? []}
+                          onToggle={(value) => handleActivityFilterToggle(definition.key, value)}
+                          onRemove={() => handleActivityFilterRemove(definition.key)}
+                        />
+                      ))}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[10px] text-muted-foreground"
+                      onClick={handleActivityClearFilters}
+                    >
+                      Clear all
+                    </Button>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="border-y border-border px-6 py-12 text-center text-sm text-muted-foreground">
-                No activity matches the current filter.
+                ) : null}
+                {search.execution_id || search.run_id ? (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Showing a linked run. Clear filters to return to the full timeline.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[10px] text-muted-foreground"
+                      onClick={handleActivityClearFilters}
+                    >
+                      Clear all
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             )}
-
-            {executionTotal > 0 && (
-              <div className="flex flex-col items-center gap-2 pt-1">
-                <p className="text-xs text-muted-foreground">
-                  Showing {executions.length} of {executionTotal} runs
-                </p>
-                {hasMoreExecutions ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={executionsQuery.isFetching}
-                    onClick={() => setLoadedExecutionPages((current) => current + 1)}
-                  >
-                    {executionsQuery.isFetching ? 'Loading…' : 'Load older runs'}
-                  </Button>
-                ) : null}
+            {pageQuery.isLoading ? (
+              <Skeleton aria-label="Loading activity" className="h-36 w-full" />
+            ) : pageQuery.isError && !executions.length ? (
+              <div role="alert" className="border-y border-border py-6 text-center text-sm">
+                Could not load activity. <Button type="button" variant="link" onClick={() => void pageQuery.refetch()}>Retry</Button>
+              </div>
+            ) : executions.length > 0 ? (
+              <AutomationActivityTable items={executions} columns={columnSettings.columns} needsYou={needsYou}
+                agents={agentById} workspaceSlug={workspace?.slug} onOpenRun={openRun} onOpenFlow={openFlow}
+                onApprove={handleApproveRun} approvingRunId={approvingRunId}
+                canAct={permissions.hasAny('pm.edit', 'docs.edit', 'crm.edit', 'support.edit')} />
+            ) : (
+              <div className="border-y border-border py-12 text-center text-sm text-muted-foreground">
+                {needsYou ? 'No runs need your attention.' : 'No activity matches the current filter.'}
+              </div>
+            )}
+            {(total > 0 || pageQuery.hasPreviousPage) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span aria-live="polite">Showing {executions.length.toLocaleString()} of {total.toLocaleString()} {needsYou ? 'runs needing attention' : 'activities'}</span>
+                {pageQuery.isError && executions.length > 0 && <span role="alert">Could not refresh activity. Please retry.</span>}
+                <div className="flex gap-2">
+                  {pageQuery.hasPreviousPage && <Button variant="outline" size="sm" disabled={pageQuery.isFetching} onClick={() => void pageQuery.fetchPreviousPage()}>Load newer runs</Button>}
+                  {pageQuery.hasNextPage && <Button variant="outline" size="sm" disabled={pageQuery.isFetching} onClick={() => void pageQuery.fetchNextPage()}>
+                    {pageQuery.isFetchingNextPage ? 'Loading…' : 'Load older runs'}
+                  </Button>}
+                </div>
               </div>
             )}
           </TabsContent>
@@ -1733,6 +950,7 @@ export function AutomationActivityPage({
 
       <CodingSessionDrawer
         sessionId={selectedRunId}
+        results={selectedActivity && <ActivityRunResults item={selectedActivity} slug={workspace?.slug} />}
         open={drawerOpen && !!selectedRunId}
         onOpenChange={(open) => {
           setDrawerOpen(open);

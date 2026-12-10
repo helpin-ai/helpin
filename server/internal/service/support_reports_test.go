@@ -317,7 +317,8 @@ func checkSupportReportTopics(t *testing.T, f *supportReportFixture) {
 	// Billing: c1 and c2 now, c8 before. The AI joined both and resolved c2.
 	billing := topics[0]
 	if billing.Name != "Billing" || billing.Color == nil || *billing.Color != "#0f766e" ||
-		billing.ConversationsCreated != 2 || billing.PreviousCreated != 1 || billing.AIInvolved != 2 || billing.CSATResponses != 2 {
+		billing.ConversationsCreated != 2 || billing.PreviousCreated != 1 || billing.AIInvolved != 2 ||
+		billing.AIResolved != 1 || billing.AIHandoffs != 1 || billing.CSATResponses != 2 {
 		t.Fatalf("billing %+v", billing)
 	}
 	assertRate(t, "billing ai resolution", billing.AIResolutionRate, 0.5)
@@ -328,7 +329,8 @@ func checkSupportReportTopics(t *testing.T, f *supportReportFixture) {
 
 	// Login: c1 and c3 now, c5 before; c5's resolution and rating fall in this period.
 	login := topics[1]
-	if login.ConversationsCreated != 2 || login.PreviousCreated != 1 || login.AIInvolved != 1 || login.CSATResponses != 2 {
+	if login.ConversationsCreated != 2 || login.PreviousCreated != 1 || login.AIInvolved != 1 ||
+		login.AIResolved != 0 || login.AIHandoffs != 1 || login.CSATResponses != 2 {
 		t.Fatalf("login %+v", login)
 	}
 	assertRate(t, "login ai resolution", login.AIResolutionRate, 0)

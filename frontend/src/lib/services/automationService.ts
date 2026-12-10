@@ -51,6 +51,8 @@ const qs = (workspaceId: string) => `?workspace_id=${encodeURIComponent(workspac
 
 const activityQS = (workspaceId: string, filters: AutomationTriggerExecutionFilters = {}) => {
   const params = new URLSearchParams({ workspace_id: workspaceId });
+  if (filters.actor_id) params.set('actor_id', filters.actor_id);
+  if (filters.needs_attention) params.set('needs_attention', 'true');
   if (filters.execution_id) params.set('execution_id', filters.execution_id);
   if (filters.agent_id) params.set('agent_id', filters.agent_id);
   if (filters.binding_id) params.set('binding_id', filters.binding_id);

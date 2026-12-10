@@ -199,10 +199,11 @@ func TestInboundBacklogMonitorEmailsAlertHourlyThenAllClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkAt(73 * time.Minute)
-	if len(mailer.sent) != 6 || mailer.sent[5].subject != "Incoming email recovered on app.example.com" {
+	if len(mailer.sent) != 6 || mailer.sent[5].subject != "Incoming email delay cleared on app.example.com" {
 		t.Fatalf("all-clear = %v", mailer.subjects())
 	}
-	if !strings.Contains(mailer.sent[5].textBody, "Every accepted email has reached a conversation.") {
+	if !strings.Contains(mailer.sent[5].textBody, "No incoming support emails are waiting for processing.") ||
+		!strings.Contains(mailer.sent[5].textBody, "No failed emails are awaiting review") {
 		t.Errorf("all-clear text = %q", mailer.sent[5].textBody)
 	}
 	checkAt(74 * time.Minute)
@@ -239,14 +240,17 @@ func TestInboundBacklogMonitorEmailsOnceAcrossReplicas(t *testing.T) {
 		t.Fatalf("restarted replica resent the alert: %v", mailer.subjects())
 	}
 
-	if err := env.convRepo.DB().Model(&model.SupportInboundJob{}).Where("id = ?", jobID).Update("status", "completed").Error; err != nil {
+	if err := env.convRepo.DB().Model(&model.SupportInboundJob{}).Where("id = ?", jobID).Update("status", "failed").Error; err != nil {
 		t.Fatal(err)
 	}
 	first.check(ctx, base.Add(31*time.Minute))
 	second.check(ctx, base.Add(31*time.Minute))
 	restarted.check(ctx, base.Add(31*time.Minute))
-	if len(mailer.sent) != 4 || !strings.HasPrefix(mailer.sent[2].subject, "Incoming email recovered") {
-		t.Fatalf("all-clear across replicas = %v, want one per recipient", mailer.subjects())
+	if len(mailer.sent) != 4 || !strings.HasSuffix(mailer.sent[2].subject, "(1 awaiting review)") {
+		t.Fatalf("recovery notice across replicas = %v, want one per recipient with one failed email", mailer.subjects())
+	}
+	if !strings.Contains(mailer.sent[2].textBody, "No incoming support emails are waiting for processing.") {
+		t.Errorf("recovery notice with a failed email = %q", mailer.sent[2].textBody)
 	}
 }
 
@@ -259,12 +263,19 @@ func TestInboundBacklogMonitorEmailsWithoutRedis(t *testing.T) {
 	monitor := newEmailingBacklogMonitor(env, mailer)
 
 	monitor.check(ctx, base.Add(11*time.Minute))
-	if err := env.convRepo.DB().Model(&model.SupportInboundJob{}).Where("id = ?", jobID).Update("status", "completed").Error; err != nil {
+	if err := env.convRepo.DB().Model(&model.SupportInboundJob{}).Where("id = ?", jobID).Update("status", "failed").Error; err != nil {
 		t.Fatal(err)
 	}
+	createInboundBacklogJob(t, env, "attachment", "failed", 1, base, nil)
+	createInboundBacklogJob(t, env, "email", "pending", 1, base.Add(11*time.Minute), nil)
 	monitor.check(ctx, base.Add(12*time.Minute))
-	if len(mailer.sent) != 4 || !strings.HasPrefix(mailer.sent[3].subject, "Incoming email recovered on ") {
+	if len(mailer.sent) != 4 || !strings.HasSuffix(mailer.sent[3].subject, "(1 awaiting review)") {
 		t.Fatalf("emails without Redis = %v", mailer.subjects())
+	}
+	for _, part := range []string{"1 waiting right now", "Inbound email in the platform admin app", "1 across the site"} {
+		if !strings.Contains(mailer.sent[3].textBody, part) {
+			t.Errorf("recovery notice missing %q: %s", part, mailer.sent[3].textBody)
+		}
 	}
 }
 
@@ -287,8 +298,9 @@ func TestInboundBacklogMonitorWithoutRecipientsSendsNothing(t *testing.T) {
 }
 
 func TestInboundBacklogRecoveredEmailCountsRemainingEmails(t *testing.T) {
-	_, text := inboundBacklogRecoveredEmail("", &model.InboundEmailBacklog{Waiting: 3})
-	if !strings.Contains(text, "3 waiting right now, none for longer than 10 minutes.") {
+	_, text := inboundBacklogRecoveredEmail("", &model.InboundEmailBacklog{Waiting: 3}, nil)
+	if !strings.Contains(text, "3 waiting right now, none for longer than 10 minutes.") ||
+		!strings.Contains(text, "failed email count is unavailable") {
 		t.Fatalf("recovered text = %q", text)
 	}
 }

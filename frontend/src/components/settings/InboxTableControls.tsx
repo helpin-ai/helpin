@@ -8,6 +8,8 @@ import { ArrowDown01Icon, PlusSignIcon } from '@/lib/icons';
 import type { SupportEmailSender, SupportMailbox } from '@/lib/pmTypes';
 import { inboxAIReplyStatus } from './inboxAIReplyStatus';
 
+export const INBOX_SETUP_LINK_CLASS = 'text-xs font-medium text-amber-700 underline-offset-4 hover:underline focus-visible:underline dark:text-amber-300';
+
 export function InboxAIRepliesCell({ workspaceId, mailbox }: { workspaceId: string; mailbox?: SupportMailbox }) {
   const { data, isError } = useChatSettings(workspaceId);
   const update = useUpdateMailbox(workspaceId);

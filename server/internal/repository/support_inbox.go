@@ -2368,10 +2368,13 @@ func (r *SupportConversationRepository) ListTitlesByIDs(ctx context.Context, wor
 		return []model.SupportConversation{}, nil
 	}
 	var conversations []model.SupportConversation
-	if err := r.db.WithContext(ctx).
+	query := r.db.WithContext(ctx).Model(&model.SupportConversation{}).
 		Select("id", "subject").
-		Where("workspace_id = ? AND id IN ?", workspaceID, ids).
-		Find(&conversations).Error; err != nil {
+		Where("workspace_id = ? AND id IN ?", workspaceID, ids)
+	if actor := authorization.GetActor(ctx); actor != nil {
+		query = r.applyMailboxAccess(query, "support_conversations", actor.WorkspaceMemberID, actor.Role)
+	}
+	if err := query.Find(&conversations).Error; err != nil {
 		return nil, fmt.Errorf("list support conversation titles by ids: %w", err)
 	}
 	return conversations, nil

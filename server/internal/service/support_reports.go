@@ -145,6 +145,17 @@ func (s *SupportReportService) Overview(ctx context.Context, req model.SupportRe
 	return overview, nil
 }
 
+// UnansweredQuestions uses the same workspace-wide help assistant scope as Overview.
+func (s *SupportReportService) UnansweredQuestions(ctx context.Context, req model.SupportReportRequest, cursor string) (*model.SupportReportUnansweredPage, error) {
+	if _, err := validateSupportReportRange(req); err != nil {
+		return nil, err
+	}
+	if len(req.MailboxIDs) > 0 || len(req.Channels) > 0 {
+		return &model.SupportReportUnansweredPage{Data: []model.SupportReportUnansweredQuestion{}}, nil
+	}
+	return s.conversations.ReportUnansweredQuestions(ctx, req.WorkspaceID, req.From.UTC(), req.To.UTC(), cursor)
+}
+
 // SLAConversations lists the conversations behind one SLA count of the
 // report for [req.From, req.To): metric is a target and outcome is achieved
 // or breached. Pages start at 1.

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
+import { useWorkspaceAccess } from '@/hooks/queries/useSession';
 import { useRequestTypes } from '@/hooks/queries/useCustomFields';
 import {
   useArchiveMailbox,
@@ -77,6 +78,7 @@ export function SupportSidebarNav({
   } = useSupportInboxStore();
   const selectSupportView = useSelectSupportView(wsSlug);
 
+  const { data: access } = useWorkspaceAccess(enabled ? workspaceId : '');
   const { data: inboxScopes } = useInboxScopes(workspaceId, enabled);
   const { data: customViews = [] } = useSupportInboxViews(workspaceId, enabled);
   const { data: customViewCounts = [] } = useSupportInboxViewCounts(workspaceId, enabled);
@@ -97,6 +99,7 @@ export function SupportSidebarNav({
 
   return (
     <SupportRailNav
+      showImprovements={!!access?.can_review_support_improvements && access.membership.user_id === currentUserId && access.permissions.includes('support.read')}
       navFilter={navFilter}
       unreadStats={unreadStats}
       inboxUnreadStats={inboxUnreadStats}

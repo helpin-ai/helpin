@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { InboxIcon, PlusSignIcon, BookOpen01Icon, LifebuoyIcon, MoreVerticalIcon, PencilEdit01Icon, ArchiveIcon, FileSearchIcon, Delete01Icon, UserGroupIcon, BotIcon, ChartColumnIcon } from '@/lib/icons';
+import { BulbIcon, InboxIcon, PlusSignIcon, BookOpen01Icon, LifebuoyIcon, MoreVerticalIcon, PencilEdit01Icon, ArchiveIcon, FileSearchIcon, Delete01Icon, UserGroupIcon, BotIcon, ChartColumnIcon } from '@/lib/icons';
 import { StoredIcon } from '@/components/ui/icon-picker';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -37,6 +37,7 @@ type InboxScopes = {
 };
 
 type SupportRailNavProps = {
+  showImprovements?: boolean;
   navFilter: SupportNavFilter;
   unreadStats?: UnreadStats | null;
   inboxUnreadStats?: UnreadStats | null;
@@ -64,6 +65,7 @@ type SupportRailNavProps = {
 };
 
 export function SupportRailNav({
+  showImprovements = false,
   navFilter,
   unreadStats,
   inboxUnreadStats,
@@ -90,6 +92,7 @@ export function SupportRailNav({
   onNavigate,
 }: SupportRailNavProps) {
   const isOnCoverage = pathname.startsWith(`/w/${wsSlug}/support/coverage`);
+  const isOnImprovements = pathname.startsWith(`/w/${wsSlug}/support/improvements`);
   const isOnSearch = pathname.startsWith(`/w/${wsSlug}/support/search`);
   const isOnReports = pathname.startsWith(`/w/${wsSlug}/support/reports`);
   const mailboxes = inboxScopes?.mailboxes ?? [];
@@ -158,7 +161,7 @@ export function SupportRailNav({
             return (
               <SidebarMenuItem key={item.key}>
                 <SidebarMenuButton
-                  isActive={!isOnSearch && !isOnCoverage && !isOnReports && !activeCustomViewId && navFilter === item.key && (item.key !== 'inbox' || selectedMailboxId === 'all')}
+                  isActive={!isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && !activeCustomViewId && navFilter === item.key && (item.key !== 'inbox' || selectedMailboxId === 'all')}
                   className={supportMenuRowClassName}
                   onClick={() => onNavFilterChange(item.key)}
                 >
@@ -189,7 +192,7 @@ export function SupportRailNav({
             return (
               <SidebarMenuItem key={item.key}>
                 <SidebarMenuButton
-                  isActive={!isOnSearch && !isOnCoverage && !isOnReports && !activeCustomViewId && navFilter === item.key}
+                  isActive={!isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && !activeCustomViewId && navFilter === item.key}
                   className={supportMenuRowClassName}
                   onClick={() => onNavFilterChange(item.key)}
                 >
@@ -220,7 +223,7 @@ export function SupportRailNav({
         </SidebarGroupLabel>
         <SidebarMenu>
           {mailboxes.map((mailbox) => {
-            const isActiveMailbox = !isOnSearch && !isOnCoverage && !isOnReports && !activeCustomViewId && selectedMailboxId === mailbox.id;
+            const isActiveMailbox = !isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && !activeCustomViewId && selectedMailboxId === mailbox.id;
             const isMenuOpen = openMenuId === mailbox.id;
 
             return (
@@ -320,7 +323,7 @@ export function SupportRailNav({
             </SidebarMenuItem>
           )}
           {customViews.map((view) => {
-            const isActive = !isOnSearch && !isOnCoverage && !isOnReports && activeCustomViewId === view.id;
+            const isActive = !isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && activeCustomViewId === view.id;
             const isMenuOpen = openMenuId === view.id;
             const canModifyView = view.created_by === currentUserId || (view.is_shared && canManageSettings);
             const count = customViewCounts[view.id];
@@ -396,6 +399,19 @@ export function SupportRailNav({
       <div className="support-bottom-bar sticky bottom-0 z-10 -mx-2 mt-auto bg-[#fafafa] px-2 py-2 dark:bg-sidebar">
         <SidebarGroup className="p-0 pb-2">
           <SidebarMenu>
+            {showImprovements && (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={isOnImprovements}
+                  title="Support Improvements"
+                  className={`${supportMenuRowClassName} h-auto min-h-8 py-1`}
+                  onClick={() => onNavigate(`/w/${wsSlug}/support/improvements`)}
+                >
+                  <BulbIcon className="h-4 w-4" />
+                  <span className="col-span-2 min-w-0 whitespace-normal leading-tight">Support Improvements</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <SidebarMenuItem>
               <SidebarMenuButton
                 isActive={isOnCoverage}

@@ -10,6 +10,28 @@ export const SUPPORT_REPORT_RANGE_OPTIONS: { value: SupportReportRangePreset; la
   { value: 'month', label: 'This month' },
 ]
 
+export const SUPPORT_REPORT_TABS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'topics', label: 'Topics' },
+  { value: 'ai', label: 'AI & self-service' },
+  { value: 'team', label: 'Team' },
+  { value: 'quality', label: 'Quality' },
+] as const
+
+export interface SupportReportSearch {
+  tab?: typeof SUPPORT_REPORT_TABS[number]['value']
+  period?: SupportReportRangePreset
+  inbox?: string
+}
+
+export function parseSupportReportSearch(search: Record<string, unknown>): SupportReportSearch {
+  return {
+    tab: SUPPORT_REPORT_TABS.find(({ value }) => value === search.tab)?.value,
+    period: SUPPORT_REPORT_RANGE_OPTIONS.find(({ value }) => value === search.period)?.value,
+    inbox: typeof search.inbox === 'string' && search.inbox.trim() ? search.inbox : undefined,
+  }
+}
+
 function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }
@@ -66,6 +88,19 @@ export function formatReportPercent(rate: number | null | undefined): string {
   return `${Math.round(rate * 100)}%`
 }
 
+export function reportShare(count: number | undefined, total: number, fallback: number | null = null): number | null {
+  if (count === undefined) return fallback
+  return total ? count / total : null
+}
+
+export function formatReportShare(count: number | undefined, total: number, fallback?: number | null): string {
+  const share = reportShare(count, total, fallback)
+  if (share === null) return '—'
+  if (share > 0 && share < 0.01) return '<1%'
+  if (share > 0.99 && share < 1) return '>99%'
+  return formatReportPercent(share)
+}
+
 export function formatReportRating(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   return value.toFixed(1)
@@ -74,8 +109,8 @@ export function formatReportRating(value: number | null | undefined): string {
 export type ReportTrend = { label: string; tone: 'positive' | 'negative' | 'neutral' } | null
 
 /**
- * Describes the change from the previous period. `better` says which
- * direction is an improvement; omit it for volumes, which are neither.
+ * Describes the change from the previous period. `better` selects which
+ * direction receives the positive color. Omit it for a neutral comparison.
  */
 export function describeReportTrend(
   current: number | null | undefined,
@@ -98,7 +133,7 @@ export function describeReportTrend(
       break
     default:
       if (previous === 0) {
-        label = `+${delta}`
+        label = `+${delta.toLocaleString()}`
       } else {
         const pct = Math.round((delta / previous) * 100)
         label = `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`

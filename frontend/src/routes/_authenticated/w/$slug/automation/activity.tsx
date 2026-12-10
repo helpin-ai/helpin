@@ -1,20 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { AutomationRouteViewport } from '@/components/automation/AutomationRouteViewport';
+import type { AutomationActivitySearch } from '@/lib/automationUi';
 import { AutomationActivityPage } from '@/pages/automation/AutomationActivity';
-
-type AutomationActivitySearch = {
-  page?: number;
-  execution_id?: string;
-  agent_id?: string;
-  binding_id?: string;
-  trigger_type?: string;
-  status?: string;
-  source?: string;
-  reference_id?: string;
-  run_id?: string;
-  fired_after?: string;
-  fired_before?: string;
-};
 
 export const Route = createFileRoute('/_authenticated/w/$slug/automation/activity')({
   component: AutomationActivityRoute,
@@ -25,6 +12,7 @@ export const Route = createFileRoute('/_authenticated/w/$slug/automation/activit
         ? Number.parseInt(search.page, 10)
         : undefined,
     execution_id: typeof search.execution_id === 'string' ? search.execution_id : undefined,
+    actor_id: typeof search.actor_id === 'string' ? search.actor_id : undefined,
     agent_id: typeof search.agent_id === 'string' ? search.agent_id : undefined,
     binding_id: typeof search.binding_id === 'string' ? search.binding_id : undefined,
     trigger_type: typeof search.trigger_type === 'string' ? search.trigger_type : undefined,

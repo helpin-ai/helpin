@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentRun, TaskUpdateEntry } from '@/lib/pmTypes';
 import {
   filterRedundantAgentLifecycleEntries,
+  taskChangePresentation,
   taskUpdateAgentPresentation,
   taskUpdateEventLabel,
 } from '../taskUpdateEventLabel';
@@ -106,11 +107,11 @@ describe('task update agent presentation', () => {
     });
   });
 
-  it('puts the agent first for automation audit activity even when an actor is present', () => {
+  it('credits the person who approved a run started by automation', () => {
     const automatedRun = run({ input: { trigger: { source: 'automation_rule' } } });
 
     expect(taskUpdateEventLabel(runActivityEntry('approved'), automatedRun)).toBe(
-      'Forge’s run was approved via automation',
+      'Alex approved Forge’s run',
     );
   });
 
@@ -189,5 +190,33 @@ describe('readable task activity values', () => {
   it('preserves readable actions and ordinary values', () => {
     expect(taskUpdateEventLabel(change('workflow_state_id', 'moved this task to In progress', 'state-1', 'state-2'))).toBe('Moved this task to In progress');
     expect(taskUpdateEventLabel(change('priority', 'updated', 'low', 'high'))).toBe('Priority changed · low → high');
+  });
+});
+
+describe('task change attribution', () => {
+  const entry = runActivityEntry();
+  const labelChange = {
+    ...entry,
+    activity: { ...entry.activity!, field_name: 'label', action: 'label_added', new_value: 'label-id', metadata: { new_label: 'Customer impact' } },
+  };
+  it('credits a web edit and a connected client once, with the same member avatar and emphasized target', () => {
+    for (const metadata of [{}, { mcp_client_name: 'Codex' }, { via: 'slack' }]) {
+      const row = taskChangePresentation({ ...labelChange, activity: { ...labelChange.activity, metadata: { ...metadata, new_label: 'Customer impact' } } });
+      expect(row.label).toBe('Alex added label Customer impact');
+      expect(row.humanActor).toBe(entry.actor);
+      expect(row.emphasizedValues).toEqual(expect.arrayContaining(['Alex', 'Customer impact']));
+    }
+  });
+  it('preserves both sides of a named state change', () => {
+    const row = taskChangePresentation({ ...entry, activity: { ...entry.activity!, action: 'moved this task to In review', field_name: 'workflow_state_id', metadata: { old_label: 'Doing', new_label: 'In review' } } });
+    expect(row.label).toBe('Alex moved this task from Doing to In review');
+    expect(row.emphasizedValues).toEqual(expect.arrayContaining(['Alex', 'Doing', 'In review']));
+  });
+  it('keeps automated triage and missing users distinct', () => {
+    const triage = taskChangePresentation({ ...labelChange, activity: { ...labelChange.activity, metadata: { new_label: 'Bug', source: 'pm_triage' } } });
+    expect(triage.label).toBe('Triage added label Bug');
+    expect(triage.humanActor).toBeUndefined();
+    const missing = taskChangePresentation({ ...labelChange, actor: undefined, activity: { ...labelChange.activity, actor_id: 'removed-user' } });
+    expect(missing.label).toBe('Unknown user added label Customer impact');
   });
 });
