@@ -25,7 +25,7 @@ const entityPaths: Record<string, string> = {
   crm_deal: 'crm/deals',
 };
 
-export function activityWorkHref(
+function activityWorkHref(
   slug: string | undefined,
   type?: string,
   id?: string,

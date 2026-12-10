@@ -47,15 +47,6 @@ export function getAgentRunDisplayStatus(run: Pick<AgentRun, 'status' | 'pause_r
   return run.status;
 }
 
-export function isPausedAgentRun(run: Pick<AgentRun, 'status' | 'pause_reason' | 'approval_state'> | null | undefined): boolean {
-  if (!run) return false;
-  return (
-    getAgentRunDisplayStatus(run) === 'awaiting_input' ||
-    getAgentRunDisplayStatus(run) === 'awaiting_approval' ||
-    getAgentRunDisplayStatus(run) === 'awaiting_auth'
-  );
-}
-
 export function isInternalAgentRunArtifactType(artifactType: string): boolean {
   return INTERNAL_RUN_ARTIFACT_TYPES.has(artifactType);
 }
