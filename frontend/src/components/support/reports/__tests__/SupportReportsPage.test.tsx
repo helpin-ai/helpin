@@ -126,6 +126,7 @@ describe('SupportReportsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } })
     mockOlderQuestions.mockReturnValue({})
     mockSLAConversations.mockReturnValue({ data: undefined, isLoading: false, error: null, hasNextPage: false })
     container = document.createElement('div')
@@ -174,7 +175,9 @@ describe('SupportReportsPage', () => {
     expect(container.textContent).toContain('Uma One')
     selectTab('AI & self-service')
     expect(container.textContent).toContain('AI resolution rate50%')
-    expect(container.textContent).toContain('3 confirmed, 1 assumed')
+    const resolutionInfo = container.querySelector<HTMLButtonElement>('button[aria-label="About AI resolution rate"]')!
+    act(() => resolutionInfo.click())
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('3 confirmed and 1 assumed')
     selectTab('Quality')
     expect(container.textContent).toContain('Customer satisfaction3 ratings')
     expect(container.textContent).toContain('SLA targets6 conversations')
@@ -277,9 +280,9 @@ describe('SupportReportsPage', () => {
     const section = container.querySelector('[role="tabpanel"]')
     const rows = Array.from(section?.querySelectorAll('tbody tr') ?? []).map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent))
     expect(rows).toEqual([
-      ['Billing', '6 (50%)', '+2 (50%) vs previous period', '2 (40%)', '3 (60%)', '15m', '2h', '4.5 (2)'],
-      ['Login', '5 (42%)', 'No change vs previous period', '0', '0', '—', '—', '—'],
-      ['No tag', '3 (25%)', '+2 (200%) vs previous period', '0', '0', '—', '—', '—'],
+      ['Billing', '6', '50%', '+2 vs previous period', '+50% vs previous period', '2', '40%', '3', '60%', '15m', '2h', '4.5 (2)'],
+      ['Login', '5', '42%', '0 vs previous period', '0% vs previous period', '0', '—', '0', '—', '—', '—', '—'],
+      ['No tag', '3', '25%', '+2 vs previous period', '+200% vs previous period', '0', '—', '0', '—', '—', '—', '—'],
     ])
     expect(container.textContent).toContain('Conversations with several tags count under each tag.')
 
@@ -325,8 +328,28 @@ describe('SupportReportsPage', () => {
     expect(names()).toEqual(['Billing', 'Access', 'Login', 'No tag'])
   })
 
+  it('sorts topic rates independently of counts and handles missing counts and zero baselines', () => {
+    const topics = [
+      topic({ name: 'Large', tag_id: 'a', conversations_created: 20, ai_involved: 20, ai_resolved: 5, ai_handoffs: 12 }),
+      topic({ name: 'Small', tag_id: 'b', conversations_created: 4, previous_conversations_created: 8, ai_involved: 4, ai_resolved: 3, ai_handoffs: 1 }),
+      topic({ name: 'Legacy', tag_id: 'c', ai_resolved: undefined, ai_handoffs: undefined, ai_resolution_rate: 0.6, ai_handoff_rate: 0.4 }),
+    ]
+    mockOverview.mockReturnValue({ data: { ...report, topics } })
+    act(() => root.render(<TooltipProvider><Reports initial={{ tab: 'topics' }} /></TooltipProvider>))
+    const names = () => Array.from(container.querySelectorAll('tbody tr'), (row) => row.firstElementChild?.textContent)
+    sortBy('AI resolved')
+    expect(names()).toEqual(['Large', 'Small', 'Legacy'])
+    sortBy('AI resolution rate')
+    expect(names()).toEqual(['Small', 'Legacy', 'Large'])
+    const cells = (i: number) => Array.from(container.querySelectorAll('tbody tr')[i].children, (cell) => cell.textContent)
+    expect(cells(0).slice(3, 5)).toEqual(['−4 vs previous period', '−50% vs previous period'])
+    expect(cells(1).slice(5, 9)).toEqual(['—', '60%', '—', '40%'])
+    expect(cells(2).slice(3, 5)).toEqual(['+20 vs previous period', '—'])
+    sortBy('AI handoff rate')
+    expect(names()).toEqual(['Large', 'Legacy', 'Small'])
+  })
+
   it('shows a day’s numbers in a tooltip on hover', () => {
-    Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } })
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
     act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     const [firstDay] = container.querySelectorAll('[data-testid="report-day"]')

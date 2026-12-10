@@ -2,21 +2,32 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
-import { describeReportTrend, formatReportDuration, formatReportPercent, formatReportRating, formatReportShare } from '@/lib/supportReportFormat'
+import { formatReportDuration, formatReportRating, reportShare } from '@/lib/supportReportFormat'
 import type { SupportReportTopic } from '@/lib/supportReportTypes'
-import { ReportChange, ReportTable } from './ReportLayout'
+import { ReportChange, ReportShareCell, ReportTable } from './ReportLayout'
 import { ReportSortHeader } from './ReportSortHeader'
 import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
 const COLLAPSED_TOPICS = 8
 
-function TopicCount({ count, total, rate }: { count?: number; total: number; rate?: number | null }) {
-  // Older report responses have AI rates only.
-  if (count === undefined) return formatReportPercent(rate)
+const percentColumn = { shortLabel: '%', className: 'w-12 pr-0 pl-2 text-left', showSortTooltip: false }
+const volumeChange = (row: SupportReportTopic) => row.conversations_created - row.previous_conversations_created
+const percentChange = (row: SupportReportTopic) => reportShare(volumeChange(row), row.previous_conversations_created)
+
+function TopicChangeCells({ topic }: { topic: SupportReportTopic }) {
+  const delta = volumeChange(topic)
+  const rate = percentChange(topic)
+  const tone = delta > 0 ? 'positive' : delta < 0 ? 'negative' : 'neutral'
+  const sign = delta > 0 ? '+' : delta < 0 ? '−' : ''
+  const percent = rate === null ? null : Math.abs(rate * 100)
+  const percentLabel = percent === null ? null : `${sign}${percent.toLocaleString(undefined,
+    percent > 0 && percent < 1 ? { maximumSignificantDigits: 1 } : { maximumFractionDigits: 0 })}%`
   return (
     <>
-      {count.toLocaleString()}
-      {total > 0 && <span className="text-xs text-quiet-text-tertiary"> ({formatReportShare(count, total)})</span>}
+      <TableCell className="pr-0 text-right"><ReportChange trend={{ label: sign + Math.abs(delta).toLocaleString(), tone }} /></TableCell>
+      <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">
+        {percentLabel === null ? '—' : <ReportChange trend={{ label: percentLabel, tone }} />}
+      </TableCell>
     </>
   )
 }
@@ -39,15 +50,16 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
   const tagged = topics.filter((topic) => topic.tag_id)
   const untagged = topics.find((topic) => !topic.tag_id)
   const hasRatings = topics.some((topic) => topic.csat_responses > 0)
-  // Older reports display only the rate in these columns. Sort by the value the table shows.
-  const hasResolutionCounts = topics.some((topic) => topic.ai_resolved !== undefined)
-  const hasHandoffCounts = topics.some((topic) => topic.ai_handoffs !== undefined)
   const columns: ReportSortColumn<SupportReportTopic>[] = [
     { label: 'Topic', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
-    { label: 'New', value: (row) => row.conversations_created, showSortTooltip: false },
-    { label: 'Change', value: (row) => row.conversations_created - row.previous_conversations_created },
-    { label: 'AI resolved', value: (row) => hasResolutionCounts ? row.ai_resolved ?? null : row.ai_resolution_rate, showSortTooltip: false },
-    { label: 'Handed off', value: (row) => hasHandoffCounts ? row.ai_handoffs ?? null : row.ai_handoff_rate, showSortTooltip: false },
+    { label: 'New', value: (row) => row.conversations_created, className: 'pr-0', showSortTooltip: false },
+    { ...percentColumn, label: 'Share of all new conversations', value: (row) => reportShare(row.conversations_created, totalCreated) },
+    { label: 'Change', value: volumeChange, className: 'pr-0' },
+    { ...percentColumn, label: 'Percentage change from the previous period', value: percentChange },
+    { label: 'AI resolved', value: (row) => row.ai_resolved ?? null, className: 'pr-0', showSortTooltip: false },
+    { ...percentColumn, label: 'AI resolution rate', value: (row) => reportShare(row.ai_resolved, row.ai_involved, row.ai_resolution_rate) },
+    { label: 'Handed off', value: (row) => row.ai_handoffs ?? null, className: 'pr-0', showSortTooltip: false },
+    { ...percentColumn, label: 'AI handoff rate', value: (row) => reportShare(row.ai_handoffs, row.ai_involved, row.ai_handoff_rate) },
     { label: 'First team response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending' },
     { label: 'Resolution', value: (row) => row.resolution.median_seconds, firstDirection: 'ascending' },
   ]
@@ -69,45 +81,37 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
       <ReportTable aria-label="Conversations by tag">
         <ReportSortHeader columns={columns} sort={sort} onSort={onSort} />
         <TableBody>
-          {rows.map((topic) => {
-            const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created, { better: 'up', includeCount: true })
-            return (
-              <TableRow key={topic.tag_id || 'untagged'}>
-                <TableCell>
-                  {topic.tag_id ? (
-                    <Link
-                      to="/w/$slug/support/search"
-                      params={{ slug: workspaceSlug }}
-                      search={{ tag_ids: topic.tag_id, ...searchFilters }}
-                      className="inline-flex max-w-36 @2xl:max-w-[240px] items-center gap-2 hover:underline"
-                    >
-                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: topic.color || 'var(--muted-foreground)' }} />
-                      <span className="truncate">{topic.name}</span>
-                    </Link>
-                  ) : (
-                    <span className="text-quiet-text-tertiary">No tag</span>
-                  )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <TopicCount count={topic.conversations_created} total={totalCreated} />
-                </TableCell>
-                <TableCell className="text-right text-xs tabular-nums">
-                  {trend ? <ReportChange trend={trend} /> : '—'}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <TopicCount count={topic.ai_resolved} total={topic.ai_involved} rate={topic.ai_resolution_rate} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <TopicCount count={topic.ai_handoffs} total={topic.ai_involved} rate={topic.ai_handoff_rate} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{formatReportDuration(topic.first_human_response.median_seconds)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatReportDuration(topic.resolution.median_seconds)}</TableCell>
-                {hasRatings && <TableCell className="text-right tabular-nums">
-                  {topic.csat_responses ? `${formatReportRating(topic.csat_average)} (${topic.csat_responses})` : '—'}
-                </TableCell>}
-              </TableRow>
-            )
-          })}
+          {rows.map((topic) => (
+            <TableRow key={topic.tag_id || 'untagged'}>
+              <TableCell>
+                {topic.tag_id ? (
+                  <Link
+                    to="/w/$slug/support/search"
+                    params={{ slug: workspaceSlug }}
+                    search={{ tag_ids: topic.tag_id, ...searchFilters }}
+                    className="inline-flex max-w-36 @2xl:max-w-[240px] items-center gap-2 hover:underline"
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: topic.color || 'var(--muted-foreground)' }} />
+                    <span className="truncate">{topic.name}</span>
+                  </Link>
+                ) : (
+                  <span className="text-quiet-text-tertiary">No tag</span>
+                )}
+              </TableCell>
+              <TableCell className="pr-0 text-right">{topic.conversations_created.toLocaleString()}</TableCell>
+              <ReportShareCell count={topic.conversations_created} total={totalCreated} />
+              <TopicChangeCells topic={topic} />
+              <TableCell className="pr-0 text-right">{topic.ai_resolved?.toLocaleString() ?? '—'}</TableCell>
+              <ReportShareCell count={topic.ai_resolved} total={topic.ai_involved} fallbackRate={topic.ai_resolution_rate} />
+              <TableCell className="pr-0 text-right">{topic.ai_handoffs?.toLocaleString() ?? '—'}</TableCell>
+              <ReportShareCell count={topic.ai_handoffs} total={topic.ai_involved} fallbackRate={topic.ai_handoff_rate} />
+              <TableCell className="text-right tabular-nums">{formatReportDuration(topic.first_human_response.median_seconds)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatReportDuration(topic.resolution.median_seconds)}</TableCell>
+              {hasRatings && <TableCell className="text-right tabular-nums">
+                {topic.csat_responses ? `${formatReportRating(topic.csat_average)} (${topic.csat_responses})` : '—'}
+              </TableCell>}
+            </TableRow>
+          ))}
         </TableBody>
       </ReportTable>
       {tagged.length === 0 && <p className="text-xs text-quiet-text-tertiary">None of the conversations in this period have tags.</p>}

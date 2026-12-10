@@ -8,6 +8,9 @@ import { MetricLabel, ReportChange, ReportMetric, ReportMetrics, ReportSection }
 export function ReportAI({ report, workspaceId, workspaceSlug, filteredInbox }: { report: SupportReportOverview; workspaceId: string; workspaceSlug: string; filteredInbox: boolean }) {
   const { summary, previous } = report
   const involved = summary.ai_involved.toLocaleString()
+  const resolutionDefinition = 'Share of conversations the inbox AI joined that it resolved.' + (summary.ai_resolved > 0
+    ? ` This period includes ${summary.ai_resolved_confirmed.toLocaleString()} confirmed and ${summary.ai_resolved_assumed.toLocaleString()} assumed resolutions.`
+    : '')
   const resolutionTrend = describeReportTrend(summary.ai_resolution_rate, previous.ai_resolution_rate, { better: 'up', kind: 'rate' })
 
   return (
@@ -20,11 +23,10 @@ export function ReportAI({ report, workspaceId, workspaceSlug, filteredInbox }: 
             description={`${involved} of ${summary.conversations_created.toLocaleString()} new conversations`}
           />
           <ReportMetric
-            label="AI resolution rate"
+            label={<MetricLabel label="AI resolution rate" definition={resolutionDefinition} />}
             value={formatReportPercent(summary.ai_resolution_rate)}
             description={<>
               {summary.ai_resolved.toLocaleString()} of {involved} AI conversations
-              {summary.ai_resolved > 0 && <span className="block">{summary.ai_resolved_confirmed.toLocaleString()} confirmed, {summary.ai_resolved_assumed.toLocaleString()} assumed</span>}
               {resolutionTrend && <span className="block"><ReportChange trend={resolutionTrend} /> <span aria-hidden="true">vs previous period</span></span>}
             </>}
           />
@@ -36,7 +38,6 @@ export function ReportAI({ report, workspaceId, workspaceSlug, filteredInbox }: 
           <ReportMetric
             label={<MetricLabel label="First response" definition="The median wait for a first reply. Of the customers who received an AI or team reply, half heard back within this time." />}
             value={formatReportDuration(summary.first_response.median_seconds)}
-            description="Includes AI and team replies"
           />
         </ReportMetrics>
       </ReportSection>

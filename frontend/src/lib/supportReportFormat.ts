@@ -88,9 +88,14 @@ export function formatReportPercent(rate: number | null | undefined): string {
   return `${Math.round(rate * 100)}%`
 }
 
-export function formatReportShare(count: number, total: number): string {
-  if (total === 0) return '—'
-  const share = count / total
+export function reportShare(count: number | undefined, total: number, fallback: number | null = null): number | null {
+  if (count === undefined) return fallback
+  return total ? count / total : null
+}
+
+export function formatReportShare(count: number | undefined, total: number, fallback?: number | null): string {
+  const share = reportShare(count, total, fallback)
+  if (share === null) return '—'
   if (share > 0 && share < 0.01) return '<1%'
   if (share > 0.99 && share < 1) return '>99%'
   return formatReportPercent(share)
@@ -110,7 +115,7 @@ export type ReportTrend = { label: string; tone: 'positive' | 'negative' | 'neut
 export function describeReportTrend(
   current: number | null | undefined,
   previous: number | null | undefined,
-  options: { better?: 'up' | 'down'; kind?: 'count' | 'rate' | 'duration' | 'rating'; includeCount?: boolean } = {},
+  options: { better?: 'up' | 'down'; kind?: 'count' | 'rate' | 'duration' | 'rating' } = {},
 ): ReportTrend {
   if (current === null || current === undefined || previous === null || previous === undefined) return null
   const delta = current - previous
@@ -129,11 +134,6 @@ export function describeReportTrend(
     default:
       if (previous === 0) {
         label = `+${delta.toLocaleString()}`
-      } else if (options.includeCount) {
-        const sign = delta > 0 ? '+' : '−'
-        const percent = Math.abs(delta / previous) * 100
-        const relative = percent < 1 ? '<1%' : `${Math.round(percent)}%`
-        label = `${sign}${Math.abs(delta).toLocaleString()} (${relative})`
       } else {
         const pct = Math.round((delta / previous) * 100)
         label = `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`

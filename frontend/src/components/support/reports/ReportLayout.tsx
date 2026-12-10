@@ -83,6 +83,6 @@ export function ReportShareHead({ of }: { of: string }) {
   return <TableHead scope="col" className="w-12 pr-0 pl-2" title={`Share of ${of}`}>%<span className="sr-only"> of {of}</span></TableHead>
 }
 
-export function ReportShareCell({ count, total }: { count: number; total: number }) {
-  return <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{formatReportShare(count, total)}</TableCell>
+export function ReportShareCell({ count, total, fallbackRate }: { count: number | undefined; total: number; fallbackRate?: number | null }) {
+  return <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{formatReportShare(count, total, fallbackRate)}</TableCell>
 }
