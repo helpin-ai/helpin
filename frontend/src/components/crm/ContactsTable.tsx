@@ -1,5 +1,5 @@
 import { useTableSurface } from '@/hooks/useTableSurface';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTableSettings } from '@/hooks/useTableSettings';
 import {
@@ -16,11 +16,34 @@ import {
   type Row,
   type RowSelectionState,
   type SortingState,
+  type Table as TanStackTable,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DndContext, closestCenter, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
-import { ArrowDown01Icon, ArrowRight01Icon, MoreVerticalIcon, LinkSquare01Icon, Loading01Icon, PlusSignIcon, Delete01Icon, UserAdd01Icon, UserGroupIcon, Search01Icon, DragDropVerticalIcon } from '@/lib/icons';
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Briefcase01Icon,
+  Calendar01Icon,
+  CheckmarkCircle02Icon,
+  Delete01Icon,
+  DragDropVerticalIcon,
+  HashtagIcon,
+  Link01Icon,
+  LinkSquare01Icon,
+  Loading01Icon,
+  Mail01Icon,
+  MoreHorizontalIcon,
+  PlusSignIcon,
+  Search01Icon,
+  Tag01Icon,
+  TelephoneIcon,
+  UserAdd01Icon,
+  UserCheck01Icon,
+  UserGroupIcon,
+  UserIcon,
+} from '@/lib/icons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
@@ -33,25 +56,29 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { findAssignableMember } from '@/lib/assignableMembers';
 import {
   TABLE_CONTAINER,
-  TABLE_SURFACE,
   TABLE_HEADER,
+  TABLE_GROUP_HEADER_REPEAT,
   TABLE_HEADER_CELL,
   TABLE_HEADER_CELL_SELECT,
   TABLE_HEADER_CELL_SORTABLE,
   TABLE_ROW,
   TABLE_CELL,
   TABLE_CELL_SELECT,
+  TABLE_NAME_TEXT,
   TABLE_GROUP_ROW,
-  TABLE_RESIZE_HANDLE,
   TABLE_PINNED_LEFT,
   TABLE_PINNED_LEFT_NAME,
   TABLE_PINNED_RIGHT,
   TABLE_PINNED_HEADER_LEFT,
   TABLE_PINNED_HEADER_LEFT_NAME,
-  TABLE_PINNED_HEADER_RIGHT,
+  TABLE_CHECKBOX_HOVER,
+  TABLE_ROW_ACTION_HOVER,
+  TABLE_EDITABLE_CELL,
   ROW_HEIGHT,
   GROUP_ROW_HEIGHT,
+  HEADER_HEIGHT,
   CHECKBOX_COL_SIZE,
+  computeAutoFitColumnWidth,
   dynamicCellStyle,
   pinnedStyle,
   resolveColumnRuntimeSize,
@@ -62,6 +89,14 @@ import {
   toggleGroupSelection as computeGroupSelectionToggle,
   ACTIONS_COL_SIZE,
 } from '@/lib/tableStyles';
+import {
+  TableAddFieldHeaderCell,
+  TableCellCopyAction,
+  TableColumnHeader,
+  TablePill,
+  TableSummaryFooter,
+  type TableSummaryColumnSpec,
+} from '@/components/ui/data-table-primitives';
 import { ColumnVisibilityPopover } from '@/components/crm/ColumnVisibilityPopover';
 import { ContactsTableSkeleton } from '@/components/crm/ContactsTableSkeleton';
 import { SortableTableHeader } from '@/components/crm/SortableTableHeader';
@@ -87,7 +122,22 @@ const GROUP_COLUMN_MAP: Record<GroupByOption, string | null> = {
   owner: 'ownerName',
 };
 
+const CONTACT_COLUMN_ICONS: Record<string, ReactNode> = {
+  contactId: <HashtagIcon />,
+  name: <UserIcon />,
+  email: <Mail01Icon />,
+  phone: <TelephoneIcon />,
+  jobTitle: <Briefcase01Icon />,
+  source: <Link01Icon />,
+  lifecycleStageName: <Tag01Icon />,
+  leadStatusName: <CheckmarkCircle02Icon />,
+  ownerName: <UserCheck01Icon />,
+  createdAt: <Calendar01Icon />,
+  updatedAt: <Calendar01Icon />,
+};
 
+const LOCKED_CONTACT_COLUMNS = new Set(['email']);
+const EDITABLE_CONTACT_COLUMNS = new Set(['lifecycleStageName', 'leadStatusName', 'ownerName']);
 
 const columnHelper = createColumnHelper<CRMContact>();
 
@@ -167,6 +217,16 @@ export function ContactsTable({
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
 
+  // Escape clears selection (Clarify ergonomics)
+  useEffect(() => {
+    if (Object.keys(rowSelection).length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRowSelection({});
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rowSelection]);
+
   useEffect(() => {
     const contactIds = new Set(contacts.map((contact) => contact.id));
     setOptimisticPatches((current) => {
@@ -192,6 +252,27 @@ export function ContactsTable({
     });
   }, [contacts, optimisticPatches, optimisticRemovals]);
   const deferredContacts = useDeferredValue(mergedContacts);
+
+  const personColumnSize = useMemo(
+    () =>
+      computeAutoFitColumnWidth(
+        deferredContacts.map((c) => `${c.first_name} ${c.last_name ?? ''}`.trim()),
+        { minWidth: 170, maxWidth: 340, extraPx: 62 },
+      ),
+    [deferredContacts],
+  );
+  const emailColumnSize = useMemo(
+    () =>
+      computeAutoFitColumnWidth(
+        deferredContacts.map((c) => c.email),
+        { minWidth: 200, maxWidth: 340, extraPx: 76 },
+      ),
+    [deferredContacts],
+  );
+  const effectiveColumnSizingVersion = useMemo(
+    () => `${personColumnSize}:${emailColumnSize}:${columnSizingVersion}`,
+    [personColumnSize, emailColumnSize, columnSizingVersion],
+  );
 
   const updateContactField = useCallback(
     async (contactId: string, patch: Partial<CRMContact>) => {
@@ -242,6 +323,7 @@ export function ContactsTable({
         enableGrouping: false,
         enableSorting: false,
         enableResizing: false,
+        enableHiding: false,
         header: ({ table }) => {
           const isAll = table.getIsAllPageRowsSelected();
           const isSome = table.getIsSomePageRowsSelected();
@@ -258,6 +340,7 @@ export function ContactsTable({
             checked={row.getIsSelected()}
             onCheckedChange={(value) => row.toggleSelected(value === true)}
             onClick={(e) => e.stopPropagation()}
+            className={TABLE_CHECKBOX_HOVER}
             aria-label="Select row"
           />
         ),
@@ -265,31 +348,47 @@ export function ContactsTable({
       columnHelper.accessor('id', {
         id: 'contactId',
         header: 'ID',
-        size: 120,
-        cell: (info) => (
-          <span className="font-mono text-xs text-muted-foreground truncate">{info.getValue()}</span>
-        ),
+        size: 130,
+        cell: (info) => {
+          const id = info.getValue();
+          return (
+            <>
+              <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{id}</span>
+              <TableCellCopyAction value={id} label="Copy contact ID" />
+            </>
+          );
+        },
       }),
       columnHelper.accessor(
         (row) => `${row.first_name} ${row.last_name ?? ''}`.trim(),
         {
           id: 'name',
-          header: 'Name',
-          size: 200,
+          header: 'Person',
+          size: personColumnSize,
           enableGrouping: false,
           cell: (info) => {
             const fullName = info.getValue();
+            if (!fullName) return null;
             return (
-              <button
-                className="flex max-w-full cursor-pointer items-center gap-2 truncate text-left text-sm hover:text-primary"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRowClick(info.row.original.id);
-                }}
-              >
-                <UserAvatar name={fullName} email={info.row.original.email} avatarUrl={info.row.original.avatar_url} className="h-6 w-6 shrink-0" />
-                <span className="truncate">{fullName}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className={`flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left ${TABLE_NAME_TEXT} transition-colors hover:bg-muted/80`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRowClick(info.row.original.id);
+                  }}
+                >
+                  <UserAvatar
+                    name={fullName}
+                    email={info.row.original.email}
+                    avatarUrl={info.row.original.avatar_url}
+                    className="size-5 shrink-0"
+                  />
+                  <span className="min-w-0 truncate">{fullName}</span>
+                </button>
+                <TableCellCopyAction value={fullName} label="Copy name" />
+              </>
             );
           },
         }
@@ -297,50 +396,77 @@ export function ContactsTable({
       columnHelper.accessor('email', {
         id: 'email',
         header: 'Email',
-        size: 240,
+        size: emailColumnSize,
+        minSize: 150,
         enableGrouping: false,
-        cell: (info) => (
-          <button
-            className="flex max-w-full cursor-pointer items-center truncate text-left text-sm hover:text-primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRowClick(info.row.original.id);
-            }}
-          >
-            <span className="truncate">{info.getValue() ?? '-'}</span>
-          </button>
-        ),
+        enableHiding: false,
+        cell: (info) => {
+          const email = info.getValue();
+          const fullName = `${info.row.original.first_name} ${info.row.original.last_name ?? ''}`.trim();
+          return (
+            <>
+              <button
+                type="button"
+                className="flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left text-ui transition-colors hover:bg-muted/80"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRowClick(info.row.original.id);
+                }}
+              >
+                <UserAvatar
+                  name={fullName || email || '?'}
+                  email={email}
+                  avatarUrl={info.row.original.avatar_url}
+                  className="size-5 shrink-0"
+                />
+                {email ? (
+                  <TablePill>{email}</TablePill>
+                ) : (
+                  <span className={`min-w-0 truncate ${TABLE_NAME_TEXT}`}>{fullName}</span>
+                )}
+              </button>
+              <TableCellCopyAction value={email} label="Copy email" />
+            </>
+          );
+        },
       }),
       columnHelper.accessor('phone', {
         id: 'phone',
         header: 'Phone',
-        size: 140,
+        size: 150,
         enableGrouping: false,
-        cell: (info) => (
-          <span className="truncate text-xs text-muted-foreground">{info.getValue() ?? '-'}</span>
-        ),
+        cell: (info) => {
+          const phone = info.getValue();
+          if (!phone) return null;
+          return (
+            <>
+              <span className="min-w-0 truncate text-ui tabular-nums text-foreground/80">{phone}</span>
+              <TableCellCopyAction value={phone} label="Copy phone" />
+            </>
+          );
+        },
       }),
       columnHelper.accessor('job_title', {
         id: 'jobTitle',
-        header: 'Job Title',
-        size: 160,
+        header: 'Job title',
+        size: 185,
         enableGrouping: false,
-        cell: (info) => (
-          <span className="truncate text-xs text-muted-foreground">{info.getValue() ?? '-'}</span>
-        ),
+        cell: (info) => {
+          const title = info.getValue();
+          if (!title) return null;
+          return <span className="min-w-0 truncate text-ui text-foreground/80">{title}</span>;
+        },
       }),
       columnHelper.accessor('source', {
         id: 'source',
         header: 'Source',
-        size: 120,
+        size: 130,
         enableGrouping: false,
         cell: (info) => {
           const val = info.getValue();
-          if (!val) return <span className="text-xs text-muted-foreground">-</span>;
+          if (!val) return null;
           return (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0 capitalize">
-              {val.replace(/_/g, ' ')}
-            </Badge>
+            <TablePill className="capitalize">{val.replace(/_/g, ' ')}</TablePill>
           );
         },
       }),
@@ -363,7 +489,7 @@ export function ContactsTable({
         {
           id: 'leadStatusName',
           header: 'Status',
-          size: 140,
+          size: 145,
           cell: (info) => (
             <InlineLeadStatusCell
               contact={info.row.original}
@@ -380,7 +506,7 @@ export function ContactsTable({
         {
           id: 'ownerName',
           header: 'Owner',
-          size: 180,
+          size: 185,
           cell: (info) => (
             <InlineOwnerCell
               contact={info.row.original}
@@ -394,13 +520,13 @@ export function ContactsTable({
       columnHelper.accessor('created_at', {
         id: 'createdAt',
         header: 'Created',
-        size: 160,
+        size: 185,
         enableGrouping: false,
         cell: (info) => {
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="text-xs text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -409,13 +535,13 @@ export function ContactsTable({
       columnHelper.accessor('updated_at', {
         id: 'updatedAt',
         header: 'Updated',
-        size: 160,
+        size: 185,
         enableGrouping: false,
         cell: (info) => {
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="text-xs text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -428,6 +554,7 @@ export function ContactsTable({
         enableGrouping: false,
         enableSorting: false,
         enableResizing: false,
+        enableHiding: false,
         cell: (info) => (
           <InlineActionsCell
             contact={info.row.original}
@@ -437,7 +564,7 @@ export function ContactsTable({
         ),
       }),
     ],
-    [ownerNameMap, assignableMembers, onRowClick, updateContactField, handleDelete],
+    [personColumnSize, emailColumnSize, ownerNameMap, assignableMembers, onRowClick, updateContactField, handleDelete],
   );
 
   const grouping: GroupingState = useMemo(() => {
@@ -492,7 +619,14 @@ export function ContactsTable({
   const { rows } = table.getRowModel();
 
   const estimateSize = useCallback(
-    (index: number) => rows[index]?.getIsGrouped() ? GROUP_ROW_HEIGHT : ROW_HEIGHT,
+    (index: number) => {
+      const row = rows[index];
+      if (!row) return ROW_HEIGHT;
+      if (row.getIsGrouped()) {
+        return GROUP_ROW_HEIGHT + (row.getIsExpanded() ? HEADER_HEIGHT : 0);
+      }
+      return ROW_HEIGHT;
+    },
     [rows],
   );
 
@@ -504,9 +638,6 @@ export function ContactsTable({
   });
   const virtualItems = virtualizer.getVirtualItems();
 
-  // Infinite scroll: fetch the next page when the rendered range reaches the end
-  // of the currently loaded dataset. This is more reliable than raw scrollHeight
-  // checks with a virtualized table, especially after appending a new page.
   useEffect(() => {
     if (!onFetchNextPage) return;
     const lastVisibleIndex = virtualItems[virtualItems.length - 1]?.index ?? null;
@@ -546,8 +677,49 @@ export function ContactsTable({
       .filter((contact): contact is CRMContact => !!contact);
   }, [contacts, selectedIds]);
 
+  const summaryColumns = useMemo<TableSummaryColumnSpec<CRMContact>[]>(() => {
+    const visibleHeaders = table.getHeaderGroups()[0]?.headers ?? [];
+    return visibleHeaders
+      .filter((h) => !h.column.getIsGrouped())
+      .map((header) => {
+        const colId = header.column.id;
+        const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(header.column, columnSizing);
+        const getValue = (c: CRMContact): unknown => {
+          switch (colId) {
+            case 'contactId': return c.id;
+            case 'name': return `${c.first_name} ${c.last_name ?? ''}`.trim();
+            case 'email': return c.email;
+            case 'phone': return c.phone;
+            case 'jobTitle': return c.job_title;
+            case 'source': return c.source;
+            case 'lifecycleStageName': return c.lifecycle_stage;
+            case 'leadStatusName': return c.lead_status;
+            case 'ownerName': return c.owner_member_id;
+            case 'createdAt': return c.created_at;
+            case 'updatedAt': return c.updated_at;
+            default: return undefined;
+          }
+        };
+        return {
+          id: colId,
+          defSize,
+          runtimeSize,
+          isResized,
+          minFlexWidth: 200,
+          pinnedLeftOffset:
+            colId === 'select' ? 0 : colId === 'email' ? CHECKBOX_COL_SIZE : undefined,
+          isPinnedLeftEdge: colId === 'email',
+          isPinnedRight: colId === 'actions',
+          isSelect: colId === 'select',
+          isActions: colId === 'actions',
+          valueType: 'text',
+          getValue,
+        };
+      });
+  }, [table, columnSizing, columnOrderVersion, columnVisibilityVersion]);
+
   const selectionBar = selectedContacts.length > 0 ? (
-    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+    <div className="pointer-events-none absolute inset-x-0 bottom-[68px] z-30 flex justify-center px-3">
       <BulkActionsBar
         selectedContacts={selectedContacts}
         workspaceId={workspaceId}
@@ -583,7 +755,11 @@ export function ContactsTable({
           ))}
         </SelectContent>
       </Select>
-      <ColumnVisibilityPopover table={table} visibilityState={columnVisibility} />
+      <ColumnVisibilityPopover
+        table={table}
+        visibilityState={columnVisibility}
+        lockedColumnIds={LOCKED_CONTACT_COLUMNS}
+      />
     </>
   );
   const toolbarPortal = toolbarContainer ? createPortal(tableToolbar, toolbarContainer) : null;
@@ -645,7 +821,7 @@ export function ContactsTable({
 
       {/* Table */}
       <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="min-w-fit">
+        <div className="flex min-h-full min-w-fit flex-col">
           {/* Header */}
           {isReorderMode ? (
             <DndContext id="contacts-table-dnd" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -657,7 +833,7 @@ export function ContactsTable({
                     strategy={horizontalListSortingStrategy}
                   >
                     <div className="flex items-center">
-                      {headerGroup.headers.map((header) => renderHeaderCell(header, columnSizing, resetColumnSize, true))}
+                      {headerGroup.headers.map((header) => renderHeaderCell(header, table, columnSizing, resetColumnSize, true))}
                     </div>
                   </SortableContext>
                 ))}
@@ -667,14 +843,17 @@ export function ContactsTable({
             <div className={TABLE_HEADER}>
               {table.getHeaderGroups().map((headerGroup) => (
                 <div key={headerGroup.id} className="flex items-center">
-                  {headerGroup.headers.map((header) => renderHeaderCell(header, columnSizing, resetColumnSize, false))}
+                  {headerGroup.headers.map((header) => renderHeaderCell(header, table, columnSizing, resetColumnSize, false))}
                 </div>
               ))}
             </div>
           )}
 
           {/* Virtualized body */}
-          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+          <div
+            className="flex-1"
+            style={{ height: `${virtualizer.getTotalSize()}px`, minHeight: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}
+          >
             {virtualItems.map((virtualRow) => {
               const row = rows[virtualRow.index] as Row<CRMContact>;
               const isGrouped = row.getIsGrouped();
@@ -689,11 +868,11 @@ export function ContactsTable({
                     <>
                       <MemoGroupHeaderRow row={row} />
                       {row.getIsExpanded() ? (
-                        <div className={`border-b border-border/60 ${TABLE_SURFACE}`}>
+                        <div className={TABLE_GROUP_HEADER_REPEAT}>
                           {table.getHeaderGroups().map((headerGroup) => (
                             <div key={`${headerGroup.id}-${row.id}`} className="flex items-center">
                               {headerGroup.headers.map((header) =>
-                                renderHeaderCell(header, columnSizing, resetColumnSize, false, {
+                                renderHeaderCell(header, table, columnSizing, resetColumnSize, false, {
                                   groupRow: row,
                                   groupSelectionState: getGroupSelectionState(row),
                                   onToggleGroupSelection: toggleGroupSelection,
@@ -710,7 +889,7 @@ export function ContactsTable({
                       row={row}
                       isSelected={row.getIsSelected()}
                       columnSizing={columnSizing}
-                      columnSizingVersion={columnSizingVersion}
+                      columnSizingVersion={effectiveColumnSizingVersion}
                       columnOrderVersion={columnOrderVersion}
                       columnVisibilityVersion={columnVisibilityVersion}
                     />
@@ -719,15 +898,23 @@ export function ContactsTable({
               );
             })}
           </div>
-        </div>
 
-        {/* Infinite scroll loading indicator */}
-        {isFetchingNextPage && (
-          <div className="flex items-center justify-center py-3">
-            <Loading01Icon className="h-4 w-4 animate-spin text-muted-foreground" />
-            <span className="ml-2 text-xs text-muted-foreground">Loading more...</span>
-          </div>
-        )}
+          {/* Infinite scroll loading indicator */}
+          {isFetchingNextPage && (
+            <div className="flex items-center justify-center py-3">
+              <Loading01Icon className="h-4 w-4 animate-spin text-muted-foreground" />
+              <span className="ml-2 text-xs text-muted-foreground">Loading more...</span>
+            </div>
+          )}
+
+          {/* Clarify-style sticky summary footer */}
+          <TableSummaryFooter
+            columns={summaryColumns}
+            rows={deferredContacts}
+            defaultAggregations={{ email: 'filled' }}
+            storageKey={`${workspaceId}:crm-contacts`}
+          />
+        </div>
       </div>
 
       {selectionBar}
@@ -743,6 +930,7 @@ interface GroupContext {
 
 function renderHeaderCell(
   header: Header<CRMContact, unknown>,
+  table: TanStackTable<CRMContact>,
   columnSizing: Record<string, number>,
   resetColumnSize: (columnId: string) => void,
   isReorderMode: boolean,
@@ -754,158 +942,99 @@ function renderHeaderCell(
   const runtimeSize = header.getSize();
   const isResized = !!columnSizing[header.column.id];
   const canSort = !groupContext && header.column.getCanSort();
-  const sorted = header.column.getIsSorted();
   const colId = header.column.id;
-  const pinnedClass = colId === 'select' ? TABLE_PINNED_HEADER_LEFT
-    : colId === 'email' ? TABLE_PINNED_HEADER_LEFT_NAME
-    : colId === 'actions' ? TABLE_PINNED_HEADER_RIGHT : '';
-  const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-    : colId === 'email' ? pinnedStyle('left', CHECKBOX_COL_SIZE)
-    : colId === 'actions' ? pinnedStyle('right', 0) : {};
+  const pinnedClass =
+    colId === 'select'
+      ? TABLE_PINNED_HEADER_LEFT
+      : colId === 'email'
+        ? TABLE_PINNED_HEADER_LEFT_NAME
+        : '';
+  const pinnedSt =
+    colId === 'select'
+      ? pinnedStyle('left', 0)
+      : colId === 'email'
+        ? pinnedStyle('left', CHECKBOX_COL_SIZE)
+        : colId === 'actions'
+          ? pinnedStyle('right', 0)
+          : {};
 
   if (colId === 'actions') {
+    if (groupContext) {
+      return (
+        <div
+          key={header.id}
+          className={TABLE_HEADER_CELL_ACTIONS}
+          style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+          aria-hidden="true"
+        />
+      );
+    }
     return (
-      <div
+      <TableAddFieldHeaderCell
         key={header.id}
-        className={TABLE_HEADER_CELL_ACTIONS}
-        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
-        aria-hidden="true"
+        table={table}
+        lockedColumnIds={LOCKED_CONTACT_COLUMNS}
+        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
       />
     );
   }
 
-  if (groupContext && colId === 'select') {
+  if (colId === 'select') {
     return (
       <div
         key={header.id}
         className={`${TABLE_HEADER_CELL_SELECT} ${pinnedClass}`}
-        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
+        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
       >
-        <div className="flex items-center" onClick={(event) => event.stopPropagation()}>
-          <Checkbox
-            checked={groupContext.groupSelectionState}
-            onCheckedChange={(value) =>
-              groupContext.onToggleGroupSelection(groupContext.groupRow, value === true)
-            }
-            aria-label="Select all in group"
-          />
-        </div>
+        {groupContext ? (
+          <div className="flex items-center" onClick={(event) => event.stopPropagation()}>
+            <Checkbox
+              checked={groupContext.groupSelectionState}
+              onCheckedChange={(value) =>
+                groupContext.onToggleGroupSelection(groupContext.groupRow, value === true)
+              }
+              aria-label="Select all in group"
+            />
+          </div>
+        ) : (
+          header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())
+        )}
       </div>
     );
   }
 
+  const icon = CONTACT_COLUMN_ICONS[colId];
+  const label = header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext());
+
   return (
     <div
       key={header.id}
-      className={`group/header ${colId === 'select' ? TABLE_HEADER_CELL_SELECT : TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
-      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
+      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
     >
       {isReorderMode ? (
         <SortableTableHeader headerId={header.id} columnId={colId}>
-          <div className="flex items-center gap-1">
-            {header.isPlaceholder
-              ? null
-              : flexRender(header.column.columnDef.header, header.getContext())}
-            {canSort && (
-              <span className="ml-auto shrink-0">
-                {sorted === 'asc' ? (
-                  <SortAscIcon />
-                ) : sorted === 'desc' ? (
-                  <SortDescIcon />
-                ) : (
-                  <SortNeutralIcon />
-                )}
-              </span>
-            )}
-          </div>
+          <TableColumnHeader
+            header={header}
+            icon={icon}
+            label={label}
+            disableMenu
+            onResetWidth={resetColumnSize}
+          />
         </SortableTableHeader>
       ) : (
-        <div className="flex items-center gap-1">
-          {header.isPlaceholder
-            ? null
-            : flexRender(header.column.columnDef.header, header.getContext())}
-          {canSort && (
-            <span className="ml-auto shrink-0">
-              {sorted === 'asc' ? (
-                <SortAscIcon />
-              ) : sorted === 'desc' ? (
-                <SortDescIcon />
-              ) : (
-                <SortNeutralIcon />
-              )}
-            </span>
-          )}
-        </div>
-      )}
-      {header.column.getCanResize() && (
-        <div
-          onMouseDown={header.getResizeHandler()}
-          onTouchStart={header.getResizeHandler()}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            header.column.resetSize();
-            resetColumnSize(header.column.id);
-          }}
-          className={`${TABLE_RESIZE_HANDLE} ${header.column.getIsResizing() ? 'bg-primary/50' : ''}`}
+        <TableColumnHeader
+          header={header}
+          icon={icon}
+          label={label}
+          canHide={!LOCKED_CONTACT_COLUMNS.has(colId)}
+          disableMenu={Boolean(groupContext)}
+          onResetWidth={resetColumnSize}
         />
       )}
     </div>
   );
 }
-
-const SortNeutralIcon = memo(function SortNeutralIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-3 w-3 text-muted-foreground"
-      aria-hidden="true"
-    >
-      <path d="m7 15 5 5 5-5" />
-      <path d="m7 9 5-5 5 5" />
-    </svg>
-  );
-});
-
-const SortAscIcon = memo(function SortAscIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-3 w-3 text-foreground/80"
-      aria-hidden="true"
-    >
-      <path d="m18 15-6-6-6 6" />
-    </svg>
-  );
-});
-
-const SortDescIcon = memo(function SortDescIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-3 w-3 text-foreground/80"
-      aria-hidden="true"
-    >
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-});
 
 // ── Group Header Row ──────────────────────────────────────────────
 
@@ -938,7 +1067,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: GroupHeaderRowP
           <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" />
         )}
         <span className="capitalize">{groupValue}</span>
-        <span className="ml-2 text-xs font-normal text-muted-foreground">
+        <span className="ml-2 text-xs font-normal tabular-nums text-muted-foreground">
           {count} {count === 1 ? 'contact' : 'contacts'}
         </span>
       </span>
@@ -976,31 +1105,42 @@ const MemoDataRow = memo(function DataRow({
   columnOrderVersion,
   columnVisibilityVersion,
 }: DataRowProps) {
-  // These are used by areDataRowPropsEqual for memo comparison
   void columnSizingVersion; void columnOrderVersion; void columnVisibilityVersion;
   return (
-    <div className={TABLE_ROW}>
+    <div className={TABLE_ROW} data-state={isSelected ? 'selected' : undefined}>
       {row.getVisibleCells().map((cell) => {
         if (cell.column.getIsGrouped()) return null;
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         const colId = cell.column.id;
-        const pinnedClass = colId === 'select' ? TABLE_PINNED_LEFT
-          : colId === 'email' ? TABLE_PINNED_LEFT_NAME
-          : colId === 'actions' ? TABLE_PINNED_RIGHT : '';
-        const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-          : colId === 'email' ? pinnedStyle('left', CHECKBOX_COL_SIZE)
-          : colId === 'actions' ? pinnedStyle('right', 0) : {};
+        const pinnedClass =
+          colId === 'select'
+            ? TABLE_PINNED_LEFT
+            : colId === 'email'
+              ? TABLE_PINNED_LEFT_NAME
+              : colId === 'actions'
+                ? TABLE_PINNED_RIGHT
+                : '';
+        const pinnedSt =
+          colId === 'select'
+            ? pinnedStyle('left', 0)
+            : colId === 'email'
+              ? pinnedStyle('left', CHECKBOX_COL_SIZE)
+              : colId === 'actions'
+                ? pinnedStyle('right', 0)
+                : {};
+        const isEditableCol = EDITABLE_CONTACT_COLUMNS.has(colId);
         return (
           <div
             key={cell.id}
-            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
+            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''} ${pinnedClass}`}
+            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
           >
             {colId === 'select' ? (
               <Checkbox
                 checked={isSelected}
                 onCheckedChange={(value) => row.toggleSelected(value === true)}
                 onClick={(e) => e.stopPropagation()}
+                className={TABLE_CHECKBOX_HOVER}
                 aria-label="Select row"
               />
             ) : (
@@ -1026,39 +1166,41 @@ const InlineLifecycleCell = memo(function InlineLifecycleCell({
 
   if (isEditing) {
     return (
-      <select
-        autoFocus
-        className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
-        value={contact.lifecycle_stage}
-        onBlur={() => setIsEditing(false)}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => {
-          const value = e.target.value as LifecycleStage;
-          setIsEditing(false);
-          if (value !== contact.lifecycle_stage) {
-            onUpdate(contact.id, { lifecycle_stage: value });
-          }
-        }}
-      >
-        {LIFECYCLE_STAGE_OPTIONS.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+      <div className="flex size-full items-center px-1.5">
+        <select
+          autoFocus
+          className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
+          value={contact.lifecycle_stage}
+          onBlur={() => setIsEditing(false)}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const value = e.target.value as LifecycleStage;
+            setIsEditing(false);
+            if (value !== contact.lifecycle_stage) {
+              onUpdate(contact.id, { lifecycle_stage: value });
+            }
+          }}
+        >
+          {LIFECYCLE_STAGE_OPTIONS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
     );
   }
 
   return (
     <button
       type="button"
-      className="flex w-full cursor-pointer items-center text-left"
+      className={`${TABLE_EDITABLE_CELL} px-2.5 text-left`}
       onClick={(e) => {
         e.stopPropagation();
         setIsEditing(true);
       }}
     >
-      <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${LIFECYCLE_BADGE_CLASSNAMES[contact.lifecycle_stage] ?? ''}`}>
+      <Badge variant="outline" className={`h-5 rounded-full px-2 text-xs font-medium capitalize ${LIFECYCLE_BADGE_CLASSNAMES[contact.lifecycle_stage] ?? ''}`}>
         {contact.lifecycle_stage.replace(/_/g, ' ')}
       </Badge>
     </button>
@@ -1076,33 +1218,35 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
 
   if (isEditing) {
     return (
-      <select
-        autoFocus
-        className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
-        value={contact.lead_status}
-        onBlur={() => setIsEditing(false)}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => {
-          const value = e.target.value as LeadStatus;
-          setIsEditing(false);
-          if (value !== contact.lead_status) {
-            onUpdate(contact.id, { lead_status: value });
-          }
-        }}
-      >
-        {LEAD_STATUS_OPTIONS.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+      <div className="flex size-full items-center px-1.5">
+        <select
+          autoFocus
+          className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs outline-none"
+          value={contact.lead_status}
+          onBlur={() => setIsEditing(false)}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            const value = e.target.value as LeadStatus;
+            setIsEditing(false);
+            if (value !== contact.lead_status) {
+              onUpdate(contact.id, { lead_status: value });
+            }
+          }}
+        >
+          {LEAD_STATUS_OPTIONS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
     );
   }
 
   return (
     <button
       type="button"
-      className="flex w-full cursor-pointer items-center truncate text-left text-xs hover:text-primary"
+      className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-ui text-foreground/85`}
       onClick={(e) => {
         e.stopPropagation();
         setIsEditing(true);
@@ -1134,7 +1278,7 @@ const InlineOwnerCell = memo(function InlineOwnerCell({
       onChange={(value) => {
         onUpdate(contact.id, { owner_member_id: value === '__none__' ? '' : value });
       }}
-      triggerClassName="flex w-full items-center gap-1.5 truncate text-xs hover:text-primary"
+      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-ui`}
       contentClassName="w-[220px]"
       renderTrigger={() => {
         const selectedMember = findAssignableMember(assignableMembers, contact.owner_member_id);
@@ -1147,13 +1291,13 @@ const InlineOwnerCell = memo(function InlineOwnerCell({
               avatarSeed={selectedMember.avatar_seed}
               avatarBackgroundMode={selectedMember.avatar_background_mode}
               avatarBackgroundColor={selectedMember.avatar_background_color}
-              className="h-5 w-5 shrink-0"
+              className="size-5 shrink-0"
             />
-            <span className="truncate">{ownerName}</span>
+            <span className="min-w-0 truncate text-foreground/90">{ownerName}</span>
           </>
         ) : (
-          <span className="flex items-center gap-1 text-muted-foreground">
-            <UserAdd01Icon className="h-3 w-3" /> Assign
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">
+            <UserAdd01Icon className="size-3.5" /> Assign
           </span>
         );
       }}
@@ -1174,10 +1318,12 @@ const InlineActionsCell = memo(function InlineActionsCell({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="flex h-6 w-6 items-center justify-center rounded text-foreground hover:bg-muted"
+          type="button"
+          aria-label="Row actions"
+          className={`grid size-[36px] cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground ${TABLE_ROW_ACTION_HOVER}`}
           onClick={(e) => e.stopPropagation()}
         >
-          <MoreVerticalIcon className="h-4 w-4" />
+          <MoreHorizontalIcon className="size-4" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[140px]">

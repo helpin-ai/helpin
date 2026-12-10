@@ -23,6 +23,7 @@ import { useDocsSelection } from '@/components/docs/useDocsSelection'
 import { PendingProposalBadge } from '@/components/docs/proposals/PendingProposalBadge'
 import { QuietFilterDropdown, QuietSearchInput, QuietTextAction } from '@/components/design-system/quiet'
 import { UserAvatar } from '@/components/pm/UserAvatar'
+import { TABLE_NAME_TEXT } from '@/lib/tableStyles'
 import { Checkbox } from '@/components/ui/checkbox'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import {
@@ -388,7 +389,7 @@ export function DocumentsTable({
       )}
 
       <div>
-        <div className="flex min-h-9 items-stretch border-b border-border text-xs font-medium text-quiet-text-tertiary">
+        <div className="flex h-9 items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
           {canEdit && (
             <div className="flex shrink-0 items-center pl-3 pr-1">
               <Checkbox
@@ -529,7 +530,7 @@ function DocumentsTableRow({
       role="listitem"
       data-slot="docs-table-row"
       className={cn(
-        'group/doc-row flex min-h-11 items-stretch border-b border-border/45 transition-colors hover:bg-muted/35 focus-within:bg-muted/35',
+        'group/doc-row flex min-h-9 items-stretch border-b border-[var(--table-border-subtle)] text-ui transition-colors hover:bg-[var(--table-row-hover)] focus-within:bg-[var(--table-row-hover)]',
         // Opaque only while lifted, so the row covers the rows it passes over.
         isDragging && 'relative z-10 bg-background shadow-md',
         moved && 'docs-row-moved',
@@ -559,7 +560,7 @@ function DocumentsTableRow({
       >
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-medium text-foreground">{title}</span>
+            <span data-slot="docs-table-row-title" className={`truncate ${TABLE_NAME_TEXT}`}>{title}</span>
             <DocsExceptionalStatus status={doc.status} />
             <PendingProposalBadge count={doc.pending_change_proposal_count ?? 0} />
           </span>

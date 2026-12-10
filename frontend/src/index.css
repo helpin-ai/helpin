@@ -760,6 +760,15 @@
   --quiet-action: #1c1a17;
   --quiet-action-hover: #3b3733;
   --quiet-action-ink: #ffffff;
+  /* Clarify-inspired table surface & grid tokens */
+  --table-surface: var(--card);
+  --table-header-bg: #f6f7f8;
+  --table-header-hover: #eef0f3;
+  --table-row-hover: #f7f8fa;
+  --table-row-selected: #edf2fb;
+  --table-cell-edit-hover: rgba(18, 31, 49, 0.045);
+  --table-border-subtle: rgba(26, 27, 35, 0.075);
+  --table-border-header: rgba(26, 27, 35, 0.13);
 }
 
 /* Hide scrollbar but keep scroll functionality */
@@ -1666,6 +1675,15 @@
   --quiet-action-hover: color-mix(in oklab, var(--foreground) 82%, var(--background));
   --quiet-action-ink: var(--background);
   --shadow-menu-item-hover: 0 2px 6px rgba(0, 0, 0, 0.35);
+  /* Clarify-inspired table surface & grid tokens (lifted charcoal, never pitch-black) */
+  --table-surface: oklch(0.20 0 0);
+  --table-header-bg: oklch(0.232 0 0);
+  --table-header-hover: oklch(0.265 0 0);
+  --table-row-hover: oklch(0.242 0 0);
+  --table-row-selected: color-mix(in oklab, var(--brand-500) 18%, oklch(0.215 0 0));
+  --table-cell-edit-hover: rgba(255, 255, 255, 0.055);
+  --table-border-subtle: rgba(255, 255, 255, 0.065);
+  --table-border-header: rgba(255, 255, 255, 0.12);
 }
 
 /* ── Search & replace match highlights ──────────────────────────────────────── */
@@ -1782,6 +1800,23 @@
   .shared-table-group-inner {
     position: static !important;
   }
+}
+
+/* Clarify-style uniform row hover & selection propagation across pinned cells */
+.shared-table-row[data-state="selected"] {
+  background-color: var(--table-row-selected);
+}
+.shared-table-row[data-state="selected"] > .shared-table-pinned-left,
+.shared-table-row[data-state="selected"] > .shared-table-pinned-right {
+  background-color: var(--table-row-selected);
+}
+.shared-table-row:hover > .shared-table-pinned-left,
+.shared-table-row:hover > .shared-table-pinned-right {
+  background-color: var(--table-row-hover);
+}
+.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-left,
+.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-right {
+  background-color: var(--table-row-selected);
 }
 
 /* ── Support widget vs. the agent dock ─────────────────────────────────────

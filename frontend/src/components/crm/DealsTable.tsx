@@ -2,7 +2,7 @@ import { useDealEdits } from './useDealEdits';
 import { DealStageSelect, DealStageContent } from './DealStageSelect';
 import { comparableDealTotal, revenueSuffix } from './dealCreationDefaults';
 import { useTableSurface } from '@/hooks/useTableSurface';
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -19,7 +19,23 @@ import {
   type ColumnSizingState,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowDown02Icon, ArrowUp02Icon, ArrowUpDownIcon, Calendar03Icon, ArrowDown01Icon, ArrowRight01Icon, DollarCircleIcon, MoreVerticalIcon, LinkSquare01Icon, Loading01Icon, PlusSignIcon, Delete01Icon, UserAdd01Icon } from '@/lib/icons';
+import {
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  Calendar01Icon,
+  Calendar03Icon,
+  ChartIncreaseIcon,
+  Delete01Icon,
+  DollarCircleIcon,
+  HashtagIcon,
+  LinkSquare01Icon,
+  Loading01Icon,
+  MoreHorizontalIcon,
+  PlusSignIcon,
+  Tag01Icon,
+  UserAdd01Icon,
+  UserIcon,
+} from '@/lib/icons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -36,20 +52,22 @@ import {
   TABLE_CONTAINER,
   TABLE_HEADER,
   TABLE_HEADER_CELL,
-  TABLE_HEADER_CELL_SELECT,
   TABLE_ROW,
   TABLE_CELL,
-  TABLE_CELL_SELECT,
+  TABLE_NAME_TEXT,
   TABLE_GROUP_ROW,
   TABLE_GROUP_ROW_INNER,
   TABLE_HEADER_CELL_SORTABLE,
-  TABLE_RESIZE_HANDLE,
   TABLE_PINNED_LEFT,
+  TABLE_PINNED_LEFT_NAME,
   TABLE_PINNED_RIGHT,
   TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_RIGHT,
+  TABLE_PINNED_HEADER_LEFT_NAME,
+  TABLE_ROW_ACTION_HOVER,
+  TABLE_EDITABLE_CELL,
   ROW_HEIGHT,
   GROUP_ROW_HEIGHT,
+  computeAutoFitColumnWidth,
   dynamicCellStyle,
   pinnedStyle,
   resolveColumnRuntimeSize,
@@ -57,6 +75,13 @@ import {
   TABLE_HEADER_CELL_ACTIONS,
   ACTIONS_COL_SIZE,
 } from '@/lib/tableStyles';
+import {
+  TableCellCopyAction,
+  TableColumnHeader,
+  TableMonogram,
+  TableSummaryFooter,
+  type TableSummaryColumnSpec,
+} from '@/components/ui/data-table-primitives';
 import type { CRMDeal, CRMPipeline, CRMPipelineStage } from '@/lib/crmTypes';
 import type { AssignableMember } from '@/lib/types';
 
@@ -76,7 +101,19 @@ const GROUP_COLUMN_MAP: Record<GroupByOption, string | null> = {
   stage_type: 'stageTypeName',
 };
 
+const DEAL_COLUMN_ICONS: Record<string, ReactNode> = {
+  displayId: <HashtagIcon />,
+  name: <DollarCircleIcon />,
+  stageName: <Tag01Icon />,
+  amount: <DollarCircleIcon />,
+  ownerName: <UserIcon />,
+  probability: <ChartIncreaseIcon />,
+  closeDate: <Calendar03Icon />,
+  createdAt: <Calendar01Icon />,
+};
+
 const HIDDEN_GROUP_COLUMNS = ['stageTypeName'];
+const EDITABLE_DEAL_COLUMNS = new Set(['stageName', 'amount', 'ownerName', 'probability', 'closeDate']);
 
 const columnHelper = createColumnHelper<CRMDeal>();
 
@@ -110,11 +147,36 @@ export function DealsTable({
   const [expanded, setExpanded] = useState<ExpandedState>(true);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
+  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() => {
+    try {
+      const raw = localStorage.getItem(`teampulse:table-sizing:${workspaceId}:crm-deals`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(`teampulse:table-sizing:${workspaceId}:crm-deals`, JSON.stringify(columnSizing));
+      } catch {
+        // ignore storage errors
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [workspaceId, columnSizing]);
+
+  const resetColumnSize = useCallback((columnId: string) => {
+    setColumnSizing((prev) => {
+      const next = { ...prev };
+      delete next[columnId];
+      return next;
+    });
+  }, []);
+
   const columnSizingVersion = useMemo(() => JSON.stringify(columnSizing), [columnSizing]);
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
-
 
   const stages = useMemo(() => {
     if (!pipeline?.stages) return [];
@@ -127,7 +189,20 @@ export function DealsTable({
     return map;
   }, [stages]);
 
-  const {localDeals,updateDealField,isPending} = useDealEdits(workspaceId,pipeline?.id,deals,stages,onDealUpdated);
+  const { localDeals, updateDealField, isPending } = useDealEdits(workspaceId, pipeline?.id, deals, stages, onDealUpdated);
+
+  const nameColumnSize = useMemo(
+    () =>
+      computeAutoFitColumnWidth(
+        localDeals.map((d) => d.name),
+        { minWidth: 190, maxWidth: 400, extraPx: 62 },
+      ),
+    [localDeals],
+  );
+  const effectiveColumnSizingVersion = useMemo(
+    () => `${nameColumnSize}:${columnSizingVersion}`,
+    [nameColumnSize, columnSizingVersion],
+  );
 
   const handleDelete = useCallback(async (dealId: string) => {
     const { error } = await crmDealService.remove(workspaceId, dealId);
@@ -141,35 +216,51 @@ export function DealsTable({
       columnHelper.accessor('display_id', {
         id: 'displayId',
         header: 'ID',
-        size: 90,
-        cell: (info) => (
-          <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>
-        ),
+        size: 92,
+        enableHiding: false,
+        cell: (info) => {
+          const val = info.getValue();
+          return (
+            <>
+              <span className="truncate font-mono text-xs text-muted-foreground">{val}</span>
+              <TableCellCopyAction value={val} label="Copy deal ID" />
+            </>
+          );
+        },
       }),
       columnHelper.accessor('name', {
         id: 'name',
-        header: 'Name',
-        size: 999,
+        header: 'Deal',
+        size: nameColumnSize,
+        minSize: 160,
         enableGrouping: false,
-        cell: (info) => (
-          <button
-            className="flex max-w-full cursor-pointer items-center gap-2 truncate text-left text-sm hover:text-primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDealClick(info.row.original.id);
-            }}
-          >
-            <UserAvatar name={info.getValue()} className="h-6 w-6 shrink-0" />
-            <span className="truncate">{info.getValue()}</span>
-          </button>
-        ),
+        enableHiding: false,
+        cell: (info) => {
+          const name = info.getValue();
+          return (
+            <>
+              <button
+                type="button"
+                className={`flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left ${TABLE_NAME_TEXT} transition-colors hover:bg-muted/80`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDealClick(info.row.original.id);
+                }}
+              >
+                <TableMonogram name={name} shape="square" />
+                <span className="min-w-0 truncate">{name}</span>
+              </button>
+              <TableCellCopyAction value={name} label="Copy deal name" />
+            </>
+          );
+        },
       }),
       columnHelper.accessor(
         (row) => stageMap.get(row.stage_id)?.name ?? 'Unknown',
         {
           id: 'stageName',
           header: 'Stage',
-          size: 160,
+          size: 170,
           cell: (info) => (
             <InlineStageCell
               deal={info.row.original}
@@ -182,7 +273,7 @@ export function DealsTable({
       columnHelper.accessor('amount', {
         id: 'amount',
         header: 'Amount',
-        size: 130,
+        size: 145,
         enableGrouping: false,
         cell: (info) => (
           <InlineAmountCell
@@ -199,7 +290,7 @@ export function DealsTable({
         {
           id: 'ownerName',
           header: 'Owner',
-          size: 180,
+          size: 185,
           cell: (info) => (
             <InlineOwnerCell
               deal={info.row.original}
@@ -213,7 +304,7 @@ export function DealsTable({
       columnHelper.accessor('probability', {
         id: 'probability',
         header: 'Prob.',
-        size: 100,
+        size: 115,
         enableGrouping: false,
         cell: (info) => (
           <InlineProbabilityCell
@@ -224,8 +315,8 @@ export function DealsTable({
       }),
       columnHelper.accessor('close_date', {
         id: 'closeDate',
-        header: 'Close Date',
-        size: 140,
+        header: 'Close date',
+        size: 150,
         enableGrouping: false,
         cell: (info) => (
           <InlineCloseDateCell
@@ -237,13 +328,13 @@ export function DealsTable({
       columnHelper.accessor('created_at', {
         id: 'createdAt',
         header: 'Created',
-        size: 160,
+        size: 185,
         enableGrouping: false,
         cell: (info) => {
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="text-xs text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -269,6 +360,7 @@ export function DealsTable({
         enableGrouping: false,
         enableSorting: false,
         enableResizing: false,
+        enableHiding: false,
         cell: (info) => (
           <InlineActionsCell
             deal={info.row.original}
@@ -278,7 +370,7 @@ export function DealsTable({
         ),
       }),
     ],
-    [stageMap, stages, ownerNameMap, assignableMembers, onDealClick, updateDealField, handleDelete],
+    [nameColumnSize, stageMap, stages, ownerNameMap, assignableMembers, onDealClick, updateDealField, handleDelete],
   );
 
   const columnVisibility = useMemo(() => {
@@ -341,6 +433,51 @@ export function DealsTable({
     overscan: 20,
   });
 
+  const displayIdWidth = columnSizing['displayId'] ?? table.getColumn('displayId')?.getSize() ?? 92;
+
+  const summaryColumns = useMemo<TableSummaryColumnSpec<CRMDeal>[]>(() => {
+    const visibleHeaders = table.getHeaderGroups()[0]?.headers ?? [];
+    return visibleHeaders
+      .filter((h) => !h.column.getIsGrouped())
+      .map((header) => {
+        const colId = header.column.id;
+        const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(header.column, columnSizing);
+        const valueType =
+          colId === 'amount'
+            ? 'currency'
+            : colId === 'probability'
+              ? 'percent'
+              : 'text';
+        const getValue = (d: CRMDeal): unknown => {
+          switch (colId) {
+            case 'displayId': return d.display_id;
+            case 'name': return d.name;
+            case 'stageName': return stageMap.get(d.stage_id)?.name;
+            case 'amount': return d.amount;
+            case 'ownerName': return d.owner_member_id;
+            case 'probability': return d.probability;
+            case 'closeDate': return d.close_date;
+            case 'createdAt': return d.created_at;
+            default: return undefined;
+          }
+        };
+        return {
+          id: colId,
+          defSize,
+          runtimeSize,
+          isResized,
+          minFlexWidth: 200,
+          pinnedLeftOffset:
+            colId === 'displayId' ? 0 : colId === 'name' ? displayIdWidth : undefined,
+          isPinnedLeftEdge: colId === 'name',
+          isPinnedRight: colId === 'actions',
+          isActions: colId === 'actions',
+          valueType,
+          getValue,
+        };
+      });
+  }, [table, columnSizing, columnVisibilityVersion, displayIdWidth, stageMap]);
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -373,10 +510,10 @@ export function DealsTable({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Group By control */}
-      <div className="flex items-center gap-2 px-1">
-        <span className="text-xs text-muted-foreground">Group by:</span>
+      <div className="flex items-center gap-2 px-3">
         <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupByOption)}>
-          <SelectTrigger className="h-7 w-[140px] text-xs">
+          <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[170px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:border-transparent focus-visible:ring-0">
+            <span className="shrink-0 text-muted-foreground">Group by:</span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -387,14 +524,14 @@ export function DealsTable({
             ))}
           </SelectContent>
         </Select>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs tabular-nums text-muted-foreground">
           {localDeals.length} {localDeals.length === 1 ? 'deal' : 'deals'}
         </span>
       </div>
 
       {/* Table */}
       <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="min-w-fit">
+        <div className="flex min-h-full min-w-fit flex-col">
           {/* Header */}
           <div className={TABLE_HEADER}>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -405,18 +542,27 @@ export function DealsTable({
                   const runtimeSize = header.getSize();
                   const isResized = !!columnSizing[header.column.id];
                   const canSort = header.column.getCanSort();
-                  const sorted = header.column.getIsSorted();
                   const colId = header.column.id;
-                  const pinnedClass = colId === 'select' ? TABLE_PINNED_HEADER_LEFT
-                    : colId === 'actions' ? TABLE_PINNED_HEADER_RIGHT : '';
-                  const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-                    : colId === 'actions' ? pinnedStyle('right', 0) : {};
+                  const pinnedClass =
+                    colId === 'displayId'
+                      ? TABLE_PINNED_HEADER_LEFT
+                      : colId === 'name'
+                        ? TABLE_PINNED_HEADER_LEFT_NAME
+                        : '';
+                  const pinnedSt =
+                    colId === 'displayId'
+                      ? pinnedStyle('left', 0)
+                      : colId === 'name'
+                        ? pinnedStyle('left', displayIdWidth)
+                        : colId === 'actions'
+                          ? pinnedStyle('right', 0)
+                          : {};
                   if (colId === 'actions') {
                     return (
                       <div
                         key={header.id}
                         className={TABLE_HEADER_CELL_ACTIONS}
-                        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
+                        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
                         aria-hidden="true"
                       />
                     );
@@ -424,32 +570,20 @@ export function DealsTable({
                   return (
                     <div
                       key={header.id}
-                      className={`${colId === 'select' ? TABLE_HEADER_CELL_SELECT : TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-                      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
-                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
+                      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
                     >
-                      <div className="flex items-center gap-1">
-                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                        {canSort && (
-                          <span className="ml-auto shrink-0">
-                            {sorted === 'asc' ? (
-                              <ArrowUp02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" />
-                            ) : sorted === 'desc' ? (
-                              <ArrowDown02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" />
-                            ) : (
-                              <ArrowUpDownIcon className="h-3 w-3 text-muted-foreground stroke-[2]" />
-                            )}
-                          </span>
-                        )}
-                      </div>
-                      {header.column.getCanResize() && (
-                        <div
-                          onMouseDown={header.getResizeHandler()}
-                          onTouchStart={header.getResizeHandler()}
-                          onClick={(e) => e.stopPropagation()}
-                          className={`${TABLE_RESIZE_HANDLE} ${header.column.getIsResizing() ? 'bg-primary/50' : ''}`}
-                        />
-                      )}
+                      <TableColumnHeader
+                        header={header}
+                        icon={DEAL_COLUMN_ICONS[colId]}
+                        canHide={false}
+                        onResetWidth={resetColumnSize}
+                        label={
+                          header.isPlaceholder
+                            ? null
+                            : flexRender(header.column.columnDef.header, header.getContext())
+                        }
+                      />
                     </div>
                   );
                 })}
@@ -458,7 +592,10 @@ export function DealsTable({
           </div>
 
           {/* Virtualized body */}
-          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+          <div
+            className="flex-1"
+            style={{ height: `${virtualizer.getTotalSize()}px`, minHeight: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}
+          >
             {virtualizer.getVirtualItems().map((virtualRow) => {
               const row = rows[virtualRow.index] as Row<CRMDeal>;
               const isGrouped = row.getIsGrouped();
@@ -476,8 +613,9 @@ export function DealsTable({
                       pending={isPending(row.original.id)}
                       key={`${row.id}:${columnVisibilityVersion}`}
                       row={row}
+                      displayIdWidth={displayIdWidth}
                       columnSizing={columnSizing}
-                      columnSizingVersion={columnSizingVersion}
+                      columnSizingVersion={effectiveColumnSizingVersion}
                       columnVisibilityVersion={columnVisibilityVersion}
                     />
                   )}
@@ -485,6 +623,14 @@ export function DealsTable({
               );
             })}
           </div>
+
+          {/* Clarify-style sticky summary footer */}
+          <TableSummaryFooter
+            columns={summaryColumns}
+            rows={localDeals}
+            defaultAggregations={{ name: 'filled', amount: 'sum' }}
+            storageKey={`${workspaceId}:crm-deals`}
+          />
         </div>
       </div>
     </div>
@@ -504,7 +650,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
 }) {
   const subRows = row.subRows;
   const dealCount = subRows.length;
-  const totalAmount = comparableDealTotal(subRows.map(r => r.original));
+  const totalAmount = comparableDealTotal(subRows.map((r) => r.original));
   const groupValue = row.groupingValue as string;
 
   let icon = null;
@@ -529,7 +675,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
         )}
         {icon}
         {groupBy !== 'stage' && <span>{groupValue}</span>}
-        <span className="ml-2 text-xs font-normal text-muted-foreground">
+        <span className="ml-2 text-xs font-normal tabular-nums text-muted-foreground">
           {dealCount} {dealCount === 1 ? 'deal' : 'deals'}
           {totalAmount && ` \u00B7 ${totalAmount}`}
         </span>
@@ -543,6 +689,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
 interface DealDataRowProps {
   pending: boolean;
   row: Row<CRMDeal>;
+  displayIdWidth: number;
   columnSizing: Record<string, number>;
   columnSizingVersion: string;
   columnVisibilityVersion: string;
@@ -553,6 +700,7 @@ function areDealDataRowPropsEqual(prev: DealDataRowProps, next: DealDataRowProps
     prev.pending === next.pending &&
     prev.row.id === next.row.id &&
     prev.row.original === next.row.original &&
+    prev.displayIdWidth === next.displayIdWidth &&
     prev.columnSizingVersion === next.columnSizingVersion &&
     prev.columnVisibilityVersion === next.columnVisibilityVersion
   );
@@ -561,6 +709,7 @@ function areDealDataRowPropsEqual(prev: DealDataRowProps, next: DealDataRowProps
 const MemoDataRow = memo(function DataRow({
   pending,
   row,
+  displayIdWidth,
   columnSizing,
   columnSizingVersion,
   columnVisibilityVersion,
@@ -573,15 +722,28 @@ const MemoDataRow = memo(function DataRow({
         if (cell.column.getIsGrouped()) return null;
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         const colId = cell.column.id;
-        const pinnedClass = colId === 'select' ? TABLE_PINNED_LEFT
-          : colId === 'actions' ? TABLE_PINNED_RIGHT : '';
-        const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-          : colId === 'actions' ? pinnedStyle('right', 0) : {};
+        const pinnedClass =
+          colId === 'displayId'
+            ? TABLE_PINNED_LEFT
+            : colId === 'name'
+              ? TABLE_PINNED_LEFT_NAME
+              : colId === 'actions'
+                ? TABLE_PINNED_RIGHT
+                : '';
+        const pinnedSt =
+          colId === 'displayId'
+            ? pinnedStyle('left', 0)
+            : colId === 'name'
+              ? pinnedStyle('left', displayIdWidth)
+              : colId === 'actions'
+                ? pinnedStyle('right', 0)
+                : {};
+        const isEditableCol = EDITABLE_DEAL_COLUMNS.has(colId);
         return (
           <div
             key={cell.id}
-            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 300), ...pinnedSt }}
+            className={`${TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''} ${pinnedClass}`}
+            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
           >
             {flexRender(cell.column.columnDef.cell, cell.getContext())}
           </div>
@@ -602,7 +764,11 @@ function InlineStageCell({
   stages: CRMPipelineStage[];
   onUpdate: (id: string, patch: Partial<CRMDeal>) => void;
 }) {
-  return <DealStageSelect value={deal.stage_id} stages={stages} onChange={value => onUpdate(deal.id, {stage_id:value})} />;
+  return (
+    <div className={`${TABLE_EDITABLE_CELL} px-2`}>
+      <DealStageSelect value={deal.stage_id} stages={stages} onChange={(value) => onUpdate(deal.id, { stage_id: value })} />
+    </div>
+  );
 }
 
 function InlineAmountCell({
@@ -616,15 +782,22 @@ function InlineAmountCell({
   const [value, setValue] = useState(String(deal.amount ?? ''));
   const inputRef = useRef<HTMLInputElement>(null);
 
-
-
   if (!editing) {
     return (
       <button
-        className="w-full text-left text-xs hover:text-primary"
+        type="button"
+        className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-ui tabular-nums text-foreground/90`}
         onClick={(e) => { e.stopPropagation(); setValue(String(deal.amount ?? '')); setEditing(true); }}
       >
-        {deal.amount != null ? `${deal.currency} ${new Intl.NumberFormat().format(deal.amount)}${revenueSuffix(deal.revenue_type)}` : '-'}
+        {deal.amount != null ? (
+          <span className="truncate">
+            {`${deal.currency} ${new Intl.NumberFormat().format(deal.amount)}${revenueSuffix(deal.revenue_type)}`}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">
+            Add amount
+          </span>
+        )}
       </button>
     );
   }
@@ -638,21 +811,23 @@ function InlineAmountCell({
   };
 
   return (
-    <input
-      ref={inputRef}
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      className="w-full rounded border border-primary/40 bg-background px-1 py-0.5 text-left text-xs outline-none"
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
-        if (e.key === 'Escape') setEditing(false);
-        e.stopPropagation();
-      }}
-      onClick={(e) => e.stopPropagation()}
-    />
+    <div className="flex size-full items-center px-1.5">
+      <input
+        ref={inputRef}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-ui tabular-nums outline-none"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') setEditing(false);
+          e.stopPropagation();
+        }}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
   );
 }
 
@@ -677,7 +852,7 @@ function InlineOwnerCell({
       onChange={(value) => {
         onUpdate(deal.id, { owner_member_id: value === '__none__' ? '' : value });
       }}
-      triggerClassName="flex w-full items-center gap-1.5 truncate text-xs hover:text-primary"
+      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-ui`}
       contentClassName="w-[220px]"
       renderTrigger={() => {
         const selectedMember = findAssignableMember(assignableMembers, deal.owner_member_id);
@@ -690,13 +865,13 @@ function InlineOwnerCell({
               avatarSeed={selectedMember.avatar_seed}
               avatarBackgroundMode={selectedMember.avatar_background_mode}
               avatarBackgroundColor={selectedMember.avatar_background_color}
-              className="h-5 w-5 shrink-0"
+              className="size-5 shrink-0"
             />
-            <span className="truncate">{ownerName}</span>
+            <span className="min-w-0 truncate text-foreground/90">{ownerName}</span>
           </>
         ) : (
-          <span className="flex items-center gap-1 text-muted-foreground">
-            <UserAdd01Icon className="h-3 w-3" /> Assign
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">
+            <UserAdd01Icon className="size-3.5" /> Assign
           </span>
         );
       }}
@@ -715,22 +890,25 @@ function InlineProbabilityCell({
   const [value, setValue] = useState(String(deal.probability ?? ''));
   const inputRef = useRef<HTMLInputElement>(null);
 
-
-
   if (!editing) {
     return (
       <button
-        className="flex w-full items-center gap-1.5 text-xs hover:text-primary"
+        type="button"
+        className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-ui tabular-nums text-foreground/85`}
         onClick={(e) => { e.stopPropagation(); setValue(String(deal.probability ?? '')); setEditing(true); }}
       >
         {deal.probability != null ? (
           <>
-            <div className="h-1 w-8 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary/60" style={{ width: `${deal.probability}%` }} />
+            <div className="h-1 w-8 shrink-0 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-[var(--brand-500)]/75" style={{ width: `${deal.probability}%` }} />
             </div>
             <span>{deal.probability}%</span>
           </>
-        ) : '-'}
+        ) : (
+          <span className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">
+            Set %
+          </span>
+        )}
       </button>
     );
   }
@@ -744,21 +922,23 @@ function InlineProbabilityCell({
   };
 
   return (
-    <input
-      ref={inputRef}
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      className="w-full rounded border border-primary/40 bg-background px-1 py-0.5 text-left text-xs outline-none"
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
-        if (e.key === 'Escape') setEditing(false);
-        e.stopPropagation();
-      }}
-      onClick={(e) => e.stopPropagation()}
-    />
+    <div className="flex size-full items-center px-1.5">
+      <input
+        ref={inputRef}
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-ui tabular-nums outline-none"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+          if (e.key === 'Escape') setEditing(false);
+          e.stopPropagation();
+        }}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
   );
 }
 
@@ -776,11 +956,18 @@ function InlineCloseDateCell({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
-          className="flex w-full items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+          type="button"
+          className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-ui tabular-nums text-muted-foreground`}
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
-          <Calendar03Icon className="h-3 w-3 shrink-0" />
-          {dateValue ? format(dateValue, 'MMM d, yyyy') : 'Set date'}
+          {dateValue ? (
+            <span className="truncate text-foreground/85">{format(dateValue, 'MMM d, yyyy')}</span>
+          ) : (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">
+              <Calendar03Icon className="size-3 shrink-0" />
+              Set date
+            </span>
+          )}
         </button>
       </PopoverTrigger>
       {open && (
@@ -819,10 +1006,12 @@ function InlineActionsCell({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          className="flex h-6 w-6 items-center justify-center rounded text-foreground hover:bg-muted"
+          type="button"
+          aria-label="Row actions"
+          className={`grid size-[36px] cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground ${TABLE_ROW_ACTION_HOVER}`}
           onClick={(e) => e.stopPropagation()}
         >
-          <MoreVerticalIcon className="h-4 w-4" />
+          <MoreHorizontalIcon className="size-4" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[140px]">

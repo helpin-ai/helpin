@@ -5,7 +5,7 @@ import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatRunTokenUsageBreakdown, formatRunTokenUsageTotal } from '@/lib/agentTokenUsage';
-import { TABLE_HEADER, TABLE_HEADER_CELL, TABLE_ROW, TABLE_CELL } from '@/lib/tableStyles';
+import { TABLE_HEADER, TABLE_HEADER_CELL, TABLE_ROW, TABLE_CELL, TABLE_NAME_TEXT } from '@/lib/tableStyles';
 import { getAgentRunDisplayStatus, STATUS_META } from './agentRunConstants';
 import type { Agent, AgentRun } from '@/lib/pmTypes';
 import { formatDistanceToNow, parseISO } from 'date-fns';
@@ -118,7 +118,7 @@ export function AgentRunTable({ runs, agents, selectedRunId, onSelectRun, loadin
             <div className={`${TABLE_CELL} text-foreground`} style={{ width: 150 }}>
               <div className="flex min-w-0 items-center gap-1.5">
                 <AgentAvatar agent={agent} className="h-5 w-5 rounded-none border-0 bg-transparent shadow-none" genericBare />
-                <span className="truncate">{agentName}</span>
+                <span className={`truncate ${TABLE_NAME_TEXT}`}>{agentName}</span>
                 {run.input.execution_location === 'local' && <span className="text-[11px] text-quiet-text-tertiary">Local</span>}
               </div>
             </div>
