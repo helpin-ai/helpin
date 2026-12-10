@@ -1,44 +1,28 @@
-import { useState } from 'react'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { getInitials } from '@/lib/initials'
 import { formatReportDuration, formatReportRating } from '@/lib/supportReportFormat'
 import type { SupportReportTeammate } from '@/lib/supportReportTypes'
-import { MetricLabel, ReportSection, ReportShareCell, ReportShareHead, ReportTable } from './ReportLayout'
+import { ReportSection, ReportShareCell, ReportTable } from './ReportLayout'
+import { ReportSortHeader } from './ReportSortHeader'
+import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
-type Column = 'resolved' | 'replies_sent' | 'first_human_response' | 'csat_average'
-type Sort = { key: Column; direction: 'ascending' | 'descending' }
+const columns: ReportSortColumn<SupportReportTeammate>[] = [
+  { label: 'Teammate', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
+  { label: 'Resolved', value: (row) => row.resolved, className: 'pr-0' },
+  { label: 'Share of team resolutions', shortLabel: '%', value: (row) => row.resolved, className: 'w-12 pr-0 pl-2 text-left' },
+  { label: 'Replies sent', value: (row) => row.replies_sent, className: 'pr-0' },
+  { label: 'Share of team replies', shortLabel: '%', value: (row) => row.replies_sent, className: 'w-12 pr-0 pl-2 text-left' },
+  { label: 'First response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending',
+    definition: 'The median wait for a first team reply in conversations where this teammate sent that reply.' },
+  { label: 'CSAT', value: (row) => row.csat_responses ? row.csat_average : null },
+]
 
 export function ReportTeam({ teammates }: { teammates: SupportReportTeammate[] }) {
-  const [sort, setSort] = useState<Sort>({ key: 'resolved', direction: 'descending' })
   const hasRatings = teammates.some((teammate) => teammate.csat_responses > 0)
+  const visibleColumns = columns.filter((column) => column.label !== 'CSAT' || hasRatings)
+  const { sortedRows, sort, onSort } = useReportTableSort(teammates, visibleColumns, 'Resolved')
   const totalResolved = teammates.reduce((total, teammate) => total + teammate.resolved, 0)
   const totalReplies = teammates.reduce((total, teammate) => total + teammate.replies_sent, 0)
-  const value = (row: SupportReportTeammate) => sort.key === 'first_human_response' ? row.first_human_response.median_seconds : row[sort.key]
-  const rows = [...teammates].sort((a, b) => {
-    const left = value(a)
-    const right = value(b)
-    if (left === right) return 0
-    if (left === null) return 1
-    if (right === null) return -1
-    return sort.direction === 'ascending' ? left - right : right - left
-  })
-  function toggleSort(key: Column) {
-    const ascending = key === sort.key ? sort.direction === 'descending' : key === 'first_human_response'
-    setSort({ key, direction: ascending ? 'ascending' : 'descending' })
-  }
-
-  function sortableHeader(key: Column, label: string, definition?: string) {
-    const paired = key === 'resolved' || key === 'replies_sent'
-    return (
-      <TableHead scope="col" className={paired ? 'pr-0 text-right' : 'text-right'} aria-sort={sort.key === key ? sort.direction : undefined}>
-        <button type="button" className="inline-flex items-center gap-1 rounded-sm hover:text-quiet-text-primary focus-visible:outline-2" onClick={() => toggleSort(key)}>
-          {label}
-          {sort.key === key && <span aria-hidden="true">{sort.direction === 'ascending' ? '↑' : '↓'}</span>}
-        </button>
-        {definition && <span className="ml-1 inline-flex align-middle"><MetricLabel label={label} definition={definition} iconOnly /></span>}
-      </TableHead>
-    )
-  }
 
   return (
     <ReportSection title="Teammate activity">
@@ -46,19 +30,9 @@ export function ReportTeam({ teammates }: { teammates: SupportReportTeammate[] }
         <p className="text-sm text-quiet-text-tertiary">No teammate replies or resolutions in this period.</p>
       ) : (
         <ReportTable aria-label="Teammate activity" className="max-w-5xl">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Teammate</TableHead>
-              {sortableHeader('resolved', 'Resolved')}
-              <ReportShareHead of="resolutions credited to the teammates shown" />
-              {sortableHeader('replies_sent', 'Replies sent')}
-              <ReportShareHead of="replies sent by the teammates shown" />
-              {sortableHeader('first_human_response', 'First response', 'The median wait for a first team reply in conversations where this teammate sent that reply.')}
-              {hasRatings && sortableHeader('csat_average', 'CSAT')}
-            </TableRow>
-          </TableHeader>
+          <ReportSortHeader columns={visibleColumns} sort={sort} onSort={onSort} />
           <TableBody>
-            {rows.map((teammate) => (
+            {sortedRows.map((teammate) => (
               <TableRow key={teammate.user_id}>
                 <TableCell>
                   <span className="flex min-w-0 max-w-40 items-center gap-2 @2xl:max-w-xs">

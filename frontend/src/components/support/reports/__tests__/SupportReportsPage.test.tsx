@@ -118,6 +118,12 @@ describe('SupportReportsPage', () => {
     expect(target!.getAttribute('aria-selected')).toBe('true')
   }
 
+  function sortBy(label: string) {
+    const header = container.querySelector<HTMLButtonElement>(`th button[aria-label="${label}"]`)
+    expect(header).not.toBeNull()
+    act(() => header!.click())
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockOlderQuestions.mockReturnValue({})
@@ -284,16 +290,39 @@ describe('SupportReportsPage', () => {
     expect(billing?.getAttribute('href')).toBe(`/w/acme/support/search?tag_ids=tag-billing&created_from=${createdFrom}`)
   })
 
-  it('collapses long topic lists', () => {
+  it('sorts the full topic list before collapsing it and preserves the order on expansion', () => {
     const many = Array.from({ length: 10 }, (_, index) => topic({ tag_id: `tag-${index}`, name: `Topic ${index}`, conversations_created: 1 }))
     mockOverview.mockReturnValue({ data: { ...report, topics: many }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
     act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     selectTab('Topics')
     const topicLinks = () => Array.from(container.querySelectorAll('a')).filter((link) => link.textContent?.startsWith('Topic '))
     expect(topicLinks()).toHaveLength(8)
+    sortBy('Topic')
+    sortBy('Topic')
+    expect(topicLinks()[0].textContent).toBe('Topic 9')
     const showAll = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Show all 10 topics')
     act(() => showAll?.click())
     expect(topicLinks()).toHaveLength(10)
+    expect(topicLinks().at(-1)?.textContent).toBe('Topic 0')
+  })
+
+  it('sorts topics by signed change and duration, keeping missing values and the untagged row at the end', () => {
+    const topics = [
+      ...report.topics,
+      topic({ tag_id: 'access', name: 'Access', conversations_created: 8, previous_conversations_created: 20,
+        resolution: { count: 1, median_seconds: 900, p90_seconds: 900 } }),
+    ]
+    mockOverview.mockReturnValue({ data: { ...report, topics } })
+    act(() => root.render(<TooltipProvider><Reports initial={{ tab: 'topics' }} /></TooltipProvider>))
+    const names = () => Array.from(container.querySelectorAll('tbody tr'), (row) => row.firstElementChild?.textContent)
+    sortBy('Change')
+    expect(names()).toEqual(['Billing', 'Login', 'Access', 'No tag'])
+    sortBy('Change')
+    expect(names()).toEqual(['Access', 'Login', 'Billing', 'No tag'])
+    sortBy('Resolution')
+    expect(names()).toEqual(['Access', 'Billing', 'Login', 'No tag'])
+    sortBy('Resolution')
+    expect(names()).toEqual(['Billing', 'Access', 'Login', 'No tag'])
   })
 
   it('shows a day’s numbers in a tooltip on hover', () => {
@@ -388,6 +417,14 @@ describe('SupportReportsPage', () => {
     expect(activity).toEqual([['0', '0%', '20', '65%'], ['4', '100%', '11', '35%']])
     expect(container.querySelector('th[aria-sort="descending"]')?.textContent).toContain('Replies sent')
     expect(container.querySelector('thead')?.textContent).not.toContain('CSAT')
+    sortBy('Share of team resolutions')
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Uma One')
+    sortBy('Share of team replies')
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Jo Lane')
+    sortBy('Share of team replies')
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Uma One')
+    sortBy('Teammate')
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Jo Lane')
   })
 
   it('offers a retry when the report fails', () => {

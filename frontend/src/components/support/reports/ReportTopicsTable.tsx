@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { describeReportTrend, formatReportDuration, formatReportPercent, formatReportRating, formatReportShare } from '@/lib/supportReportFormat'
 import type { SupportReportTopic } from '@/lib/supportReportTypes'
-import { MetricLabel, ReportChange, ReportTable } from './ReportLayout'
+import { ReportChange, ReportTable } from './ReportLayout'
+import { ReportSortHeader } from './ReportSortHeader'
+import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
 const COLLAPSED_TOPICS = 8
 
@@ -36,6 +38,24 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
   const [showAll, setShowAll] = useState(false)
   const tagged = topics.filter((topic) => topic.tag_id)
   const untagged = topics.find((topic) => !topic.tag_id)
+  const hasRatings = topics.some((topic) => topic.csat_responses > 0)
+  // Older reports display only the rate in these columns. Sort by the value the table shows.
+  const hasResolutionCounts = topics.some((topic) => topic.ai_resolved !== undefined)
+  const hasHandoffCounts = topics.some((topic) => topic.ai_handoffs !== undefined)
+  const columns: ReportSortColumn<SupportReportTopic>[] = [
+    { label: 'Topic', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
+    { label: 'New', value: (row) => row.conversations_created,
+      definition: 'New conversations with this topic, and their share of all new conversations in the selected inboxes and period.' },
+    { label: 'Change', value: (row) => row.conversations_created - row.previous_conversations_created },
+    { label: 'AI resolved', value: (row) => hasResolutionCounts ? row.ai_resolved ?? null : row.ai_resolution_rate,
+      definition: 'Conversations the AI resolved, and their share of conversations the AI joined for this topic.' },
+    { label: 'Handed off', value: (row) => hasHandoffCounts ? row.ai_handoffs ?? null : row.ai_handoff_rate,
+      definition: 'Conversations the AI handed to the team, and their share of conversations the AI joined for this topic.' },
+    { label: 'First team response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending' },
+    { label: 'Resolution', value: (row) => row.resolution.median_seconds, firstDirection: 'ascending' },
+  ]
+  if (hasRatings) columns.push({ label: 'CSAT', value: (row) => row.csat_responses ? row.csat_average : null })
+  const { sortedRows, sort, onSort } = useReportTableSort(tagged, columns, 'New')
   if (topics.length === 0) {
     return (
       <p className="py-2 text-sm text-quiet-text-tertiary">
@@ -43,26 +63,14 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
       </p>
     )
   }
-  const hasRatings = topics.some((topic) => topic.csat_responses > 0)
-  const visible = showAll ? tagged : tagged.slice(0, COLLAPSED_TOPICS)
+  const visible = showAll ? sortedRows : sortedRows.slice(0, COLLAPSED_TOPICS)
   const rows = untagged ? [...visible, untagged] : visible
   const multiTagged = topics.reduce((sum, topic) => sum + topic.conversations_created, 0) > totalCreated
 
   return (
     <div className="space-y-2">
       <ReportTable aria-label="Conversations by tag">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Topic</TableHead>
-            <TableHead className="text-right"><MetricLabel label="New" definition="New conversations with this topic, and their share of all new conversations in the selected inboxes and period." /></TableHead>
-            <TableHead className="text-right">Change</TableHead>
-            <TableHead className="text-right"><MetricLabel label="AI resolved" definition="Conversations the AI resolved, and their share of conversations the AI joined for this topic." /></TableHead>
-            <TableHead className="text-right"><MetricLabel label="Handed off" definition="Conversations the AI handed to the team, and their share of conversations the AI joined for this topic." /></TableHead>
-            <TableHead className="text-right">First team response</TableHead>
-            <TableHead className="text-right">Resolution</TableHead>
-            {hasRatings && <TableHead className="text-right">CSAT</TableHead>}
-          </TableRow>
-        </TableHeader>
+        <ReportSortHeader columns={columns} sort={sort} onSort={onSort} />
         <TableBody>
           {rows.map((topic) => {
             const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created, { better: 'up', includeCount: true })
