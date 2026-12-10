@@ -43,7 +43,7 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
         {channels.length === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">No conversations in this period.</p>
         ) : (
-          <ReportTable aria-label="Conversations by channel" className="@max-2xl:[&_tr>:first-child]:whitespace-normal [&_tr>:last-child]:pr-0">
+          <ReportTable aria-label="Conversations by channel" className="w-auto @max-2xl:[&_tr>:first-child]:whitespace-normal">
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">Channel</TableHead>

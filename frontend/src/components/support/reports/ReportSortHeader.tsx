@@ -19,7 +19,8 @@ export function ReportSortHeader({ columns, sort, onSort }: {
           const Icon = direction === 'ascending' ? ArrowUp02Icon : ArrowDown02Icon
           return (
             <TableHead key={column.label} scope="col" aria-sort={active ? sort.direction : undefined} data-report-percent={column.percentage || undefined}>
-              <span className="relative inline-flex items-center">
+              <span className="relative inline-flex items-center gap-0.5">
+                {column.definition && <MetricLabel label={column.label} definition={column.definition} iconOnly />}
                 <button type="button" aria-label={column.label}
                   title={column.showSortTooltip === false ? undefined : `Sort by ${column.label.toLowerCase()}, ${nextDirection(column, sort)}`}
                   onClick={() => onSort(column)}
@@ -29,7 +30,6 @@ export function ReportSortHeader({ columns, sort, onSort }: {
                   </span>
                   {column.percentage ? '%' : column.label}
                 </button>
-                {column.definition && <span className="absolute left-full ml-0.5 inline-flex"><MetricLabel label={column.label} definition={column.definition} iconOnly /></span>}
               </span>
             </TableHead>
           )

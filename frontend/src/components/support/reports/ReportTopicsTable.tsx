@@ -25,7 +25,7 @@ function TopicChangeCells({ topic }: { topic: SupportReportTopic }) {
   return (
     <>
       <TableCell><ReportChange trend={{ label: sign + Math.abs(delta).toLocaleString(), tone }} /></TableCell>
-      <TableCell data-report-percent className="text-xs text-quiet-text-tertiary">
+      <TableCell data-report-percent className="text-quiet-text-tertiary">
         {percentLabel === null ? '—' : <ReportChange trend={{ label: percentLabel, tone }} />}
       </TableCell>
     </>
