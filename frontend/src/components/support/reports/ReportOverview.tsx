@@ -7,13 +7,10 @@ import { MetricLabel, ReportMetric, ReportMetrics, ReportSection, ReportShareCel
 const FIRST_TEAM_RESPONSE = 'The median wait from a customer’s first message to a team reply. Of those who received a reply from the team, half heard back within this time. Includes time outside business hours and time spent with AI.'
 
 export function ReportOverview({ report }: { report: SupportReportOverview }) {
-  const { summary, previous, channels, range } = report
-  const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: range.timezone })
-  // The previous period ends just before the current period's first day.
-  const comparison = dates.formatRange(new Date(range.previous_from), new Date(Date.parse(range.previous_to) - 1))
+  const { summary, previous, channels } = report
   return (
     <>
-      <ReportSection title="Volume and speed" detail={`Compared with ${comparison}`} inlineDetail>
+      <ReportSection title="Volume and speed">
         <ReportMetrics>
           <ReportMetric
             label="New conversations"
