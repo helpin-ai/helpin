@@ -580,7 +580,7 @@ export function AskAgentsDock({
         id="support-agent-sidebar"
         data-helpin-dock="true"
         data-helpin-dock-presentation="embedded"
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#fffefa] dark:bg-[#242320]"
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#fffefa] dark:bg-[#1a1b23]"
       >
         {showEmbeddedHeader && <DockPaneHeader
           key={`embedded:${activeChat?.id ?? 'empty'}`}
@@ -655,7 +655,7 @@ export function AskAgentsDock({
       className={cn('agent-dock-root fixed inset-0 z-[60]', hiddenByModal && 'pointer-events-none opacity-0')}
     >
       {!collapsed ? (
-        <button type="button" aria-label="Close agent dock" tabIndex={-1} onClick={closeDock} className="agent-dock-scrim absolute inset-0 bg-[rgba(28,27,25,.10)] backdrop-blur-[1.5px] dark:bg-black/35" />
+        <button type="button" aria-label="Close agent dock" tabIndex={-1} onClick={closeDock} className="agent-dock-scrim absolute inset-0 bg-[rgba(28,27,25,.10)] backdrop-blur-[1.5px] dark:bg-[#0d0e14]/55" />
       ) : null}
 
       <div className={cn(
@@ -674,10 +674,10 @@ export function AskAgentsDock({
             data-maximized={maximized || undefined}
             tabIndex={-1}
             className={cn(
-              'agent-dock-panel pointer-events-auto flex origin-bottom overflow-hidden bg-[#fffefa] will-change-[width,height] motion-safe:transition-[width,height,min-height,border-radius,box-shadow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-[#242320]',
+              'agent-dock-panel pointer-events-auto flex origin-bottom overflow-hidden bg-[#fffefa] will-change-[width,height] motion-safe:transition-[width,height,min-height,border-radius,box-shadow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-[#1a1b23]',
               maximized
                 ? 'h-full w-full min-h-0'
-                : 'h-[min(800px,calc(100dvh-104px))] w-[min(1120px,92vw)] min-h-0 rounded-[18px] border border-[#e6e3dd] shadow-[0_30px_70px_-26px_rgba(28,27,25,.5)] dark:border-[#37352f]',
+                : 'h-[min(800px,calc(100dvh-104px))] w-[min(1120px,92vw)] min-h-0 rounded-[18px] border border-[#e6e3dd] shadow-[0_30px_70px_-26px_rgba(28,27,25,.5)] dark:border-white/[0.10] dark:shadow-[0px_0px_0px_1px_rgba(255,255,255,0.04)_inset,0px_30px_70px_-20px_rgba(0,0,0,0.7)]',
             )}
           >
             <DockRoster
@@ -728,7 +728,7 @@ export function AskAgentsDock({
               onRetryRuns={() => void refreshRuns()}
               onRetryChats={() => void refreshChats()}
             />
-            <section className="flex min-w-0 flex-1 flex-col bg-[#fffefa] dark:bg-[#242320]">
+            <section className="flex min-w-0 flex-1 flex-col bg-[#fffefa] dark:bg-[#1a1b23]">
               <DockPaneHeader
                 key={tab === 'agents' ? `agents:${activeRun?.run.id ?? 'empty'}` : `chats:${activeChat?.id ?? 'empty'}`}
                 tab={tab}
@@ -897,7 +897,7 @@ function DockPaneHeader({
   };
 
   return (
-    <header data-dock-header tabIndex={-1} className={cn('@container/header flex min-h-[51px] items-center gap-2.5 border-b border-[#f1efea] px-3.5 py-2.5 outline-none dark:border-[#302f2b]', slackChat && 'flex-wrap gap-y-0.5')}>
+    <header data-dock-header tabIndex={-1} className={cn('@container/header flex min-h-[51px] items-center gap-2.5 border-b border-[#f1efea] px-3.5 py-2.5 outline-none dark:border-white/[0.08]', slackChat && 'flex-wrap gap-y-0.5')}>
       {run && tab === 'agents' ? (
         <AgentAvatar name={run.agent.name} presetKey={run.agent.preset_key} iconKey={run.agent.icon_key} className="h-[26px] w-[26px] rounded-[8px] border-0 shadow-none" />
       ) : (
@@ -916,10 +916,10 @@ function DockPaneHeader({
               if (event.key === 'Escape') { setTitle(chat.title); setEditingTitle(false); }
             }}
             maxLength={120}
-            className="block w-full rounded-md border border-[#d8d3c9] bg-[#fffefa] px-1.5 py-1 text-[13.5px] font-semibold text-[#1c1b19] outline-none focus:border-[#a5a29b] dark:bg-[#242320] dark:text-[#eeeae1]"
+            className="block w-full rounded-md border border-[#d8d3c9] bg-[#fffefa] px-1.5 py-1 text-[13.5px] font-semibold text-[#1c1b19] outline-none focus:border-[#a5a29b] dark:border-[#3d3f52] dark:bg-[#1f2029] dark:text-[#eceff4]"
           />
         ) : (
-          <span className="block truncate text-[13.5px] font-semibold text-[#1c1b19] dark:text-[#eeeae1]">
+          <span className="block truncate text-[13.5px] font-semibold text-[#1c1b19] dark:text-[#eceff4]">
             {tab === 'agents'
               ? (run ? dockRunTitle(run) : 'Agent runs')
               : <AnimatedDockChatTitle title={dockChatDisplayTitle(chat, chatPlaceholder?.title || 'New chat')} />}
@@ -956,14 +956,14 @@ function DockPaneHeader({
       <DockTranscriptViewPicker />
       <div data-dock-actions className="flex items-center gap-0.5">
       {fullPath ? (
-        <a href={fullPath} aria-label="Open full agent session" title="Open full session" className="grid h-8 w-8 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:hover:bg-[#302f2b]">
+        <a href={fullPath} aria-label="Open full agent session" title="Open full session" className="grid h-8 w-8 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]">
           <LinkSquare01Icon className="h-3.5 w-3.5" />
         </a>
       ) : null}
       {(tab === 'chats' && chat) || (tab === 'agents' && run) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={tab === 'agents' ? 'Agent run actions' : 'Conversation actions'} className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:hover:bg-[#302f2b]">
+            <button type="button" aria-label={tab === 'agents' ? 'Agent run actions' : 'Conversation actions'} className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]">
               <MoreVerticalIcon className="h-3.5 w-3.5" />
             </button>
           </DropdownMenuTrigger>
@@ -987,7 +987,7 @@ function DockPaneHeader({
             type="button"
             onClick={onToggleMaximized}
             aria-label={maximized ? 'Restore agent dock' : 'Maximize agent dock'}
-            className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:hover:bg-[#302f2b]"
+            className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]"
           >
             {maximized
               ? <CollapseIcon className="h-3.5 w-3.5" />
@@ -998,7 +998,7 @@ function DockPaneHeader({
       </Tooltip> : null}
       <Tooltip>
         <TooltipTrigger asChild>
-          <button type="button" onClick={onClose} aria-label={closeLabel} className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:hover:bg-[#302f2b]">
+          <button type="button" onClick={onClose} aria-label={closeLabel} className="agent-dock-header-action grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#a5a29b] transition hover:bg-[#f4f2ee] hover:text-[#4b4945] dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]">
             <Cancel01Icon className="h-3.5 w-3.5" />
           </button>
         </TooltipTrigger>
@@ -1070,7 +1070,7 @@ function DockChatVisibilityControl({
         <button
           type="button"
           disabled={saving}
-          className="flex max-w-full items-center gap-1 text-[10.5px] text-[#8a8781] transition hover:text-[#4b4945] disabled:opacity-60 dark:hover:text-[#d4d0c7]"
+          className="flex max-w-full items-center gap-1 text-[10.5px] text-[#8a8781] transition hover:text-[#4b4945] disabled:opacity-60 dark:text-[#9ca3b0] dark:hover:text-[#dce0e5]"
           aria-label={`${label}. Change who can see this chat`}
         >
           <Icon className="h-3 w-3 shrink-0" />
@@ -1164,7 +1164,7 @@ function DockTrigger({
       role="group"
       aria-label="Agent dock"
       className={cn(
-        'agent-dock-trigger pointer-events-auto flex min-h-[42px] max-w-[calc(100vw-24px)] items-center rounded-[26px] border border-[#e6e3dd] bg-[#fffefa] py-[4px] pe-1 ps-1 text-[#1c1b19] shadow-[0_12px_30px_-14px_rgba(28,27,25,.45)] transition-[transform,border-color] duration-200 hover:border-[#d2cec5] dark:border-[#37352f] dark:bg-[#242320] dark:text-[#eeeae1]',
+        'agent-dock-trigger pointer-events-auto flex min-h-[42px] max-w-[calc(100vw-24px)] items-center rounded-[26px] border border-[#e6e3dd] bg-[#fffefa] py-[4px] pe-1 ps-1 text-[#1c1b19] shadow-[0_12px_30px_-14px_rgba(28,27,25,.45)] transition-[transform,border-color] duration-200 hover:border-[#d2cec5] dark:border-white/[0.10] dark:bg-[#1f2029]/95 dark:text-[#eceff4] dark:backdrop-blur-md dark:hover:border-white/[0.16] dark:shadow-[0px_0px_0px_1px_rgba(255,255,255,0.04)_inset,0px_0.5px_0.5px_0px_rgba(255,255,255,0.12)_inset,0px_12px_32px_-8px_rgba(0,0,0,0.6),0px_2px_6px_0px_rgba(0,0,0,0.35)]',
         nudge && 'agent-dock-attention-nudge',
       )}
     >
@@ -1175,15 +1175,15 @@ function DockTrigger({
         aria-controls="agent-dock-panel"
         aria-label="Ask Agent"
         onClick={(event) => onAsk(event.currentTarget)}
-        className="agent-dock-trigger-segment flex min-h-8 min-w-0 items-center gap-2 rounded-full px-3 outline-none transition hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:hover:bg-[#302f2b]"
+        className="agent-dock-trigger-segment flex min-h-8 min-w-0 items-center gap-2 rounded-full px-3 outline-none transition hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:hover:bg-[#2c2d3a]"
       >
         <AskAgentAvatar state={askAgentState} plateStyle="feather" className="h-8 w-8" />
         <span className="truncate text-[13.5px] font-medium">Ask Agent</span>
-        <kbd className="agent-dock-shortcut rounded-[5px] border border-[#eae7e0] px-[5px] py-px font-mono text-[11px] text-[#a5a29b] dark:border-[#3a3832]">/</kbd>
+        <kbd className="agent-dock-shortcut rounded-[5px] border border-[#eae7e0] px-[5px] py-px font-mono text-[11px] text-[#a5a29b] dark:border-[#323443] dark:bg-[#252731]/80 dark:text-[#9ca3b0]">/</kbd>
       </button>
       {runs.length > 0 ? (
         <>
-          <span className="mx-1 h-[22px] w-px shrink-0 bg-[#eeece7] dark:bg-[#3a3832]" />
+          <span className="mx-1 h-[22px] w-px shrink-0 bg-[#eeece7] dark:bg-white/10" />
           <span className="flex shrink-0 items-center">
             {visible.map((summary) => {
               const presentation = presentDockRun(summary.run.status, summary.run.pause_reason, summary.attention_kind);
@@ -1200,10 +1200,10 @@ function DockTrigger({
                     {summary.run.dock_chat_id ? (
                       <AskAgentAvatar state={deriveAskAgentAvatarState({ run: summary.run })} plateStyle="feather" className="h-[26px] w-[26px]" />
                     ) : (
-                      <AgentAvatar name={summary.agent.name} presetKey={summary.agent.preset_key} iconKey={summary.agent.icon_key} className="h-[26px] w-[26px] rounded-[9px] border-0 shadow-[0_0_0_2px_#fffefa] dark:shadow-[0_0_0_2px_#242320]" />
+                      <AgentAvatar name={summary.agent.name} presetKey={summary.agent.preset_key} iconKey={summary.agent.icon_key} className="h-[26px] w-[26px] rounded-[9px] border-0 shadow-[0_0_0_2px_#fffefa] dark:shadow-[0_0_0_2px_#1f2029]" />
                     )}
                     <span
-                      className="absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#fffefa] dark:border-[#242320]"
+                      className="absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#fffefa] dark:border-[#1f2029]"
                       style={{ backgroundColor: presentation.dot }}
                       data-agent-dock-trigger-status-dot
                     />
@@ -1212,7 +1212,7 @@ function DockTrigger({
               );
             })}
             {runs.length > 4 ? (
-              <button type="button" aria-label={`Open agents, ${runs.length - 4} more`} onClick={(event) => onRun(runs[4].run.id, event.currentTarget)} className="agent-dock-stack-more -ms-1.5 grid h-8 min-w-8 place-items-center rounded-[10px] bg-[#f0eee9] px-1 text-[10px] font-semibold text-[#6b6862] shadow-[0_0_0_2px_#fffefa] outline-none hover:z-[1] focus-visible:z-[2] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:bg-[#37352f] dark:text-[#c4c0b7] dark:shadow-[0_0_0_2px_#242320]">+{runs.length - 4}</button>
+              <button type="button" aria-label={`Open agents, ${runs.length - 4} more`} onClick={(event) => onRun(runs[4].run.id, event.currentTarget)} className="agent-dock-stack-more -ms-1.5 grid h-8 min-w-8 place-items-center rounded-[10px] bg-[#f0eee9] px-1 text-[10px] font-semibold text-[#6b6862] shadow-[0_0_0_2px_#fffefa] outline-none hover:z-[1] focus-visible:z-[2] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:bg-[#2c2d3a] dark:text-[#dce0e5] dark:shadow-[0_0_0_2px_#1f2029]">+{runs.length - 4}</button>
             ) : null}
           </span>
           {attentionCount > 0 ? (
@@ -1223,7 +1223,7 @@ function DockTrigger({
           ) : null}
         </>
       ) : null}
-      <button type="button" aria-label={open ? 'Close agent dock' : 'Open agent dock'} aria-expanded={open} aria-controls="agent-dock-panel" onClick={(event) => onToggle(event.currentTarget)} className="agent-dock-toggle grid h-8 w-7 shrink-0 place-items-center rounded-full text-[12px] text-[#a5a29b] outline-none hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:hover:bg-[#302f2b]">
+      <button type="button" aria-label={open ? 'Close agent dock' : 'Open agent dock'} aria-expanded={open} aria-controls="agent-dock-panel" onClick={(event) => onToggle(event.currentTarget)} className="agent-dock-toggle grid h-8 w-7 shrink-0 place-items-center rounded-full text-[12px] text-[#a5a29b] outline-none hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/45 dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]">
         <span aria-hidden>{open ? '⌄' : '⌃'}</span>
       </button>
     </div>
@@ -1234,8 +1234,8 @@ function EmptyRunPane({ onNewChat }: { onNewChat: () => void }) {
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6 text-center">
       <div>
-        <p className="text-[13px] text-[#8a8781]">No agents running. Describe a task in a new chat.</p>
-        <button type="button" onClick={onNewChat} className="mt-3 rounded-[9px] bg-[#1c1b19] px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-[#34322e] dark:bg-[#eeeae1] dark:text-[#1c1b19]">New chat or task</button>
+        <p className="text-[13px] text-[#8a8781] dark:text-[#9ca3b0]">No agents running. Describe a task in a new chat.</p>
+        <button type="button" onClick={onNewChat} className="mt-3 rounded-[9px] bg-[#1c1b19] px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-[#34322e] dark:bg-white dark:text-[#16171d] dark:hover:bg-[#dce0e5]">New chat or task</button>
       </div>
     </div>
   );
@@ -1246,8 +1246,8 @@ function EmptyChatPane({ onNewChat }: { onNewChat: () => void }) {
     <div className="grid min-h-0 flex-1 place-items-center px-6 text-center">
       <div>
         <AskAgentAvatar plateStyle="feather" className="mx-auto mb-2 h-[72px] w-[72px]" />
-        <p className="text-[13px] text-[#8a8781]">No conversations yet.</p>
-        <button type="button" onClick={onNewChat} className="mt-3 rounded-[9px] bg-[#1c1b19] px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-[#34322e] dark:bg-[#eeeae1] dark:text-[#1c1b19]">Start a conversation</button>
+        <p className="text-[13px] text-[#8a8781] dark:text-[#9ca3b0]">No conversations yet.</p>
+        <button type="button" onClick={onNewChat} className="mt-3 rounded-[9px] bg-[#1c1b19] px-3 py-2 text-[12.5px] font-semibold text-white hover:bg-[#34322e] dark:bg-white dark:text-[#16171d] dark:hover:bg-[#dce0e5]">Start a conversation</button>
       </div>
     </div>
   );
@@ -1282,9 +1282,9 @@ function DockChatErrorPane({ message, onRetry }: { message: string; onRetry: () 
   return (
     <div className="grid min-h-0 flex-1 place-items-center px-6 text-center">
       <div>
-        <p className="text-[13px] font-medium text-[#4b4945] dark:text-[#ddd8ce]">Unable to open this conversation chat.</p>
-        <p className="mt-1 text-[11.5px] text-[#8a8781]">{message}</p>
-        <button type="button" onClick={onRetry} className="mt-3 rounded-[9px] border border-[#dedad1] px-3 py-2 text-[12.5px] font-semibold text-[#4b4945] hover:bg-[#f4f2ee] dark:border-[#45423d] dark:text-[#ddd8ce] dark:hover:bg-[#302f2b]">Retry</button>
+        <p className="text-[13px] font-medium text-[#4b4945] dark:text-[#dce0e5]">Unable to open this conversation chat.</p>
+        <p className="mt-1 text-[11.5px] text-[#8a8781] dark:text-[#9ca3b0]">{message}</p>
+        <button type="button" onClick={onRetry} className="mt-3 rounded-[9px] border border-[#dedad1] px-3 py-2 text-[12.5px] font-semibold text-[#4b4945] hover:bg-[#f4f2ee] dark:border-[#3d3f52] dark:text-[#dce0e5] dark:hover:bg-[#2c2d3a]">Retry</button>
       </div>
     </div>
   );

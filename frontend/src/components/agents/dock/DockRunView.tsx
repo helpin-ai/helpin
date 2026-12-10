@@ -277,7 +277,7 @@ export function DockRunView({
             <div className="mt-3 rounded-xl border border-[#f2c9c5] bg-[#fdf6f5] p-3 text-[12.5px] text-[#8e2525] dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-200">
               <p className="font-semibold">Run failed</p>
               <p className="mt-1 break-words leading-5">{effectiveRun.error_message}</p>
-              <button type="button" onClick={() => void retry()} disabled={sending} className="mt-2 rounded-[9px] border border-[#e4b8b3] bg-[#fffefa] px-3 py-1.5 font-semibold text-[#7f1d1d] hover:bg-[#fff5f3] disabled:opacity-50 dark:bg-[#292420]">
+              <button type="button" onClick={() => void retry()} disabled={sending} className="mt-2 rounded-[9px] border border-[#e4b8b3] bg-[#fffefa] px-3 py-1.5 font-semibold text-[#7f1d1d] hover:bg-[#fff5f3] disabled:opacity-50 dark:border-red-900/60 dark:bg-[#252731] dark:text-red-200 dark:hover:bg-[#2c2d3a]">
                 Retry
               </button>
             </div>
@@ -303,7 +303,7 @@ export function DockRunView({
       </div>
       {currentPlan && (!hasWorkPlanOrigin(currentPlan) || !streamState || !dockWorkPlans(streamState).some(plan => plan.origin?.event_id === currentPlan.origin?.event_id)) && <div className="max-h-48 shrink-0 overflow-y-auto px-5" data-current-work-plan><CodingPlanPanel plan={currentPlan} runStatus={effectiveRun.status} title="Current work plan" defaultOpen={false} /></div>}
       {(composerEnabled || canStop || effectiveRun.status === 'paused' || effectiveRun.status === 'running' || effectiveRun.status === 'queued') ? (
-        <div className="border-t border-[#f1efea] dark:border-[#302f2b]">
+        <div className="border-t border-[#f1efea] dark:border-white/[0.08]">
           <RunSteeringReceipt command={steering} />
           <DockInput
             workspaceId={workspaceId}
