@@ -1,6 +1,6 @@
 import { QuietTextAction } from '@/components/design-system/quiet';
 import { SlackSourceLabel } from '@/components/support/SlackMessageSource';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GitBranchIcon, Loading01Icon } from '@/lib/icons';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CommentThread } from '@/components/pm/CommentThread';
@@ -69,6 +69,11 @@ function TaskSystemUpdateRow({
 }
 
 export function TaskUpdatesView(props: TaskUpdatesViewProps) {
+  const revealLinkedComment = useCallback((element: HTMLDivElement | null) => {
+    if (element && window.location.hash === '#' + element.id) {
+      element.scrollIntoView({ block: 'center' });
+    }
+  }, []);
   const [filter, setFilter] = useState<TaskUpdateFilter>('all');
   const updatesQuery = useTaskUpdates(props.workspaceId, props.taskId, filter);
   const markRead = useMarkTaskUpdatesRead(props.workspaceId, props.taskId);
@@ -146,7 +151,7 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
       ) : (
         <div className="min-w-0 divide-y divide-border/50 overflow-hidden">
           {entries.map((entry) => entry.kind === 'comment' && entry.comment ? (
-            <div key={entry.id} className="py-2">
+            <div key={entry.id} id={`comment-${entry.comment.comment.id}`} ref={revealLinkedComment} className="scroll-mt-12 py-2 target:bg-muted/50">
               <CommentThread
                 workspaceId={props.workspaceId}
                 entityType="task"

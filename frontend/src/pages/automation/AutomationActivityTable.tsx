@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import {
+  ActivityResultsDrawer,
+  ActivityWorkLink,
+  activitySource,
+  activityWorkLinks,
+} from './ActivityWorkLinks';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { flowConditionOutcomeLabel } from '@/components/automation/FlowSemanticConditionField';
 import { QuietTextAction } from '@/components/design-system/quiet';
@@ -132,7 +138,6 @@ interface TableProps {
   agents: Map<string, Agent>;
   workspaceSlug?: string;
   onOpenRun: (id: string) => void;
-  onOpenTarget: (item: Activity) => void;
   onOpenFlow: (href: string) => void;
   onApprove: (id: string) => void;
   approvingRunId: string | null;
@@ -146,13 +151,19 @@ function ActivityRow({
   agents,
   workspaceSlug,
   onOpenRun,
-  onOpenTarget,
+  onResults,
   onOpenFlow,
   onApprove,
   approvingRunId,
   canAct,
-}: Omit<TableProps, 'items'> & { item: Activity }) {
-  const { title, context, target, trigger, flow } = describeActivity(item);
+}: Omit<TableProps, 'items'> & {
+  item: Activity;
+  onResults: (id: string, trigger: HTMLButtonElement) => void;
+}) {
+  const { title, trigger, flow } = describeActivity(item);
+  const source = activitySource(item, workspaceSlug);
+  const results = activityWorkLinks(item, workspaceSlug);
+  const primary = results[0];
   const flowHref = flow && buildExecutionFlowHref(item, workspaceSlug);
   const agent = agents.get(item.agent_id);
   const subject = item.condition_outcome
@@ -174,7 +185,9 @@ function ActivityRow({
         approval_state: 'not_required',
       })
     : item.status;
-  const action = { awaiting_approval: 'Approve', awaiting_auth: 'Sign in', awaiting_input: 'Respond' }[status];
+  const action = { awaiting_approval: 'Approve', awaiting_auth: 'Sign in', awaiting_input: 'Respond' }[
+    status
+  ];
   const headline = item.condition_outcome ? flowConditionOutcomeLabel(item.condition_outcome) : title;
   const step = item.last_step && humanize(item.last_step);
   return (
@@ -193,18 +206,29 @@ function ActivityRow({
           </span>
         )}
         <div className="activity-context">
-          {context &&
-            (target.clickable ? (
-              <button
-                type="button"
-                title={`Open ${target.typeLabel.toLowerCase()} · ${context}`}
-                onClick={() => onOpenTarget(item)}
-              >
-                {context}
-              </button>
-            ) : (
-              <span title={context}>{context}</span>
-            ))}
+          {primary ? (
+            <ActivityWorkLink
+              href={primary.href}
+              kind={primary.entity_type}
+              action={primary.action}
+              label={primary.title}
+            />
+          ) : source.href ? (
+            <ActivityWorkLink href={source.href} kind={source.kind} label={source.label} />
+          ) : (
+            source.label && <span title={source.label}>{source.label}</span>
+          )}
+          {results.length > 1 && (
+            <button
+              type="button"
+              className="activity-more"
+              aria-haspopup="dialog"
+              aria-label={`Show all ${results.length} results for ${headline}`}
+              onClick={(event) => onResults(item.execution_id, event.currentTarget)}
+            >
+              +{results.length - 1} more
+            </button>
+          )}
           {flowHref && (
             <button type="button" title={`Open flow · ${flow}`} onClick={() => onOpenFlow(flowHref)}>
               {flow === headline ? 'Open flow' : flow}
@@ -313,6 +337,12 @@ function ActivityRow({
 
 export function AutomationActivityTable({ items, ...props }: TableProps) {
   const { columns, needsYou } = props;
+  const [resultsId, setResultsId] = useState<string>();
+  const resultsTrigger = useRef<HTMLButtonElement | null>(null);
+  function openResults(id: string, trigger: HTMLButtonElement) {
+    resultsTrigger.current = trigger;
+    setResultsId(id);
+  }
   const headers: [string, number][] = [
     ['Activity', 0],
     ['Status', 124],
@@ -331,39 +361,48 @@ export function AutomationActivityTable({ items, ...props }: TableProps) {
     groups.get(day)!.push(item);
   }
   return (
-    <div className="activity-scroll" role="region" aria-label="Activity history" tabIndex={0}>
-      <table
-        className="activity-table"
-        style={{ minWidth: headers.reduce((width, [, size]) => width + size, 264) }}
-      >
-        <caption className="sr-only">{needsYou ? 'Runs needing your attention' : 'All activity'}</caption>
-        <colgroup>
-          {headers.map(([label, width]) => (
-            <col key={label} style={width ? { width } : undefined} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr>
-            {headers.map(([label]) => (
-              <th scope="col" key={label}>
-                {label}
-              </th>
+    <>
+      <div className="activity-scroll" role="region" aria-label="Activity history" tabIndex={0}>
+        <table
+          className="activity-table"
+          style={{ minWidth: headers.reduce((width, [, size]) => width + size, 264) }}
+        >
+          <caption className="sr-only">{needsYou ? 'Runs needing your attention' : 'All activity'}</caption>
+          <colgroup>
+            {headers.map(([label, width]) => (
+              <col key={label} style={width ? { width } : undefined} />
             ))}
-          </tr>
-        </thead>
-        {Array.from(groups, ([day, rows]) => (
-          <tbody key={day}>
-            <tr className="activity-day">
-              <th scope="rowgroup" colSpan={headers.length}>
-                <span>{formatDayGroupLabel(day)}</span>
-              </th>
+          </colgroup>
+          <thead>
+            <tr>
+              {headers.map(([label]) => (
+                <th scope="col" key={label}>
+                  {label}
+                </th>
+              ))}
             </tr>
-            {rows.map((item) => (
-              <ActivityRow key={item.execution_id} item={item} {...props} />
-            ))}
-          </tbody>
-        ))}
-      </table>
-    </div>
+          </thead>
+          {Array.from(groups, ([day, rows]) => (
+            <tbody key={day}>
+              <tr className="activity-day">
+                <th scope="rowgroup" colSpan={headers.length}>
+                  <span>{formatDayGroupLabel(day)}</span>
+                </th>
+              </tr>
+              {rows.map((item) => (
+                <ActivityRow key={item.execution_id} item={item} onResults={openResults} {...props} />
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <ActivityResultsDrawer
+        item={items.find((item) => item.execution_id === resultsId)}
+        slug={props.workspaceSlug}
+        onClose={() => setResultsId(undefined)}
+        onOpenRun={props.onOpenRun}
+        returnFocus={() => resultsTrigger.current?.focus()}
+      />
+    </>
   );
 }

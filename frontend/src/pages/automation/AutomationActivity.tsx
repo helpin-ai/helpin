@@ -1,6 +1,7 @@
+import { ActivityRunResults } from './ActivityWorkLinks';
 import { ActivityColumnsMenu, AutomationActivityTable, useActivityColumns } from './AutomationActivityTable';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -15,9 +16,6 @@ import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AutomationShell } from '@/components/automation/AutomationShell';
 import { QuietEmptyState, QuietMetricBlock, QuietMetricGrid, QuietTextAction } from '@/components/design-system/quiet';
 import { CodingSessionDrawer } from '@/components/pm/CodingSession/CodingSessionDrawer';
-import { openEpicRoute } from '@/components/pm/epic-detail/epicRouteNavigation';
-import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
-import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,7 +41,7 @@ import type {
 } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { activityTriggerNames, formatDuration, normalizeActivityTargetType, startOfDay } from './automationActivityRunPresentation';
+import { activityTriggerNames, formatDuration, startOfDay } from './automationActivityRunPresentation';
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'queued', label: 'Queued' },
@@ -425,7 +423,6 @@ export function AutomationActivityPage({
   const workspaceId = workspace?.id ?? '';
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
   const { data: access } = useWorkspaceAccess(workspaceId);
   const permissions = usePermissions(access);
 
@@ -451,54 +448,6 @@ export function AutomationActivityPage({
     void navigate({ to: href });
   }, [navigate]);
 
-  const openTargetByType = useCallback((targetTypeValue?: string | null, targetIdValue?: string | null) => {
-    const slug = workspace?.slug;
-    const targetID = targetIdValue?.trim();
-    if (!slug || !targetID) return;
-
-    switch (normalizeActivityTargetType(targetTypeValue)) {
-      case 'task':
-        openTaskRoute(navigate as never, { pathname: location.pathname } as never, slug, targetID);
-        return;
-      case 'epic':
-        openEpicRoute(navigate as never, { pathname: location.pathname } as never, slug, targetID);
-        return;
-      case 'document':
-        void navigate({
-          to: '/w/$slug/docs/documents/$docId' as string,
-          params: { slug, docId: targetID },
-        });
-        return;
-      case 'support_conversation':
-        void navigate({
-          to: '/w/$slug/support/$conversationId' as string,
-          params: { slug, conversationId: targetID },
-        });
-        return;
-      case 'crm_contact':
-        void navigate({
-          to: '/w/$slug/crm/contacts/$contactId' as string,
-          params: { slug, contactId: targetID },
-        });
-        return;
-      case 'crm_company':
-        void navigate({
-          to: '/w/$slug/crm/companies/$companyId' as string,
-          params: { slug, companyId: targetID },
-        });
-        return;
-      case 'crm_deal':
-        openDealRoute(navigate as never, { pathname: location.pathname }, slug, targetID);
-        return;
-      default:
-        return;
-    }
-  }, [location.pathname, navigate, workspace?.slug]);
-
-  const openTarget = useCallback((item: AutomationTriggerExecutionListItem) => {
-    openTargetByType(item.target_type, item.target_id);
-  }, [openTargetByType]);
-
   const { data: agents = [] } = useAgents(workspaceId);
   const overviewQuery = useAutomationOverview(workspaceId, true);
   const triggerCatalogQuery = useAutomationTriggerCatalog(workspaceId, permissions.canManageSettings);
@@ -518,6 +467,7 @@ export function AutomationActivityPage({
     }
     return Array.from(unique.values());
   }, [pageQuery.data]);
+  const selectedActivity = executions.find(item => item.run_id === selectedRunId);
   const runsQuery = useQuery({
     queryKey: queryKeys.automation.runs(workspaceId, 1, 100),
     queryFn: async () => {
@@ -975,7 +925,7 @@ export function AutomationActivityPage({
             ) : executions.length > 0 ? (
               <AutomationActivityTable items={executions} columns={columnSettings.columns} needsYou={needsYou}
                 agents={agentById} workspaceSlug={workspace?.slug} onOpenRun={openRun} onOpenFlow={openFlow}
-                onOpenTarget={openTarget} onApprove={handleApproveRun} approvingRunId={approvingRunId}
+                onApprove={handleApproveRun} approvingRunId={approvingRunId}
                 canAct={permissions.hasAny('pm.edit', 'docs.edit', 'crm.edit', 'support.edit')} />
             ) : (
               <div className="border-y border-border py-12 text-center text-sm text-muted-foreground">
@@ -1000,6 +950,7 @@ export function AutomationActivityPage({
 
       <CodingSessionDrawer
         sessionId={selectedRunId}
+        results={selectedActivity && <ActivityRunResults item={selectedActivity} slug={workspace?.slug} />}
         open={drawerOpen && !!selectedRunId}
         onOpenChange={(open) => {
           setDrawerOpen(open);

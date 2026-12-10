@@ -111,7 +111,7 @@ it('shows saved flow names in the filter and applies their rule IDs', () => {
 });
 
 function renderActivity(items: AutomationTriggerExecutionListItem[], options: Partial<React.ComponentProps<typeof AutomationActivityTable>> = {}) {
-  const handlers = { onOpenRun: vi.fn(), onOpenTarget: vi.fn(), onOpenFlow: vi.fn(), onApprove: vi.fn() };
+  const handlers = { onOpenRun: vi.fn(), onOpenFlow: vi.fn(), onApprove: vi.fn() };
   render(<AutomationActivityTable columns={defaultActivityColumns} agents={new Map()} needsYou={false}
     workspaceSlug="example" canAct approvingRunId={null} items={items} {...handlers} {...options} />);
   return handlers;
@@ -137,11 +137,13 @@ describe('Activity table', () => {
       run_status: 'paused', pause_reason: 'human_approval' } as const;
     const handlers = renderActivity([row], { needsYou });
     act(() => button('Review login fix')!.click());
-    act(() => button('APP-42 · Fix login')!.click());
+    const target = container!.querySelector('a.activity-work-link')!;
+    expect(target.textContent).toBe('APP-42 · Fix login');
+    expect(target.getAttribute('href')).toBe('/w/example/pm/tasks/workspace-1');
+    expect(target.getAttribute('target')).toBe('_blank');
     act(() => button('Review changes')!.click());
     act(() => button('Approve')!.click());
     expect(handlers.onOpenRun.mock.calls).toEqual([['run-1']]);
-    expect(handlers.onOpenTarget).toHaveBeenCalledWith(row);
     expect(handlers.onOpenFlow).toHaveBeenCalledOnce();
     expect(handlers.onApprove).toHaveBeenCalledWith('run-1');
     expect(button('View run')).toBeUndefined();
@@ -152,6 +154,27 @@ describe('Activity table', () => {
     const { onOpenRun } = renderActivity([{ ...execution, run_status: 'paused', pause_reason }]);
     act(() => button(action)!.click());
     expect(onOpenRun).toHaveBeenCalledWith('run-1');
+  });
+
+  it('opens verified results directly and keeps the overflow list in Activity', () => {
+    const row = { ...execution, target_type: 'repository', target_title: 'example/docs', pull_request_number: 4, results: [
+      { entity_type: 'document', entity_id: 'doc-1', title: 'Release notes', action: 'Updated', detail_type: 'block', detail_id: 'section-1' },
+      { entity_type: 'support_conversation', entity_id: 'conversation-2', title: 'Question', action: 'Replied in', detail_type: 'message', detail_id: 'reply-2' },
+      { entity_type: 'task', entity_id: 'task-3', title: 'Fix login', action: 'Commented on', detail_type: 'comment', detail_id: 'comment-3' },
+    ] };
+    const handlers = renderActivity([row]);
+    expect(container!.querySelector('a')?.getAttribute('href')).toBe('/w/example/docs/documents/doc-1#block-section-1');
+    act(() => button('+2 more')!.click());
+    const drawer = document.querySelector('[role="dialog"]')!;
+    const links = Array.from(drawer.querySelectorAll('a'));
+    expect(links.map(a => a.getAttribute('href'))).toEqual([
+      '/w/example/docs/documents/doc-1#block-section-1', '/w/example/support/conversation-2#message-reply-2',
+      '/w/example/pm/tasks/task-3#comment-comment-3', 'https://github.com/example/docs/pull/4',
+    ]);
+    expect(links.every(a => a.target === '_blank' && a.relList.contains('noopener') && a.getAttribute('aria-label')?.includes('new tab'))).toBe(true);
+    expect(handlers.onOpenRun).not.toHaveBeenCalled();
+    act(() => Array.from(drawer.querySelectorAll('button')).find(b => b.textContent === 'Open run')!.click());
+    expect(handlers.onOpenRun).toHaveBeenCalledWith('run-1');
   });
 
   it('keeps failed detail in a keyboard-accessible status tooltip', () => {

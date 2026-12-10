@@ -10,9 +10,11 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
-func (s *AutomationInventoryService) SetActivitySources(messages *repository.AgentRunMessageRepository, chats *DockChatService) {
+func (s *AutomationInventoryService) SetActivitySources(messages *repository.AgentRunMessageRepository, chats *DockChatService, spaces *DocsSpaceService, authz *authorization.AuthzService) {
 	s.activityMessages = messages
 	s.activityChats = chats
+	s.activitySpaces = spaces
+	s.activityAuthz = authz
 }
 
 func (chats *DockChatService) visibleActivityChats(ctx context.Context, workspaceID string, ids []string) (map[string]repository.ActivityChatTitle, error) {
@@ -92,12 +94,23 @@ func (s *AutomationInventoryService) enrichActivityRuns(ctx context.Context, wor
 	}
 	tools := make(map[string]activityToolSummary)
 	if s.activityMessages != nil && len(visibleIDs) > 0 {
-		messages, err := s.activityMessages.ActivityTools(ctx, workspaceID, visibleIDs)
+		messages, err := s.activityMessages.ActivityTools(ctx, workspaceID, visibleIDs, activityOutcomeTools)
 		if err != nil {
 			return err
 		}
 		for _, message := range messages {
 			tools[message.RunID] = summarizeActivityTools(message.ToolInvocations, tools[message.RunID])
+		}
+	}
+	if actor := authorization.GetActor(ctx); actor != nil && actor.WorkspaceID == workspaceID && len(visibleIDs) > 0 {
+		receipts, err := s.runRepo.WorkResults(ctx, workspaceID, visibleIDs)
+		if err != nil {
+			return err
+		}
+		for _, receipt := range receipts {
+			summary := tools[receipt.RunID]
+			summary.results = append(summary.results, receipt.AutomationWorkResult)
+			tools[receipt.RunID] = summary
 		}
 	}
 	for i := range items {
@@ -131,8 +144,18 @@ func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *mo
 		item.ActorName = strPtr(name)
 	}
 	item.LastStep = summary.last
+	// Older support replies only carried the message ID. The run target identifies its conversation.
+	for _, result := range summary.results {
+		if result.EntityID == "" && result.EntityType == "support_conversation" && run.TargetType == "support_conversation" {
+			result.EntityID = run.TargetID
+		}
+		if result.EntityID != "" {
+			item.Results = append(item.Results, result)
+		}
+	}
 	if run.DockChatID != nil {
 		if chat, ok := chats[*run.DockChatID]; ok {
+			item.ChatID, item.ChatTitle = chat.ID, strings.TrimSpace(chat.Title)
 			title := strings.TrimSpace(chat.Title)
 			if request != "" {
 				title = request
@@ -174,36 +197,4 @@ func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *mo
 
 func activityShortTitle(title string) string {
 	return truncateRunes(strings.Join(strings.Fields(title), " "), 160)
-}
-
-type activityToolSummary struct{ last, outcome string }
-
-func summarizeActivityTools(raw json.RawMessage, summary activityToolSummary) activityToolSummary {
-	var calls []runtimeToolInvocation
-	if json.Unmarshal(raw, &calls) != nil {
-		return summary
-	}
-	for _, call := range calls {
-		if call.ToolName == "" {
-			continue
-		}
-		summary.last = call.ToolName
-		if call.Error != "" || call.Status == "failed" {
-			continue
-		}
-		var result struct {
-			Status    string
-			MessageID string `json:"message_id"`
-		}
-		if json.Unmarshal([]byte(call.OutputSummary), &result) != nil {
-			continue
-		}
-		switch {
-		case call.ToolName == "send_support_reply" && result.Status == "sent" && result.MessageID != "":
-			summary.outcome = "Sent a support reply"
-		case call.ToolName == "escalate_to_human" && result.Status == "escalated":
-			summary.outcome = "Handed off to a teammate"
-		}
-	}
-	return summary
 }

@@ -104,6 +104,31 @@
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+.activity-work-link,
+.activity-context > a.activity-work-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted-foreground);
+}
+.activity-work-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border);
+}
+.activity-result-list .activity-work-link { min-height: 32px; }
+.activity-result-list .activity-work-name { color: var(--foreground); }
+.activity-work-action { flex: none; }
+.activity-work-link:hover, .activity-work-link:focus-visible { color: var(--foreground); }
+.activity-work-link:is(:hover, :focus-visible) .activity-work-name { text-decoration-color: currentColor; }
+.activity-work-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.activity-context .activity-more { font-weight: 550; }
+.activity-context:has(.activity-more) { flex-wrap: wrap; }
+.activity-context:has(.activity-more) > a { max-width: calc(100% - 4.5rem); }
 .activity-mobile-meta {
   display: none;
 }

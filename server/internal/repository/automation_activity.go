@@ -33,16 +33,21 @@ func (r *DockChatRepository) ActivityChatTitles(ctx context.Context, workspaceID
 	return chats, err
 }
 
-// ActivityTools reads the last tool-bearing message and earlier delivery evidence.
+// ActivityTools reads the last tool-bearing message and earlier result-bearing messages.
 // The list service projects a tool name and confirmed outcome, never the tool payload.
-func (r *AgentRunMessageRepository) ActivityTools(ctx context.Context, workspaceID string, ids []string) ([]model.AgentRunMessage, error) {
+func (r *AgentRunMessageRepository) ActivityTools(ctx context.Context, workspaceID string, ids, names []string) ([]model.AgentRunMessage, error) {
 	ranked := r.db.WithContext(ctx).Model(&model.AgentRunMessage{}).
 		Select("run_id, tool_invocations, ROW_NUMBER() OVER (PARTITION BY run_id ORDER BY sequence_no DESC, created_at DESC, id DESC) AS position").
 		Where("workspace_id = ? AND run_id IN ? AND role = 'assistant'", workspaceID, ids).
 		Where("tool_invocations IS NOT NULL AND CAST(tool_invocations AS TEXT) NOT IN ('[]', 'null', '')")
+	// Inspect the tool name, never tool inputs or text that mentions a tool.
+	match := "EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tool_invocations) = 'array' THEN tool_invocations ELSE '[]'::jsonb END) AS call WHERE call->>'tool_name' IN ?)"
+	if r.db.Dialector.Name() == "sqlite" {
+		match = "EXISTS (SELECT 1 FROM json_each(tool_invocations) AS call WHERE CASE WHEN call.type = 'object' THEN json_extract(call.value, '$.tool_name') END IN ?)"
+	}
 	var messages []model.AgentRunMessage
 	err := r.db.WithContext(ctx).Table("(?) AS ranked", ranked).Select("run_id, tool_invocations").
-		Where("position = 1 OR CAST(tool_invocations AS TEXT) LIKE ? OR CAST(tool_invocations AS TEXT) LIKE ?", `%"send_support_reply"%`, `%"escalate_to_human"%`).
+		Where("position = 1 OR "+match, names).
 		Order("run_id, position DESC").Find(&messages).Error
 	return messages, err
 }

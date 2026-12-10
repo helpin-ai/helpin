@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/automationcatalog"
 	"github.com/helpin-ai/helpin/server/internal/automationcron"
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -25,6 +26,8 @@ const (
 // AutomationInventoryService assembles the shared read-only automation inventory.
 type AutomationInventoryService struct {
 	activityMessages     *repository.AgentRunMessageRepository
+	activitySpaces       *DocsSpaceService
+	activityAuthz        *authorization.AuthzService
 	activityChats        *DockChatService
 	jevDecisions         *JevDecisionService
 	settingsRepo         *repository.SettingsRepository
@@ -593,21 +596,31 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 
 	idsByType := make(map[string][]string)
 	seen := make(map[string]struct{})
-	for _, item := range items {
-		targetType := normalizeRunTargetType(derefString(item.TargetType))
-		targetID := strings.TrimSpace(derefString(item.TargetID))
-		if targetType == "" || targetID == "" {
-			continue
-		}
+	addID := func(targetType, targetID string) {
+		targetID = strings.TrimSpace(targetID)
 		key := targetType + ":" + targetID
+		if targetType == "" || targetID == "" {
+			return
+		}
 		if _, ok := seen[key]; ok {
-			continue
+			return
 		}
 		seen[key] = struct{}{}
 		idsByType[targetType] = append(idsByType[targetType], targetID)
 	}
-	if len(idsByType) == 0 {
-		return nil
+	actor := authorization.GetActor(ctx)
+	for i := range items {
+		item := &items[i]
+		if actor == nil || actor.WorkspaceID != workspaceID {
+			item.Results = nil
+		}
+		addID(normalizeRunTargetType(derefString(item.TargetType)), derefString(item.TargetID))
+		for _, result := range item.Results {
+			addID(result.EntityType, result.EntityID)
+		}
+	}
+	if err := s.filterActivityModules(ctx, workspaceID, actor, idsByType); err != nil {
+		return err
 	}
 
 	targets := make(map[string]automationActivityTargetInfo)
@@ -639,6 +652,9 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 			}
 		}
 		for _, task := range tasks {
+			if !canAccessTeam(ctx, task.TeamID) {
+				continue
+			}
 			taskKey := strconv.Itoa(task.DisplayID)
 			if workspaceKey != "" {
 				taskKey = model.FormatTaskKey(workspaceKey, task.DisplayID)
@@ -652,7 +668,9 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 			return fmt.Errorf("resolve activity epic targets: %w", err)
 		}
 		for _, epic := range epics {
-			addTarget("epic", epic.ID, epic.Name, "")
+			if canAccessTeam(ctx, epic.TeamID) {
+				addTarget("epic", epic.ID, epic.Name, "")
+			}
 		}
 	}
 	if ids := idsByType["document"]; len(ids) > 0 && s.docsDocumentRepo != nil {
@@ -660,7 +678,20 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 		if err != nil {
 			return fmt.Errorf("resolve activity document targets: %w", err)
 		}
+		var scope *memberDocsScope
+		if actor != nil && !isPrivileged(actor) {
+			scope = &memberDocsScope{workspaceID: workspaceID, draftViewer: draftViewerFor(actor.UserID, actor.Role)}
+			if s.activitySpaces != nil {
+				scope.spaces, err = s.activitySpaces.AccessibleSpaceIDs(ctx, workspaceID, actor)
+				if err != nil {
+					return fmt.Errorf("resolve visible activity document spaces: %w", err)
+				}
+			}
+		}
 		for _, doc := range docs {
+			if !scope.canRead(&doc) {
+				continue
+			}
 			addTarget("document", doc.ID, doc.Title, "")
 		}
 	}
@@ -670,7 +701,7 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 			return fmt.Errorf("resolve activity support conversation targets: %w", err)
 		}
 		for _, conversation := range conversations {
-			addTarget("support_conversation", conversation.ID, conversation.Subject, "")
+			addTarget("support_conversation", conversation.ID, firstNonBlank(conversation.Subject, "Support conversation"), "")
 		}
 	}
 	if ids := idsByType["crm_company"]; len(ids) > 0 && s.crmCompanyRepo != nil {
@@ -732,8 +763,12 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 
 	for idx := range items {
 		item := &items[idx]
+		item.Results = visibleActivityResults(item.Results, targets)
 		info, ok := targets[normalizeRunTargetType(derefString(item.TargetType))+":"+strings.TrimSpace(derefString(item.TargetID))]
 		if !ok {
+			if _, protected := activityTargetModules[normalizeRunTargetType(derefString(item.TargetType))]; protected && actor != nil {
+				item.TargetID, item.TargetKey, item.TargetTitle = nil, nil, nil
+			}
 			continue
 		}
 		if info.title != "" {

@@ -76,6 +76,7 @@ func AutoMigrationModels() []any {
 		&model.AgentTriggerExecution{},
 		&model.AgentRunMessage{},
 		&model.AgentRunArtifact{},
+		&model.AgentRunWorkResult{},
 		&model.AgentRunInteraction{},
 		&model.DockActionProposal{},
 		// Public MCP tables are intentionally excluded. Their constraints,

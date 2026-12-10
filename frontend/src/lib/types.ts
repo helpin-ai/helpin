@@ -598,7 +598,19 @@ export interface WorkflowRuleSearchPreset {
   target_id?: string;
 }
 
+export interface AutomationWorkResult {
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  title: string;
+  detail_type?: string;
+  detail_id?: string;
+}
+
 export interface AutomationTriggerExecutionListItem {
+  results?: AutomationWorkResult[];
+  chat_id?: string;
+  chat_title?: string;
   local_execution?: boolean;
   activity_title?: string;
   last_step?: string;

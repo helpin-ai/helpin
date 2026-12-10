@@ -1796,7 +1796,7 @@ func main() {
 		SetMediaAnalyzer(pmAttachmentService, supportLLMProvider)
 	publicShareRepo := repository.NewPublicShareRepository(db)
 	slackService.SetAskAgent(dockChatService)
-	automationInventoryService.SetActivitySources(agentRunMessageRepo, dockChatService)
+	automationInventoryService.SetActivitySources(agentRunMessageRepo, dockChatService, docsSpaceService, authzService)
 	dockChatService.SetFlowBuilder(ruleEngine, flowTemplateRegistry, flowTemplateInstaller)
 	commandService.SetFlowBuilderChat(dockChatService)
 	publicShareSource := service.NewPublicShareSource(dockChatService, agentService, dockChatRepo, agentRunMessageRepo, workspaceRepo)
