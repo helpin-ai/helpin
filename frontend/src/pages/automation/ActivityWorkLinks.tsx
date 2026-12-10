@@ -8,7 +8,7 @@ import {
 } from '@/lib/icons';
 import type { AutomationTriggerExecutionListItem } from '@/lib/types';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { QuietTextAction } from '@/components/design-system/quiet';
+import { Button } from '@/components/ui/button';
 import {
   activityTargetTypeLabel,
   describeActivity,
@@ -216,7 +216,11 @@ export function ActivityResultsDrawer({
             <div className="activity-result-list mt-3 space-y-5 px-6 pb-6">
               <RunWorkList item={item} slug={slug} />
               {runId && (
-                <QuietTextAction
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="bg-transparent"
                   onClick={() => {
                     switchingToRun.current = true;
                     onClose();
@@ -224,7 +228,7 @@ export function ActivityResultsDrawer({
                   }}
                 >
                   Open run
-                </QuietTextAction>
+                </Button>
               )}
             </div>
           </>
