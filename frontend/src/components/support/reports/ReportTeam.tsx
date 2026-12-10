@@ -3,12 +3,12 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/compon
 import { getInitials } from '@/lib/initials'
 import { formatReportDuration, formatReportRating } from '@/lib/supportReportFormat'
 import type { SupportReportTeammate } from '@/lib/supportReportTypes'
-import { ReportSection, ReportTable } from './ReportLayout'
+import { MetricLabel, ReportSection, ReportTable } from './ReportLayout'
 
 const COLUMNS = [
   { key: 'resolved', label: 'Resolved' },
   { key: 'replies_sent', label: 'Replies sent' },
-  { key: 'first_human_response', label: 'Median first response' },
+  { key: 'first_human_response', label: 'First response' },
   { key: 'csat_average', label: 'CSAT' },
 ] as const
 
@@ -48,6 +48,11 @@ export function ReportTeam({ teammates }: { teammates: SupportReportTeammate[] }
                     {label}
                     {sort.key === key && <span aria-hidden="true">{sort.direction === 'ascending' ? '↑' : '↓'}</span>}
                   </button>
+                  {key === 'first_human_response' && (
+                    <span className="ml-1 inline-flex align-middle">
+                      <MetricLabel label={label} definition="The median wait for a first team reply in conversations where this teammate sent that reply." iconOnly />
+                    </span>
+                  )}
                 </TableHead>
               ))}
             </TableRow>

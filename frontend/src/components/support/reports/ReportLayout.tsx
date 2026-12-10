@@ -1,14 +1,14 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Table } from '@/components/ui/table'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { HelpCircleIcon } from '@/lib/icons'
 import type { ReportTrend } from '@/lib/supportReportFormat'
 import { cn } from '@/lib/utils'
 
-export function ReportSection({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
+export function ReportSection({ title, detail, inlineDetail, children }: { title: string; detail?: ReactNode; inlineDetail?: boolean; children: ReactNode }) {
   return (
     <section className="min-w-0">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <div className={cn('mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1', !inlineDetail && 'justify-between')}>
         <h2 className="text-[17px] font-semibold tracking-[-0.018em] text-quiet-text-primary">{title}</h2>
         {detail && <div className="text-xs text-quiet-text-tertiary">{detail}</div>}
       </div>
@@ -46,19 +46,23 @@ export function ReportChange({ trend }: { trend: NonNullable<ReportTrend> }) {
   )
 }
 
-export function MetricLabel({ label, definition }: { label: string; definition: string }) {
+export function MetricLabel({ label, definition, iconOnly = false }: { label: string; definition: string; iconOnly?: boolean }) {
+  const [open, setOpen] = useState(false)
   return (
-    <span className="inline-flex items-center gap-1">
-      {label}
-      <Popover>
-        <PopoverTrigger asChild>
-          <button type="button" aria-label={`About ${label}`} className="rounded-sm p-0.5 text-quiet-text-tertiary hover:text-quiet-text-primary focus-visible:outline-2">
-            <HelpCircleIcon className="size-3.5" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent aria-label={label} className="text-sm leading-relaxed">{definition}</PopoverContent>
-      </Popover>
-    </span>
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={`About ${label}`}
+          onClick={(event) => { event.preventDefault(); setOpen(true) }}
+          className="inline-flex max-w-full items-center gap-1 rounded-sm text-inherit [text-align:inherit] hover:text-quiet-text-primary focus-visible:outline-2"
+        >
+          {!iconOnly && label}
+          <HelpCircleIcon aria-hidden="true" className="size-3.5 shrink-0 text-quiet-text-tertiary" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-72 leading-relaxed">{definition}</TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -2,7 +2,7 @@ import { describeReportTrend, formatReportDuration, formatReportPercent } from '
 import type { SupportReportOverview } from '@/lib/supportReportTypes'
 import { ReportHelpAssistant } from './ReportHelpAssistant'
 import { ReportPortalIntake } from './ReportPortalIntake'
-import { ReportChange, ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
+import { MetricLabel, ReportChange, ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
 
 export function ReportAI({ report, workspaceSlug, filteredInbox }: { report: SupportReportOverview; workspaceSlug: string; filteredInbox: boolean }) {
   const { summary, previous } = report
@@ -33,9 +33,9 @@ export function ReportAI({ report, workspaceSlug, filteredInbox }: { report: Sup
             description={`${summary.ai_handoffs.toLocaleString()} of ${involved} AI conversations`}
           />
           <ReportMetric
-            label="First response"
+            label={<MetricLabel label="First response" definition="The median wait for a first reply. Of the customers who received an AI or team reply, half heard back within this time." />}
             value={formatReportDuration(summary.first_response.median_seconds)}
-            description="Median across AI and team replies"
+            description="Includes AI and team replies"
           />
         </ReportMetrics>
       </ReportSection>

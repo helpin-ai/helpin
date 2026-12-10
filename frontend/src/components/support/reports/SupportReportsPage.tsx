@@ -23,7 +23,6 @@ import { ReportTopicsTable } from './ReportTopicsTable'
 
 const ALL_INBOXES = 'all'
 const REPORT_REFRESH_MS = 60_000
-const periodFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 export function SupportReportsPage({ search, onChange }: { search: SupportReportSearch; onChange: (changes: SupportReportSearch) => void }) {
   const workspace = useWorkspaceStore((s) => s.currentWorkspace)
@@ -82,8 +81,6 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
     }
   }
 
-  // The range end is exclusive and can coincide with the start of tomorrow.
-  const rangeLabel = periodFormat.formatRange(new Date(params.from), new Date(Math.max(Date.parse(params.from), Date.parse(params.to) - 1)))
   const searchFilters = { created_from: format(new Date(params.from), 'yyyy-MM-dd'), mailbox_ids: inbox === ALL_INBOXES ? undefined : inbox }
 
   return (
@@ -91,7 +88,6 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
       <QuietPageHeader
         variant="shell"
         title="Reports"
-        description={rangeLabel}
         className="mx-auto w-full max-w-7xl shrink-0 border-b-0 pb-1 [&>div]:flex-wrap [&>div>div:last-child]:max-w-full [&>div>div:last-child]:justify-start [&>div>div:last-child]:gap-1"
         actions={
           <>
