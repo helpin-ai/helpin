@@ -6,7 +6,7 @@ export interface SupportAttachmentInitResponse {
   attachment: {
     id: string;
     workspace_id: string;
-    conversation_id: string;
+    conversation_id: string | null;
     file_name: string;
     file_size: number;
     content_type: string;
@@ -21,15 +21,20 @@ export interface SupportAttachmentInitResponse {
 }
 
 export const supportAttachmentService = {
-  initiateUpload: (workspaceId: string, conversationId: string, payload: {
+  initiateUpload: (workspaceId: string, conversationId: string | null, payload: {
     file_name: string;
     file_size: number;
     content_type: string;
   }) =>
     api.post<SupportAttachmentInitResponse>(
-      `/support/inbox/conversations/${conversationId}/attachments${qs(workspaceId)}`,
+      conversationId
+        ? `/support/inbox/conversations/${conversationId}/attachments${qs(workspaceId)}`
+        : `/support/inbox/attachments/drafts${qs(workspaceId)}`,
       payload,
     ),
+
+  discardDraft: (workspaceId: string, attachmentId: string) =>
+    api.del<void>(`/support/inbox/attachments/drafts/${attachmentId}${qs(workspaceId)}`),
 
   confirmUpload: (workspaceId: string, attachmentId: string) =>
     api.patch<{ message: string }>(

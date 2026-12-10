@@ -67,6 +67,8 @@ func (s *SupportAttachmentService) Create(
 	if conversationID != "" {
 		conversationIDPtr = &conversationID
 		storageScope = conversationID
+	} else if uploaderType == "user" && strings.TrimSpace(derefString(uploaderUserID)) != "" {
+		storageScope = "drafts/" + strings.TrimSpace(*uploaderUserID)
 	} else {
 		if sessionID == nil || strings.TrimSpace(*sessionID) == "" {
 			return nil, fmt.Errorf("conversation_id is required")
@@ -89,8 +91,7 @@ func (s *SupportAttachmentService) Create(
 		return nil, err
 	}
 
-	// A widget upload can precede its first message. Stage it under the widget
-	// session until WidgetCreateMessage assigns the durable conversation.
+	// Draft uploads stay private to their uploader until the first message claims them.
 	storageKey := fmt.Sprintf("workspaces/%s/support/%s/%s-%s",
 		workspaceID, storageScope, attachment.ID, attachment.FileName)
 
@@ -185,11 +186,11 @@ func (s *SupportAttachmentService) LinkPortalAttachments(ctx context.Context, id
 }
 
 // LinkToMessage associates uploaded attachments with a message.
-func (s *SupportAttachmentService) LinkToMessage(ctx context.Context, attachmentIDs []string, messageID string) error {
+func (s *SupportAttachmentService) LinkToMessage(ctx context.Context, attachmentIDs []string, conversationID, messageID string) error {
 	if len(attachmentIDs) == 0 {
 		return nil
 	}
-	return s.attachmentRepo.LinkToMessage(ctx, attachmentIDs, messageID)
+	return s.attachmentRepo.LinkToMessage(ctx, attachmentIDs, conversationID, messageID)
 }
 
 // StoreInboundEmailAttachment decodes a Postmark inbound attachment, uploads it,
@@ -358,6 +359,15 @@ func (s *SupportAttachmentService) PayloadsByMessage(ctx context.Context, messag
 		})
 	}
 	return byMsg, nil
+}
+
+// DiscardDraft deletes storage only when the upload was still unclaimed.
+func (s *SupportAttachmentService) DiscardDraft(ctx context.Context, workspaceID, userID, id string) error {
+	key, err := s.attachmentRepo.DiscardDraft(ctx, workspaceID, userID, id)
+	if err != nil || key == "" || s.s3Client == nil {
+		return err
+	}
+	return s.s3Client.DeleteObject(ctx, key)
 }
 
 // Delete deletes a support attachment (S3 object + DB record).

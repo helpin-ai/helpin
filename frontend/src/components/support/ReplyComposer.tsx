@@ -11,7 +11,7 @@ import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, typ
 import { useEditor, EditorContent } from '@tiptap/react';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
-  SentIcon, AttachmentIcon, Cancel01Icon, Loading01Icon,
+  SentIcon, Cancel01Icon, Loading01Icon,
   Mail01Icon, SparklesIcon, ArrowUp01Icon, ArrowUpDownIcon, ArrowReloadHorizontalIcon,
   TickDouble01Icon, SmileIcon, Briefcase01Icon, PlusSignIcon,
   TextBoldIcon, TextItalicIcon, TextUnderlineIcon, TextStrikethroughIcon,
@@ -46,8 +46,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { MentionHighlight } from '@/components/pm/mention-highlight';
 import { MentionSuggestionsList } from '@/components/pm/MentionSuggestionsList';
 import { getMemberMentionHandle, getMentionSuggestions, type MentionSuggestionItem } from '@/components/pm/mentionSuggestions';
-import { useSupportTags, useCannedResponses, useConversation, useCreateCannedResponse, useDeleteCannedResponse, useRewriteSupportDraft, useSendMessage, useUpdateCannedResponse, useUpdateConversationEmailRecipients, useUploadSupportAttachment, useSupportAttachmentPolicy, useUpdateSupportNote } from '@/hooks/queries/useSupport';
-import { acceptAttributeFor, fileRejection, isPreviewableImageType, withInferredFileType } from '@/lib/supportAttachmentFiles';
+import { useSupportTags, useCannedResponses, useConversation, useCreateCannedResponse, useDeleteCannedResponse, useRewriteSupportDraft, useSendMessage, useUpdateCannedResponse, useUpdateConversationEmailRecipients, useUpdateSupportNote } from '@/hooks/queries/useSupport';
+import { useSupportComposerAttachments } from './useSupportComposerAttachments';
+import { SupportAttachmentPicker, SupportAttachmentPreviews } from './SupportComposerAttachments';
 import { useComposerRewrite } from '@/hooks/useComposerRewrite';
 import { queryKeys } from '@/lib/queryKeys';
 import { workspacesService } from '@/lib/services/workspacesService';
@@ -73,7 +74,7 @@ import { SHORTCUT_VARIABLES, resolveShortcutVariables } from './shortcutVariable
 import { DEFAULT_SHORTCUT_CATEGORY, normalizeShortcutCategory, shortcutCategoryOptions } from './shortcutCategories';
 import { filterShortcuts, stripShortcutContent } from './shortcutFiltering';
 import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
-import { restoreAttachmentsFromMessage, type PendingSupportAttachment } from './draftAttachments';
+import { restoreAttachmentsFromMessage } from './draftAttachments';
 import { SupportAskAgentsButton } from './SupportAskAgentsButton';
 import { ReplyComposerLoading } from './ReplyComposerLoading';
 import { QuietSelect } from '@/components/design-system/quiet-select';
@@ -858,7 +859,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const askChat = useDockStore((state) => state.chats.find((chat) => chat.support_conversation_id === conversationId) ?? null);
   const [translationFailureConversation, setTranslationFailureConversation] = useState<string | null>(null);
   const sendMutation = useSendMessage(workspaceId, conversationId);
-  const { data: attachmentPolicy } = useSupportAttachmentPolicy(workspaceId);
   const updateNoteMutation = useUpdateSupportNote(workspaceId, conversationId);
   const rewriteMutation = useRewriteSupportDraft(workspaceId, conversationId);
   const updateEmailRecipients = useUpdateConversationEmailRecipients(workspaceId);
@@ -992,9 +992,8 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   // toolbarHasPointerRef still used by the merged bottom bar to keep editor focus state
 
   // File attachments
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadMutation = useUploadSupportAttachment(workspaceId, conversationId);
-  const [pendingAttachments, setPendingAttachments] = useState<PendingSupportAttachment[]>(() => editingNote ? restoreAttachmentsFromMessage(editingNote.attachments) : recoveryDraft?.attachments ?? []);
+  const { accept, uploadFiles, removeAttachment, pendingAttachments, setPendingAttachments, attachmentsPending } =
+    useSupportComposerAttachments(workspaceId, conversationId, () => editingNote ? restoreAttachmentsFromMessage(editingNote.attachments) : recoveryDraft?.attachments ?? []);
   useEffect(() => {
     if (editingNote) return;
     useSupportInboxStore.getState().setDraftAttachmentCount(conversationId, pendingAttachments.length);
@@ -1002,51 +1001,9 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   }, [conversationId, pendingAttachments.length, editingNote]);
   const [draftHasContent, setDraftHasContent] = useState(() => !!useSupportInboxStore.getState().drafts[conversationId]?.trim());
   const draftAudience = useDraftMergeRevision(workspaceId, conversationId, editingNote ? undefined : conversation?.merge_revision, draftHasContent || pendingAttachments.length > 0);
-  const attachmentsPending = pendingAttachments.some((attachment) => attachment.status !== 'done' || !attachment.attachmentId);
 
-  const uploadFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
-    const batch: { file: File; attachment: PendingSupportAttachment }[] = [];
-    for (const original of files) {
-      // Server attachment rules; the server enforces them too.
-      const file = withInferredFileType(original);
-      const rejection = attachmentPolicy ? fileRejection(file, attachmentPolicy) : null;
-      if (rejection) {
-        toast.error(rejection);
-        continue;
-      }
-      const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const previewUrl = isPreviewableImageType(file.type) ? URL.createObjectURL(file) : undefined;
-      batch.push({ file, attachment: { localId, fileName: file.name, fileType: file.type, status: 'uploading', previewUrl, previewObjectUrl: !!previewUrl } });
-    }
-    // Register the entire selection before awaiting the first upload so Send
-    // cannot drop files that are still queued behind a large video.
-    setPendingAttachments((prev) => [...prev, ...batch.map(({ attachment }) => attachment)]);
-    for (const { file, attachment: { localId } } of batch) {
-      try {
-        const result = await uploadMutation.mutateAsync({ file });
-        setPendingAttachments((prev) => prev.map((a) => a.localId === localId ? { ...a, status: 'done', attachmentId: result.id } : a));
-      } catch {
-        setPendingAttachments((prev) => prev.map((a) => a.localId === localId ? { ...a, status: 'error' } : a));
-      }
-    }
-  }, [attachmentPolicy, uploadMutation]);
   const uploadFilesRef = useRef(uploadFiles);
   uploadFilesRef.current = uploadFiles;
-
-  const handleFileSelect = useCallback(async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    await uploadFiles(Array.from(files));
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  }, [uploadFiles]);
-
-  const removeAttachment = useCallback((localId: string) => {
-    setPendingAttachments((prev) => {
-      const att = prev.find((a) => a.localId === localId);
-      if (att?.previewUrl && att.previewObjectUrl) URL.revokeObjectURL(att.previewUrl);
-      return prev.filter((a) => a.localId !== localId);
-    });
-  }, []);
 
   // Mention state
   const [mentionState, setMentionState] = useState<{
@@ -2401,41 +2358,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         onRemove={editor.isActive('link') ? handleLinkRemove : undefined}
       />
 
-      {/* Attachment preview strip */}
-      {pendingAttachments.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto px-4 pb-2 pt-1">
-          {pendingAttachments.map((att) => (
-            <div key={att.localId} className="relative flex-shrink-0">
-              {att.previewUrl ? (
-                <img src={att.previewUrl} alt={att.fileName} className="h-14 w-14 rounded-lg object-cover border border-border" />
-              ) : (
-                <div className="flex h-14 w-14 flex-col items-center justify-center rounded-lg border border-border bg-muted px-1">
-                  <AttachmentIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="mt-0.5 max-w-[48px] truncate text-[8px] text-muted-foreground">{att.fileName}</span>
-                </div>
-              )}
-              {att.status === 'uploading' && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40">
-                  <Loading01Icon className="h-4 w-4 animate-spin text-white" />
-                </div>
-              )}
-              {att.status === 'error' && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-red-500/20 border border-red-400">
-                  <span className="text-[9px] font-medium text-red-600 dark:text-red-400">Failed</span>
-                </div>
-              )}
-              <button
-                type="button"
-                aria-label={`Remove ${att.fileName}`}
-                onClick={() => removeAttachment(att.localId)}
-                className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-foreground/80 text-background hover:bg-foreground"
-              >
-                <Cancel01Icon className="h-2.5 w-2.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <SupportAttachmentPreviews attachments={pendingAttachments} onRemove={removeAttachment} />
 
       {/* Bottom toolbar — formatting + actions in one row */}
       <div
@@ -2454,22 +2377,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
               }
             }}
           />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-muted-foreground/60 hover:text-foreground transition-colors" onClick={() => fileInputRef.current?.click()}>
-                <AttachmentIcon className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top">Attach file</TooltipContent>
-          </Tooltip>
-          <input
-            ref={fileInputRef}
-            type="file"
-            className="hidden"
-            multiple
-            accept={attachmentPolicy ? acceptAttributeFor(attachmentPolicy.content_types) : undefined}
-            onChange={(e) => handleFileSelect(e.target.files)}
-          />
+          <SupportAttachmentPicker accept={accept} onFiles={uploadFiles} />
           <div className="mx-0.5 h-4 w-px bg-border/40" />
           <FormatButton
             title="Bold (Ctrl+B)"

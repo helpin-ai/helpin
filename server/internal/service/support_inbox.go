@@ -2538,6 +2538,16 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 			return nil, err
 		}
 		*conv = updatedConv
+	} else if req.ClaimDraftAttachments {
+		err := s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := s.messageRepo.WithTx(tx).Create(ctx, msg); err != nil {
+				return err
+			}
+			return repository.NewSupportAttachmentRepository(tx).ClaimDraftAttachments(ctx, req.AttachmentIDs, msg)
+		})
+		if err != nil {
+			return nil, err
+		}
 	} else if explicitEmail {
 		if err := s.createExplicitEmailMessage(ctx, msg, conv, explicitDelay, req.EmailSubject); err != nil {
 			return nil, err
@@ -2554,8 +2564,8 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 
 	// Link pre-uploaded attachments to this message.
 	if s.attachmentService != nil && len(req.AttachmentIDs) > 0 {
-		if !portalReply {
-			if err := s.attachmentService.LinkToMessage(ctx, req.AttachmentIDs, msg.ID); err != nil {
+		if !portalReply && !req.ClaimDraftAttachments {
+			if err := s.attachmentService.LinkToMessage(ctx, req.AttachmentIDs, ticketID, msg.ID); err != nil {
 				slog.ErrorContext(ctx, "link attachments to support message", "error", err, "message_id", msg.ID)
 			}
 		}
