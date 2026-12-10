@@ -74,8 +74,8 @@ export function ReportTable({ className, ...props }: ComponentProps<typeof Table
   return (
     <Table
       className={cn(
-        'tabular-nums [&_tr>:first-child]:pl-0 [&_tr>:first-child]:text-left [&_tr>:not(:first-child)]:text-center',
-        '[&_th:has(+[data-report-percent])]:w-px [&_th:has(+[data-report-percent])]:px-2',
+        'tabular-nums [&_tr>*]:pr-4 [&_tr>:first-child]:pl-0 [&_tr>:first-child]:text-left [&_tr>:not(:first-child)]:text-right',
+        '[&_th:has(+[data-report-percent])]:w-px [&_th:has(+[data-report-percent])]:pl-2',
         '[&_[data-report-percent]]:w-px [&_[data-report-percent]]:pl-1.5 [&_[data-report-percent]]:pr-6 @2xl:[&_[data-report-percent]]:pr-10',
         '@max-2xl:[&_tr>:first-child]:sticky @max-2xl:[&_tr>:first-child]:left-0 @max-2xl:[&_tr>:first-child]:z-1 @max-2xl:[&_tr>:first-child]:bg-quiet-surface dark:@max-2xl:[&_tr>:first-child]:bg-sidebar',
         '[&_th]:h-9 [&_th]:border-quiet-divider-strong [&_th]:text-xs [&_th]:text-quiet-text-secondary [&_td]:border-0 [&_td]:py-2.5',
