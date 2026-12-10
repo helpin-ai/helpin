@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -14,19 +16,34 @@ import (
 	"gorm.io/gorm"
 )
 
+// The private pilot is pinned to one account and verified email. Store only their combined fingerprint in source.
+const supportImprovementsReviewer = "62add70ac12f4326454a71cab87845ceee19f946d08c2da42efccb299e9af7aa"
+
 // SupportImprovementsAccess is shared by the /me capability and the preview routes.
 type SupportImprovementsAccess struct {
-	ReviewerEmail string
-	LookupUser    func(context.Context, string) (*model.User, error)
+	reviewerFingerprint string
+	lookupUser          func(context.Context, string) (*model.User, error)
+}
+
+func NewSupportImprovementsAccess(lookupUser func(context.Context, string) (*model.User, error)) SupportImprovementsAccess {
+	return SupportImprovementsAccess{reviewerFingerprint: supportImprovementsReviewer, lookupUser: lookupUser}
+}
+
+func reviewerFingerprint(userID, email string) string {
+	digest := sha256.Sum256([]byte(userID + "\x00" + strings.ToLower(email)))
+	return hex.EncodeToString(digest[:])
 }
 
 func (a SupportImprovementsAccess) Allows(ctx context.Context) bool {
-	if a.ReviewerEmail == "" || a.LookupUser == nil || !middleware.ClaimsFrom(ctx).IsAppToken() ||
-		!strings.EqualFold(middleware.GetUserEmail(ctx), a.ReviewerEmail) {
+	if a.lookupUser == nil || !middleware.ClaimsFrom(ctx).IsAppToken() {
 		return false
 	}
-	user, err := a.LookupUser(ctx, middleware.GetUserID(ctx))
-	return err == nil && user != nil && user.EmailVerifiedAt != nil && strings.EqualFold(user.Email, a.ReviewerEmail)
+	id, email := middleware.GetUserID(ctx), middleware.GetUserEmail(ctx)
+	if reviewerFingerprint(id, email) != a.reviewerFingerprint {
+		return false
+	}
+	user, err := a.lookupUser(ctx, id)
+	return err == nil && user != nil && user.ID == id && user.EmailVerifiedAt != nil && strings.EqualFold(user.Email, email)
 }
 
 func (a SupportImprovementsAccess) Require(next http.Handler) http.Handler {

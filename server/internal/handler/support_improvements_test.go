@@ -2,49 +2,57 @@ package handler
 
 import (
 	"context"
-	"github.com/helpin-ai/helpin/server/internal/auth"
-	"github.com/helpin-ai/helpin/server/internal/middleware"
-	"github.com/helpin-ai/helpin/server/internal/model"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/helpin-ai/helpin/server/internal/auth"
+	"github.com/helpin-ai/helpin/server/internal/middleware"
+	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 func TestSupportImprovementsReviewer(t *testing.T) {
+	const actor = "reviewer-id"
+	const email = "reviewer@example.org"
 	verified := time.Now()
 	for _, tc := range []struct {
-		name, config, sessionEmail, accountEmail string
-		verified, impersonating, allowed         bool
+		name, sessionID, sessionEmail, accountEmail string
+		verified, impersonating, allowed            bool
 	}{
-		{"verified reviewer", "reviewer@example.org", "Reviewer@example.org", "reviewer@example.org", true, false, true},
-		{"disabled", "", "reviewer@example.org", "reviewer@example.org", true, false, false},
-		{"another user", "reviewer@example.org", "else@example.org", "else@example.org", true, false, false},
-		{"changed email", "reviewer@example.org", "reviewer@example.org", "else@example.org", true, false, false},
-		{"unverified", "reviewer@example.org", "reviewer@example.org", "reviewer@example.org", false, false, false},
-		{"impersonation", "reviewer@example.org", "reviewer@example.org", "reviewer@example.org", true, true, false},
+		{"verified reviewer", actor, "Reviewer@example.org", email, true, false, true},
+		{"different account with same email", "another-id", email, email, true, false, false},
+		{"different signed email", actor, "other@example.org", email, true, false, false},
+		{"changed account email", actor, email, "other@example.org", true, false, false},
+		{"unverified", actor, email, email, false, false, false},
+		{"impersonation", actor, email, email, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := &auth.Claims{}
 			if tc.impersonating {
 				claims.ImpersonationID = "session"
 			}
-			ctx := middleware.WithClaims(middleware.WithUserEmail(middleware.WithUserID(context.Background(), "actor"), tc.sessionEmail), claims)
-			access := SupportImprovementsAccess{ReviewerEmail: tc.config, LookupUser: func(_ context.Context, id string) (*model.User, error) {
-				if id != "actor" {
-					t.Fatal("lookup did not use authenticated id")
+			ctx := middleware.WithClaims(middleware.WithUserEmail(middleware.WithUserID(context.Background(), tc.sessionID), tc.sessionEmail), claims)
+			access := NewSupportImprovementsAccess(func(_ context.Context, id string) (*model.User, error) {
+				if id != actor {
+					t.Fatal("unexpected account lookup")
 				}
-				user := &model.User{Email: tc.accountEmail}
+				user := &model.User{ID: id, Email: tc.accountEmail}
 				if tc.verified {
 					user.EmailVerifiedAt = &verified
 				}
 				return user, nil
-			}}
+			})
+			if access.Allows(ctx) {
+				t.Fatal("production pilot accepted a fixture account")
+			}
+			access.reviewerFingerprint = reviewerFingerprint(actor, email)
 			w := httptest.NewRecorder()
-			access.Require(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })).ServeHTTP(w, httptest.NewRequest("GET", "/", nil).WithContext(ctx))
-			want := 404
+			access.Require(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).
+				ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx))
+			want := http.StatusNotFound
 			if tc.allowed {
-				want = 204
+				want = http.StatusNoContent
 			}
 			if w.Code != want || access.Allows(ctx) != tc.allowed {
 				t.Errorf("status %d, want %d", w.Code, want)

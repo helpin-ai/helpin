@@ -35,8 +35,7 @@ type Config struct {
 	EmailVerificationRequired bool
 	// DemoViewerEmail enables the public read-only demo login when set. It is the
 	// email of the shared viewer account visitors are signed in as.
-	DemoViewerEmail                  string
-	SupportImprovementsReviewerEmail string
+	DemoViewerEmail string
 	// DemoRequireEmail makes the visitor email mandatory on POST /api/auth/demo.
 	DemoRequireEmail bool
 	// DemoLeadWebhookURL receives a JSON POST for every visitor email captured.
@@ -462,7 +461,6 @@ func Load() (*Config, error) {
 		PublicWidgetURL:                    publicWidgetURL,
 		PublicSDKURL:                       publicSDKURL,
 		EmailVerificationRequired:          emailVerificationRequired,
-		SupportImprovementsReviewerEmail:   strings.TrimSpace(os.Getenv("SUPPORT_IMPROVEMENTS_REVIEWER_EMAIL")),
 		DemoViewerEmail:                    strings.ToLower(strings.TrimSpace(os.Getenv("DEMO_VIEWER_EMAIL"))),
 		DemoRequireEmail:                   parseBoolEnv(os.Getenv("DEMO_REQUIRE_EMAIL")),
 		DemoLeadWebhookURL:                 strings.TrimSpace(os.Getenv("DEMO_LEAD_WEBHOOK_URL")),

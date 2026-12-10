@@ -2188,10 +2188,11 @@ func main() {
 		TLSAsk: handler.NewTLSAskHandler(tlsAskService),
 	}
 
-	// Set support event recorder on DocsHandler after handler creation.
-	improvementsPreview := handler.SupportImprovementsAccess{ReviewerEmail: cfg.SupportImprovementsReviewerEmail, LookupUser: userRepo.GetByID}
+	improvementsPreview := handler.NewSupportImprovementsAccess(userRepo.GetByID)
 	handlers.Workspace.ImprovementsPreview = improvementsPreview
 	handlers.SupportCoverage.ImprovementsPreview = improvementsPreview
+
+	// Set support event recorder on DocsHandler after handler creation.
 	handlers.Docs.SetSupportEventRecorder(supportEventRecorder)
 	handlers.Docs.SetAIRewriteService(service.NewDocsAIRewriteService(supportLLMProvider))
 	handlers.Docs.SetImageEditService(docsImageEditService)
