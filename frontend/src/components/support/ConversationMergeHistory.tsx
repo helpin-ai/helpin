@@ -1,3 +1,4 @@
+import { UserAvatar } from "@/components/pm/UserAvatar";
 import { useInboxScopes } from "@/hooks/queries/useSupport";
 import { QuietDropdown, QuietStatusBadge } from "@/components/design-system/quiet";
 import { useState, type ComponentProps, type ReactNode } from "react";
@@ -77,31 +78,36 @@ export function ConversationMergeHistoryEvent({
   merges,
   canUnmerge,
   restored = false,
+  actorName,
+  actorAvatarUrl,
 }: {
   workspaceId: string;
   conversation: SupportConversation;
   merges: SupportConversationMerge[];
   canUnmerge: boolean;
   restored?: boolean;
+  actorName?: string | null;
+  actorAvatarUrl?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   if (restored)
     return (
-      <p className="my-4 text-center text-xs text-muted-foreground">
-        Conversation #{merges[0].source?.display_id ?? "—"} was unmerged ·{" "}
-        {formatMessageTime(merges[0].ended_at!)}
-      </p>
+      <div className="my-4 flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <MergeActor name={actorName} avatarUrl={actorAvatarUrl} />
+        <span>unmerged <strong className="font-semibold text-foreground">
+          {merges[0].source ? `conversation #${merges[0].source.display_id}` : "a conversation"}
+        </strong> · {formatMessageTime(merges[0].ended_at!)}</span>
+      </div>
     );
   const incoming = merges.filter((m) => m.target_id === conversation.id);
   const outgoing = merges.filter((m) => m.source_id === conversation.id);
   return (
     <div className="my-4 space-y-2">
       {incoming.length > 1 && (
-        <p className="mx-auto max-w-xl text-xs text-muted-foreground">
-          {incoming[0].actor_name?.split(" ")[0] || "A teammate"} merged{" "}
-          {incoming.length} conversations ·{" "}
-          {formatMessageTime(incoming[0].created_at)}
-        </p>
+        <div className="mx-auto flex max-w-xl items-center gap-2 text-xs text-muted-foreground">
+          <MergeActor name={actorName || incoming[0].actor_name} avatarUrl={actorAvatarUrl} />
+          <span>merged <strong className="font-semibold text-foreground">{incoming.length} conversations</strong> · {formatMessageTime(incoming[0].created_at)}</span>
+        </div>
       )}
       {(expanded ? incoming : incoming.slice(0, 3)).map((merge) => (
         <MergeHistoryEntry
@@ -110,6 +116,8 @@ export function ConversationMergeHistoryEvent({
           merge={merge}
           canUnmerge={canUnmerge}
           showActor={incoming.length === 1}
+          actorName={actorName || merge.actor_name}
+          actorAvatarUrl={actorAvatarUrl}
         />
       ))}
       {incoming.length > 3 && (
@@ -137,16 +145,27 @@ export function ConversationMergeHistoryEvent({
   );
 }
 
+function MergeActor({ name, avatarUrl }: { name?: string | null; avatarUrl?: string }) {
+  return <>
+    {name && <span aria-hidden="true"><UserAvatar name={name} avatarUrl={avatarUrl} className="h-4 w-4" /></span>}
+    <strong className="font-semibold text-foreground">{name || "A teammate"}</strong>
+  </>;
+}
+
 function MergeHistoryEntry({
   workspaceId,
   merge,
   canUnmerge,
   showActor,
+  actorName,
+  actorAvatarUrl,
 }: {
   workspaceId: string;
   merge: SupportConversationMerge;
   canUnmerge: boolean;
   showActor: boolean;
+  actorName?: string;
+  actorAvatarUrl?: string;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [unmergeOpen, setUnmergeOpen] = useState(false);
@@ -154,9 +173,9 @@ function MergeHistoryEntry({
   return (
     <div className="mx-auto max-w-xl border-l-2 border-border py-1 pl-3 text-xs">
       <div className="flex items-center gap-2 text-muted-foreground">
-        <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {showActor
-            ? `${merge.actor_name?.split(" ")[0] || "A teammate"} merged a conversation`
+            ? <><MergeActor name={actorName} avatarUrl={actorAvatarUrl} /> merged a conversation</>
             : "Merged history"}
         </span>
         <span

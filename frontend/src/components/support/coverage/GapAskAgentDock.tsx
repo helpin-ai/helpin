@@ -10,10 +10,12 @@ export function GapAskAgentDock({
   gap,
   canEdit,
   onChanged,
+  fillPanel = false,
 }: {
   gap: SupportCoverageGapDetail;
   canEdit: boolean;
   onChanged: () => void;
+  fillPanel?: boolean;
 }) {
   const context = useMemo(
     () => ({
@@ -29,7 +31,7 @@ export function GapAskAgentDock({
     <section
       aria-label="Ask Agent about this gap"
       data-coverage-conversation
-      className="flex h-[calc(100dvh-3.5rem)] min-h-[360px] flex-col overflow-hidden border-b border-border/50"
+      className={fillPanel ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "flex h-[calc(100dvh-3.5rem)] min-h-[360px] flex-col overflow-hidden border-b border-border/50"}
     >
       <AskAgentsDock
         presentation="embedded"

@@ -1689,6 +1689,7 @@ export interface SupportConversationMerge {
   cross_customer: boolean;
   created_at: string;
   ended_at?: string;
+  ended_by?: string;
   source?: SupportConversation;
   target?: SupportConversation;
 }

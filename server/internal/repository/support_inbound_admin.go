@@ -31,6 +31,13 @@ func (r *SupportInboundJobRepository) AdminEmailLog(ctx context.Context, job *mo
 	return &log, err
 }
 
+// CountFailedEmailsForReview counts retained failed receipts visible in the admin queue.
+func (r *SupportInboundJobRepository) CountFailedEmailsForReview(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.adminBase(ctx).Where(adminInboundAttention).Where("j.status = 'failed'").Count(&count).Error
+	return count, err
+}
+
 // ListAdmin returns a bounded queue page without loading raw attachments.
 func (r *SupportInboundJobRepository) ListAdmin(ctx context.Context, status, search string, page int) (*model.AdminInboundEmailList, error) {
 	result := &model.AdminInboundEmailList{Entries: []model.AdminInboundEmail{}, Page: page, PerPage: 25}

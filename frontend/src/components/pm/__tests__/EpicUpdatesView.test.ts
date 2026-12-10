@@ -135,6 +135,14 @@ describe("Epic updates view", () => {
     );
   });
 
+  it("keeps unavailable references out of epic activity and distinguishes a missing user from automation", () => {
+    const change = activity("owner", "updated", "2026-08-14T12:00:00Z", {
+      field_name: "owner_member_id", old_value: "member-1", new_value: "member-2",
+      actor_id: "removed-user", metadata: { old_label: "Morgan" },
+    });
+    expect(epicActivityPresentation(change).title).toBe("Unknown user changed the owner from Morgan to (unavailable)");
+  });
+
   it("deduplicates matching terminal agent activity but preserves distinct runs", () => {
     const terminal = (id: string, runId: string) => activity(id, "updated", "2026-08-14T12:00:00Z", {
       field_name: "agent_run",

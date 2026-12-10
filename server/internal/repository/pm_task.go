@@ -30,6 +30,11 @@ func (r *PMTaskRepository) WithMutationTransaction(ctx context.Context, fn func(
 	})
 }
 
+// Activity returns the activity repository on this task mutation's database handle.
+func (r *PMTaskRepository) Activity() *PMActivityRepository {
+	return NewPMActivityRepository(r.db)
+}
+
 func (r *PMTaskRepository) withTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
 	if r.inMutationTransaction {
 		return fn(r.db.WithContext(ctx))

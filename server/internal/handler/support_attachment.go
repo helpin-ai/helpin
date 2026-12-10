@@ -34,7 +34,7 @@ func NewSupportAttachmentHandler(
 	}
 }
 
-// Create handles POST /support/inbox/conversations/{convId}/attachments (authenticated).
+// Create initiates a teammate attachment for an existing conversation or a new draft.
 func (h *SupportAttachmentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	workspaceID := getWorkspaceID(r)
 	userID := middleware.GetUserID(r.Context())
@@ -63,6 +63,15 @@ func (h *SupportAttachmentHandler) ConfirmUpload(w http.ResponseWriter, r *http.
 		return
 	}
 	writeJSON(w, http.StatusOK, model.MessageResponse{Message: "upload confirmed"})
+}
+
+// DiscardDraft removes a staged upload abandoned by its author.
+func (h *SupportAttachmentHandler) DiscardDraft(w http.ResponseWriter, r *http.Request) {
+	if err := h.attachmentService.DiscardDraft(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()), chi.URLParam(r, "attachmentId")); err != nil {
+		writeError(w, http.StatusInternalServerError, "unable to discard draft attachment")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // Delete handles DELETE /support/inbox/attachments/{attachmentId} (authenticated).

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
@@ -72,15 +73,41 @@ func (r *SupportAttachmentRepository) UpdateStorageKey(ctx context.Context, id, 
 }
 
 // LinkToMessage sets the message_id on the given attachment IDs.
-func (r *SupportAttachmentRepository) LinkToMessage(ctx context.Context, attachmentIDs []string, messageID string) error {
+func (r *SupportAttachmentRepository) LinkToMessage(ctx context.Context, attachmentIDs []string, conversationID, messageID string) error {
 	if len(attachmentIDs) == 0 {
 		return nil
 	}
 	if err := r.db.WithContext(ctx).
 		Model(&model.SupportAttachment{}).
-		Where("id IN ? AND is_uploaded = true", attachmentIDs).
+		Where("id IN ? AND conversation_id = ? AND is_uploaded = true", attachmentIDs, conversationID).
 		Update("message_id", messageID).Error; err != nil {
 		return fmt.Errorf("link support attachments to message: %w", err)
+	}
+	return nil
+}
+
+// DiscardDraft removes an unclaimed file owned by the teammate. A competing
+// successful send wins ownership of the file if it claims the row first.
+func (r *SupportAttachmentRepository) DiscardDraft(ctx context.Context, workspaceID, userID, id string) (string, error) {
+	var file model.SupportAttachment
+	result := r.db.WithContext(ctx).Clauses(clause.Returning{}).
+		Where("id = ? AND workspace_id = ? AND uploaded_by_id = ? AND uploaded_by_type = 'user' AND conversation_id IS NULL AND message_id IS NULL", id, workspaceID, userID).
+		Delete(&file)
+	return file.StorageKey, result.Error
+}
+
+// ClaimDraftAttachments assigns the entire set of staged teammate uploads to
+// the first outbound message. The caller owns the message creation transaction.
+func (r *SupportAttachmentRepository) ClaimDraftAttachments(ctx context.Context, ids []string, msg *model.SupportMessage) error {
+	result := r.db.WithContext(ctx).Model(&model.SupportAttachment{}).
+		Where("id IN ? AND workspace_id = ? AND uploaded_by_type = ? AND uploaded_by_id = ? AND is_uploaded = ? AND conversation_id IS NULL AND message_id IS NULL",
+			ids, msg.WorkspaceID, "user", msg.SenderUserID, true).
+		Updates(map[string]any{"conversation_id": msg.ConversationID, "message_id": msg.ID})
+	if result.Error != nil {
+		return fmt.Errorf("claim draft attachments: %w", result.Error)
+	}
+	if result.RowsAffected != int64(len(ids)) {
+		return fmt.Errorf("one or more attachments are unavailable")
 	}
 	return nil
 }

@@ -1,3 +1,5 @@
+import type { AgentRunPauseReason, AgentRunStatus } from './pmTypes';
+
 export interface User {
   id: string;
   email: string;
@@ -254,6 +256,7 @@ export interface WorkspaceAccess {
     role: string;
   }[];
   modules: WorkspaceModule[];
+  can_review_support_improvements?: boolean;
   can_use_ask_agents: boolean;
   security_policy?: WorkspaceMFAPolicy;
 }
@@ -551,6 +554,8 @@ export interface AutomationInventoryResponse {
 }
 
 export interface AutomationTriggerExecutionFilters {
+  actor_id?: string;
+  needs_attention?: boolean;
   execution_id?: string;
   agent_id?: string;
   binding_id?: string;
@@ -594,7 +599,26 @@ export interface WorkflowRuleSearchPreset {
   target_id?: string;
 }
 
+export interface AutomationWorkResult {
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  title: string;
+  detail_type?: string;
+  detail_id?: string;
+}
+
 export interface AutomationTriggerExecutionListItem {
+  results?: AutomationWorkResult[];
+  chat_id?: string;
+  chat_title?: string;
+  local_execution?: boolean;
+  activity_title?: string;
+  last_step?: string;
+  run_status?: AgentRunStatus;
+  pause_reason?: AgentRunPauseReason;
+  run_created_at?: string;
+  pull_request_number?: number;
   execution_id: string;
   agent_id: string;
   agent_name: string;

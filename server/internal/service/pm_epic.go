@@ -21,7 +21,6 @@ type PMEpicService struct {
 	gitRepo             *repository.GitRepositoryRepository
 	attachmentRepo      *repository.PMAttachmentRepository
 	workspaceRepo       *repository.WorkspaceRepository
-	workflowRepo        *repository.PMWorkflowRepository
 	activityService     *PMActivityService
 	wsPublisher         *websocket.Publisher
 	notificationService *NotificationService
@@ -54,11 +53,6 @@ func (s *PMEpicService) SetAgentService(svc *AgentService) {
 // SetGitService enables task delivery-target inheritance after epic linking.
 func (s *PMEpicService) SetGitService(svc *GitService) {
 	s.gitService = svc
-}
-
-// SetWorkflowRepository enables human-readable epic state activity metadata.
-func (s *PMEpicService) SetWorkflowRepository(repo *repository.PMWorkflowRepository) {
-	s.workflowRepo = repo
 }
 
 // requireAdmin checks that the actor has owner or admin role.

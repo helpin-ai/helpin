@@ -1571,6 +1571,9 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 				return err
 			}
 		}
+		if err := logTaskEditActivity(ctx, tasks, previousDetail, current, actorID, req, followers, labelIDs); err != nil {
+			return err
+		}
 		if stateChanged {
 			return tasks.UpdateStartedCompleted(ctx, current.ID)
 		}
@@ -1654,20 +1657,15 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 		return nil, errCommandNotFound("task")
 	}
 
-	// Only log meaningful field changes with descriptive messages
 	if stateChanged {
-		newName := current.WorkflowStateID
-		if st, _ := s.workflowRepo.GetStateByID(ctx, current.WorkflowStateID); st != nil {
-			newName = st.Name
-		}
-		action := "moved this task to " + newName
+		action := taskStateActivityAction(updatedDetail.State)
 		eventType := "task.state_changed"
 		if !previousDetail.Task.Completed && updatedDetail.Task.Completed {
 			eventType = "task.completed"
 		} else if previousDetail.Task.Completed && !updatedDetail.Task.Completed {
 			eventType = "task.reopened"
 		}
-		if err := s.activityService.LogEvent(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), eventType, action, nil, nil, nil, nil); err != nil {
+		if err := s.activityService.LogEvent(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), eventType, action, stringPtr("workflow_state_id"), &previousDetail.Task.WorkflowStateID, &current.WorkflowStateID, taskStateLabels(previousDetail.State, updatedDetail.State)); err != nil {
 			s.logger.ErrorContext(ctx, "failed to log activity for task state change", "error", err, "task_id", current.ID, "workspace_id", current.WorkspaceID)
 		}
 	}
@@ -1919,9 +1917,10 @@ func (s *PMTaskService) MoveToState(ctx context.Context, id string, req model.Mo
 	if s.automationService != nil {
 		s.automationService.OnTaskStateChange(ctx, current, req.StateID)
 	}
-	newStateName := req.StateID
+	newStateName := "another state"
 	eventType := "task.state_changed"
-	if st, _ := s.workflowRepo.GetStateByID(ctx, req.StateID); st != nil {
+	st, _ := s.workflowRepo.GetStateByID(ctx, req.StateID)
+	if st != nil {
 		newStateName = st.Name
 		if !current.Completed && st.StateType == model.PMStateTypeDone {
 			eventType = "task.completed"
@@ -1929,8 +1928,8 @@ func (s *PMTaskService) MoveToState(ctx context.Context, id string, req model.Mo
 			eventType = "task.reopened"
 		}
 	}
-	action := "moved this task to " + newStateName
-	if err := s.activityService.LogEvent(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), eventType, action, nil, nil, nil, nil); err != nil {
+	action := taskStateActivityAction(st)
+	if err := s.activityService.LogEvent(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), eventType, action, stringPtr("workflow_state_id"), &current.WorkflowStateID, &req.StateID, taskStateLabels(nil, st)); err != nil {
 		s.logger.ErrorContext(ctx, "failed to log activity for task move", "error", err, "task_id", current.ID, "workspace_id", current.WorkspaceID)
 	}
 	s.wsPublisher.Publish(websocket.Event{

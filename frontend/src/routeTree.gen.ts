@@ -62,6 +62,7 @@ import { Route as AuthenticatedWSlugCrmIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedWSlugAutomationIndexRouteImport } from './routes/_authenticated/w/$slug/automation/index'
 import { Route as AuthenticatedWSlugSupportSearchRouteImport } from './routes/_authenticated/w/$slug/support/search'
 import { Route as AuthenticatedWSlugSupportReportsRouteImport } from './routes/_authenticated/w/$slug/support/reports'
+import { Route as AuthenticatedWSlugSupportImprovementsRouteImport } from './routes/_authenticated/w/$slug/support/improvements'
 import { Route as AuthenticatedWSlugSupportCoverageRouteImport } from './routes/_authenticated/w/$slug/support/coverage'
 import { Route as AuthenticatedWSlugSupportInboxRouteImport } from './routes/_authenticated/w/$slug/support/_inbox'
 import { Route as AuthenticatedWSlugSprintsSprintIdRouteImport } from './routes/_authenticated/w/$slug/sprints/$sprintId'
@@ -439,6 +440,12 @@ const AuthenticatedWSlugSupportReportsRoute =
   AuthenticatedWSlugSupportReportsRouteImport.update({
     id: '/reports',
     path: '/reports',
+    getParentRoute: () => AuthenticatedWSlugSupportRoute,
+  } as any)
+const AuthenticatedWSlugSupportImprovementsRoute =
+  AuthenticatedWSlugSupportImprovementsRouteImport.update({
+    id: '/improvements',
+    path: '/improvements',
     getParentRoute: () => AuthenticatedWSlugSupportRoute,
   } as any)
 const AuthenticatedWSlugSupportCoverageRoute =
@@ -1117,6 +1124,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/settings/workflows': typeof AuthenticatedWSlugSettingsWorkflowsRoute
   '/w/$slug/sprints/$sprintId': typeof AuthenticatedWSlugSprintsSprintIdRoute
   '/w/$slug/support/coverage': typeof AuthenticatedWSlugSupportCoverageRoute
+  '/w/$slug/support/improvements': typeof AuthenticatedWSlugSupportImprovementsRoute
   '/w/$slug/support/reports': typeof AuthenticatedWSlugSupportReportsRoute
   '/w/$slug/support/search': typeof AuthenticatedWSlugSupportSearchRoute
   '/w/$slug/automation/': typeof AuthenticatedWSlugAutomationIndexRoute
@@ -1258,6 +1266,7 @@ export interface FileRoutesByTo {
   '/w/$slug/settings/workflows': typeof AuthenticatedWSlugSettingsWorkflowsRoute
   '/w/$slug/sprints/$sprintId': typeof AuthenticatedWSlugSprintsSprintIdRoute
   '/w/$slug/support/coverage': typeof AuthenticatedWSlugSupportCoverageRoute
+  '/w/$slug/support/improvements': typeof AuthenticatedWSlugSupportImprovementsRoute
   '/w/$slug/support/reports': typeof AuthenticatedWSlugSupportReportsRoute
   '/w/$slug/support/search': typeof AuthenticatedWSlugSupportSearchRoute
   '/w/$slug/automation': typeof AuthenticatedWSlugAutomationIndexRoute
@@ -1407,6 +1416,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/sprints/$sprintId': typeof AuthenticatedWSlugSprintsSprintIdRoute
   '/_authenticated/w/$slug/support/_inbox': typeof AuthenticatedWSlugSupportInboxRouteWithChildren
   '/_authenticated/w/$slug/support/coverage': typeof AuthenticatedWSlugSupportCoverageRoute
+  '/_authenticated/w/$slug/support/improvements': typeof AuthenticatedWSlugSupportImprovementsRoute
   '/_authenticated/w/$slug/support/reports': typeof AuthenticatedWSlugSupportReportsRoute
   '/_authenticated/w/$slug/support/search': typeof AuthenticatedWSlugSupportSearchRoute
   '/_authenticated/w/$slug/automation/': typeof AuthenticatedWSlugAutomationIndexRoute
@@ -1556,6 +1566,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/workflows'
     | '/w/$slug/sprints/$sprintId'
     | '/w/$slug/support/coverage'
+    | '/w/$slug/support/improvements'
     | '/w/$slug/support/reports'
     | '/w/$slug/support/search'
     | '/w/$slug/automation/'
@@ -1697,6 +1708,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/workflows'
     | '/w/$slug/sprints/$sprintId'
     | '/w/$slug/support/coverage'
+    | '/w/$slug/support/improvements'
     | '/w/$slug/support/reports'
     | '/w/$slug/support/search'
     | '/w/$slug/automation'
@@ -1845,6 +1857,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/sprints/$sprintId'
     | '/_authenticated/w/$slug/support/_inbox'
     | '/_authenticated/w/$slug/support/coverage'
+    | '/_authenticated/w/$slug/support/improvements'
     | '/_authenticated/w/$slug/support/reports'
     | '/_authenticated/w/$slug/support/search'
     | '/_authenticated/w/$slug/automation/'
@@ -2272,6 +2285,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/w/$slug/support/reports'
       preLoaderRoute: typeof AuthenticatedWSlugSupportReportsRouteImport
+      parentRoute: typeof AuthenticatedWSlugSupportRoute
+    }
+    '/_authenticated/w/$slug/support/improvements': {
+      id: '/_authenticated/w/$slug/support/improvements'
+      path: '/improvements'
+      fullPath: '/w/$slug/support/improvements'
+      preLoaderRoute: typeof AuthenticatedWSlugSupportImprovementsRouteImport
       parentRoute: typeof AuthenticatedWSlugSupportRoute
     }
     '/_authenticated/w/$slug/support/coverage': {
@@ -3088,6 +3108,7 @@ const AuthenticatedWSlugSupportInboxRouteWithChildren =
 interface AuthenticatedWSlugSupportRouteChildren {
   AuthenticatedWSlugSupportInboxRoute: typeof AuthenticatedWSlugSupportInboxRouteWithChildren
   AuthenticatedWSlugSupportCoverageRoute: typeof AuthenticatedWSlugSupportCoverageRoute
+  AuthenticatedWSlugSupportImprovementsRoute: typeof AuthenticatedWSlugSupportImprovementsRoute
   AuthenticatedWSlugSupportReportsRoute: typeof AuthenticatedWSlugSupportReportsRoute
   AuthenticatedWSlugSupportSearchRoute: typeof AuthenticatedWSlugSupportSearchRoute
 }
@@ -3098,6 +3119,8 @@ const AuthenticatedWSlugSupportRouteChildren: AuthenticatedWSlugSupportRouteChil
       AuthenticatedWSlugSupportInboxRouteWithChildren,
     AuthenticatedWSlugSupportCoverageRoute:
       AuthenticatedWSlugSupportCoverageRoute,
+    AuthenticatedWSlugSupportImprovementsRoute:
+      AuthenticatedWSlugSupportImprovementsRoute,
     AuthenticatedWSlugSupportReportsRoute:
       AuthenticatedWSlugSupportReportsRoute,
     AuthenticatedWSlugSupportSearchRoute: AuthenticatedWSlugSupportSearchRoute,

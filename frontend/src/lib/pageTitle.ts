@@ -30,6 +30,7 @@ const WORKSPACE_ROUTE_TITLES: Record<string, string> = {
   setup: 'Setup',
   sprints: 'Sprints',
   support: 'Support',
+  'support/improvements': 'Support Improvements',
   'support/coverage': 'Support Coverage',
   'support/reports': 'Support Reports',
   'support/search': 'Support Search',

@@ -1,143 +1,38 @@
 import { describe, expect, it } from 'vitest';
+import type { AutomationTriggerExecutionListItem } from '@/lib/types';
+import { describeActivity, formatAttentionWaitDuration } from '../automationActivityRunPresentation';
 
-import {
-  buildActivityTargetPresentation,
-  buildExecutionMetadataPresentation,
-  buildExecutionFlowPresentation,
-  buildExecutionTargetPresentation,
-  formatAttentionWaitDuration,
-  normalizeActivityTargetType,
-} from '../automationActivityRunPresentation';
+const row: AutomationTriggerExecutionListItem = {
+  execution_id: 'event-1', agent_id: 'agent-1', agent_name: 'Atlas', binding_id: 'binding-1',
+  binding_kind: 'manual', binding_title: 'Manual run', fired_at: '2026-06-17T10:00:00Z', status: 'completed',
+};
 
-describe('automation activity run presentation', () => {
-  it('shows companies by name with a link to the CRM record', () => {
-    expect(buildActivityTargetPresentation({
-      targetType: 'crm_company', targetId: 'company-1', targetTitle: 'Acme',
-    })).toMatchObject({ typeLabel: 'Company', primary: 'Acme', clickable: true });
+describe('automation activity presentation', () => {
+  it('shows a task name as the activity and preserves the key and navigation type', () => {
+    expect(describeActivity({ ...row, target_type: 'pm_task', target_id: 'task-1', target_title: 'Fix login', target_key: 'APP-12' }))
+      .toMatchObject({ title: 'Fix login', context: 'APP-12', target: { clickable: true, targetType: 'task' } });
   });
 
-  it('uses task key and target title as the primary target label', () => {
-    expect(
-      buildActivityTargetPresentation({
-        targetType: 'task',
-        targetId: 'task-1',
-        run: {
-          target_type: 'task',
-          target_id: 'task-1',
-          target_info: { target_type: 'task', target_id: 'task-1', task_key: 'HLP-239', title: 'Fix shared run link' },
-          input: {},
-        },
-      }).primary,
-    ).toBe('HLP-239 · Fix shared run link');
+  it.each(['document', 'epic', 'crm_company'])('keeps the %s title and its related-record navigation', (type) => {
+    expect(describeActivity({ ...row, target_type: type, target_id: 'record', target_title: 'Example' }))
+      .toMatchObject({ title: 'Example', target: { clickable: true } });
   });
 
-  it('labels documents, epics, and workspace targets without UUID-first text', () => {
-    expect(
-      buildActivityTargetPresentation({
-        targetType: 'document',
-        targetId: 'doc-1',
-        targetTitle: 'API setup guide',
-      }).primary,
-    ).toBe('API setup guide');
-
-    expect(
-      buildActivityTargetPresentation({
-        targetType: 'epic',
-        targetId: 'epic-1',
-        targetTitle: 'Billing automation cleanup',
-      }).primary,
-    ).toBe('Billing automation cleanup');
-
-    expect(
-      buildActivityTargetPresentation({
-        targetType: 'workspace',
-        targetId: 'ws-1',
-      }).primary,
-    ).toBe('Workspace');
+  it('shows a flow name, repository and PR number and the triggering event', () => {
+    expect(describeActivity({ ...row, binding_kind: 'automation_rule', reference_title: 'Update docs', target_type: 'repository',
+      trigger_type: 'github.pull_request_merged', target_title: 'example/docs', pull_request_number: 42 }))
+      .toMatchObject({ title: 'Update docs', context: 'example/docs#42', trigger: 'Pull request merged' });
   });
 
-  it('uses a matching agent run to improve execution target labels', () => {
-    const presentation = buildExecutionTargetPresentation(
-      {
-        target_type: 'task',
-        target_id: 'task-1',
-        reference_title: 'Customer escalation flow',
-      },
-      {
-        target_type: 'task',
-        target_id: 'task-1',
-        target_info: { target_type: 'task', target_id: 'task-1', task_key: 'HLP-240', title: 'Review escalation queue' },
-        input: {},
-      },
-    );
-
-    expect(presentation.primary).toBe('HLP-240 · Review escalation queue');
-    expect(presentation.clickable).toBe(true);
+  it('uses the confirmed outcome or a neutral support activity while keeping the conversation subject', () => {
+    const support = { ...row, target_type: 'support_conversation', target_title: 'Account access', status: 'cancelled' };
+    expect(describeActivity(support).title).toBe('Review incoming support message');
+    expect(describeActivity({ ...support, activity_title: 'Sent a support reply' })).toMatchObject({ title: 'Sent a support reply', context: 'Account access' });
   });
 
-  it('normalizes prefixed task target type names', () => {
-    expect(normalizeActivityTargetType('pm_task')).toBe('task');
-  });
-
-  it('keeps automation flow names separate from trigger labels', () => {
-    expect(
-      buildExecutionFlowPresentation({
-        binding_kind: 'automation_rule',
-        binding_title: 'Task entered review',
-        reference_title: 'Customer escalation flow',
-        trigger_title: 'State changed',
-      }),
-    ).toEqual({
-      flowLabel: 'Customer escalation flow',
-      triggerLabel: 'State changed',
-    });
-  });
-
-  it('builds a compact subject source trigger metadata row', () => {
-    expect(
-      buildExecutionMetadataPresentation({
-        agent_name: 'Planner',
-        binding_kind: 'automation_rule',
-        binding_title: 'Task entered review',
-        reference_title: 'Customer escalation flow',
-        trigger_title: 'Cron',
-      }),
-    ).toEqual({
-      subject: 'Planner',
-      sourceLabel: 'Customer escalation flow',
-      sourceIsFlow: true,
-      triggerLabel: 'Cron',
-    });
-
-    expect(
-      buildExecutionMetadataPresentation({
-        agent_name: 'Planner',
-        binding_kind: 'manual',
-        binding_title: 'Manual run',
-        trigger_title: 'Manual',
-      }),
-    ).toEqual({
-      subject: 'Planner',
-      sourceLabel: 'Manual',
-      sourceIsFlow: false,
-      triggerLabel: '',
-    });
-  });
-
-  it('uses Flow as the subject when a flow-only row has no agent name', () => {
-    expect(
-      buildExecutionMetadataPresentation({
-        agent_name: 'Unknown agent',
-        binding_kind: 'automation_rule',
-        binding_title: 'Move task to Done',
-        reference_title: 'Review handoff',
-        trigger_title: 'Task State Entered',
-      }),
-    ).toMatchObject({
-      subject: 'Flow',
-      sourceLabel: 'Review handoff',
-      triggerLabel: 'Task State Entered',
-    });
+  it('uses a readable label for a legacy help turn without a question', () => {
+    expect(describeActivity({ ...row, target_type: 'help_assistant_turn', target_id: 'opaque-id' }))
+      .toMatchObject({ title: 'Help center question', context: 'Help center' });
   });
 
   it('formats needs-you wait time with days when enough time has passed', () => {

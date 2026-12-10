@@ -93,7 +93,15 @@ export function SupportThreadMessages({
   const foldedAICardIds = useMemo(() => foldedSupportAICardIds(messages), [messages]);
 
   return groupedMessages.map((item, idx) => {
-    if (item.type === 'merge') return conversation ? <ConversationMergeHistoryEvent key={item.id} workspaceId={workspaceId} conversation={conversation} merges={item.merges} restored={item.restored} canUnmerge={canUnmerge} /> : null;
+    if (item.type === 'merge') {
+      if (!conversation) return null;
+      const merge = item.merges[0];
+      const actorId = item.restored ? merge.ended_by : merge.actor_id;
+      return <ConversationMergeHistoryEvent key={item.id} workspaceId={workspaceId} conversation={conversation}
+        merges={item.merges} restored={item.restored} canUnmerge={canUnmerge}
+        actorName={actorId ? memberNameByUserId.get(actorId) : undefined}
+        actorAvatarUrl={actorId ? memberAvatarByUserId.get(actorId) : undefined} />;
+    }
     if (item.type === 'separator') {
       return (
         <DaySeparator

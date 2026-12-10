@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   Sheet,
   SheetContent,
@@ -17,12 +18,14 @@ export function CodingSessionDrawer({
   sessionId,
   open,
   onOpenChange,
+  results,
   title = 'Agent Session',
   description = 'Interactive transcript, approvals, artifacts, and session details.',
 }: {
   sessionId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  results?: ReactNode;
   title?: string;
   description?: string;
 }) {
@@ -42,7 +45,7 @@ export function CodingSessionDrawer({
         </SheetHeader>
         {sessionId ? (
           <div className="h-full min-h-0 overflow-hidden">
-            <CodingSessionSurface sessionId={sessionId} active={open} embedded showBackToRuns={false} />
+            <CodingSessionSurface sessionId={sessionId} active={open} results={results} embedded showBackToRuns={false} />
           </div>
         ) : null}
       </SheetContent>

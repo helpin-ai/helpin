@@ -118,12 +118,29 @@ func TestInboundLongRecipientHeaderPostgres(t *testing.T) {
 	privacyExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,customer_email,status,channel) VALUES (?,?,1,'Reply','customer@example.com','open','email')`, conv, ws)
 	svc := privacyEmail(t, db, ws)
 	recipient := "conv-" + conv + "@replies.example.com"
-	p := model.PostmarkInboundPayload{MessageID: uuid.NewString(), OriginalRecipient: recipient, To: recipient + strings.Repeat(", other@example.com", 20), From: "customer@example.com", TextBody: "Reply to all"}
-	if err := svc.AcceptInboundEmail(ctx, p, ""); err != nil {
-		t.Fatal(err)
+	longList := strings.Repeat("other@example.com, ", 20) + "last@example.com"
+	for _, tc := range []struct {
+		name, to, replyTo string
+	}{
+		{"To", recipient + ", " + longList, "customer@example.com"},
+		{"Reply-To", recipient, "Customer <customer@example.com>, " + longList},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := model.PostmarkInboundPayload{
+				MessageID: uuid.NewString(), OriginalRecipient: recipient, To: tc.to,
+				ReplyTo: tc.replyTo, From: "customer@example.com", TextBody: "Reply to all",
+			}
+			if err := svc.AcceptInboundEmail(ctx, p, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.processNextInboundJob(ctx, "email"); err != nil {
+				t.Fatal(err)
+			}
+			privacyCheck(t, db, `SELECT count(*) = 1 FROM support_inbound_jobs j
+				JOIN support_email_logs l ON l.id = j.email_log_id
+				JOIN support_messages m ON m.id = j.message_id AND m.conversation_id = l.conversation_id
+				WHERE j.status = 'completed' AND l.conversation_id = ? AND l.postmark_message_id = ?
+				  AND l.to_email = ? AND l.reply_to = ?`, conv, p.MessageID, tc.to, tc.replyTo)
+		})
 	}
-	if err := svc.processNextInboundJob(ctx, "email"); err != nil {
-		t.Fatal(err)
-	}
-	privacyCheck(t, db, `SELECT count(*)=1 FROM support_email_logs WHERE conversation_id=? AND to_email=?`, conv, p.To)
 }

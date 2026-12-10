@@ -60,6 +60,8 @@ func supportReportTopics(
 			ConversationsCreated: summary.ConversationsCreated,
 			PreviousCreated:      summarizeSupportReport(g.facts, nil, previous).ConversationsCreated,
 			AIInvolved:           summary.AIInvolved,
+			AIResolved:           summary.AIResolved,
+			AIHandoffs:           summary.AIHandoffs,
 			AIResolutionRate:     summary.AIResolutionRate,
 			AIHandoffRate:        summary.AIHandoffRate,
 			FirstHumanResponse:   summary.FirstHumanResponse,

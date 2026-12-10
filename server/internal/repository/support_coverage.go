@@ -711,6 +711,14 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 	actionableBonusExpr := supportCoverageActionableBonusExpr(r.db.Dialector.Name())
 	kbBonusExpr := "CASE WHEN g.nearest_content_score <= 0 THEN 2 WHEN g.failure_mode IN ('no_retrieval', 'weak_retrieval') AND g.nearest_content_score > 0 THEN 2 ELSE 0 END"
 	impactExpr := fmt.Sprintf("((%s) * 4 + (%s) * 12 + (%s) + COALESCE(g.confidence, 0) * 2 + %s + %s)", evidence30dExpr, distinctCustomers30dExpr, evidenceAllExpr, kbBonusExpr, actionableBonusExpr)
+	followFields := ""
+	if filter.ImprovementView == "following" {
+		followFields = `, f.decision AS follow_decision, f.followed_at, (SELECT COUNT(*) FROM (
+            SELECT e.conversation_id FROM support_gap_evidence e WHERE e.workspace_id = g.workspace_id
+                AND e.gap_id = g.id AND e.conversation_id IS NOT NULL
+            GROUP BY e.conversation_id HAVING MIN(e.created_at) > f.followed_at
+        ) AS newly_linked) AS new_conversations`
+	}
 	q := r.db.WithContext(ctx).
 		Table("support_coverage_gaps g").
 		Select(fmt.Sprintf(`g.*,
@@ -726,10 +734,11 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 			%s AS conversations_all,
 			%s AS evidence_records_30d,
 			%s AS impact_score,
-			%s AS computed_impact_score`, evidence30dExpr, distinctCustomers30dExpr, distinctCustomersAllExpr, evidenceAllExpr, metrics.conversations30d, metrics.conversationsAll, metrics.records30d, impactExpr, impactExpr), evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff).
+			%s AS computed_impact_score`+followFields, evidence30dExpr, distinctCustomers30dExpr, distinctCustomersAllExpr, evidenceAllExpr, metrics.conversations30d, metrics.conversationsAll, metrics.records30d, impactExpr, impactExpr), evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff, evidenceCutoff).
 		Joins("LEFT JOIN support_coverage_topics t ON t.id = g.topic_id").
 		Where("g.workspace_id = ?", workspaceID).
 		Where("g.status != ?", model.SupportCoverageGapStatusMerged)
+	q = improvementQueue(q, "g", filter)
 	if filter.ReviewOnly {
 		q = applyRawEventDetectionGaps(q, "g", false)
 	} else if !filter.ShowRaw {
@@ -774,7 +783,8 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 	var total int64
 	countQ := r.db.WithContext(ctx).
 		Table("support_coverage_gaps").
-		Where("workspace_id = ? AND status != ?", workspaceID, model.SupportCoverageGapStatusMerged)
+		Where("support_coverage_gaps.workspace_id = ? AND support_coverage_gaps.status != ?", workspaceID, model.SupportCoverageGapStatusMerged)
+	countQ = improvementQueue(countQ, "support_coverage_gaps", filter)
 	if filter.ReviewOnly {
 		countQ = applyRawEventDetectionGaps(countQ, "support_coverage_gaps", false)
 	} else if !filter.ShowRaw {
@@ -827,8 +837,11 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 		perPage = 25
 	}
 
+	if filter.ImprovementView == "following" {
+		q = q.Order("new_conversations DESC, g.last_seen_at DESC, f.followed_at DESC")
+	}
 	q = q.Order("computed_impact_score DESC").
-		Order("evidence_30d DESC, g.last_seen_at DESC").
+		Order("evidence_30d DESC, g.last_seen_at DESC, g.id").
 		Offset((page - 1) * perPage).
 		Limit(perPage)
 

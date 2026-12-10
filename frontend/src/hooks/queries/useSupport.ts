@@ -1277,8 +1277,6 @@ export function useRewriteSupportDraft(workspaceId: string, conversationId: stri
 export function useUploadSupportAttachment(workspaceId: string, conversationId: string | null) {
   return useMutation({
     mutationFn: async ({ file }: { file: File }) => {
-      if (!conversationId) throw new Error('No conversation');
-
       // Step 1: Initiate — get presigned URL
       const initData = unwrap(await supportAttachmentService.initiateUpload(
         workspaceId, conversationId, {
@@ -1288,20 +1286,25 @@ export function useUploadSupportAttachment(workspaceId: string, conversationId: 
         },
       ));
 
-      // Step 2: Match the private presigned PUT; do not add a public-read ACL.
-      const uploadResp = await fetch(initData.upload_url, {
-        method: 'PUT',
-        body: file,
-        headers: {
-          'Content-Type': file.type || 'application/octet-stream',
-        },
-      });
-      if (!uploadResp.ok) throw new Error('Upload to storage failed');
+      try {
+        // Step 2: Match the private presigned PUT; do not add a public-read ACL.
+        const uploadResp = await fetch(initData.upload_url, {
+          method: 'PUT',
+          body: file,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+          },
+        });
+        if (!uploadResp.ok) throw new Error('Upload to storage failed');
 
-      // Step 3: Confirm upload
-      await supportAttachmentService.confirmUpload(workspaceId, initData.attachment.id);
+        // Step 3: Confirm upload
+        unwrap(await supportAttachmentService.confirmUpload(workspaceId, initData.attachment.id));
 
-      return { id: initData.attachment.id, url: initData.public_url };
+        return { id: initData.attachment.id, url: initData.public_url };
+      } catch (error) {
+        if (!conversationId) await supportAttachmentService.discardDraft(workspaceId, initData.attachment.id);
+        throw error;
+      }
     },
     onError: (error: Error) => {
       toast.error('Failed to upload file', { description: error.message });

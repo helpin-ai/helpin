@@ -1439,6 +1439,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/attachments/policy", h.SupportAttachment.Policy)
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{convId}/attachments/{attachmentId}/content", h.SupportAttachment.Content)
 					r.With(requirePerm(authorization.PermSupportEdit)).Post("/inbox/conversations/{convId}/attachments", h.SupportAttachment.Create)
+					r.With(requirePerm(authorization.PermSupportEdit)).Post("/inbox/attachments/drafts", h.SupportAttachment.Create)
+					r.With(requirePerm(authorization.PermSupportEdit)).Delete("/inbox/attachments/drafts/{attachmentId}", h.SupportAttachment.DiscardDraft)
 					r.With(requirePerm(authorization.PermSupportEdit)).Patch("/inbox/attachments/{attachmentId}/confirm", h.SupportAttachment.ConfirmUpload)
 					r.With(requirePerm(authorization.PermSupportEdit)).Delete("/inbox/attachments/{attachmentId}", h.SupportAttachment.Delete)
 				}
@@ -1507,12 +1509,22 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				}
 				if h.SupportReports != nil {
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/overview", h.SupportReports.Overview)
+					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/unanswered-questions", h.SupportReports.UnansweredQuestions)
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/conversations.csv", h.SupportReports.ExportConversations)
 					r.With(requirePerm(authorization.PermSupportRead)).Get("/reports/sla/conversations", h.SupportReports.SLAConversations)
 				}
 
 				// Docs coverage
 				if h.SupportCoverage != nil {
+					r.Route("/improvements", func(r chi.Router) {
+						r.Use(h.SupportCoverage.ImprovementsPreview.Require)
+						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
+						r.With(requirePerm(authorization.PermSupportRead)).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit)).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
+						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit)).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
+					})
 					r.Route("/coverage", func(r chi.Router) {
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/v2/topics", h.SupportCoverage.ListTopicsV2)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/v2/topics/{topicId}", h.SupportCoverage.GetTopicV2)

@@ -252,6 +252,7 @@ export const SUPPORT_MESSAGES = [
 ]
 
 type MockOptions = {
+  improvementsReviewer?: boolean
   pmAccess?: boolean
   unreadCount?: number
 }
@@ -371,7 +372,8 @@ export async function installSupportAppMocks(page: Page, options: MockOptions = 
       return fulfillJSON(route, WORKSPACE_MEMBERSHIP)
     }
     if (method === 'GET' && path === `/api/workspaces/${WORKSPACE_ID}/me`) {
-      return fulfillJSON(route, options.pmAccess ? { ...WORKSPACE_ACCESS, modules: ['support', 'pm'], permissions: [...WORKSPACE_ACCESS.permissions, 'pm.read', 'pm.edit'] } : WORKSPACE_ACCESS)
+      const access = options.pmAccess ? { ...WORKSPACE_ACCESS, modules: ['support', 'pm'], permissions: [...WORKSPACE_ACCESS.permissions, 'pm.read', 'pm.edit'] } : WORKSPACE_ACCESS
+      return fulfillJSON(route, { ...access, ...(options.improvementsReviewer && { can_review_support_improvements: true, can_use_ask_agents: true }) })
     }
     if (method === 'GET' && path === '/api/settings' && url.searchParams.get('workspace_id') === WORKSPACE_ID) {
       return fulfillJSON(route, WORKSPACE_SETTINGS)

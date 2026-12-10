@@ -16,8 +16,9 @@ import (
 
 // WorkspaceHandler handles workspace HTTP requests.
 type WorkspaceHandler struct {
-	workspaceService *service.WorkspaceService
-	authz            *authorization.AuthzService
+	ImprovementsPreview SupportImprovementsAccess
+	workspaceService    *service.WorkspaceService
+	authz               *authorization.AuthzService
 }
 
 // NewWorkspaceHandler creates a new WorkspaceHandler.
@@ -423,12 +424,13 @@ func (h *WorkspaceHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"workspace_id":       actor.WorkspaceID,
-		"membership":         membership,
-		"permissions":        permStrings,
-		"team_memberships":   teamMemberships,
-		"modules":            moduleStrings,
-		"can_use_ask_agents": h.authz.CanUseAskAgents(actor),
-		"security_policy":    securityPolicy,
+		"workspace_id":                    actor.WorkspaceID,
+		"membership":                      membership,
+		"permissions":                     permStrings,
+		"team_memberships":                teamMemberships,
+		"modules":                         moduleStrings,
+		"can_review_support_improvements": h.ImprovementsPreview.Allows(r.Context()),
+		"can_use_ask_agents":              h.authz.CanUseAskAgents(actor),
+		"security_policy":                 securityPolicy,
 	})
 }

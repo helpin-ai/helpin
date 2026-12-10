@@ -137,3 +137,79 @@ func normalizedTaskText(value *string) string {
 	}
 	return strings.TrimSpace(*value)
 }
+
+func taskStateActivityAction(state *model.PMWorkflowState) string {
+	if state == nil || state.Name == "" {
+		return "changed the task state"
+	}
+	return "moved this task to " + state.Name
+}
+
+func taskStateLabels(before, after *model.PMWorkflowState) map[string]any {
+	labels := map[string]any{}
+	if before != nil && before.Name != "" {
+		labels["old_label"] = before.Name
+	}
+	if after != nil && after.Name != "" {
+		labels["new_label"] = after.Name
+	}
+	return labels
+}
+
+// Store the edit and its activity together. Description bodies never enter the feed.
+func logTaskEditActivity(ctx context.Context, tasks *repository.PMTaskRepository, before *model.TaskDetail, after *model.PMTask, actorID string, req model.UpdateTaskRequest, followers, labels []string) error {
+	activity := NewPMActivityService(tasks.Activity())
+	log := func(action, field string, oldValue, newValue *string) error {
+		return activity.Log(ctx, after.WorkspaceID, "task", after.ID, optionalActor(actorID), action, &field, oldValue, newValue, nil)
+	}
+	if req.Name != nil && before.Task.Name != after.Name {
+		if err := log("renamed this task", "name", &before.Task.Name, &after.Name); err != nil {
+			return err
+		}
+	}
+	if req.Description != nil && normalizedTaskText(before.Task.Description) != normalizedTaskText(after.Description) {
+		if err := log("updated the description", "description", nil, nil); err != nil {
+			return err
+		}
+	}
+	if !nullableStringsEqual(before.Task.AssignedAgentID, after.AssignedAgentID) {
+		if err := log("updated", "assigned_agent_id", before.Task.AssignedAgentID, after.AssignedAgentID); err != nil {
+			return err
+		}
+	}
+	logMembership := func(field string, previous, next []string) error {
+		oldSet, newSet := stringSet(previous), stringSet(next)
+		for _, id := range previous {
+			if _, keep := newSet[id]; !keep {
+				if err := log(field+"_removed", field, &id, nil); err != nil {
+					return err
+				}
+			}
+		}
+		for _, id := range next {
+			if _, exists := oldSet[id]; !exists {
+				if err := log(field+"_added", field, nil, &id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if req.LabelIDs != nil {
+		var previous []string
+		for _, label := range before.Labels {
+			previous = append(previous, label.ID)
+		}
+		if err := logMembership("label", previous, labels); err != nil {
+			return err
+		}
+	}
+	if req.FollowerIDs != nil {
+		var previous []string
+		for _, user := range before.Followers {
+			previous = append(previous, user.ID)
+		}
+		return logMembership("follower", previous, followers)
+	}
+	return nil
+}

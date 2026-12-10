@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { INBOX_SETUP_LINK_CLASS } from '../InboxTableControls';
 
 import {
   AUTOMATED_ROUTING_DESCRIPTION,
-  CONFIGURE_ROUTING_LINK_CLASS,
   DEFAULT_EXPANDED_ROUTING_SECTIONS,
   getDisabledRoutingWarning,
   getEmailForwardingStatus,
@@ -32,8 +32,8 @@ describe('conversation routing status helpers', () => {
   });
 
   it('styles configure links differently from primary action links', () => {
-    expect(CONFIGURE_ROUTING_LINK_CLASS).toContain('text-amber');
-    expect(CONFIGURE_ROUTING_LINK_CLASS).not.toContain('text-primary');
+    expect(INBOX_SETUP_LINK_CLASS).toContain('text-amber');
+    expect(INBOX_SETUP_LINK_CLASS).not.toContain('text-primary');
   });
 
   it('keeps routing and assignment section descriptions concise', () => {

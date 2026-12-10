@@ -8,7 +8,7 @@ import { compactUpdateTime } from '@/components/pm/updateActivityTime';
 import type { AgentPresetKey } from '@/lib/pmTypes';
 
 export interface UpdateActivityActor {
-  email: string;
+  email?: string;
   full_name: string;
   avatar_url?: string | null;
   avatar_style?: string | null;
@@ -46,7 +46,7 @@ export function EmphasizedActivityLabel({ label, values = [] }: { label: string;
   if (emphasizedValues.length === 0 && !label.includes(separator)) return label;
 
   const valueSet = new Set(emphasizedValues);
-  const parts = label.split(new RegExp(`(${[...emphasizedValues, separator].map(escapeRegExp).join('|')})`, 'g'));
+  const parts = label.split(new RegExp(`(${[...emphasizedValues.map(value => `(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`), escapeRegExp(separator)].join('|')})`, 'gu'));
   return parts.map((part, index) => {
     if (part === separator) {
       return <span key={index}> <span className="inline-flex h-[1lh] items-center align-top">
@@ -54,7 +54,7 @@ export function EmphasizedActivityLabel({ label, values = [] }: { label: string;
         <span className="sr-only">→</span>
       </span> </span>;
     }
-    return valueSet.has(part) ? <span key={index} className="font-semibold text-foreground/90">{part}</span> : part;
+    return valueSet.has(part) ? <strong key={index} className="font-semibold text-foreground/90">{part}</strong> : part;
   });
 }
 
@@ -74,7 +74,7 @@ export function UpdateActivityRow({
   const rowClassName = 'flex w-full items-center gap-3 px-2 py-3 text-left text-sm transition-colors';
   const content = (
     <>
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+      <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center">
         {humanActor ? (
           <UserAvatar
             name={humanActorName}
@@ -99,20 +99,20 @@ export function UpdateActivityRow({
           </span>
         )}
       </span>
-      <span className="min-w-0 flex-1 truncate text-foreground/70">
+      <span className="min-w-0 flex-1 break-words text-foreground/70">
         <EmphasizedActivityLabel label={label} values={emphasizedValues} />
         {detail ? <span className="text-muted-foreground"> — {detail}</span> : null}
         {typeof clientName === 'string' && clientName && <> <ClientSourceLabel name={clientName} /></>}
       </span>
       {actionLabel ? <span className="shrink-0 text-xs text-muted-foreground">{actionLabel}</span> : null}
-      <time className="w-16 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
+      <time dateTime={occurredAt} title={new Date(occurredAt).toLocaleString()} className="w-16 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
         {compactUpdateTime(occurredAt)}
       </time>
     </>
   );
 
   return onClick ? (
-    <button type="button" className={`${rowClassName} hover:bg-muted/30`} onClick={onClick}>
+    <button type="button" className={`${rowClassName} hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-ring`} onClick={onClick}>
       {content}
     </button>
   ) : <div className={rowClassName}>{content}</div>;

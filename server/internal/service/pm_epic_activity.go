@@ -124,87 +124,13 @@ func epicLabelActivityChanges(before, after []model.PMLabel) []epicActivityChang
 	return changes
 }
 
-func (s *PMEpicService) epicActivityValueLabel(ctx context.Context, workspaceID, fieldName string, value *string) string {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return ""
-	}
-	id := strings.TrimSpace(*value)
-	switch fieldName {
-	case "epic_state_id":
-		if s.workflowRepo == nil {
-			return ""
-		}
-		states, err := s.workflowRepo.ListEpicStates(ctx, workspaceID)
-		if err != nil {
-			return ""
-		}
-		for _, state := range states {
-			if state.ID == id {
-				return state.Name
-			}
-		}
-	case "owner_member_id":
-		if s.workspaceRepo == nil {
-			return ""
-		}
-		member, err := s.workspaceRepo.GetAssignableMemberByID(ctx, workspaceID, id)
-		if err == nil && member != nil {
-			return taskMemberName(member)
-		}
-	case "team_id":
-		if s.workspaceRepo == nil {
-			return ""
-		}
-		team, err := s.workspaceRepo.GetTeamByID(ctx, workspaceID, id)
-		if err == nil && team != nil {
-			return team.Name
-		}
-	case "planning_repository_id":
-		if s.gitRepo == nil {
-			return ""
-		}
-		repo, err := s.gitRepo.GetByID(ctx, workspaceID, id)
-		if err == nil && repo != nil {
-			return repo.FullName
-		}
-	case "assigned_agent_id":
-		if s.agentService == nil || s.agentService.agentRepo == nil {
-			return ""
-		}
-		agent, err := s.agentService.agentRepo.GetByID(ctx, workspaceID, id)
-		if err == nil && agent != nil {
-			return agent.Name
-		}
-	}
-	return ""
-}
-
-func (s *PMEpicService) enrichEpicActivityChange(ctx context.Context, workspaceID string, change epicActivityChange) epicActivityChange {
-	oldLabel := s.epicActivityValueLabel(ctx, workspaceID, change.fieldName, change.oldValue)
-	newLabel := s.epicActivityValueLabel(ctx, workspaceID, change.fieldName, change.newValue)
-	if oldLabel == "" && newLabel == "" {
-		return change
-	}
-	if change.metadata == nil {
-		change.metadata = make(map[string]interface{})
-	}
-	if oldLabel != "" {
-		change.metadata["old_label"] = oldLabel
-	}
-	if newLabel != "" {
-		change.metadata["new_label"] = newLabel
-	}
-	return change
-}
-
 func (s *PMEpicService) logEpicUpdateActivity(ctx context.Context, before, after *model.EpicWithStats, actorID string) {
 	if s == nil || s.activityService == nil || before == nil || after == nil {
 		return
 	}
 	changes := buildEpicActivityChanges(before.Epic, after.Epic)
 	changes = append(changes, epicLabelActivityChanges(before.Labels, after.Labels)...)
-	for _, rawChange := range changes {
-		change := s.enrichEpicActivityChange(ctx, after.Epic.WorkspaceID, rawChange)
+	for _, change := range changes {
 		fieldName := change.fieldName
 		if err := s.activityService.Log(
 			ctx,

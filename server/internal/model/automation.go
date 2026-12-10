@@ -140,21 +140,55 @@ type WorkflowRuleSearchPreset struct {
 // TriggerExecutionListFilters defines server-side filtering for workspace
 // trigger execution history.
 type TriggerExecutionListFilters struct {
-	ExecutionID *string    `json:"execution_id,omitempty"`
-	AgentID     *string    `json:"agent_id,omitempty"`
-	BindingID   *string    `json:"binding_id,omitempty"`
-	TriggerType *string    `json:"trigger_type,omitempty"`
-	BindingKind *string    `json:"binding_kind,omitempty"`
-	Status      *string    `json:"status,omitempty"`
-	ReferenceID *string    `json:"reference_id,omitempty"`
-	RunID       *string    `json:"run_id,omitempty"`
-	FiredAfter  *time.Time `json:"fired_after,omitempty"`
-	FiredBefore *time.Time `json:"fired_before,omitempty"`
+	ActorID        *string    `json:"actor_id,omitempty"`
+	NeedsAttention bool       `json:"needs_attention,omitempty"`
+	ExecutionID    *string    `json:"execution_id,omitempty"`
+	AgentID        *string    `json:"agent_id,omitempty"`
+	BindingID      *string    `json:"binding_id,omitempty"`
+	TriggerType    *string    `json:"trigger_type,omitempty"`
+	BindingKind    *string    `json:"binding_kind,omitempty"`
+	Status         *string    `json:"status,omitempty"`
+	ReferenceID    *string    `json:"reference_id,omitempty"`
+	RunID          *string    `json:"run_id,omitempty"`
+	FiredAfter     *time.Time `json:"fired_after,omitempty"`
+	FiredBefore    *time.Time `json:"fired_before,omitempty"`
 }
+
+// AutomationWorkResult identifies a confirmed run action and its native destination.
+type AutomationWorkResult struct {
+	EntityType string `json:"entity_type" gorm:"primaryKey;type:text"`
+	EntityID   string `json:"entity_id" gorm:"primaryKey;type:uuid"`
+	Action     string `json:"action" gorm:"type:text;not null"`
+	Title      string `json:"title" gorm:"-"`
+	DetailType string `json:"detail_type,omitempty" gorm:"primaryKey;type:text"`
+	DetailID   string `json:"detail_id,omitempty" gorm:"primaryKey;type:text"`
+}
+
+// AgentRunWorkResult stores the destination of a successful tool action. Its
+// display title is resolved only when a workspace member reads Activity.
+type AgentRunWorkResult struct {
+	RunID                string `gorm:"type:uuid;primaryKey"`
+	AutomationWorkResult `gorm:"embedded"`
+	RecordedAt           time.Time `gorm:"type:timestamptz;not null;default:CURRENT_TIMESTAMP"`
+	Run                  *AgentRun `gorm:"foreignKey:RunID;constraint:OnDelete:CASCADE"`
+}
+
+func (AgentRunWorkResult) TableName() string { return "agent_run_work_results" }
 
 // AutomationTriggerExecutionListItem is the workspace-level execution row used
 // by the AI & Automations diagnostics surface.
 type AutomationTriggerExecutionListItem struct {
+	Results   []AutomationWorkResult `json:"results,omitempty"`
+	ChatID    string                 `json:"chat_id,omitempty"`
+	ChatTitle string                 `json:"chat_title,omitempty"`
+
+	LocalExecution        bool       `json:"local_execution,omitempty"`
+	ActivityTitle         string     `json:"activity_title,omitempty"`
+	LastStep              string     `json:"last_step,omitempty"`
+	RunStatus             string     `json:"run_status,omitempty"`
+	PauseReason           string     `json:"pause_reason,omitempty"`
+	RunCreatedAt          *time.Time `json:"run_created_at,omitempty"`
+	PullRequestNumber     int        `json:"pull_request_number,omitempty"`
 	ExecutionID           string     `json:"execution_id"`
 	AgentID               string     `json:"agent_id"`
 	AgentName             string     `json:"agent_name"`

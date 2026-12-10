@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { INBOX_SETUP_LINK_CLASS } from './InboxTableControls';
 
 export function InboxAliasCell({
   emails,
@@ -17,7 +18,7 @@ export function InboxAliasCell({
   const href = slug && canManage ? inboxAliasSettingsHref(slug, mailboxId, emails.length === 0) : undefined;
   if (!emails.length)
     return href ? (
-      <a href={href} className="text-xs font-medium text-amber-700 underline underline-offset-4 dark:text-amber-300">
+      <a href={href} className={INBOX_SETUP_LINK_CLASS}>
         Add alias
       </a>
     ) : (

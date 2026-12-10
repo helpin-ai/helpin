@@ -422,12 +422,14 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 	if err := s.authorizeCommandActor(meta, def); err != nil {
 		return nil, err
 	}
+	var commandRun *model.AgentRun
 	slackMutationAuthorized := false
 	if meta.RunID != "" && s.agentRunRepo != nil {
 		run, err := s.resolveCommandRun(ctx, meta)
 		if err != nil {
 			return nil, err
 		}
+		commandRun = run
 		if isSlackDockRun(run) {
 			var saved model.AgentRunInputPayload
 			if json.Unmarshal(run.Input, &saved) != nil || saved.Trigger == nil || saved.Trigger.ActorID == nil || *saved.Trigger.ActorID != meta.ActorID || !slices.Contains(saved.AllowedTools, def.toolAlias()) || meta.WorkspaceID != run.WorkspaceID || meta.AgentID != run.AgentID {
@@ -500,6 +502,9 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 	}
 	if len(output) == 0 {
 		return json.RawMessage("{}"), nil
+	}
+	if commandRun != nil {
+		s.recordActivityWork(ctx, commandRun, def.toolAlias(), output)
 	}
 	return output, nil
 }

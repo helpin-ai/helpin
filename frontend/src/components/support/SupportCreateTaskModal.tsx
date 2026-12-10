@@ -24,9 +24,10 @@ interface Props {
   workspaceSlug: string;
   conversationId: string;
   onOpenChange: (open: boolean) => void;
+  onTaskLinked?: () => void;
 }
 
-export function SupportCreateTaskModal({ workspaceId, workspaceSlug, conversationId, onOpenChange }: Props) {
+export function SupportCreateTaskModal({ workspaceId, workspaceSlug, conversationId, onOpenChange, onTaskLinked }: Props) {
   const { data: conversation, isError: conversationError } = useConversation(workspaceId, conversationId);
   const { data: scopes, isError: scopesError } = useInboxScopes(workspaceId);
   const { data: access, isError: accessError } = useWorkspaceAccess(workspaceId);
@@ -63,11 +64,11 @@ export function SupportCreateTaskModal({ workspaceId, workspaceSlug, conversatio
   return (
     <SupportCreateTaskForm key={`${workspaceId}:${conversationId}`} workspaceId={workspaceId}
       workspaceSlug={workspaceSlug} conversationId={conversationId} inboxId={inboxId}
-      initialTeamId={initialTeam ?? undefined} onOpenChange={onOpenChange} />
+      initialTeamId={initialTeam ?? undefined} onOpenChange={onOpenChange} onTaskLinked={onTaskLinked} />
   );
 }
 
-function SupportCreateTaskForm({ workspaceId, workspaceSlug, conversationId, inboxId, initialTeamId, onOpenChange }: Props & {
+function SupportCreateTaskForm({ workspaceId, workspaceSlug, conversationId, inboxId, initialTeamId, onOpenChange, onTaskLinked }: Props & {
   inboxId: string;
   initialTeamId?: string;
 }) {
@@ -126,6 +127,7 @@ function SupportCreateTaskForm({ workspaceId, workspaceSlug, conversationId, inb
       draft: { ...payload, reviewed_draft: true, source_hash: prepared.draft.source_hash },
     });
     setTaskCreated(true);
+    onTaskLinked?.();
     // Remember this inbox without holding up the created-task confirmation.
     preferences.mutate({ support_default_team_id: payload.team_id, support_task_inbox_id: inboxId }, {
       onError: () => toast.error('Task created, but the inbox team preference could not be saved.'),
@@ -151,6 +153,7 @@ function SupportCreateTaskForm({ workspaceId, workspaceSlug, conversationId, inb
         void queryClient.invalidateQueries({ queryKey: queryKeys.support.conversation(workspaceId, conversationId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.support.conversationAssociations(workspaceId, conversationId) });
         toast.success('Conversation linked to existing task');
+        onTaskLinked?.();
         onOpenChange(false);
       }
     } catch (error) {

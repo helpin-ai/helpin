@@ -2,7 +2,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { InboxAliasCell } from './InboxAliasCell';
 import { useInboxAliases } from '@/hooks/queries/useInboxAliases';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
-import { InboxAIRepliesCell, InboxSenderCell } from './InboxTableControls';
+import { INBOX_SETUP_LINK_CLASS, InboxAIRepliesCell, InboxSenderCell } from './InboxTableControls';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { SettingsSaveBar } from './SettingsSaveBar';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -108,7 +108,6 @@ export const DEFAULT_ROUTING_SETTINGS: RoutingSettingsDraft = {
   ai_handoff_mailbox_id: null,
 };
 
-export const CONFIGURE_ROUTING_LINK_CLASS = 'text-xs font-medium text-amber-700 underline-offset-4 hover:underline dark:text-amber-300';
 export const AUTOMATED_ROUTING_DESCRIPTION = 'Routing decides which inbox a conversation moves to. Automated routing checks manual rules first, then uses AI when no rule matches.';
 export const HANDOFF_ASSIGNMENT_DESCRIPTION = 'Assignment decides which teammate owns a handoff. Choose where AI handoffs go and whether a teammate is assigned automatically.';
 export const DEFAULT_EXPANDED_ROUTING_SECTIONS = ['automated-routing', 'handoff-assignment'];
@@ -539,7 +538,7 @@ function InboxEmailForwardingStatus({ mailbox, route }: { mailbox: Pick<SupportM
     );
   }
   return (
-    <a href="./inboxes-routing?tab=email" className={CONFIGURE_ROUTING_LINK_CLASS}>
+    <a href="./inboxes-routing?tab=email" className={INBOX_SETUP_LINK_CLASS}>
       Configure
     </a>
   );
@@ -1040,15 +1039,15 @@ export function ConversationRoutingTab({
           />
 
           <div className="overflow-x-auto"><div className="@min-[768px]:min-w-[1180px]">
-          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px] gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
-            <ColumnHeaderTooltip label="Inbox" className="pl-8" tooltip="Inbox shown in the support queue." />
+          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px] justify-items-center gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
+            <ColumnHeaderTooltip label="Inbox" className="justify-self-start" tooltip="Inbox shown in the support queue." />
             <ColumnHeaderTooltip label="Members" tooltip="People who can access this inbox." />
             <ColumnHeaderTooltip label="Email forwarding" tooltip="Shows whether email forwarding is set up to receive emails in this inbox." />
             <ColumnHeaderTooltip label="Sender address" tooltip="Email address used when this inbox sends replies." />
             <ColumnHeaderTooltip label="Inbox aliases" tooltip="Other addresses for this inbox that Helpin excludes from customer replies." />
             <ColumnHeaderTooltip label="AI replies" tooltip="Effective automatic reply mode for this inbox, separate from routing." />
             <ColumnHeaderTooltip label="Routing" tooltip="Rules are checked first; AI routing runs when no rule matches." />
-            <span className="sticky right-0 z-10 -mr-6 self-stretch border-l bg-card px-2 text-center">Actions</span>
+            <span className="sticky right-0 z-10 -mr-6 place-self-stretch border-l bg-card px-2 text-center">Actions</span>
           </div>
 
           {mailboxes.length === 0 ? (

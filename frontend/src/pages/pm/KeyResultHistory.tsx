@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { format, formatDistanceToNow, parseISO } from 'date-fns';
+import { formatDistanceToNow, parseISO } from 'date-fns';
 import { QuietTextAction } from '@/components/design-system/quiet';
-import { UserAvatar } from '@/components/pm/UserAvatar';
+import { UpdateActivityRow } from '@/components/pm/UpdateActivityRow';
 import { pmObjectiveService } from '@/lib/services/pmObjectiveService';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrap } from '@/lib/queryUtils';
@@ -10,24 +10,24 @@ import type { ActivityLogEntry, KeyResult } from '@/lib/pmTypes';
 
 const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 20 });
 
+function formatResultValue(raw: string, activity: ActivityLogEntry['activity']) {
+  const value = Number(raw);
+  if (activity.metadata?.result_type === 'boolean') return value >= Number(activity.metadata.target_value ?? 1) ? 'Complete' : 'Incomplete';
+  return `${Number.isFinite(value) && raw !== '' ? numberFormat.format(value) : raw}${activity.metadata?.result_type === 'percent' ? '%' : ''}`;
+}
+
 function HistoryEntry({ entry, memberMap }: { entry: ActivityLogEntry; memberMap: Map<string, string> }) {
   const { activity, actor } = entry;
-  const name = actor?.full_name || (activity.actor_id ? memberMap.get(activity.actor_id) : undefined) || (activity.actor_id ? 'Unknown user' : 'System');
-  const raw = activity.new_value ?? '';
-  const value = Number(raw);
-  const type = activity.metadata?.result_type;
-  const rendered = type === 'boolean'
-    ? (value >= Number(activity.metadata?.target_value ?? 1) ? 'Complete' : 'Incomplete')
-    : `${Number.isFinite(value) && raw !== '' ? numberFormat.format(value) : raw}${type === 'percent' ? '%' : ''}`;
-  return <div className="flex items-start gap-2 text-xs leading-5 text-quiet-text-tertiary">
-    <UserAvatar name={name} avatarUrl={actor?.avatar_url} avatarStyle={actor?.avatar_style} avatarSeed={actor?.avatar_seed}
-      avatarBackgroundMode={actor?.avatar_background_mode} avatarBackgroundColor={actor?.avatar_background_color} className="mt-0.5 size-4 shrink-0" />
-    <p className="min-w-0">
-      <span className="font-medium text-quiet-text-secondary">{name}</span> changed the current value to <span className="font-medium text-quiet-text-secondary">{rendered}</span>
-      <span aria-hidden="true" className="mx-2 text-quiet-muted">·</span>
-      <time className="whitespace-nowrap" dateTime={activity.created_at} title={format(parseISO(activity.created_at), 'PPpp')}>{formatDistanceToNow(parseISO(activity.created_at), { addSuffix: true })}</time>
-    </p>
-  </div>;
+  const memberName = activity.actor_id ? memberMap.get(activity.actor_id) : undefined;
+  const name = actor?.full_name || memberName || actor?.email || (activity.actor_id ? 'Unknown user' : 'System');
+  const current = formatResultValue(activity.new_value ?? '', activity);
+  const previous = activity.old_value ? formatResultValue(activity.old_value, activity) : '';
+  return <UpdateActivityRow
+    label={`${name} changed the current value ${previous ? `from ${previous} ` : ''}to ${current}`}
+    emphasizedValues={[name, previous, current]}
+    occurredAt={activity.created_at}
+    humanActor={actor ?? (memberName ? { full_name: memberName } : undefined)}
+  />;
 }
 
 export function KeyResultHistory({ kr, workspaceId, memberMap }: { kr: KeyResult; workspaceId: string; memberMap: Map<string, string> }) {

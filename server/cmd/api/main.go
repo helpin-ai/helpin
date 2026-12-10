@@ -711,7 +711,6 @@ func main() {
 	pmTaskService.SetTaskTemplateRepository(pmTaskTemplateRepo)
 	pmRoadmapRepo := repository.NewPMRoadmapRepository(db)
 	pmEpicService := service.NewPMEpicService(pmEpicRepo, pmTaskRepo, pmLabelRepo, gitRepositoryRepo, pmAttachmentRepo, workspaceRepo, pmActivityService, wsPublisher, notificationService)
-	pmEpicService.SetWorkflowRepository(pmWorkflowRepo)
 	pmEpicService.SetProductAnalyticsService(productAnalytics)
 	pmRoadmapService := service.NewPMRoadmapService(pmEpicService, pmRoadmapRepo)
 	pmSprintService := service.NewPMSprintService(pmSprintRepo, pmTaskRepo, pmLabelRepo, pmAttachmentRepo, workspaceRepo, settingsRepo, pmActivityService, wsPublisher, notificationService, pmSprintCloseoutRepo)
@@ -1745,7 +1744,7 @@ func main() {
 		SetGitRepositoryRepository(gitRepositoryRepo).
 		SetEntitlementService(entitlementService)
 	automationInventoryService := service.NewAutomationInventoryService(settingsRepo, pmAutomationRepo, crmEmailRepo, automationHealthRepo, automationRuleRepo, agentTriggerExecutionRepo, agentRunRepo, agentRepo, workspaceRepo, pmTaskRepo, supportInstallRepo).
-		SetTargetResolvers(pmEpicRepo, docsDocumentRepo, supportConversationRepo, crmContactRepo, crmDealRepo, gitRepositoryRepo, supportCoverageRepo).
+		SetTargetResolvers(pmEpicRepo, docsDocumentRepo, supportConversationRepo, crmContactRepo, crmCompanyRepo, crmDealRepo, gitRepositoryRepo, supportCoverageRepo).
 		SetJevDecisions(jevProductDecisions)
 	flowTemplateRegistry, err := flowtemplates.LoadSystemRegistry()
 	if err != nil {
@@ -1797,6 +1796,7 @@ func main() {
 		SetMediaAnalyzer(pmAttachmentService, supportLLMProvider)
 	publicShareRepo := repository.NewPublicShareRepository(db)
 	slackService.SetAskAgent(dockChatService)
+	automationInventoryService.SetActivitySources(agentRunMessageRepo, dockChatService, docsSpaceService, authzService)
 	dockChatService.SetFlowBuilder(ruleEngine, flowTemplateRegistry, flowTemplateInstaller)
 	commandService.SetFlowBuilderChat(dockChatService)
 	publicShareSource := service.NewPublicShareSource(dockChatService, agentService, dockChatRepo, agentRunMessageRepo, workspaceRepo)
@@ -2187,6 +2187,10 @@ func main() {
 		),
 		TLSAsk: handler.NewTLSAskHandler(tlsAskService),
 	}
+
+	improvementsPreview := handler.NewSupportImprovementsAccess(userRepo.GetByID)
+	handlers.Workspace.ImprovementsPreview = improvementsPreview
+	handlers.SupportCoverage.ImprovementsPreview = improvementsPreview
 
 	// Set support event recorder on DocsHandler after handler creation.
 	handlers.Docs.SetSupportEventRecorder(supportEventRecorder)

@@ -1,6 +1,6 @@
 import { useRunSteering } from '@/components/agents/dock/useRunSteering';
 import { useNotificationView } from '@/hooks/useNotificationView';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { CheckmarkCircle02Icon, Clock01Icon, SecurityCheckIcon, CancelCircleIcon } from '@/lib/icons';
 import { UnicodeSpinner } from '@/components/pm/CodingSession/UnicodeSpinner';
@@ -56,11 +56,13 @@ export function CodingSessionSurface({
   active = true,
   embedded = false,
   showBackToRuns = true,
+  results,
 }: {
   sessionId: string;
   active?: boolean;
   embedded?: boolean;
   showBackToRuns?: boolean;
+  results?: ReactNode;
 }) {
   const workspace = useWorkspaceStore((state) => state.currentWorkspace);
   const workspaceId = workspace?.id ?? '';
@@ -528,6 +530,8 @@ export function CodingSessionSurface({
         acting={acting}
         onCancelRun={cancelRun}
       />
+
+      {activeSessionId === sessionId && results}
 
       {canSuggestHandoff && session?.delivery_mode !== 'preview' && completedSessionAgent && completedPersonaKeys ? (
         <NextAgentHint
