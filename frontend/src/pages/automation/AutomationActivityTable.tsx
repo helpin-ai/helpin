@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { flowConditionOutcomeLabel } from '@/components/automation/FlowSemanticConditionField';
+import { QuietTextAction } from '@/components/design-system/quiet';
 import { getAgentRunDisplayStatus } from '@/components/pm/agentRunConstants';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { BotIcon, ColumnsThreeCogIcon } from '@/lib/icons';
+import { BotIcon, ColumnsThreeCogIcon, Tick01Icon } from '@/lib/icons';
 import type { Agent } from '@/lib/pmTypes';
 import type { AutomationTriggerExecutionListItem as Activity } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -229,16 +230,28 @@ function ActivityRow({
         {item.local_execution && action && <div className="mt-1 text-xs">Continue in CLI</div>}
         {!item.local_execution && item.run_status && id && action && canAct && (
           <div className="mt-1">
-            <Button
-              type="button"
-              size="sm"
-              variant={action === 'Approve' ? 'default' : 'outline'}
-              className="h-6 px-2 text-xs"
-              disabled={action === 'Approve' && approvingRunId !== null}
-              onClick={() => (action === 'Approve' ? onApprove(id) : onOpenRun(id))}
-            >
-              {action === 'Approve' && approvingRunId === id ? 'Approving…' : action}
-            </Button>
+            {action === 'Approve' ? (
+              <QuietTextAction
+                type="button"
+                className="h-6 gap-1 px-1 text-xs font-medium underline decoration-quiet-divider-strong underline-offset-4 hover:decoration-current"
+                disabled={approvingRunId !== null}
+                aria-busy={approvingRunId === id}
+                onClick={() => onApprove(id)}
+              >
+                {approvingRunId !== id && <Tick01Icon aria-hidden="true" className="size-3.5" />}
+                {approvingRunId === id ? 'Approving…' : 'Approve'}
+              </QuietTextAction>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-xs"
+                onClick={() => onOpenRun(id)}
+              >
+                {action}
+              </Button>
+            )}
           </div>
         )}
       </td>
