@@ -185,7 +185,7 @@ describe('SupportReportsPage', () => {
     expect(container.textContent).toContain('Great help')
     expect(container.textContent).toContain('First response80%4 met · 1 missed')
     expect(container.textContent).toContain('Resolution25%1 met · 3 missed')
-    expect(container.querySelector('a[href="/w/acme/support/c1"]')).not.toBeNull()
+    expect(container.querySelector<HTMLAnchorElement>('a[href="/w/acme/support/c1"]')?.target).toBe('_blank')
 
     const [, params] = mockOverview.mock.calls.at(-1) as [string, { from: string; to: string; mailboxIds: string[] }]
     expect(params.mailboxIds).toEqual([])

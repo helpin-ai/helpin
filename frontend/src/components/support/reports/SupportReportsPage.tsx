@@ -124,7 +124,7 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
             <>
               {tab === 'overview' && <ReportOverview report={report} />}
               {tab === 'topics' && (
-                <ReportSection title="Conversation tags" detail="Change in new conversations from previous period">
+                <ReportSection title="Conversation tags">
                   <ReportTopicsTable topics={report.topics} totalCreated={report.summary.conversations_created} workspaceSlug={workspaceSlug} searchFilters={searchFilters} />
                 </ReportSection>
               )}

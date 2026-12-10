@@ -116,8 +116,13 @@ export function ReportQuality({ report, workspaceId, workspaceSlug, params }: {
                       <li key={comment.conversation_id}>
                         <div className="flex items-center gap-2 text-[12px] text-quiet-text-tertiary">
                           <span className={cn('font-semibold tabular-nums', comment.rating >= 4 ? 'text-emerald-600 dark:text-emerald-400' : comment.rating <= 2 ? 'text-red-600 dark:text-red-400' : 'text-amber-600')}>{comment.rating}/5</span>
-                          <a className="min-w-0 truncate hover:text-quiet-text-primary hover:underline" href={`/w/${workspaceSlug}/support/${comment.conversation_id}`}>
-                            #{comment.display_id} {comment.subject}
+                          <a
+                            href={`/w/${workspaceSlug}/support/${comment.conversation_id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-w-0 truncate rounded-sm underline decoration-quiet-field underline-offset-2 hover:text-quiet-text-primary hover:decoration-current focus-visible:outline-2"
+                          >
+                            #{comment.display_id} {comment.subject}<span className="sr-only"> (opens in a new tab)</span>
                           </a>
                           <span className="ml-auto shrink-0">{timeAgo(comment.submitted_at)}</span>
                         </div>
