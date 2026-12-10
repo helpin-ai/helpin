@@ -1062,6 +1062,8 @@ type SupportProviderDestination struct {
 
 // CreateMessageRequest is the payload for creating a support message.
 type CreateMessageRequest struct {
+	// ClaimDraftAttachments is set by create-and-send for the first outbound reply.
+	ClaimDraftAttachments     bool     `json:"-"`
 	SourceSlackThreadID       string   `json:"-"`
 	SlackMentionSource        *string  `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
 	ExpectedLatestPublicReply *string  `json:"-"`

@@ -78,13 +78,14 @@ func (s *SupportInboxService) CreateConversationWithMessage(ctx context.Context,
 	}
 
 	message, err := s.CreateConversationMessage(ctx, req.WorkspaceID, conversation.ID, model.CreateMessageRequest{
-		Content:       req.Content,
-		IsInternal:    false,
-		MessageType:   "reply",
-		AttachmentIDs: req.AttachmentIDs,
-		Channels:      channels,
-		CCEmails:      req.CCEmails,
-		BCCEmails:     req.BCCEmails,
+		Content:               req.Content,
+		IsInternal:            false,
+		MessageType:           "reply",
+		AttachmentIDs:         req.AttachmentIDs,
+		ClaimDraftAttachments: len(req.AttachmentIDs) > 0,
+		Channels:              channels,
+		CCEmails:              req.CCEmails,
+		BCCEmails:             req.BCCEmails,
 	}, "user", &actorID, nil, nil)
 	if err != nil {
 		return nil, err

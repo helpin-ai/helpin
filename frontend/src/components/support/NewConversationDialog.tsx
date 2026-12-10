@@ -1,3 +1,6 @@
+import { useSupportComposerAttachments } from './useSupportComposerAttachments';
+import { SupportAttachmentPicker, SupportAttachmentPreviews } from './SupportComposerAttachments';
+import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
 import { createSupportComposerExtensions } from './supportComposerExtensions';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
@@ -180,6 +183,8 @@ function NewConversationMessageEditor({
   selectedContact,
   subject,
   onSend,
+  attachments,
+  sending,
 }: {
   workspaceId: string;
   value: string;
@@ -187,6 +192,8 @@ function NewConversationMessageEditor({
   selectedContact: CRMContact | null;
   subject: string;
   onSend: () => void;
+  attachments: ReturnType<typeof useSupportComposerAttachments>;
+  sending: boolean;
 }) {
   const { data: shortcuts = [] } = useCannedResponses(workspaceId);
   const rewriteMutation = useRewriteSupportDraft(workspaceId, null);
@@ -242,6 +249,13 @@ function NewConversationMessageEditor({
     editorProps: {
       attributes: {
         class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[96px] max-h-[220px] overflow-y-auto text-sm leading-relaxed',
+      },
+      handlePaste: (_view, event) => {
+        const files = getClipboardImageFiles(event.clipboardData);
+        if (!files.length) return false;
+        event.preventDefault();
+        if (!sending) void attachments.uploadFiles(files);
+        return true;
       },
       handleKeyDown: (_view, event) => {
         const currentShortcut = shortcutStateRef.current;
@@ -348,6 +362,8 @@ function NewConversationMessageEditor({
         <EditorContent editor={editor} />
       </div>
 
+      <SupportAttachmentPreviews attachments={attachments.pendingAttachments} onRemove={attachments.removeAttachment} disabled={sending} />
+
       <LinkInsertModal
         open={linkModalOpen}
         onOpenChange={setLinkModalOpen}
@@ -364,6 +380,7 @@ function NewConversationMessageEditor({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 px-3 py-2">
         <div className="flex flex-wrap items-center gap-0.5">
           <EmojiPicker onEmojiSelect={(emoji) => editor.chain().focus().insertContent(emoji).run()} />
+          <SupportAttachmentPicker accept={attachments.accept} onFiles={attachments.uploadFiles} disabled={sending} />
           <div className="mx-0.5 h-4 w-px bg-border/40" />
           <FormatButton title="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
             <TextBoldIcon className="h-3.5 w-3.5" />
@@ -478,6 +495,9 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
   const recipientFieldRef = useRef<HTMLDivElement | null>(null);
   const [mailboxId, setMailboxId] = useState(selectedMailboxId === 'all' ? 'shared' : selectedMailboxId);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const attachments = useSupportComposerAttachments(workspaceId, null);
+  const { pendingAttachments, attachmentsPending, setPendingAttachments, releaseDraft } = attachments;
+  useEffect(() => () => releaseDraft(), [open, selectedMailboxId, releaseDraft]);
   const createConversation = useCreateConversationWithMessage(workspaceId);
   const contactsQuery = useContacts(workspaceId, {
     search: recipientSearch.trim(),
@@ -495,7 +515,12 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     ...(sendEmail ? ['email' as const] : []),
   ];
   const canSendChat = !!selectedContact;
-  const canSend = !!subject.trim() && !!message.trim() && channels.length > 0 && (!sendEmail || rawEmail.includes('@')) && (!sendChat || canSendChat);
+  const canSend = !!subject.trim()
+    && (!!message.trim() || pendingAttachments.length > 0)
+    && !attachmentsPending
+    && channels.length > 0
+    && (!sendEmail || rawEmail.includes('@'))
+    && (!sendChat || canSendChat);
   const selectedTags = tags.filter((tag) => selectedTagIds.includes(tag.id));
 
   useEffect(() => {
@@ -504,6 +529,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     setSelectedContact(null);
     setSubject('');
     setMessage('');
+    setPendingAttachments([]);
     setSendChat(false);
     setSendEmail(true);
     setCcEmails([]);
@@ -518,7 +544,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     window.requestAnimationFrame(() => {
       recipientInputRef.current?.focus();
     });
-  }, [open, selectedMailboxId]);
+  }, [open, workspaceId, selectedMailboxId, setPendingAttachments]);
 
   const selectedLabel = useMemo(() => {
     if (!selectedContact) return null;
@@ -532,6 +558,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
       const response = await createConversation.mutateAsync({
         subject: subject.trim(),
         content: message.trim(),
+        ...(pendingAttachments.length ? { attachment_ids: pendingAttachments.map((file) => file.attachmentId!) } : {}),
         customer_name: selectedContact ? contactName(selectedContact) : undefined,
         customer_email: customerEmail?.trim() || undefined,
         crm_contact_id: selectedContact?.id,
@@ -541,6 +568,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
         cc_emails: sendEmail ? ccEmails : [],
         bcc_emails: sendEmail ? bccEmails : [],
       });
+      releaseDraft(true);
       const conversationId = response.conversation.id;
       selectConversation(conversationId);
       setActivePanel('thread');
@@ -557,7 +585,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!createConversation.isPending) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>New conversation</DialogTitle>
@@ -797,6 +825,8 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
               selectedContact={selectedContact}
               subject={subject}
               onSend={handleSend}
+              attachments={attachments}
+              sending={createConversation.isPending}
             />
           </div>
 
