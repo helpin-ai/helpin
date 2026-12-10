@@ -185,7 +185,8 @@ function ActivityFilterValueSelect({
                 return (
                   <CommandItem
                     key={option.value}
-                    value={option.label}
+                    value={option.value}
+                    keywords={[option.label]}
                     onSelect={() => {
                       onToggle(option.value);
                       if (definition.singleSelect) setOpen(false);
@@ -313,7 +314,8 @@ function ActivityFilterTrigger({
                   return (
                     <CommandItem
                       key={option.value}
-                      value={option.label}
+                      value={option.value}
+                      keywords={[option.label]}
                       onSelect={() => {
                         onToggle(selectedDefinition.key, option.value);
                         if (selectedDefinition.singleSelect) {
@@ -1235,7 +1237,7 @@ export function AutomationActivityPage({
     () => items
       .map((item) => {
         const id = flowIdFromInventoryItem(item);
-        return id ? { value: id, label: item.title || id } : null;
+        return id ? { value: id, label: item.scope_label?.trim() || id } : null;
       })
       .filter((item): item is { value: string; label: string } => Boolean(item)),
     [items],

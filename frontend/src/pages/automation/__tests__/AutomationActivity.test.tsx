@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ActivityTableHeader,
   ActivityTableRow,
+  AutomationActivityPage,
   NeedsAttentionTableHeader,
   NeedsAttentionTableRow,
 } from '../AutomationActivity';
@@ -17,18 +18,38 @@ vi.mock('@/components/pm/CodingSession/CodingSessionDrawer', () => ({
   CodingSessionDrawer: () => null,
 }));
 vi.mock('@/hooks/queries', () => ({
-  useAgents: vi.fn(),
-  useAutomationActivity: vi.fn(),
-  useAutomationOverview: vi.fn(),
-  useAutomationTriggerCatalog: vi.fn(),
-  usePermissions: vi.fn(),
-  useWorkspaceAccess: vi.fn(),
+  useAgents: () => ({ data: [] }),
+  useAutomationActivity: () => ({ data: { data: [], total: 0 } }),
+  useAutomationOverview: () => ({
+    data: {
+      items: ['Release notes', 'Ticket triage', 'Ticket triage', ''].map((name, index) => ({
+        inventory_id: `automation_rule:rule:rule-${index + 1}`,
+        kind: 'automation_rule',
+        title: 'Flows',
+        scope_label: name,
+        health: { status: 'healthy' },
+      })),
+    },
+  }),
+  useAutomationTriggerCatalog: () => ({ data: [] }),
+  usePermissions: () => ({ canManageSettings: true }),
+  useWorkspaceAccess: () => ({}),
 }));
 vi.mock('@/stores/workspaceStore', () => ({
-  useWorkspaceStore: vi.fn(),
+  useWorkspaceStore: () => ({ id: 'workspace-1', slug: 'example' }),
+}));
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@tanstack/react-router')>(),
+  useLocation: () => ({ pathname: '/w/example/automation/activity' }),
+  useNavigate: () => vi.fn(),
+}));
+vi.mock('@tanstack/react-query', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@tanstack/react-query')>(),
+  useQuery: () => ({ data: { data: [] } }),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+HTMLElement.prototype.scrollIntoView = vi.fn();
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -38,6 +59,7 @@ afterEach(() => {
   root = null;
   container?.remove();
   container = null;
+  vi.unstubAllGlobals();
 });
 
 function render(node: React.ReactNode) {
@@ -90,6 +112,34 @@ const pausedRun: AgentRun = {
   created_at: '2026-08-11T09:00:00Z',
   updated_at: '2026-08-11T09:01:00Z',
 };
+
+it('shows saved flow names in the filter and applies their rule IDs', () => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const onSearchChange = vi.fn();
+  render(<AutomationActivityPage search={{ reference_id: 'rule-1' }} onSearchChange={onSearchChange} />);
+
+  const selectedFlow = Array.from(container!.querySelectorAll('button'))
+    .find((button) => button.textContent === 'Release notes');
+  expect(selectedFlow).toBeDefined();
+  act(() => selectedFlow!.click());
+
+  const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+  expect(options.map((option) => option.textContent)).toEqual(['Release notes', 'Ticket triage', 'Ticket triage', 'rule-4']);
+  const list = document.querySelector('[role="listbox"]')!;
+  for (const key of ['ArrowDown', 'ArrowDown', 'Enter']) {
+    act(() => {
+      list.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+  }
+  expect(onSearchChange).toHaveBeenCalledWith(expect.objectContaining({
+    source: 'automation_rule',
+    reference_id: 'rule-1,rule-3',
+  }));
+});
 
 describe('Activity table', () => {
   it('uses comparison columns without an outer card treatment', () => {
