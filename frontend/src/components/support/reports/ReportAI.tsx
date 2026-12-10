@@ -42,7 +42,7 @@ export function ReportAI({ report, workspaceId, workspaceSlug, filteredInbox }: 
       </ReportSection>
       {report.help_assistant && <ReportHelpAssistant assistant={report.help_assistant} workspaceSlug={workspaceSlug} />}
       {report.portal_intake && <ReportPortalIntake intake={report.portal_intake} workspaceSlug={workspaceSlug} />}
-      {filteredInbox && <p className="text-sm text-quiet-text-tertiary">Select All inboxes to include help assistant and portal activity.</p>}
+      {filteredInbox && <p className="text-sm text-quiet-text-tertiary">Select All inboxes to include the help center AI agent and portal activity.</p>}
       {!filteredInbox && !!report.help_assistant?.unanswered.length && (
         <ReportUnansweredQuestions key={`${workspaceId}:${report.range.from}`} workspaceId={workspaceId} assistant={report.help_assistant} range={report.range} />
       )}

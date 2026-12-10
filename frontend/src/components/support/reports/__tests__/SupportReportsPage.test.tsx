@@ -341,13 +341,13 @@ describe('SupportReportsPage', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
     act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     selectTab('AI & self-service')
-    expect(container.textContent).not.toContain('Help assistant')
+    expect(container.textContent).not.toContain('Help center AI agent')
 
     const help_assistant = { conversations: 3, questions: 4, answered: 3, handed_off: 1, failed: 0, helpful: 2, not_helpful: 1, unanswered: [0, 1].map((daysAgo) => ({ question: 'Can I get a refund?', asked_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString() })) }
     mockOverview.mockReturnValue({ data: { ...report, help_assistant }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
     act(() => root.render(<TooltipProvider><Reports key="populated" initial={{ tab: 'ai' }} /></TooltipProvider>))
     const text = container.textContent ?? ''
-    expect(text).toContain('Help assistant3 conversations')
+    expect(text).toContain('Help center AI agent3 conversations')
     expect(text).toContain('Answered from the articles75%')
     expect(text).toContain('3 of 4 questions')
     expect(text).toContain('Rated helpful67%')

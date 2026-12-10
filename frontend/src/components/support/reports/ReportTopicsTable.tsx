@@ -44,13 +44,10 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
   const hasHandoffCounts = topics.some((topic) => topic.ai_handoffs !== undefined)
   const columns: ReportSortColumn<SupportReportTopic>[] = [
     { label: 'Topic', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
-    { label: 'New', value: (row) => row.conversations_created,
-      definition: 'New conversations with this topic, and their share of all new conversations in the selected inboxes and period.' },
+    { label: 'New', value: (row) => row.conversations_created, showSortTooltip: false },
     { label: 'Change', value: (row) => row.conversations_created - row.previous_conversations_created },
-    { label: 'AI resolved', value: (row) => hasResolutionCounts ? row.ai_resolved ?? null : row.ai_resolution_rate,
-      definition: 'Conversations the AI resolved, and their share of conversations the AI joined for this topic.' },
-    { label: 'Handed off', value: (row) => hasHandoffCounts ? row.ai_handoffs ?? null : row.ai_handoff_rate,
-      definition: 'Conversations the AI handed to the team, and their share of conversations the AI joined for this topic.' },
+    { label: 'AI resolved', value: (row) => hasResolutionCounts ? row.ai_resolved ?? null : row.ai_resolution_rate, showSortTooltip: false },
+    { label: 'Handed off', value: (row) => hasHandoffCounts ? row.ai_handoffs ?? null : row.ai_handoff_rate, showSortTooltip: false },
     { label: 'First team response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending' },
     { label: 'Resolution', value: (row) => row.resolution.median_seconds, firstDirection: 'ascending' },
   ]

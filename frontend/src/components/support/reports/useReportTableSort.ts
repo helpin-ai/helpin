@@ -9,6 +9,7 @@ export interface ReportColumnHeading {
   firstDirection?: Direction
   className?: string
   definition?: string
+  showSortTooltip?: boolean
 }
 
 export interface ReportSortColumn<Row> extends ReportColumnHeading {

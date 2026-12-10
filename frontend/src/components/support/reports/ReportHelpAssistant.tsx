@@ -7,7 +7,7 @@ const percent = (part: number, whole: number) => (whole > 0 ? `${Math.round((par
 export function ReportHelpAssistant({ assistant, workspaceSlug }: { assistant: SupportReportHelpAssistant; workspaceSlug: string }) {
   const votes = assistant.helpful + assistant.not_helpful
   return (
-    <ReportSection title="Help assistant" detail={plural(assistant.conversations, 'conversation', 'conversations')}>
+    <ReportSection title="Help center AI agent" detail={plural(assistant.conversations, 'conversation', 'conversations')}>
       <ReportMetrics>
         <ReportMetric
           label="Answered from the articles"
