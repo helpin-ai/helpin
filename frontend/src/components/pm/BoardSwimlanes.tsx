@@ -19,7 +19,7 @@ import { TaskCard } from './TaskCard';
 import { UserAvatar } from './UserAvatar';
 import { gridDragId, gridDropId, type BoardColumnDef, type BoardSwimlane } from './swimlaneLanes';
 
-const CELL_WIDTH = 'w-[300px]';
+const CELL_WIDTH = 'min-w-[300px] flex-1 basis-[300px]';
 const NO_TASKS: Task[] = [];
 
 interface BoardSwimlanesProps {
@@ -56,10 +56,10 @@ export function BoardSwimlanes({ workspaceId, groupBy, columns, lanes, loading, 
 
   return (
     <div className="min-h-0 flex-1 overflow-auto" data-pm-board-swimlanes>
-      <div className="min-w-max pb-4">
+      <div className="w-fit min-w-full pb-4">
         <div className="sticky top-0 z-20 flex gap-1.5 bg-background px-0 ui-divider-bottom-fade">
           {columns.map((column) => (
-            <div key={column.key} className={cn(CELL_WIDTH, 'relative shrink-0 px-3 pt-3 pb-2')}>
+            <div key={column.key} className={cn(CELL_WIDTH, 'relative px-3 pt-3 pb-2')}>
               {column.color && <div className="absolute top-0 left-3 right-3 h-[3px] rounded-b-full" style={{ backgroundColor: column.color }} />}
               <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
                 <StateTypeIcon stateType={column.stateType} className="h-4 w-4 shrink-0" />
@@ -188,7 +188,7 @@ const SwimlaneCell = memo(function SwimlaneCell({ lane, column, cell, showStateB
     <div
       ref={setNodeRef}
       data-swimlane-cell={`${lane}|${column.key}`}
-      className={cn(CELL_WIDTH, 'relative min-h-[72px] shrink-0 rounded-md p-1.5 transition-colors', isOver && 'bg-accent/60 ring-1 ring-inset ring-border')}
+      className={cn(CELL_WIDTH, 'relative min-h-[72px] rounded-md p-1.5 transition-colors', isOver && 'bg-accent/60 ring-1 ring-inset ring-border')}
     >
       <SortableContext items={dragIds} strategy={verticalListSortingStrategy}>
         <div className="space-y-2">

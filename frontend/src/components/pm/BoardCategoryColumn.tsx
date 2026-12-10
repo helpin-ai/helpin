@@ -34,7 +34,7 @@ export const BoardCategoryColumn = memo(function BoardCategoryColumn({ column, s
   const firstState = column.states[0];
 
   return (
-    <section className="relative flex h-full w-[300px] shrink-0 flex-col" data-category-column={column.key}>
+    <section className="relative flex h-full min-w-[300px] flex-1 basis-[300px] flex-col" data-category-column={column.key}>
       <header className="group/header flex items-center justify-between px-3 pt-4 pb-3">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">

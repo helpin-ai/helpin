@@ -220,7 +220,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
   }
 
   return (
-    <section className="flex h-full w-[300px] shrink-0 flex-col">
+    <section className="flex h-full min-w-[300px] flex-1 basis-[300px] flex-col">
       <header className="group/header flex items-center justify-between px-3 pt-4 pb-3 relative">
         {column.state.color && <div className="absolute top-0 left-3 right-3 h-[3px] rounded-b-full" style={{ backgroundColor: column.state.color }} />}
         <div className="min-w-0">
@@ -1110,7 +1110,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
                     />
                   ) : (
                     <div className="min-h-0 flex-1 overflow-x-auto">
-                      <div className="flex h-full min-w-full gap-1.5 pb-2">
+                      <div className="flex h-full w-fit min-w-full gap-1.5 pb-2">
                         {columnsMode === 'state_type'
                           ? visibleBoardColumns.map((column) => (
                               <BoardCategoryColumn key={column.key} column={column} stateColumns={columns.filter((c) => c.state.state_type === column.key)} loadingStateIds={columnLoading} />
