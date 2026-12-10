@@ -158,7 +158,7 @@ describe('SupportReportsPage', () => {
     expect(text).toContain('−5m vs previous period')
     expect(text).toContain('90% within 2h')
     const channel = container.querySelector('table[aria-label="Conversations by channel"] tbody tr')
-    expect(Array.from(channel!.querySelectorAll('td'), (cell) => cell.textContent)).toEqual(['Chat', '10', '83%', '7', '8m'])
+    expect(Array.from(channel!.querySelectorAll('td'), (cell) => cell.textContent)).toEqual(['Chat', '10', '83%', '7', '78%', '8m'])
     expect(container.querySelectorAll('[data-testid="report-day"]')).toHaveLength(2)
     expect(text).not.toContain('Uma One')
     selectTab('Team')
@@ -178,6 +178,18 @@ describe('SupportReportsPage', () => {
     expect(new Date(params.to).getTime() - new Date(params.from).getTime()).toBeGreaterThanOrEqual(29 * 86_400_000)
     expect(new Date(params.to).getTime()).toBeGreaterThanOrEqual(Date.now() - 1000)
     expect(new Date(params.to).getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
+  })
+
+  it('distinguishes small channel shares from a period with no resolutions', () => {
+    const channels = [999, 1, 0].map((count, index) => ({
+      ...report.channels[0], channel: ['email', 'widget', 'portal'][index], conversations_created: count, conversations_resolved: 0,
+    }))
+    mockOverview.mockReturnValue({ data: { ...report, summary: summary({ conversations_created: 1000 }), channels } })
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+
+    const rows = container.querySelectorAll('table[aria-label="Conversations by channel"] tbody tr')
+    expect(Array.from(rows, (row) => [row.children[2].textContent, row.children[4].textContent]))
+      .toEqual([['>99%', '—'], ['<1%', '—'], ['0%', '—']])
   })
 
   it('explains SLA targets and lists the conversations behind a count', () => {

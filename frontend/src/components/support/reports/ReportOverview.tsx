@@ -46,17 +46,22 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
         {channels.length === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">No conversations in this period.</p>
         ) : (
-          <ReportTable aria-label="Conversations by channel" className="min-w-[34rem] max-w-4xl table-fixed [&_th]:whitespace-normal">
+          <ReportTable aria-label="Conversations by channel" className="min-w-[31rem] max-w-4xl table-fixed [&_th]:whitespace-normal">
             <colgroup>
-              <col className="w-[28%]" />
-              <col span={4} />
+              <col className="w-1/4" />
+              <col />
+              <col className="w-12" />
+              <col />
+              <col className="w-12" />
+              <col className="w-1/4" />
             </colgroup>
             <TableHeader>
               <TableRow>
                 <TableHead>Channel</TableHead>
-                <TableHead className="text-right">New</TableHead>
-                <TableHead className="text-right">Share of new</TableHead>
-                <TableHead className="text-right">Resolved</TableHead>
+                <TableHead scope="col" className="pr-0 text-right">New</TableHead>
+                <TableHead scope="col" className="pr-0 pl-2" title="Share of all new conversations">%<span className="sr-only"> of all new conversations</span></TableHead>
+                <TableHead scope="col" className="pr-0 text-right">Resolved</TableHead>
+                <TableHead scope="col" className="pr-0 pl-2" title="Share of all resolved conversations">%<span className="sr-only"> of all resolved conversations</span></TableHead>
                 <TableHead className="text-right"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
               </TableRow>
             </TableHeader>
@@ -64,11 +69,10 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
               {channels.map((channel) => (
                 <TableRow key={channel.channel}>
                   <TableCell>{reportChannelLabel(channel.channel)}</TableCell>
-                  <TableCell className="text-right">{channel.conversations_created.toLocaleString()}</TableCell>
-                  <TableCell className="text-right">
-                    {formatReportPercent(summary.conversations_created ? channel.conversations_created / summary.conversations_created : null)}
-                  </TableCell>
-                  <TableCell className="text-right">{channel.conversations_resolved.toLocaleString()}</TableCell>
+                  <TableCell className="pr-0 text-right">{channel.conversations_created.toLocaleString()}</TableCell>
+                  <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{channelShare(channel.conversations_created, summary.conversations_created)}</TableCell>
+                  <TableCell className="pr-0 text-right">{channel.conversations_resolved.toLocaleString()}</TableCell>
+                  <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{channelShare(channel.conversations_resolved, summary.conversations_resolved)}</TableCell>
                   <TableCell className="text-right">{formatReportDuration(channel.first_human_response.median_seconds)}</TableCell>
                 </TableRow>
               ))}
@@ -78,6 +82,14 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
       </ReportSection>
     </>
   )
+}
+
+function channelShare(count: number, total: number) {
+  if (total === 0) return '—'
+  const share = count / total
+  if (share > 0 && share < 0.01) return '<1%'
+  if (share > 0.99 && share < 1) return '>99%'
+  return formatReportPercent(share)
 }
 
 function durationDetail({ count, p90_seconds }: SupportReportOverview['summary']['resolution']) {
