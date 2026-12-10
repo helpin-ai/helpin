@@ -9,9 +9,9 @@ import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 const columns: ReportSortColumn<SupportReportTeammate>[] = [
   { label: 'Teammate', value: (row) => row.name, firstDirection: 'ascending' },
   { label: 'Resolved', value: (row) => row.resolved },
-  { label: 'Share of team resolutions', shortLabel: '%', value: (row) => row.resolved, className: 'w-12' },
+  { label: 'Share of team resolutions', percentage: true, value: (row) => row.resolved },
   { label: 'Replies sent', value: (row) => row.replies_sent },
-  { label: 'Share of team replies', shortLabel: '%', value: (row) => row.replies_sent, className: 'w-12' },
+  { label: 'Share of team replies', percentage: true, value: (row) => row.replies_sent },
   { label: 'First response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending',
     definition: 'The median wait for a first team reply in conversations where this teammate sent that reply.' },
   { label: 'CSAT', value: (row) => row.csat_responses ? row.csat_average : null },

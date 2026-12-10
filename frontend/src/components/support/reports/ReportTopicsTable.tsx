@@ -10,7 +10,7 @@ import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
 const COLLAPSED_TOPICS = 8
 
-const percentColumn = { shortLabel: '%', className: 'w-12', showSortTooltip: false }
+const percentColumn = { percentage: true, showSortTooltip: false }
 const volumeChange = (row: SupportReportTopic) => row.conversations_created - row.previous_conversations_created
 const percentChange = (row: SupportReportTopic) => reportShare(volumeChange(row), row.previous_conversations_created)
 
@@ -25,7 +25,7 @@ function TopicChangeCells({ topic }: { topic: SupportReportTopic }) {
   return (
     <>
       <TableCell><ReportChange trend={{ label: sign + Math.abs(delta).toLocaleString(), tone }} /></TableCell>
-      <TableCell className="px-1 text-xs text-quiet-text-tertiary">
+      <TableCell data-report-percent className="text-xs text-quiet-text-tertiary">
         {percentLabel === null ? '—' : <ReportChange trend={{ label: percentLabel, tone }} />}
       </TableCell>
     </>

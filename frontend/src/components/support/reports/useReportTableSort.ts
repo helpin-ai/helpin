@@ -5,9 +5,8 @@ export type ReportSort = { label: string; direction: Direction }
 
 export interface ReportColumnHeading {
   label: string
-  shortLabel?: string
+  percentage?: boolean
   firstDirection?: Direction
-  className?: string
   definition?: string
   showSortTooltip?: boolean
 }
