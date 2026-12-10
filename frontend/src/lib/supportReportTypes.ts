@@ -52,6 +52,8 @@ export interface SupportReportTopic {
   conversations_created: number
   previous_conversations_created: number
   ai_involved: number
+  ai_resolved?: number
+  ai_handoffs?: number
   ai_resolution_rate: number | null
   ai_handoff_rate: number | null
   first_human_response: SupportReportDuration

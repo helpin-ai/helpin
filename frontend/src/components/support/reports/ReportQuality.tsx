@@ -9,6 +9,15 @@ import { ReportSLAConversationsSheet, type ReportSLATarget } from './ReportSLACo
 
 const COLLAPSED_COMMENTS = 6
 
+function countLabel(count: number, noun: 'rating' | 'conversation') {
+  return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`
+}
+
+function ratingValue(average: number | null) {
+  if (average === null) return '—'
+  return <>{formatReportRating(average)}<span className="text-sm font-normal tracking-normal text-quiet-text-tertiary"> / 5</span></>
+}
+
 const SLA_TARGETS: { metric: SupportReportSLAMetric; definition: string }[] = [
   {
     metric: 'first_response',
@@ -47,7 +56,7 @@ const RATING_LABELS = ['Very unsatisfied', 'Unsatisfied', 'Neutral', 'Satisfied'
 function CsatDistribution({ distribution }: { distribution: SupportReportOverview['csat']['distribution'] }) {
   const total = distribution.reduce((sum, count) => sum + count, 0)
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-3">
       {[...distribution].map((count, index) => ({ count, rating: index + 1 })).reverse().map(({ count, rating }) => (
         <div key={rating} className="flex items-center gap-3 text-sm">
           <span className="w-36 shrink-0 whitespace-nowrap text-quiet-text-tertiary">{rating} · {RATING_LABELS[rating - 1]}</span>
@@ -78,60 +87,57 @@ export function ReportQuality({ report, workspaceId, workspaceSlug, params }: {
 
   return (
     <>
-      <ReportSection title="Customer satisfaction" detail={summary.csat_responses ? `${summary.csat_responses} ratings` : undefined}>
+      <ReportSection title="Customer satisfaction" detail={countLabel(summary.csat_responses, 'rating')} inlineDetail>
         {summary.csat_responses === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">
             No ratings in this period. Customers can rate resolved conversations when CSAT surveys are enabled in Chat widget settings.
           </p>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
-                <div>
-                  <div className="text-[28px] font-semibold tracking-[-0.02em] text-quiet-text-primary">{formatReportRating(summary.csat_average)}<span className="text-base font-normal text-quiet-text-tertiary"> / 5</span></div>
-                  <div className="text-[12px] text-quiet-text-tertiary">
-                    {formatReportPercent(summary.csat_positive_rate)} rated 4 or 5 ·{' '}
-                    {trend ? <><ReportChange trend={trend} /> <span aria-hidden="true">vs previous period</span></> : 'No previous data'}
-                  </div>
-                </div>
-                <div className="text-sm text-quiet-text-tertiary">
-                  <div>Resolved by AI <strong className="font-semibold text-quiet-text-primary">{formatReportRating(report.csat.ai_average)}</strong> ({report.csat.ai_responses})</div>
-                  <div>Resolved by team <strong className="font-semibold text-quiet-text-primary">{formatReportRating(report.csat.human_average)}</strong> ({report.csat.human_responses})</div>
-                </div>
+          <div className="space-y-9 pt-2">
+            <ReportMetrics>
+              <ReportMetric label="Average rating" value={ratingValue(summary.csat_average)}
+                description={trend ? <><ReportChange trend={trend} /> <span aria-hidden="true">vs previous period</span></> : 'No previous data'} />
+              <ReportMetric label="Positive ratings" value={formatReportPercent(summary.csat_positive_rate)} description="Rated 4 or 5" />
+              <ReportMetric label="Resolved by AI" value={ratingValue(report.csat.ai_average)} description={countLabel(report.csat.ai_responses, 'rating')} />
+              <ReportMetric label="Resolved by team" value={ratingValue(report.csat.human_average)} description={countLabel(report.csat.human_responses, 'rating')} />
+            </ReportMetrics>
+            <div className="grid gap-y-8 @3xl:grid-cols-2 @3xl:gap-x-12">
+              <div className="min-w-0">
+                <h3 className="mb-4 text-sm font-semibold text-quiet-text-primary">Rating distribution</h3>
+                <CsatDistribution distribution={report.csat.distribution} />
               </div>
-              <CsatDistribution distribution={report.csat.distribution} />
-            </div>
-            <div className="min-w-0">
-              <div className="mb-2 text-sm font-semibold text-quiet-text-primary">Recent comments</div>
-              {report.csat.recent_comments.length === 0 ? (
-                <p className="text-sm text-quiet-text-tertiary">No comments yet.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {(showAllComments ? report.csat.recent_comments : report.csat.recent_comments.slice(0, COLLAPSED_COMMENTS)).map((comment) => (
-                    <li key={comment.conversation_id} className="py-2.5">
-                      <div className="flex items-center gap-2 text-[12px] text-quiet-text-tertiary">
-                        <span className={cn('font-semibold tabular-nums', comment.rating >= 4 ? 'text-emerald-600 dark:text-emerald-400' : comment.rating <= 2 ? 'text-red-600 dark:text-red-400' : 'text-amber-600')}>{comment.rating}/5</span>
-                        <a className="min-w-0 truncate hover:text-quiet-text-primary hover:underline" href={`/w/${workspaceSlug}/support/${comment.conversation_id}`}>
-                          #{comment.display_id} {comment.subject}
-                        </a>
-                        <span className="ml-auto shrink-0">{timeAgo(comment.submitted_at)}</span>
-                      </div>
-                      <p className="mt-1 text-sm leading-relaxed text-quiet-text-secondary [overflow-wrap:anywhere]">{comment.comment}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {report.csat.recent_comments.length > COLLAPSED_COMMENTS ? (
-                <Button variant="link" size="sm" className="h-auto px-0" onClick={() => setShowAllComments((value) => !value)}>
-                  {showAllComments ? 'Show fewer' : `Show all ${report.csat.recent_comments.length} comments`}
-                </Button>
-              ) : null}
+              <div className="min-w-0">
+                <h3 className="mb-4 text-sm font-semibold text-quiet-text-primary">Recent comments</h3>
+                {report.csat.recent_comments.length === 0 ? (
+                  <p className="text-sm text-quiet-text-tertiary">No comments yet.</p>
+                ) : (
+                  <ul className="space-y-5">
+                    {(showAllComments ? report.csat.recent_comments : report.csat.recent_comments.slice(0, COLLAPSED_COMMENTS)).map((comment) => (
+                      <li key={comment.conversation_id}>
+                        <div className="flex items-center gap-2 text-[12px] text-quiet-text-tertiary">
+                          <span className={cn('font-semibold tabular-nums', comment.rating >= 4 ? 'text-emerald-600 dark:text-emerald-400' : comment.rating <= 2 ? 'text-red-600 dark:text-red-400' : 'text-amber-600')}>{comment.rating}/5</span>
+                          <a className="min-w-0 truncate hover:text-quiet-text-primary hover:underline" href={`/w/${workspaceSlug}/support/${comment.conversation_id}`}>
+                            #{comment.display_id} {comment.subject}
+                          </a>
+                          <span className="ml-auto shrink-0">{timeAgo(comment.submitted_at)}</span>
+                        </div>
+                        <p className="mt-1 text-sm leading-relaxed text-quiet-text-secondary [overflow-wrap:anywhere]">{comment.comment}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {report.csat.recent_comments.length > COLLAPSED_COMMENTS ? (
+                  <Button variant="link" size="sm" className="mt-4 h-auto px-0" onClick={() => setShowAllComments((value) => !value)}>
+                    {showAllComments ? 'Show fewer' : `Show all ${report.csat.recent_comments.length} comments`}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         )}
       </ReportSection>
 
-      <ReportSection title="SLA targets" detail={report.sla.conversations ? `${report.sla.conversations} conversations` : undefined}>
+      <ReportSection title="SLA targets" detail={countLabel(report.sla.conversations, 'conversation')} inlineDetail>
         {report.sla.conversations === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">
             No conversations in this period had SLA targets. Set them up in <a className="underline hover:text-quiet-text-primary" href={`/w/${workspaceSlug}/settings/support-sla`}>SLA policies</a>.

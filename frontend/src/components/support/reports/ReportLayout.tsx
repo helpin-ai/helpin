@@ -1,8 +1,8 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { Table } from '@/components/ui/table'
+import { Table, TableCell, TableHead } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { HelpCircleIcon } from '@/lib/icons'
-import type { ReportTrend } from '@/lib/supportReportFormat'
+import { formatReportShare, type ReportTrend } from '@/lib/supportReportFormat'
 import { cn } from '@/lib/utils'
 
 export function ReportSection({ title, detail, inlineDetail, children }: { title: string; detail?: ReactNode; inlineDetail?: boolean; children: ReactNode }) {
@@ -77,4 +77,12 @@ export function ReportTable({ className, ...props }: ComponentProps<typeof Table
       {...props}
     />
   )
+}
+
+export function ReportShareHead({ of }: { of: string }) {
+  return <TableHead scope="col" className="w-12 pr-0 pl-2" title={`Share of ${of}`}>%<span className="sr-only"> of {of}</span></TableHead>
+}
+
+export function ReportShareCell({ count, total }: { count: number; total: number }) {
+  return <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{formatReportShare(count, total)}</TableCell>
 }

@@ -116,6 +116,8 @@ type SupportReportTopic struct {
 	ConversationsCreated int                   `json:"conversations_created"`
 	PreviousCreated      int                   `json:"previous_conversations_created"`
 	AIInvolved           int                   `json:"ai_involved"`
+	AIResolved           int                   `json:"ai_resolved"`
+	AIHandoffs           int                   `json:"ai_handoffs"`
 	AIResolutionRate     *float64              `json:"ai_resolution_rate"`
 	AIHandoffRate        *float64              `json:"ai_handoff_rate"`
 	FirstHumanResponse   SupportReportDuration `json:"first_human_response"`

@@ -1,8 +1,8 @@
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { describeReportTrend, formatReportDuration, formatReportPercent, reportChannelLabel } from '@/lib/supportReportFormat'
+import { describeReportTrend, formatReportDuration, reportChannelLabel } from '@/lib/supportReportFormat'
 import type { SupportReportOverview } from '@/lib/supportReportTypes'
 import { ReportDailyChart } from './ReportDailyChart'
-import { MetricLabel, ReportMetric, ReportMetrics, ReportSection, ReportTable } from './ReportLayout'
+import { MetricLabel, ReportMetric, ReportMetrics, ReportSection, ReportShareCell, ReportShareHead, ReportTable } from './ReportLayout'
 
 const FIRST_TEAM_RESPONSE = 'The median wait from a customer’s first message to a team reply. Of those who received a reply from the team, half heard back within this time. Includes time outside business hours and time spent with AI.'
 
@@ -59,9 +59,9 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
               <TableRow>
                 <TableHead>Channel</TableHead>
                 <TableHead scope="col" className="pr-0 text-right">New</TableHead>
-                <TableHead scope="col" className="pr-0 pl-2" title="Share of all new conversations">%<span className="sr-only"> of all new conversations</span></TableHead>
+                <ReportShareHead of="all new conversations" />
                 <TableHead scope="col" className="pr-0 text-right">Resolved</TableHead>
-                <TableHead scope="col" className="pr-0 pl-2" title="Share of all resolved conversations">%<span className="sr-only"> of all resolved conversations</span></TableHead>
+                <ReportShareHead of="all resolved conversations" />
                 <TableHead className="text-right"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
               </TableRow>
             </TableHeader>
@@ -70,9 +70,9 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
                 <TableRow key={channel.channel}>
                   <TableCell>{reportChannelLabel(channel.channel)}</TableCell>
                   <TableCell className="pr-0 text-right">{channel.conversations_created.toLocaleString()}</TableCell>
-                  <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{channelShare(channel.conversations_created, summary.conversations_created)}</TableCell>
+                  <ReportShareCell count={channel.conversations_created} total={summary.conversations_created} />
                   <TableCell className="pr-0 text-right">{channel.conversations_resolved.toLocaleString()}</TableCell>
-                  <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{channelShare(channel.conversations_resolved, summary.conversations_resolved)}</TableCell>
+                  <ReportShareCell count={channel.conversations_resolved} total={summary.conversations_resolved} />
                   <TableCell className="text-right">{formatReportDuration(channel.first_human_response.median_seconds)}</TableCell>
                 </TableRow>
               ))}
@@ -82,14 +82,6 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
       </ReportSection>
     </>
   )
-}
-
-function channelShare(count: number, total: number) {
-  if (total === 0) return '—'
-  const share = count / total
-  if (share > 0 && share < 0.01) return '<1%'
-  if (share > 0.99 && share < 1) return '>99%'
-  return formatReportPercent(share)
 }
 
 function durationDetail({ count, p90_seconds }: SupportReportOverview['summary']['resolution']) {

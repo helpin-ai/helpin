@@ -59,7 +59,7 @@ function topic(overrides: Partial<SupportReportTopic> = {}): SupportReportTopic 
   const duration = { count: 0, median_seconds: null, p90_seconds: null }
   return {
     tag_id: '', name: '', color: null, conversations_created: 0, previous_conversations_created: 0, ai_involved: 0,
-    ai_resolution_rate: null, ai_handoff_rate: null, first_human_response: duration, resolution: duration,
+    ai_resolved: 0, ai_handoffs: 0, ai_resolution_rate: null, ai_handoff_rate: null, first_human_response: duration, resolution: duration,
     csat_responses: 0, csat_average: null,
     ...overrides,
   }
@@ -84,7 +84,7 @@ const report: SupportReportOverview = {
   topics: [
     topic({
       tag_id: 'tag-billing', name: 'Billing', color: '#0f766e', conversations_created: 6, previous_conversations_created: 4,
-      ai_involved: 5, ai_resolution_rate: 0.4, ai_handoff_rate: 0.6,
+      ai_involved: 5, ai_resolved: 2, ai_handoffs: 3, ai_resolution_rate: 0.4, ai_handoff_rate: 0.6,
       first_human_response: { count: 3, median_seconds: 900, p90_seconds: 1800 },
       resolution: { count: 4, median_seconds: 7200, p90_seconds: 9000 }, csat_responses: 2, csat_average: 4.5,
     }),
@@ -167,6 +167,8 @@ describe('SupportReportsPage', () => {
     expect(container.textContent).toContain('AI resolution rate50%')
     expect(container.textContent).toContain('3 confirmed, 1 assumed')
     selectTab('Quality')
+    expect(container.textContent).toContain('Customer satisfaction3 ratings')
+    expect(container.textContent).toContain('SLA targets6 conversations')
     expect(container.textContent).toContain('4.3 / 5')
     expect(container.textContent).toContain('Great help')
     expect(container.textContent).toContain('First response80%4 met · 1 missed')
@@ -266,10 +268,9 @@ describe('SupportReportsPage', () => {
     const section = container.querySelector('[role="tabpanel"]')
     const rows = Array.from(section?.querySelectorAll('tbody tr') ?? []).map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent))
     expect(rows).toEqual([
-      ['Billing', '6', '+50% vs previous period', '50%', '40%', '60%', '15m', '2h', '4.5 (2)'],
-      // Topics without AI or ratings show dashes.
-      ['Login', '5', 'No change vs previous period', '42%', '—', '—', '—', '—', '—'],
-      ['No tag', '3', '+200% vs previous period', '25%', '—', '—', '—', '—', '—'],
+      ['Billing', '6 (50%)', '+2 (50%) vs previous period', '2 (40%)', '3 (60%)', '15m', '2h', '4.5 (2)'],
+      ['Login', '5 (42%)', 'No change vs previous period', '0', '0', '—', '—', '—'],
+      ['No tag', '3 (25%)', '+2 (200%) vs previous period', '0', '0', '—', '—', '—'],
     ])
     expect(container.textContent).toContain('Conversations with several tags count under each tag.')
 
@@ -330,6 +331,8 @@ describe('SupportReportsPage', () => {
     expect(container.textContent).toContain('None of the conversations in this period have tags.')
     selectTab('Quality')
     expect(container.textContent).toContain('No ratings in this period')
+    expect(container.textContent).toContain('Customer satisfaction0 ratings')
+    expect(container.textContent).toContain('SLA targets0 conversations')
     expect(container.querySelector('a[href="/w/acme/settings/support-sla"]')).not.toBeNull()
     selectTab('Team')
     expect(container.textContent).toContain('No teammate replies or resolutions in this period.')
@@ -344,6 +347,10 @@ describe('SupportReportsPage', () => {
     const button = Array.from(container.querySelectorAll('th button')).find((item) => item.textContent === 'Replies sent')
     act(() => (button as HTMLButtonElement).click())
     expect(container.querySelector('tbody tr')?.textContent).toContain('Jo Lane')
+    const activity = Array.from(container.querySelectorAll('tbody tr'), (row) =>
+      Array.from(row.querySelectorAll('td')).slice(1, 5).map((cell) => cell.textContent),
+    )
+    expect(activity).toEqual([['0', '0%', '20', '65%'], ['4', '100%', '11', '35%']])
     expect(container.querySelector('th[aria-sort="descending"]')?.textContent).toContain('Replies sent')
     expect(container.querySelector('thead')?.textContent).not.toContain('CSAT')
   })

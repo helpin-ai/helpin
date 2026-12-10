@@ -2,11 +2,22 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { describeReportTrend, formatReportDuration, formatReportPercent, formatReportRating } from '@/lib/supportReportFormat'
+import { describeReportTrend, formatReportDuration, formatReportPercent, formatReportRating, formatReportShare } from '@/lib/supportReportFormat'
 import type { SupportReportTopic } from '@/lib/supportReportTypes'
-import { ReportChange, ReportTable } from './ReportLayout'
+import { MetricLabel, ReportChange, ReportTable } from './ReportLayout'
 
 const COLLAPSED_TOPICS = 8
+
+function TopicCount({ count, total, rate }: { count?: number; total: number; rate?: number | null }) {
+  // Older report responses have AI rates only.
+  if (count === undefined) return formatReportPercent(rate)
+  return (
+    <>
+      {count.toLocaleString()}
+      {total > 0 && <span className="text-xs text-quiet-text-tertiary"> ({formatReportShare(count, total)})</span>}
+    </>
+  )
+}
 
 interface ReportTopicsTableProps {
   topics: SupportReportTopic[]
@@ -43,11 +54,10 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
         <TableHeader>
           <TableRow>
             <TableHead>Topic</TableHead>
-            <TableHead className="text-right">New</TableHead>
+            <TableHead className="text-right"><MetricLabel label="New" definition="New conversations with this topic, and their share of all new conversations in the selected inboxes and period." /></TableHead>
             <TableHead className="text-right">Change</TableHead>
-            <TableHead className="text-right">Share</TableHead>
-            <TableHead className="text-right">AI resolved</TableHead>
-            <TableHead className="text-right">Handed off</TableHead>
+            <TableHead className="text-right"><MetricLabel label="AI resolved" definition="Conversations the AI resolved, and their share of conversations the AI joined for this topic." /></TableHead>
+            <TableHead className="text-right"><MetricLabel label="Handed off" definition="Conversations the AI handed to the team, and their share of conversations the AI joined for this topic." /></TableHead>
             <TableHead className="text-right">First team response</TableHead>
             <TableHead className="text-right">Resolution</TableHead>
             {hasRatings && <TableHead className="text-right">CSAT</TableHead>}
@@ -55,7 +65,7 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
         </TableHeader>
         <TableBody>
           {rows.map((topic) => {
-            const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created, { better: 'up' })
+            const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created, { better: 'up', includeCount: true })
             return (
               <TableRow key={topic.tag_id || 'untagged'}>
                 <TableCell>
@@ -74,16 +84,17 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
                   )}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {topic.conversations_created.toLocaleString()}
+                  <TopicCount count={topic.conversations_created} total={totalCreated} />
                 </TableCell>
                 <TableCell className="text-right text-xs tabular-nums">
                   {trend ? <ReportChange trend={trend} /> : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {formatReportPercent(totalCreated ? topic.conversations_created / totalCreated : null)}
+                  <TopicCount count={topic.ai_resolved} total={topic.ai_involved} rate={topic.ai_resolution_rate} />
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{formatReportPercent(topic.ai_resolution_rate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatReportPercent(topic.ai_handoff_rate)}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <TopicCount count={topic.ai_handoffs} total={topic.ai_involved} rate={topic.ai_handoff_rate} />
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{formatReportDuration(topic.first_human_response.median_seconds)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatReportDuration(topic.resolution.median_seconds)}</TableCell>
                 {hasRatings && <TableCell className="text-right tabular-nums">
