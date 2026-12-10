@@ -10,7 +10,7 @@ import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
 const COLLAPSED_TOPICS = 8
 
-const percentColumn = { shortLabel: '%', className: 'w-12 pr-0 pl-2 text-left', showSortTooltip: false }
+const percentColumn = { shortLabel: '%', className: 'w-12', showSortTooltip: false }
 const volumeChange = (row: SupportReportTopic) => row.conversations_created - row.previous_conversations_created
 const percentChange = (row: SupportReportTopic) => reportShare(volumeChange(row), row.previous_conversations_created)
 
@@ -24,8 +24,8 @@ function TopicChangeCells({ topic }: { topic: SupportReportTopic }) {
     percent > 0 && percent < 1 ? { maximumSignificantDigits: 1 } : { maximumFractionDigits: 0 })}%`
   return (
     <>
-      <TableCell className="pr-0 text-right"><ReportChange trend={{ label: sign + Math.abs(delta).toLocaleString(), tone }} /></TableCell>
-      <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">
+      <TableCell><ReportChange trend={{ label: sign + Math.abs(delta).toLocaleString(), tone }} /></TableCell>
+      <TableCell className="px-1 text-xs text-quiet-text-tertiary">
         {percentLabel === null ? '—' : <ReportChange trend={{ label: percentLabel, tone }} />}
       </TableCell>
     </>
@@ -51,14 +51,14 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
   const untagged = topics.find((topic) => !topic.tag_id)
   const hasRatings = topics.some((topic) => topic.csat_responses > 0)
   const columns: ReportSortColumn<SupportReportTopic>[] = [
-    { label: 'Topic', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
-    { label: 'New', value: (row) => row.conversations_created, className: 'pr-0', showSortTooltip: false },
+    { label: 'Topic', value: (row) => row.name, firstDirection: 'ascending' },
+    { label: 'New', value: (row) => row.conversations_created, showSortTooltip: false },
     { ...percentColumn, label: 'Share of all new conversations', value: (row) => reportShare(row.conversations_created, totalCreated) },
-    { label: 'Change', value: volumeChange, className: 'pr-0' },
+    { label: 'Change', value: volumeChange },
     { ...percentColumn, label: 'Percentage change from the previous period', value: percentChange },
-    { label: 'AI resolved', value: (row) => row.ai_resolved ?? null, className: 'pr-0', showSortTooltip: false },
+    { label: 'AI resolved', value: (row) => row.ai_resolved ?? null, showSortTooltip: false },
     { ...percentColumn, label: 'AI resolution rate', value: (row) => reportShare(row.ai_resolved, row.ai_involved, row.ai_resolution_rate) },
-    { label: 'Handed off', value: (row) => row.ai_handoffs ?? null, className: 'pr-0', showSortTooltip: false },
+    { label: 'Handed off', value: (row) => row.ai_handoffs ?? null, showSortTooltip: false },
     { ...percentColumn, label: 'AI handoff rate', value: (row) => reportShare(row.ai_handoffs, row.ai_involved, row.ai_handoff_rate) },
     { label: 'First team response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending' },
     { label: 'Resolution', value: (row) => row.resolution.median_seconds, firstDirection: 'ascending' },
@@ -98,16 +98,16 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
                   <span className="text-quiet-text-tertiary">No tag</span>
                 )}
               </TableCell>
-              <TableCell className="pr-0 text-right">{topic.conversations_created.toLocaleString()}</TableCell>
+              <TableCell>{topic.conversations_created.toLocaleString()}</TableCell>
               <ReportShareCell count={topic.conversations_created} total={totalCreated} />
               <TopicChangeCells topic={topic} />
-              <TableCell className="pr-0 text-right">{topic.ai_resolved?.toLocaleString() ?? '—'}</TableCell>
+              <TableCell>{topic.ai_resolved?.toLocaleString() ?? '—'}</TableCell>
               <ReportShareCell count={topic.ai_resolved} total={topic.ai_involved} fallbackRate={topic.ai_resolution_rate} />
-              <TableCell className="pr-0 text-right">{topic.ai_handoffs?.toLocaleString() ?? '—'}</TableCell>
+              <TableCell>{topic.ai_handoffs?.toLocaleString() ?? '—'}</TableCell>
               <ReportShareCell count={topic.ai_handoffs} total={topic.ai_involved} fallbackRate={topic.ai_handoff_rate} />
-              <TableCell className="text-right tabular-nums">{formatReportDuration(topic.first_human_response.median_seconds)}</TableCell>
-              <TableCell className="text-right tabular-nums">{formatReportDuration(topic.resolution.median_seconds)}</TableCell>
-              {hasRatings && <TableCell className="text-right tabular-nums">
+              <TableCell>{formatReportDuration(topic.first_human_response.median_seconds)}</TableCell>
+              <TableCell>{formatReportDuration(topic.resolution.median_seconds)}</TableCell>
+              {hasRatings && <TableCell>
                 {topic.csat_responses ? `${formatReportRating(topic.csat_average)} (${topic.csat_responses})` : '—'}
               </TableCell>}
             </TableRow>

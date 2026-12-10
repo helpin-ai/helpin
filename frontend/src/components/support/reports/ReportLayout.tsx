@@ -73,16 +73,21 @@ export function MetricLabel({ label, definition, iconOnly = false }: { label: st
 export function ReportTable({ className, ...props }: ComponentProps<typeof Table>) {
   return (
     <Table
-      className={cn('tabular-nums @max-2xl:[&_tr>:first-child]:sticky @max-2xl:[&_tr>:first-child]:left-0 @max-2xl:[&_tr>:first-child]:z-1 @max-2xl:[&_tr>:first-child]:bg-quiet-surface dark:@max-2xl:[&_tr>:first-child]:bg-sidebar [&_th]:h-9 [&_th]:border-quiet-divider-strong [&_th]:text-xs [&_th]:text-quiet-text-secondary [&_td]:border-0 [&_td]:py-2.5 [&_tr>:first-child]:pl-0 [&_tr>:last-child]:pr-1', className)}
+      className={cn(
+        'tabular-nums [&_tr>:first-child]:pl-0 [&_tr>:first-child]:text-left [&_tr>:not(:first-child)]:text-center',
+        '@max-2xl:[&_tr>:first-child]:sticky @max-2xl:[&_tr>:first-child]:left-0 @max-2xl:[&_tr>:first-child]:z-1 @max-2xl:[&_tr>:first-child]:bg-quiet-surface dark:@max-2xl:[&_tr>:first-child]:bg-sidebar',
+        '[&_th]:h-9 [&_th]:border-quiet-divider-strong [&_th]:text-xs [&_th]:text-quiet-text-secondary [&_td]:border-0 [&_td]:py-2.5',
+        className,
+      )}
       {...props}
     />
   )
 }
 
 export function ReportShareHead({ of }: { of: string }) {
-  return <TableHead scope="col" className="w-12 pr-0 pl-2" title={`Share of ${of}`}>%<span className="sr-only"> of {of}</span></TableHead>
+  return <TableHead scope="col" className="w-12 px-1" title={`Share of ${of}`}>%<span className="sr-only"> of {of}</span></TableHead>
 }
 
 export function ReportShareCell({ count, total, fallbackRate }: { count: number | undefined; total: number; fallbackRate?: number | null }) {
-  return <TableCell className="pr-0 pl-2 text-xs text-quiet-text-tertiary">{formatReportShare(count, total, fallbackRate)}</TableCell>
+  return <TableCell className="px-1 text-xs text-quiet-text-tertiary">{formatReportShare(count, total, fallbackRate)}</TableCell>
 }

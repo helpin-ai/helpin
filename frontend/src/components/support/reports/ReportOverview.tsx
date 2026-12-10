@@ -55,22 +55,22 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Channel</TableHead>
-                <TableHead scope="col" className="pr-0 text-right">New</TableHead>
+                <TableHead scope="col">New</TableHead>
                 <ReportShareHead of="all new conversations" />
-                <TableHead scope="col" className="pr-0 text-right">Resolved</TableHead>
+                <TableHead scope="col">Resolved</TableHead>
                 <ReportShareHead of="all resolved conversations" />
-                <TableHead className="text-right"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
+                <TableHead><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {channels.map((channel) => (
                 <TableRow key={channel.channel}>
                   <TableCell>{reportChannelLabel(channel.channel)}</TableCell>
-                  <TableCell className="pr-0 text-right">{channel.conversations_created.toLocaleString()}</TableCell>
+                  <TableCell>{channel.conversations_created.toLocaleString()}</TableCell>
                   <ReportShareCell count={channel.conversations_created} total={summary.conversations_created} />
-                  <TableCell className="pr-0 text-right">{channel.conversations_resolved.toLocaleString()}</TableCell>
+                  <TableCell>{channel.conversations_resolved.toLocaleString()}</TableCell>
                   <ReportShareCell count={channel.conversations_resolved} total={summary.conversations_resolved} />
-                  <TableCell className="text-right">{formatReportDuration(channel.first_human_response.median_seconds)}</TableCell>
+                  <TableCell>{formatReportDuration(channel.first_human_response.median_seconds)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -7,11 +7,11 @@ import { ReportSortHeader } from './ReportSortHeader'
 import { useReportTableSort, type ReportSortColumn } from './useReportTableSort'
 
 const columns: ReportSortColumn<SupportReportTeammate>[] = [
-  { label: 'Teammate', value: (row) => row.name, firstDirection: 'ascending', className: 'text-left' },
-  { label: 'Resolved', value: (row) => row.resolved, className: 'pr-0' },
-  { label: 'Share of team resolutions', shortLabel: '%', value: (row) => row.resolved, className: 'w-12 pr-0 pl-2 text-left' },
-  { label: 'Replies sent', value: (row) => row.replies_sent, className: 'pr-0' },
-  { label: 'Share of team replies', shortLabel: '%', value: (row) => row.replies_sent, className: 'w-12 pr-0 pl-2 text-left' },
+  { label: 'Teammate', value: (row) => row.name, firstDirection: 'ascending' },
+  { label: 'Resolved', value: (row) => row.resolved },
+  { label: 'Share of team resolutions', shortLabel: '%', value: (row) => row.resolved, className: 'w-12' },
+  { label: 'Replies sent', value: (row) => row.replies_sent },
+  { label: 'Share of team replies', shortLabel: '%', value: (row) => row.replies_sent, className: 'w-12' },
   { label: 'First response', value: (row) => row.first_human_response.median_seconds, firstDirection: 'ascending',
     definition: 'The median wait for a first team reply in conversations where this teammate sent that reply.' },
   { label: 'CSAT', value: (row) => row.csat_responses ? row.csat_average : null },
@@ -44,12 +44,12 @@ export function ReportTeam({ teammates }: { teammates: SupportReportTeammate[] }
                     <span className="truncate" title={teammate.name}>{teammate.name}</span>
                   </span>
                 </TableCell>
-                <TableCell className="pr-0 text-right tabular-nums">{teammate.resolved.toLocaleString()}</TableCell>
+                <TableCell>{teammate.resolved.toLocaleString()}</TableCell>
                 <ReportShareCell count={teammate.resolved} total={totalResolved} />
-                <TableCell className="pr-0 text-right tabular-nums">{teammate.replies_sent.toLocaleString()}</TableCell>
+                <TableCell>{teammate.replies_sent.toLocaleString()}</TableCell>
                 <ReportShareCell count={teammate.replies_sent} total={totalReplies} />
-                <TableCell className="text-right tabular-nums">{formatReportDuration(teammate.first_human_response.median_seconds)}</TableCell>
-                {hasRatings && <TableCell className="text-right tabular-nums">
+                <TableCell>{formatReportDuration(teammate.first_human_response.median_seconds)}</TableCell>
+                {hasRatings && <TableCell>
                   {teammate.csat_responses ? `${formatReportRating(teammate.csat_average)} (${teammate.csat_responses})` : '—'}
                 </TableCell>}
               </TableRow>
