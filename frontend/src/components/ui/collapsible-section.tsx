@@ -61,7 +61,7 @@ export function CollapsibleSection({
     <div
       className={cn(
         'border-b border-border/50 last:border-b-0 transition-colors',
-        open && 'bg-muted/40 dark:bg-muted/25',
+        open && 'bg-muted/40 dark:bg-white/[0.025]',
       )}
     >
       <div
@@ -76,8 +76,8 @@ export function CollapsibleSection({
           }
         }}
         className={cn(
-          'group flex cursor-pointer items-center gap-1.5 px-4 py-2.5 transition-colors hover:bg-muted/30',
-          open && 'hover:bg-muted/50 dark:hover:bg-muted/35',
+          'group flex cursor-pointer items-center gap-1.5 px-4 py-2.5 transition-colors hover:bg-muted/30 dark:hover:bg-white/[0.035]',
+          open && 'hover:bg-muted/50 dark:hover:bg-white/[0.045]',
         )}
       >
         <span className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</span>

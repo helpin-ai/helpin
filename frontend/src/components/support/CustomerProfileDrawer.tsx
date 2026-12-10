@@ -195,8 +195,8 @@ export function CustomerProfileDrawer({
   };
 
   return (
-    <div className={cn('absolute inset-0 z-10 flex flex-col bg-muted/30', visible ? customerProfilePanelClassName : customerProfilePanelClosedClassName)}>
-      <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
+    <div className={cn('absolute inset-0 z-10 flex flex-col bg-muted/30 dark:bg-background', visible ? customerProfilePanelClassName : customerProfilePanelClosedClassName)}>
+      <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2 dark:border-sidebar-border dark:bg-card">
         <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => onOpenChange(false)} aria-label="Back to details">
           <ArrowLeft01Icon className="h-4 w-4" />
         </Button>

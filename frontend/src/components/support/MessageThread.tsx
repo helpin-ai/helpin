@@ -94,7 +94,7 @@ function TypingIndicatorBar({ conversationId }: { conversationId: string | null 
     <div className="flex justify-start mt-2 animate-in fade-in slide-in-from-left-2 duration-200">
       {/* Avatar placeholder matching customer bubble layout */}
       <div className="mr-2 flex w-7 shrink-0 flex-col justify-end">
-        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] shadow-sm">
+        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-50 dark:bg-[#233258] shadow-sm">
           <span className="flex gap-0.5 text-sm leading-none text-blue-400">
             <span className="animate-bounce [animation-delay:0ms]">·</span>
             <span className="animate-bounce [animation-delay:150ms]">·</span>
@@ -103,7 +103,7 @@ function TypingIndicatorBar({ conversationId }: { conversationId: string | null 
         </div>
       </div>
       <div className="max-w-[70%]">
-        <div className="rounded-2xl rounded-bl-sm bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] px-3.5 py-2 text-sm leading-relaxed text-blue-900 dark:text-blue-100">
+        <div className="rounded-2xl rounded-bl-sm bg-blue-50 dark:bg-[#233258] px-3.5 py-2 text-sm leading-relaxed text-blue-900 dark:text-blue-100">
           {typingState ? (
             <p className="whitespace-pre-wrap italic opacity-60">{typingState}</p>
           ) : (
@@ -284,7 +284,7 @@ function ThreadLoadProblem({
   // Fixed copy: never reveal whether the conversation exists, moved, or was archived.
   const title = unavailable ? 'Conversation unavailable' : "Couldn't load this conversation";
   return (
-    <div data-support-message-thread role="alert" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background dark:bg-sidebar">
+    <div data-support-message-thread role="alert" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background dark:bg-background">
       {isMobileSheet ? (
         <SupportInboxPanelHeader className="gap-1 px-1.5">
           <Button
@@ -896,7 +896,7 @@ export function MessageThread({
     <div
       data-support-message-thread
       data-transitioning={isThreadTransitioning ? 'true' : undefined}
-      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-background transition-opacity duration-150 ease-out dark:bg-sidebar ${isHandingOff ? 'opacity-60' : isThreadTransitioning ? 'opacity-85' : 'opacity-100'}`}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col bg-background transition-opacity duration-150 ease-out dark:bg-background ${isHandingOff ? 'opacity-60' : isThreadTransitioning ? 'opacity-85' : 'opacity-100'}`}
     >
       {/* Topbar with subtle bottom shadow (Crisp-style) */}
       {conversation && (isMobileSheet ? (
@@ -1134,7 +1134,7 @@ export function MessageThread({
       <div className="relative min-h-0 min-w-0 flex-1">
       <ScrollArea
         ref={scrollAreaRef}
-        className="h-full min-w-0 dark:bg-sidebar [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0 [&>[data-slot=scroll-area-viewport]>div]:!max-w-full"
+        className="h-full min-w-0 dark:bg-background [&>[data-slot=scroll-area-viewport]>div]:!block [&>[data-slot=scroll-area-viewport]>div]:!w-full [&>[data-slot=scroll-area-viewport]>div]:!min-w-0 [&>[data-slot=scroll-area-viewport]>div]:!max-w-full"
       >
         <div data-support-message-list className="w-full min-w-0 max-w-full overflow-x-hidden px-4 pb-10 pt-2">
           {isThreadLoading && <MessageSkeleton />}

@@ -13,7 +13,7 @@ export function DaySeparator({
   separatorRef?: (node: HTMLDivElement | null) => void;
 }) {
   const dateLabel = (
-    <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground/75">
+    <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground/75 dark:border dark:border-white/[0.08] dark:bg-card dark:text-muted-foreground">
       {label}
     </span>
   );

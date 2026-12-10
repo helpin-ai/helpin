@@ -59,7 +59,7 @@ interface ConversationDetailSidebarProps {
   onClose?: () => void;
 }
 
-export const conversationDetailSidebarRootClassName = 'flex h-full min-h-0 w-[300px] flex-col bg-muted/30';
+export const conversationDetailSidebarRootClassName = 'flex h-full min-h-0 w-[300px] flex-col bg-muted/30 dark:bg-background';
 
 export function shouldShowConversationDetailLoading(
   conversationId: string | null,
@@ -360,7 +360,7 @@ export function ConversationDetailSidebar({
 
   if (detailSidebarCollapsed && !isMobileSheet) {
     return (
-      <div className="flex h-full min-h-0 w-10 flex-col items-center bg-muted/30 pt-2">
+      <div className="flex h-full min-h-0 w-10 flex-col items-center bg-muted/30 pt-2 dark:bg-background">
         <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={toggleDetailSidebar}>
           <ArrowLeft01Icon className="h-4 w-4" />
         </Button>
@@ -455,9 +455,9 @@ export function ConversationDetailSidebar({
   };
 
   return (
-    <div className={cn(conversationDetailSidebarRootClassName, isMobileSheet && 'w-full bg-background dark:bg-sidebar')}>
+    <div className={cn(conversationDetailSidebarRootClassName, isMobileSheet && 'w-full bg-background dark:bg-background')}>
       {/* Header */}
-      <SupportInboxPanelHeader className={cn('justify-between bg-muted/30 px-3', isMobileSheet && 'bg-background dark:bg-sidebar')}>
+      <SupportInboxPanelHeader className={cn('justify-between bg-muted/30 px-3 dark:bg-card', isMobileSheet && 'bg-background dark:bg-card')}>
         <h3 className="text-sm font-semibold">Details</h3>
         <Button
           variant="ghost"
