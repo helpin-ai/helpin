@@ -12,7 +12,7 @@ describe('table name style parity', () => {
   const objectivePickerSource = readFileSync(resolve(__dirname, '../ObjectivePicker.tsx'), 'utf8');
 
   it('uses the shared soft foreground name style in epic and task tables', () => {
-    expect(TABLE_NAME_TEXT).toBe('text-sm text-foreground/90');
+    expect(TABLE_NAME_TEXT).toBe('text-[12.9px] text-foreground/90');
     expect(epicSource).toContain('${TABLE_NAME_TEXT}');
     expect(taskSource).toContain('${TABLE_NAME_TEXT}');
   });

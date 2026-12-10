@@ -26,7 +26,7 @@ describe('SupportInboxPanelHeader', () => {
     expect(header?.classList.contains('border-b')).toBe(true)
     expect(header?.classList.contains('border-border/60')).toBe(true)
     expect(header?.classList.contains('dark:border-sidebar-border')).toBe(true)
-    expect(header?.classList.contains('dark:bg-sidebar')).toBe(true)
+    expect(header?.classList.contains('dark:bg-card')).toBe(true)
 
     act(() => root.unmount())
   })

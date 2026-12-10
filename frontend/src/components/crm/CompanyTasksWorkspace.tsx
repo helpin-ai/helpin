@@ -218,7 +218,7 @@ function CompanyTaskBoard({
           fullHeight ? 'flex-1' : 'max-h-[410px]',
         )}
       >
-        <div className={cn('flex min-w-max items-stretch gap-1.5', fullHeight && 'h-full')}>
+        <div className={cn('flex w-fit min-w-full items-stretch gap-1.5', fullHeight && 'h-full')}>
           {columns.map((column) => {
             const tasks = displayedByType.get(column.type) ?? [];
             const targetStates = companyTaskDropStates(activeTask, workflows, column.type);
@@ -226,7 +226,7 @@ function CompanyTaskBoard({
               <section
                 key={column.type}
                 className={cn(
-                  'relative flex w-[276px] shrink-0 flex-col overflow-hidden',
+                  'relative flex min-w-[276px] flex-1 basis-[276px] flex-col overflow-hidden',
                   fullHeight ? 'h-full min-h-0' : 'max-h-[398px]',
                 )}
               >

@@ -599,7 +599,7 @@ export interface WorkflowRuleSearchPreset {
   target_id?: string;
 }
 
-export interface AutomationWorkResult {
+interface AutomationWorkResult {
   entity_type: string;
   entity_id: string;
   action: string;

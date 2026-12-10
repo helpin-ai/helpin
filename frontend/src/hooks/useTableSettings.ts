@@ -9,23 +9,26 @@ interface TableSettings {
 
 const STORAGE_PREFIX = 'teampulse:table-settings:';
 const DEBOUNCE_MS = 300;
-const PINNED_START = new Set(['select', 'email']);
-const PINNED_END = new Set(['actions']);
-const PINNED_COLUMNS = new Set([...PINNED_START, ...PINNED_END]);
+const DEFAULT_PINNED_START = ['select', 'email'];
+const DEFAULT_PINNED_END = ['actions'];
 
 /** Ensures pinned-start columns stay first and pinned-end columns stay last in column order. */
-function normalizeColumnOrder(order: string[], allColumnIds?: string[]): string[] {
+function normalizeColumnOrder(
+  order: string[],
+  allColumnIds?: string[],
+  pinnedStart: readonly string[] = DEFAULT_PINNED_START,
+  pinnedEnd: readonly string[] = DEFAULT_PINNED_END,
+): string[] {
   if (order.length === 0 && !allColumnIds) return order;
 
-  // Start from existing order or all column IDs
+  const pinnedSet = new Set([...pinnedStart, ...pinnedEnd]);
   const base = order.length > 0 ? order : (allColumnIds ?? []);
-  const middle = base.filter((id) => !PINNED_COLUMNS.has(id));
+  const middle = base.filter((id) => !pinnedSet.has(id));
 
-  // If allColumnIds provided, insert any missing columns before pinned-end
   if (allColumnIds) {
     const existing = new Set(middle);
     for (const id of allColumnIds) {
-      if (!PINNED_COLUMNS.has(id) && !existing.has(id)) {
+      if (!pinnedSet.has(id) && !existing.has(id)) {
         middle.push(id);
       }
     }
@@ -33,13 +36,13 @@ function normalizeColumnOrder(order: string[], allColumnIds?: string[]): string[
 
   const all = allColumnIds ?? order;
   const result: string[] = [];
-  // Pinned start columns in definition order
-  for (const id of ['select', 'email']) {
+  for (const id of pinnedStart) {
     if (all.includes(id)) result.push(id);
   }
   result.push(...middle);
-  // Pinned end columns
-  if (all.includes('actions')) result.push('actions');
+  for (const id of pinnedEnd) {
+    if (all.includes(id)) result.push(id);
+  }
   return result;
 }
 
@@ -68,7 +71,13 @@ export function useTableSettings(
   } = {},
   /** All column IDs from column definitions, in definition order. Used to reconcile order on visibility changes. */
   allColumnIds?: string[],
+  options?: {
+    pinnedStart?: readonly string[];
+    pinnedEnd?: readonly string[];
+  },
 ) {
+  const pinnedStart = options?.pinnedStart ?? DEFAULT_PINNED_START;
+  const pinnedEnd = options?.pinnedEnd ?? DEFAULT_PINNED_END;
   const [stored] = useState(() => loadSettings(tableId));
 
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
@@ -78,24 +87,29 @@ export function useTableSettings(
     stored?.columnSizing ?? {},
   );
   const [columnOrder, setColumnOrderRaw] = useState<string[]>(
-    normalizeColumnOrder(stored?.columnOrder ?? defaults.columnOrder ?? [], allColumnIds),
+    normalizeColumnOrder(
+      stored?.columnOrder ?? defaults.columnOrder ?? [],
+      allColumnIds,
+      pinnedStart,
+      pinnedEnd,
+    ),
   );
 
   const setColumnOrder = useCallback(
     (orderOrUpdater: string[] | ((prev: string[]) => string[])) => {
       setColumnOrderRaw((prev) => {
         const next = typeof orderOrUpdater === 'function' ? orderOrUpdater(prev) : orderOrUpdater;
-        return normalizeColumnOrder(next, allColumnIds);
+        return normalizeColumnOrder(next, allColumnIds, pinnedStart, pinnedEnd);
       });
     },
-    [allColumnIds],
+    [allColumnIds, pinnedStart, pinnedEnd],
   );
 
   // When visibility changes, reconcile column order so new columns go before actions
   useEffect(() => {
     if (!allColumnIds) return;
-    setColumnOrderRaw((prev) => normalizeColumnOrder(prev, allColumnIds));
-  }, [columnVisibility, allColumnIds]);
+    setColumnOrderRaw((prev) => normalizeColumnOrder(prev, allColumnIds, pinnedStart, pinnedEnd));
+  }, [columnVisibility, allColumnIds, pinnedStart, pinnedEnd]);
 
   // Debounced persistence
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);

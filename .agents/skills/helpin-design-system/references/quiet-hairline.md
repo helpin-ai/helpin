@@ -59,7 +59,30 @@ The interface reads like a well-set working document, not a form. Use one or two
 | Lifecycle | `#7c5cff` |
 | Dark action | `#1c1a17`, hover `#3b3733` |
 
-Use the `quiet-*` semantic Tailwind tokens rather than these literals. In dark mode, the tokens map to Helpin's existing dark semantics.
+Use the `quiet-*` semantic Tailwind tokens rather than these literals.
+
+## Dark palette
+
+Dark mode uses a cool indigo-charcoal gray ramp (never dead neutral `#141414` or warm-brown `#242320`). Prefer semantic tokens (`--background`, `--sidebar`, `--card`, `--muted`, `--quiet-*`, `--table-*`) defined under `.dark` in [index.css](../../../../frontend/src/index.css):
+
+| Role | Value | Token(s) |
+| --- | --- | --- |
+| Sidebar / outer rail / backdrop | `#16171d` | `--sidebar`, `--quiet-backdrop` |
+| Main workspace & table surface | `#1a1b23` | `--background`, `--quiet-surface`, `--table-surface` |
+| Cards, popovers, table header | `#1f2029` | `--card`, `--popover`, `--table-header-bg` |
+| Row hover | `#21222c` | `--quiet-row-hover`, `--table-row-hover` |
+| Active nav pill, secondary, selected row | `#252731` | `--sidebar-accent`, `--secondary`, `--quiet-row-selected`, `--quiet-icon-well`, `--table-header-hover` |
+| Hover controls & neutral pills | `#2c2d3a` | `--muted`, `--accent`, `--quiet-hover` |
+| Strong borders & focusable control borders | `#3d3f52` / `rgba(255, 255, 255, 0.14)` | `--input`, dock keycaps/borders |
+| Subtle / default hairlines | `rgba(255, 255, 255, 0.055)` / `0.09` | `--table-border-subtle`, `--border`, `--sidebar-border`, `--quiet-divider-*` |
+| Text primary / inverse action | `#eceff4` / `#ffffff` on `#16171d` | `--foreground`, `--primary`, `--primary-foreground`, `--quiet-action` |
+| Text secondary (sidebar & body) | `#dce0e5` | `--sidebar-foreground`, `--secondary-foreground`, `--quiet-text-secondary` |
+| Text tertiary / muted labels | `#9ca3b0` | `--muted-foreground`, `--quiet-text-tertiary` |
+| Muted / subtle meta & empty glyph | `#768194` | `--quiet-muted`, `--quiet-empty-glyph` |
+| Brand / focus ring | `#638cff` (`#3e63dd` / `#8aabff`) | `--ring`, `--brand-300..600` |
+| Destructive | `#fc526a` | `--destructive` |
+
+Do not hard-code neutral or warm-stone dark hexes in new components; map surfaces to the semantic tokens above (or the matching step of this ramp when a component defines scoped light/dark literals such as `PublicPageShell` or the floating Ask Agent bar).
 
 Avatar fallback pairs, selected by the centralized avatar seed, are:
 
@@ -103,7 +126,7 @@ Use Helpin's existing authenticated route shell and responsive overflow behavior
 - CRM detail tabs inherit the detail page surface. Full-height Tasks, Emails, and Meetings views must remain transparent rather than painting an opaque `bg-background`; bounded embedded task views may retain their own surface.
 - Specialized editors and dense workflow toolbars may keep their own header composition, but must use the centralized workspace-sidebar safe inset so the collapsed navigation opener never covers controls.
 - Module-specific sidebar utilities, such as CRM and Support settings shortcuts, stay bottom-pinned directly above the shared Cmd+K search footer. They do not follow the last navigation item up the rail.
-- Multi-column Support inbox headers share one fixed height and divider treatment so the list title, conversation title/actions, and Details header close on one continuous horizontal hairline. In dark mode, the Inbox list and conversation thread use the same sidebar surface token. The first Inbox header also uses the centralized sidebar-safe inset so the collapsed navigation opener stays inline without covering its title.
+- Multi-column Support inbox headers share one fixed height, tinted header surface (`dark:bg-card`), and divider treatment so the list title, conversation title/actions, and Details header close on one continuous horizontal hairline. In dark mode, the Inbox list, conversation thread, and Details rail share the main workspace canvas (`dark:bg-background`) so all three columns sit evenly lifted above the deeper workspace sidebar (`--sidebar`). The first Inbox header also uses the centralized sidebar-safe inset so the collapsed navigation opener stays inline without covering its title.
 - Below `md`, Support remains Inbox-first: selecting a row pushes the conversation route into a full-screen right sheet while the Inbox stays mounted underneath. The sheet header keeps an accessible arrow-only Inbox return action, the truncating conversation number/subject, and icon-only task, resolve, and more actions on the same hairline. Tapping the subject opens the existing Details rail as a nested full-screen sheet. Direct links close to `/support`; list-originated sheets use browser Back and restore focus to the opened row.
 - Center fixed-width route content with `margin-inline: auto`; never use flex centering that makes overflow unscrollable.
 - Keep the established application widths: detail rail 300–352px, task rail 300–308px, thread list about 456px, prose measure 680–760px, detail measure 600–700px.

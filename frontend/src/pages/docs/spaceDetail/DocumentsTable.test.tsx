@@ -115,7 +115,7 @@ function render(ui: React.ReactNode) {
 
 function rowTitles(container: HTMLElement) {
   return Array.from(container.querySelectorAll('[data-slot="docs-table-row"]'))
-    .map((row) => row.querySelector('span.font-medium')?.textContent)
+    .map((row) => row.querySelector('[data-slot="docs-table-row-title"]')?.textContent)
 }
 
 function click(element: Element | null) {

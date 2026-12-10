@@ -1,10 +1,49 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { closestCenter, closestCorners, pointerWithin, type CollisionDetection } from '@dnd-kit/core';
 import type { Task, TaskGroup } from '@/lib/pmTypes';
 
 const EMPTY_TASK_GROUPS: TaskGroup[] = [];
 
 export const PM_BOARD_DRAG_ACTIVATION_DISTANCE = 2;
 export const PM_BOARD_DRAG_OVER_THROTTLE_MS = 16;
+
+/**
+ * Collision detection tailored to the active PM board layout.
+ *
+ * In swimlane grid mode (States or Categories) and ungrouped Category mode,
+ * cells can be 1,000px+ tall. `closestCenter` measures distance to a tall cell's
+ * geometric center and snaps back to neighboring cards instead of the empty cell
+ * or other swimlane directly under the pointer. Checking `pointerWithin` first
+ * (preferring direct `grid:` / `state-drop:` droppables) with a `closestCorners`
+ * fallback lets cards drop reliably into any column or swimlane group.
+ */
+export function createPMBoardCollisionDetection({
+  gridLayout,
+  columnsMode,
+}: {
+  gridLayout: boolean;
+  columnsMode: 'state' | 'state_type';
+}): CollisionDetection {
+  if (!gridLayout && columnsMode === 'state') {
+    return closestCenter;
+  }
+  const targetPrefix = gridLayout ? 'grid:' : 'state-drop:';
+  return (args) => {
+    const pointerCollisions = pointerWithin(args);
+    const directHits = pointerCollisions.filter((collision) => String(collision.id).startsWith(targetPrefix));
+    if (directHits.length > 0) {
+      return directHits;
+    }
+    if (pointerCollisions.length > 0) {
+      return pointerCollisions;
+    }
+    const targetContainers = args.droppableContainers.filter((container) => String(container.id).startsWith(targetPrefix));
+    if (targetContainers.length > 0) {
+      return closestCorners({ ...args, droppableContainers: targetContainers });
+    }
+    return closestCorners(args);
+  };
+}
 export const PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT = 96;
 export const PM_BOARD_DROP_PLACEHOLDER_ID_PREFIX = '__pm-board-drop-placeholder__';
 const PM_TASK_CARD_DRAG_SOURCE_SELECTOR = '[data-pm-task-card="true"]';

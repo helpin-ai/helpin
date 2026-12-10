@@ -129,7 +129,7 @@ export function BulkActionsBar({
       <div
         role="toolbar"
         aria-label={`Actions for ${count} selected ${noun}`}
-        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-border bg-popover px-2 py-1.5 text-xs text-popover-foreground shadow-lg"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[var(--table-border-header)] bg-popover/95 px-2.5 py-1.5 text-ui text-popover-foreground shadow-xl backdrop-blur-sm"
       >
         <Badge variant="secondary" className="mr-1 shrink-0 gap-1 text-xs">
           {loading ? <Loading01Icon className="h-3 w-3 animate-spin" /> : null}

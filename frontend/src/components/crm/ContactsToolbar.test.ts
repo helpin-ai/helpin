@@ -27,7 +27,7 @@ describe('Contacts toolbar layout', () => {
 
     expect(readFileSync(resolve(__dirname, '../design-system/display-settings-menu.tsx'), 'utf8')).toContain('ColumnsThreeCogIcon');
     expect(taskMenuSource).toContain('DisplaySettingsMenu');
-    expect(sharedMenuSource).toContain('DisplaySettingsMenu');
+    expect(sharedMenuSource).toContain('<ColumnsThreeCogIcon');
     expect(sharedMenuSource).not.toContain('ViewIcon');
     expect(dealMenuSource).toContain('DisplaySettingsMenu');
     expect(dealMenuSource).not.toContain('Settings02Icon');

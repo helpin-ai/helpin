@@ -16,6 +16,8 @@ import { QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchIn
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { UserAvatar } from '@/components/pm/UserAvatar';
+import { TableMonogram, TablePill } from '@/components/ui/data-table-primitives';
+import { TABLE_NAME_TEXT } from '@/lib/tableStyles';
 import { getOptionalSectionActionClass } from '@/components/pm/optionalSectionActionPill';
 import { CreateContactDialog } from '@/components/crm/CreateContactDialog';
 import { CreateDealDialog } from '@/components/crm/CreateDealDialog';
@@ -296,35 +298,48 @@ export function CompanyContactsView({
         {query.isLoading ? (
           <CollectionState icon={UserGroupIcon} title="" detail="" loading />
         ) : contacts.length ? (
-          contacts.map((contact) => {
-            const name = `${contact.first_name} ${contact.last_name ?? ''}`.trim();
-            return (
-              <button
-                key={contact.id}
-                type="button"
-                onClick={() =>
-                  navigate({
-                    to: '/w/$slug/crm/contacts/$contactId',
-                    params: { slug: workspaceSlug, contactId: contact.id },
-                  })
-                }
-                className="grid w-full grid-cols-[minmax(0,1fr)_180px_120px_100px] items-center gap-4 border-b border-border/50 px-4 py-3 text-left hover:bg-muted/25 sm:px-6 lg:px-8"
-              >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <UserAvatar name={name} email={contact.email} avatarUrl={contact.avatar_url} className="h-7 w-7 shrink-0" fallbackClassName="text-[10px]" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{contact.email || 'No email'}</span>
+          <div className="min-w-[640px]">
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Person</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Email</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Job title</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Stage</span>
+              <span className="flex items-center px-2.5">ID</span>
+            </div>
+            {contacts.map((contact) => {
+              const name = `${contact.first_name} ${contact.last_name ?? ''}`.trim();
+              return (
+                <button
+                  key={contact.id}
+                  type="button"
+                  onClick={() =>
+                    navigate({
+                      to: '/w/$slug/crm/contacts/$contactId',
+                      params: { slug: workspaceSlug, contactId: contact.id },
+                    })
+                  }
+                  className="grid h-9 w-full cursor-pointer grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui transition-colors hover:bg-[var(--table-row-hover)]"
+                >
+                  <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
+                    <UserAvatar name={name || contact.email || '?'} email={contact.email} avatarUrl={contact.avatar_url} className="size-5 shrink-0" fallbackClassName="text-[10px]" />
+                    <span className={`min-w-0 truncate ${TABLE_NAME_TEXT}`}>{name || contact.email}</span>
                   </span>
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{contact.job_title || 'No job title'}</span>
-                <span className="truncate text-xs capitalize text-muted-foreground">
-                  {contact.lifecycle_stage.replaceAll('_', ' ')}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{contact.display_id}</span>
-              </button>
-            );
-          })
+                  <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5">
+                    {contact.email ? <TablePill>{contact.email}</TablePill> : null}
+                  </span>
+                  <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-foreground/80">
+                    <span className="truncate">{contact.job_title ?? ''}</span>
+                  </span>
+                  <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 capitalize text-muted-foreground">
+                    <span className="truncate">{contact.lifecycle_stage.replaceAll('_', ' ')}</span>
+                  </span>
+                  <span className="flex min-w-0 items-center px-2.5 font-mono text-xs text-muted-foreground">
+                    <span className="truncate">{contact.display_id}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         ) : (
           <CollectionState
             icon={UserGroupIcon}
@@ -407,39 +422,41 @@ export function CompanyDealsView({
           <CollectionState icon={DollarCircleIcon} title="" detail="" loading />
         ) : deals.length ? (
           <div className="min-w-[760px]">
-            <div className="grid grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] gap-3 border-b border-border/60 bg-muted/20 px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:px-6 lg:px-8">
-              <span>Deal</span>
-              <span>Stage</span>
-              <span>Amount</span>
-              <span>Owner</span>
-              <span>Close date</span>
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Deal</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Stage</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Amount</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Owner</span>
+              <span className="flex items-center px-2.5">Close date</span>
             </div>
             {deals.map((deal) => (
               <button
                 key={deal.id}
                 type="button"
                 onClick={() => openDeal(deal)}
-                className="grid w-full grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-center gap-3 border-b border-border/50 px-4 py-3 text-left hover:bg-muted/25 sm:px-6 lg:px-8"
+                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
               >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{deal.name}</span>
-                  <span className="block text-xs text-muted-foreground">{deal.display_id}</span>
+                <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
+                  <TableMonogram name={deal.name} shape="square" />
+                  <span className={`min-w-0 truncate ${TABLE_NAME_TEXT}`}>{deal.name}</span>
                 </span>
-                <span className="truncate text-xs">{deal.stage?.name ?? 'No stage'}</span>
-                <span className="text-xs">
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-foreground/85">
+                  {deal.stage?.name ? <TablePill>{deal.stage.name}</TablePill> : null}
+                </span>
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-foreground/85">
                   {deal.amount != null
                     ? new Intl.NumberFormat(undefined, {
                         style: 'currency',
                         currency: deal.currency || 'USD',
                         maximumFractionDigits: 0,
                       }).format(deal.amount)
-                    : '—'}
+                    : ''}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {deal.owner_member_id ? (owners.get(deal.owner_member_id) ?? 'Unknown') : 'Unassigned'}
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-muted-foreground">
+                  <span className="truncate">{deal.owner_member_id ? (owners.get(deal.owner_member_id) ?? 'Unknown') : ''}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {deal.close_date ? format(new Date(deal.close_date), 'MMM d, yyyy') : '—'}
+                <span className="flex min-w-0 items-center px-2.5 text-muted-foreground">
+                  {deal.close_date ? format(new Date(deal.close_date), 'MMM d, yyyy') : ''}
                 </span>
               </button>
             ))}
@@ -731,39 +748,41 @@ export function ContactDealsView({
           <CollectionState icon={DollarCircleIcon} title="" detail="" loading />
         ) : deals.length ? (
           <div className="min-w-[760px]">
-            <div className="grid grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] gap-3 border-b border-border/60 bg-muted/20 px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:px-6 lg:px-8">
-              <span>Deal</span>
-              <span>Stage</span>
-              <span>Amount</span>
-              <span>Owner</span>
-              <span>Close date</span>
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Deal</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Stage</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Amount</span>
+              <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Owner</span>
+              <span className="flex items-center px-2.5">Close date</span>
             </div>
             {deals.map((deal) => (
               <button
                 key={deal.id}
                 type="button"
                 onClick={() => openDealRoute(navigate as never, location, workspaceSlug, deal.id)}
-                className="grid w-full grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-center gap-3 border-b border-border/50 px-4 py-3 text-left hover:bg-muted/25 sm:px-6 lg:px-8"
+                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
               >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{deal.name}</span>
-                  <span className="block text-xs text-muted-foreground">{deal.display_id}</span>
+                <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
+                  <TableMonogram name={deal.name} shape="square" />
+                  <span className={`min-w-0 truncate ${TABLE_NAME_TEXT}`}>{deal.name}</span>
                 </span>
-                <span className="truncate text-xs">{deal.stage?.name ?? 'No stage'}</span>
-                <span className="text-xs">
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-foreground/85">
+                  {deal.stage?.name ? <TablePill>{deal.stage.name}</TablePill> : null}
+                </span>
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-foreground/85">
                   {deal.amount != null
                     ? new Intl.NumberFormat(undefined, {
                         style: 'currency',
                         currency: deal.currency || 'USD',
                         maximumFractionDigits: 0,
                       }).format(deal.amount)
-                    : '—'}
+                    : ''}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {deal.owner_member_id ? (owners.get(deal.owner_member_id) ?? 'Unknown') : 'Unassigned'}
+                <span className="flex min-w-0 items-center border-r border-[var(--table-border-subtle)] px-2.5 text-muted-foreground">
+                  <span className="truncate">{deal.owner_member_id ? (owners.get(deal.owner_member_id) ?? 'Unknown') : ''}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  {deal.close_date ? format(new Date(deal.close_date), 'MMM d, yyyy') : '—'}
+                <span className="flex min-w-0 items-center px-2.5 text-muted-foreground">
+                  {deal.close_date ? format(new Date(deal.close_date), 'MMM d, yyyy') : ''}
                 </span>
               </button>
             ))}

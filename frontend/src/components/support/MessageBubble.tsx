@@ -788,7 +788,7 @@ export const MessageBubble = memo(function MessageBubble({
     // Routing events use a neutral muted style with leading avatar; state
     // transitions keep the stronger slate pill so they stay visually distinct.
     if (isRoutingEvent) {
-      const escalationPillClass = 'rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:border-[oklch(0.38_0.07_75)] dark:bg-[oklch(0.25_0.03_75)] dark:text-amber-200';
+      const escalationPillClass = 'rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 dark:border-amber-400/25 dark:bg-[oklch(0.26_0.045_75)] dark:text-amber-200';
       const defaultPillClass = 'rounded-full px-3 py-1 text-xs text-muted-foreground';
       const slaBreachPillClass = 'rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-800 dark:border-[oklch(0.4_0.09_22)] dark:bg-[oklch(0.25_0.035_22)] dark:text-red-200';
       return (
@@ -922,7 +922,7 @@ export const MessageBubble = memo(function MessageBubble({
             <MessageActionsMenu alignSide="left" {...noteActions} />
             <Tooltip>
               <TooltipTrigger asChild>
-                <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:bg-[oklch(0.26_0.03_80)] ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
+                <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:border-amber-400/20 dark:bg-[oklch(0.27_0.055_78)] ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
                   <div className="mb-1.5 flex items-center gap-1.5">
                     <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                     <span className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -1044,8 +1044,8 @@ export const MessageBubble = memo(function MessageBubble({
                     <div
                       className={`rich-text-soft text-body flow-root rounded-2xl border border-border/40 px-3.5 py-2 [overflow-wrap:anywhere] ${
                         isCustomer
-                          ? `bg-muted ${isLastInGroup ? 'rounded-bl-sm' : ''}`
-                          : `bg-blue-50 dark:bg-[oklch(0.27_0.035_255)] ${isLastInGroup ? 'rounded-br-sm' : ''}`
+                          ? `bg-muted dark:border-white/[0.07] dark:bg-secondary ${isLastInGroup ? 'rounded-bl-sm' : ''}`
+                          : `bg-blue-50 dark:border-[#638cff]/25 dark:bg-[#233258] ${isLastInGroup ? 'rounded-br-sm' : ''}`
                       } ${hasTableContent || (hasEmailBody && !renderEmailBodyAsForwardedText) ? 'overflow-hidden' : ''}`}
                     >
                       {hasEmailBody && !renderEmailBodyAsForwardedText ? (

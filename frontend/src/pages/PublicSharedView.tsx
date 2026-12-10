@@ -39,14 +39,14 @@ export function PublicSharedView() {
 	}, [token]);
 
 	return (
-		<div className="min-h-screen bg-[#fffefa] text-[#1c1b19] dark:bg-[#242320] dark:text-[#eeeae1]">
-			<header className="sticky top-0 z-10 flex h-16 items-center border-b border-[#ece9e2] bg-[#fffefa]/95 px-5 backdrop-blur dark:border-[#37352f] dark:bg-[#242320]/95">
+		<div className="min-h-screen bg-[#fffefa] text-[#1c1b19] dark:bg-[#1a1b23] dark:text-[#eceff4]">
+			<header className="sticky top-0 z-10 flex h-16 items-center border-b border-[#ece9e2] bg-[#fffefa]/95 px-5 backdrop-blur dark:border-white/[0.08] dark:bg-[#1a1b23]/95">
 				<a href="/" className="flex items-center gap-2 text-lg font-semibold" aria-label="Helpin home">
 					<img src="/brand/helpin-icon-black.svg" alt="" className="h-7 w-7 dark:invert" />
 					Helpin
 				</a>
 				<div className="ml-auto flex items-center gap-2 sm:gap-3">
-					<a href="/login" className="shrink-0 whitespace-nowrap rounded-full border border-[#dedad1] px-3 py-2 text-sm font-medium hover:bg-[#f4f2ee] sm:px-4 dark:border-[#47443e] dark:hover:bg-[#302f2b]">Sign in</a>
+					<a href="/login" className="shrink-0 whitespace-nowrap rounded-full border border-[#dedad1] px-3 py-2 text-sm font-medium hover:bg-[#f4f2ee] sm:px-4 dark:border-[#3d3f52] dark:hover:bg-[#2c2d3a]">Sign in</a>
 					{openPath && !missing ? <PublicShareOpenButton key={`${user?.id ?? 'anonymous'}:${openPath}`} openPath={openPath} signedIn={!!user} /> : null}
 				</div>
 			</header>
@@ -65,7 +65,7 @@ export function PublicSharedContent({ resource }: { resource: PublicSharedResour
 			<div className="mb-10 flex items-start gap-4"><h1 className="min-w-0 flex-1 text-2xl font-semibold tracking-tight">{resource.dock_chat.title || 'Shared Ask conversation'}</h1></div>
 			<div className="space-y-8">
 				{resource.dock_chat.messages.map((message) => message.role === 'user' ? (
-					<div key={message.id} className="ml-auto w-fit max-w-[85%] rounded-2xl border border-[#e4e0d8] bg-[#f7f5f1] px-4 py-2.5 text-sm dark:border-[#45423c] dark:bg-[#302f2b]">
+					<div key={message.id} className="ml-auto w-fit max-w-[85%] rounded-2xl border border-[#e4e0d8] bg-[#f7f5f1] px-4 py-2.5 text-sm dark:border-white/[0.09] dark:bg-[#252731]">
 						<MarkdownContent content={message.content} className="text-inherit" />
 					</div>
 				) : message.role === 'assistant' ? (
@@ -78,7 +78,7 @@ export function PublicSharedContent({ resource }: { resource: PublicSharedResour
 	const run = resource.agent_run;
 	if (!run) return null;
 	return <section aria-label="Shared agent run">
-		<div className="mb-8 border-b border-[#ece9e2] pb-6 dark:border-[#37352f]">
+		<div className="mb-8 border-b border-[#ece9e2] pb-6 dark:border-white/[0.08]">
 			<p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Agent run</p>
 			<div className="mt-2 flex items-start gap-4"><h1 className="min-w-0 flex-1 text-2xl font-semibold tracking-tight">{run.title || 'Shared agent run'}</h1></div>
 			{run.session ? <p className="mt-2 text-sm text-muted-foreground">{run.session.status}</p> : null}

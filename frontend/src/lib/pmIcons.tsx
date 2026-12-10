@@ -4,23 +4,6 @@ import type { Priority, Severity, StateType, TaskType } from '@/lib/pmTypes';
 
 type PMIconProps = SVGProps<SVGSVGElement>;
 
-export function ArrowUpDownIcon({ className, ...props }: PMIconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <path d="M7 15L12 20L17 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M7 9L12 4L17 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function ChevronUpIcon({ className, ...props }: PMIconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <path d="M18 15L12 9L6 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function ChevronRightIcon({ className, ...props }: PMIconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
@@ -33,16 +16,6 @@ export function ChevronDownIcon({ className, ...props }: PMIconProps) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
       <path d="M6 9L12 15L18 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function MoreVerticalIcon({ className, ...props }: PMIconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
-      <circle cx="12" cy="12" r="1" fill="currentColor" />
-      <circle cx="12" cy="5" r="1" fill="currentColor" />
-      <circle cx="12" cy="19" r="1" fill="currentColor" />
     </svg>
   );
 }
