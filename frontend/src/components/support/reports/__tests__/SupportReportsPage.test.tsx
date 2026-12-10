@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
+import { act, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupportReportOverview, SupportReportSummary, SupportReportTopic } from '@/lib/supportReportTypes'
@@ -33,9 +33,15 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import type { SupportReportSearch } from '@/lib/supportReportFormat'
 import { SupportReportsPage } from '../SupportReportsPage'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+function Reports({ initial = {} }: { initial?: SupportReportSearch }) {
+  const [search, setSearch] = useState(initial)
+  return <SupportReportsPage search={search} onChange={(changes) => setSearch((current) => ({ ...current, ...changes }))} />
+}
 
 function summary(overrides: Partial<SupportReportSummary> = {}): SupportReportSummary {
   const duration = { count: 0, median_seconds: null, p90_seconds: null }
@@ -103,6 +109,13 @@ describe('SupportReportsPage', () => {
   let container: HTMLDivElement
   let root: Root
 
+  function selectTab(label: string) {
+    const target = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((tab) => tab.textContent === label)
+    expect(target).toBeDefined()
+    act(() => target!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
+    expect(target!.getAttribute('aria-selected')).toBe('true')
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockSLAConversations.mockReturnValue({ data: undefined, isLoading: false, error: null, hasNextPage: false })
@@ -121,7 +134,7 @@ describe('SupportReportsPage', () => {
     try {
       vi.setSystemTime(new Date(2026, 9, 26, 7, 10, 30))
       mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-      act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+      act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
       const endOf = () => new Date((mockOverview.mock.calls.at(-1) as [string, { to: string }])[1].to)
       expect(endOf()).toEqual(new Date(2026, 9, 26, 7, 11))
 
@@ -136,22 +149,25 @@ describe('SupportReportsPage', () => {
 
   it('shows headline metrics, trends, CSAT and teammates', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
 
     const text = container.textContent ?? ''
     expect(text).toContain('New conversations12')
     expect(text).toContain('+20% vs previous period')
-    expect(text).toContain('First response (team)10m')
+    expect(text).toContain('First team response10m')
     expect(text).toContain('−5m vs previous period')
-    expect(text).toContain('AI resolution rate50%')
-    expect(text).toContain('3 confirmed, 1 assumed')
-    expect(text).toContain('4.3 / 5')
-    expect(text).toContain('Great help')
-    expect(text).toContain('Uma One')
-    expect(text).not.toContain('Open now')
-    expect(text).toContain('First response80%4 met · 1 missed')
-    expect(text).toContain('Resolution25%1 met · 3 missed')
     expect(container.querySelectorAll('[data-testid="report-day"]')).toHaveLength(2)
+    expect(text).not.toContain('Uma One')
+    selectTab('Team')
+    expect(container.textContent).toContain('Uma One')
+    selectTab('AI & self-service')
+    expect(container.textContent).toContain('AI resolution rate50%')
+    expect(container.textContent).toContain('3 confirmed, 1 assumed')
+    selectTab('Quality')
+    expect(container.textContent).toContain('4.3 / 5')
+    expect(container.textContent).toContain('Great help')
+    expect(container.textContent).toContain('First response80%4 met · 1 missed')
+    expect(container.textContent).toContain('Resolution25%1 met · 3 missed')
     expect(container.querySelector('a[href="/w/acme/support/c1"]')).not.toBeNull()
 
     const [, params] = mockOverview.mock.calls.at(-1) as [string, { from: string; to: string; mailboxIds: string[] }]
@@ -163,9 +179,10 @@ describe('SupportReportsPage', () => {
 
   it('explains SLA targets and lists the conversations behind a count', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    expect(container.querySelector('button[aria-label="About First team response"]')).not.toBeNull()
+    selectTab('Quality')
     expect(container.querySelector('button[aria-label="About First response"]')).not.toBeNull()
-    expect(container.querySelector('button[aria-label="About First response (team)"]')).not.toBeNull()
     // Empty counts are plain text.
     const buttons = Array.from(container.querySelectorAll('button')).map((button) => button.textContent)
     expect(buttons).toContain('3 missed')
@@ -197,12 +214,13 @@ describe('SupportReportsPage', () => {
 
   it('shows portal self-service only when customers wrote portal requests', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    selectTab('AI & self-service')
     expect(container.textContent).not.toContain('Portal self-service')
 
     const portal_intake = { with_suggestions: 9, opened: 5, submitted_after_opening: 2, likely_deflected: 3, submitted_without_suggestions: 4 }
     mockOverview.mockReturnValue({ data: { ...report, portal_intake }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports key="populated" initial={{ tab: 'ai' }} /></TooltipProvider>))
     const text = container.textContent ?? ''
     expect(text).toContain('Portal self-service')
     expect(text).toContain('Likely answered by an article3')
@@ -213,24 +231,30 @@ describe('SupportReportsPage', () => {
     expect(container.querySelector('a[href="/w/acme/support/coverage"]')).not.toBeNull()
   })
 
-  it('puts the AI agent above the daily chart, followed by topics', () => {
+  it('keeps the active inbox and period when switching reports', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
-    const titles = Array.from(container.querySelectorAll('section')).map((section) => section.firstElementChild?.textContent ?? '')
-    expect(titles.slice(0, 4)).toEqual(['Volume and speed', 'AI agent', 'Conversations per day', 'Topicsby conversation tag'])
+    act(() => root.render(<TooltipProvider><Reports initial={{ period: '7d', inbox: 'mailbox-1' }} /></TooltipProvider>))
+    expect(Array.from(container.querySelectorAll('h2'), (h) => h.textContent)).toEqual(['Volume and speed', 'Conversations per day', 'Channels'])
+    const params = mockOverview.mock.calls.at(-1)?.[1]
+    selectTab('Topics')
+    expect(mockOverview.mock.calls.at(-1)?.[1]).toEqual(params)
+    expect(container.querySelector('a')?.href).toContain('mailbox_ids=mailbox-1')
+    expect(container.querySelector('[aria-label="Period: Last 7 days"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Inbox: Billing"]')).not.toBeNull()
   })
 
   it('shows topics by tag with links to their conversations', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
 
-    const section = Array.from(container.querySelectorAll('section')).find((candidate) => candidate.firstElementChild?.textContent?.startsWith('Topics'))
+    selectTab('Topics')
+    const section = container.querySelector('[role="tabpanel"]')
     const rows = Array.from(section?.querySelectorAll('tbody tr') ?? []).map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent))
     expect(rows).toEqual([
-      ['Billing', '6+50% vs previous period', '50%', '40%', '60%', '15m', '2h', '4.5 (2)'],
-      // Unchanged volume shows no trend; topics without AI or ratings show dashes.
-      ['Login', '5', '42%', '—', '—', '—', '—', '—'],
-      ['No tag', '3+200% vs previous period', '25%', '—', '—', '—', '—', '—'],
+      ['Billing', '6', '+50% vs previous period', '50%', '40%', '60%', '15m', '2h', '4.5 (2)'],
+      // Topics without AI or ratings show dashes.
+      ['Login', '5', 'No change vs previous period', '42%', '—', '—', '—', '—', '—'],
+      ['No tag', '3', '+200% vs previous period', '25%', '—', '—', '—', '—', '—'],
     ])
     expect(container.textContent).toContain('Conversations with several tags count under each tag.')
 
@@ -244,7 +268,8 @@ describe('SupportReportsPage', () => {
   it('collapses long topic lists', () => {
     const many = Array.from({ length: 10 }, (_, index) => topic({ tag_id: `tag-${index}`, name: `Topic ${index}`, conversations_created: 1 }))
     mockOverview.mockReturnValue({ data: { ...report, topics: many }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    selectTab('Topics')
     const topicLinks = () => Array.from(container.querySelectorAll('a')).filter((link) => link.textContent?.startsWith('Topic '))
     expect(topicLinks()).toHaveLength(8)
     const showAll = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Show all 10 topics')
@@ -255,45 +280,63 @@ describe('SupportReportsPage', () => {
   it('shows a day’s numbers in a tooltip on hover', () => {
     Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } })
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     const [firstDay] = container.querySelectorAll('[data-testid="report-day"]')
-    act(() => { firstDay.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    act(() => { firstDay.dispatchEvent(Object.assign(new MouseEvent('pointerover', { bubbles: true }), { pointerType: 'mouse' })) })
     const stats = document.body.querySelector('[data-testid="report-day-stats"]')
     expect(stats?.textContent).toBe('Created3Resolved1Resolved by AI1First response (team)5m')
-    act(() => { firstDay.parentElement?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
+    act(() => { firstDay.parentElement?.dispatchEvent(Object.assign(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }), { pointerType: 'mouse' })) })
     expect(document.body.querySelector('[data-testid="report-day-stats"]')).toBeNull()
   })
 
   it('shows the help assistant only when visitors asked it questions', () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    selectTab('AI & self-service')
     expect(container.textContent).not.toContain('Help assistant')
 
-    const help_assistant = { conversations: 3, questions: 4, answered: 3, handed_off: 1, failed: 0, helpful: 2, not_helpful: 1, unanswered: [{ question: 'Can I get a refund?', asked_at: new Date().toISOString() }] }
+    const help_assistant = { conversations: 3, questions: 4, answered: 3, handed_off: 1, failed: 0, helpful: 2, not_helpful: 1, unanswered: [0, 1].map((daysAgo) => ({ question: 'Can I get a refund?', asked_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString() })) }
     mockOverview.mockReturnValue({ data: { ...report, help_assistant }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports key="populated" initial={{ tab: 'ai' }} /></TooltipProvider>))
     const text = container.textContent ?? ''
     expect(text).toContain('Help assistant3 conversations')
     expect(text).toContain('Answered from the articles75%')
     expect(text).toContain('3 of 4 questions')
     expect(text).toContain('Rated helpful67%')
-    expect(text).toContain('Can I get a refund?')
+    expect(text).toContain('Can I get a refund?2 times')
+    expect(container.querySelectorAll('li')).toHaveLength(1)
   })
 
   it('explains an empty CSAT period', () => {
     const emptySLA = { met: 0, missed: 0, hit_rate: null }
     mockOverview.mockReturnValue({ data: { ...report, summary: summary(), teammates: [], channels: [], topics: [topic({ conversations_created: 2 })], sla: { conversations: 0, first_response: emptySLA, next_response: emptySLA, resolution: emptySLA } }, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    selectTab('Topics')
     expect(container.textContent).toContain('None of the conversations in this period have tags.')
+    selectTab('Quality')
     expect(container.textContent).toContain('No ratings in this period')
     expect(container.querySelector('a[href="/w/acme/settings/support-sla"]')).not.toBeNull()
+    selectTab('Team')
     expect(container.textContent).toContain('No teammate replies or resolutions in this period.')
+  })
+
+  it('sorts teammates by replies and omits the CSAT column when nobody was rated', () => {
+    const first = { ...report.teammates[0], csat_responses: 0, csat_average: null }
+    const teammates = [first, { ...first, user_id: 'u2', name: 'Jo Lane', resolved: 0, replies_sent: 20 }]
+    mockOverview.mockReturnValue({ data: { ...report, teammates } })
+    act(() => root.render(<TooltipProvider><Reports initial={{ tab: 'team' }} /></TooltipProvider>))
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Uma One')
+    const button = Array.from(container.querySelectorAll('th button')).find((item) => item.textContent === 'Replies sent')
+    act(() => (button as HTMLButtonElement).click())
+    expect(container.querySelector('tbody tr')?.textContent).toContain('Jo Lane')
+    expect(container.querySelector('th[aria-sort="descending"]')?.textContent).toContain('Replies sent')
+    expect(container.querySelector('thead')?.textContent).not.toContain('CSAT')
   })
 
   it('offers a retry when the report fails', () => {
     const refetch = vi.fn()
     mockOverview.mockReturnValue({ data: undefined, isLoading: false, isFetching: false, error: new Error('choose a report period of up to one year'), refetch })
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     expect(container.textContent).toContain('The report could not load')
     const retry = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Try again')
     act(() => retry?.click())
@@ -307,7 +350,7 @@ describe('SupportReportsPage', () => {
     const revokeObjectURL = vi.fn()
     Object.assign(URL, { createObjectURL, revokeObjectURL })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    act(() => root.render(<TooltipProvider><SupportReportsPage /></TooltipProvider>))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
     const exportButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Export CSV'))
     await act(async () => { exportButton?.click() })
     expect(mockExport).toHaveBeenCalledWith('ws-1', expect.objectContaining({ mailboxIds: [] }))

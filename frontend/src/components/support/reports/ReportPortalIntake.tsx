@@ -1,4 +1,4 @@
-import { QuietMetricBlock, QuietMetricGrid, QuietSection } from '@/components/design-system/quiet'
+import { ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
 import type { SupportReportPortalIntake } from '@/lib/supportReportTypes'
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
@@ -10,38 +10,34 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
  */
 export function ReportPortalIntake({ intake, workspaceSlug }: { intake: SupportReportPortalIntake; workspaceSlug: string }) {
   return (
-    <QuietSection title="Portal self-service">
-      <QuietMetricGrid>
-        <QuietMetricBlock
-          className="items-start"
+    <ReportSection title="Portal self-service">
+      <ReportMetrics>
+        <ReportMetric
           label="Likely answered by an article"
           value={String(intake.likely_deflected)}
           description="Opened a suggested article and sent no request within 30 minutes"
         />
-        <QuietMetricBlock
-          className="items-start"
+        <ReportMetric
           label="Opened an article"
           value={String(intake.opened)}
           description={`Of ${plural(intake.with_suggestions, 'form', 'forms')} that showed suggestions`}
         />
-        <QuietMetricBlock
-          className="items-start"
+        <ReportMetric
           label="Asked after reading"
           value={String(intake.submitted_after_opening)}
           description="Sent a request after opening an article"
         />
-        <QuietMetricBlock
-          className="items-start"
+        <ReportMetric
           label="Nothing to suggest"
           value={String(intake.submitted_without_suggestions)}
           description={
             <>
               Requests sent when no article matched.{' '}
-              <a className="underline hover:text-quiet-text-primary" href={`/w/${workspaceSlug}/support/coverage`}>Coverage gaps</a> collects them.
+              <a className="underline hover:text-quiet-text-primary" href={`/w/${workspaceSlug}/support/coverage`}>View coverage gaps</a>
             </>
           }
         />
-      </QuietMetricGrid>
-    </QuietSection>
+      </ReportMetrics>
+    </ReportSection>
   )
 }

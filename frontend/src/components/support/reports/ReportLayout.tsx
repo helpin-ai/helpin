@@ -1,0 +1,72 @@
+import type { ComponentProps, ReactNode } from 'react'
+import { Table } from '@/components/ui/table'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { HelpCircleIcon } from '@/lib/icons'
+import type { ReportTrend } from '@/lib/supportReportFormat'
+import { cn } from '@/lib/utils'
+
+export function ReportSection({ title, detail, children }: { title: string; detail?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="min-w-0">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-[17px] font-semibold tracking-[-0.018em] text-quiet-text-primary">{title}</h2>
+        {detail && <div className="text-xs text-quiet-text-tertiary">{detail}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function ReportMetrics({ children, className }: { children: ReactNode; className?: string }) {
+  return <dl className={cn('grid grid-cols-2 gap-x-5 gap-y-6 @2xl:grid-cols-4', className)}>{children}</dl>
+}
+
+export function ReportMetric({ label, value, description, trend, warning }: {
+  label: ReactNode
+  value: ReactNode
+  description?: ReactNode
+  trend?: ReportTrend
+  warning?: boolean
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-sm font-medium text-quiet-text-secondary">{label}</dt>
+      <dd className={cn('mt-1 text-[30px] leading-tight font-semibold tracking-[-0.035em] tabular-nums text-quiet-text-primary', warning && 'text-quiet-accent')}>{value}</dd>
+      {trend && <dd className="mt-1 text-xs tabular-nums"><ReportChange trend={trend} /></dd>}
+      {description && <dd className="mt-1 max-w-64 text-xs leading-relaxed text-quiet-text-tertiary">{description}</dd>}
+    </div>
+  )
+}
+
+export function ReportChange({ trend }: { trend: NonNullable<ReportTrend> }) {
+  return (
+    <span className={cn('text-quiet-text-tertiary', trend.tone === 'positive' && 'text-quiet-positive', trend.tone === 'negative' && 'text-quiet-accent')}>
+      {trend.label}<span className="sr-only"> vs previous period</span>
+    </span>
+  )
+}
+
+export function MetricLabel({ label, definition }: { label: string; definition: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {label}
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" aria-label={`About ${label}`} className="rounded-sm p-0.5 text-quiet-text-tertiary hover:text-quiet-text-primary focus-visible:outline-2">
+            <HelpCircleIcon className="size-3.5" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent aria-label={label} className="text-sm leading-relaxed">{definition}</PopoverContent>
+      </Popover>
+    </span>
+  )
+}
+
+export function ReportTable({ className, ...props }: ComponentProps<typeof Table>) {
+  return (
+    <Table
+      className={cn('tabular-nums @max-2xl:[&_tr>:first-child]:sticky @max-2xl:[&_tr>:first-child]:left-0 @max-2xl:[&_tr>:first-child]:z-1 @max-2xl:[&_tr>:first-child]:bg-quiet-surface dark:@max-2xl:[&_tr>:first-child]:bg-sidebar [&_th]:h-9 [&_th]:border-quiet-divider-strong [&_th]:text-xs [&_th]:text-quiet-text-secondary [&_td]:border-0 [&_td]:py-2.5 [&_tr>:first-child]:pl-0 [&_tr>:last-child]:pr-1', className)}
+      {...props}
+    />
+  )
+}

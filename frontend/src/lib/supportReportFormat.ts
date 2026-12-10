@@ -10,6 +10,28 @@ export const SUPPORT_REPORT_RANGE_OPTIONS: { value: SupportReportRangePreset; la
   { value: 'month', label: 'This month' },
 ]
 
+export const SUPPORT_REPORT_TABS = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'topics', label: 'Topics' },
+  { value: 'ai', label: 'AI & self-service' },
+  { value: 'team', label: 'Team' },
+  { value: 'quality', label: 'Quality' },
+] as const
+
+export interface SupportReportSearch {
+  tab?: typeof SUPPORT_REPORT_TABS[number]['value']
+  period?: SupportReportRangePreset
+  inbox?: string
+}
+
+export function parseSupportReportSearch(search: Record<string, unknown>): SupportReportSearch {
+  return {
+    tab: SUPPORT_REPORT_TABS.find(({ value }) => value === search.tab)?.value,
+    period: SUPPORT_REPORT_RANGE_OPTIONS.find(({ value }) => value === search.period)?.value,
+    inbox: typeof search.inbox === 'string' && search.inbox.trim() ? search.inbox : undefined,
+  }
+}
+
 function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }

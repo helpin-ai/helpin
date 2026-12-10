@@ -1,0 +1,172 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { describeReportTrend, formatReportPercent, formatReportRating } from '@/lib/supportReportFormat'
+import type { SupportReportOverview, SupportReportParams, SupportReportSLAMetric } from '@/lib/supportReportTypes'
+import { SUPPORT_SLA_METRIC_LABELS } from '@/lib/supportSLA'
+import { cn, timeAgo } from '@/lib/utils'
+import { MetricLabel, ReportChange, ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
+import { ReportSLAConversationsSheet, type ReportSLATarget } from './ReportSLAConversationsSheet'
+
+const COLLAPSED_COMMENTS = 6
+
+const SLA_TARGETS: { metric: SupportReportSLAMetric; definition: string }[] = [
+  {
+    metric: 'first_response',
+    definition:
+      'From the customer’s first message to the first teammate reply. When the AI answered first, the clock starts at the handoff to the team. It follows the policy’s business hours and excludes time the AI held the conversation.',
+  },
+  {
+    metric: 'next_response',
+    definition:
+      'After a teammate reply, each new customer message must get a teammate reply within the target. A conversation counts as missed if any of those replies was late.',
+  },
+  {
+    metric: 'resolution',
+    definition:
+      'From the customer’s first message, or the handoff, to resolution. Time waiting on the customer or snoozed does not count when the policy pauses while waiting.',
+  },
+]
+
+/** A count that opens the conversations behind it, plain text when empty. */
+function SLACountButton({ count, word, label, onClick }: { count: number; word: string; label: string; onClick: () => void }) {
+  if (count === 0) return <span>0 {word}</span>
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Show ${count} ${count === 1 ? 'conversation' : 'conversations'}: ${label}`}
+      className="rounded-sm underline decoration-quiet-field underline-offset-2 hover:text-quiet-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-quiet-text-primary"
+    >
+      {count.toLocaleString()} {word}
+    </button>
+  )
+}
+
+const RATING_LABELS = ['Very unsatisfied', 'Unsatisfied', 'Neutral', 'Satisfied', 'Very satisfied']
+
+function CsatDistribution({ distribution }: { distribution: SupportReportOverview['csat']['distribution'] }) {
+  const total = distribution.reduce((sum, count) => sum + count, 0)
+  return (
+    <div className="space-y-1.5">
+      {[...distribution].map((count, index) => ({ count, rating: index + 1 })).reverse().map(({ count, rating }) => (
+        <div key={rating} className="flex items-center gap-3 text-sm">
+          <span className="w-36 shrink-0 whitespace-nowrap text-quiet-text-tertiary">{rating} · {RATING_LABELS[rating - 1]}</span>
+          <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-quiet-divider-light">
+            <div
+              className={cn('h-full rounded-full', rating >= 4 ? 'bg-emerald-500/80' : rating === 3 ? 'bg-amber-400/80' : 'bg-red-500/70')}
+              style={{ width: total ? `${(count / total) * 100}%` : 0 }}
+            />
+          </div>
+          <span className="w-8 shrink-0 text-right tabular-nums text-quiet-text-secondary">{count}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function ReportQuality({ report, workspaceId, workspaceSlug, params }: {
+  report: SupportReportOverview
+  workspaceId: string
+  workspaceSlug: string
+  params: SupportReportParams
+}) {
+  const { summary, previous } = report
+  const trend = describeReportTrend(summary.csat_average, previous.csat_average, { better: 'up', kind: 'rating' })
+  const [showAllComments, setShowAllComments] = useState(false)
+  // Freeze the drill-down period while the overview continues refreshing.
+  const [slaTarget, setSlaTarget] = useState<(ReportSLATarget & { params: SupportReportParams }) | null>(null)
+
+  return (
+    <>
+      <ReportSection title="Customer satisfaction" detail={summary.csat_responses ? `${summary.csat_responses} ratings` : undefined}>
+        {summary.csat_responses === 0 ? (
+          <p className="text-sm text-quiet-text-tertiary">
+            No ratings in this period. Customers can rate resolved conversations when CSAT surveys are enabled in Chat widget settings.
+          </p>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
+                <div>
+                  <div className="text-[28px] font-semibold tracking-[-0.02em] text-quiet-text-primary">{formatReportRating(summary.csat_average)}<span className="text-base font-normal text-quiet-text-tertiary"> / 5</span></div>
+                  <div className="text-[12px] text-quiet-text-tertiary">
+                    {formatReportPercent(summary.csat_positive_rate)} rated 4 or 5 ·{' '}
+                    {trend ? <><ReportChange trend={trend} /> <span aria-hidden="true">vs previous period</span></> : 'No previous data'}
+                  </div>
+                </div>
+                <div className="text-sm text-quiet-text-tertiary">
+                  <div>Resolved by AI <strong className="font-semibold text-quiet-text-primary">{formatReportRating(report.csat.ai_average)}</strong> ({report.csat.ai_responses})</div>
+                  <div>Resolved by team <strong className="font-semibold text-quiet-text-primary">{formatReportRating(report.csat.human_average)}</strong> ({report.csat.human_responses})</div>
+                </div>
+              </div>
+              <CsatDistribution distribution={report.csat.distribution} />
+            </div>
+            <div className="min-w-0">
+              <div className="mb-2 text-sm font-semibold text-quiet-text-primary">Recent comments</div>
+              {report.csat.recent_comments.length === 0 ? (
+                <p className="text-sm text-quiet-text-tertiary">No comments yet.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {(showAllComments ? report.csat.recent_comments : report.csat.recent_comments.slice(0, COLLAPSED_COMMENTS)).map((comment) => (
+                    <li key={comment.conversation_id} className="py-2.5">
+                      <div className="flex items-center gap-2 text-[12px] text-quiet-text-tertiary">
+                        <span className={cn('font-semibold tabular-nums', comment.rating >= 4 ? 'text-emerald-600 dark:text-emerald-400' : comment.rating <= 2 ? 'text-red-600 dark:text-red-400' : 'text-amber-600')}>{comment.rating}/5</span>
+                        <a className="min-w-0 truncate hover:text-quiet-text-primary hover:underline" href={`/w/${workspaceSlug}/support/${comment.conversation_id}`}>
+                          #{comment.display_id} {comment.subject}
+                        </a>
+                        <span className="ml-auto shrink-0">{timeAgo(comment.submitted_at)}</span>
+                      </div>
+                      <p className="mt-1 text-sm leading-relaxed text-quiet-text-secondary [overflow-wrap:anywhere]">{comment.comment}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {report.csat.recent_comments.length > COLLAPSED_COMMENTS ? (
+                <Button variant="link" size="sm" className="h-auto px-0" onClick={() => setShowAllComments((value) => !value)}>
+                  {showAllComments ? 'Show fewer' : `Show all ${report.csat.recent_comments.length} comments`}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        )}
+      </ReportSection>
+
+      <ReportSection title="SLA targets" detail={report.sla.conversations ? `${report.sla.conversations} conversations` : undefined}>
+        {report.sla.conversations === 0 ? (
+          <p className="text-sm text-quiet-text-tertiary">
+            No conversations in this period had SLA targets. Set them up in <a className="underline hover:text-quiet-text-primary" href={`/w/${workspaceSlug}/settings/support-sla`}>SLA policies</a>.
+          </p>
+        ) : (
+          <ReportMetrics className="@2xl:grid-cols-3">
+            {SLA_TARGETS.map(({ metric, definition }) => {
+              const target = report.sla[metric]
+              const label = SUPPORT_SLA_METRIC_LABELS[metric]
+              return (
+                <ReportMetric
+                  key={metric}
+                  label={<MetricLabel label={label} definition={definition} />}
+                  value={formatReportPercent(target.hit_rate)}
+                  warning={target.hit_rate !== null && target.hit_rate < 0.8}
+                  description={
+                    <>
+                      <SLACountButton count={target.met} word="met" label={`${label} met`} onClick={() => setSlaTarget({ metric, outcome: 'achieved', params })} />
+                      {' · '}
+                      <SLACountButton count={target.missed} word="missed" label={`${label} missed`} onClick={() => setSlaTarget({ metric, outcome: 'breached', params })} />
+                    </>
+                  }
+                />
+              )
+            })}
+          </ReportMetrics>
+        )}
+      </ReportSection>
+      <ReportSLAConversationsSheet
+        workspaceId={workspaceId}
+        workspaceSlug={workspaceSlug}
+        params={slaTarget?.params ?? params}
+        target={slaTarget && { metric: slaTarget.metric, outcome: slaTarget.outcome }}
+        onClose={() => setSlaTarget(null)}
+      />
+    </>
+  )
+}

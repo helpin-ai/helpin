@@ -1,0 +1,47 @@
+import { describeReportTrend, formatReportDuration, formatReportPercent } from '@/lib/supportReportFormat'
+import type { SupportReportOverview } from '@/lib/supportReportTypes'
+import { ReportHelpAssistant } from './ReportHelpAssistant'
+import { ReportPortalIntake } from './ReportPortalIntake'
+import { ReportChange, ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
+
+export function ReportAI({ report, workspaceSlug, filteredInbox }: { report: SupportReportOverview; workspaceSlug: string; filteredInbox: boolean }) {
+  const { summary, previous } = report
+  const involved = summary.ai_involved.toLocaleString()
+  const resolutionTrend = describeReportTrend(summary.ai_resolution_rate, previous.ai_resolution_rate, { better: 'up', kind: 'rate' })
+
+  return (
+    <>
+      <ReportSection title="Inbox AI agent">
+        <ReportMetrics>
+          <ReportMetric
+            label="AI involvement"
+            value={formatReportPercent(summary.ai_involvement_rate)}
+            description={`${involved} of ${summary.conversations_created.toLocaleString()} new conversations`}
+          />
+          <ReportMetric
+            label="AI resolution rate"
+            value={formatReportPercent(summary.ai_resolution_rate)}
+            description={<>
+              {summary.ai_resolved.toLocaleString()} of {involved} AI conversations
+              {summary.ai_resolved > 0 && <span className="block">{summary.ai_resolved_confirmed.toLocaleString()} confirmed, {summary.ai_resolved_assumed.toLocaleString()} assumed</span>}
+              {resolutionTrend && <span className="block"><ReportChange trend={resolutionTrend} /> <span aria-hidden="true">vs previous period</span></span>}
+            </>}
+          />
+          <ReportMetric
+            label="Handed to the team"
+            value={formatReportPercent(summary.ai_handoff_rate)}
+            description={`${summary.ai_handoffs.toLocaleString()} of ${involved} AI conversations`}
+          />
+          <ReportMetric
+            label="First response"
+            value={formatReportDuration(summary.first_response.median_seconds)}
+            description="Median across AI and team replies"
+          />
+        </ReportMetrics>
+      </ReportSection>
+      {report.help_assistant && <ReportHelpAssistant assistant={report.help_assistant} workspaceSlug={workspaceSlug} />}
+      {report.portal_intake && <ReportPortalIntake intake={report.portal_intake} workspaceSlug={workspaceSlug} />}
+      {filteredInbox && <p className="text-sm text-quiet-text-tertiary">Select All inboxes to include help assistant and portal activity.</p>}
+    </>
+  )
+}
