@@ -67,11 +67,23 @@ func migrateOneWorkspace(db *gorm.DB, w struct {
 			return fmt.Errorf("create org for workspace %s: %w", w.ID, err)
 		}
 
-		// Add all workspace members as org members (preserving owner role).
+		// Ensure the workspace owner is always an owner of the new organization.
+		if err := tx.Exec(
+			`INSERT INTO organization_members (organization_id, user_id, role)
+			 VALUES (?, ?, 'owner')
+			 ON CONFLICT (organization_id, user_id) DO NOTHING`,
+			orgID, w.OwnerID,
+		).Error; err != nil {
+			return fmt.Errorf("add org owner for workspace %s: %w", w.ID, err)
+		}
+
+		// Add active workspace members with a user account as org members (preserving owner role).
+		// Pending and revoked invites can have NULL user_id, and revoked members must not gain org access.
 		if err := tx.Exec(
 			`INSERT INTO organization_members (organization_id, user_id, role)
 			 SELECT ?, user_id, CASE WHEN role = 'owner' THEN 'owner' ELSE 'member' END
-			 FROM workspace_members WHERE workspace_id = ?
+			 FROM workspace_members
+			 WHERE workspace_id = ? AND user_id IS NOT NULL AND status = 'active'
 			 ON CONFLICT (organization_id, user_id) DO NOTHING`,
 			orgID, w.ID,
 		).Error; err != nil {
