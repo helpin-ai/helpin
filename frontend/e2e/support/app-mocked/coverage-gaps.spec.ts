@@ -52,7 +52,7 @@ test("gap starts with the reason and one action, with sources on demand", async 
   await sourcesControl.focus();
   await sourcesControl.press("Enter");
   await expect(
-    page.getByText("Showing the latest 1 of 9 evidence records."),
+    page.getByText(`Showing the latest 1 of ${COVERAGE_GAP.conversations_all} conversations.`),
   ).toBeVisible();
   await expect(findings.getByRole("paragraph").filter({ hasText: COVERAGE_GAP.evidence[0].excerpt })).toBeVisible();
   await findings.getByText("Analysis details", { exact: true }).click();
