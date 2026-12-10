@@ -171,5 +171,17 @@ export interface SupportReportHelpAssistant {
   failed: number
   helpful: number
   not_helpful: number
-  unanswered: { question: string; asked_at: string }[]
+  unanswered: SupportReportUnansweredQuestion[]
+  unanswered_next_cursor?: string
+}
+
+export interface SupportReportUnansweredQuestion {
+  question: string
+  asked_at: string
+  count?: number
+}
+
+export interface SupportReportUnansweredPage {
+  data: SupportReportUnansweredQuestion[]
+  next_cursor?: string
 }

@@ -24,6 +24,18 @@ export function useSupportReportOverview(workspaceId: string, params: SupportRep
   })
 }
 
+/** The overview already contains the first page. Fetch older questions on demand. */
+export function useOlderUnansweredQuestions(workspaceId: string, params: SupportReportParams, cursor?: string) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.support.reportUnansweredQuestions(workspaceId, params, cursor ?? ''),
+    queryFn: ({ pageParam }) => supportReportsService.unansweredQuestions(workspaceId, params, pageParam).then(unwrap),
+    initialPageParam: cursor ?? '',
+    getNextPageParam: (last) => last.next_cursor,
+    enabled: Boolean(workspaceId && cursor),
+    staleTime: 60_000,
+  })
+}
+
 /** Pages through the conversations behind one SLA report count. */
 export function useSupportReportSLAConversations(
   workspaceId: string,

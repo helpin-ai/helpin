@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -392,6 +393,63 @@ func TestHelpAssistantCommandGate(t *testing.T) {
 	runtimeMeta.RunID = "run_runtime_1"
 	if _, err := commands.Execute(ctx, runtimeMeta, "help.send_answer", json.RawMessage(`{"answer":"Open Reports.","citations":["chunk-1"]}`)); err != nil {
 		t.Fatalf("answer with the runtime's run id: %v", err)
+	}
+}
+
+func TestHelpAssistantUnansweredQuestionsAcrossPages(t *testing.T) {
+	ctx := context.Background()
+	db, _, _, _ := helpToolsFixture(t, model.HelpcenterAudiencePublic)
+	from := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	addTurn := func(workspace, question, status string, asked time.Time) {
+		t.Helper()
+		mustExec(t, db, `INSERT INTO help_assistant_messages (workspace_id, session_id, role, content, status, created_at) VALUES
+			(?, ?, 'user', ?, 'answered', ?), (?, ?, 'assistant', '', ?, ?)`,
+			workspace, question, question, asked, workspace, question, status, asked)
+	}
+	for i := 1; i <= 12; i++ {
+		// Tied timestamps exercise the ID tie-breaker at page boundaries.
+		addTurn(audienceWorkspaceID, fmt.Sprintf("Question %d", i), "handed_off", from.Add(time.Hour))
+	}
+	addTurn(audienceWorkspaceID, "Question 2", "handed_off", from.Add(2*time.Hour))
+	addTurn(audienceWorkspaceID, "Question 2", "handed_off", from.Add(-time.Hour))
+	addTurn(audienceWorkspaceID, "Outside period", "handed_off", to)
+	addTurn(audienceWorkspaceID, "Answered", "answered", from)
+	addTurn(audienceWorkspaceID, "Failed", "failed", from)
+	addTurn("other-workspace", "Other workspace", "handed_off", from)
+	repo := repository.NewSupportConversationRepository(db)
+	first, err := repo.ReportHelpAssistant(ctx, audienceWorkspaceID, from, to)
+	if err != nil || first == nil || len(first.Unanswered) != 5 || first.UnansweredNextCursor == "" {
+		t.Fatalf("first page %+v, error %v", first, err)
+	}
+	if q := first.Unanswered[0]; q.Question != "Question 2" || q.Count != 2 || !q.AskedAt.Equal(from.Add(2*time.Hour)) {
+		t.Fatalf("repeated question %+v", q)
+	}
+	service := NewSupportReportService(repo)
+	req := model.SupportReportRequest{WorkspaceID: audienceWorkspaceID, From: from, To: to}
+	second, err := service.UnansweredQuestions(ctx, req, first.UnansweredNextCursor)
+	if err != nil || len(second.Data) != 5 || second.NextCursor == "" {
+		t.Fatalf("second page %+v, error %v", second, err)
+	}
+	last, err := service.UnansweredQuestions(ctx, req, second.NextCursor)
+	if err != nil || len(last.Data) != 2 || last.NextCursor != "" {
+		t.Fatalf("last page %+v, error %v", last, err)
+	}
+	seen := map[string]bool{}
+	for _, rows := range [][]model.SupportReportUnansweredQuestion{first.Unanswered, second.Data, last.Data} {
+		for _, q := range rows {
+			seen[q.Question] = true
+		}
+	}
+	for i := 1; i <= 12; i++ {
+		if !seen[fmt.Sprintf("Question %d", i)] {
+			t.Fatalf("missing question %d: %+v", i, seen)
+		}
+	}
+	req.MailboxIDs = []string{"shared"}
+	filtered, err := service.UnansweredQuestions(ctx, req, "")
+	if err != nil || len(filtered.Data) != 0 {
+		t.Fatalf("filtered inbox %+v, error %v", filtered, err)
 	}
 }
 

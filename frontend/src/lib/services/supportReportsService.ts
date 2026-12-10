@@ -6,6 +6,7 @@ import type {
   SupportReportSLAConversationsPage,
   SupportReportSLAMetric,
   SupportReportSLAOutcome,
+  SupportReportUnansweredPage,
 } from '../supportReportTypes'
 
 function reportQuery(wsId: string, params: SupportReportParams): string {
@@ -17,6 +18,9 @@ function reportQuery(wsId: string, params: SupportReportParams): string {
 export const supportReportsService = {
   overview: (wsId: string, params: SupportReportParams) =>
     api.get<SupportReportOverview>(`/support/reports/overview?${reportQuery(wsId, params)}`),
+
+  unansweredQuestions: (wsId: string, params: SupportReportParams, cursor: string) =>
+    api.get<SupportReportUnansweredPage>(`/support/reports/unanswered-questions?${reportQuery(wsId, params)}&${new URLSearchParams({ cursor })}`),
 
   slaConversations: (wsId: string, params: SupportReportParams, metric: SupportReportSLAMetric, outcome: SupportReportSLAOutcome, page: number) =>
     api.get<SupportReportSLAConversationsPage>(

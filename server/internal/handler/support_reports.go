@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/service"
@@ -74,6 +76,29 @@ func (h *SupportReportsHandler) Overview(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, overview)
+}
+
+// UnansweredQuestions lists the next page of unanswered help assistant questions.
+func (h *SupportReportsHandler) UnansweredQuestions(w http.ResponseWriter, r *http.Request) {
+	req, err := supportReportRequestFromQuery(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cursor := r.URL.Query().Get("cursor")
+	if cursor != "" {
+		if _, err := uuid.Parse(cursor); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid question cursor")
+			return
+		}
+	}
+	result, err := h.reports.UnansweredQuestions(r.Context(), req, cursor)
+	if err != nil {
+		writeSupportReportError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, result)
 }
 
 // SLAConversations handles GET /api/support/reports/sla/conversations: the

@@ -472,8 +472,7 @@ func (r *SupportConversationRepository) ReportPortalIntake(ctx context.Context, 
 	}, nil
 }
 
-// helpAssistantUnansweredLimit is how many unanswered questions a report lists.
-const helpAssistantUnansweredLimit = 5
+const helpAssistantUnansweredPageSize = 5
 
 // ReportHelpAssistant summarizes help assistant questions asked in [from, to).
 // It returns nil when no question was asked.
@@ -504,22 +503,47 @@ func (r *SupportConversationRepository) ReportHelpAssistant(ctx context.Context,
 		Conversations: row.Conversations, Questions: row.Questions, Answered: row.Answered, HandedOff: row.HandedOff,
 		Failed: row.Failed, Helpful: row.Helpful, NotHelpful: row.NotHelpful, Unanswered: []model.SupportReportUnansweredQuestion{},
 	}
-	var handedOff []model.HelpAssistantMessage
-	if err := r.db.WithContext(ctx).Where("workspace_id = ? AND role = ? AND status = ? AND created_at >= ? AND created_at < ?",
-		workspaceID, model.HelpAssistantRoleAssistant, model.HelpAssistantStatusHandedOff, from, to).
-		Order("created_at DESC").Limit(helpAssistantUnansweredLimit).Find(&handedOff).Error; err != nil {
+	if row.HandedOff == 0 {
+		return report, nil
+	}
+	page, err := r.ReportUnansweredQuestions(ctx, workspaceID, from, to, "")
+	if err != nil {
 		return nil, err
 	}
-	for _, answer := range handedOff {
-		var question model.HelpAssistantMessage
-		err := r.db.WithContext(ctx).Where("session_id = ? AND role = ? AND created_at <= ?", answer.SessionID, model.HelpAssistantRoleUser, answer.CreatedAt).
-			Order("created_at DESC").Limit(1).Find(&question).Error
-		if err != nil {
-			return nil, err
-		}
-		if question.ID != "" {
-			report.Unanswered = append(report.Unanswered, model.SupportReportUnansweredQuestion{Question: question.Content, AskedAt: question.CreatedAt})
-		}
-	}
+	report.Unanswered, report.UnansweredNextCursor = page.Data, page.NextCursor
 	return report, nil
+}
+
+// ReportUnansweredQuestions groups repeated visitor questions across the period
+// before paging, so every displayed count covers the same time range.
+func (r *SupportConversationRepository) ReportUnansweredQuestions(ctx context.Context, workspaceID string, from, to time.Time, cursor string) (*model.SupportReportUnansweredPage, error) {
+	query := `WITH questions AS (
+		SELECT q.id, TRIM(q.content) AS question, q.created_at AS asked_at,
+			COUNT(*) OVER (PARTITION BY TRIM(q.content)) AS count,
+			ROW_NUMBER() OVER (PARTITION BY TRIM(q.content) ORDER BY q.created_at DESC, q.id DESC) AS position
+		FROM help_assistant_messages a
+		JOIN help_assistant_messages q ON q.id = (
+			SELECT u.id FROM help_assistant_messages u
+			WHERE u.workspace_id = a.workspace_id AND u.session_id = a.session_id
+				AND u.role = 'user' AND u.created_at <= a.created_at
+			ORDER BY u.created_at DESC, u.id DESC LIMIT 1
+		)
+		WHERE a.workspace_id = ? AND a.role = 'assistant' AND a.status = 'handed_off'
+			AND a.created_at >= ? AND a.created_at < ? AND q.created_at >= ?
+	) SELECT id, question, asked_at, count FROM questions WHERE position = 1`
+	args := []any{workspaceID, from, to, from}
+	if cursor != "" {
+		query += ` AND (asked_at, id) < (SELECT created_at, id FROM help_assistant_messages WHERE workspace_id = ? AND id = ?)`
+		args = append(args, workspaceID, cursor)
+	}
+	query += ` ORDER BY asked_at DESC, id DESC LIMIT ?`
+	page := &model.SupportReportUnansweredPage{Data: []model.SupportReportUnansweredQuestion{}}
+	if err := r.db.WithContext(ctx).Raw(query, append(args, helpAssistantUnansweredPageSize+1)...).Scan(&page.Data).Error; err != nil {
+		return nil, err
+	}
+	if len(page.Data) > helpAssistantUnansweredPageSize {
+		page.Data = page.Data[:helpAssistantUnansweredPageSize]
+		page.NextCursor = page.Data[len(page.Data)-1].ID
+	}
+	return page, nil
 }

@@ -472,6 +472,7 @@
 /api/support/reports/conversations.csv
 /api/support/reports/overview
 /api/support/reports/sla/conversations
+/api/support/reports/unanswered-questions
 /api/support/request-types
 /api/support/sla-companies/{companyId}
 /api/support/sla-policies

@@ -1,10 +1,11 @@
 import { describeReportTrend, formatReportDuration, formatReportPercent } from '@/lib/supportReportFormat'
 import type { SupportReportOverview } from '@/lib/supportReportTypes'
 import { ReportHelpAssistant } from './ReportHelpAssistant'
+import { ReportUnansweredQuestions } from './ReportUnansweredQuestions'
 import { ReportPortalIntake } from './ReportPortalIntake'
 import { MetricLabel, ReportChange, ReportMetric, ReportMetrics, ReportSection } from './ReportLayout'
 
-export function ReportAI({ report, workspaceSlug, filteredInbox }: { report: SupportReportOverview; workspaceSlug: string; filteredInbox: boolean }) {
+export function ReportAI({ report, workspaceId, workspaceSlug, filteredInbox }: { report: SupportReportOverview; workspaceId: string; workspaceSlug: string; filteredInbox: boolean }) {
   const { summary, previous } = report
   const involved = summary.ai_involved.toLocaleString()
   const resolutionTrend = describeReportTrend(summary.ai_resolution_rate, previous.ai_resolution_rate, { better: 'up', kind: 'rate' })
@@ -42,6 +43,9 @@ export function ReportAI({ report, workspaceSlug, filteredInbox }: { report: Sup
       {report.help_assistant && <ReportHelpAssistant assistant={report.help_assistant} workspaceSlug={workspaceSlug} />}
       {report.portal_intake && <ReportPortalIntake intake={report.portal_intake} workspaceSlug={workspaceSlug} />}
       {filteredInbox && <p className="text-sm text-quiet-text-tertiary">Select All inboxes to include help assistant and portal activity.</p>}
+      {!filteredInbox && !!report.help_assistant?.unanswered.length && (
+        <ReportUnansweredQuestions key={`${workspaceId}:${report.range.from}`} workspaceId={workspaceId} assistant={report.help_assistant} range={report.range} />
+      )}
     </>
   )
 }

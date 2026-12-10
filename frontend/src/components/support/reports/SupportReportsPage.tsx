@@ -128,7 +128,7 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
                   <ReportTopicsTable topics={report.topics} totalCreated={report.summary.conversations_created} workspaceSlug={workspaceSlug} searchFilters={searchFilters} />
                 </ReportSection>
               )}
-              {tab === 'ai' && <ReportAI report={report} workspaceSlug={workspaceSlug} filteredInbox={inbox !== ALL_INBOXES} />}
+              {tab === 'ai' && <ReportAI report={report} workspaceId={workspaceId} workspaceSlug={workspaceSlug} filteredInbox={inbox !== ALL_INBOXES} />}
               {tab === 'team' && <ReportTeam teammates={report.teammates} />}
               {tab === 'quality' && <ReportQuality report={report} workspaceId={workspaceId} workspaceSlug={workspaceSlug} params={params} />}
             </>

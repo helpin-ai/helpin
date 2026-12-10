@@ -7,6 +7,7 @@ import type { SupportReportOverview, SupportReportSummary, SupportReportTopic } 
 const mockOverview = vi.fn()
 const mockExport = vi.fn()
 const mockSLAConversations = vi.fn()
+const mockOlderQuestions = vi.fn()
 
 vi.mock('@/hooks/queries/useSupport', () => ({
   useInboxScopes: () => ({
@@ -15,6 +16,7 @@ vi.mock('@/hooks/queries/useSupport', () => ({
 }))
 vi.mock('@/hooks/queries/useSupportReports', () => ({
   useSupportReportOverview: (...args: unknown[]) => mockOverview(...args),
+  useOlderUnansweredQuestions: (...args: unknown[]) => mockOlderQuestions(...args),
   useSupportReportSLAConversations: (...args: unknown[]) => mockSLAConversations(...args),
 }))
 vi.mock('@/lib/services/supportReportsService', () => ({
@@ -118,6 +120,7 @@ describe('SupportReportsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mockOlderQuestions.mockReturnValue({})
     mockSLAConversations.mockReturnValue({ data: undefined, isLoading: false, error: null, hasNextPage: false })
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -321,6 +324,38 @@ describe('SupportReportsPage', () => {
     expect(text).toContain('Rated helpful67%')
     expect(text).toContain('Can I get a refund?2 times')
     expect(container.querySelectorAll('li')).toHaveLength(1)
+  })
+
+  it('shows older unanswered questions after portal activity and keeps the expanded period fixed', () => {
+    const data = {
+      ...report,
+      portal_intake: { with_suggestions: 2, opened: 1, submitted_after_opening: 0, likely_deflected: 1, submitted_without_suggestions: 0 },
+      help_assistant: {
+        conversations: 10, questions: 11, answered: 0, handed_off: 11, failed: 0, helpful: 0, not_helpful: 0,
+        unanswered: Array.from({ length: 5 }, (_, i) => ({ question: `Question ${i + 1}`, asked_at: report.range.to, count: i === 0 ? 3 : 1 })),
+        unanswered_next_cursor: 'first-cursor',
+      },
+    }
+    mockOverview.mockReturnValue({ data })
+    const fetchNextPage = vi.fn()
+    mockOlderQuestions.mockImplementation((_id, _params, cursor) => cursor ? {
+      data: { pages: [{ data: [{ question: 'Older question', asked_at: report.range.from, count: 4 }] }] },
+      hasNextPage: true, fetchNextPage,
+    } : {})
+    act(() => root.render(<TooltipProvider><Reports initial={{ tab: 'ai' }} /></TooltipProvider>))
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)!
+    expect(Array.from(container.querySelectorAll('h2'), (h) => h.textContent).slice(-2)).toEqual(['Portal self-service', 'Unanswered questions'])
+    expect(container.querySelectorAll('li')).toHaveLength(5)
+    act(() => button('Show more').click())
+    expect(container.querySelectorAll('li')).toHaveLength(6)
+    expect(container.textContent).toContain('Older question4 times')
+    mockOverview.mockReturnValue({ data: { ...data, range: { ...data.range, to: '2026-10-08T00:01:00Z' } } })
+    act(() => root.render(<TooltipProvider><Reports initial={{ tab: 'ai' }} /></TooltipProvider>))
+    expect(mockOlderQuestions).toHaveBeenLastCalledWith('ws-1', expect.objectContaining({ to: report.range.to }), 'first-cursor')
+    act(() => button('Show more').click())
+    expect(fetchNextPage).toHaveBeenCalledOnce()
+    act(() => button('Show fewer').click())
+    expect(container.querySelectorAll('li')).toHaveLength(5)
   })
 
   it('explains an empty CSAT period', () => {

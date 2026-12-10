@@ -202,14 +202,22 @@ type SupportReportHelpAssistant struct {
 	Failed     int `json:"failed"`
 	Helpful    int `json:"helpful"`
 	NotHelpful int `json:"not_helpful"`
-	// Unanswered lists the latest questions the articles did not answer.
-	Unanswered []SupportReportUnansweredQuestion `json:"unanswered"`
+	// Unanswered is the first page of distinct questions the articles did not answer.
+	Unanswered           []SupportReportUnansweredQuestion `json:"unanswered"`
+	UnansweredNextCursor string                            `json:"unanswered_next_cursor,omitempty"`
 }
 
 // SupportReportUnansweredQuestion is a question the help articles did not answer.
 type SupportReportUnansweredQuestion struct {
+	ID       string    `json:"-"`
 	Question string    `json:"question"`
 	AskedAt  time.Time `json:"asked_at"`
+	Count    int       `json:"count"`
+}
+
+type SupportReportUnansweredPage struct {
+	Data       []SupportReportUnansweredQuestion `json:"data"`
+	NextCursor string                            `json:"next_cursor,omitempty"`
 }
 
 type SupportReportPortalIntake struct {
