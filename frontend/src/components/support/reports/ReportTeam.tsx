@@ -29,7 +29,7 @@ export function ReportTeam({ teammates }: { teammates: SupportReportTeammate[] }
       {teammates.length === 0 ? (
         <p className="text-sm text-quiet-text-tertiary">No teammate replies or resolutions in this period.</p>
       ) : (
-        <ReportTable aria-label="Teammate activity" className="max-w-5xl">
+        <ReportTable aria-label="Teammate activity">
           <ReportSortHeader columns={visibleColumns} sort={sort} onSort={onSort} />
           <TableBody>
             {sortedRows.map((teammate) => (

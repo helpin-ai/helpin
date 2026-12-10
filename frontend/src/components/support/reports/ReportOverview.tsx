@@ -43,15 +43,15 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
         {channels.length === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">No conversations in this period.</p>
         ) : (
-          <ReportTable aria-label="Conversations by channel" className="w-auto">
+          <ReportTable aria-label="Conversations by channel" className="@max-2xl:[&_tr>:first-child]:whitespace-normal [&_tr>:last-child]:pr-0">
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" className="min-w-28 @2xl:min-w-48">Channel</TableHead>
+                <TableHead scope="col">Channel</TableHead>
                 <TableHead scope="col">New</TableHead>
                 <ReportShareHead of="all new conversations" />
-                <TableHead scope="col" className="min-w-24 @2xl:min-w-28">Resolved</TableHead>
+                <TableHead scope="col" className="@2xl:min-w-28">Resolved</TableHead>
                 <ReportShareHead of="all resolved conversations" />
-                <TableHead><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
+                <TableHead scope="col" className="@max-2xl:whitespace-normal @max-2xl:[&_button]:max-w-20"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
