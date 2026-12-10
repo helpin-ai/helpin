@@ -58,7 +58,7 @@ const ChannelIcon = memo(function ChannelIcon({ source }: { source?: TicketSourc
 
 const TypingDotsPill = memo(function TypingDotsPill() {
   return (
-    <span className="inline-flex items-center gap-0.5 rounded-full bg-foreground/10 px-2 py-0.5">
+    <span className="inline-flex items-center gap-0.5 rounded-full bg-foreground/10 px-2 py-1">
       <span className="h-1 w-1 rounded-full bg-foreground/50 animate-bounce [animation-delay:0ms]" />
       <span className="h-1 w-1 rounded-full bg-foreground/50 animate-bounce [animation-delay:150ms]" />
       <span className="h-1 w-1 rounded-full bg-foreground/50 animate-bounce [animation-delay:300ms]" />
