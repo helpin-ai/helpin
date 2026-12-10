@@ -88,7 +88,7 @@ export const BoardCategoryColumn = memo(function BoardCategoryColumn({ column, s
       </SortableContext>
 
       {activeTask && (
-        <div className="absolute inset-x-1 bottom-2 top-[60px] z-20 flex flex-col gap-2 bg-background/94 p-2 backdrop-blur-[1px]">
+        <div className="absolute inset-x-1 bottom-2 top-[60px] z-20 flex flex-col gap-2 overflow-y-auto bg-background/94 p-2 backdrop-blur-[1px]">
           {column.states.length > 0 ? (
             column.states.map((state) => (
               <StateDropBlock

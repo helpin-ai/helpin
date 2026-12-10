@@ -184,11 +184,21 @@ const SwimlaneCell = memo(function SwimlaneCell({ lane, column, cell, showStateB
   const dragIds = useMemo(() => tasks.map((task) => gridDragId(lane, task.id)), [lane, tasks]);
   const remaining = (cell?.task_count ?? 0) - tasks.length;
 
+  const showStateBlocks = !!activeTask && !singleState;
+  const overlayMinHeight = showStateBlocks && column.states.length > 0
+    ? Math.max(72, column.states.length * 36 + Math.max(0, column.states.length - 1) * 6 + 12)
+    : undefined;
+
   return (
     <div
       ref={setNodeRef}
       data-swimlane-cell={`${lane}|${column.key}`}
-      className={cn(CELL_WIDTH, 'relative min-h-[72px] rounded-md p-1.5 transition-colors', isOver && 'bg-accent/60 ring-1 ring-inset ring-border')}
+      style={overlayMinHeight ? { minHeight: overlayMinHeight } : undefined}
+      className={cn(
+        CELL_WIDTH,
+        'relative min-h-[72px] rounded-md p-1.5 transition-colors',
+        isOver && 'bg-primary/10 ring-1 ring-inset ring-primary/40',
+      )}
     >
       <SortableContext items={dragIds} strategy={verticalListSortingStrategy}>
         <div className="space-y-2">
@@ -203,17 +213,19 @@ const SwimlaneCell = memo(function SwimlaneCell({ lane, column, cell, showStateB
           Show {remaining} more
         </Button>
       ) : null}
-      {activeTask && !singleState && (
-        <div className="absolute inset-0 z-10 flex flex-col gap-1.5 rounded-md bg-background/94 p-1.5 backdrop-blur-[1px]">
-          {column.states.length > 0 ? (
-            column.states.map((state) => (
-              <StateDropBlock key={state.id} droppableId={gridDropId(lane, state.id)} name={state.name} isCurrent={false} />
-            ))
-          ) : (
-            <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 px-4 text-center text-xs text-muted-foreground">
-              No {column.label.toLowerCase()} states in this workflow
-            </div>
-          )}
+      {showStateBlocks && (
+        <div className="absolute inset-0 z-10 rounded-md bg-background/94 p-1.5 backdrop-blur-[1px]">
+          <div className="sticky top-[48px] flex max-h-[calc(100dvh-14rem)] flex-col gap-1.5 overflow-y-auto">
+            {column.states.length > 0 ? (
+              column.states.map((state) => (
+                <StateDropBlock key={state.id} droppableId={gridDropId(lane, state.id)} name={state.name} isCurrent={false} compact />
+              ))
+            ) : (
+              <div className="flex min-h-12 items-center justify-center rounded-md border border-dashed border-border/60 px-4 text-center text-xs text-muted-foreground">
+                No {column.label.toLowerCase()} states in this workflow
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
