@@ -7,7 +7,7 @@ export function SupportInboxPanelHeader({ className, ...props }: ComponentProps<
     <div
       data-slot="support-inbox-panel-header"
       className={cn(
-        'relative z-10 flex h-11 shrink-0 items-center border-b border-border/60 bg-background dark:border-sidebar-border dark:bg-sidebar',
+        'relative z-10 flex h-11 shrink-0 items-center border-b border-border/60 bg-background dark:border-sidebar-border dark:bg-card',
         className,
       )}
       {...props}

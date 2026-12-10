@@ -8,7 +8,6 @@ import {
   DragOverlay,
   MeasuringStrategy,
   PointerSensor,
-  closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -48,7 +47,7 @@ import { buildSwimlanes, parseGridDragId, parseGridDropId, type BoardColumnDef }
 import { STATE_TYPE_GROUPS } from './stateTypeGroups';
 import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
 import { createPMDnDTraceID } from '@/lib/pmDnDDebug';
-import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, useActiveTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget } from './KanbanBoard.dnd';
+import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget } from './KanbanBoard.dnd';
 import { BoardDataContext, BoardCallbacksContext, DragPreviewContext } from './KanbanBoard.contexts';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { ACTIVE_RUN_STATUSES } from '@/components/pm/agentRunConstants';
@@ -220,7 +219,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
   }
 
   return (
-    <section className="flex h-full w-[300px] shrink-0 flex-col">
+    <section className="flex h-full min-w-[300px] flex-1 basis-[300px] flex-col">
       <header className="group/header flex items-center justify-between px-3 pt-4 pb-3 relative">
         {column.state.color && <div className="absolute top-0 left-3 right-3 h-[3px] rounded-b-full" style={{ backgroundColor: column.state.color }} />}
         <div className="min-w-0">
@@ -569,6 +568,11 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     if (teamId) keys.add('team');
     return keys;
   }, [listFieldVis, teamId]);
+
+  const collisionDetection = useMemo(
+    () => createPMBoardCollisionDetection({ gridLayout: !!gridLayout, columnsMode }),
+    [gridLayout, columnsMode],
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -1096,7 +1100,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           <BoardDataContext.Provider value={boardData}>
             <BoardCallbacksContext.Provider value={boardCallbacksRef}>
               <DragPreviewContext.Provider value={dragManager}>
-                <DndContext sensors={sensors} collisionDetection={closestCenter} measuring={PM_BOARD_DND_MEASURING} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={clearDragPreview}>
+                <DndContext sensors={sensors} collisionDetection={collisionDetection} measuring={PM_BOARD_DND_MEASURING} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={clearDragPreview}>
                   {gridLayout ? (
                     <BoardSwimlanes
                       key={gridLayout.groupBy}
@@ -1110,7 +1114,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
                     />
                   ) : (
                     <div className="min-h-0 flex-1 overflow-x-auto">
-                      <div className="flex h-full min-w-full gap-1.5 pb-2">
+                      <div className="flex h-full w-fit min-w-full gap-1.5 pb-2">
                         {columnsMode === 'state_type'
                           ? visibleBoardColumns.map((column) => (
                               <BoardCategoryColumn key={column.key} column={column} stateColumns={columns.filter((c) => c.state.state_type === column.key)} loadingStateIds={columnLoading} />

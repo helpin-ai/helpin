@@ -116,29 +116,29 @@ export function SequenceActivity({
           }
         />
       ) : rows.length ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border/60 text-xs text-muted-foreground">
+        <div className="overflow-x-auto rounded-lg border border-[var(--table-border-subtle)]">
+          <table className="w-full text-left text-ui tabular-nums">
+            <thead className="border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui text-muted-foreground">
               <tr>
-                <th className="py-2 font-medium">Recipient</th>
-                {!sequenceId && <th className="px-3 font-medium">Sequence</th>}
-                <th className="px-3 font-medium">Status</th>
-                <th className="px-3 font-medium">Progress</th>
-                <th className="font-medium">Next action</th>
+                <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Recipient</th>
+                {!sequenceId && <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Sequence</th>}
+                <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Status</th>
+                <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Progress</th>
+                <th className="h-9 px-2.5 font-medium">Next action</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr
                   key={row.id}
-                  className="border-b border-border/40 hover:bg-muted/20"
+                  className="border-b border-[var(--table-border-subtle)] transition-colors last:border-b-0 hover:bg-[var(--table-row-hover)]"
                 >
-                  <td className="py-3">
+                  <td className="border-r border-[var(--table-border-subtle)] px-2.5 py-2">
                     <button
                       className="max-w-64 text-left"
                       onClick={() => setSelected(row.id)}
                     >
-                      <span className="block truncate font-medium">
+                      <span className="block truncate font-medium text-foreground/95">
                         {row.contact_name}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
@@ -147,9 +147,9 @@ export function SequenceActivity({
                     </button>
                   </td>
                   {!sequenceId && (
-                    <td className="px-3 text-xs">{row.sequence_name}</td>
+                    <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-ui text-foreground/80">{row.sequence_name}</td>
                   )}
-                  <td className="whitespace-nowrap px-3 text-xs">
+                  <td className="whitespace-nowrap border-r border-[var(--table-border-subtle)] px-2.5 text-ui">
                     <span
                       className={
                         ["failed", "uncertain"].includes(row.status)
@@ -170,14 +170,14 @@ export function SequenceActivity({
                       </QuickTooltip>
                     </span>
                   </td>
-                  <td className="px-3 text-xs text-muted-foreground">
+                  <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-ui text-muted-foreground">
                     {Math.min(
                       row.step_index,
                       row.step_count ?? row.steps?.length ?? 0,
                     )}{" "}
                     / {row.step_count ?? row.steps?.length ?? 0}
                   </td>
-                  <td className="whitespace-nowrap text-xs text-muted-foreground">
+                  <td className="whitespace-nowrap px-2.5 text-ui text-muted-foreground">
                     {row.status === "active" ? (
                       `${row.error ? "Next check · " : ""}${format(new Date(row.next_at), "MMM d, h:mm a")}`
                     ) : row.status === "needs_review" ? (
@@ -194,9 +194,7 @@ export function SequenceActivity({
                       >
                         Inspect
                       </button>
-                    ) : (
-                      "—"
-                    )}
+                    ) : null}
                   </td>
                 </tr>
               ))}

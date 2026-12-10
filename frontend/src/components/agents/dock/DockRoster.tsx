@@ -82,19 +82,19 @@ function dockChatPresence(chat: DockChat): DockChatPresence {
 
 export function DockRoster(props: DockRosterProps) {
   return (
-    <aside className="agent-dock-roster flex min-h-0 w-[300px] shrink-0 flex-col border-e border-[#f1efea] bg-[#fbfaf8] dark:border-[#302f2b] dark:bg-[#1d1c1a]">
+    <aside className="agent-dock-roster flex min-h-0 w-[300px] shrink-0 flex-col border-e border-[#f1efea] bg-[#fbfaf8] dark:border-white/[0.08] dark:bg-[#16171d]">
       <div className="agent-dock-roster-controls flex flex-col gap-2.5 px-3 pb-2.5 pt-3">
         <button
           type="button"
           aria-label="New chat or task"
           onClick={props.onNewChat}
-          className="agent-dock-new-chat flex min-h-10 w-full items-center gap-2.5 rounded-[9px] border border-[#e6e3dd] bg-[#fffefa] px-3 py-2 text-start text-[12.5px] font-semibold text-[#4b4945] transition-colors hover:border-[#d8d3c9] hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/35 dark:border-[#37352f] dark:bg-[#242320] dark:text-[#eeeae1] dark:hover:bg-[#302f2b]"
+          className="agent-dock-new-chat flex min-h-10 w-full items-center gap-2.5 rounded-[9px] border border-[#e6e3dd] bg-[#fffefa] px-3 py-2 text-start text-[12.5px] font-semibold text-[#4b4945] transition-colors hover:border-[#d8d3c9] hover:bg-[#f4f2ee] focus-visible:ring-2 focus-visible:ring-[#a855f7]/35 dark:border-white/[0.09] dark:bg-[#1f2029] dark:text-[#eceff4] dark:hover:bg-[#252731]"
         >
-          <span className="agent-dock-new-chat-icon grid h-5 w-5 place-items-center rounded-[6px] bg-[#f0eee9] text-[#6f6b64] dark:bg-[#37352f] dark:text-[#d4d0c7]" aria-hidden><PlusSignIcon className="h-3.5 w-3.5" /></span>
+          <span className="agent-dock-new-chat-icon grid h-5 w-5 place-items-center rounded-[6px] bg-[#f0eee9] text-[#6f6b64] dark:bg-[#2c2d3a] dark:text-[#dce0e5]" aria-hidden><PlusSignIcon className="h-3.5 w-3.5" /></span>
           <span className="agent-dock-roster-copy truncate">New chat or task</span>
-          <kbd className="agent-dock-roster-copy ms-auto rounded border border-[#d8d3c9] bg-[#f7f5f1] px-1 font-mono text-[10.5px] font-medium text-[#8a8781] dark:border-[#4a4842] dark:bg-[#302f2b] dark:text-[#aaa69e]">N</kbd>
+          <kbd className="agent-dock-roster-copy ms-auto rounded border border-[#d8d3c9] bg-[#f7f5f1] px-1 font-mono text-[10.5px] font-medium text-[#8a8781] dark:border-[#3d3f52] dark:bg-[#252731] dark:text-[#9ca3b0]">N</kbd>
         </button>
-        <div className="agent-dock-tab-list flex rounded-[9px] bg-[#f0eee9] p-[3px] dark:bg-[#292824]" role="tablist" aria-label="Dock views">
+        <div className="agent-dock-tab-list flex rounded-[9px] bg-[#f0eee9] p-[3px] dark:bg-[#1f2029]" role="tablist" aria-label="Dock views">
           {(['agents', 'chats'] as const).map((tab) => (
             <button
               key={tab}
@@ -105,8 +105,8 @@ export function DockRoster(props: DockRosterProps) {
               className={cn(
                 'agent-dock-tab flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[7px] py-1.5 text-[12.5px] font-semibold capitalize transition-colors',
                 props.tab === tab
-                  ? 'bg-[#fffefa] text-[#1c1b19] shadow-sm dark:bg-[#37352f] dark:text-[#f2efe8]'
-                  : 'text-[#8a8781] hover:text-[#4b4945] dark:text-[#96928a] dark:hover:text-[#d4d0c7]',
+                  ? 'bg-[#fffefa] text-[#1c1b19] shadow-sm dark:bg-[#2c2d3a] dark:text-white'
+                  : 'text-[#8a8781] hover:text-[#4b4945] dark:text-[#9ca3b0] dark:hover:text-[#dce0e5]',
               )}
             >
               <span className="agent-dock-tab-icon hidden" aria-hidden>
@@ -176,10 +176,10 @@ function AgentRows(props: DockRosterProps) {
         if (rows.length === 0) return null;
         return (
           <section key={group.key} aria-labelledby={`agent-dock-group-${group.key}`}>
-            <div className="agent-dock-group-header sticky top-0 z-[1] flex items-center gap-[7px] bg-[#fbfaf8]/95 px-3.5 pb-[5px] pt-2.5 backdrop-blur-sm dark:bg-[#1d1c1a]/95">
+            <div className="agent-dock-group-header sticky top-0 z-[1] flex items-center gap-[7px] bg-[#fbfaf8]/95 px-3.5 pb-[5px] pt-2.5 backdrop-blur-sm dark:bg-[#16171d]/95">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: group.dot }} />
-              <span id={`agent-dock-group-${group.key}`} className="agent-dock-roster-copy text-[10.5px] font-bold uppercase tracking-[.09em] text-[#8a8781] dark:text-[#96928a]">{group.label}</span>
-              <span className="agent-dock-roster-copy text-[10.5px] font-semibold text-[#b3b0a9]">{rows.length}</span>
+              <span id={`agent-dock-group-${group.key}`} className="agent-dock-roster-copy text-[10.5px] font-bold uppercase tracking-[.09em] text-[#8a8781] dark:text-[#768194]">{group.label}</span>
+              <span className="agent-dock-roster-copy text-[10.5px] font-semibold text-[#b3b0a9] dark:text-[#768194]">{rows.length}</span>
             </div>
             {rows.map(row)}
           </section>
@@ -210,15 +210,15 @@ function RunRow({ summary, selected, onSelect, pinned, pinDisabled, onTogglePin 
       aria-current={selected ? 'true' : undefined}
       title={`${dockRunTitle(summary)} — ${presentation.label}`}
       className={cn(
-        'agent-dock-roster-row flex w-full min-w-0 items-center gap-[9px] px-3 py-2 pe-10 text-start transition-colors hover:bg-[#f4f2ee] dark:hover:bg-[#292824]',
-        selected && 'bg-[#f4f2ee] shadow-[inset_2px_0_0_var(--dock-row-state)] dark:bg-[#292824]',
+        'agent-dock-roster-row flex w-full min-w-0 items-center gap-[9px] px-3 py-2 pe-10 text-start transition-colors hover:bg-[#f4f2ee] dark:hover:bg-[#21222c]',
+        selected && 'bg-[#f4f2ee] shadow-[inset_2px_0_0_var(--dock-row-state)] dark:bg-[#252731]',
       )}
       style={{ '--dock-row-state': presentation.dot } as React.CSSProperties}
     >
       <DockAgentAvatar summary={summary} dot={presentation.dot} />
       <span className="agent-dock-roster-copy min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] font-medium text-[#1c1b19] dark:text-[#eeeae1]">{dockRunTitle(summary)}</span>
-        <span className="mt-px block truncate text-[11px] text-[#8a8781] dark:text-[#96928a]">{dockRunSubtitle(summary)}</span>
+        <span className="block truncate text-[12.5px] font-medium text-[#1c1b19] dark:text-[#eceff4]">{dockRunTitle(summary)}</span>
+        <span className="mt-px block truncate text-[11px] text-[#8a8781] dark:text-[#9ca3b0]">{dockRunSubtitle(summary)}</span>
       </span>
       <time className={rosterTimeClass} dateTime={summary.last_activity_at}>
         {relativeDockTime(summary.last_activity_at)}
@@ -244,7 +244,7 @@ function DockAgentAvatar({ summary, dot }: { summary: DockRunSummary; dot: strin
         className="h-[26px] w-[26px] rounded-[9px] border-0 shadow-none"
       />
       <span
-        className="absolute -bottom-0.5 -end-0.5 h-[11px] w-[11px] rounded-full border-2 border-[#fbfaf8] dark:border-[#1d1c1a]"
+        className="absolute -bottom-0.5 -end-0.5 h-[11px] w-[11px] rounded-full border-2 border-[#fbfaf8] dark:border-[#16171d]"
         style={{ backgroundColor: dot }}
         data-agent-dock-roster-status-dot
       />
@@ -286,8 +286,8 @@ function ChatRows(props: DockRosterProps) {
           <div
             key={chat.id}
             className={cn(
-              'agent-dock-roster-row group relative flex min-w-0 items-center px-3 py-2 pe-10 hover:bg-[#f4f2ee] dark:hover:bg-[#292824]',
-              props.selectedChatId === chat.id && 'bg-[#f4f2ee] shadow-[inset_2px_0_0_var(--dock-chat-state)] dark:bg-[#292824]',
+              'agent-dock-roster-row group relative flex min-w-0 items-center px-3 py-2 pe-10 hover:bg-[#f4f2ee] dark:hover:bg-[#21222c]',
+              props.selectedChatId === chat.id && 'bg-[#f4f2ee] shadow-[inset_2px_0_0_var(--dock-chat-state)] dark:bg-[#252731]',
             )}
             style={{ '--dock-chat-state': presentation.color } as React.CSSProperties}
           >
@@ -304,7 +304,7 @@ function ChatRows(props: DockRosterProps) {
                 if (event.key === 'Enter') void rename(chat.id);
                 if (event.key === 'Escape') setRenamingId(null);
               }}
-              className="agent-dock-roster-copy min-w-0 flex-1 rounded border border-[#d8d3c9] bg-[#fffefa] px-1.5 py-1 text-[12px] outline-none focus:border-[#a5a29b] dark:bg-[#242320]"
+              className="agent-dock-roster-copy min-w-0 flex-1 rounded border border-[#d8d3c9] bg-[#fffefa] px-1.5 py-1 text-[12px] outline-none focus:border-[#a5a29b] dark:border-[#3d3f52] dark:bg-[#1f2029] dark:text-[#eceff4]"
               maxLength={120}
             />
             </div>
@@ -319,7 +319,7 @@ function ChatRows(props: DockRosterProps) {
               <ChatMarker chat={chat} />
               <ChatStatusIndicator presence={presence} className="agent-dock-chat-row-dot" />
               <span className="agent-dock-roster-copy min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] font-medium text-[#1c1b19] dark:text-[#eeeae1]">
+                <span className="block truncate text-[12.5px] font-medium text-[#1c1b19] dark:text-[#eceff4]">
                   <AnimatedDockChatTitle title={title} />
                 </span>
               </span>
@@ -357,7 +357,7 @@ function ChatRows(props: DockRosterProps) {
 // Time and actions share the same trailing slot without shifting the title.
 const rosterTimeClass = 'agent-dock-roster-copy pointer-events-none absolute end-2 top-1/2 w-7 -translate-y-1/2 text-center font-mono text-[10.5px] text-[#b3b0a9] transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 group-has-[[data-state=open]]:opacity-0 [@media(hover:none)]:opacity-0';
 
-const rosterMenuClass = 'agent-dock-chat-menu absolute end-2 top-1/2 z-[2] grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md bg-[#f4f2ee] text-[#8a8781] opacity-0 transition-[opacity,color,background-color] hover:bg-[#eae7e0] hover:text-[#4b4945] group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100 dark:bg-[#292824] dark:text-[#a9a59d] dark:hover:bg-[#37352f] dark:hover:text-[#eeeae1]';
+const rosterMenuClass = 'agent-dock-chat-menu absolute end-2 top-1/2 z-[2] grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md bg-[#f4f2ee] text-[#8a8781] opacity-0 transition-[opacity,color,background-color] hover:bg-[#eae7e0] hover:text-[#4b4945] group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100 dark:bg-[#21222c] dark:text-[#9ca3b0] dark:hover:bg-[#2c2d3a] dark:hover:text-[#eceff4]';
 
 function ChatVisibility({ chat }: { chat: DockChat }) {
   if (chat.visibility !== 'workspace' && chat.visibility !== 'module') return null;
@@ -368,10 +368,10 @@ function ChatVisibility({ chat }: { chat: DockChat }) {
 }
 
 function RosterGroupHeader({ id, label, count }: { id: string; label: string; count: number }) {
-  return <div className="agent-dock-group-header sticky top-0 z-[1] flex items-center gap-[7px] bg-[#fbfaf8]/95 px-3.5 pb-[5px] pt-2.5 backdrop-blur-sm dark:bg-[#1d1c1a]/95">
-    <span className="h-1.5 w-1.5 rounded-full bg-[#a5a29b]" />
-    <span id={id} className="agent-dock-roster-copy text-[10.5px] font-bold uppercase tracking-[.09em] text-[#8a8781] dark:text-[#96928a]">{label}</span>
-    <span className="agent-dock-roster-copy text-[10.5px] font-semibold text-[#b3b0a9]">{count}</span>
+  return <div className="agent-dock-group-header sticky top-0 z-[1] flex items-center gap-[7px] bg-[#fbfaf8]/95 px-3.5 pb-[5px] pt-2.5 backdrop-blur-sm dark:bg-[#16171d]/95">
+    <span className="h-1.5 w-1.5 rounded-full bg-[#a5a29b] dark:bg-[#768194]" />
+    <span id={id} className="agent-dock-roster-copy text-[10.5px] font-bold uppercase tracking-[.09em] text-[#8a8781] dark:text-[#768194]">{label}</span>
+    <span className="agent-dock-roster-copy text-[10.5px] font-semibold text-[#b3b0a9] dark:text-[#768194]">{count}</span>
   </div>;
 }
 
@@ -381,10 +381,10 @@ function ChatMarker({ chat }: { chat: DockChat }) {
   return (
     <span
       aria-hidden
-      className="agent-dock-chat-marker relative hidden h-[28px] w-[28px] shrink-0 place-items-center rounded-[9px] bg-[#eee8df] text-[11px] font-bold text-[#8a6a43] dark:bg-[#38332b] dark:text-[#d0aa7b]"
+      className="agent-dock-chat-marker relative hidden h-[28px] w-[28px] shrink-0 place-items-center rounded-[9px] bg-[#eee8df] text-[11px] font-bold text-[#8a6a43] dark:bg-[#252731] dark:text-[#dce0e5]"
     >
       {initial}
-      <span className="absolute -bottom-0.5 -end-0.5 grid h-[12px] w-[12px] place-items-center rounded-[4px] bg-[#fbfaf8] dark:bg-[#1d1c1a]">
+      <span className="absolute -bottom-0.5 -end-0.5 grid h-[12px] w-[12px] place-items-center rounded-[4px] bg-[#fbfaf8] dark:bg-[#16171d]">
         <ChatStatusIndicator presence={dockChatPresence(chat)} compact />
       </span>
     </span>
@@ -417,14 +417,14 @@ function ChatStatusIndicator({ presence, compact = false, className }: { presenc
 }
 
 function RosterMessage({ children }: { children: React.ReactNode }) {
-  return <p className="agent-dock-roster-copy px-5 py-10 text-center text-[12.5px] leading-5 text-[#8a8781] dark:text-[#96928a]">{children}</p>;
+  return <p className="agent-dock-roster-copy px-5 py-10 text-center text-[12.5px] leading-5 text-[#8a8781] dark:text-[#9ca3b0]">{children}</p>;
 }
 
 function RosterError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="agent-dock-roster-copy px-4 py-8 text-center text-[12px] text-[#8a8781]">
+    <div className="agent-dock-roster-copy px-4 py-8 text-center text-[12px] text-[#8a8781] dark:text-[#9ca3b0]">
       <p className="line-clamp-3">{message}</p>
-      <button type="button" onClick={onRetry} className="mt-2 font-semibold text-[#1c1b19] hover:underline dark:text-[#eeeae1]">Try again</button>
+      <button type="button" onClick={onRetry} className="mt-2 font-semibold text-[#1c1b19] hover:underline dark:text-[#eceff4]">Try again</button>
     </div>
   );
 }

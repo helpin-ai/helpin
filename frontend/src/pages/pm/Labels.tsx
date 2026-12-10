@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PMDataTable } from '@/components/pm/PMDataTable';
+import { TABLE_NAME_TEXT } from '@/lib/tableStyles';
 import { ColorPicker, PRESET_COLORS } from '@/components/pm/ColorPicker';
 import { StatCell, emptyForm, type LabelFormState } from '@/components/pm/LabelsSettings';
 import { pmLabelService } from '@/lib/services/pmLabelService';
@@ -265,7 +266,7 @@ export function LabelsPage() {
                 style={{ backgroundColor: entry.label.color || '#64748b' }}
               />
               <div className="min-w-0">
-                <div className="truncate font-medium text-sm">{entry.label.name}</div>
+                <div className={`truncate ${TABLE_NAME_TEXT}`}>{entry.label.name}</div>
                 <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
                   {entry.label.team_id ? 'Team' : 'Shared'}
                 </div>

@@ -1,6 +1,6 @@
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useTableSurface } from '@/hooks/useTableSurface';
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   createColumnHelper,
   flexRender,
@@ -22,17 +22,18 @@ import { format, parseISO } from 'date-fns';
 import { useNavigate } from '@tanstack/react-router';
 import { useTitle } from '@/hooks/useTitle';
 import {
-  ArrowDown02Icon,
+  Calendar01Icon,
   Calendar03Icon,
+  CheckListIcon,
+  Clock01Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
   PlusSignIcon,
   Target01Icon,
   ChartIncreaseIcon,
-  ArrowUp02Icon,
-  ArrowUpDownIcon,
   UserIcon,
   UserAdd01Icon,
+  UserGroupIcon,
   Layers01Icon,
   MinusSignIcon,
   Sun01Icon,
@@ -65,24 +66,31 @@ import { STATE_TYPE_ICON_CONFIG } from '@/lib/pmConstants';
 import type { AssignableMember, WorkspaceTeam } from '@/lib/types';
 import {
   GROUP_ROW_HEIGHT,
+  HEADER_HEIGHT,
   ROW_HEIGHT,
   TABLE_CELL,
   TABLE_NAME_TEXT,
   TABLE_CONTAINER,
-  TABLE_SURFACE,
+  TABLE_GROUP_HEADER_REPEAT,
   TABLE_GROUP_ROW,
   TABLE_GROUP_ROW_INNER,
   TABLE_HEADER,
   TABLE_HEADER_CELL,
   TABLE_HEADER_CELL_SORTABLE,
-  TABLE_RESIZE_HANDLE,
   TABLE_ROW,
   TABLE_PINNED_LEFT_NAME,
   TABLE_PINNED_HEADER_LEFT_NAME,
+  computeAutoFitColumnWidth,
   dynamicCellStyle,
   pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle } from '@/lib/tableStyles';
+import {
+  TableCellCopyAction,
+  TableColumnHeader,
+  TableSummaryFooter,
+  type TableSummaryColumnSpec,
+} from '@/components/ui/data-table-primitives';
 
 const healthConfig: Record<EpicHealth, { label: string; color: string }> = {
   no_health: { label: 'No health', color: 'text-muted-foreground' },
@@ -92,7 +100,24 @@ const healthConfig: Record<EpicHealth, { label: string; color: string }> = {
 };
 
 const ARCHIVED_STATE_VALUE = '__archived__';
-const GROUP_HEADER_REPEAT_HEIGHT = 30;
+const GROUP_HEADER_REPEAT_HEIGHT = HEADER_HEIGHT;
+
+const EPIC_COLUMN_ICONS: Record<string, ReactNode> = {
+  name: <Layers01Icon />,
+  state: <WorkflowSquare01Icon />,
+  health: <Activity01Icon />,
+  progress: <Sun01Icon />,
+  tasks: <CheckListIcon />,
+  points: <ChartIncreaseIcon />,
+  owner: <UserIcon />,
+  objective: <Target01Icon />,
+  start_date: <Calendar03Icon />,
+  target_date: <Calendar03Icon />,
+  team: <UserGroupIcon />,
+  labels: <Tag01Icon />,
+  created: <Calendar01Icon />,
+  updated: <Clock01Icon />,
+};
 const EMPTY_EPICS: EpicWithStats[] = [];
 const EMPTY_LABELS: Label[] = [];
 const EMPTY_EPIC_STATES: EpicWorkflowState[] = [];
@@ -565,7 +590,8 @@ function EpicVirtualTable({
   onToggleGroup }: EpicVirtualTableProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
-  const columnSizingVersion = useMemo(() => JSON.stringify(columnSizing), [columnSizing]);
+  const nameDefSize = columns.find((col) => col.id === 'name')?.size ?? 280;
+  const columnSizingVersion = useMemo(() => `${nameDefSize}:${JSON.stringify(columnSizing)}`, [nameDefSize, columnSizing]);
   const columnVisibilityVersion = useMemo(() => JSON.stringify(columnVisibility), [columnVisibility]);
   const table = useReactTable({
     data,
@@ -653,7 +679,6 @@ function EpicVirtualTable({
             const runtimeSize = header.getSize();
             const isResized = !!columnSizing[header.column.id];
             const canSort = header.column.getCanSort();
-            const sorted = header.column.getIsSorted();
             const colId = header.column.id;
             const isNamePinned = colId === 'name';
             const pinnedClass = isNamePinned ? TABLE_PINNED_HEADER_LEFT_NAME : '';
@@ -666,13 +691,24 @@ function EpicVirtualTable({
                   ...dynamicCellStyle(defSize, runtimeSize, isResized, 200),
                   ...pinnedSt,
                 }}
-                onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
               >
-                <div className="flex items-center gap-1 overflow-hidden whitespace-nowrap">
-                  {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                  {canSort ? <span className="ml-auto shrink-0">{sorted === 'asc' ? <ArrowUp02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" /> : sorted === 'desc' ? <ArrowDown02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" /> : <ArrowUpDownIcon className="h-3 w-3 text-muted-foreground stroke-[2]" />}</span> : null}
-                </div>
-                {header.column.getCanResize() ? <div onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} onClick={(event) => event.stopPropagation()} className={`${TABLE_RESIZE_HANDLE} ${header.column.getIsResizing() ? 'bg-primary/50' : ''}`} /> : null}
+                <TableColumnHeader
+                  header={header}
+                  icon={EPIC_COLUMN_ICONS[colId]}
+                  canHide={false}
+                  onResetWidth={(id) => {
+                    onColumnSizingChange((prev) => {
+                      const next = { ...prev };
+                      delete next[id];
+                      return next;
+                    });
+                  }}
+                  label={
+                    header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())
+                  }
+                />
               </div>
             );
           })}
@@ -684,12 +720,14 @@ function EpicVirtualTable({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="min-w-fit">
+        <div className="flex min-h-full min-w-fit flex-col">
           {hasGroups ? null : <div className={TABLE_HEADER}>{renderColumnHeaderRow()}</div>}
 
           <div
+            className="flex-1"
             style={{
               height: `${virtualizer.getTotalSize()}px`,
+              minHeight: `${virtualizer.getTotalSize()}px`,
               position: 'relative',
               width: '100%',
             }}
@@ -703,7 +741,7 @@ function EpicVirtualTable({
                   {item.type === 'group' ? (
                     <>
                       <MemoEpicGroupRow item={item} onToggle={onToggleGroup} />
-                      {item.collapsed ? null : <div className={`border-b border-border/60 ${TABLE_SURFACE}`}>{renderColumnHeaderRow()}</div>}
+                      {item.collapsed ? null : <div className={TABLE_GROUP_HEADER_REPEAT}>{renderColumnHeaderRow()}</div>}
                     </>
                   ) : (
                     <MemoEpicDataRow row={item.row} onRowClick={onRowClick} columnSizing={columnSizing} columnSizingVersion={columnSizingVersion} columnVisibility={columnVisibility} columnVisibilityVersion={columnVisibilityVersion} />
@@ -712,6 +750,51 @@ function EpicVirtualTable({
               );
             })}
           </div>
+
+          {data.length > 0 && (
+            <TableSummaryFooter
+              columns={(table.getHeaderGroups()[0]?.headers ?? []).map<TableSummaryColumnSpec<EpicWithStats>>((h) => {
+                const colId = h.column.id;
+                const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(h.column, columnSizing);
+                const valueType =
+                  colId === 'progress' ? 'percent'
+                  : colId === 'tasks' || colId === 'points' ? 'number'
+                  : 'text';
+                return {
+                  id: colId,
+                  defSize,
+                  runtimeSize,
+                  isResized,
+                  minFlexWidth: 200,
+                  pinnedLeftOffset: colId === 'name' ? 0 : undefined,
+                  isPinnedLeftEdge: colId === 'name',
+                  valueType,
+                  getValue: (e: EpicWithStats) => {
+                    switch (colId) {
+                      case 'name': return e.epic.name;
+                      case 'state': return e.epic.epic_state_id;
+                      case 'health': return e.epic.health !== 'no_health' ? e.epic.health : null;
+                      case 'progress': return epicCompletionPct(e);
+                      case 'tasks': return epicTaskCount(e);
+                      case 'points': return e.stats.total_points;
+                      case 'owner': return e.epic.owner_member_id;
+                      case 'objective': return (e.objectives?.length ?? 0) > 0 ? e.objectives : null;
+                      case 'start_date': return e.epic.planned_start_date;
+                      case 'target_date': return e.epic.deadline;
+                      case 'team': return e.epic.team_id;
+                      case 'labels': return (e.labels?.length ?? 0) > 0 ? e.labels : null;
+                      case 'created': return e.epic.created_at;
+                      case 'updated': return e.epic.updated_at;
+                      default: return undefined;
+                    }
+                  },
+                };
+              })}
+              rows={data}
+              defaultAggregations={{ name: 'filled' }}
+              storageKey="pm-epics"
+            />
+          )}
         </div>
       </div>
     </div>
@@ -1227,21 +1310,33 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
     [allObjectives, epics, epicsQueryKey, queryClient, setEpics, workspaceId],
   );
 
+  const nameColumnSize = useMemo(
+    () =>
+      computeAutoFitColumnWidth(
+        epics.map((entry) => entry.epic.name),
+        { minWidth: 200, maxWidth: 440, extraPx: 58 },
+      ),
+    [epics],
+  );
+
   const columns = useMemo(
     () => [
       columnHelper.accessor((row) => row.epic.name, {
         id: 'name',
         header: 'Name',
-        size: 280,
+        size: nameColumnSize,
         cell: (info) => (
-          <div className={`flex max-w-full items-center gap-1.5 ${TABLE_NAME_TEXT}`}>
-            <EpicColorControl
-              compact
-              value={info.row.original.epic.color}
-              onChange={canEdit ? (color) => { void updateEpicField(info.row.original.epic.id, { color }); } : undefined}
-            />
-            <span className="min-w-0 truncate">{info.getValue()}</span>
-          </div>
+          <>
+            <div className={`flex min-w-0 max-w-full items-center gap-1.5 ${TABLE_NAME_TEXT}`}>
+              <EpicColorControl
+                compact
+                value={info.row.original.epic.color}
+                onChange={canEdit ? (color) => { void updateEpicField(info.row.original.epic.id, { color }); } : undefined}
+              />
+              <span className="min-w-0 truncate">{info.getValue()}</span>
+            </div>
+            <TableCellCopyAction value={info.getValue()} label="Copy epic name" />
+          </>
         ),
       }),
       columnHelper.accessor((row) => epicStateMap.get(row.epic.epic_state_id ?? '')?.position ?? Number.MAX_SAFE_INTEGER, {
@@ -1430,7 +1525,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         cell: (info) => <span className="text-ui text-muted-foreground">{format(parseISO(info.row.original.epic.updated_at), 'MMM d')}</span>,
       }),
     ],
-    [allLabels, allObjectives, assignableMembers, canEdit, columnHelper, epicStateMap, epicStates, findTeamName, ownerNameMap, setAllLabels, teamMap, teams, updateEpicField, updateEpicObjectives, workspaceId],
+    [allLabels, allObjectives, assignableMembers, canEdit, columnHelper, epicStateMap, epicStates, findTeamName, nameColumnSize, ownerNameMap, setAllLabels, teamMap, teams, updateEpicField, updateEpicObjectives, workspaceId],
   );
 
   const columnVisibility = useMemo<VisibilityState>(() => {

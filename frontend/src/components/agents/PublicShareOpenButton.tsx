@@ -44,7 +44,7 @@ export function PublicShareOpenButton({ openPath, signedIn }: { openPath: string
     return () => { active = false; controller?.abort(); window.removeEventListener('focus', check); };
   }, [openPath, signedIn]);
 
-  const className = 'shrink-0 whitespace-nowrap rounded-full bg-[#1c1b19] px-3 py-2 text-sm font-medium text-white sm:px-4 dark:bg-[#eeeae1] dark:text-[#1c1b19]';
+  const className = 'shrink-0 whitespace-nowrap rounded-full bg-[#1c1b19] px-3 py-2 text-sm font-medium text-white sm:px-4 dark:bg-white dark:text-[#16171d]';
   if (signedIn && access === 'allowed') {
     return <a href={openPath} target="_blank" rel="noopener noreferrer" className={className}>Open in Helpin</a>;
   }

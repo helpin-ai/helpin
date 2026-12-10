@@ -1,4 +1,4 @@
-import { useCallback, useState, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -11,7 +11,7 @@ import {
   type ColumnSizingState,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowDown02Icon, ArrowUp02Icon, ArrowUpDownIcon } from '@/lib/icons';
+import { useTableSurface } from '@/hooks/useTableSurface';
 import {
   TABLE_CONTAINER,
   TABLE_HEADER,
@@ -19,16 +19,22 @@ import {
   TABLE_HEADER_CELL_SORTABLE,
   TABLE_ROW,
   TABLE_CELL,
-  TABLE_RESIZE_HANDLE,
   ROW_HEIGHT,
   dynamicCellStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle,
 } from '@/lib/tableStyles';
+import {
+  TableColumnHeader,
+  TableSummaryFooter,
+  type TableAggregationType,
+  type TableSummaryColumnSpec,
+} from '@/components/ui/data-table-primitives';
 
 interface PMDataTableProps<T> {
   data: T[];
   columns: ColumnDef<T, any>[];
+  columnIcons?: Record<string, ReactNode>;
   columnVisibility?: VisibilityState;
   onColumnVisibilityChange?: OnChangeFn<VisibilityState>;
   onRowClick?: (row: T) => void;
@@ -37,6 +43,9 @@ interface PMDataTableProps<T> {
   columnSizing?: ColumnSizingState;
   onColumnSizingChange?: OnChangeFn<ColumnSizingState>;
   hideHeader?: boolean;
+  showFooterSummary?: boolean;
+  defaultSummaryAggregations?: Record<string, TableAggregationType>;
+  summaryStorageKey?: string;
   containerClassName?: string;
   bodyClassName?: string;
   bodyStyle?: React.CSSProperties;
@@ -45,6 +54,7 @@ interface PMDataTableProps<T> {
 export function PMDataTable<T>({
   data,
   columns,
+  columnIcons,
   columnVisibility,
   onColumnVisibilityChange,
   onRowClick,
@@ -53,6 +63,9 @@ export function PMDataTable<T>({
   columnSizing,
   onColumnSizingChange,
   hideHeader = false,
+  showFooterSummary = false,
+  defaultSummaryAggregations,
+  summaryStorageKey,
   containerClassName,
   bodyClassName,
   bodyStyle,
@@ -61,6 +74,18 @@ export function PMDataTable<T>({
   const [internalColumnSizing, setInternalColumnSizing] = useState<ColumnSizingState>({});
   const resolvedSorting = sorting ?? internalSorting;
   const resolvedColumnSizing = columnSizing ?? internalColumnSizing;
+  const setResolvedColumnSizing = onColumnSizingChange ?? setInternalColumnSizing;
+
+  const resetColumnSize = useCallback(
+    (columnId: string) => {
+      setResolvedColumnSizing((prev) => {
+        const next = { ...prev };
+        delete next[columnId];
+        return next;
+      });
+    },
+    [setResolvedColumnSizing],
+  );
 
   const table = useReactTable({
     data,
@@ -72,77 +97,87 @@ export function PMDataTable<T>({
     },
     onColumnVisibilityChange,
     onSortingChange: onSortingChange ?? setInternalSorting,
-    onColumnSizingChange: onColumnSizingChange ?? setInternalColumnSizing,
+    onColumnSizingChange: setResolvedColumnSizing,
     enableColumnResizing: true,
-    columnResizeMode: 'onEnd',
+    columnResizeMode: 'onChange',
     getSortedRowModel: getSortedRowModel(),
     getCoreRowModel: getCoreRowModel(),
   });
   const rows = table.getRowModel().rows;
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tableSurfaceRef = useTableSurface(scrollRef);
   const estimateSize = useCallback(() => ROW_HEIGHT, []);
   const virtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => bodyRef.current,
+    getScrollElement: () => scrollRef.current,
     estimateSize,
     overscan: 8,
   });
 
-  return (
-    <div className={containerClassName ?? TABLE_CONTAINER}>
-      {/* Header */}
-      {!hideHeader ? (
-        <div className={TABLE_HEADER}>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <div key={headerGroup.id} className="flex items-center">
-              {headerGroup.headers.map((header) => {
-                const defSize = header.column.columnDef.size ?? 150;
-                const runtimeSize = header.getSize();
-                const isResized = !!resolvedColumnSizing[header.column.id];
-                const canSort = header.column.getCanSort();
-                const sorted = header.column.getIsSorted();
-                return (
-                  <div
-                    key={header.id}
-                    className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
-                    style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
-                    onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
-                  >
-                    <div className="flex items-center gap-1">
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
-                      {canSort && (
-                        <span className="ml-auto shrink-0">
-                          {sorted === 'asc' ? (
-                            <ArrowUp02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" />
-                          ) : sorted === 'desc' ? (
-                            <ArrowDown02Icon className="h-3 w-3 text-foreground/80 stroke-[2.5]" />
-                          ) : (
-                            <ArrowUpDownIcon className="h-3 w-3 text-muted-foreground stroke-[2]" />
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    {header.column.getCanResize() && (
-                      <div
-                        onMouseDown={header.getResizeHandler()}
-                        onTouchStart={header.getResizeHandler()}
-                        onClick={(e) => e.stopPropagation()}
-                        className={`${TABLE_RESIZE_HANDLE} ${header.column.getIsResizing() ? 'bg-primary/50' : ''}`}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      ) : null}
+  const summaryColumns = useMemo<TableSummaryColumnSpec<T>[]>(() => {
+    if (!showFooterSummary) return [];
+    const headers = table.getHeaderGroups()[0]?.headers ?? [];
+    return headers.map((header) => {
+      const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(header.column, resolvedColumnSizing);
+      return {
+        id: header.column.id,
+        defSize,
+        runtimeSize,
+        isResized,
+        minFlexWidth: 200,
+        valueType: 'text',
+        getValue: (row: T) => (row as Record<string, unknown>)[header.column.id],
+      };
+    });
+  }, [showFooterSummary, table, resolvedColumnSizing, columnVisibility]);
 
-      {/* Body */}
-      <div ref={bodyRef} className={bodyClassName ?? 'overflow-auto'} style={bodyStyle ?? { maxHeight: 'calc(100vh - 220px)' }}>
-        <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
+  return (
+    <div
+      ref={tableSurfaceRef}
+      className={containerClassName ?? bodyClassName ?? TABLE_CONTAINER}
+      style={bodyStyle ?? { maxHeight: 'calc(100vh - 220px)' }}
+    >
+      <div className="flex min-h-full min-w-fit flex-col">
+        {/* Header */}
+        {!hideHeader ? (
+          <div className={TABLE_HEADER}>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <div key={headerGroup.id} className="flex items-center">
+                {headerGroup.headers.map((header) => {
+                  const defSize = header.column.columnDef.size ?? 150;
+                  const runtimeSize = header.getSize();
+                  const isResized = !!resolvedColumnSizing[header.column.id];
+                  const canSort = header.column.getCanSort();
+                  return (
+                    <div
+                      key={header.id}
+                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+                      style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
+                    >
+                      <TableColumnHeader
+                        header={header}
+                        icon={columnIcons?.[header.column.id]}
+                        canHide={Boolean(onColumnVisibilityChange)}
+                        onResetWidth={resetColumnSize}
+                        label={
+                          header.isPlaceholder
+                            ? null
+                            : flexRender(header.column.columnDef.header, header.getContext())
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Body */}
+        <div
+          className="flex-1"
+          style={{ height: `${virtualizer.getTotalSize()}px`, minHeight: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}
+        >
           {virtualizer.getVirtualItems().map((virtualRow) => {
             const row = rows[virtualRow.index];
             if (!row) return null;
@@ -170,6 +205,15 @@ export function PMDataTable<T>({
             );
           })}
         </div>
+
+        {showFooterSummary && summaryColumns.length > 0 && (
+          <TableSummaryFooter
+            columns={summaryColumns}
+            rows={data}
+            defaultAggregations={defaultSummaryAggregations}
+            storageKey={summaryStorageKey}
+          />
+        )}
       </div>
     </div>
   );

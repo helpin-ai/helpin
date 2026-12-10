@@ -93,7 +93,7 @@ function Column({
   }
 
   return (
-    <section data-stage-id={stage.id} className="flex h-full w-[300px] shrink-0 flex-col">
+    <section data-stage-id={stage.id} className="flex h-full min-w-[300px] flex-1 basis-[300px] flex-col">
       <header className="group/header relative flex items-center justify-between px-3 pt-4 pb-3">
         <span aria-hidden="true" className="absolute top-0 left-3 right-3 h-[3px] rounded-b-full" style={{ backgroundColor: stageColor }} />
         <div className="min-w-0">

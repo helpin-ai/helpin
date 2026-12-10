@@ -53,7 +53,7 @@ export function ConversationTranscript({
   return (
     <div
       ref={scroll}
-      className="h-full min-h-0 overflow-y-auto overscroll-contain bg-muted/20 px-4 pb-6 pt-2 dark:bg-sidebar"
+      className="h-full min-h-0 overflow-y-auto overscroll-contain bg-muted/20 px-4 pb-6 pt-2 dark:bg-background"
       aria-label={`Conversation #${conversation.display_id} messages`}
     >
       {query.isPending ? (
