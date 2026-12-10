@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { automationService } from '@/lib/services/automationService';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrap } from '@/lib/queryUtils';
@@ -55,6 +55,21 @@ export function useAutomationActivity(wsId: string, filters: AutomationTriggerEx
     enabled: !!wsId && enabled,
     placeholderData: (previousData) => previousData,
     staleTime: 30_000,
+  });
+}
+
+export function useActivityPages(wsId: string, filters: AutomationTriggerExecutionFilters, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.automation.activity(wsId, { ...filters }), 'pages'],
+    initialPageParam: filters.page ?? 1,
+    queryFn: async ({ pageParam }) => sanitizeActivity(unwrap(await automationService.listActivity(wsId, {
+      ...filters, page: pageParam, per_page: 25,
+    }))),
+    getNextPageParam: (last) => last.page < last.total_pages ? last.page + 1 : undefined,
+    getPreviousPageParam: (first) => first.page > 1 ? first.page - 1 : undefined,
+    enabled: !!wsId && enabled,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
 }
 

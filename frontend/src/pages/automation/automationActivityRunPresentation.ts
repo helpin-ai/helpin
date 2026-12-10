@@ -1,27 +1,5 @@
-import type { AgentRun } from '@/lib/pmTypes';
+import { buildAutomationFlowsPath } from '@/lib/automationUi';
 import type { AutomationTriggerExecutionListItem } from '@/lib/types';
-
-export interface ActivityTargetPresentation {
-  targetType: string;
-  targetId: string;
-  typeLabel: string;
-  key: string;
-  title: string;
-  primary: string;
-  clickable: boolean;
-}
-
-export interface ExecutionMetadataPresentation {
-  subject: string;
-  sourceLabel: string;
-  sourceIsFlow: boolean;
-  triggerLabel: string;
-}
-
-export function truncateMiddle(value: string, start = 8, end = 4) {
-  if (value.length <= start + end + 3) return value;
-  return `${value.slice(0, start)}...${value.slice(-end)}`;
-}
 
 export function normalizeActivityTargetType(value?: string | null) {
   const normalized = value?.trim().toLowerCase().replace(/^pm_/, '') ?? '';
@@ -57,115 +35,15 @@ export function activityTargetTypeLabel(targetType: string) {
 }
 
 export function activityTargetIsClickable(targetType: string) {
-  return ['task', 'epic', 'document', 'support_conversation', 'crm_contact', 'crm_company', 'crm_deal'].includes(normalizeActivityTargetType(targetType));
-}
-
-export function buildActivityTargetPresentation(input: {
-  targetType?: string | null;
-  targetId?: string | null;
-  targetTitle?: string | null;
-  targetKey?: string | null;
-  run?: Pick<AgentRun, 'target_type' | 'target_id' | 'target_info' | 'input' | 'repo_full_name'> | null;
-  referenceTitle?: string | null;
-}): ActivityTargetPresentation {
-  const targetType = normalizeActivityTargetType(input.targetType || input.run?.target_type || '');
-  const targetId = (input.targetId || input.run?.target_id || '').trim();
-  const typeLabel = activityTargetTypeLabel(targetType);
-  const runInput = asRecord(input.run?.input);
-  const inputTarget = asRecord(runInput?.target);
-  const key = (
-    input.targetKey ||
-    input.run?.target_info?.task_key ||
-    ''
-  ).trim();
-  const title = (
-    input.targetTitle ||
-    input.run?.target_info?.title ||
-    asNonEmptyString(inputTarget?.title) ||
-    asNonEmptyString(runInput?.reference_title) ||
-    asNonEmptyString(runInput?.title) ||
-    input.run?.repo_full_name ||
-    input.referenceTitle ||
-    ''
-  ).trim();
-
-  let primary: string;
-  if (key && title) {
-    primary = `${key} \u00b7 ${title}`;
-  } else if (key) {
-    primary = key;
-  } else if (title) {
-    primary = title;
-  } else if (targetType === 'workspace') {
-    primary = 'Workspace';
-  } else if (targetId) {
-    primary = truncateMiddle(targetId, 8, 4);
-  } else {
-    primary = 'Workspace';
-  }
-
-  return {
-    targetType,
-    targetId,
-    typeLabel,
-    key,
-    title,
-    primary,
-    clickable: Boolean(targetId) && activityTargetIsClickable(targetType),
-  };
-}
-
-export function buildExecutionTargetPresentation(
-  item: Pick<
-    AutomationTriggerExecutionListItem,
-    'target_type' | 'target_id' | 'reference_title'
-  > & {
-    target_title?: string;
-    target_key?: string;
-  },
-  run?: Pick<AgentRun, 'target_type' | 'target_id' | 'target_info' | 'input' | 'repo_full_name'> | null,
-) {
-  return buildActivityTargetPresentation({
-    targetType: item.target_type,
-    targetId: item.target_id,
-    targetTitle: item.target_title,
-    targetKey: item.target_key,
-    referenceTitle: item.reference_title,
-    run,
-  });
-}
-
-export function buildExecutionFlowPresentation(item: Pick<
-  AutomationTriggerExecutionListItem,
-  'binding_kind' | 'binding_title' | 'reference_title' | 'trigger_title'
->) {
-  const flowLabel = item.binding_kind === 'automation_rule'
-    ? (item.reference_title?.trim() || item.binding_title?.trim() || 'Flow')
-    : '';
-  const triggerLabel = item.trigger_title?.trim() || item.binding_title?.trim() || activitySourceLabel(item.binding_kind);
-  return {
-    flowLabel,
-    triggerLabel,
-  };
-}
-
-export function buildExecutionMetadataPresentation(item: Pick<
-  AutomationTriggerExecutionListItem,
-  'agent_name' | 'binding_kind' | 'binding_title' | 'reference_title' | 'trigger_title'
->): ExecutionMetadataPresentation {
-  const agentName = item.agent_name?.trim() || '';
-  const subject = item.binding_kind === 'automation_rule' && (!agentName || agentName === 'Unknown agent') ? 'Flow' : agentName || 'Flow';
-  const { flowLabel, triggerLabel } = buildExecutionFlowPresentation(item);
-  const sourceLabel = flowLabel || activitySourceLabel(item.binding_kind);
-  const normalizedSource = sourceLabel.trim().toLowerCase();
-  const normalizedTrigger = triggerLabel.trim().toLowerCase();
-
-  return {
-    subject,
-    sourceLabel,
-    sourceIsFlow: Boolean(flowLabel),
-    triggerLabel: normalizedTrigger && normalizedTrigger !== normalizedSource ? triggerLabel : '',
-  };
+  return [
+    'task',
+    'epic',
+    'document',
+    'support_conversation',
+    'crm_contact',
+    'crm_company',
+    'crm_deal',
+  ].includes(normalizeActivityTargetType(targetType));
 }
 
 export function formatAttentionWaitDuration(startIso?: string, endIso?: string) {
@@ -188,27 +66,6 @@ export function formatAttentionWaitDuration(startIso?: string, endIso?: string) 
   return `${mins}m`;
 }
 
-function activitySourceLabel(value?: string) {
-  switch (value) {
-    case 'manual':
-      return 'Manual';
-    case 'automation_rule':
-      return 'Flow';
-    case 'schedule':
-      return 'Scheduled';
-    case 'support_widget':
-      return 'Support';
-    case 'command_bar':
-      return 'Command bar';
-    case 'agent_run':
-      return 'Agent run';
-    case 'task_assignment':
-      return 'Assignment';
-    default:
-      return value ? value.replace(/_/g, ' ') : 'Manual';
-  }
-}
-
 function titleCaseWords(value: string) {
   return value
     .replace(/_/g, ' ')
@@ -218,10 +75,115 @@ function titleCaseWords(value: string) {
     .join(' ');
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+export function formatDuration(startIso?: string, endIso?: string) {
+  if (!startIso || !endIso) return '\u2014';
+  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+  if (Number.isNaN(ms) || ms < 0) return '\u2014';
+  const totalSecs = Math.floor(ms / 1000);
+  if (totalSecs < 60) return `${totalSecs}s`;
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  if (mins < 60) return `${mins}m ${secs.toString().padStart(2, '0')}s`;
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return `${hours}h ${remMins.toString().padStart(2, '0')}m`;
 }
 
-function asNonEmptyString(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : '';
+export function startOfDay(isoString?: string) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  date.setHours(0, 0, 0, 0);
+  return date.toISOString();
+}
+
+export function formatDayGroupLabel(isoString: string) {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Unknown day';
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((today.getTime() - date.getTime()) / 86_400_000);
+  const absolute = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (diffDays === 0) return `Today · ${absolute}`;
+  if (diffDays === 1) return `Yesterday · ${absolute}`;
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+  });
+}
+
+export function buildExecutionFlowHref(item: AutomationTriggerExecutionListItem, workspaceSlug?: string) {
+  if (item.reference_type === 'automation_rule' && item.reference_id) {
+    return buildAutomationFlowsPath(workspaceSlug, {
+      show_rule: item.reference_id,
+      show_rule_title: item.reference_title || item.binding_title || item.trigger_title || 'Flow',
+    });
+  }
+  if (item.manage_path) return item.manage_path;
+  if (item.reference_id) {
+    return buildAutomationFlowsPath(workspaceSlug, { target_id: item.reference_id });
+  }
+  return undefined;
+}
+
+export const activityTriggerNames: Record<string, string> = {
+  support_chat: 'Support message',
+  support_inactivity_follow_up: 'Follow-up timer',
+  help_assistant: 'Help center question',
+  'github.pull_request_merged': 'Pull request merged',
+  cron: 'Schedule',
+  dock_chat: 'Manual chat',
+  'task.state_entered': 'Task state changed',
+  manual: 'Manual',
+};
+
+export function describeActivity(item: AutomationTriggerExecutionListItem) {
+  const targetType = normalizeActivityTargetType(item.target_type);
+  const target = {
+    targetType,
+    typeLabel: activityTargetTypeLabel(targetType),
+    key: item.target_key?.trim(),
+    title: item.target_title?.trim(),
+    clickable: Boolean(item.target_id) && activityTargetIsClickable(targetType),
+  };
+  const flow =
+    item.binding_kind === 'automation_rule'
+      ? item.reference_title?.trim() || item.binding_title?.trim() || 'Flow'
+      : '';
+  const trigger =
+    activityTriggerNames[item.trigger_type || ''] ||
+    item.trigger_title ||
+    (item.trigger_type && titleCaseWords(item.trigger_type.replaceAll('.', ' '))) ||
+    item.binding_title ||
+    'Manual';
+  let title = item.activity_title;
+  let context = [target.key, target.title].filter(Boolean).join(' · ') || (targetType ? target.typeLabel : '');
+  if (target.targetType === 'support_conversation') {
+    title ||=
+      item.trigger_type === 'support_inactivity_follow_up'
+        ? 'Check whether to follow up'
+        : 'Review incoming support message';
+  } else if (target.targetType === 'help_assistant_turn') {
+    title ||= 'Help center question';
+    context = 'Help center';
+  } else if (item.trigger_type === 'dock_chat') {
+    title ||= 'Ask Agent chat';
+  } else if (flow) {
+    title ||= flow;
+    if (item.pull_request_number)
+      context = target.title
+        ? `${target.title}#${item.pull_request_number}`
+        : `Pull request #${item.pull_request_number}`;
+  } else if (target.title && target.targetType !== 'workspace') {
+    title ||= target.title;
+    if (title === target.title) context = target.key || target.typeLabel;
+  }
+  if (!title && item.binding_kind === 'manual') {
+    title =
+      item.agent_name && item.agent_name !== 'Unknown agent' ? `Run ${item.agent_name}` : 'Manual agent run';
+  }
+  title ||= trigger;
+  return { title, context, target, trigger, flow };
 }

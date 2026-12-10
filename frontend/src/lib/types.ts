@@ -1,3 +1,5 @@
+import type { AgentRunPauseReason, AgentRunStatus } from './pmTypes';
+
 export interface User {
   id: string;
   email: string;
@@ -551,6 +553,8 @@ export interface AutomationInventoryResponse {
 }
 
 export interface AutomationTriggerExecutionFilters {
+  actor_id?: string;
+  needs_attention?: boolean;
   execution_id?: string;
   agent_id?: string;
   binding_id?: string;
@@ -595,6 +599,13 @@ export interface WorkflowRuleSearchPreset {
 }
 
 export interface AutomationTriggerExecutionListItem {
+  local_execution?: boolean;
+  activity_title?: string;
+  last_step?: string;
+  run_status?: AgentRunStatus;
+  pause_reason?: AgentRunPauseReason;
+  run_created_at?: string;
+  pull_request_number?: number;
   execution_id: string;
   agent_id: string;
   agent_name: string;

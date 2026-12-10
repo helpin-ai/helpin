@@ -484,21 +484,25 @@ func agentRunListPagination(pagination model.PMPagination) (int, int) {
 	return page, perPage
 }
 
-// ListWorkspaceRunsWithoutTriggerExecutions returns agent runs that do not
-// already have a durable trigger execution row. Automation activity uses these
-// as synthetic timeline items for command-bar and child-run launches.
-func (r *AgentRunRepository) ListWorkspaceRunsWithoutTriggerExecutions(ctx context.Context, workspaceID string, filters model.TriggerExecutionListFilters, limit int) ([]model.AgentRun, int64, error) {
+type ActivityRunKey struct {
+	ID        string
+	CreatedAt time.Time
+}
+
+// ListWorkspaceRunsWithoutTriggerExecutions returns ordering keys for synthetic activity.
+// The inventory service loads run details only for the merged page.
+func (r *AgentRunRepository) ListWorkspaceRunsWithoutTriggerExecutions(ctx context.Context, workspaceID string, filters model.TriggerExecutionListFilters, limit int) ([]ActivityRunKey, int64, error) {
 	if r == nil || r.db == nil {
-		return []model.AgentRun{}, 0, nil
+		return []ActivityRunKey{}, 0, nil
 	}
 	workspaceID = strings.TrimSpace(workspaceID)
 	if workspaceID == "" {
-		return []model.AgentRun{}, 0, nil
+		return []ActivityRunKey{}, 0, nil
 	}
 	bindingKinds := splitCSVFilter(filters.BindingKind)
 	if filters.BindingKind != nil {
 		if len(bindingKinds) > 0 && !csvFilterIncludes(bindingKinds, "agent_run") && !csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceCommandBar) && !csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceManual) {
-			return []model.AgentRun{}, 0, nil
+			return []ActivityRunKey{}, 0, nil
 		}
 	}
 	bindingID := ""
@@ -516,32 +520,49 @@ func (r *AgentRunRepository) ListWorkspaceRunsWithoutTriggerExecutions(ctx conte
 			}
 		}
 		if len(bindingIDs) > 0 && !hasRunnableBindingID {
-			return []model.AgentRun{}, 0, nil
+			return []ActivityRunKey{}, 0, nil
 		}
 	}
 	triggerTypes := splitCSVFilter(filters.TriggerType)
-	if len(triggerTypes) > 0 && !csvFilterIncludes(triggerTypes, model.AgentRunTriggerTypeCommandBar) && !csvFilterIncludes(triggerTypes, model.AgentRunTriggerTypeManual) {
-		return []model.AgentRun{}, 0, nil
-	}
 	if filters.ReferenceID != nil && strings.TrimSpace(*filters.ReferenceID) != "" {
-		return []model.AgentRun{}, 0, nil
+		return []ActivityRunKey{}, 0, nil
 	}
 
 	query := r.db.WithContext(ctx).
 		Model(&model.AgentRun{}).
 		Joins("LEFT JOIN agent_trigger_executions ON agent_trigger_executions.workspace_id = agent_runs.workspace_id AND agent_trigger_executions.run_id = agent_runs.id").
 		Where("agent_runs.workspace_id = ? AND agent_trigger_executions.id IS NULL", workspaceID)
+	if filters.NeedsAttention {
+		query = query.Where("agent_runs.status = ? AND COALESCE(agent_runs.pause_reason, '') <> ?", model.AgentRunStatusPaused, model.AgentRunPauseReasonUserMessage)
+	}
+	if values := splitCSVFilter(filters.ActorID); len(values) > 0 {
+		query = query.Where("agent_runs.triggered_by_user_id IN ?", values)
+	}
+	if filters.ExecutionID != nil {
+		runID, ok := strings.CutPrefix(strings.TrimSpace(*filters.ExecutionID), "run:")
+		if !ok {
+			return nil, 0, nil
+		}
+		query = query.Where("agent_runs.id = ?", runID)
+	}
+	if len(triggerTypes) > 0 {
+		field := "json_extract(agent_runs.input, '$.trigger.trigger_type')"
+		if r.db.Dialector.Name() == "postgres" {
+			field = "agent_runs.input -> 'trigger' ->> 'trigger_type'"
+		}
+		query = query.Where("COALESCE(NULLIF("+field+", ''), 'manual') IN ?", triggerTypes)
+	}
 	if values := splitCSVFilter(filters.AgentID); len(values) > 0 {
 		query = query.Where("agent_runs.agent_id IN ?", values)
 	}
 	if values := splitCSVFilter(filters.Status); len(values) > 0 {
 		query = query.Where("agent_runs.status IN ?", values)
 	}
-	if csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceCommandBar) || csvFilterIncludes(bindingIDs, "command_bar.run") || csvFilterIncludes(triggerTypes, model.AgentRunTriggerTypeCommandBar) {
+	if csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceCommandBar) || csvFilterIncludes(bindingIDs, "command_bar.run") {
 		query = query.Where(agentRunInputTriggerStringPredicate(r.db, "source"), model.AgentRunTriggerSourceCommandBar)
 	}
 	manualTargetType := manualRunTargetTypeForBindingID(bindingID)
-	if csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceManual) || csvFilterIncludes(triggerTypes, model.AgentRunTriggerTypeManual) || manualTargetType != "" {
+	if csvFilterIncludes(bindingKinds, model.AgentRunTriggerSourceManual) || manualTargetType != "" {
 		query = query.Where(agentRunInputManualTriggerPredicate(r.db), model.AgentRunTriggerSourceManual)
 	}
 	if manualTargetType != "" {
@@ -570,8 +591,8 @@ func (r *AgentRunRepository) ListWorkspaceRunsWithoutTriggerExecutions(ctx conte
 	if limit <= 0 {
 		limit = 100
 	}
-	var runs []model.AgentRun
-	if err := query.Order("agent_runs.created_at DESC").Limit(limit).Find(&runs).Error; err != nil {
+	var runs []ActivityRunKey
+	if err := query.Select("agent_runs.id, agent_runs.created_at").Order("agent_runs.created_at DESC, agent_runs.id DESC").Limit(limit).Scan(&runs).Error; err != nil {
 		return nil, 0, fmt.Errorf("list workspace agent runs without trigger executions: %w", err)
 	}
 	return runs, total, nil
@@ -1510,6 +1531,19 @@ func (r *AgentTriggerExecutionRepository) ListByWorkspace(
 ) ([]model.AgentTriggerExecution, int64, error) {
 	query := r.db.WithContext(ctx).Model(&model.AgentTriggerExecution{}).Where("workspace_id = ?", workspaceID)
 
+	if filters.NeedsAttention {
+		waiting := r.db.WithContext(ctx).Table("agent_runs").Select("id").
+			Where("workspace_id = ? AND status = ? AND COALESCE(pause_reason, '') <> ?", workspaceID, model.AgentRunStatusPaused, model.AgentRunPauseReasonUserMessage)
+		query = query.Where("run_id IN (?)", waiting).
+			Where("id = (SELECT e.id FROM agent_trigger_executions e WHERE e.workspace_id = agent_trigger_executions.workspace_id AND e.run_id = agent_trigger_executions.run_id ORDER BY e.fired_at DESC, e.id DESC LIMIT 1)")
+	}
+	if values := splitCSVFilter(filters.ActorID); len(values) > 0 {
+		query = query.Where("COALESCE(actor_id, (SELECT r.triggered_by_user_id FROM agent_runs r WHERE r.workspace_id = agent_trigger_executions.workspace_id AND r.id = agent_trigger_executions.run_id)) IN ?", values)
+	}
+	if filters.ExecutionID != nil && strings.HasPrefix(strings.TrimSpace(*filters.ExecutionID), "run:") {
+		return nil, 0, nil
+	}
+
 	if filters.ExecutionID != nil && strings.TrimSpace(*filters.ExecutionID) != "" {
 		query = query.Where("id = ?", strings.TrimSpace(*filters.ExecutionID))
 	}
@@ -1526,7 +1560,7 @@ func (r *AgentTriggerExecutionRepository) ListByWorkspace(
 		query = query.Where("binding_kind IN ?", values)
 	}
 	if values := splitCSVFilter(filters.Status); len(values) > 0 {
-		query = query.Where("status IN ?", values)
+		query = query.Where("COALESCE((SELECT r.status FROM agent_runs r WHERE r.workspace_id = agent_trigger_executions.workspace_id AND r.id = agent_trigger_executions.run_id), status) IN ?", values)
 	}
 	if values := splitCSVFilter(filters.ReferenceID); len(values) > 0 {
 		query = query.Where("reference_id IN ?", values)
@@ -1558,7 +1592,7 @@ func (r *AgentTriggerExecutionRepository) ListByWorkspace(
 
 	var executions []model.AgentTriggerExecution
 	if err := query.
-		Order("fired_at DESC, created_at DESC").
+		Order("fired_at DESC, id DESC").
 		Offset(offset).
 		Limit(perPage).
 		Find(&executions).Error; err != nil {

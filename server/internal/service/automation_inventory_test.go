@@ -981,6 +981,7 @@ func TestAutomationActivityResolvesTargetDisplayInfo(t *testing.T) {
 		repository.NewDocsDocumentRepository(db),
 		repository.NewSupportConversationRepository(db),
 		repository.NewCRMContactRepository(db),
+		repository.NewCRMCompanyRepository(db),
 		repository.NewCRMDealRepository(db),
 		repository.NewGitRepositoryRepository(db),
 		repository.NewSupportCoverageRepository(db),

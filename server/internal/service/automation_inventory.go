@@ -24,6 +24,8 @@ const (
 
 // AutomationInventoryService assembles the shared read-only automation inventory.
 type AutomationInventoryService struct {
+	activityMessages     *repository.AgentRunMessageRepository
+	activityChats        *DockChatService
 	jevDecisions         *JevDecisionService
 	settingsRepo         *repository.SettingsRepository
 	pmAutomationRepo     *repository.PMAutomationRepository
@@ -38,6 +40,7 @@ type AutomationInventoryService struct {
 	epicRepo             *repository.PMEpicRepository
 	docsDocumentRepo     *repository.DocsDocumentRepository
 	conversationRepo     *repository.SupportConversationRepository
+	crmCompanyRepo       *repository.CRMCompanyRepository
 	crmContactRepo       *repository.CRMContactRepository
 	crmDealRepo          *repository.CRMDealRepository
 	gitRepo              *repository.GitRepositoryRepository
@@ -83,6 +86,7 @@ func (s *AutomationInventoryService) SetTargetResolvers(
 	docsDocumentRepo *repository.DocsDocumentRepository,
 	conversationRepo *repository.SupportConversationRepository,
 	crmContactRepo *repository.CRMContactRepository,
+	crmCompanyRepo *repository.CRMCompanyRepository,
 	crmDealRepo *repository.CRMDealRepository,
 	gitRepo *repository.GitRepositoryRepository,
 	supportCoverageRepo *repository.SupportCoverageRepository,
@@ -91,6 +95,7 @@ func (s *AutomationInventoryService) SetTargetResolvers(
 	s.docsDocumentRepo = docsDocumentRepo
 	s.conversationRepo = conversationRepo
 	s.crmContactRepo = crmContactRepo
+	s.crmCompanyRepo = crmCompanyRepo
 	s.crmDealRepo = crmDealRepo
 	s.gitRepo = gitRepo
 	s.supportCoverageRepo = supportCoverageRepo
@@ -533,11 +538,10 @@ func (s *AutomationInventoryService) ListTriggerExecutions(
 		}
 		total += runTotal
 		for _, run := range runs {
-			items = append(items, automationActivityItemForRun(run, agentNames))
+			items = append(items, model.AutomationTriggerExecutionListItem{
+				ExecutionID: "run:" + run.ID, RunID: strPtr(run.ID), FiredAt: run.CreatedAt,
+			})
 		}
-	}
-	if err := s.enrichActivityTargets(ctx, workspaceID, items); err != nil {
-		return nil, err
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].FiredAt.Equal(items[j].FiredAt) {
@@ -554,6 +558,13 @@ func (s *AutomationInventoryService) ListTriggerExecutions(
 			end = len(items)
 		}
 		items = items[offset:end]
+	}
+
+	if err := s.enrichActivityRuns(ctx, workspaceID, items, agentNames, actorNames); err != nil {
+		return nil, err
+	}
+	if err := s.enrichActivityTargets(ctx, workspaceID, items); err != nil {
+		return nil, err
 	}
 
 	totalPages := 0
@@ -660,6 +671,15 @@ func (s *AutomationInventoryService) enrichActivityTargets(ctx context.Context, 
 		}
 		for _, conversation := range conversations {
 			addTarget("support_conversation", conversation.ID, conversation.Subject, "")
+		}
+	}
+	if ids := idsByType["crm_company"]; len(ids) > 0 && s.crmCompanyRepo != nil {
+		companies, err := s.crmCompanyRepo.ListByIDs(ctx, workspaceID, ids)
+		if err != nil {
+			return fmt.Errorf("resolve activity company targets: %w", err)
+		}
+		for _, company := range companies {
+			addTarget("crm_company", company.ID, company.Name, "")
 		}
 	}
 	if ids := idsByType["crm_contact"]; len(ids) > 0 && s.crmContactRepo != nil {
@@ -775,6 +795,7 @@ func automationActivityItemForRun(run model.AgentRun, agentNames map[string]stri
 	runID := strings.TrimSpace(run.ID)
 	return model.AutomationTriggerExecutionListItem{
 		ExecutionID:    "run:" + runID,
+		ActorID:        run.TriggeredByUserID,
 		AgentID:        run.AgentID,
 		AgentName:      agentDisplayName(run.AgentID, agentNames),
 		BindingID:      bindingID,

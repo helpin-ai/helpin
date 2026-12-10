@@ -88,14 +88,16 @@ func (h *SettingsHandler) GetAIAutomationExecutions(w http.ResponseWriter, r *ht
 	}
 
 	filters := model.TriggerExecutionListFilters{
-		AgentID:     queryStringPtr(r, "agent_id"),
-		BindingID:   queryStringPtr(r, "binding_id"),
-		TriggerType: queryStringPtrWithFallback(r, "trigger_type"),
-		BindingKind: queryStringPtrWithFallback(r, "binding_kind", "source"),
-		Status:      queryStringPtr(r, "status"),
-		ReferenceID: queryStringPtr(r, "reference_id"),
-		FiredAfter:  firedAfter,
-		FiredBefore: firedBefore,
+		ActorID:        queryStringPtr(r, "actor_id"),
+		NeedsAttention: r.URL.Query().Get("needs_attention") == "true",
+		AgentID:        queryStringPtr(r, "agent_id"),
+		BindingID:      queryStringPtr(r, "binding_id"),
+		TriggerType:    queryStringPtrWithFallback(r, "trigger_type"),
+		BindingKind:    queryStringPtrWithFallback(r, "binding_kind", "source"),
+		Status:         queryStringPtr(r, "status"),
+		ReferenceID:    queryStringPtr(r, "reference_id"),
+		FiredAfter:     firedAfter,
+		FiredBefore:    firedBefore,
 	}
 	pagination := queryPagination(r)
 	if pagination.PerPage <= 0 {

@@ -140,21 +140,30 @@ type WorkflowRuleSearchPreset struct {
 // TriggerExecutionListFilters defines server-side filtering for workspace
 // trigger execution history.
 type TriggerExecutionListFilters struct {
-	ExecutionID *string    `json:"execution_id,omitempty"`
-	AgentID     *string    `json:"agent_id,omitempty"`
-	BindingID   *string    `json:"binding_id,omitempty"`
-	TriggerType *string    `json:"trigger_type,omitempty"`
-	BindingKind *string    `json:"binding_kind,omitempty"`
-	Status      *string    `json:"status,omitempty"`
-	ReferenceID *string    `json:"reference_id,omitempty"`
-	RunID       *string    `json:"run_id,omitempty"`
-	FiredAfter  *time.Time `json:"fired_after,omitempty"`
-	FiredBefore *time.Time `json:"fired_before,omitempty"`
+	ActorID        *string    `json:"actor_id,omitempty"`
+	NeedsAttention bool       `json:"needs_attention,omitempty"`
+	ExecutionID    *string    `json:"execution_id,omitempty"`
+	AgentID        *string    `json:"agent_id,omitempty"`
+	BindingID      *string    `json:"binding_id,omitempty"`
+	TriggerType    *string    `json:"trigger_type,omitempty"`
+	BindingKind    *string    `json:"binding_kind,omitempty"`
+	Status         *string    `json:"status,omitempty"`
+	ReferenceID    *string    `json:"reference_id,omitempty"`
+	RunID          *string    `json:"run_id,omitempty"`
+	FiredAfter     *time.Time `json:"fired_after,omitempty"`
+	FiredBefore    *time.Time `json:"fired_before,omitempty"`
 }
 
 // AutomationTriggerExecutionListItem is the workspace-level execution row used
 // by the AI & Automations diagnostics surface.
 type AutomationTriggerExecutionListItem struct {
+	LocalExecution        bool       `json:"local_execution,omitempty"`
+	ActivityTitle         string     `json:"activity_title,omitempty"`
+	LastStep              string     `json:"last_step,omitempty"`
+	RunStatus             string     `json:"run_status,omitempty"`
+	PauseReason           string     `json:"pause_reason,omitempty"`
+	RunCreatedAt          *time.Time `json:"run_created_at,omitempty"`
+	PullRequestNumber     int        `json:"pull_request_number,omitempty"`
 	ExecutionID           string     `json:"execution_id"`
 	AgentID               string     `json:"agent_id"`
 	AgentName             string     `json:"agent_name"`
