@@ -60,9 +60,9 @@ func docsProposalMCPToolDefinitions() []MCPToolDefinition {
 		docs(MCPToolDefinition{
 			Name:  "propose_document_change",
 			Title: "Propose document change",
-			Description: "Submit a proposed replacement for a whole document or one block for human review in Helpin Docs. " +
-				"The document is not changed until a reviewer applies the proposal. For block scope, pass the block_id " +
-				"and revision from get_document_blocks.",
+			Description: "Submit a proposed change for human review in Helpin Docs: replace the whole document, replace one block, " +
+				"insert new blocks after a block, or delete a block. The document is not changed until a reviewer applies the " +
+				"proposal. For every scope except document, pass the block_id and revision from get_document_blocks.",
 			InputSchema: withMCPIdempotencyKey(proposeSchema),
 			Scope:       MCPScopeDocsWrite, Permission: authorization.PermDocsEdit, Mutating: true, IdempotentHint: true,
 		}),

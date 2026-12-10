@@ -19,6 +19,8 @@ import type { DocsBlock, DocsChangeProposal } from '@/lib/docsTypes'
 import type { DocsProposalAnchor } from './ProposalAnchorExtension'
 import {
   asProposalBlockNode,
+  isBlockScopedProposal,
+  markdownImageLineNode,
   proposalNodeText,
   proposalPreviewKind,
   type ProposalBlockNode,
@@ -132,8 +134,14 @@ function SideBySide({
   )
 }
 
-function TextDiff({ baseText, proposedText }: { baseText: string; proposedText: string }) {
-  const rows = useMemo(() => buildMarkdownDiff(baseText, proposedText), [baseText, proposedText])
+function TextDiff({ baseText, proposedText, workspaceId }: { baseText: string; proposedText: string; workspaceId?: string }) {
+  // An insert has no base text and a delete has no proposed text; drop the
+  // empty line the diff reports for the missing side.
+  const rows = useMemo(
+    () => buildMarkdownDiff(baseText, proposedText).filter((row) =>
+      !(row.text === '' && ((row.kind === 'deleted' && !baseText) || (row.kind === 'added' && !proposedText)))),
+    [baseText, proposedText],
+  )
   if (rows.length === 0) {
     return <p className="px-4 py-3 text-sm text-muted-foreground">No text changes detected.</p>
   }
@@ -153,7 +161,11 @@ function TextDiff({ baseText, proposedText }: { baseText: string; proposedText: 
             {row.kind === 'added' ? '+' : row.kind === 'deleted' ? '-' : ''}
           </span>
           <span className="whitespace-pre-wrap break-words">
-            {row.kind === 'kept' ? row.text : row.segments.map((segment, segmentIndex) => (
+            {row.kind !== 'kept' && markdownImageLineNode(row.text) ? (
+              <span className="block max-w-md py-1">
+                <ImagePane node={markdownImageLineNode(row.text)} workspaceId={workspaceId} />
+              </span>
+            ) : row.kind === 'kept' ? row.text : row.segments.map((segment, segmentIndex) => (
               <span
                 key={segmentIndex}
                 className={cn(
@@ -192,8 +204,17 @@ function InlineProposalCard({
   onApply: (proposalId: string) => void
   onDiscard: (proposalId: string) => void
 }) {
-  const currentNode = asProposalBlockNode(block?.content)
-  const proposedNode = asProposalBlockNode(proposal.content)
+  // An insert adds new blocks after its anchor block, so it has no current
+  // content; a delete has no proposed content.
+  const isInsert = proposal.scope === 'insert_after'
+  const isDelete = proposal.scope === 'delete_block'
+  const insertedNodes = isInsert ? (asProposalBlockNode(proposal.content)?.content ?? []) : []
+  const currentNode = isInsert ? null : asProposalBlockNode(block?.content)
+  const proposedNode = isDelete
+    ? null
+    : isInsert
+      ? (insertedNodes.length === 1 ? insertedNodes[0] : null)
+      : asProposalBlockNode(proposal.content)
   const kind = proposalPreviewKind(currentNode, proposedNode)
   const busy = applying || discarding
 
@@ -238,8 +259,9 @@ function InlineProposalCard({
       </div>
       {kind === 'text' ? (
         <TextDiff
-          baseText={proposal.base_markdown || block?.content_text || ''}
+          baseText={isInsert ? '' : (proposal.base_markdown || block?.content_text || '')}
           proposedText={proposal.content_markdown ?? ''}
+          workspaceId={workspaceId}
         />
       ) : (
         <SideBySide kind={kind} current={currentNode} proposed={proposedNode} workspaceId={workspaceId} />
@@ -284,7 +306,7 @@ export function InlineProposalReview({
     const result: { proposal: DocsChangeProposal; anchor: DocsProposalAnchor }[] = []
     for (const proposal of proposals) {
       const blockId = proposal.block_id?.trim()
-      if (proposal.scope !== 'block' || proposal.status !== 'pending' || !blockId) continue
+      if (!isBlockScopedProposal(proposal.scope) || proposal.status !== 'pending' || !blockId) continue
       live.add(proposal.id)
       let dom = containers.get(proposal.id)
       if (!dom) {

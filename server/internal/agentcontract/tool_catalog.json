@@ -3290,11 +3290,11 @@
         "additionalProperties": false,
         "properties": {
           "block_id": {
-            "description": "Required when scope is block. The stable block ID to replace.",
+            "description": "Required unless scope is document. The block to replace or delete, or the block to insert after.",
             "type": "string"
           },
           "content": {
-            "description": "Replacement markdown. For document scope, provide the full document. For block scope, provide replacement markdown for the focused block only.",
+            "description": "Markdown. For document scope, provide the full document. For block scope, provide replacement markdown for the focused block only. For insert_after, provide markdown for the new blocks. For delete_block, pass an empty string.",
             "type": "string"
           },
           "document_id": {
@@ -3302,14 +3302,16 @@
             "type": "string"
           },
           "revision": {
-            "description": "Required when scope is block. The current block revision from get_document_blocks.",
+            "description": "Required unless scope is document. The current block revision from get_document_blocks.",
             "type": "integer"
           },
           "scope": {
-            "description": "Whether the proposal replaces the whole document or one addressable block.",
+            "description": "document replaces the whole document, block replaces one block, insert_after adds new blocks after one block, and delete_block removes one block.",
             "enum": [
               "document",
-              "block"
+              "block",
+              "insert_after",
+              "delete_block"
             ],
             "type": "string"
           },

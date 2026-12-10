@@ -462,14 +462,14 @@ func (s *InternalCommandService) executePublishDocumentChangeProposal(ctx contex
 	req.Content = strings.TrimSpace(req.Content)
 	req.Summary = strings.TrimSpace(req.Summary)
 	switch req.Scope {
-	case "document", "block":
+	case "document", "block", "insert_after", "delete_block":
 	default:
-		return nil, errCommandInput("scope must be document or block")
+		return nil, errCommandInput("scope must be document, block, insert_after, or delete_block")
 	}
 	if req.DocumentID == "" {
 		return nil, errCommandInput("document_id is required")
 	}
-	if req.Content == "" {
+	if req.Content == "" && req.Scope != "delete_block" {
 		return nil, errCommandInput("content is required")
 	}
 	if req.Summary == "" {
@@ -483,7 +483,7 @@ func (s *InternalCommandService) executePublishDocumentChangeProposal(ctx contex
 	switch req.Scope {
 	case "document":
 		content = tiptap.MarkdownToJSON(req.Content)
-	case "block":
+	case "block", "insert_after", "delete_block":
 		if req.BlockID == "" {
 			return nil, errCommandInput("block_id is required for block proposals")
 		}
@@ -494,7 +494,14 @@ func (s *InternalCommandService) executePublishDocumentChangeProposal(ctx contex
 		if err != nil {
 			return nil, err
 		}
-		content, err = commandProposalBlockContentFromMarkdown(block.Content, req.Content)
+		switch req.Scope {
+		case "insert_after":
+			content, err = commandProposalInsertContentFromMarkdown(req.Content)
+		case "delete_block":
+			content = json.RawMessage(`{}`)
+		default:
+			content, err = commandProposalBlockContentFromMarkdown(block.Content, req.Content)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -655,7 +662,7 @@ func commandProposalBlockContentFromMarkdown(current json.RawMessage, markdown s
 	// the full markdown, so reject the mismatch instead.
 	if len(generated.Content) > 1 {
 		return nil, fmt.Errorf(
-			"block proposals must contain exactly one block, but this markdown produced %d; propose one block at a time, or use insert_document_block to add new blocks",
+			"block proposals must contain exactly one block, but this markdown produced %d; propose one block at a time, or use scope insert_after to add new blocks",
 			len(generated.Content),
 		)
 	}
@@ -677,6 +684,23 @@ func commandProposalBlockContentFromMarkdown(current json.RawMessage, markdown s
 		return nil, fmt.Errorf("marshal proposal block: %w", err)
 	}
 	return raw, nil
+}
+
+// commandProposalInsertContentFromMarkdown converts markdown for one or more
+// new blocks into a TipTap doc. Applying the proposal inserts its top-level
+// nodes after the anchor block.
+func commandProposalInsertContentFromMarkdown(markdown string) (json.RawMessage, error) {
+	content := tiptap.MarkdownToJSON(markdown)
+	var doc struct {
+		Content []json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(content, &doc); err != nil {
+		return nil, fmt.Errorf("parse proposal markdown: %w", err)
+	}
+	if len(doc.Content) == 0 {
+		return nil, errCommandInput("content must not be empty")
+	}
+	return content, nil
 }
 
 func commandPreviewMarkdownSchema(contentDescription string) map[string]any {
@@ -704,8 +728,8 @@ func commandDocumentChangeProposalSchema() map[string]any {
 		"properties": map[string]any{
 			"scope": map[string]any{
 				"type":        "string",
-				"enum":        []string{"document", "block"},
-				"description": "Whether the proposal replaces the whole document or one addressable block.",
+				"enum":        []string{"document", "block", "insert_after", "delete_block"},
+				"description": "document replaces the whole document, block replaces one block, insert_after adds new blocks after one block, and delete_block removes one block.",
 			},
 			"document_id": map[string]any{
 				"type":        "string",
@@ -713,15 +737,15 @@ func commandDocumentChangeProposalSchema() map[string]any {
 			},
 			"block_id": map[string]any{
 				"type":        "string",
-				"description": "Required when scope is block. The stable block ID to replace.",
+				"description": "Required unless scope is document. The block to replace or delete, or the block to insert after.",
 			},
 			"revision": map[string]any{
 				"type":        "integer",
-				"description": "Required when scope is block. The current block revision from get_document_blocks.",
+				"description": "Required unless scope is document. The current block revision from get_document_blocks.",
 			},
 			"content": map[string]any{
 				"type":        "string",
-				"description": "Replacement markdown. For document scope, provide the full document. For block scope, provide markdown for exactly one block (a single paragraph, heading, list, or code block) — multi-block markdown is rejected; add new blocks with insert_document_block instead.",
+				"description": "Markdown. For document scope, provide the full document. For block scope, provide markdown for exactly one block (a single paragraph, heading, list, or code block) — multi-block markdown is rejected. For insert_after, provide markdown for the new blocks. For delete_block, pass an empty string.",
 			},
 			"summary": map[string]any{
 				"type":        "string",
