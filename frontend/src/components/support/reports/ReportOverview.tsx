@@ -18,7 +18,7 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
           <ReportMetric
             label="New conversations"
             value={summary.conversations_created.toLocaleString()}
-            trend={describeReportTrend(summary.conversations_created, previous.conversations_created)}
+            trend={describeReportTrend(summary.conversations_created, previous.conversations_created, { better: 'up' })}
           />
           <ReportMetric
             label="Resolved"

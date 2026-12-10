@@ -96,8 +96,8 @@ export function formatReportRating(value: number | null | undefined): string {
 export type ReportTrend = { label: string; tone: 'positive' | 'negative' | 'neutral' } | null
 
 /**
- * Describes the change from the previous period. `better` says which
- * direction is an improvement; omit it for volumes, which are neither.
+ * Describes the change from the previous period. `better` selects which
+ * direction receives the positive color. Omit it for a neutral comparison.
  */
 export function describeReportTrend(
   current: number | null | undefined,

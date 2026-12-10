@@ -40,7 +40,11 @@ export function ReportMetric({ label, value, description, trend, warning }: {
 
 export function ReportChange({ trend }: { trend: NonNullable<ReportTrend> }) {
   return (
-    <span className={cn('text-quiet-text-tertiary', trend.tone === 'positive' && 'text-quiet-positive', trend.tone === 'negative' && 'text-quiet-accent')}>
+    <span className={cn(
+      'text-quiet-text-tertiary',
+      trend.tone === 'positive' && 'text-green-700 dark:text-green-400',
+      trend.tone === 'negative' && 'text-red-700 dark:text-red-400',
+    )}>
       {trend.label}<span className="sr-only"> vs previous period</span>
     </span>
   )

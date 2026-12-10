@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { describeReportTrend, formatReportDuration, formatReportPercent, formatReportRating } from '@/lib/supportReportFormat'
 import type { SupportReportTopic } from '@/lib/supportReportTypes'
-import { ReportTable } from './ReportLayout'
+import { ReportChange, ReportTable } from './ReportLayout'
 
 const COLLAPSED_TOPICS = 8
 
@@ -55,7 +55,7 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
         </TableHeader>
         <TableBody>
           {rows.map((topic) => {
-            const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created)
+            const trend = describeReportTrend(topic.conversations_created, topic.previous_conversations_created, { better: 'up' })
             return (
               <TableRow key={topic.tag_id || 'untagged'}>
                 <TableCell>
@@ -76,12 +76,8 @@ export function ReportTopicsTable({ topics, totalCreated, workspaceSlug, searchF
                 <TableCell className="text-right tabular-nums">
                   {topic.conversations_created.toLocaleString()}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {trend ? (
-                    <span className="text-xs text-quiet-text-tertiary">
-                      {trend.label}<span className="sr-only"> vs previous period</span>
-                    </span>
-                  ) : '—'}
+                <TableCell className="text-right text-xs tabular-nums">
+                  {trend ? <ReportChange trend={trend} /> : '—'}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatReportPercent(totalCreated ? topic.conversations_created / totalCreated : null)}
