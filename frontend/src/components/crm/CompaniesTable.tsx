@@ -233,7 +233,7 @@ export function CompaniesTable({
 
   useEffect(() => { setLocalCompanies(companies); }, [companies]);
 
-  // Escape clears active row selection (Clarify keyboard ergonomics)
+  // Escape clears active row selection
   useEffect(() => {
     if (Object.keys(rowSelection).length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -734,7 +734,7 @@ export function CompaniesTable({
             </div>
           )}
 
-          {/* Clarify-style sticky summary footer */}
+          {/* Sticky summary footer */}
           <TableSummaryFooter
             columns={summaryColumns}
             rows={localCompanies}

@@ -60,7 +60,7 @@ describe('data-table-primitives', () => {
       root.render(
         <>
           <TablePill href="https://example.com" overflowCount={2}>example.com</TablePill>
-          <TableMonogram name="Clarify" shape="square" />
+          <TableMonogram name="Cedar" shape="square" />
           <TableMonogram name="Alice" shape="circle" />
         </>,
       );
