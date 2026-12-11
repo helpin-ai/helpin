@@ -176,6 +176,7 @@ export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
             <span className="helpin-compose-upload-status">
               {formatFileSize(att.fileSize)}
               {att.status === 'uploaded' && ' · Ready to send'}
+              {att.status === 'error' && (att.refused ? ' · File rejected' : ' · Upload failed')}
               {att.status === 'uploading' && (att.progress >= 99 ? ' · Finishing upload…' : ` · Uploading ${att.progress}%`)}
             </span>
             {att.status === 'uploading' && <progress max={100} value={att.progress} aria-label={`Uploading ${att.fileName}`} />}
