@@ -4,6 +4,22 @@ import { ComposeBar } from '../components/ComposeBar';
 
 const attachment = { id: 'a', fileName: 'recording.mp4', fileType: 'video/mp4', fileSize: 1024, progress: 30 };
 describe('attachment sending safeguards', () => {
+  it('collapses a ready batch and surfaces individual files whenever one needs attention', () => {
+    const remove = vi.fn();
+    const files = ['first', 'second'].map(id => ({
+      ...attachment, id, fileName: `${id}.mp4`, attachmentId: id, status: 'uploaded' as const,
+    }));
+    const view = render(<ComposeBar onSend={() => {}} onRemoveAttachment={remove} pendingAttachments={files} />);
+    const details = view.container.querySelector('details')!;
+    expect(details.open).toBe(false);
+    fireEvent.click(view.getByText('2 files ready to send'));
+    fireEvent.click(view.getByRole('button', { name: 'Remove second.mp4' }));
+    expect(remove).toHaveBeenCalledWith('second');
+
+    view.rerender(<ComposeBar onSend={() => {}} pendingAttachments={[files[0], { ...files[1], status: 'error' }]} />);
+    expect(view.container.querySelector('details')).toBeNull();
+    expect(view.getByRole('alert').textContent).toContain('Upload failed');
+  });
   it.each(['uploading', 'error'] as const)('keeps text draft while attachment is %s', status => {
     const onSend = vi.fn();
     const { container } = render(<ComposeBar onSend={onSend} pendingAttachments={[{ ...attachment, status }]} />);

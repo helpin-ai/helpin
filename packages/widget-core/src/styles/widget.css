@@ -4488,16 +4488,25 @@ a.helpin-source-item:focus-visible {
   background: rgba(0, 0, 0, 0.08);
 }
 
+.helpin-attachment-file:focus-visible,
+.helpin-compose-ready-files summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.helpin-attachment-file svg {
+  flex: none;
+}
+
 .helpin-attachment-filename {
   font-weight: 500;
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .helpin-attachment-size {
-  color: var(--helpin-fg-muted);
+  color: inherit;
   font-size: 11px;
   flex-shrink: 0;
 }
@@ -4555,17 +4564,19 @@ a.helpin-source-item:focus-visible {
 }
 
 /* Upload rows keep progress, errors and recovery actions visible on mobile. */
-.helpin-compose-upload-list { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0; max-height: 200px; overflow-y: auto; }
-.helpin-compose-upload-row { display: flex; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--helpin-border); border-radius: 8px; background: var(--helpin-bg-muted); }
-.helpin-compose-upload-row img { width: 36px; height: 36px; border-radius: 4px; object-fit: cover; }
+.helpin-compose-ready-files summary { padding: 7px 12px; color: var(--helpin-fg-secondary); cursor: pointer; font-size: 13px; }
+.helpin-compose-upload-list { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 6px 10px 0; max-height: 160px; overflow-y: auto; }
+.helpin-compose-upload-row { display: flex; gap: 6px; align-items: center; padding: 3px 6px; border: 1px solid var(--helpin-border); border-radius: 6px; }
+.helpin-compose-upload-row img { width: 26px; height: 26px; flex: none; border-radius: 4px; object-fit: cover; }
 .helpin-compose-upload-details { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.helpin-compose-upload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--helpin-fg); }
-.helpin-compose-upload-status { font-size: 11px; color: var(--helpin-fg-muted); }
+.helpin-compose-upload-row--ready .helpin-compose-upload-details { flex-direction: row; align-items: baseline; flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.helpin-compose-upload-name { overflow-wrap: anywhere; min-width: 0; font-size: 13px; font-weight: 500; color: var(--helpin-fg); }
+.helpin-compose-upload-status { font-size: 11px; color: var(--helpin-fg-secondary); }
 .helpin-compose-upload-details progress { width: 100%; height: 5px; accent-color: var(--helpin-primary); }
 .helpin-compose-upload-error { color: #b91c1c; font-size: 12px; overflow-wrap: anywhere; padding: 6px 12px; }
 .helpin-compose-upload-details .helpin-compose-upload-error { padding: 0; }
 .helpin-compose-upload-hint { font-size: 11px; color: var(--helpin-fg-muted); }
-.helpin-compose-upload-retry, .helpin-compose-upload-remove { flex-shrink: 0; background: transparent; color: var(--helpin-fg); border: none; cursor: pointer; padding: 8px; font: inherit; font-size: 12px; }
+.helpin-compose-upload-retry, .helpin-compose-upload-remove { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; background: transparent; color: var(--helpin-fg); border: none; cursor: pointer; padding: 4px; font: inherit; font-size: 12px; }
 .helpin-attachment-video { width: 100%; min-width: 0; }
 .helpin-attachment-video video { display: block; width: 100%; max-height: 280px; border-radius: 8px; background: #111; }
 .helpin-video-fallback { font-size: 12px; margin: 4px 0; }

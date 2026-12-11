@@ -4,7 +4,7 @@ import { LogoImg } from './LogoImg';
 import type { Message, Attachment, WidgetConfig } from '../types';
 import { renderMarkdown, sanitizeUrl } from '../utils/markdownRenderer';
 import { AskAgentAvatar } from './AskAgentAvatar';
-import { ChevronDownIcon, FileTextIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons';
+import { ChevronDownIcon, DownloadIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons';
 
 interface MessageBubbleProps {
   message: Message;
@@ -61,16 +61,16 @@ function FileAttachments({ attachments }: { attachments: Attachment[] }) {
         <div key={att.id || i} className={att.fileType.startsWith('video/') ? 'helpin-attachment-video' : undefined}>
         {att.fileType.startsWith('video/') && <VideoAttachment url={att.url!} name={att.fileName} />}
         <a
-          key={att.id || i}
           className="helpin-attachment-file"
           href={att.url}
           download={att.fileName}
           target="_blank"
           rel="noopener noreferrer"
         >
-          <FileTextIcon size={16} />
-          <span className="helpin-attachment-filename">{att.fileName}</span>
+          <span className="helpin-sr-only">Download </span>
+          <bdi className="helpin-attachment-filename">{att.fileName}</bdi>
           <span className="helpin-attachment-size">{formatFileSize(att.fileSize)}</span>
+          <DownloadIcon size={16} />
         </a>
         </div>
       ))}
