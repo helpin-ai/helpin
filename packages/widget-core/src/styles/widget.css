@@ -1,3 +1,5 @@
+@import "../../../shared/src/attachment-filename.css";
+
 /* Helpin Widget Styles — Tailwind-compatible design tokens */
 
 /* Screen-reader only — visually hidden but accessible */
@@ -4502,7 +4504,7 @@ a.helpin-source-item:focus-visible {
   font-weight: 500;
   min-width: 0;
   flex: 1;
-  overflow-wrap: anywhere;
+  overflow: hidden;
 }
 
 .helpin-attachment-size {
@@ -4570,7 +4572,11 @@ a.helpin-source-item:focus-visible {
 .helpin-compose-upload-row img { width: 26px; height: 26px; flex: none; border-radius: 4px; object-fit: cover; }
 .helpin-compose-upload-details { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .helpin-compose-upload-row--ready .helpin-compose-upload-details { flex-direction: row; align-items: baseline; flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
-.helpin-compose-upload-name { overflow-wrap: anywhere; min-width: 0; font-size: 13px; font-weight: 500; color: var(--helpin-fg); }
+.helpin-compose-upload-name { min-width: 0; max-width: 100%; font-size: 13px; font-weight: 500; color: var(--helpin-fg); }
+.helpin-compose-upload-name summary { display: block; cursor: pointer; }
+.helpin-compose-upload-name summary::-webkit-details-marker { display: none; }
+.helpin-compose-upload-name[open] .helpin-compact-filename { display: none; }
+.helpin-compose-upload-name[open] .helpin-compose-full-name { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .helpin-compose-upload-status { font-size: 11px; color: var(--helpin-fg-secondary); }
 .helpin-compose-upload-details progress { width: 100%; height: 5px; accent-color: var(--helpin-primary); }
 .helpin-compose-upload-error { color: #b91c1c; font-size: 12px; overflow-wrap: anywhere; padding: 6px 12px; }

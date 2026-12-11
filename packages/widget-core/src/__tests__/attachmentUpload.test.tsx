@@ -10,14 +10,14 @@ describe('attachment sending safeguards', () => {
       ...attachment, id, fileName: `${id}.mp4`, attachmentId: id, status: 'uploaded' as const,
     }));
     const view = render(<ComposeBar onSend={() => {}} onRemoveAttachment={remove} pendingAttachments={files} />);
-    const details = view.container.querySelector('details')!;
+    const details = view.container.querySelector('.helpin-compose-ready-files')!;
     expect(details.open).toBe(false);
     fireEvent.click(view.getByText('2 files ready to send'));
     fireEvent.click(view.getByRole('button', { name: 'Remove second.mp4' }));
     expect(remove).toHaveBeenCalledWith('second');
 
     view.rerender(<ComposeBar onSend={() => {}} pendingAttachments={[files[0], { ...files[1], status: 'error' }]} />);
-    expect(view.container.querySelector('details')).toBeNull();
+    expect(view.container.querySelector('.helpin-compose-ready-files')).toBeNull();
     expect(view.getByRole('alert').textContent).toContain('Upload failed');
   });
   it.each(['uploading', 'error'] as const)('keeps text draft while attachment is %s', status => {
@@ -72,7 +72,7 @@ describe('widget attachment lifecycle', () => {
     const upload = vi.fn().mockRejectedValue(refusal);
     const { getByText, queryByText } = render(<Harness upload={upload} files={[sizedFile('invoice.pdf', 100, 'application/pdf')]} />);
     fireEvent.click(getByText('Select'));
-    await waitFor(() => expect(getByText(refusal.message)).toBeTruthy());
+    await waitFor(() => expect(getByText("This file can't be sent because its contents don't match its file type")).toBeTruthy());
     expect(getByText('Remove this file to send your message.')).toBeTruthy();
     expect(queryByText('Retry')).toBeNull();
   });

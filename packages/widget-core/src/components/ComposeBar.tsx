@@ -1,3 +1,5 @@
+import { attachmentErrorDetail } from '@helpin-ai/shared';
+import { AttachmentFilename } from './AttachmentFilename';
 import { SUPPORT_FILE_ACCEPT } from '../hooks/useAttachmentUploads';
 import { FunctionComponent, type ComponentChildren } from 'preact';
 import { useState, useRef, useEffect } from 'preact/hooks';
@@ -170,14 +172,14 @@ export const ComposeBar: FunctionComponent<ComposeBarProps> = ({
         <li key={att.id} className={`helpin-compose-upload-row${att.status === 'uploaded' ? ' helpin-compose-upload-row--ready' : ''}`}>
           {att.previewUrl && isImageType(att.fileType) && <img src={att.previewUrl} alt="" />}
           <div className="helpin-compose-upload-details">
-            <bdi className="helpin-compose-upload-name">{att.fileName}</bdi>
+            <AttachmentFilename name={att.fileName} expandable />
             <span className="helpin-compose-upload-status">
               {formatFileSize(att.fileSize)}
               {att.status === 'uploaded' && ' · Ready to send'}
               {att.status === 'uploading' && (att.progress >= 99 ? ' · Finishing upload…' : ` · Uploading ${att.progress}%`)}
             </span>
             {att.status === 'uploading' && <progress max={100} value={att.progress} aria-label={`Uploading ${att.fileName}`} />}
-            {att.status === 'error' && <span className="helpin-compose-upload-error" role="alert">{att.error || 'Upload failed. Please try again.'}</span>}
+            {att.status === 'error' && <span className="helpin-compose-upload-error" role="alert">{att.error ? attachmentErrorDetail(att.error, att.fileName) : 'Upload failed. Please try again.'}</span>}
             {att.status === 'error' && att.refused && <span className="helpin-compose-upload-hint">Remove this file to send your message.</span>}
           </div>
           {att.status === 'error' && !att.refused && onRetryAttachment && <button type="button" className="helpin-compose-upload-retry" onClick={() => onRetryAttachment(att.id)}>Retry</button>}

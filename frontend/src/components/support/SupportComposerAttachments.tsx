@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { attachmentErrorDetail, splitAttachmentFilename } from '@helpin-ai/shared';
 import { QuietIconAction } from '@/components/design-system/quiet';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -40,23 +41,24 @@ export function SupportAttachmentPicker({ accept, onFiles, disabled }: {
 
 function AttachmentLabel({ attachment }: { attachment: PendingSupportAttachment }) {
   const { fileName, previewUrl, status } = attachment;
-  const dot = fileName.lastIndexOf('.');
-  const hasExtension = dot > 0 && dot < fileName.length - 1;
+  const { prefix, suffix, extension } = splitAttachmentFilename(fileName);
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" title={fileName} className="flex min-w-0 items-center gap-1.5 rounded px-1 text-[12.5px] font-medium text-quiet-text-primary hover:bg-quiet-hover focus-visible:bg-quiet-hover">
+        <button type="button" title={fileName} aria-label={status === 'uploading' ? `Uploading ${fileName}` : fileName} className="flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 text-[12.5px] font-medium text-quiet-text-primary hover:bg-quiet-hover focus-visible:bg-quiet-hover">
           {status === 'uploading' ? (
             <Loading01Icon className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-          ) : previewUrl ? (
+          ) : status === 'error' ? null : previewUrl ? (
             <img src={previewUrl} alt="" className="size-5 shrink-0 rounded object-cover" />
           ) : (
             <AttachmentIcon className="size-3.5 shrink-0 text-quiet-text-tertiary" aria-hidden="true" />
           )}
-          <span className="flex min-w-0 items-baseline">
-            <bdi className="truncate">{hasExtension ? fileName.slice(0, dot) : fileName}</bdi>
-            {hasExtension && <span className="max-w-20 shrink-0 truncate">{fileName.slice(dot)}</span>}
-          </span>
+          <bdi className="helpin-compact-filename" aria-hidden="true">
+            <span className="helpin-compact-filename__prefix">{prefix}</span>
+            <span className="helpin-compact-filename__ending">
+              <span>{suffix}</span><span className="helpin-compact-filename__extension">{extension}</span>
+            </span>
+          </bdi>
           {status === 'uploading' && <span className="shrink-0 text-[11.5px] text-quiet-text-tertiary">Uploading…</span>}
         </button>
       </PopoverTrigger>
@@ -103,8 +105,8 @@ export function SupportAttachmentPreviews({ attachments, onRetry, onRemove, disa
             <li key={att.localId} className="flex items-center gap-2 py-1">
               <AlertCircleIcon className="size-4 shrink-0 text-destructive" aria-hidden="true" />
               <div role="alert" className="min-w-0 flex-1">
-                <bdi className="block wrap-anywhere text-sm font-medium">{att.fileName}</bdi>
-                <span className="block wrap-anywhere text-[12px] text-destructive">{att.refusalReason || 'Failed to upload'}</span>
+                <AttachmentLabel attachment={att} />
+                <span className="block wrap-anywhere text-[12px] text-destructive">{att.refusalReason ? attachmentErrorDetail(att.refusalReason, att.fileName) : 'Failed to upload'}</span>
               </div>
               {att.retryFile && (
                 <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`Retry upload of ${att.fileName}`} onClick={() => onRetry(att)}>Retry</Button>

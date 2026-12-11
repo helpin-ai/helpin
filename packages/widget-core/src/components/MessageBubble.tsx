@@ -1,3 +1,4 @@
+import { AttachmentFilename } from './AttachmentFilename';
 import { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { LogoImg } from './LogoImg';
@@ -63,12 +64,13 @@ function FileAttachments({ attachments }: { attachments: Attachment[] }) {
         <a
           className="helpin-attachment-file"
           href={att.url}
+          title={att.fileName}
           download={att.fileName}
           target="_blank"
           rel="noopener noreferrer"
         >
           <span className="helpin-sr-only">Download </span>
-          <bdi className="helpin-attachment-filename">{att.fileName}</bdi>
+          <span className="helpin-attachment-filename"><AttachmentFilename name={att.fileName} /></span>
           <span className="helpin-attachment-size">{formatFileSize(att.fileSize)}</span>
           <DownloadIcon size={16} />
         </a>
