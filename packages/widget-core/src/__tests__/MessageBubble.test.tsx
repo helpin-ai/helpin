@@ -14,6 +14,16 @@ describe('MessageBubble', () => {
     ...overrides,
   });
 
+  it('keeps the original download name and readable suffix on a compact file link', () => {
+    const fileName = 'Customer billing reconciliation_v12.3.pdf';
+    const { getByRole } = render(<MessageBubble message={createMessage({
+      attachments: [{ fileKey: 'report', fileName, fileType: 'application/pdf', fileSize: 1024, url: '/report' }],
+    })} />);
+    const link = getByRole('link', { name: `Download ${fileName} 1.0 KB` });
+    expect(link.getAttribute('download')).toBe(fileName);
+    expect(link.querySelector('.helpin-compact-filename__ending')?.textContent).toBe('_v12.3.pdf');
+  });
+
   it('renders customer message', () => {
     const { container } = render(<MessageBubble message={createMessage({ role: 'customer' })} />);
     expect(container.textContent).toContain('Hello world');

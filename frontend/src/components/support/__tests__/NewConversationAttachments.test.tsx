@@ -3,11 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { SupportAttachmentRefusedError } from '@/lib/services/supportAttachmentService';
 import { NewConversationDialog } from '../NewConversationDialog';
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), upload: vi.fn(), discard: vi.fn(), close: vi.fn(), navigate: vi.fn(), empty: [] }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => mocks.navigate }));
-vi.mock('@/lib/services/supportAttachmentService', () => ({ supportAttachmentService: { discardDraft: mocks.discard } }));
+vi.mock('@/lib/services/supportAttachmentService', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/services/supportAttachmentService')>(),
+  supportAttachmentService: { discardDraft: mocks.discard },
+}));
 vi.mock('@/hooks/queries/useCRM', () => ({ useContacts: () => ({}) }));
 vi.mock('@/hooks/queries/useSupport', () => ({
   useInboxScopes: () => ({}),
@@ -72,6 +76,33 @@ describe('manual conversation attachments', () => {
     expect(mocks.close).toHaveBeenCalledWith(false);
     expect(mocks.discard).not.toHaveBeenCalled();
   });
+  it('retries only the failed file once and sends both confirmed attachments', async () => {
+    let finish!: (value: { id: string }) => void;
+    mocks.upload.mockResolvedValueOnce({ id: 'ready' }).mockRejectedValueOnce(new Error('Connection lost'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mocks.send.mockResolvedValue({ conversation: { id: 'new-thread' } });
+    await selectFiles('one.pdf', 'two.pdf');
+    const retry = document.querySelector<HTMLButtonElement>('[aria-label="Retry upload of two.pdf"]')!;
+    act(() => { retry.click(); retry.click(); });
+    expect(mocks.upload).toHaveBeenCalledTimes(3);
+    expect(mocks.upload.mock.calls[2][0].file).toBe(mocks.upload.mock.calls[1][0].file);
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => { finish({ id: 'retried' }); });
+    expect(document.querySelector('[aria-label="Failed uploads"]')).toBeNull();
+    await act(async () => { sendButton().click(); });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ attachment_ids: ['ready', 'retried'] }));
+  });
+
+  it('explains a permanent refusal and lets the agent remove the file', async () => {
+    mocks.upload.mockRejectedValueOnce(new SupportAttachmentRefusedError('The file contents do not match its type.'));
+    await selectFiles('invalid.pdf');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('The file contents do not match its type.');
+    expect(document.querySelector('[aria-label="Retry upload of invalid.pdf"]')).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Remove invalid.pdf"]')!.click());
+    expect(document.querySelector('[aria-label="Failed uploads"]')).toBeNull();
+  });
+
   it('keeps confirmed files after a send error and retries without uploading them again', async () => {
     mocks.upload.mockResolvedValueOnce({ id: 'one' }).mockResolvedValueOnce({ id: 'two' });
     mocks.send.mockRejectedValueOnce(new Error('Send failed')).mockResolvedValueOnce({ conversation: { id: 'thread' } });

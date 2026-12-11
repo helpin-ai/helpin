@@ -19,3 +19,4 @@ export type { EmojiCategory } from './emoji-data';
 export { ASK_AGENT_BODY_PATH } from './ask-agent-mark';
 export { DEFAULT_PRIVACY_NOTICE_TEXT, getPrivacyPolicyURL } from './widget-privacy';
 export * from './help-assistant';
+export { attachmentErrorDetail, splitAttachmentFilename } from './attachment-filename';

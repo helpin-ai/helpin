@@ -1,4 +1,12 @@
-import { api } from '../api';
+import { api, type ApiResponse } from '../api';
+import { unwrap } from '../queryUtils';
+
+export class SupportAttachmentRefusedError extends Error {}
+
+export function unwrapSupportUpload<T>(response: ApiResponse<T>): T {
+  if (response.error && response.code === 'attachment_refused') throw new SupportAttachmentRefusedError(response.error);
+  return unwrap(response);
+}
 
 const qs = (workspaceId: string) => `?workspace_id=${encodeURIComponent(workspaceId)}`;
 

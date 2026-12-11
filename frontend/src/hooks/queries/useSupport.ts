@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { queryKeys } from '@/lib/queryKeys';
 import { uploadToS3 } from '@/lib/api';
 import { supportService } from '@/lib/services/supportService';
-import { supportAttachmentService } from '@/lib/services/supportAttachmentService';
+import { supportAttachmentService, unwrapSupportUpload } from '@/lib/services/supportAttachmentService';
 import { agentService } from '@/lib/services/agentService';
 import { nextCursor, unwrap, unwrapRequired } from '@/lib/queryUtils';
 import { isUpgradeRequiredError } from '@edition/errors';
@@ -1278,7 +1278,7 @@ export function useUploadSupportAttachment(workspaceId: string, conversationId: 
   return useMutation({
     mutationFn: async ({ file }: { file: File }) => {
       // Step 1: Initiate — get presigned URL
-      const initData = unwrap(await supportAttachmentService.initiateUpload(
+      const initData = unwrapSupportUpload(await supportAttachmentService.initiateUpload(
         workspaceId, conversationId, {
           file_name: file.name,
           file_size: file.size,
@@ -1298,16 +1298,15 @@ export function useUploadSupportAttachment(workspaceId: string, conversationId: 
         if (!uploadResp.ok) throw new Error('Upload to storage failed');
 
         // Step 3: Confirm upload
-        unwrap(await supportAttachmentService.confirmUpload(workspaceId, initData.attachment.id));
+        unwrapSupportUpload(await supportAttachmentService.confirmUpload(workspaceId, initData.attachment.id));
 
         return { id: initData.attachment.id, url: initData.public_url };
       } catch (error) {
-        if (!conversationId) await supportAttachmentService.discardDraft(workspaceId, initData.attachment.id);
+        // An unsuccessful attempt never handed its attachment ID to the composer.
+        if (conversationId) await supportAttachmentService.deleteAttachment(workspaceId, initData.attachment.id);
+        else await supportAttachmentService.discardDraft(workspaceId, initData.attachment.id);
         throw error;
       }
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to upload file', { description: error.message });
     },
   });
 }
