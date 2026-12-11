@@ -367,45 +367,25 @@ func feedOpenButton(threadID, link string) map[string]any {
 	return open
 }
 
-var slackFeedTextEscapes = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-
 func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (string, []any, error) {
 	c, t := f.conv, f.thread
-	title, label := feedTicketHeader(c, f.conversationURL, s.channels.now())
-	if c.Status == model.SupportConversationStatusResolved {
-		options := []map[string]any{
-			feedOption("Reopen", t.ID+":feed_reopen"),
-			feedOption(f.replyLabel(), t.ID+":feed_reply"),
-			feedOption("Assign…", t.ID+":feed_assign"),
-		}
-		options = append(options, s.feedTriageOptions(f)...)
-		card := map[string]any{
-			"type":      "section",
-			"text":      map[string]any{"type": "mrkdwn", "text": label, "verbatim": true},
-			"accessory": map[string]any{"type": "static_select", "action_id": "feed_more", "placeholder": slackText("More"), "options": options},
-		}
-		original, excerpt, err := s.feedOriginalMessage(ctx, f)
-		if err != nil {
-			return "", nil, err
-		}
-		if excerpt != "" {
-			title += "\n" + excerpt
-		}
-		return title + "\n" + f.conversationURL, append([]any{card}, original...), nil
-	}
-	owner := "Unassigned"
+	title, header := f.ticketHeader(s.channels.now())
+	var owner string
+	assignment := "Unassigned"
 	if c.AssignedUserID != nil {
 		u, err := s.channels.inbox.userRepo.GetByID(ctx, *c.AssignedUserID)
 		if err != nil {
 			return "", nil, err
 		}
 		if u != nil {
-			owner = u.FullName
+			owner = feedOneLine(u.FullName)
 		}
 	}
-	customer := firstNonEmptyString(derefString(c.CustomerName), derefString(c.CustomerEmail), "Visitor")
-	mailbox := firstNonEmptyString(derefString(c.MailboxName), "Shared Inbox")
-	identity := truncate(feedOneLine(customer), 80) + " · " + truncate(feedOneLine(mailbox), 80) + " · " + truncate(feedOneLine(owner), 80)
+	if owner != "" {
+		assignment = "Assigned to " + truncate(owner, 80)
+	}
+	mailbox := firstNonEmptyString(feedOneLine(derefString(c.MailboxName)), "Shared Inbox")
+	routing := assignment + " - " + truncate(mailbox, 80)
 	var labels []string
 	switch c.Priority {
 	case "urgent":
@@ -413,27 +393,40 @@ func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (stri
 	case "high":
 		labels = append(labels, "🟠 High")
 	}
-	metadata := []any{slackText(identity)}
+	metadata := []any{slackText(routing)}
+	fallback := title + "\n" + routing
 	if len(labels) > 0 {
 		metadata = append(metadata, map[string]any{"type": "mrkdwn", "text": "*" + strings.Join(labels, "* · *") + "*", "verbatim": true})
+		fallback += " · " + strings.Join(labels, " · ")
+	}
+	blocks := []any{header, map[string]any{"type": "context", "elements": metadata}}
+	if subject := truncate(feedOneLine(c.Subject), 80); subject != "" {
+		blocks = append(blocks, feedRichText("rich_text_section",
+			map[string]any{"type": "text", "text": "Subject: ", "style": map[string]bool{"bold": true}},
+			map[string]string{"type": "text", "text": subject},
+		))
+		fallback += "\nSubject: " + subject
 	}
 	original, excerpt, err := s.feedOriginalMessage(ctx, f)
 	if err != nil {
 		return "", nil, err
 	}
-	blocks := []any{map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": label, "verbatim": true}}, map[string]any{"type": "context", "elements": metadata}}
 	blocks = append(blocks, original...)
-	fallback := title + "\n" + identity
-	if len(labels) > 0 {
-		fallback += " · " + strings.Join(labels, " · ")
-	}
 	if excerpt != "" {
 		fallback += "\n" + excerpt
 	}
 	fallback += "\n" + f.conversationURL
-	if c.Status == "spam" {
+	switch c.Status {
+	case model.SupportConversationStatusResolved:
+		options := []map[string]any{
+			feedOption(f.replyLabel(), t.ID+":feed_reply"),
+			feedOption("Assign…", t.ID+":feed_assign"),
+		}
+		options = append(options, s.feedTriageOptions(f)...)
+		blocks = append(blocks, slackButtons(feedOverflow(options)))
+	case model.SupportConversationStatusSpam:
 		blocks = append(blocks, slackButtons(feedOpenButton(t.ID, f.conversationURL)))
-	} else {
+	default:
 		actions, err := s.feedCardActions(ctx, f, owner)
 		if err != nil {
 			return "", nil, err
