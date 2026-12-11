@@ -35,7 +35,7 @@ import {
 } from '@/lib/tableStyles';
 import { cn } from '@/lib/utils';
 
-// ── Clarify-style Column Header with Icon, Gradient Chevron & Menu ──────────
+// ── Column Header with Icon, Gradient Chevron & Menu ──────────
 
 interface TableColumnHeaderProps<T> {
   header: Header<T, unknown>;
@@ -197,7 +197,7 @@ export function TableColumnHeader<T>({
   );
 }
 
-// ── Clarify-style Floating Cell Copy Action Pill ────────────────────────────
+// ── Floating Cell Copy Action Pill ────────────────────────────
 
 export const TableCellCopyAction = memo(function TableCellCopyAction({
   value,
@@ -242,7 +242,7 @@ export const TableCellCopyAction = memo(function TableCellCopyAction({
   );
 });
 
-// ── Clarify-style Compact Pill (Domains, Emails, Tags, Overflow +N more) ───
+// ── Compact Pill (Domains, Emails, Tags, Overflow +N more) ───
 
 export function TablePill({
   children,
@@ -285,7 +285,7 @@ export function TablePill({
   );
 }
 
-// ── Deterministic Clarify-style Gradient Monogram (Square or Circle) ───────
+// ── Deterministic Gradient Monogram (Square or Circle) ───────
 
 const MONOGRAM_GRADIENTS = [
   'from-violet-400 to-purple-600 text-white',
@@ -332,7 +332,7 @@ export const TableMonogram = memo(function TableMonogram({
   );
 });
 
-// ── Clarify-style Fields Popover (Searchable, Toggle Switches, Sections) ───
+// ── Fields Popover (Searchable, Toggle Switches, Sections) ───
 
 export interface FieldToggleOption {
   id: string;
@@ -551,7 +551,7 @@ export function TableAddFieldHeaderCell<T>({
   );
 }
 
-// ── Clarify-style Sticky Summary / Aggregation Footer Row ──────────────────
+// ── Sticky Summary / Aggregation Footer Row ──────────────────
 
 export type TableAggregationType =
   | 'none'
