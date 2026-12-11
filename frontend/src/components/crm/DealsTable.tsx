@@ -624,7 +624,7 @@ export function DealsTable({
             })}
           </div>
 
-          {/* Clarify-style sticky summary footer */}
+          {/* Sticky summary footer */}
           <TableSummaryFooter
             columns={summaryColumns}
             rows={localDeals}

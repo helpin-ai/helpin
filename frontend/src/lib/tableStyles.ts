@@ -1,4 +1,4 @@
-// Shared table design tokens for consistent Clarify-inspired styling across all tables
+// Shared table design tokens
 
 /** Outer scrollable container */
 export const TABLE_CONTAINER = 'min-h-0 flex-1 overflow-auto bg-[var(--table-surface)]';
@@ -14,7 +14,7 @@ export const TABLE_HEADER =
 export const TABLE_GROUP_HEADER_REPEAT =
   'border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)]';
 
-/** Individual header cell – exact 36px Clarify density, subtle vertical hairline, crisp 13px muted ink */
+/** Individual header cell – exact 36px, subtle vertical hairline, crisp 13px muted ink */
 export const TABLE_HEADER_CELL =
   'shared-table-cell group/table-header relative flex h-[36px] shrink-0 items-center border-r border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] px-2.5 text-left text-ui font-medium text-muted-foreground transition-colors';
 
@@ -54,7 +54,7 @@ export const TABLE_GROUP_ROW_INNER =
   'shared-table-group-inner sticky left-0 z-[1] flex items-center gap-2 px-3';
 
 /**
- * Clarify-style column resize handle:
+ * Column resize handle:
  * 6px invisible hit target centered on right edge, 1px hairline at rest,
  * smoothly expands to a 3px brand-accent bar on hover/active drag.
  */
@@ -64,15 +64,15 @@ export const TABLE_RESIZE_HANDLE =
 export const TABLE_RESIZE_HANDLE_ACTIVE =
   'after:left-[1.5px] after:w-[3px] after:bg-[var(--brand-500)] dark:after:bg-[var(--brand-400)]';
 
-/** Row & header heights for virtualizer estimateSize (36px Clarify density) */
+/** Row & header heights for virtualizer estimateSize (36px) */
 export const HEADER_HEIGHT = 36;
 export const ROW_HEIGHT = 36;
 export const GROUP_ROW_HEIGHT = 36;
 
-/** Checkbox column width (36px, Clarify !w-9) */
+/** Checkbox column width (36px, !w-9) */
 export const CHECKBOX_COL_SIZE = 36;
 
-/** Actions / Add-field right-pinned column width (36px, Clarify !w-9) */
+/** Actions / Add-field right-pinned column width (36px, !w-9) */
 export const ACTIONS_COL_SIZE = 36;
 
 /**
