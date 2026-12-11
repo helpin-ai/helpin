@@ -761,7 +761,7 @@
   --quiet-action: #1c1a17;
   --quiet-action-hover: #3b3733;
   --quiet-action-ink: #ffffff;
-  /* Clarify-inspired table surface & grid tokens */
+  /* Table surface & grid tokens */
   --table-surface: var(--card);
   --table-header-bg: #f6f7f8;
   --table-header-hover: #eef0f3;
@@ -1616,7 +1616,7 @@
 }
 
 .dark {
-  /* Clarify-inspired dark color scheme: cool indigo-charcoal gray scale (gray-950 #16171d → gray-600 #3d3f52) */
+  /* Dark color scheme: cool indigo-charcoal gray scale (gray-950 #16171d → gray-600 #3d3f52) */
   --background: #1a1b23;
   --foreground: #eceff4;
   --card: #1f2029;
@@ -1677,7 +1677,7 @@
   --quiet-action-hover: #dce0e5;
   --quiet-action-ink: #16171d;
   --shadow-menu-item-hover: 0px 0px 0px 0.5px rgba(0, 0, 0, 0.25), 0px 1px 2px 0px rgba(0, 0, 0, 0.18), inset 0px 0.5px 0px rgba(255, 255, 255, 0.05), inset 0px 1px 1px 0px rgba(255, 255, 255, 0.08);
-  /* Clarify table surface & grid tokens (exact gray-900 / gray-850 / gray-800 / gray-750 ramp) */
+  /* Table surface & grid tokens (exact gray-900 / gray-850 / gray-800 / gray-750 ramp) */
   --table-surface: #1a1b23;
   --table-header-bg: #1f2029;
   --table-header-hover: #252731;
@@ -1804,7 +1804,7 @@
   }
 }
 
-/* Clarify-style uniform row hover & selection propagation across pinned cells */
+/* Uniform row hover & selection propagation across pinned cells */
 .shared-table-row[data-state="selected"] {
   background-color: var(--table-row-selected);
 }

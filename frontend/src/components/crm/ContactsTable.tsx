@@ -217,7 +217,7 @@ export function ContactsTable({
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
 
-  // Escape clears selection (Clarify ergonomics)
+  // Escape clears selection
   useEffect(() => {
     if (Object.keys(rowSelection).length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -907,7 +907,7 @@ export function ContactsTable({
             </div>
           )}
 
-          {/* Clarify-style sticky summary footer */}
+          {/* Sticky summary footer */}
           <TableSummaryFooter
             columns={summaryColumns}
             rows={deferredContacts}
