@@ -362,7 +362,7 @@ function NewConversationMessageEditor({
         <EditorContent editor={editor} />
       </div>
 
-      <SupportAttachmentPreviews attachments={attachments.pendingAttachments} onRemove={attachments.removeAttachment} disabled={sending} />
+      <SupportAttachmentPreviews attachments={attachments.pendingAttachments} onRemove={attachments.removeAttachment} onRetry={attachments.retryAttachment} disabled={sending} />
 
       <LinkInsertModal
         open={linkModalOpen}

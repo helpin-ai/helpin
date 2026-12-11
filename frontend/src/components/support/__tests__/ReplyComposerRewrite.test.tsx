@@ -286,7 +286,9 @@ describe('ReplyComposer AI loading state', () => {
     act(() => { container.querySelector('.tiptap')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })); });
     expect(mocks.send).not.toHaveBeenCalled();
     expect(container.querySelector('.tiptap')?.textContent).toContain('Original');
-    act(() => { (container.querySelector('[aria-label="Remove second.mp4"]') as HTMLButtonElement).click(); });
+    mocks.mutation.mutateAsync.mockResolvedValueOnce({ id: 'retried-second' });
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Retry upload of second.mp4"]')!.click(); });
+    expect(mocks.mutation.mutateAsync.mock.calls[2][0].file).toBe(input.files![1]);
     expect(button('Send').disabled).toBe(false);
   });
 

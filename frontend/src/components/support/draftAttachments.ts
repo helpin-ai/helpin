@@ -6,6 +6,8 @@ export type PendingSupportAttachment = {
   fileType: string;
   status: 'uploading' | 'done' | 'error';
   attachmentId?: string;
+  retryFile?: File;
+  refusalReason?: string;
   previewUrl?: string;
   previewObjectUrl?: boolean;
 };
