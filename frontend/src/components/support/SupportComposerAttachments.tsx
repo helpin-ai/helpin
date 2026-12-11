@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { QuietIconAction } from '@/components/design-system/quiet';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AttachmentIcon, Cancel01Icon, Loading01Icon } from '@/lib/icons';
@@ -43,38 +44,38 @@ export function SupportAttachmentPreviews({ attachments, onRemove, disabled }: {
 }) {
   if (!attachments.length) return null;
   return (
-    <div className="flex gap-2 overflow-x-auto px-4 pb-2 pt-1">
+    <ul aria-label="Attached files" className="mb-2 max-h-40 min-w-0 divide-y divide-quiet-divider-light overflow-y-auto px-4">
       {attachments.map((att) => (
-        <div key={att.localId} className="relative flex-shrink-0">
+        <li key={att.localId} className="flex items-center gap-2.5 py-1">
           {att.previewUrl ? (
-            <img src={att.previewUrl} alt={att.fileName} className="h-14 w-14 rounded-lg object-cover border border-border" />
+            <img src={att.previewUrl} alt="" className="size-9 shrink-0 rounded-md object-cover" />
           ) : (
-            <div className="flex h-14 w-14 flex-col items-center justify-center rounded-lg border border-border bg-muted px-1">
-              <AttachmentIcon className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="mt-0.5 max-w-[48px] truncate text-[8px] text-muted-foreground">{att.fileName}</span>
-            </div>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-quiet-icon-well text-quiet-text-tertiary">
+              <AttachmentIcon className="size-4" aria-hidden="true" />
+            </span>
           )}
-          {att.status === 'uploading' && (
-            <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40">
-              <Loading01Icon className="h-4 w-4 animate-spin text-white" />
-            </div>
-          )}
-          {att.status === 'error' && (
-            <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-red-500/20 border border-red-400">
-              <span className="text-[9px] font-medium text-red-600 dark:text-red-400">Failed</span>
-            </div>
-          )}
-          <button
+          <div className="min-w-0 flex-1">
+            <bdi className="whitespace-pre-wrap wrap-anywhere text-sm font-medium text-quiet-text-primary">{att.fileName}</bdi>
+            {att.status === 'uploading' && (
+              <span role="status" className="flex items-center gap-1 text-[11.5px] text-quiet-text-tertiary">
+                <Loading01Icon className="size-3 animate-spin" aria-hidden="true" />
+                Uploading…
+              </span>
+            )}
+            {att.status === 'error' && (
+              <span role="status" className="block text-[11.5px] text-destructive">Failed to upload</span>
+            )}
+          </div>
+          <QuietIconAction
             type="button"
             disabled={disabled}
             aria-label={`Remove ${att.fileName}`}
             onClick={() => onRemove(att.localId)}
-            className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-foreground/80 text-background hover:bg-foreground"
           >
-            <Cancel01Icon className="h-2.5 w-2.5" />
-          </button>
-        </div>
+            <Cancel01Icon className="size-3.5" aria-hidden="true" />
+          </QuietIconAction>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
