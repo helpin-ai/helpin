@@ -170,6 +170,7 @@ function DocCollectionIcon({ name }: { name?: string | null }) {
 }
 
 import type { DocumentOutlineItem } from '@/components/docs/DocsOutlineMinimap'
+import { isBlockScopedProposal } from '@/components/docs/proposalPreview'
 
 // Document JSON reaches this page from several sources (saved content, version
 // snapshots, coverage handoff, translation drafts) and agents can author it
@@ -274,7 +275,7 @@ function DocsPendingProposalsBanner({
   reviewLabel: string
   onReview: () => void
 }) {
-  const scopeLabel = proposal.scope === 'block' ? 'Block change' : 'Document change'
+  const scopeLabel = isBlockScopedProposal(proposal.scope) ? 'Block change' : 'Document change'
   return (
     <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
@@ -756,7 +757,7 @@ export function DocsDocumentDetail({
   // used for document-scope rewrites.
   useEffect(() => {
     if (!proposalSearchId || !activeReviewProposal) return
-    if (activeReviewProposal.scope !== 'block' || activeReviewProposal.status !== 'pending') return
+    if (!isBlockScopedProposal(activeReviewProposal.scope) || activeReviewProposal.status !== 'pending') return
     const blockId = activeReviewProposal.block_id?.trim()
     if (!blockId || !editorInstance || editorInstance.isDestroyed) return
     setProposalSearchId(null)
@@ -771,7 +772,7 @@ export function DocsDocumentDetail({
   // Block proposals are reviewed inline, so the banner jumps to the block
   // rather than opening a separate review screen.
   const handleRevealChangeProposal = useCallback((proposal: DocsChangeProposal) => {
-    const blockId = proposal.scope === 'block' ? proposal.block_id?.trim() : ''
+    const blockId = isBlockScopedProposal(proposal.scope) ? proposal.block_id?.trim() : ''
     if (!blockId || !editorInstance || editorInstance.isDestroyed) {
       setProposalSearchId(proposal.id)
       return
@@ -1709,7 +1710,7 @@ export function DocsDocumentDetail({
         <DocsPendingProposalsBanner
           proposal={visibleChangeProposal}
           count={changeProposals.length}
-          reviewLabel={visibleChangeProposal.scope === 'block' ? 'Jump to change' : 'Review'}
+          reviewLabel={isBlockScopedProposal(visibleChangeProposal.scope) ? 'Jump to change' : 'Review'}
           onReview={() => handleRevealChangeProposal(visibleChangeProposal)}
         />
       )}

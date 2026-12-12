@@ -56,14 +56,18 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 		return nil, fmt.Errorf("workspace_id and document_id are required")
 	}
 	switch scope {
-	case "document", "block":
+	case "document", "block", "insert_after", "delete_block":
 	default:
-		return nil, fmt.Errorf("scope must be document or block")
+		return nil, fmt.Errorf("scope must be document, block, insert_after, or delete_block")
 	}
 	if summary == "" {
 		return nil, fmt.Errorf("summary is required")
 	}
-	if contentMarkdown == "" {
+	// A delete removes the block, so it carries no replacement content.
+	if scope == "delete_block" {
+		contentMarkdown = ""
+		req.Content = json.RawMessage(`{}`)
+	} else if contentMarkdown == "" {
 		return nil, fmt.Errorf("content_markdown is required")
 	}
 	if len(req.Content) == 0 || strings.TrimSpace(string(req.Content)) == "" || strings.TrimSpace(string(req.Content)) == "null" {
@@ -77,7 +81,7 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 		return nil, fmt.Errorf("document not found")
 	}
 	var blockID *string
-	if scope == "block" {
+	if scope != "document" {
 		trimmedBlockID := strings.TrimSpace(derefString(req.BlockID))
 		if trimmedBlockID == "" {
 			return nil, fmt.Errorf("block_id is required for block proposals")
@@ -133,10 +137,11 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 
 // baseMarkdownForProposal captures the content the proposal replaces, rendered
 // as markdown, so reviewers get a like-for-like diff against the proposed
-// markdown. Failures are non-fatal — the proposal is valid without a base.
+// markdown. For insert_after it is the anchor block. Failures are non-fatal —
+// the proposal is valid without a base.
 func (s *DocsChangeProposalService) baseMarkdownForProposal(ctx context.Context, workspaceID, documentID, scope string, blockID *string) string {
 	switch scope {
-	case "block":
+	case "block", "insert_after", "delete_block":
 		if s.blockSvc == nil || blockID == nil {
 			return ""
 		}
@@ -226,6 +231,10 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 			return nil, nil, fmt.Errorf("block_id is required")
 		}
 		content, err = s.blockSvc.Patch(ctx, proposal.DocumentID, strings.TrimSpace(*proposal.BlockID), proposal.Revision, proposal.Content, actorID)
+	case "insert_after":
+		content, err = s.applyInsertAfterProposal(ctx, proposal, actorID)
+	case "delete_block":
+		content, err = s.applyDeleteBlockProposal(ctx, proposal, actorID)
 	default:
 		err = fmt.Errorf("unsupported proposal scope %q", proposal.Scope)
 	}
@@ -256,6 +265,42 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	return proposal, content, nil
 }
 
+// applyInsertAfterProposal adds the proposal's blocks right after its anchor
+// block. The anchor only marks the position, so an edit to the anchor since
+// the proposal was made does not block the insert.
+func (s *DocsChangeProposalService) applyInsertAfterProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string) (*model.DocsContent, error) {
+	anchorID := strings.TrimSpace(derefString(proposal.BlockID))
+	if anchorID == "" {
+		return nil, fmt.Errorf("block_id is required")
+	}
+	var doc struct {
+		Content []json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(proposal.Content, &doc); err != nil {
+		return nil, fmt.Errorf("parse insert proposal content: %w", err)
+	}
+	content, _, err := s.blockSvc.CreateBlocks(ctx, proposal.DocumentID, &anchorID, false, doc.Content, actorID)
+	return content, err
+}
+
+// applyDeleteBlockProposal removes the proposal's block only when the block is
+// unchanged since the proposal was made, so a reviewer never deletes text they
+// have not seen.
+func (s *DocsChangeProposalService) applyDeleteBlockProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string) (*model.DocsContent, error) {
+	blockID := strings.TrimSpace(derefString(proposal.BlockID))
+	if blockID == "" {
+		return nil, fmt.Errorf("block_id is required")
+	}
+	block, err := s.blockSvc.Get(ctx, proposal.DocumentID, blockID)
+	if err != nil {
+		return nil, err
+	}
+	if block.Revision != proposal.Revision {
+		return nil, ErrDocsStaleBlockRevision
+	}
+	return s.blockSvc.Delete(ctx, proposal.DocumentID, blockID, actorID)
+}
+
 func (s *DocsChangeProposalService) Discard(ctx context.Context, workspaceID, documentID, proposalID, actorID string) (*model.DocsChangeProposal, error) {
 	proposal, err := s.loadPending(ctx, workspaceID, proposalID)
 	if err != nil {
@@ -279,6 +324,10 @@ func (s *DocsChangeProposalService) Discard(ctx context.Context, workspaceID, do
 // A proposal without a captured base is never reported as changed.
 func (s *DocsChangeProposalService) BaseChanged(ctx context.Context, proposal *model.DocsChangeProposal) bool {
 	if s == nil || proposal == nil || strings.TrimSpace(proposal.BaseMarkdown) == "" {
+		return false
+	}
+	// An insert replaces nothing; its anchor block only marks the position.
+	if proposal.Scope == "insert_after" {
 		return false
 	}
 	current := s.baseMarkdownForProposal(ctx, proposal.WorkspaceID, proposal.DocumentID, proposal.Scope, proposal.BlockID)

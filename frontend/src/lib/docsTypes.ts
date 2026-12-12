@@ -243,7 +243,7 @@ export interface DocsChangeProposal {
   block_id?: string | null;
   agent_id?: string | null;
   agent_run_id?: string | null;
-  scope: 'document' | 'block';
+  scope: 'document' | 'block' | 'insert_after' | 'delete_block';
   status: 'pending' | 'applied' | 'discarded' | string;
   revision?: number;
   summary: string;

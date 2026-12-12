@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -341,5 +342,162 @@ func TestDocsChangeProposalServiceApplyRecordsProposalApplyVersionSnapshot(t *te
 	}
 	if versionSnapshotter.versionType != model.VersionTypeProposalApply {
 		t.Fatalf("snapshot versionType = %q, want %q", versionSnapshotter.versionType, model.VersionTypeProposalApply)
+	}
+}
+
+// setupBlockProposalApplyTest seeds a two-paragraph document and returns the
+// proposal service wired to real block and content services.
+func setupBlockProposalApplyTest(t *testing.T) (*DocsChangeProposalService, *repository.DocsChangeProposalRepository, *repository.DocsBlockRepository, []model.DocsBlock) {
+	t.Helper()
+	ctx := context.Background()
+	db := setupDocsBlockServiceTestDB(t)
+	if err := db.Exec(`CREATE TABLE docs_change_proposals (
+		mcp_client_name TEXT,
+		id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+		workspace_id TEXT NOT NULL,
+		document_id TEXT NOT NULL,
+		block_id TEXT,
+		agent_id TEXT,
+		agent_run_id TEXT,
+		scope TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending',
+		revision INTEGER NOT NULL DEFAULT 0,
+		summary TEXT NOT NULL,
+		content_markdown TEXT NOT NULL,
+		base_markdown TEXT NOT NULL DEFAULT '',
+		content BLOB NOT NULL,
+		sources BLOB NOT NULL DEFAULT '[]',
+		created_by TEXT NOT NULL,
+		resolved_by TEXT,
+		resolved_at DATETIME,
+		created_at DATETIME,
+		updated_at DATETIME
+	)`).Error; err != nil {
+		t.Fatalf("create proposals table: %v", err)
+	}
+	insertDocsBlockServiceTestDocument(t, db, "doc-1", "ws-1", false)
+	blockRepo, contentSvc, blockSvc := newDocsBlockServiceTestServices(db)
+	initial := `{"type":"doc","content":[` +
+		`{"type":"paragraph","content":[{"type":"text","text":"First paragraph"}]},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"Second paragraph"}]}]}`
+	if _, err := contentSvc.Save(ctx, "doc-1", json.RawMessage(initial), "user-1"); err != nil {
+		t.Fatalf("save initial content: %v", err)
+	}
+	blocks, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks: %v", err)
+	}
+	proposalRepo := repository.NewDocsChangeProposalRepository(db)
+	svc := NewDocsChangeProposalService(proposalRepo, repository.NewDocsDocumentRepository(db), contentSvc, blockSvc, nil, nil)
+	return svc, proposalRepo, blockRepo, blocks
+}
+
+func TestDocsChangeProposalServiceApplyInsertAfterAddsBlocksAfterAnchor(t *testing.T) {
+	ctx := context.Background()
+	svc, _, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	content, err := commandProposalInsertContentFromMarkdown("Inserted one\n\nInserted two")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	created, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "insert_after", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+		Summary: "Add two steps", ContentMarkdown: "Inserted one\n\nInserted two", Content: content, CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create insert proposal: %v", err)
+	}
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("apply insert proposal: %v", err)
+	}
+
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"First paragraph", "Inserted one", "Inserted two", "Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRemovesBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, _, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "delete_block", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+		Summary: "Remove outdated sentence", ContentMarkdown: "ignored", CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create delete proposal: %v", err)
+	}
+	if created.ContentMarkdown != "" {
+		t.Fatalf("ContentMarkdown = %q, want empty for a delete", created.ContentMarkdown)
+	}
+	if !strings.Contains(created.BaseMarkdown, "First paragraph") {
+		t.Fatalf("BaseMarkdown = %q, want the block being removed", created.BaseMarkdown)
+	}
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("apply delete proposal: %v", err)
+	}
+
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsEditedBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created, err := proposalRepo.Create(ctx, &model.DocsChangeProposal{
+		WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision + 1,
+		Scope: "delete_block", Status: model.DocsChangeProposalStatusPending, Summary: "Remove",
+		Content: json.RawMessage(`{}`), Sources: json.RawMessage(`[]`), CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("seed proposal: %v", err)
+	}
+
+	_, _, err = svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after failed apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"First paragraph", "Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceBaseChangedIgnoresInsertAnchorEdits(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, blocks := setupBlockProposalApplyTest(t)
+	// The anchor now reads "First paragraph", not the markdown recorded at proposal time.
+	insert := &model.DocsChangeProposal{WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Scope: "insert_after", BaseMarkdown: "Old anchor text"}
+	if svc.BaseChanged(ctx, insert) {
+		t.Fatal("BaseChanged = true for insert_after, want false: the anchor only marks the position")
+	}
+	replace := &model.DocsChangeProposal{WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Scope: "block", BaseMarkdown: "Old anchor text"}
+	if !svc.BaseChanged(ctx, replace) {
+		t.Fatal("BaseChanged = false for an edited block proposal, want true")
+	}
+}
+
+func TestCommandProposalInsertContentFromMarkdown(t *testing.T) {
+	raw, err := commandProposalInsertContentFromMarkdown("New step.\n\n![Settings page](helpin://artifacts/abc)")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	var doc struct {
+		Content []struct {
+			Type  string         `json:"type"`
+			Attrs map[string]any `json:"attrs"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decode insert content: %v", err)
+	}
+	if len(doc.Content) != 2 || doc.Content[1].Type != "resizableImage" || doc.Content[1].Attrs["src"] != "helpin://artifacts/abc" {
+		t.Fatalf("insert content = %s, want a paragraph and a resizableImage", raw)
 	}
 }
