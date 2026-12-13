@@ -240,12 +240,20 @@ func TestDomainSignupRequiresVerificationBeforeSignin(t *testing.T) {
 	if env.email.verificationTo != "dev@acme.com" {
 		t.Fatalf("verification email to %q, want dev@acme.com (sent even though AUTH_EMAIL_VERIFICATION_REQUIRED is off)", env.email.verificationTo)
 	}
+	originalLink := env.email.verificationURL
+	advanceVerificationCooldown(t, env.db, env.user(t, "dev@acme.com").ID)
 	_, err := env.auth.Signin(ctx, model.SigninRequest{Email: "dev@acme.com", Password: "strongpass1"})
 	if !errors.Is(err, ErrEmailVerificationPending) {
 		t.Fatalf("signin before verification error = %v, want ErrEmailVerificationPending", err)
 	}
 
-	token := env.email.verificationURL[strings.Index(env.email.verificationURL, "token=")+len("token="):]
+	if env.email.verificationURL != originalLink {
+		t.Fatal("sign-in automatically replaced the signup link")
+	}
+	if err := env.auth.RequestEmailVerification(ctx, "dev@acme.com", ""); err != nil || env.email.verificationURL == originalLink {
+		t.Fatalf("signed-out domain-restricted resend failed: %v", err)
+	}
+	token := extractResetToken(t, originalLink)
 	if _, err := env.auth.VerifyEmail(ctx, token); err != nil {
 		t.Fatalf("verify email: %v", err)
 	}

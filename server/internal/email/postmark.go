@@ -136,9 +136,9 @@ func sendVerificationEmail(sender appMessageSender, to, fullName, verificationUR
 	if name == "" {
 		name = "there"
 	}
-	subject := "Verify your Helpin email"
-	textBody := fmt.Sprintf("Hi %s,\n\nVerify your email address to secure your Helpin account:\n%s\n\nIf you did not create a Helpin account, you can ignore this email.", name, verificationURL)
-	htmlBody := fmt.Sprintf(`<p>Hi %s,</p><p>Verify your email address to secure your Helpin account:</p><p><a href="%s">Verify email</a></p><p>If you did not create a Helpin account, you can ignore this email.</p>`, html.EscapeString(name), html.EscapeString(verificationURL))
+	subject := "Verify your email address"
+	textBody := fmt.Sprintf("Hi %s,\n\nConfirm your email address to finish setting up your Helpin account.\n%s\n\nThis link expires in 24 hours.\n\nIf you did not create a Helpin account, you can ignore this email.", name, verificationURL)
+	htmlBody := fmt.Sprintf(`<p>Hi %s,</p><p>Confirm your email address to finish setting up your Helpin account.</p><p><a href="%s">Verify email</a></p><p>This link expires in 24 hours.</p><p>If you did not create a Helpin account, you can ignore this email.</p>`, html.EscapeString(name), html.EscapeString(verificationURL))
 	return sender.SendEmail(to, subject, htmlBody, textBody)
 }
 

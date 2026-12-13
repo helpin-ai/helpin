@@ -52,6 +52,11 @@ func OnboardingAnswerRateLimit(redisClient *redis.Client) func(http.Handler) htt
 	return ipRateLimit(redisClient, "onba:rl", onboardingAnswerPerMinutePerIP, onboardingAnswerPerDayPerIP)
 }
 
+// VerificationRequestRateLimit complements the per-account database cooldown.
+func VerificationRequestRateLimit(redisClient *redis.Client) func(http.Handler) http.Handler {
+	return ipRateLimit(redisClient, "verify:rl", 6, 60)
+}
+
 // ipRateLimit applies per-IP minute and day windows under a key prefix.
 func ipRateLimit(redisClient *redis.Client, prefix string, perMinute, perDay int) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -77,7 +82,7 @@ func ipRateLimit(redisClient *redis.Client, prefix string, perMinute, perDay int
 			for _, check := range checks {
 				count, err := redisClient.Incr(r.Context(), check.key).Result()
 				if err != nil {
-					slog.WarnContext(r.Context(), "helpcenter rate limit check failed", "error", err)
+					slog.WarnContext(r.Context(), "IP rate limit check failed", "error", err)
 					break
 				}
 				if count == 1 {

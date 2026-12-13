@@ -64,8 +64,8 @@ describe('EmailVerificationBanner', () => {
       (candidate) => candidate.textContent === 'Resend email',
     );
 
-    expect(container.textContent).toContain('We sent a verification email');
-    expect(container.textContent).toContain('Open it and click the verification link');
+    expect(container.textContent).toContain('Verify your email address');
+    expect(container.textContent).toContain('Open the link in your inbox');
     expect(button).toBeTruthy();
 
     await act(async () => {
@@ -75,6 +75,25 @@ describe('EmailVerificationBanner', () => {
     expect(resendVerification).toHaveBeenCalledTimes(1);
     expect(toastSuccess).toHaveBeenCalledWith('Verification email sent. Check your inbox.');
 
+    unmount();
+  });
+
+  it('clears a stale reminder when another tab already verified the address', async () => {
+    resendVerification.mockResolvedValue({ data: { email_verified: true }, error: null });
+    const onVerified = vi.fn();
+    const { container, unmount } = render(<EmailVerificationBanner emailVerified={false} onVerified={onVerified} />);
+    await act(async () => container.querySelector('button')!.click());
+    expect(onVerified).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).toHaveBeenCalledWith('Your email is already verified.');
+    unmount();
+  });
+
+  it('respects the server cooldown after a reload', async () => {
+    resendVerification.mockResolvedValue({ data: null, status: 429, error: 'Please wait.' });
+    const { container, unmount } = render(<EmailVerificationBanner emailVerified={false} />);
+    await act(async () => container.querySelector('button')!.click());
+    expect(container.querySelector('button')!.disabled).toBe(true);
+    expect(toastSuccess).not.toHaveBeenCalled();
     unmount();
   });
 

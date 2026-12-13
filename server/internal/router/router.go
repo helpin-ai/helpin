@@ -23,7 +23,8 @@ type Handlers struct {
 	AuthenticatedRateLimit func(http.Handler) http.Handler
 	// WidgetRateLimit guards the unauthenticated /widget write endpoints
 	// (nil disables limiting, e.g. when Redis is not configured).
-	WidgetRateLimit func(http.Handler) http.Handler
+	WidgetRateLimit              func(http.Handler) http.Handler
+	VerificationRequestRateLimit func(http.Handler) http.Handler
 
 	// HelpcenterAnswerRateLimit guards the public AI answer endpoints
 	// (nil disables limiting, e.g. when Redis is not configured).
@@ -429,6 +430,11 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		r.Get("/auth/config", h.Auth.GetConfig)
 		r.Post("/auth/signup", h.Auth.Signup)
 		r.Post("/auth/verify-email", h.Auth.VerifyEmail)
+		requestVerification := http.HandlerFunc(h.Auth.RequestEmailVerification)
+		if h.VerificationRequestRateLimit != nil {
+			requestVerification = h.VerificationRequestRateLimit(requestVerification).ServeHTTP
+		}
+		r.Post("/auth/request-verification", requestVerification)
 		r.Get("/auth/google/start", h.Auth.GoogleStart)
 		r.Get("/auth/google/callback", h.Auth.GoogleCallback)
 		r.Post("/auth/google/mobile-exchange", h.Auth.GoogleMobileExchange)

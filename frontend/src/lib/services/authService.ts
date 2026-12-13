@@ -73,9 +73,11 @@ export const authService = {
   regenerateRecoveryCodes: (password: string, totpCode: string) =>
     api.post<RecoveryCodesResponse>('/auth/2fa/regenerate-recovery-codes', { password, totp_code: totpCode }),
   verifyEmail: (token: string) =>
-    api.post<User>('/auth/verify-email', { token }),
+    api.post<{ id: string; email_verified: true; email_verified_at: string }>('/auth/verify-email', { token }),
+  requestVerification: (recipient: { token: string } | { email: string }) =>
+    api.post<{ message: string }>('/auth/request-verification', recipient),
   resendVerification: () =>
-    api.post<{ message: string }>('/auth/resend-verification', {}),
+    api.post<{ message: string; email_verified?: boolean }>('/auth/resend-verification', {}),
   uploadAvatar: async (file: File): Promise<{ data: User | null; error: string | null }> => {
     const formData = new FormData();
     formData.append('avatar', file);

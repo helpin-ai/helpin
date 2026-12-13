@@ -34,6 +34,7 @@ export function LoginScreen() {
   const [touched, setTouched] = useState<Touched>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [verificationEmail, setVerificationEmail] = useState('')
   const [twoFaToken, setTwoFaToken] = useState<string | null>(null)
   const [twoFactorCode, setTwoFactorCode] = useState('')
   const [useRecoveryCode, setUseRecoveryCode] = useState(false)
@@ -124,7 +125,11 @@ export function LoginScreen() {
         return
       }
 
-      const { data, error } = await authService.signin(email.trim(), password, true)
+      const { data, error, code } = await authService.signin(email.trim(), password, true)
+      if (code === 'email_verification_pending') {
+        setVerificationEmail(email.trim())
+        return
+      }
       if (error || !data) {
         setSubmitError(error || 'Sign in failed')
         return
@@ -227,7 +232,10 @@ export function LoginScreen() {
                 type="email"
                 autoComplete="username"
                 value={email}
-                onChange={setEmail}
+                onChange={(value) => {
+                  setVerificationEmail('')
+                  setEmail(value)
+                }}
                 onBlur={() => setTouched((current) => ({ ...current, email: true }))}
                 error={emailError ?? undefined}
                 disabled={pending}
@@ -245,6 +253,9 @@ export function LoginScreen() {
             </>
           )}
 
+          {verificationEmail && !twoFaToken && (
+            <PendingVerification email={verificationEmail} disabled={pending} />
+          )}
           {submitError && <p className="px-1 text-footnote text-destructive">{submitError}</p>}
 
           <button
@@ -256,6 +267,38 @@ export function LoginScreen() {
           </button>
         </form>
       </div>
+    </div>
+  )
+}
+
+function PendingVerification({ email, disabled }: { email: string; disabled: boolean }) {
+  const [status, setStatus] = useState<'ready' | 'sending' | 'requested' | 'limited' | 'error'>('ready')
+  const cooldown = status === 'requested' || status === 'limited'
+
+  useEffect(() => {
+    if (!cooldown) return
+    const timer = window.setTimeout(() => setStatus('ready'), 60_000)
+    return () => window.clearTimeout(timer)
+  }, [cooldown])
+
+  async function resend() {
+    setStatus('sending')
+    const result = await authService.requestVerification(email)
+    setStatus(result.status === 429 ? 'limited' : result.error ? 'error' : 'requested')
+  }
+
+  return (
+    <div className="px-1 text-footnote">
+      <p role="status">
+        {status === 'error' ? 'We couldn’t request an email. Please try again.'
+          : status === 'limited' ? 'Please wait a minute before requesting another email.'
+          : status === 'requested' ? 'Check your inbox and spam folder for the verification link.'
+          : 'Open the verification link in your inbox, then sign in again.'}
+      </p>
+      <button type="button" className="min-h-11 text-primary disabled:opacity-60"
+        onClick={() => void resend()} disabled={disabled || status === 'sending' || cooldown}>
+        {status === 'sending' ? 'Requesting email…' : 'Resend email'}
+      </button>
     </div>
   )
 }

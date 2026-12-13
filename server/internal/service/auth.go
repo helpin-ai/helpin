@@ -492,11 +492,6 @@ func (s *AuthService) Signin(ctx context.Context, req model.SigninRequest) (*mod
 		return nil, err
 	}
 	if user.SignupVerificationPending && user.EmailVerifiedAt == nil {
-		// The password proves this is the account holder, so a fresh link is
-		// safe to send.
-		if err := s.sendEmailVerification(ctx, user); err != nil {
-			s.logger.ErrorContext(ctx, "resend signup verification failed", "user_id", user.ID, "error", err)
-		}
 		return nil, ErrEmailVerificationPending
 	}
 
@@ -537,82 +532,6 @@ func (s *AuthService) Signin(ctx context.Context, req model.SigninRequest) (*mod
 		RefreshToken: refreshToken,
 		User:         &profile,
 	}, nil
-}
-
-// VerifyEmail consumes an email verification token and marks the user verified.
-func (s *AuthService) VerifyEmail(ctx context.Context, rawToken string) (*model.UserProfile, error) {
-	rawToken = strings.TrimSpace(rawToken)
-	if rawToken == "" {
-		return nil, fmt.Errorf("verification token is required")
-	}
-	if s.emailVerificationRepo == nil {
-		return nil, fmt.Errorf("email verification is not configured")
-	}
-	now := time.Now().UTC()
-	tokenHash := hashEmailVerificationToken(rawToken)
-
-	var user *model.User
-	err := s.emailVerificationRepo.WithTx(ctx, func(txRepo *repository.EmailVerificationTokenRepository, tx *gorm.DB) error {
-		tokenRow, err := txRepo.GetActiveByTokenHash(ctx, tokenHash, now)
-		if err != nil {
-			return err
-		}
-		if tokenRow == nil {
-			return fmt.Errorf("verification link is invalid or has expired")
-		}
-		txUserRepo := repository.NewUserRepository(tx)
-		account, err := txUserRepo.GetByIDForUpdate(ctx, tokenRow.UserID)
-		if err != nil {
-			return err
-		}
-		if account == nil || account.SessionVersion() != tokenRow.AccountVersion {
-			return fmt.Errorf("verification link is invalid or has expired")
-		}
-		used, err := txRepo.MarkUsed(ctx, tokenRow.ID, now)
-		if err != nil {
-			return err
-		}
-		if !used {
-			return fmt.Errorf("verification link is invalid or has expired")
-		}
-		user, err = txUserRepo.MarkEmailVerified(ctx, tokenRow.UserID, now)
-		if err != nil {
-			return err
-		}
-		return txRepo.InvalidateAllForUser(ctx, tokenRow.UserID, tokenRow.AccountVersion, now)
-	})
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, fmt.Errorf("user not found")
-	}
-	if s.signupGate != nil {
-		s.signupGate.GrantEnvAdminOnVerification(ctx, user)
-	}
-	profile := toUserProfile(user)
-	return &profile, nil
-}
-
-// ResendEmailVerification sends a fresh verification email for an unverified user.
-func (s *AuthService) ResendEmailVerification(ctx context.Context, userID string) error {
-	if !s.requireEmailVerification {
-		return fmt.Errorf("email verification is disabled for this installation")
-	}
-	if !appEmailReady(s.emailClient) {
-		return fmt.Errorf("application email is not configured")
-	}
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if user == nil {
-		return fmt.Errorf("user not found")
-	}
-	if user.EmailVerifiedAt != nil {
-		return nil
-	}
-	return s.sendEmailVerification(ctx, user)
 }
 
 // Get2FAStatus returns whether the current user has active TOTP enabled.
@@ -1482,36 +1401,6 @@ func buildEmailVerificationURL(appBaseURL, token string) string {
 		base = "http://localhost:5173"
 	}
 	return fmt.Sprintf("%s/verify-email?token=%s", base, url.QueryEscape(token))
-}
-
-func (s *AuthService) sendEmailVerification(ctx context.Context, user *model.User) error {
-	if user == nil || user.EmailVerifiedAt != nil || s.emailVerificationRepo == nil {
-		return nil
-	}
-	if !s.requireEmailVerification && !user.SignupVerificationPending {
-		return nil
-	}
-	rawToken, tokenHash, err := generateEmailVerificationToken()
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC()
-	if err := s.emailVerificationRepo.InvalidateAllForUser(ctx, user.ID, user.SessionVersion(), now); err != nil {
-		return err
-	}
-	if err := s.emailVerificationRepo.Create(ctx, &model.EmailVerificationToken{
-		AccountVersion: user.SessionVersion(),
-		UserID:         user.ID,
-		TokenHash:      tokenHash,
-		ExpiresAt:      now.Add(emailVerificationTTL),
-	}); err != nil {
-		return err
-	}
-	if !appEmailReady(s.emailClient) {
-		s.logger.WarnContext(ctx, "verification email requested but email client not configured", "user_id", user.ID, "email", user.Email)
-		return nil
-	}
-	return s.emailClient.SendVerificationEmail(user.Email, user.FullName, buildEmailVerificationURL(s.appBaseURL, rawToken))
 }
 
 func normalizeAuthEmail(email string) string {
