@@ -700,5 +700,3 @@ export type { QuietFilterDropdownProps, QuietSelectOption, QuietSelectProps } fr
 
 export { QuietDropdown } from './quiet-dropdown';
 export type { QuietDropdownOption, QuietDropdownOptionGroup, QuietDropdownProps, QuietDropdownSearchMode } from './quiet-dropdown';
-export { QuietSegmentedToggle } from './quiet-segmented-toggle';
-export type { QuietSegmentedOption, QuietSegmentedToggleProps } from './quiet-segmented-toggle';

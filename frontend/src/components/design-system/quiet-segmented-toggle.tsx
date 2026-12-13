@@ -1,11 +1,11 @@
 import { cn } from '@/lib/utils';
 
-export interface QuietSegmentedOption<T extends string> {
+interface QuietSegmentedOption<T extends string> {
   value: T;
   label: string;
 }
 
-export interface QuietSegmentedToggleProps<T extends string> {
+interface QuietSegmentedToggleProps<T extends string> {
   value: T;
   options: readonly QuietSegmentedOption<T>[];
   onChange: (value: T) => void;
