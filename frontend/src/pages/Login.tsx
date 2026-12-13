@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTitle } from '@/hooks/useTitle';
 import { useAuthStore } from '@/stores/authStore';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { VerificationRequest } from '@/components/auth/VerificationRequest';
 import { PublicPageShell } from '@/components/layout/PublicPageShell';
 import { toast } from 'sonner';
 import { consumeRedirectAfterLogin, loginRedirectFromSearch } from '@/lib/authRedirect';
@@ -20,6 +21,7 @@ export default function Login() {
   useTitle('Sign In');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pendingEmail, setPendingEmail] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [twoFaToken, setTwoFaToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
@@ -32,7 +34,7 @@ export default function Login() {
   const registerHref = redirect ? `/register?redirect=${encodeURIComponent(redirect)}` : '/register';
   const signupAllowed = selfSignupAllowed(useAuthStore((state) => state.configuration));
 
-  const completeLoginRedirect = async (isCancelled?: () => boolean) => {
+  const completeLoginRedirect = useCallback(async (isCancelled?: () => boolean) => {
     const redirect = loginRedirectFromSearch() ?? consumeRedirectAfterLogin();
     if (redirect) {
       window.location.assign(redirect);
@@ -50,7 +52,7 @@ export default function Login() {
       workspaces,
       defaultWorkspaceId: useAuthStore.getState().user?.default_workspace_id,
     }));
-  };
+  }, [navigate]);
 
   useEffect(() => {
     if (twoFaToken || !passkeySupported) {
@@ -95,10 +97,14 @@ export default function Login() {
       cancelled = true;
       passkeyService.cancelPendingAuthentication();
     };
-  }, [navigate, passkeySupported, rememberMe, signInWithPasskey, twoFaToken]);
+  }, [completeLoginRedirect, passkeySupported, rememberMe, signInWithPasskey, twoFaToken]);
 
   const handlePasswordSubmit = async () => {
-    const { error, requires2FA, twoFAToken } = await signIn(email, password, rememberMe);
+    const { error, verificationRequired, requires2FA, twoFAToken } = await signIn(email, password, rememberMe);
+    if (verificationRequired) {
+      setPendingEmail(email.trim());
+      return;
+    }
     if (error) {
       toast.error(error);
       return;
@@ -166,6 +172,7 @@ export default function Login() {
     }
   };
 
+  const needsVerification = pendingEmail && pendingEmail === email.trim() && !twoFaToken;
   const passkeyButton = (
     <Button type="button" variant="outline" className="w-full" disabled={loading || !passkeySupported} onClick={() => void handlePasskeyLogin()}>
       Sign in with passkey
@@ -175,22 +182,30 @@ export default function Login() {
   return (
     <PublicPageShell>
       <Card className="w-full">
-        <CardHeader className="text-center">
-          <CardTitle role="heading" aria-level={1} className="text-2xl">{twoFaToken ? 'Verify it’s you' : 'Welcome back'}</CardTitle>
+        <CardHeader className="text-center" aria-live="polite">
+          <CardTitle role="heading" aria-level={1} className="text-2xl">{twoFaToken ? 'Verify it’s you' : needsVerification ? 'Check your email' : 'Welcome back'}</CardTitle>
           <CardDescription>
             {twoFaToken
               ? useRecoveryCode
                 ? 'Enter one of your saved recovery codes.'
                 : 'Enter the 6-digit code from your authenticator app.'
-              : 'Sign in to your Helpin workspace.'}
+              : needsVerification
+                ? 'Open the verification link in your inbox, then sign in again.'
+                : 'Sign in to your Helpin workspace.'}
           </CardDescription>
         </CardHeader>
+        {needsVerification && (
+          <CardContent>
+            <VerificationRequest email={pendingEmail} />
+          </CardContent>
+        )}
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
             {new URLSearchParams(window.location.search).get('error') === 'email_verification_pending' && (
               <p role="alert" className="text-sm text-destructive">
                 Google sign-in is blocked because an unverified Helpin account already uses this email.
-                If you created that account, verify its email first. Otherwise, contact support.
+                If you created that account, <Link to="/verify-email" className="underline">request a verification email</Link>.
+                Otherwise, contact support.
               </p>
             )}
             {twoFaToken ? (
@@ -245,7 +260,10 @@ export default function Login() {
                     autoComplete="username webauthn"
                     placeholder="you@example.com"
                     value={email}
-                    onChange={e => setEmail(e.target.value)}
+                    onChange={e => {
+                      setPendingEmail('');
+                      setEmail(e.target.value);
+                    }}
                     required
                   />
                 </div>

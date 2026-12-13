@@ -198,6 +198,10 @@ func TestRecoveryLinksIssuedFromStaleAccountSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.sendEmailVerification(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	originalLink := mail.verificationURL
 	// The mail request already loaded the old address when an admin changes it.
 	if err := db.Model(&model.User{}).Where("id = ?", user.ID).Updates(map[string]any{"email": "new@example.com", "sessions_revoked_at": time.Now().UTC()}).Error; err != nil {
 		t.Fatal(err)
@@ -211,8 +215,8 @@ func TestRecoveryLinksIssuedFromStaleAccountSnapshot(t *testing.T) {
 		t.Fatal("old mailbox reset password")
 	}
 	svc.emailClient = mail
-	if err := svc.sendEmailVerification(ctx, user); err != nil {
-		t.Fatal(err)
+	if err := svc.sendEmailVerification(ctx, user); !errors.Is(err, ErrInvalidVerificationLink) || mail.verificationURL != originalLink {
+		t.Fatalf("stale request should not send any mail: %v", err)
 	}
 	if _, err := svc.VerifyEmail(ctx, extractResetToken(t, mail.verificationURL)); err == nil {
 		t.Fatal("old mailbox verified the new email")

@@ -41,3 +41,17 @@ func TestHelpcenterAnswerRateLimitFailsOpenWithoutRedis(t *testing.T) {
 		t.Fatalf("nil-redis request = %d, want 200", rec.Code)
 	}
 }
+
+func TestVerificationRequestRateLimit(t *testing.T) {
+	mini := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mini.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	handler := VerificationRequestRateLimit(client)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }))
+	for i := 0; i < 7; i++ {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/auth/request-verification", nil))
+		if i < 6 && rec.Code != http.StatusAccepted || i == 6 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("request %d: %d", i+1, rec.Code)
+		}
+	}
+}

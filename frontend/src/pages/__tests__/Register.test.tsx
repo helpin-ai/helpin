@@ -2,7 +2,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AuthConfig } from '@/lib/services/authService';
+import { authService, type AuthConfig } from '@/lib/services/authService';
 
 const navigate = vi.fn();
 vi.mock('@tanstack/react-router', () => ({
@@ -28,6 +28,8 @@ afterEach(() => {
   container = null;
   root = null;
   navigate.mockReset();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const baseConfig: AuthConfig = { email_verification_required: false, app_email_configured: true, google_login_enabled: false };
@@ -68,6 +70,8 @@ describe('Register', () => {
   });
 
   it('names the allowed domains and waits for email confirmation', async () => {
+    vi.useFakeTimers();
+    const request = vi.spyOn(authService, 'requestVerification').mockResolvedValue({ data: { message: 'accepted' }, error: null });
     const signUp = vi.fn().mockResolvedValue({ error: null, verificationRequired: true, email: 'dev@acme.com' });
     const { page } = render({ ...baseConfig, signup_mode: 'domains', signup_allowed_domains: ['acme.com', 'beta.io'] }, signUp);
     expect(page.querySelector('#signup-domains-hint')?.textContent).toContain('acme.com or beta.io');
@@ -78,6 +82,10 @@ describe('Register', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(page.textContent).toContain('Check your email');
     expect(page.textContent).toContain('dev@acme.com');
+    expect(page.querySelector('button')!.disabled).toBe(true);
+    act(() => vi.advanceTimersByTime(60000));
+    await act(async () => page.querySelector('button')!.click());
+    expect(request).toHaveBeenCalledWith({ email: 'dev@acme.com' });
   });
 
   it('keeps older servers without a signup policy open', () => {

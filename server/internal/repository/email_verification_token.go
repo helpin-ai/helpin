@@ -25,10 +25,10 @@ func (r *EmailVerificationTokenRepository) Create(ctx context.Context, token *mo
 	return nil
 }
 
-func (r *EmailVerificationTokenRepository) GetActiveByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*model.EmailVerificationToken, error) {
+func (r *EmailVerificationTokenRepository) GetByTokenHash(ctx context.Context, tokenHash string) (*model.EmailVerificationToken, error) {
 	var token model.EmailVerificationToken
 	err := r.db.WithContext(ctx).
-		Where("token_hash = ? AND used_at IS NULL AND expires_at > ?", tokenHash, now).
+		Where("token_hash = ?", tokenHash).
 		First(&token).Error
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -39,15 +39,16 @@ func (r *EmailVerificationTokenRepository) GetActiveByTokenHash(ctx context.Cont
 	return &token, nil
 }
 
-func (r *EmailVerificationTokenRepository) MarkUsed(ctx context.Context, id string, usedAt time.Time) (bool, error) {
-	result := r.db.WithContext(ctx).
-		Model(&model.EmailVerificationToken{}).
-		Where("id = ? AND used_at IS NULL", id).
-		Update("used_at", usedAt)
+// IssuedSince is called under the account lock so concurrent resends share a cooldown.
+func (r *EmailVerificationTokenRepository) IssuedSince(ctx context.Context, userID string, version int64, since time.Time) (bool, error) {
+	var token model.EmailVerificationToken
+	result := r.db.WithContext(ctx).Select("id").
+		Where("user_id = ? AND account_version = ? AND created_at > ?", userID, version, since).
+		Limit(1).Find(&token)
 	if result.Error != nil {
-		return false, fmt.Errorf("mark email verification token used: %w", result.Error)
+		return false, fmt.Errorf("check verification cooldown: %w", result.Error)
 	}
-	return result.RowsAffected == 1, nil
+	return result.RowsAffected > 0, nil
 }
 
 func (r *EmailVerificationTokenRepository) InvalidateAllForUser(ctx context.Context, userID string, accountVersion int64, usedAt time.Time) error {

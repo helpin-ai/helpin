@@ -2025,16 +2025,17 @@ func main() {
 	}
 	voiceInputService := service.NewVoiceInputService(voiceProvider, aiUsageService, aiActionRegistry, aiActionExecutionRepo)
 	handlers := router.Handlers{
-		Metrics:                   metrics,
-		AuthenticatedRateLimit:    middleware.AuthenticatedRateLimit(requestLimiter),
-		WidgetRateLimit:           middleware.WidgetRateLimit(redisClient),
-		HelpcenterAnswerRateLimit: middleware.HelpcenterAnswerRateLimit(redisClient),
-		HelpAssistantRateLimit:    middleware.HelpAssistantRateLimit(redisClient),
-		OnboardingReadRateLimit:   middleware.OnboardingReadRateLimit(redisClient),
-		OnboardingAnswerRateLimit: middleware.OnboardingAnswerRateLimit(redisClient),
-		DemoReadOnly:              demoReadOnly,
-		Assets:                    handler.NewAssetHandler(s3Client),
-		Health:                    handler.NewHealthHandler(s3Client, geoIPResolver),
+		Metrics:                      metrics,
+		AuthenticatedRateLimit:       middleware.AuthenticatedRateLimit(requestLimiter),
+		WidgetRateLimit:              middleware.WidgetRateLimit(redisClient),
+		VerificationRequestRateLimit: middleware.VerificationRequestRateLimit(redisClient),
+		HelpcenterAnswerRateLimit:    middleware.HelpcenterAnswerRateLimit(redisClient),
+		HelpAssistantRateLimit:       middleware.HelpAssistantRateLimit(redisClient),
+		OnboardingReadRateLimit:      middleware.OnboardingReadRateLimit(redisClient),
+		OnboardingAnswerRateLimit:    middleware.OnboardingAnswerRateLimit(redisClient),
+		DemoReadOnly:                 demoReadOnly,
+		Assets:                       handler.NewAssetHandler(s3Client),
+		Health:                       handler.NewHealthHandler(s3Client, geoIPResolver),
 		Auth: handler.NewAuthHandler(authService, handler.GoogleOAuthConfig{
 			ClientID:         cfg.GoogleAuthClientID,
 			ClientSecret:     cfg.GoogleAuthClientSecret,
