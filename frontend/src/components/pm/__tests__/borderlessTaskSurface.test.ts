@@ -73,18 +73,18 @@ describe('borderless task surfaces', () => {
     expect(pickerSources.join('\n')).not.toContain('text-[12px]');
   });
 
-  it('keeps task list metadata on the PM text-ui scale and names on the shared table-name scale', () => {
+  it('keeps task list metadata on the shared text-table scale and names on the shared table-name scale', () => {
     const taskListSource = readFileSync(resolve(__dirname, '../TaskListView.tsx'), 'utf8');
     const displayMenuSource = readFileSync(resolve(__dirname, '../ListDisplayMenu.tsx'), 'utf8');
     const sharedDisplayMenuSource = readFileSync(resolve(__dirname, '../../design-system/display-settings-menu.tsx'), 'utf8');
     const tableStylesSource = readFileSync(resolve(__dirname, '../../../lib/tableStyles.ts'), 'utf8');
 
-    expect(taskListSource).toContain('font-mono text-ui text-muted-foreground');
+    expect(taskListSource).toContain('font-mono text-table text-muted-foreground');
     expect(taskListSource).toContain('text-left ${TABLE_NAME_TEXT} hover:text-primary');
-    expect(tableStylesSource).toContain("TABLE_NAME_TEXT = 'text-[12.9px] text-foreground/90'");
+    expect(tableStylesSource).toContain("TABLE_NAME_TEXT = 'text-sm text-foreground'");
     expect(taskListSource).toContain('<TaskListGroupingDropdown');
     expect(taskListSource).toContain('QuietDropdownOptions');
-    expect(taskListSource).toContain('triggerClassName="text-[length:var(--text-ui)]"');
+    expect(taskListSource).toContain('triggerClassName="text-table"');
     expect(taskListSource).toContain('singleLine');
     expect(taskListSource).not.toContain('py-0.5 text-xs transition-colors hover:bg-accent');
     expect(displayMenuSource).toContain('<DisplaySettingsMenu');

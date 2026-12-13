@@ -61,7 +61,7 @@ export function DockContextMessage({
     );
   };
   const body = (
-    <div className="space-y-3 pb-2 pl-7 text-sm leading-6">
+    <div className="space-y-3 pb-2 pl-7 text-body">
       <MarkdownContent content={message.content} className="text-inherit" />
       {slug && Boolean(message.references?.length) && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -92,7 +92,7 @@ export function DockContextMessage({
                       </div>
                       {source.content && (
                         <div className={`mt-2 ${reference ? "pl-5" : ""}`}>
-                          <MarkdownContent content={source.content} className="text-sm leading-5 text-quiet-text-secondary" />
+                          <MarkdownContent content={source.content} className="text-body text-quiet-text-secondary" />
                         </div>
                       )}
                     </li>
@@ -103,7 +103,7 @@ export function DockContextMessage({
         )}
         {message.details?.map((detail) => (
           <ContextDisclosure key={detail.label} label={detail.label}>
-            <MarkdownContent content={detail.content} className="text-sm leading-6 text-quiet-text-secondary [&_p]:mb-2 [&_strong]:font-medium [&_strong]:text-quiet-text-primary" />
+            <MarkdownContent content={detail.content} className="text-body text-quiet-text-secondary [&_p]:mb-2 [&_strong]:font-medium [&_strong]:text-quiet-text-primary" />
           </ContextDisclosure>
         ))}
       </div>}

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/plus-jakarta-sans";
 @import "../../packages/shared/src/docs-blocks.css";
 @import "../../packages/shared/src/attachment-filename.css";
 @source "../node_modules/streamdown/dist/*.js";
@@ -129,18 +129,15 @@
   }
   html {
     @apply font-sans;
-    font-size: 93.75%;
-    letter-spacing: -0.011em;
     -webkit-tap-highlight-color: transparent;
   }
   body {
     @apply bg-background text-foreground;
     margin: 0;
     min-height: 100vh;
-    font-weight: 450;
+    font-weight: 440;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
   }
   h1, h2, h3, h4, h5, h6 {
     font-weight: 500;
@@ -618,12 +615,22 @@
   }
 }
 
-/* Reading styles at the app's default 15px root. */
+/* Plus Jakarta Sans-tuned typography scale at the standard 16px (100%) root with optical tracking. */
 @theme {
-  --text-body: 0.9267rem;
-  --text-body--line-height: 1.4667rem;
-  --text-article: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-xs--letter-spacing: 0.01em;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-sm--letter-spacing: 0.008em;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-body: 0.84375rem;
+  --text-body--line-height: 1.34375rem;
+  --text-body--letter-spacing: 0.01em;
+  --text-article: 0.90625rem;
   --text-article--line-height: 1.7;
+  --text-article--letter-spacing: 0.005em;
 }
 
 @theme inline {
@@ -635,8 +642,12 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --text-ui: 0.8125rem;
-  --text-dropdown: 12.2px;
   --text-ui--line-height: 1.25rem;
+  --text-ui--letter-spacing: 0.008em;
+  --text-table: 0.75rem;
+  --text-table--line-height: 1.25rem;
+  --text-table--letter-spacing: 0.01em;
+  --text-dropdown: 0.8125rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -669,7 +680,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --font-heading: var(--font-sans);
-  --font-sans: 'Inter Variable', sans-serif;
+  --font-sans: 'Plus Jakarta Sans Variable', sans-serif;
   --color-brand-300: var(--brand-300);
   --color-brand-400: var(--brand-400);
   --color-brand-500: var(--brand-500);
@@ -822,6 +833,11 @@
   --tw-prose-quotes: var(--rich-text-soft-foreground);
   color: var(--rich-text-soft-foreground);
 }
+.dark .rich-text-soft,
+.dark .pm-rich-text,
+.dark .docs-editor-prose {
+  --rich-text-soft-foreground: color-mix(in oklab, var(--foreground) 94%, transparent);
+}
 
 /* Dropdown content has one exact text size, independent of the root scale
    and local text-xs/text-sm overrides. Avatar initials and icons retain
@@ -835,6 +851,7 @@
   [data-dropdown-content]
 ) {
   font-size: var(--text-dropdown);
+  letter-spacing: 0.008em;
 
   & :where(:not(svg, svg *, [data-slot="avatar"], [data-slot="avatar"] *)) {
     font-size: var(--text-dropdown);
@@ -843,14 +860,16 @@
 
 /* Default compact PM rich text. */
 .pm-rich-text {
-  font-size: 0.9333rem;
-  line-height: 1.25rem;
+  font-size: 0.84375rem;
+  line-height: 1.34375rem;
+  letter-spacing: var(--text-body--letter-spacing);
 }
 /* Task and epic descriptions, discussions, and support messages share the same body metrics. */
 .task-epic-description .pm-rich-text,
 .task-epic-comments .pm-rich-text {
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
 }
 .pm-rich-text :where(p, ol, ul, li, blockquote, dl) {
   line-height: inherit;
@@ -1618,11 +1637,11 @@
 .dark {
   /* Dark color scheme: cool indigo-charcoal gray scale (gray-950 #16171d → gray-600 #3d3f52) */
   --background: #1a1b23;
-  --foreground: #eceff4;
+  --foreground: #f0f3f8;
   --card: #1f2029;
-  --card-foreground: #eceff4;
+  --card-foreground: #f0f3f8;
   --popover: #1f2029;
-  --popover-foreground: #eceff4;
+  --popover-foreground: #f0f3f8;
   --primary: #ffffff;
   --primary-foreground: #16171d;
   --secondary: #252731;
@@ -1641,7 +1660,7 @@
   --chart-4: oklch(0.508 0.118 165.612);
   --chart-5: oklch(0.432 0.095 166.913);
   --sidebar: #16171d;
-  --sidebar-foreground: #dce0e5;
+  --sidebar-foreground: #e0e4eb;
   --sidebar-primary: #ffffff;
   --sidebar-primary-foreground: #16171d;
   --sidebar-accent: #252731;

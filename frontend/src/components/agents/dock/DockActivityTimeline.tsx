@@ -63,7 +63,7 @@ function ActivityRow({ segment, active, toolCalls = [] }: { segment: TranscriptS
         {narration ? (
           <>
             <div id={detailsId} ref={previewRef} className={cn(styles.narrativeText, !open && styles.preview)}>
-              <MarkdownContent content={label} className="text-[13px] leading-[1.6] text-muted-foreground" />
+              <MarkdownContent content={label} className="text-body text-muted-foreground" />
             </div>
             {(clipped || open) && <button type="button" className={styles.expand} aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>}
           </>

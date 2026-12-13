@@ -1221,7 +1221,7 @@ export function TaskListView({
           const val = info.getValue();
           return (
             <>
-              <span className="truncate font-mono text-ui text-muted-foreground">{val}</span>
+              <span className="truncate font-mono text-table text-muted-foreground">{val}</span>
               <TableCellCopyAction value={val} label="Copy task ID" />
             </>
           );
@@ -1496,7 +1496,7 @@ export function TaskListView({
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="text-ui text-muted-foreground whitespace-nowrap">
+            <span className="text-table text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d')}
             </span>
           );
@@ -2204,7 +2204,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
 
   return (
     <button
-      className={`${TABLE_GROUP_ROW} w-full text-left text-ui`}
+      className={`${TABLE_GROUP_ROW} w-full text-left`}
       onClick={row.getToggleExpandedHandler()}
     >
       <span className={TABLE_GROUP_ROW_INNER}>
@@ -2375,7 +2375,7 @@ function GroupLoadSentinel({
   }, [stateId, isLoading, onLoadMore]);
 
   return isLoading ? (
-    <div className="flex w-full items-center justify-center gap-2 py-1.5 text-ui text-muted-foreground">
+    <div className="flex w-full items-center justify-center gap-2 py-1.5 text-table text-muted-foreground">
       <Loading01Icon className="h-3 w-3 animate-spin" />
       Loading...
     </div>
@@ -2399,7 +2399,7 @@ function InlinePriorityCell({
     return (
       <button ref={triggerRef}
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         <TaskListPriorityIcon priority={p} className="h-4 w-4" />
@@ -2413,7 +2413,7 @@ function InlinePriorityCell({
       <QuietDropdownTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           <TaskListPriorityIcon priority={p} className="h-4 w-4" />
@@ -2476,7 +2476,7 @@ function InlineStateCell({
     return (
       <button ref={triggerRef}
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {current && (
@@ -2492,7 +2492,7 @@ function InlineStateCell({
       <QuietDropdownTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {current && (
@@ -2554,6 +2554,7 @@ function InlineOwnerCell({
       values={ownerMemberIds}
       members={assignableMembers}
       lazyMount
+      triggerClassName="text-table"
       onChange={(nextOwnerIds) => {
         void onUpdate(task.id, { owner_member_ids: nextOwnerIds });
       }}
@@ -2592,7 +2593,7 @@ function InlineSeverityCell({
     return (
       <button ref={triggerRef}
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {s !== 'none' ? (
@@ -2612,7 +2613,7 @@ function InlineSeverityCell({
       <QuietDropdownTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {s !== 'none' ? (
@@ -2678,6 +2679,7 @@ function InlineEstimateCell({
         teamId={task.team_id}
         estimateSettings={estimateSettings}
         lazyMount
+        className="text-table"
         onChange={(_displayValue, apiValue) => {
           const next = apiValue ?? null;
           if (next !== task.estimate) {
@@ -2708,7 +2710,7 @@ function InlineTeamCell({
     return (
       <button ref={triggerRef}
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {teamName ? (
@@ -2725,7 +2727,7 @@ function InlineTeamCell({
       <QuietDropdownTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {teamName ? (
@@ -2796,7 +2798,7 @@ function InlineSprintCell({
     return (
       <button ref={triggerRef}
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {sprintName ? (
@@ -2813,7 +2815,7 @@ function InlineSprintCell({
       <QuietDropdownTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {sprintName ? (
@@ -2865,7 +2867,7 @@ function InlineAssociationListCell({
   emptyLabel: string;
 }) {
   if (!items || items.length === 0) {
-    return <span className="text-ui text-muted-foreground">{emptyLabel}</span>;
+    return <span className="text-table text-muted-foreground">{emptyLabel}</span>;
   }
 
   const visible = items.slice(0, 2);
@@ -2874,7 +2876,7 @@ function InlineAssociationListCell({
   const fullLabel = items.map((item) => item.title).join(', ');
 
   return (
-    <span className="flex min-w-0 items-center gap-1 text-ui" title={fullLabel}>
+    <span className="flex min-w-0 items-center gap-1 text-table" title={fullLabel}>
       <span className="truncate">{label}</span>
       {remaining > 0 ? (
         <span className="shrink-0 text-muted-foreground">+{remaining}</span>
@@ -2899,7 +2901,7 @@ function InlineDeadlineCell({
     return (
       <button
         type="button"
-        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+        className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}
       >
         {selected ? (
@@ -2924,7 +2926,7 @@ function InlineDeadlineCell({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {selected ? (
@@ -2986,7 +2988,7 @@ function InlineLabelsCell({
         teamId={task.team_id || undefined}
         labels={allLabels}
         selectedLabelIds={taskLabels.map((l) => l.id)}
-        triggerClassName="text-[length:var(--text-ui)]"
+        triggerClassName="text-table"
         singleLine
         onLabelsChange={onLabelsChange}
         onChange={async (labelIds) => {

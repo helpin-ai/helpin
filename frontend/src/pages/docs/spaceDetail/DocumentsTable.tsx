@@ -389,7 +389,7 @@ export function DocumentsTable({
       )}
 
       <div>
-        <div className="flex h-9 items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+        <div className="flex h-9 items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-table font-medium text-muted-foreground">
           {canEdit && (
             <div className="flex shrink-0 items-center pl-3 pr-1">
               <Checkbox
@@ -530,7 +530,7 @@ function DocumentsTableRow({
       role="listitem"
       data-slot="docs-table-row"
       className={cn(
-        'group/doc-row flex min-h-9 items-stretch border-b border-[var(--table-border-subtle)] text-ui transition-colors hover:bg-[var(--table-row-hover)] focus-within:bg-[var(--table-row-hover)]',
+        'group/doc-row flex min-h-9 items-stretch border-b border-[var(--table-border-subtle)] text-table transition-colors hover:bg-[var(--table-row-hover)] focus-within:bg-[var(--table-row-hover)]',
         // Opaque only while lifted, so the row covers the rows it passes over.
         isDragging && 'relative z-10 bg-background shadow-md',
         moved && 'docs-row-moved',

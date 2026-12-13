@@ -66,7 +66,7 @@ export function SidebarRail({
                 )}
               </div>
               <span className={`text-[10px] leading-none ${
-                activeRail === item.id ? 'font-medium' : ''
+                activeRail === item.id ? 'font-[650]' : ''
               }`}>{item.label}</span>
             </button>
             </Fragment>

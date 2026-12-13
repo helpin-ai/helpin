@@ -1031,7 +1031,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           {/* Team selector — only shown when no team is pre-selected via URL */}
           {!teamId && teams.length > 0 && (
             <Select value={storeTeamId ?? '__all__'} onValueChange={(value) => setTeamFilter(value === '__all__' ? null : value)}>
-              <SelectTrigger className="h-7 w-auto gap-1.5 text-xs px-2.5">
+              <SelectTrigger className="h-7 w-auto gap-1.5 px-2.5 text-ui">
                 <span className="text-muted-foreground">Team:</span>
                 <SelectValue />
               </SelectTrigger>
@@ -1049,7 +1049,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
             <BoardToolbarSlot>
               {viewMode === 'board' ? (
                 <div className="flex items-center gap-1">
-                  <div className="inline-flex h-7 items-center rounded-md border border-input bg-muted/40 p-0.5 text-xs" role="group" aria-label="Board columns">
+                  <div className="inline-flex h-7 items-center rounded-md border border-input bg-muted/40 p-0.5 text-ui" role="group" aria-label="Board columns">
                     {([['state', 'States'], ['state_type', 'Categories']] as const).map(([value, label]) => (
                       <button
                         key={value}
@@ -1074,7 +1074,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
             </BoardToolbarSlot>
             <BoardToolbarSlot className="gap-1">
               {showSeedButton ? (
-                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setSeedConfirmOpen(true)} disabled={!workspaceId || isSeeding}>
+                <Button size="sm" variant="outline" className="h-7 text-ui" onClick={() => setSeedConfirmOpen(true)} disabled={!workspaceId || isSeeding}>
                   {isSeeding ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : <StickyNote01Icon className="mr-1 h-3.5 w-3.5" />}
                   Seed 500
                 </Button>

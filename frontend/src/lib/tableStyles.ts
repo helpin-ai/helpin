@@ -14,9 +14,9 @@ export const TABLE_HEADER =
 export const TABLE_GROUP_HEADER_REPEAT =
   'border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)]';
 
-/** Individual header cell – exact 36px, subtle vertical hairline, crisp 13px muted ink */
+/** Individual header cell – exact 36px, subtle vertical hairline, crisp 12px muted ink */
 export const TABLE_HEADER_CELL =
-  'shared-table-cell group/table-header relative flex h-[36px] shrink-0 items-center border-r border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] px-2.5 text-left text-ui font-medium text-muted-foreground transition-colors';
+  'shared-table-cell group/table-header relative flex h-[36px] shrink-0 items-center border-r border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] px-2.5 text-left text-table font-medium text-muted-foreground transition-colors';
 
 /** Sortable / menu-enabled header cell */
 export const TABLE_HEADER_CELL_SORTABLE =
@@ -24,11 +24,11 @@ export const TABLE_HEADER_CELL_SORTABLE =
 
 /** Data row – pixel-pinned to ROW_HEIGHT (36px) so it matches the virtualizer's translateY spacing. */
 export const TABLE_ROW =
-  'shared-table-row group/row flex h-[36px] cursor-pointer items-center border-b border-[var(--table-border-subtle)] bg-[var(--table-surface)] text-ui transition-colors hover:bg-[var(--table-row-hover)] data-[state=selected]:bg-[var(--table-row-selected)]';
+  'shared-table-row group/row flex h-[36px] cursor-pointer items-center border-b border-[var(--table-border-subtle)] bg-[var(--table-surface)] text-table transition-colors hover:bg-[var(--table-row-hover)] data-[state=selected]:bg-[var(--table-row-selected)]';
 
 /** Data cell – crisp vertical spreadsheet hairline between columns */
 export const TABLE_CELL =
-  'shared-table-cell group/tablecell relative flex shrink-0 items-center self-stretch border-r border-[var(--table-border-subtle)] bg-inherit px-2.5 text-ui';
+  'shared-table-cell group/tablecell relative flex shrink-0 items-center self-stretch border-r border-[var(--table-border-subtle)] bg-inherit px-2.5 text-table';
 
 /** Checkbox column cell – centered in CHECKBOX_COL_SIZE, no right border so it unifies with primary entity column */
 export const TABLE_CELL_SELECT =
@@ -36,18 +36,18 @@ export const TABLE_CELL_SELECT =
 
 /** Checkbox column header cell – matches TABLE_CELL_SELECT, no right border */
 export const TABLE_HEADER_CELL_SELECT =
-  'shared-table-cell relative flex h-[36px] shrink-0 items-center justify-center border-r-0! bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground';
+  'shared-table-cell relative flex h-[36px] shrink-0 items-center justify-center border-r-0! bg-[var(--table-header-bg)] text-table font-medium text-muted-foreground';
 
 /** Editable cell inner container – full-bleed subtle hover tint layered over row hover */
 export const TABLE_EDITABLE_CELL =
   'flex size-full items-center cursor-pointer transition-colors hover:bg-[var(--table-cell-edit-hover)]';
 
-/** Primary entity name shown in table cells – unified 12.9px across all CRM, PM, and Docs tables. */
-export const TABLE_NAME_TEXT = 'text-[12.9px] text-foreground/90';
+/** Primary entity name shown in table cells – unified 13px (`text-sm`) across all CRM, PM, and Docs tables. */
+export const TABLE_NAME_TEXT = 'text-sm text-foreground';
 
 /** Group header row (for grouped/expandable tables) – pixel-pinned to GROUP_ROW_HEIGHT */
 export const TABLE_GROUP_ROW =
-  'shared-table-row flex h-[36px] cursor-pointer items-center border-b border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] text-ui font-semibold transition-colors hover:bg-[var(--table-header-hover)]';
+  'shared-table-row flex h-[36px] cursor-pointer items-center border-b border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] text-table font-semibold transition-colors hover:bg-[var(--table-header-hover)]';
 
 /** Inner sticky wrapper for group row content – pins chevron/label to viewport left during horizontal scroll */
 export const TABLE_GROUP_ROW_INNER =
@@ -117,11 +117,11 @@ export const TABLE_ROW_ACTION_HOVER =
 
 /** Sticky bottom summary/aggregation footer row */
 export const TABLE_FOOTER_ROW =
-  'sticky bottom-0 z-20 flex h-[36px] min-w-max items-center border-t border-[var(--table-border-header)] bg-[var(--table-surface)] text-ui';
+  'sticky bottom-0 z-20 flex h-[36px] min-w-max items-center border-t border-[var(--table-border-header)] bg-[var(--table-surface)] text-table';
 
 /** Individual footer summary cell */
 export const TABLE_FOOTER_CELL =
-  'group/footer-cell relative flex h-full shrink-0 items-center justify-end border-r border-[var(--table-border-subtle)] bg-[var(--table-surface)] px-1 text-ui text-muted-foreground';
+  'group/footer-cell relative flex h-full shrink-0 items-center justify-end border-r border-[var(--table-border-subtle)] bg-[var(--table-surface)] px-1 text-table text-muted-foreground';
 
 /**
  * Returns inline style for pinned columns.
@@ -223,7 +223,7 @@ export function computeAutoFitColumnWidth(
     minWidth = 180,
     maxWidth = 420,
     extraPx = 58,
-    font = '450 12.9px "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif',
+    font = '440 13px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
   } = options;
 
   let maxMeasured = 0;
