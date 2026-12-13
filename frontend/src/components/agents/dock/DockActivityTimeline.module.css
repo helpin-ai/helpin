@@ -19,8 +19,8 @@
 .details { margin-top: 8px; max-height: 280px; overflow: auto; }
 .narration { padding: 10px 0; }
 .dot { width: 6px; height: 6px; margin: 7px; border-radius: 50%; background: var(--muted-foreground); }
-.narrativeText { font-size: 13px; line-height: 1.6; opacity: .88; }
-.preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.6; opacity: .88; }
+.narrativeText { font-size: var(--text-body); line-height: var(--text-body--line-height); letter-spacing: var(--text-body--letter-spacing); opacity: .88; }
+.preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--text-body); line-height: var(--text-body--line-height); letter-spacing: var(--text-body--letter-spacing); opacity: .88; }
 .expand { margin-top: 3px; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 .shimmer { background: linear-gradient(105deg, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%); background-size: 250% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: sweep 1.8s ease-in-out infinite; }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }

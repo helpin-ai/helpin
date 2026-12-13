@@ -217,7 +217,7 @@ export function ContactsTable({
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
 
-  // Escape clears selection (Clarify ergonomics)
+  // Escape clears selection
   useEffect(() => {
     if (Object.keys(rowSelection).length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -407,7 +407,7 @@ export function ContactsTable({
             <>
               <button
                 type="button"
-                className="flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left text-ui transition-colors hover:bg-muted/80"
+                className="flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left text-table transition-colors hover:bg-muted/80"
                 onClick={(e) => {
                   e.stopPropagation();
                   onRowClick(info.row.original.id);
@@ -440,7 +440,7 @@ export function ContactsTable({
           if (!phone) return null;
           return (
             <>
-              <span className="min-w-0 truncate text-ui tabular-nums text-foreground/80">{phone}</span>
+              <span className="min-w-0 truncate text-table tabular-nums text-foreground/80">{phone}</span>
               <TableCellCopyAction value={phone} label="Copy phone" />
             </>
           );
@@ -454,7 +454,7 @@ export function ContactsTable({
         cell: (info) => {
           const title = info.getValue();
           if (!title) return null;
-          return <span className="min-w-0 truncate text-ui text-foreground/80">{title}</span>;
+          return <span className="min-w-0 truncate text-table text-foreground/80">{title}</span>;
         },
       }),
       columnHelper.accessor('source', {
@@ -526,7 +526,7 @@ export function ContactsTable({
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-table tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -541,7 +541,7 @@ export function ContactsTable({
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-table tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -907,7 +907,7 @@ export function ContactsTable({
             </div>
           )}
 
-          {/* Clarify-style sticky summary footer */}
+          {/* Sticky summary footer */}
           <TableSummaryFooter
             columns={summaryColumns}
             rows={deferredContacts}
@@ -1246,7 +1246,7 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
   return (
     <button
       type="button"
-      className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-ui text-foreground/85`}
+      className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-table text-foreground/85`}
       onClick={(e) => {
         e.stopPropagation();
         setIsEditing(true);
@@ -1278,7 +1278,7 @@ const InlineOwnerCell = memo(function InlineOwnerCell({
       onChange={(value) => {
         onUpdate(contact.id, { owner_member_id: value === '__none__' ? '' : value });
       }}
-      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-ui`}
+      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-table`}
       contentClassName="w-[220px]"
       renderTrigger={() => {
         const selectedMember = findAssignableMember(assignableMembers, contact.owner_member_id);

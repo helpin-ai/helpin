@@ -74,11 +74,15 @@ func (s *SlackService) feedTriageOptions(f *feedContext) []map[string]any {
 	return append(menu, feedOption("Change status…", id+":feed_status"))
 }
 
+func feedOverflow(options []map[string]any) map[string]any {
+	return map[string]any{"type": "overflow", "action_id": "feed_more", "options": options}
+}
+
 func (s *SlackService) feedCardActions(ctx context.Context, f *feedContext, owner string) (map[string]any, error) {
 	c, id := f.conv, f.thread.ID
 	assign := "Assign…"
-	if c.AssignedUserID != nil {
-		assign = truncate("Assigned to "+feedOneLine(owner), 70) + " ▾"
+	if owner != "" {
+		assign = truncate("Assigned to "+owner, 70) + " ▾"
 	}
 	status := feedButton("feed_resolve", "Resolve", id+":"+c.Status)
 	menu := s.feedTriageOptions(f)
@@ -92,7 +96,7 @@ func (s *SlackService) feedCardActions(ctx context.Context, f *feedContext, owne
 	case "feed_pause":
 		menu = append(menu, feedOption("Pause AI…", id+":"+ai))
 	}
-	return slackButtons(feedButton("feed_reply", f.replyLabel(), id), feedButton("feed_assign", assign, id), status, map[string]any{"type": "overflow", "action_id": "feed_more", "options": menu}), nil
+	return slackButtons(feedButton("feed_reply", f.replyLabel(), id), feedButton("feed_assign", assign, id), status, feedOverflow(menu)), nil
 }
 
 func feedSnoozeStamp(c *model.SupportConversation) string {

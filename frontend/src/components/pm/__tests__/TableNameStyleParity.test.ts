@@ -11,13 +11,13 @@ describe('table name style parity', () => {
   const taskSource = readFileSync(resolve(__dirname, '../TaskListView.tsx'), 'utf8');
   const objectivePickerSource = readFileSync(resolve(__dirname, '../ObjectivePicker.tsx'), 'utf8');
 
-  it('uses the shared soft foreground name style in epic and task tables', () => {
-    expect(TABLE_NAME_TEXT).toBe('text-[12.9px] text-foreground/90');
+  it('uses the shared foreground name style in epic and task tables', () => {
+    expect(TABLE_NAME_TEXT).toBe('text-sm text-foreground');
     expect(epicSource).toContain('${TABLE_NAME_TEXT}');
     expect(taskSource).toContain('${TABLE_NAME_TEXT}');
   });
 
-  it('standardizes epic table cell components on the text-ui token', () => {
+  it('standardizes epic table cell components on the text-table token', () => {
     const componentStart = epicSource.indexOf('const MemoEpicGroupRow');
     const componentEnd = epicSource.indexOf('// ── Main page', componentStart);
     const columnStart = epicSource.indexOf('  const columns = useMemo', componentEnd);
@@ -25,9 +25,9 @@ describe('table name style parity', () => {
     const componentSource = epicSource.slice(componentStart, componentEnd);
     const columnSource = epicSource.slice(columnStart, columnEnd);
 
-    expect(componentSource).toContain('text-ui');
+    expect(componentSource).toContain('text-table');
     expect(componentSource).not.toContain('text-xs');
-    expect(columnSource).toContain('text-ui');
+    expect(columnSource).toContain('text-table');
     expect(columnSource).not.toContain('text-xs');
     expect(objectivePickerSource).toContain('text-ui');
     expect(objectivePickerSource).not.toContain('text-xs');

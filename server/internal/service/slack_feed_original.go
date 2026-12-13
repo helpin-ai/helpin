@@ -37,16 +37,30 @@ func feedTicketStatus(c *model.SupportConversation, now time.Time) string {
 	}
 }
 
-func feedTicketHeader(c *model.SupportConversation, link string, now time.Time) (string, string) {
-	status := feedTicketStatus(c, now)
-	number := fmt.Sprintf("#%d", c.DisplayID)
-	fallback := status + " · " + number
-	label := "*" + status + "* · <" + link + "|" + number + ">"
-	if subject := truncate(feedOneLine(c.Subject), 80); subject != "" {
-		fallback += " · " + subject
-		label += " · " + slackFeedTextEscapes.Replace(subject)
+func (f *feedContext) ticketCustomerName() string {
+	name := feedOneLine(derefString(f.conv.CustomerName))
+	if name != "" && !strings.EqualFold(name, strings.TrimSpace(derefString(f.conv.CustomerEmail))) {
+		return name
 	}
-	return fallback, label
+	if f.contact != nil {
+		name = feedOneLine(f.contact.FirstName + " " + derefString(f.contact.LastName))
+		if name != "" && !strings.EqualFold(name, strings.TrimSpace(derefString(f.contact.Email))) {
+			return name
+		}
+	}
+	return "Visitor"
+}
+
+func (f *feedContext) ticketHeader(now time.Time) (string, map[string]any) {
+	status := feedTicketStatus(f.conv, now)
+	number := fmt.Sprintf("#%d", f.conv.DisplayID)
+	customer := truncate(f.ticketCustomerName(), 80)
+	label := "*" + status + "* · <" + f.conversationURL + "|" + number + "> ·"
+	block := map[string]any{"type": "context", "elements": []any{
+		map[string]any{"type": "mrkdwn", "text": label, "verbatim": true},
+		slackText(customer),
+	}}
+	return status + " · " + number + " · " + customer, block
 }
 
 func collapsedFeedOriginal(body string) string {
@@ -68,7 +82,7 @@ func feedOriginalBlocks(body, threadID, messageURL string, expanded bool) []any 
 	if expanded {
 		visible = truncate(body, 12000)
 	}
-	blocks := []any{map[string]any{"type": "context", "elements": []any{slackText("Original message")}}}
+	var blocks []any
 	runes := []rune(visible)
 	for len(runes) > 0 {
 		end := min(2800, len(runes))

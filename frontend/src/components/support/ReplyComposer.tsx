@@ -992,7 +992,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   // toolbarHasPointerRef still used by the merged bottom bar to keep editor focus state
 
   // File attachments
-  const { accept, uploadFiles, removeAttachment, pendingAttachments, setPendingAttachments, attachmentsPending } =
+  const { accept, uploadFiles, retryAttachment, removeAttachment, pendingAttachments, setPendingAttachments, attachmentsPending } =
     useSupportComposerAttachments(workspaceId, conversationId, () => editingNote ? restoreAttachmentsFromMessage(editingNote.attachments) : recoveryDraft?.attachments ?? []);
   useEffect(() => {
     if (editingNote) return;
@@ -2358,7 +2358,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         onRemove={editor.isActive('link') ? handleLinkRemove : undefined}
       />
 
-      <SupportAttachmentPreviews attachments={pendingAttachments} onRemove={removeAttachment} />
+      <SupportAttachmentPreviews attachments={pendingAttachments} onRemove={removeAttachment} onRetry={retryAttachment} />
 
       {/* Bottom toolbar — formatting + actions in one row */}
       <div

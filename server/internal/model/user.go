@@ -91,6 +91,13 @@ type AuthResponse struct {
 	VerificationRequired bool `json:"-"`
 }
 
+// EmailVerificationResult confirms a link without disclosing the account profile.
+type EmailVerificationResult struct {
+	ID              string     `json:"id"`
+	EmailVerified   bool       `json:"email_verified"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at"`
+}
+
 // SignupVerificationResponse is returned by signup when the account must
 // verify its email before it can sign in.
 type SignupVerificationResponse struct {

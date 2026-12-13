@@ -12,7 +12,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-ui tabular-nums", className)}
+        className={cn("w-full caption-bottom text-table tabular-nums", className)}
         {...props}
       />
     </div>
@@ -73,7 +73,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-[36px] border-r border-[var(--table-border-subtle)] last:border-r-0 px-2.5 text-left align-middle text-ui font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:border-r-0 [&:has([role=checkbox])]:pr-0",
+        "h-[36px] border-r border-[var(--table-border-subtle)] last:border-r-0 px-2.5 text-left align-middle text-table font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:border-r-0 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -86,7 +86,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "h-[36px] border-r border-[var(--table-border-subtle)] last:border-r-0 px-2.5 py-1.5 align-middle text-ui whitespace-nowrap [&:has([role=checkbox])]:border-r-0 [&:has([role=checkbox])]:pr-0",
+        "h-[36px] border-r border-[var(--table-border-subtle)] last:border-r-0 px-2.5 py-1.5 align-middle text-table whitespace-nowrap [&:has([role=checkbox])]:border-r-0 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -101,7 +101,7 @@ function TableCaption({
   return (
     <caption
       data-slot="table-caption"
-      className={cn("mt-3 text-ui text-muted-foreground", className)}
+      className={cn("mt-3 text-table text-muted-foreground", className)}
       {...props}
     />
   )

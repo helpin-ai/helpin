@@ -197,7 +197,7 @@ func TestAuthHandler_DisableTwoFARestoresPasswordOnlySignin(t *testing.T) {
 	}
 }
 
-func newAuthHandlerTestFixture(t *testing.T) (*AuthHandler, string) {
+func newAuthHandlerTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
 	dbName := "file:handler-auth-test-" + time.Now().UTC().Format("20060102150405.000000000") + "?mode=memory&cache=shared"
@@ -236,6 +236,12 @@ func newAuthHandlerTestFixture(t *testing.T) (*AuthHandler, string) {
 		t.Fatalf("create users table: %v", err)
 	}
 
+	return db
+}
+
+func newAuthHandlerTestFixture(t *testing.T) (*AuthHandler, string) {
+	t.Helper()
+	db := newAuthHandlerTestDB(t)
 	userRepo := repository.NewUserRepository(db)
 	jwtManager := auth.NewJWTManager("test-secret")
 	authService := service.NewAuthService(

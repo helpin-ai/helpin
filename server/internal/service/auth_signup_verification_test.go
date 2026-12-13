@@ -15,6 +15,7 @@ import (
 type authSignupEmailSpy struct {
 	verificationTo  string
 	verificationURL string
+	err             error
 }
 
 func (s *authSignupEmailSpy) SendPasswordResetEmail(to, fullName, resetURL string) error {
@@ -24,7 +25,7 @@ func (s *authSignupEmailSpy) SendPasswordResetEmail(to, fullName, resetURL strin
 func (s *authSignupEmailSpy) SendVerificationEmail(to, fullName, verificationURL string) error {
 	s.verificationTo = to
 	s.verificationURL = verificationURL
-	return nil
+	return s.err
 }
 
 func TestAuthServiceSignupCreatesUnverifiedUserAndSendsVerification(t *testing.T) {
@@ -147,8 +148,9 @@ func TestAuthServiceVerifyEmailMarksUserVerifiedAndConsumesToken(t *testing.T) {
 		t.Fatal("EmailVerifiedAt = nil, want timestamp")
 	}
 
-	if _, err := svc.VerifyEmail(context.Background(), rawToken); err == nil {
-		t.Fatal("VerifyEmail() reused token error = nil, want invalid/expired error")
+	repeat, err := svc.VerifyEmail(t.Context(), rawToken)
+	if err != nil || !repeat.EmailVerified || !repeat.EmailVerifiedAt.Equal(*resp.EmailVerifiedAt) {
+		t.Fatalf("reopening a verified link changed the result: %+v, %v", repeat, err)
 	}
 }
 

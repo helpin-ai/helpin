@@ -7,7 +7,8 @@ import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBan
 import { Button } from '@/components/ui/button'
 import { getAuthenticatedLayoutStyle } from '@/lib/authenticatedLayout'
 import { shouldShowEmailVerificationBanner } from '@/lib/emailVerificationBanner'
-import { useAuthStore } from '@/stores/authStore'
+import { authService } from '@/lib/services/authService'
+import { markEmailVerified, useAuthStore } from '@/stores/authStore'
 
 interface AuthenticatedLayoutProps {
   auth: {
@@ -32,6 +33,23 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
     search: location.search as Record<string, unknown>,
   })
   const showTopBanner = viewingAsUser || showEmailVerificationBanner
+
+  // The verification link often opens in a separate tab during onboarding.
+  useEffect(() => {
+    if (viewingAsUser || user?.email_verified !== false || configuration?.email_verification_required === false) return
+    let active = true
+    const refreshVerification = async () => {
+      const { data } = await authService.me()
+      if (active && data?.id === user.id && data.email_verified) {
+        markEmailVerified(data.id, data.email_verified_at)
+      }
+    }
+    window.addEventListener('focus', refreshVerification)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refreshVerification)
+    }
+  }, [viewingAsUser, user?.id, user?.email_verified, configuration?.email_verification_required])
 
   const signedIn = !!auth.user
   useEffect(() => {
@@ -91,7 +109,12 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
     <div style={getAuthenticatedLayoutStyle(showTopBanner ? topBannerHeight : 0)}>
       {showTopBanner && (
         <div ref={topBannerRef}>
-          {viewingAsUser ? <ImpersonationBanner /> : <EmailVerificationBanner emailVerified={user?.email_verified} />}
+          {viewingAsUser ? <ImpersonationBanner /> : (
+            <EmailVerificationBanner
+              emailVerified={user?.email_verified}
+              onVerified={() => user && markEmailVerified(user.id)}
+            />
+          )}
         </div>
       )}
       <Outlet />

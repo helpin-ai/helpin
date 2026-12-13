@@ -33,15 +33,31 @@ func TestSlackTicketStatusFirstHeader(t *testing.T) {
 		{name: "spam wins", status: "spam", snooze: &snoozed, want: "🚫 Spam"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			conversation := &model.SupportConversation{DisplayID: 123, Status: tc.status, FlowState: stringPointer(tc.flow), SnoozedUntil: tc.snooze, Subject: "Cannot sign in <again>"}
-			fallback, label := feedTicketHeader(conversation, "https://helpin.example/ticket", now)
-			if !strings.HasPrefix(fallback, tc.want+" · #123") || !strings.HasPrefix(label, "*"+tc.want+"* · <https://helpin.example/ticket|#123>") {
-				t.Fatalf("header = %q, %q", fallback, label)
+			conversation := &model.SupportConversation{DisplayID: 123, Status: tc.status, FlowState: stringPointer(tc.flow), SnoozedUntil: tc.snooze, CustomerName: stringPointer("Jane <&> Doe")}
+			f := feedContext{conv: conversation, conversationURL: "https://helpin.example/ticket"}
+			fallback, header := f.ticketHeader(now)
+			if header["type"] != "context" || fallback != tc.want+" · #123 · Jane <&> Doe" {
+				t.Fatalf("header = %q, %+v", fallback, header)
 			}
-			if !strings.HasSuffix(label, "Cannot sign in &lt;again&gt;") || strings.Contains(label, "|#123 ·") {
-				t.Fatal("ticket link includes the subject or fails to escape it")
+			elements := header["elements"].([]any)
+			label := elements[0].(map[string]any)["text"]
+			customer := elements[1].(map[string]string)
+			if label != "*"+tc.want+"* · <https://helpin.example/ticket|#123> ·" || customer["type"] != "plain_text" || customer["text"] != "Jane <&> Doe" {
+				t.Fatalf("expected bold status, linked number, and literal customer name: %+v", header)
 			}
 		})
+	}
+}
+
+func TestSlackTicketCustomerNameFallback(t *testing.T) {
+	email := "customer@example.com"
+	f := feedContext{conv: &model.SupportConversation{CustomerEmail: &email, CustomerName: &email}}
+	if got := f.ticketCustomerName(); got != "Visitor" {
+		t.Fatalf("email-only customer = %q", got)
+	}
+	f.contact = &model.CRMContact{FirstName: "Jane", LastName: stringPointer("Doe")}
+	if got := f.ticketCustomerName(); got != "Jane Doe" {
+		t.Fatalf("linked customer = %q", got)
 	}
 }
 
@@ -61,6 +77,9 @@ func TestSlackOriginalMessageExpandAndCollapse(t *testing.T) {
 		t.Fatal("collapsing did not restore the original preview")
 	}
 	for _, blocks := range [][]any{collapsed, expanded} {
+		if blocks[0].(map[string]any)["type"] != "rich_text" {
+			t.Fatal("expected the quoted message first")
+		}
 		last := blocks[len(blocks)-1].(map[string]any)
 		button := last["elements"].([]any)[0].(map[string]any)
 		if last["type"] != "actions" || button["value"] != "thread" {
@@ -72,12 +91,14 @@ func TestSlackOriginalMessageExpandAndCollapse(t *testing.T) {
 func TestSlackOriginalDeliveryPostsOnlyFollowups(t *testing.T) {
 	fix := newChannelFixture(t)
 	for _, statement := range []string{
+		"CREATE TABLE users(id TEXT PRIMARY KEY, full_name TEXT)",
 		"CREATE TABLE support_messages(id TEXT PRIMARY KEY, workspace_id TEXT, conversation_id TEXT, sender_type TEXT, message_type TEXT, is_internal BOOLEAN, content TEXT, created_at DATETIME, deleted_at DATETIME)",
 		"CREATE TABLE support_attachments(id TEXT, workspace_id TEXT, message_id TEXT, file_name TEXT, is_uploaded BOOLEAN, content_id TEXT, created_at DATETIME)",
 		"CREATE TABLE slack_feed_receipts(thread_id TEXT, part_key TEXT, slack_ts TEXT, PRIMARY KEY(thread_id, part_key))",
 	} {
 		mustExec(t, fix.db, statement)
 	}
+	mustExec(t, fix.db, "INSERT INTO users VALUES ('agent','Maya Chen')")
 	body := strings.Repeat("Checkout failed. ", 25)
 	for i, id := range []string{"original", "followup"} {
 		mustExec(t, fix.db, "INSERT INTO support_messages VALUES (?,?,'ticket','customer','reply',false,?,?,NULL)", id, fix.workspace, body, time.Unix(int64(i), 0).UTC())
@@ -85,16 +106,22 @@ func TestSlackOriginalDeliveryPostsOnlyFollowups(t *testing.T) {
 	var posts int
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			TS     string
-			Blocks json.RawMessage
+			TS, Text string
+			Blocks   json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 		}
 		switch r.URL.Path {
 		case "/chat.update":
-			if req.TS == "1.0" && !strings.Contains(string(req.Blocks), "See more") {
-				t.Error("ticket card lost the expandable original")
+			if req.TS == "1.0" {
+				card := string(req.Blocks)
+				if !strings.HasPrefix(req.Text, "✅ Resolved · #88 · Visitor\nAssigned to Maya Chen - Shared Inbox\nSubject: Checkout <error>\n") {
+					t.Errorf("unexpected ticket summary: %s", req.Text)
+				}
+				if !strings.Contains(card, "See more") || !strings.Contains(card, `"type":"overflow"`) || !strings.Contains(card, "thread:feed_status") || strings.Contains(card, "feed_reopen") {
+					t.Errorf("expected the expandable quote and status menu on the resolved card: %s", card)
+				}
 			}
 		case "/chat.postMessage":
 			posts++
@@ -107,12 +134,12 @@ func TestSlackOriginalDeliveryPostsOnlyFollowups(t *testing.T) {
 		fmt.Fprint(w, `{"ok":true,"ts":"2.0"}`)
 	}))
 	defer stub.Close()
-	fix.svc.inbox = &SupportInboxService{messageRepo: repository.NewSupportMessageRepository(fix.db)}
+	fix.svc.inbox = &SupportInboxService{messageRepo: repository.NewSupportMessageRepository(fix.db), userRepo: repository.NewUserRepository(fix.db)}
 	s := NewSlackService(fix.svc, repository.NewSlackRepository(fix.db), SlackConfig{})
 	s.api.BaseURL = stub.URL + "/"
 	for _, id := range []string{"followup", "original", "original", "followup"} {
 		f := &feedContext{
-			conv:    &model.SupportConversation{ID: "ticket", WorkspaceID: fix.workspace, Status: "resolved", Channel: "widget"},
+			conv:    &model.SupportConversation{ID: "ticket", DisplayID: 88, WorkspaceID: fix.workspace, Status: "resolved", Channel: "widget", AssignedUserID: stringPointer("agent"), Subject: "Checkout <error>"},
 			thread:  &repository.FeedThread{ID: "thread", RootTS: "1.0", Permalink: "link"},
 			account: &model.SupportChannelAccount{WorkspaceID: fix.workspace},
 		}

@@ -109,7 +109,7 @@ function SwimlaneDivider({ lane, groupBy, expanded, onToggle }: { lane: BoardSwi
   const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   const sharedNote = groupBy === 'owner' ? ', including tasks shared with other members' : '';
   return (
-    <button type="button" className={cn(TABLE_GROUP_ROW, 'w-full text-left text-ui')} aria-expanded={expanded} onClick={onToggle}>
+    <button type="button" className={cn(TABLE_GROUP_ROW, 'w-full text-left')} aria-expanded={expanded} onClick={onToggle}>
       <span className={TABLE_GROUP_ROW_INNER}>
         <Chevron className="h-3.5 w-3.5 text-muted-foreground" />
         <LaneIcon lane={lane} groupBy={groupBy} epicColor={lane.key ? epicById.get(lane.key)?.color : undefined} />

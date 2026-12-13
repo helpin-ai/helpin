@@ -25,7 +25,7 @@ interface AuthState {
   loading: boolean;
   serverUnreachable: boolean;
   initialize: () => Promise<void>;
-  signIn: (email: string, password: string, rememberMe?: boolean) => Promise<{ error: string | null; requires2FA?: boolean; twoFAToken?: string }>;
+  signIn: (email: string, password: string, rememberMe?: boolean) => Promise<{ error: string | null; verificationRequired?: boolean; requires2FA?: boolean; twoFAToken?: string }>;
   signInWithPasskey: (
     emailHint?: string,
     rememberMe?: boolean,
@@ -144,7 +144,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   signIn: async (email: string, password: string, rememberMe = true) => {
-    const { data, error } = await authService.signin(email, password, rememberMe);
+    const { data, error, code } = await authService.signin(email, password, rememberMe);
+    if (code === 'email_verification_pending') return { error, verificationRequired: true };
     if (error || !data) return { error: error || 'Sign in failed' };
 
     if (data.requires_2fa && data.two_fa_token) {
@@ -232,3 +233,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user: updated });
   },
 }));
+
+// Verification can finish in another tab or after an account switch. Never
+// overwrite a different session or replace its profile with a public response.
+export function markEmailVerified(userId: string, verifiedAt?: string) {
+  useAuthStore.setState((state) => {
+    if (state.user?.id !== userId || state.user.email_verified) return state;
+    return { user: { ...state.user, email_verified: true, email_verified_at: verifiedAt } };
+  });
+}

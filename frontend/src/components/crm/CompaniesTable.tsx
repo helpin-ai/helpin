@@ -233,7 +233,7 @@ export function CompaniesTable({
 
   useEffect(() => { setLocalCompanies(companies); }, [companies]);
 
-  // Escape clears active row selection (Clarify keyboard ergonomics)
+  // Escape clears active row selection
   useEffect(() => {
     if (Object.keys(rowSelection).length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -346,7 +346,7 @@ export function CompaniesTable({
           cell: (info) => {
             const industry = info.row.original.industry;
             if (!industry) return null;
-            return <span className="min-w-0 truncate text-ui text-foreground/80">{industry}</span>;
+            return <span className="min-w-0 truncate text-table text-foreground/80">{industry}</span>;
           },
         }
       ),
@@ -359,7 +359,7 @@ export function CompaniesTable({
           const val = info.getValue();
           if (val == null) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-foreground/80">
+            <span className="truncate text-table tabular-nums text-foreground/80">
               {new Intl.NumberFormat().format(val)}
             </span>
           );
@@ -374,7 +374,7 @@ export function CompaniesTable({
           const val = info.getValue();
           if (val == null) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-foreground/80">
+            <span className="truncate text-table tabular-nums text-foreground/80">
               {`$${new Intl.NumberFormat().format(val)}`}
             </span>
           );
@@ -412,7 +412,7 @@ export function CompaniesTable({
               if (!value) return null;
               return (
                 <>
-                  <span className="min-w-0 truncate text-ui text-foreground/80" title={value}>{value}</span>
+                  <span className="min-w-0 truncate text-table text-foreground/80" title={value}>{value}</span>
                   <TableCellCopyAction value={value} />
                 </>
               );
@@ -429,7 +429,7 @@ export function CompaniesTable({
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-table tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -734,7 +734,7 @@ export function CompaniesTable({
             </div>
           )}
 
-          {/* Clarify-style sticky summary footer */}
+          {/* Sticky summary footer */}
           <TableSummaryFooter
             columns={summaryColumns}
             rows={localCompanies}
@@ -879,7 +879,7 @@ function InlineOwnerCell({
       onChange={(value) => {
         onUpdate(company.id, { owner_member_id: value === '__none__' ? '' : value });
       }}
-      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-ui`}
+      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-table`}
       contentClassName="w-[220px]"
       renderTrigger={() => {
         const selectedMember = findAssignableMember(assignableMembers, company.owner_member_id);

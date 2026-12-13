@@ -808,7 +808,7 @@ interface EpicGroupRowProps {
 
 const MemoEpicGroupRow = memo(function EpicGroupRow({ item, onToggle }: EpicGroupRowProps) {
   return (
-    <button type="button" className={`${TABLE_GROUP_ROW} w-full text-left text-ui`} onClick={() => onToggle(item.key)}>
+    <button type="button" className={`${TABLE_GROUP_ROW} w-full text-left`} onClick={() => onToggle(item.key)}>
       <span className={TABLE_GROUP_ROW_INNER}>
         {item.collapsed ? <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" /> : <ArrowDown01Icon className="h-3.5 w-3.5 text-muted-foreground" />}
         <span className="min-w-0 truncate font-medium">{item.label}</span>
@@ -881,7 +881,7 @@ function InlineEpicStateCell({ entry, epicStateMap, epicStates, onUpdate }: { en
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(event) => {
             event.stopPropagation();
             setOpen(true);
@@ -936,7 +936,7 @@ function InlineEpicHealthCell({ entry, onUpdate }: { entry: EpicWithStats; onUpd
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(event) => {
             event.stopPropagation();
             setOpen(true);
@@ -983,6 +983,7 @@ function InlineEpicOwnerCell({ entry, assignableMembers, ownerNameMap, onUpdate 
       value={entry.epic.owner_member_id || '__none__'}
       members={assignableMembers}
       noneLabel="Unassigned"
+      triggerClassName="text-table"
       onChange={(value) => {
         void onUpdate(entry.epic.id, {
           owner_member_id: value === '__none__' ? '' : value,
@@ -1015,7 +1016,7 @@ function InlineEpicTeamCell({ entry, teams, teamMap, onUpdate }: { entry: EpicWi
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer"
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer"
           onClick={(event) => {
             event.stopPropagation();
             setOpen(true);
@@ -1060,7 +1061,7 @@ function InlineEpicLabelsCell({ entry, workspaceId, allLabels, onLabelsChange, o
   return (
     <div className="w-full min-w-0 overflow-hidden" onClick={(event) => event.stopPropagation()}>
       <LabelPicker
-        triggerClassName="text-[length:var(--text-ui)]"
+        triggerClassName="text-table"
         workspaceId={workspaceId}
         teamId={entry.epic.team_id || undefined}
         labels={allLabels}
@@ -1352,7 +1353,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
           const stateCfg = state ? STATE_TYPE_ICON_CONFIG[state.state_type as StateType] : null;
           const StateIcon = stateCfg?.icon ?? MinusSignIcon;
           return (
-            <div className="flex items-center gap-1.5 text-ui text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-table text-muted-foreground">
               <StateIcon className={`h-3.5 w-3.5 shrink-0 ${stateCfg?.color ?? 'text-muted-foreground'}`} />
               <span className="truncate">{state?.name ?? 'No state'}</span>
             </div>
@@ -1363,14 +1364,14 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         id: 'health',
         header: 'Health',
         size: 96,
-        cell: (info) => (canEdit ? <InlineEpicHealthCell entry={info.row.original} onUpdate={updateEpicField} /> : <span className={`text-ui ${healthConfig[info.row.original.epic.health]?.color ?? 'text-muted-foreground'}`}>{healthConfig[info.row.original.epic.health]?.label ?? 'No updates'}</span>),
+        cell: (info) => (canEdit ? <InlineEpicHealthCell entry={info.row.original} onUpdate={updateEpicField} /> : <span className={`text-table ${healthConfig[info.row.original.epic.health]?.color ?? 'text-muted-foreground'}`}>{healthConfig[info.row.original.epic.health]?.label ?? 'No updates'}</span>),
       }),
       columnHelper.accessor((row) => epicCompletionPct(row), {
         id: 'progress',
         header: 'Progress',
         size: 90,
         cell: (info) => (
-          <div className="flex items-center gap-1.5 text-ui">
+          <div className="flex items-center gap-1.5 text-table">
             <Sun01Icon className="h-3.5 w-3.5 text-amber-500" />
             <span>{epicCompletionPct(info.row.original)}%</span>
           </div>
@@ -1381,7 +1382,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         header: 'Tasks',
         size: 90,
         cell: (info) => (
-          <span className="text-ui text-muted-foreground">
+          <span className="text-table text-muted-foreground">
             {epicDoneTaskCount(info.row.original)}/{epicTaskCount(info.row.original)}
           </span>
         ),
@@ -1391,7 +1392,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         header: 'Points',
         size: 80,
         cell: (info) => (
-          <span className="text-ui text-muted-foreground">
+          <span className="text-table text-muted-foreground">
             {info.row.original.stats.done_points}/{info.row.original.stats.total_points}
           </span>
         ),
@@ -1410,7 +1411,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
           return ownerName ? (
             <div className="flex items-center gap-2 min-w-0">
               <UserAvatar name={ownerName} />
-              <span className="truncate text-ui text-muted-foreground">{ownerName}</span>
+              <span className="truncate text-table text-muted-foreground">{ownerName}</span>
             </div>
           ) : (
             <UserIcon className="h-4 w-4 text-muted-foreground/50" />
@@ -1425,10 +1426,10 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
           const entry = info.row.original;
           const objectives = entry.objectives ?? [];
           if (canEdit) {
-            return <InlineEpicObjectivesControl entry={entry} allObjectives={allObjectives} onChange={updateEpicObjectives} />;
+            return <InlineEpicObjectivesControl entry={entry} allObjectives={allObjectives} onChange={updateEpicObjectives} className="text-table [&_span]:text-table [&_button]:text-table" />;
           }
           return objectives.length > 0 ? (
-            <span className="truncate text-ui text-muted-foreground block" title={objectives.map((o) => o.name).join(', ')}>
+            <span className="truncate text-table text-muted-foreground block" title={objectives.map((o) => o.name).join(', ')}>
               {objectives[0].name}
               {objectives.length > 1 ? ` +${objectives.length - 1} more` : ''}
             </span>
@@ -1443,9 +1444,9 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         size: 110,
         cell: (info) =>
           canEdit ? (
-            <InlineEpicDateControl epicId={info.row.original.epic.id} value={info.row.original.epic.deadline} emptyLabel="No date" patchKey="deadline" onUpdate={updateEpicField} />
+            <InlineEpicDateControl epicId={info.row.original.epic.id} value={info.row.original.epic.deadline} emptyLabel="No date" patchKey="deadline" onUpdate={updateEpicField} className="text-table" />
           ) : (
-            <div className="flex items-center gap-1 text-ui text-muted-foreground">
+            <div className="flex items-center gap-1 text-table text-muted-foreground">
               {info.row.original.epic.deadline ? (
                 <>
                   <Calendar03Icon className="h-3.5 w-3.5" />
@@ -1461,7 +1462,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         id: 'team',
         header: 'Team',
         size: 110,
-        cell: (info) => (canEdit ? <InlineEpicTeamCell entry={info.row.original} teams={teams} teamMap={teamMap} onUpdate={updateEpicField} /> : <span className="truncate text-ui text-muted-foreground">{findTeamName(info.row.original.epic.team_id) || <MinusSignIcon className="h-3.5 w-3.5" />}</span>),
+        cell: (info) => (canEdit ? <InlineEpicTeamCell entry={info.row.original} teams={teams} teamMap={teamMap} onUpdate={updateEpicField} /> : <span className="truncate text-table text-muted-foreground">{findTeamName(info.row.original.epic.team_id) || <MinusSignIcon className="h-3.5 w-3.5" />}</span>),
       }),
       columnHelper.accessor((row) => row.epic.planned_start_date ?? '', {
         id: 'start_date',
@@ -1469,9 +1470,9 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         size: 110,
         cell: (info) =>
           canEdit ? (
-            <InlineEpicDateControl epicId={info.row.original.epic.id} value={info.row.original.epic.planned_start_date} emptyLabel="No date" patchKey="planned_start_date" onUpdate={updateEpicField} />
+            <InlineEpicDateControl epicId={info.row.original.epic.id} value={info.row.original.epic.planned_start_date} emptyLabel="No date" patchKey="planned_start_date" onUpdate={updateEpicField} className="text-table" />
           ) : (
-            <div className="flex items-center gap-1 text-ui text-muted-foreground">
+            <div className="flex items-center gap-1 text-table text-muted-foreground">
               {info.row.original.epic.planned_start_date ? (
                 <>
                   <Calendar03Icon className="h-3.5 w-3.5" />
@@ -1501,7 +1502,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
                       backgroundColor: lbls[0].color ? (lbls[0].color.startsWith('#') ? lbls[0].color : `#${lbls[0].color}`) : 'var(--muted-foreground)',
                     }}
                   />
-                  <span className="truncate text-ui text-muted-foreground">
+                  <span className="truncate text-table text-muted-foreground">
                     {lbls[0].name}
                     {lbls.length > 1 ? ` +${lbls.length - 1} more` : ''}
                   </span>
@@ -1516,13 +1517,13 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         id: 'created',
         header: 'Created',
         size: 100,
-        cell: (info) => <span className="text-ui text-muted-foreground">{format(parseISO(info.row.original.epic.created_at), 'MMM d')}</span>,
+        cell: (info) => <span className="text-table text-muted-foreground">{format(parseISO(info.row.original.epic.created_at), 'MMM d')}</span>,
       }),
       columnHelper.accessor((row) => row.epic.updated_at, {
         id: 'updated',
         header: 'Updated',
         size: 100,
-        cell: (info) => <span className="text-ui text-muted-foreground">{format(parseISO(info.row.original.epic.updated_at), 'MMM d')}</span>,
+        cell: (info) => <span className="text-table text-muted-foreground">{format(parseISO(info.row.original.epic.updated_at), 'MMM d')}</span>,
       }),
     ],
     [allLabels, allObjectives, assignableMembers, canEdit, columnHelper, epicStateMap, epicStates, findTeamName, nameColumnSize, ownerNameMap, setAllLabels, teamMap, teams, updateEpicField, updateEpicObjectives, workspaceId],

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { VerificationRequest } from '@/components/auth/VerificationRequest';
 import { PublicPageShell } from '@/components/layout/PublicPageShell';
 import { toast } from 'sonner';
 import { loginRedirectFromSearch } from '@/lib/authRedirect';
@@ -63,9 +64,10 @@ export default function Register() {
         <Card className="w-full">
           <CardHeader className="text-center">
             <CardTitle role="heading" aria-level={1} className="text-2xl">Check your email</CardTitle>
-            <CardDescription>We sent a confirmation link to {verificationEmail}. Open it, then sign in.</CardDescription>
+            <CardDescription>Open the link sent to <span className="break-all">{verificationEmail}</span>, then sign in. The link expires in 24 hours.</CardDescription>
           </CardHeader>
-          <CardFooter className="justify-center">
+          <CardFooter className="flex-col gap-4">
+            <VerificationRequest email={verificationEmail} justSignedUp />
             <p className="text-sm text-muted-foreground">Confirmed already? {signInLink}</p>
           </CardFooter>
         </Card>

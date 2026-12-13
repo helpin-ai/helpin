@@ -955,18 +955,26 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	resolvedUpdate := updates[len(updates)-1]
 	resolvedBlocks := resolvedUpdate["blocks"].([]any)
 	link := "https://helpin.example/w/ops-" + f.workspace[:8] + "/support/" + conv
-	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) > 4 || !strings.HasPrefix(resolvedUpdate["text"].(string), "✅ Resolved · #88 · Checkout issue\n") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
+	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) != 6 || !strings.HasPrefix(resolvedUpdate["text"].(string), "✅ Resolved · #88 · Visitor\n") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
 		t.Fatalf("expected compact summary on original thread: %+v", resolvedUpdate)
 	}
-	section := resolvedBlocks[0].(map[string]any)
-	if section["text"].(map[string]any)["text"] != "*✅ Resolved* · <"+link+"|#88> · Checkout issue" {
-		t.Fatalf("incorrect resolved card title: %+v", section["text"])
+	header := resolvedBlocks[0].(map[string]any)
+	if header["type"] != "context" || header["elements"].([]any)[0].(map[string]any)["text"] != "*✅ Resolved* · <"+link+"|#88> ·" {
+		t.Fatalf("incorrect resolved card title: %+v", header)
 	}
-	menu := section["accessory"].(map[string]any)
-	if menu["action_id"] != "feed_more" {
-		t.Fatalf("expected More menu: %+v", menu)
+	if !strings.Contains(fmt.Sprint(resolvedBlocks[1]), " - Billing") || !strings.Contains(fmt.Sprint(resolvedBlocks[2]), "Checkout issue") {
+		t.Fatalf("expected the assignment and inbox before the subject: %+v", resolvedBlocks)
 	}
-	for _, action := range []string{"feed_reopen", "feed_reply", "feed_assign", "feed_move", "feed_priority", "feed_status"} {
+	actions := resolvedBlocks[len(resolvedBlocks)-1].(map[string]any)
+	controls := actions["elements"].([]any)
+	if actions["type"] != "actions" || len(controls) != 1 {
+		t.Fatalf("expected a single menu below the message: %+v", actions)
+	}
+	menu := controls[0].(map[string]any)
+	if menu["type"] != "overflow" || menu["action_id"] != "feed_more" {
+		t.Fatalf("expected overflow menu: %+v", menu)
+	}
+	for _, action := range []string{"feed_reply", "feed_assign", "feed_move", "feed_priority", "feed_status"} {
 		if !strings.Contains(fmt.Sprint(menu["options"]), trow.ID+":"+action) {
 			t.Fatalf("compact card missing %s: %+v", action, resolvedBlocks)
 		}
@@ -1286,10 +1294,15 @@ func testSlackFeedTriage(t *testing.T, f *outboxFixture, conv, box string, threa
 	submit("feed_status", "waiting_on_customer")
 	click("feed_resolve", thread.ID+":waiting_on_customer")
 	deliver(nil)
-	if !strings.Contains(fmt.Sprint(lastUpdate()["blocks"]), "feed_reopen") {
+	if !strings.Contains(fmt.Sprint(lastUpdate()["blocks"]), "✅ Resolved") {
 		t.Fatalf("resolve failed: %+v", lastView())
 	}
-	click("feed_more", "feed_reopen")
+	click("feed_more", "feed_status")
+	submit("feed_status", "open")
+	deliver(nil)
+	if !strings.Contains(fmt.Sprint(lastUpdate()["blocks"]), thread.ID+":open") {
+		t.Fatalf("change status did not reopen the ticket: %+v", lastUpdate())
+	}
 	other := uuid.NewString()
 	mustExec(t, f.db, "INSERT INTO users(id,email,password_hash,full_name) VALUES(?,?,'x','Maya Chen')", other, other+"@example.com")
 	mustExec(t, f.db, "INSERT INTO workspace_members(id,workspace_id,user_id,role,status,email,display_name) VALUES(gen_random_uuid(),?,?,'admin','active',?,'Maya Chen')", f.workspace, other, other+"@example.com")

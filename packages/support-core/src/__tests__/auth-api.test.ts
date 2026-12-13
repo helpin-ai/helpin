@@ -31,6 +31,12 @@ describe('API error responses', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({error:'Add a sequence name'}), {status:400})))
     expect((await createApiClient('https://example.test/api').post('/crm/outreach/sequences', {})).error).toBe('Add a sequence name')
   })
+  it('preserves the code for a permanently refused upload', async () => {
+    const body = { error: 'File contents do not match its type', code: 'attachment_refused' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 400 })))
+    const result = await createApiClient('https://example.test/api').patch('/support/inbox/attachments/id/confirm')
+    expect(result).toMatchObject(body)
+  })
   it('keeps an intentional no-content success valid', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, {status:204})))
     expect(await createApiClient('https://example.test/api').del('/item')).toEqual({data:null,error:null,status:204})

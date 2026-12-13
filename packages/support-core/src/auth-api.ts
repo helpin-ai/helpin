@@ -11,6 +11,7 @@ export interface ApiResponse<T> {
   data: T | null
   error: string | null
   status?: number
+  code?: string
   isNetworkError?: boolean
   isMissingRoute?: boolean
 }
@@ -176,6 +177,7 @@ async function request<T>(
         data: null,
         error: errorPayload?.error || response.statusText || `Request failed (HTTP ${response.status})`,
         status: response.status,
+        ...(typeof errorPayload?.code === 'string' && { code: errorPayload.code }),
         isMissingRoute,
       }
     }

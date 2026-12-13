@@ -244,13 +244,14 @@ test('renders inbound agent messages and updates the launcher unread badge while
 test('restores a stored widget session on boot and again after reconnect', async ({ page }) => {
   await bootWidget(page, { persistedSession: true })
   await openWidget(page)
+  const locale = await page.evaluate(() => navigator.language)
 
   await expect.poll(async () => {
     return page.evaluate(() => window.__widgetE2E?.getSentMessages() || [])
   }).toEqual(expect.arrayContaining([
     {
       type: 'session:restore',
-      data: { session_token: 'session-1' },
+      data: { session_token: 'session-1', locale },
     },
   ]))
 
@@ -266,7 +267,7 @@ test('restores a stored widget session on boot and again after reconnect', async
   }, { timeout: 5_000 }).toEqual(expect.arrayContaining([
     {
       type: 'session:restore',
-      data: { session_token: 'session-1' },
+      data: { session_token: 'session-1', locale },
     },
   ]))
 
@@ -276,13 +277,14 @@ test('restores a stored widget session on boot and again after reconnect', async
 test('falls back to session:create when a stored session is rejected', async ({ page }) => {
   await bootWidget(page, { invalidStoredSession: true })
   await openWidget(page)
+  const locale = await page.evaluate(() => navigator.language)
 
   await expect.poll(async () => {
     return page.evaluate(() => window.__widgetE2E?.getSentMessages() || [])
   }).toEqual(expect.arrayContaining([
     {
       type: 'session:restore',
-      data: { session_token: 'session-1' },
+      data: { session_token: 'session-1', locale },
     },
     {
       type: 'session:create',
@@ -352,6 +354,8 @@ test('recovers automatically in the background when the server comes back', asyn
 })
 
 test('uploads an attachment and sends it with the customer message', async ({ page }) => {
+  const filename = 'Customer statement with a detailed breakdown of the outstanding invoice balance v12.txt'
+  await page.setViewportSize({ width: 375, height: 812 })
   await bootWidget(page)
   await openWidget(page)
 
@@ -361,13 +365,19 @@ test('uploads an attachment and sends it with the customer message', async ({ pa
   })
 
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'invoice.txt',
+    name: filename,
     mimeType: 'text/plain',
     buffer: Buffer.from('hello from attachment'),
   })
 
-  await expect(page.getByTitle('invoice.txt')).toBeVisible()
   await expect(page.getByText('21 B · Ready to send')).toBeVisible()
+  const nameToggle = page.getByTitle(filename)
+  const prefix = nameToggle.locator('.helpin-compact-filename__prefix')
+  await expect.poll(() => prefix.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await expect(nameToggle.locator('.helpin-compact-filename__ending')).toHaveText(' v12.txt')
+  await nameToggle.click()
+  await expect(nameToggle.locator('.helpin-compose-full-name')).toHaveText(filename)
+  await expect(nameToggle.locator('.helpin-compose-full-name')).toHaveCSS('position', 'static')
 
   await page.locator('.helpin-compose-send').click()
 
@@ -378,7 +388,7 @@ test('uploads an attachment and sends it with the customer message', async ({ pa
       method: 'POST',
       url: `https://${WIDGET_HOST}/widget/support/attachments`,
       body: {
-        file_name: 'invoice.txt',
+        file_name: filename,
         file_size: 21,
         content_type: 'text/plain',
       },
@@ -401,7 +411,9 @@ test('uploads an attachment and sends it with the customer message', async ({ pa
     },
   ]))
 
-  await expect(page.locator('.helpin-attachment-file')).toContainText('invoice.txt')
+  const download = page.getByRole('link', { name: `Download ${filename} 21 B` })
+  await expect(download).toHaveAttribute('download', filename)
+  await expect(download.locator('.helpin-compact-filename__ending')).toHaveText(' v12.txt')
 })
 
 for (const outcome of ['answer', 'handoff'] as const) {

@@ -384,7 +384,8 @@ func (s *SupportAttachmentService) Delete(ctx context.Context, id, uploaderType 
 		return err
 	}
 
-	if s.s3Client != nil && attachment.StorageKey != "" && attachment.IsUploaded {
+	// A PUT can reach storage even when the confirmation fails.
+	if s.s3Client != nil && attachment.StorageKey != "" {
 		if err := s.s3Client.DeleteObject(ctx, attachment.StorageKey); err != nil {
 			slog.ErrorContext(ctx, "delete support attachment from S3", "error", err, "storage_key", attachment.StorageKey)
 		}

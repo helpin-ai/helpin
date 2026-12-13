@@ -48,7 +48,7 @@ func (h *SupportAttachmentHandler) Create(w http.ResponseWriter, r *http.Request
 
 	resp, err := h.attachmentService.Create(r.Context(), req, workspaceID, convID, "user", &userID, nil)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorCode(w, http.StatusBadRequest, err.Error(), service.SupportAttachmentRejectionCode(err))
 		return
 	}
 	writeJSON(w, http.StatusCreated, resp)
@@ -59,7 +59,7 @@ func (h *SupportAttachmentHandler) ConfirmUpload(w http.ResponseWriter, r *http.
 	id := chi.URLParam(r, "attachmentId")
 	userID := middleware.GetUserID(r.Context())
 	if err := h.attachmentService.ConfirmUpload(r.Context(), id, "user", &userID, nil); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeErrorCode(w, http.StatusBadRequest, err.Error(), service.SupportAttachmentRejectionCode(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, model.MessageResponse{Message: "upload confirmed"})

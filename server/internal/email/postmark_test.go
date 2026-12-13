@@ -113,3 +113,26 @@ func TestSendEmailContextCancelsInFlightRequest(t *testing.T) {
 		t.Fatal("send did not stop")
 	}
 }
+
+type verificationMessage struct{ html, plain string }
+
+func (m *verificationMessage) SendEmail(_, _, html, plain string) error {
+	m.html, m.plain = html, plain
+	return nil
+}
+
+func TestVerificationEmailExplainsExpiry(t *testing.T) {
+	var message verificationMessage
+	link := "https://example.test/verify-email?token=sample"
+	if err := sendVerificationEmail(&message, "alice@example.test", "Alice <Test>", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{message.html, message.plain} {
+		if !strings.Contains(body, "24 hours") || !strings.Contains(body, link) {
+			t.Fatalf("missing expiry or link: %s", body)
+		}
+	}
+	if !strings.Contains(message.html, "Alice &lt;Test&gt;") {
+		t.Fatal("verification email did not escape the name")
+	}
+}

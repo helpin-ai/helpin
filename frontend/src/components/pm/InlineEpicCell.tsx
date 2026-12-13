@@ -32,7 +32,7 @@ export function InlineEpicCell({
       ref={triggerRef}
       type="button"
       className={cn(
-        'flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-ui transition-colors hover:bg-accent cursor-pointer',
+        'flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer',
         triggerClassName,
       )}
       onClick={(event) => {

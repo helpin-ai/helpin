@@ -24,12 +24,13 @@ import (
 
 // AuthHandler handles authentication HTTP requests.
 type AuthHandler struct {
-	publicWidgetURL  string
-	publicSDKURL     string
-	authService      *service.AuthService
-	googleOAuth      *oauth2.Config
-	appBaseURL       string
-	mobileAppBaseURL string
+	publicWidgetURL   string
+	publicSDKURL      string
+	authService       *service.AuthService
+	verificationSlots chan struct{}
+	googleOAuth       *oauth2.Config
+	appBaseURL        string
+	mobileAppBaseURL  string
 	// setupGuideEnabled mirrors the server-side Setup guide gate so prebuilt
 	// clients need no build-time flag.
 	setupGuideEnabled bool
@@ -47,7 +48,7 @@ type GoogleOAuthConfig struct {
 
 // NewAuthHandler creates a new AuthHandler.
 func NewAuthHandler(authService *service.AuthService, googleConfig ...GoogleOAuthConfig) *AuthHandler {
-	h := &AuthHandler{authService: authService}
+	h := &AuthHandler{authService: authService, verificationSlots: make(chan struct{}, 16)}
 	if len(googleConfig) > 0 {
 		cfg := googleConfig[0]
 		h.appBaseURL = strings.TrimRight(strings.TrimSpace(cfg.AppBaseURL), "/")
@@ -89,33 +90,6 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 
 	setAuthCookies(w, r, resp.AccessToken, resp.RefreshToken)
 	writeJSON(w, http.StatusCreated, resp)
-}
-
-// VerifyEmail handles POST /api/auth/verify-email.
-func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Token string `json:"token"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	profile, err := h.authService.VerifyEmail(r.Context(), req.Token)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, profile)
-}
-
-// ResendVerificationEmail handles POST /api/auth/resend-verification.
-func (h *AuthHandler) ResendVerificationEmail(w http.ResponseWriter, r *http.Request) {
-	userID := middleware.GetUserID(r.Context())
-	if err := h.authService.ResendEmailVerification(r.Context(), userID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, model.MessageResponse{Message: "verification email sent"})
 }
 
 // GoogleStart redirects the browser to Google's OAuth consent screen.

@@ -107,7 +107,7 @@ export function SettingsRailNav({
                     asChild
                     tooltip={item.label}
                     isActive={isActive(item.link) && !hasActiveChild}
-                    className="h-8 rounded-md px-2 text-sm font-normal data-active:font-medium"
+                    className="h-8 rounded-md px-2 text-sm data-active:font-[650]"
                   >
                     <a
                       href={item.link}
@@ -157,7 +157,7 @@ export function SettingsRailNav({
                           <SidebarMenuSubButton
                             asChild
                             isActive={isActive(child.link)}
-                            className="h-7 rounded-md px-2 text-xs font-normal data-active:font-medium"
+                            className="h-7 rounded-md px-2 text-xs data-active:font-[650]"
                           >
                             <a
                               href={child.link}
