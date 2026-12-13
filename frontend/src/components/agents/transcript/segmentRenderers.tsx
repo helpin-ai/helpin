@@ -123,7 +123,7 @@ function AssistantSegment({
           content={content}
           streaming={streaming}
           className={cn(
-            'text-[13px] leading-6',
+            'text-body',
             presentation === 'progress' ? 'text-muted-foreground' : 'text-foreground',
           )}
         />
@@ -450,7 +450,7 @@ function ReviewDecisionSegment({
           fallbackClassName="text-[10px]"
         />
       </div>
-      <div className="rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-sm leading-relaxed text-foreground/85 shadow-sm dark:bg-blue-950/40 dark:text-foreground">
+      <div className="rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-body text-foreground shadow-sm dark:bg-blue-950/40">
         <MarkdownContent content={message.content} className="text-inherit" />
       </div>
     </div>
@@ -473,7 +473,7 @@ function CollapsibleMarkdown({
   const [expanded, setExpanded] = useState(false);
   const isLong = content.length > CONTENT_COLLAPSE_CHAR_THRESHOLD;
   const contentClassName = cn(
-    'text-[13px] leading-6',
+    'text-body',
     presentation === 'progress' ? 'text-muted-foreground' : 'text-foreground',
   );
 
@@ -512,7 +512,7 @@ function UserMessageBubble({ content }: { content: string }) {
   const isLong = content.length > CONTENT_COLLAPSE_CHAR_THRESHOLD;
 
   return (
-    <div className="max-w-[90%] rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-sm leading-relaxed text-foreground/85 shadow-sm dark:bg-blue-950/40 dark:text-foreground">
+    <div className="max-w-[90%] rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-body text-foreground shadow-sm dark:bg-blue-950/40">
       {isLong ? (
         <div>
           <div className={cn('relative', !expanded && 'max-h-[10rem] overflow-hidden')}>

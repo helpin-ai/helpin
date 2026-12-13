@@ -133,7 +133,7 @@ export function MarkdownContent({
     remarkHelpinReferences,
   ];
   return (
-    <div className={cn('text-sm leading-6 text-foreground', className)}>
+    <div className={cn('text-body text-foreground', className)}>
       <Streamdown
         className="[&>*+*]:!mt-0"
         components={markdownComponents}

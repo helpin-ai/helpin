@@ -113,7 +113,7 @@ export function QuietFilterDropdown(props: QuietFilterDropdownProps) {
               type="button"
               disabled={disabled}
               aria-label={`${label}: ${summary}`}
-              className={cn(quietSelectTriggerClassName, 'inline-flex h-8 items-center justify-between gap-1.5 px-2 text-ui', bordered && 'border border-quiet-divider-strong')}
+              className={cn(quietSelectTriggerClassName, 'inline-flex h-7 items-center justify-between gap-1.5 px-2 text-xs', bordered && 'border border-quiet-divider-strong')}
             >
               {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
               {selected.length === 1 && options.find(option => option.value === selected[0])?.leading}

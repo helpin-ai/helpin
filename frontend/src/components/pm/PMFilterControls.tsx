@@ -277,7 +277,7 @@ export function PMFilterTrigger<K extends string>({
       <Button
         variant="ghost"
         size="sm"
-        className="h-7 min-w-[88px] justify-between gap-2 px-2 text-xs text-muted-foreground"
+        className="h-7 min-w-[88px] justify-between gap-2 px-2 text-ui text-muted-foreground"
         disabled
       >
         <span className="inline-flex items-center gap-1">
@@ -300,7 +300,7 @@ export function PMFilterTrigger<K extends string>({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 min-w-[88px] justify-between gap-2 px-2 text-xs text-muted-foreground"
+          className="h-7 min-w-[88px] justify-between gap-2 px-2 text-ui text-muted-foreground"
         >
           <span className="inline-flex items-center gap-1">
             <FilterHorizontalIcon className="h-3.5 w-3.5" />

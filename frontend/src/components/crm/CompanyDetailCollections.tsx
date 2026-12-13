@@ -299,7 +299,7 @@ export function CompanyContactsView({
           <CollectionState icon={UserGroupIcon} title="" detail="" loading />
         ) : contacts.length ? (
           <div className="min-w-[640px]">
-            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-table font-medium text-muted-foreground">
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Person</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Email</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Job title</span>
@@ -318,7 +318,7 @@ export function CompanyContactsView({
                       params: { slug: workspaceSlug, contactId: contact.id },
                     })
                   }
-                  className="grid h-9 w-full cursor-pointer grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui transition-colors hover:bg-[var(--table-row-hover)]"
+                  className="grid h-9 w-full cursor-pointer grid-cols-[minmax(0,1fr)_210px_165px_120px_96px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-table transition-colors hover:bg-[var(--table-row-hover)]"
                 >
                   <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
                     <UserAvatar name={name || contact.email || '?'} email={contact.email} avatarUrl={contact.avatar_url} className="size-5 shrink-0" fallbackClassName="text-[10px]" />
@@ -422,7 +422,7 @@ export function CompanyDealsView({
           <CollectionState icon={DollarCircleIcon} title="" detail="" loading />
         ) : deals.length ? (
           <div className="min-w-[760px]">
-            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-table font-medium text-muted-foreground">
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Deal</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Stage</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Amount</span>
@@ -434,7 +434,7 @@ export function CompanyDealsView({
                 key={deal.id}
                 type="button"
                 onClick={() => openDeal(deal)}
-                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
+                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-table tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
               >
                 <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
                   <TableMonogram name={deal.name} shape="square" />
@@ -748,7 +748,7 @@ export function ContactDealsView({
           <CollectionState icon={DollarCircleIcon} title="" detail="" loading />
         ) : deals.length ? (
           <div className="min-w-[760px]">
-            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui font-medium text-muted-foreground">
+            <div className="sticky top-0 z-10 grid h-9 grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-table font-medium text-muted-foreground">
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">Deal</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Stage</span>
               <span className="flex items-center border-r border-[var(--table-border-subtle)] px-2.5">Amount</span>
@@ -760,7 +760,7 @@ export function ContactDealsView({
                 key={deal.id}
                 type="button"
                 onClick={() => openDealRoute(navigate as never, location, workspaceSlug, deal.id)}
-                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-ui tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
+                className="grid h-9 w-full cursor-pointer grid-cols-[minmax(220px,1fr)_180px_130px_160px_140px] items-stretch border-b border-[var(--table-border-subtle)] text-left text-table tabular-nums transition-colors hover:bg-[var(--table-row-hover)]"
               >
                 <span className="flex min-w-0 items-center gap-2 border-r border-[var(--table-border-subtle)] px-4 sm:px-6 lg:px-8">
                   <TableMonogram name={deal.name} shape="square" />

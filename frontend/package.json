@@ -45,7 +45,7 @@
     "@emoji-mart/react": "^1.1.1",
     "@excalidraw/excalidraw": "^0.18.1",
     "@fontsource-variable/geist": "^5.2.8",
-    "@fontsource-variable/inter": "^5.2.8",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@helpin-ai/react": "^0.0.40",
     "@helpin-ai/widget-core": "workspace:*",
     "@hookform/resolvers": "^5.2.2",

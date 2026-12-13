@@ -553,7 +553,7 @@ export function DockInput({
           placeholder={placeholder}
           disabled={disabled}
           className={cn(
-            'block min-w-0 flex-1 resize-none bg-transparent py-1 text-sm leading-5 placeholder:text-muted-foreground focus:outline-none disabled:opacity-60',
+            'block min-w-0 flex-1 resize-none bg-transparent py-1 text-body placeholder:text-muted-foreground focus:outline-none disabled:opacity-60',
             separateActionRow && 'w-full flex-none min-h-[52px]',
           )}
         />

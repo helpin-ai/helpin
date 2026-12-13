@@ -10,8 +10,7 @@ The implementation sources are the [theme tokens](../../../../frontend/src/index
 [Quiet components](../../../../frontend/src/components/design-system/quiet.tsx),
 [shared buttons](../../../../frontend/src/components/ui/button.tsx), and
 [conversation composer primitives](../../../../frontend/src/components/design-system/conversation-composer.tsx).
-Source review on 2026-09-18 confirmed the listed light palette, 93.75% root scale,
-12.2px dropdown token, compact headers, and blue composer-border exception.
+Source review confirmed the listed light and dark palettes, standard 100% (16px) root scale with Inter-tuned `@theme` typography tokens, 13px dropdown token, compact headers, and blue composer-border exception.
 Dark tokens map to shared dark semantics; contrast and interaction accessibility
 still require verification in the rendered screen.
 
@@ -96,16 +95,16 @@ Avatar fallback pairs, selected by the centralized avatar seed, are:
 
 ## Type
 
-Use Helpin's centralized `font-sans` stack. Reading styles inherit the app’s default body weight of 450. Use weights 400, 500, and 600 for explicit UI weight changes.
+Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Reading styles inherit the app’s default body weight of 440 (with `-webkit-font-smoothing: antialiased`) and per-size optical letter-spacing (`0.01em` at `text-xs`/`text-table`, `0.008em` at `text-ui`/`text-sm`/`text-article`/dropdowns, `0.012em` at `text-body`). Use weights 440, 500, and 600 for explicit UI weight changes (the left sidebar uses weight `500` / `font-medium`, with active items at `650`).
 
 - Static route page title: `20px / 600`, letter spacing `-.018em`. Identity titles remain `24px / 600`; keep editable entity-name fields at `26px / 600` outside the compact detail-header context.
 - Section or thread title: `20–21px / 600`, `-.018em`.
 - Row title or subject: `13.5px / 600`, `-.008em`; this is the strongest row element.
-- Use `text-body` for task and epic descriptions, posted comments, threaded replies and their editors, and Support messages, internal notes and reply boxes. At the default app scale it gives 13.9px type on a 22px line. Support inbox visitor and customer names use `text-body leading-tight` with the row’s read or unread weight.
-- Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the default app scale it gives 15px type on a 25.5px line.
+- Use `text-body` for task and epic descriptions, posted comments, threaded replies and their editors, Support messages, internal notes and reply boxes, and Ask Agent messages and composer. At the 16px root scale it gives 14px (`0.875rem`) type on a 23px (`1.4375rem`) line. Support inbox visitor and customer names use `text-body leading-tight` with the row’s read or unread weight.
+- Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the 16px root scale it gives 15px (`0.9375rem`) type on a 26px (`1.625rem`) line.
 - Both reading styles set only size and line height. Each surface owns paragraph spacing, measure, color, and emphasis.
-- UI label: use Helpin's `text-sm` token (about `13.125px` under the current 93.75% root scale); secondary: `12.5px`; meta: `11.5–12px`. Do not use `text-[13px]` for the UI-label role.
-- Dropdown content: explicit `12.2px` through the centralized dropdown typography token and content wrapper.
+- UI label & primary table name column (`TABLE_NAME_TEXT`): use Helpin's `text-sm` token (`13px` / `0.8125rem` at the 16px root scale); compact controls & toolbars: `text-ui` (`13px` / `0.8125rem`); table headers, group rows & secondary columns: `text-table` (`12px` / `0.75rem`); secondary copy: `12.5px`; meta/badges: `text-xs` (`12px` / `0.75rem`). Do not use `text-[13px]` for the UI-label role.
+- Dropdown content: explicit `13px` (`0.8125rem`) through the centralized `--text-dropdown` token and content wrapper.
 - Eyebrow: `12px / 600`, `.06em`, uppercase, muted.
 - Tone label: `11.5px / 600`, `.03em`, uppercase, meaning-colored word—not a pill.
 
@@ -143,9 +142,9 @@ PM detail headers follow the Epic reference: a visible back arrow beside the bre
 
 ### Tabs and filters
 
-Primary tab labels use the shared `text-sm` token in every state (13.125px under Helpin's current 93.75% root scale). Keep this in the shared tabs component; do not override it with a fixed pixel size on individual pages. Inactive and hover labels use weight 500; active labels use weight 600, primary text color, and a 2px underline. Hover changes only the text color, not the weight. Counts are inline muted text, never badges. Secondary quick-filter tabs are plain text; active is 12.5px/600 and inactive is 12.5px/400. Do not turn either level of tabs into pills.
+Primary tab labels use the shared `text-sm` token in every state (`13px` / `0.8125rem` at the 16px root scale). Keep this in the shared tabs component; do not override it with a fixed pixel size on individual pages. Inactive and hover labels use weight 500; active labels use weight 600, primary text color, and a 2px underline. Hover changes only the text color, not the weight. Counts are inline muted text, never badges. Secondary quick-filter tabs are plain text; active is 12.5px/600 and inactive is 12.5px/400. Do not turn either level of tabs into pills.
 
-Applied list filters follow the shared Tasks/Epics pattern: a row below the toolbar with a field label, operator, editable value, individual remove action, and Clear all. These functional pills are an explicit exception to the decorative-chip rule. Keep Owner first when present. Option selectors use the shared dropdown with 12.2px content text, centralized search spacing, and search shown only when needed for overflow or an explicit typing workflow. Group by keeps its label inside the trigger and remains separate from applied filters. See [Dropdowns and applied filters](helpin-components.md#dropdowns-and-applied-filters) for the component contract.
+Applied list filters follow the shared Tasks/Epics pattern: a row below the toolbar with a field label, operator, editable value, individual remove action, and Clear all. These functional pills are an explicit exception to the decorative-chip rule. Keep Owner first when present. Option selectors use the shared dropdown with 13px content text, centralized search spacing, and search shown only when needed for overflow or an explicit typing workflow. Group by keeps its label inside the trigger and remains separate from applied filters. See [Dropdowns and applied filters](helpin-components.md#dropdowns-and-applied-filters) for the component contract.
 
 ### Actions
 

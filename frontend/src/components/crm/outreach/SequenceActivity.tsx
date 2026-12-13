@@ -117,8 +117,8 @@ export function SequenceActivity({
         />
       ) : rows.length ? (
         <div className="overflow-x-auto rounded-lg border border-[var(--table-border-subtle)]">
-          <table className="w-full text-left text-ui tabular-nums">
-            <thead className="border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-ui text-muted-foreground">
+          <table className="w-full text-left text-table tabular-nums">
+            <thead className="border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)] text-table text-muted-foreground">
               <tr>
                 <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Recipient</th>
                 {!sequenceId && <th className="h-9 border-r border-[var(--table-border-subtle)] px-2.5 font-medium">Sequence</th>}
@@ -147,9 +147,9 @@ export function SequenceActivity({
                     </button>
                   </td>
                   {!sequenceId && (
-                    <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-ui text-foreground/80">{row.sequence_name}</td>
+                    <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-table text-foreground/80">{row.sequence_name}</td>
                   )}
-                  <td className="whitespace-nowrap border-r border-[var(--table-border-subtle)] px-2.5 text-ui">
+                  <td className="whitespace-nowrap border-r border-[var(--table-border-subtle)] px-2.5 text-table">
                     <span
                       className={
                         ["failed", "uncertain"].includes(row.status)
@@ -170,14 +170,14 @@ export function SequenceActivity({
                       </QuickTooltip>
                     </span>
                   </td>
-                  <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-ui text-muted-foreground">
+                  <td className="border-r border-[var(--table-border-subtle)] px-2.5 text-table text-muted-foreground">
                     {Math.min(
                       row.step_index,
                       row.step_count ?? row.steps?.length ?? 0,
                     )}{" "}
                     / {row.step_count ?? row.steps?.length ?? 0}
                   </td>
-                  <td className="whitespace-nowrap px-2.5 text-ui text-muted-foreground">
+                  <td className="whitespace-nowrap px-2.5 text-table text-muted-foreground">
                     {row.status === "active" ? (
                       `${row.error ? "Next check · " : ""}${format(new Date(row.next_at), "MMM d, h:mm a")}`
                     ) : row.status === "needs_review" ? (

@@ -771,7 +771,7 @@ export function TableSummaryFooter<T>({
                 <button
                   type="button"
                   className={cn(
-                    'flex size-full cursor-pointer items-center justify-end gap-1.5 rounded-none px-2 text-ui transition-all hover:bg-[var(--table-row-hover)] focus-visible:outline-none',
+                    'flex size-full cursor-pointer items-center justify-end gap-1.5 rounded-none px-2 text-table transition-all hover:bg-[var(--table-row-hover)] focus-visible:outline-none',
                     activeType === 'none'
                       ? 'opacity-0 group-hover/footer-cell:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100'
                       : 'opacity-100',

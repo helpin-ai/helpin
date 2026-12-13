@@ -14,7 +14,7 @@ import { useDealDisplayStore } from '@/stores/dealDisplayStore';
 import type { CRMDeal } from '@/lib/crmTypes';
 import type { AssignableMember } from '@/lib/types';
 
-const pillBase = 'flex h-5 items-center gap-1 rounded-sm border-[0.5px] px-2 text-[11px] font-medium';
+const pillBase = 'flex h-5 items-center gap-1 rounded-sm border-[0.5px] px-2 text-xs font-medium';
 
 interface DealCardProps {
   deal: CRMDeal;
@@ -109,7 +109,7 @@ export function DealCard({
         {deal.stage && (
           <span title={deal.stage.name} className="h-3 w-3 shrink-0 rounded-full border border-border/50" style={{backgroundColor: deal.stage.color || defaultStageColor(deal.stage.stage_type, deal.stage.position)}} />
         )}
-        <span className="font-mono text-[11px]">{deal.display_id}</span>
+        <span className="font-mono text-xs">{deal.display_id}</span>
         <span className="flex-1" />
       </div>
 
@@ -134,7 +134,7 @@ export function DealCard({
                 style={{ width: `${deal.probability}%` }}
               />
             </div>
-            <span className="text-[10px] text-muted-foreground">{deal.probability}%</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{deal.probability}%</span>
           </div>
         )}
       </div>

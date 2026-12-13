@@ -334,7 +334,7 @@ export function DealsTable({
           const val = info.getValue();
           if (!val) return null;
           return (
-            <span className="truncate text-ui tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="truncate text-table tabular-nums text-muted-foreground whitespace-nowrap">
               {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
             </span>
           );
@@ -786,7 +786,7 @@ function InlineAmountCell({
     return (
       <button
         type="button"
-        className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-ui tabular-nums text-foreground/90`}
+        className={`${TABLE_EDITABLE_CELL} px-2.5 text-left text-table tabular-nums text-foreground/90`}
         onClick={(e) => { e.stopPropagation(); setValue(String(deal.amount ?? '')); setEditing(true); }}
       >
         {deal.amount != null ? (
@@ -816,7 +816,7 @@ function InlineAmountCell({
         ref={inputRef}
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
-        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-ui tabular-nums outline-none"
+        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-table tabular-nums outline-none"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
@@ -852,7 +852,7 @@ function InlineOwnerCell({
       onChange={(value) => {
         onUpdate(deal.id, { owner_member_id: value === '__none__' ? '' : value });
       }}
-      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-ui`}
+      triggerClassName={`${TABLE_EDITABLE_CELL} gap-2 truncate px-2.5 text-table`}
       contentClassName="w-[220px]"
       renderTrigger={() => {
         const selectedMember = findAssignableMember(assignableMembers, deal.owner_member_id);
@@ -894,7 +894,7 @@ function InlineProbabilityCell({
     return (
       <button
         type="button"
-        className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-ui tabular-nums text-foreground/85`}
+        className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-table tabular-nums text-foreground/85`}
         onClick={(e) => { e.stopPropagation(); setValue(String(deal.probability ?? '')); setEditing(true); }}
       >
         {deal.probability != null ? (
@@ -927,7 +927,7 @@ function InlineProbabilityCell({
         ref={inputRef}
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
-        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-ui tabular-nums outline-none"
+        className="h-7 w-full rounded border border-[var(--brand-500)]/60 bg-background px-2 text-left text-table tabular-nums outline-none"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
@@ -957,7 +957,7 @@ function InlineCloseDateCell({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-ui tabular-nums text-muted-foreground`}
+          className={`${TABLE_EDITABLE_CELL} gap-1.5 px-2.5 text-table tabular-nums text-muted-foreground`}
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         >
           {dateValue ? (
