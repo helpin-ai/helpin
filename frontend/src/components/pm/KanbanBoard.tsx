@@ -1,5 +1,6 @@
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
+import { QuietSegmentedToggle } from '@/components/design-system/quiet-segmented-toggle';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
@@ -1049,19 +1050,15 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
             <BoardToolbarSlot>
               {viewMode === 'board' ? (
                 <div className="flex items-center gap-1">
-                  <div className="inline-flex h-7 items-center rounded-md border border-input bg-muted/40 p-0.5 text-ui" role="group" aria-label="Board columns">
-                    {([['state', 'States'], ['state_type', 'Categories']] as const).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={columnsMode === value}
-                        className={cn('rounded px-2 py-0.5 transition-colors', columnsMode === value ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-                        onClick={() => setColumnsMode(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <QuietSegmentedToggle
+                    ariaLabel="Board columns"
+                    value={columnsMode}
+                    options={[
+                      { value: 'state', label: 'States' },
+                      { value: 'state_type', label: 'Categories' },
+                    ]}
+                    onChange={setColumnsMode}
+                  />
                   <TaskListGroupingDropdown value={swimlanes} options={swimlaneOptions} onChange={setSwimlanes} />
                 </div>
               ) : (

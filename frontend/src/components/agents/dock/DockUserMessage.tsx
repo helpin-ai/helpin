@@ -35,7 +35,7 @@ export function DockUserMessage({ content, timestamp, pending = false }: DockUse
           fallbackClassName="text-[10px]"
         />
       </div>
-      <div data-dock-user-bubble className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-body text-foreground/85 shadow-sm dark:bg-blue-950/40 dark:text-foreground">
+      <div data-dock-user-bubble className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue-50 px-3.5 py-2.5 text-body text-foreground shadow-sm dark:bg-blue-950/40">
         <MarkdownContent content={content} className="text-inherit" />
       </div>
     </div>

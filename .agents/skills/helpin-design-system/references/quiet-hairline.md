@@ -95,13 +95,13 @@ Avatar fallback pairs, selected by the centralized avatar seed, are:
 
 ## Type
 
-Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Reading styles inherit the app’s default body weight of 440 (with `-webkit-font-smoothing: antialiased`) and per-size optical letter-spacing (`0.01em` at `text-xs`/`text-table`/`text-body`, `0.008em` at `text-ui`/`text-sm`/dropdowns, `0.005em` at `text-article`). Use weights 440, 500, and 600 for explicit UI weight changes (the left sidebar uses weight `500` / `font-medium`, with active items at `650`).
+Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Reading styles inherit the app’s default body weight of 440 (with `-webkit-font-smoothing: antialiased`) and per-size optical letter-spacing (`0.01em` at `text-xs`/`text-table`, `0.008em` at `text-ui`/`text-sm`/`text-article`/dropdowns, `0.012em` at `text-body`). Use weights 440, 500, and 600 for explicit UI weight changes (the left sidebar uses weight `500` / `font-medium`, with active items at `650`).
 
 - Static route page title: `20px / 600`, letter spacing `-.018em`. Identity titles remain `24px / 600`; keep editable entity-name fields at `26px / 600` outside the compact detail-header context.
 - Section or thread title: `20–21px / 600`, `-.018em`.
 - Row title or subject: `13.5px / 600`, `-.008em`; this is the strongest row element.
-- Use `text-body` for task and epic descriptions, posted comments, threaded replies and their editors, Support messages, internal notes and reply boxes, and Ask Agent messages and composer. At the 16px root scale it gives 13.5px (`0.84375rem`) type on a 21.5px (`1.34375rem`) line. Support inbox visitor and customer names use `text-body leading-tight` with the row’s read or unread weight.
-- Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the 16px root scale it gives 14.5px (`0.90625rem`) type on a 24.65px (`1.7`) line.
+- Use `text-body` for task and epic descriptions, posted comments, threaded replies and their editors, Support messages, internal notes and reply boxes, and Ask Agent messages and composer. At the 16px root scale it gives 14px (`0.875rem`) type on a 23px (`1.4375rem`) line. Support inbox visitor and customer names use `text-body leading-tight` with the row’s read or unread weight.
+- Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the 16px root scale it gives 15px (`0.9375rem`) type on a 26px (`1.625rem`) line.
 - Both reading styles set only size and line height. Each surface owns paragraph spacing, measure, color, and emphasis.
 - UI label & primary table name column (`TABLE_NAME_TEXT`): use Helpin's `text-sm` token (`13px` / `0.8125rem` at the 16px root scale); compact controls & toolbars: `text-ui` (`13px` / `0.8125rem`); table headers, group rows & secondary columns: `text-table` (`12px` / `0.75rem`); secondary copy: `12.5px`; meta/badges: `text-xs` (`12px` / `0.75rem`). Do not use `text-[13px]` for the UI-label role.
 - Dropdown content: explicit `13px` (`0.8125rem`) through the centralized `--text-dropdown` token and content wrapper.

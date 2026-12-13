@@ -625,12 +625,12 @@
   --text-sm--letter-spacing: 0.008em;
   --text-base: 1rem;
   --text-base--line-height: 1.5rem;
-  --text-body: 0.84375rem;
-  --text-body--line-height: 1.34375rem;
-  --text-body--letter-spacing: 0.01em;
-  --text-article: 0.90625rem;
-  --text-article--line-height: 1.7;
-  --text-article--letter-spacing: 0.005em;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.4375rem;
+  --text-body--letter-spacing: 0.012em;
+  --text-article: 0.9375rem;
+  --text-article--line-height: 1.625rem;
+  --text-article--letter-spacing: 0.008em;
 }
 
 @theme inline {
@@ -820,23 +820,18 @@
   outline: none;
 }
 
-/* Shared rich-text tone. Explicit semantic colors (links, code, mentions, etc.)
-   continue to override this inherited default. */
+/* Shared rich-text tone. Uses full --foreground (already tuned off pure black/white
+   in both themes). Explicit semantic colors (links, code, mentions, etc.) still override. */
 .rich-text-soft,
 .pm-rich-text,
 .docs-editor-prose {
-  --rich-text-soft-foreground: color-mix(in oklab, var(--foreground) 90%, transparent);
+  --rich-text-soft-foreground: var(--foreground);
   --tw-prose-body: var(--rich-text-soft-foreground);
   --tw-prose-headings: var(--rich-text-soft-foreground);
   --tw-prose-lead: var(--rich-text-soft-foreground);
   --tw-prose-bold: var(--rich-text-soft-foreground);
   --tw-prose-quotes: var(--rich-text-soft-foreground);
   color: var(--rich-text-soft-foreground);
-}
-.dark .rich-text-soft,
-.dark .pm-rich-text,
-.dark .docs-editor-prose {
-  --rich-text-soft-foreground: color-mix(in oklab, var(--foreground) 94%, transparent);
 }
 
 /* Dropdown content has one exact text size, independent of the root scale
@@ -860,8 +855,8 @@
 
 /* Default compact PM rich text. */
 .pm-rich-text {
-  font-size: 0.84375rem;
-  line-height: 1.34375rem;
+  font-size: 0.875rem;
+  line-height: 1.4375rem;
   letter-spacing: var(--text-body--letter-spacing);
 }
 /* Task and epic descriptions, discussions, and support messages share the same body metrics. */
