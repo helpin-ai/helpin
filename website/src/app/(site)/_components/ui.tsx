@@ -7,7 +7,7 @@ export const SIGNUP_URL = 'https://app.helpin.ai/register';
 // Opens the support preview in the app: Helpin reads the site, then its agent answers.
 export const START_URL = 'https://app.helpin.ai/start';
 export const GITHUB_URL = 'https://github.com/helpin-ai/helpin';
-export const DISCORD_URL = 'https://discord.gg/23WcB2chf';
+export const DISCORD_URL = 'https://discord.gg/YZgbjeKGPQ';
 
 export function GithubIcon({ size = 16 }: { size?: number }) {
   return (

@@ -1,7 +1,7 @@
 import { PAGE_SEO, SITE_URL } from './metadata.ts';
 
 const GITHUB_URL = 'https://github.com/helpin-ai/helpin';
-const DISCORD_URL = 'https://discord.gg/23WcB2chf';
+const DISCORD_URL = 'https://discord.gg/YZgbjeKGPQ';
 
 type JsonLdData = Record<string, unknown>;
 
