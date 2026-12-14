@@ -22,7 +22,7 @@ export function SetupRailNav({ journeys, activeJourneyKey, onSelect }: SetupRail
               onClick={() => onSelect(journey.key)}
               className={cn(
                 'flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-muted/70',
-                active && 'bg-muted font-[650] text-foreground',
+                active && 'bg-muted font-[640] text-foreground',
               )}
             >
               <span className="min-w-0 truncate">{journey.title}</span>
