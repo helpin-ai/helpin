@@ -1,5 +1,7 @@
 /** Shape helpers for rendering a change proposal against its current block. */
 
+import { buildMarkdownDiff, type DiffRow } from '@/lib/markdownDiff'
+
 export type ProposalPreviewKind = 'text' | 'nwdiag' | 'mermaid' | 'image'
 
 export interface ProposalBlockNode {
@@ -7,6 +9,49 @@ export interface ProposalBlockNode {
   attrs?: Record<string, unknown>
   content?: ProposalBlockNode[]
   text?: string
+}
+
+/**
+ * Block-scoped proposals (replace, insert after, delete) target one block and
+ * are reviewed inline at that block. Only document proposals use the full page.
+ */
+export function isBlockScopedProposal(scope: string): boolean {
+  return scope === 'block' || scope === 'insert_after' || scope === 'delete_block'
+}
+
+const PROPOSAL_SCOPE_LABELS: Record<string, string> = {
+  document: 'Document change',
+  block: 'Block change',
+  insert_after: 'New blocks',
+  delete_block: 'Block removal',
+}
+
+/** Short reviewer-facing name for the kind of change a proposal makes. */
+export function proposalScopeLabel(scope: string): string {
+  return PROPOSAL_SCOPE_LABELS[scope] ?? scope
+}
+
+/**
+ * Diff rows for a proposal's markdown. An insert keeps its anchor block, so it
+ * is compared with nothing and shows only added lines. The empty line the diff
+ * reports for a missing side (an insert's base, a delete's proposal) is dropped.
+ */
+export function proposalDiffRows(scope: string, baseText: string, proposedText: string): DiffRow[] {
+  const base = scope === 'insert_after' ? '' : baseText
+  return buildMarkdownDiff(base, proposedText).filter((row) =>
+    !(row.text === '' && ((row.kind === 'deleted' && !base) || (row.kind === 'added' && !proposedText))))
+}
+
+const MARKDOWN_IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*<?([^\s>)]+)>?(?:\s+"[^"]*")?\s*\)\s*$/
+
+/**
+ * Returns an image node when a markdown diff line is exactly one image, so a
+ * text diff can show the picture instead of its markdown.
+ */
+export function markdownImageLineNode(line: string): ProposalBlockNode | null {
+  const match = MARKDOWN_IMAGE_LINE.exec(line)
+  if (!match) return null
+  return { type: 'image', attrs: { alt: match[1], src: match[2] } }
 }
 
 export function asProposalBlockNode(value: unknown): ProposalBlockNode | null {

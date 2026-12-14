@@ -1243,6 +1243,8 @@ func (h *DocsHandler) ApplyChangeProposal(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusConflict, "document changed; reread and retry")
 		case errors.Is(err, service.ErrDocsStaleBlockRevision):
 			writeError(w, http.StatusConflict, "block revision is stale")
+		case errors.Is(err, service.ErrDocsProposalAnchorRemoved):
+			writeError(w, http.StatusConflict, service.ErrDocsProposalAnchorRemoved.Error())
 		case errors.Is(err, service.ErrDocsDocumentLocked):
 			writeError(w, http.StatusForbidden, err.Error())
 		case errors.Is(err, service.ErrDocsChangeProposalNotFound):

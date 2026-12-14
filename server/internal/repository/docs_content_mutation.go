@@ -21,10 +21,21 @@ func (r *DocsContentRepository) MutateWithActor(ctx context.Context, documentID,
 	if version == "" {
 		return nil, nil, fmt.Errorf("expected_version is required")
 	}
-	return r.transformContent(ctx, documentID, version, actorID, transform)
+	return r.transformContent(ctx, documentID, version, actorID, transform, nil)
 }
 
-func (r *DocsContentRepository) transformContent(ctx context.Context, documentID, version, actorID string, transform func(json.RawMessage) (json.RawMessage, error)) (*model.DocsContent, *model.DocsContent, error) {
+// MutateWithActorThen works like MutateWithActor and also runs afterSave in
+// the same transaction, after the content is saved. If afterSave fails, the
+// content change is rolled back, so the save and the follow-up happen together
+// or not at all.
+func (r *DocsContentRepository) MutateWithActorThen(ctx context.Context, documentID, version, actorID string, transform func(json.RawMessage) (json.RawMessage, error), afterSave func(tx *gorm.DB) error) (*model.DocsContent, *model.DocsContent, error) {
+	if version == "" {
+		return nil, nil, fmt.Errorf("expected_version is required")
+	}
+	return r.transformContent(ctx, documentID, version, actorID, transform, afterSave)
+}
+
+func (r *DocsContentRepository) transformContent(ctx context.Context, documentID, version, actorID string, transform func(json.RawMessage) (json.RawMessage, error), afterSave func(tx *gorm.DB) error) (*model.DocsContent, *model.DocsContent, error) {
 	var before, saved model.DocsContent
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var doc model.DocsDocument
@@ -79,6 +90,9 @@ func (r *DocsContentRepository) transformContent(ctx context.Context, documentID
 			for _, row := range rows {
 				saved.BlockRevisions[row.ID] = row.Revision
 			}
+		}
+		if afterSave != nil {
+			return afterSave(tx)
 		}
 		return nil
 	})

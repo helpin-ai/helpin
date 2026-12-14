@@ -27,6 +27,20 @@ func TestProposeDocumentChange(t *testing.T) {
 			t.Fatalf("data = %#v", data)
 		}
 	})
+	for _, tt := range []struct{ scope, arguments string }{
+		{scope: "insert_after", arguments: `{"scope":"insert_after","document_id":"document-1","block_id":"b1","revision":2,"content":"New step","summary":"Add"}`},
+		{scope: "delete_block", arguments: `{"scope":"delete_block","document_id":"document-1","block_id":"b1","revision":2,"summary":"Remove"}`},
+	} {
+		t.Run("passes "+tt.scope+" to the proposal command", func(t *testing.T) {
+			env, _, commands := setupMCPDocsProposalTest(t)
+			if _, err := env.run("propose_document_change", tt.arguments); err != nil {
+				t.Fatalf("propose_document_change error = %v", err)
+			}
+			if commands.name != _mcpProposalCommand {
+				t.Fatalf("command = %q, want %q", commands.name, _mcpProposalCommand)
+			}
+		})
+	}
 	t.Run("maps a stale block revision to PROPOSAL_CONFLICT", func(t *testing.T) {
 		env, _, commands := setupMCPDocsProposalTest(t)
 		commands.err = fmt.Errorf("%w; fetch the latest block revision", ErrDocsStaleBlockRevision)
@@ -90,6 +104,13 @@ func TestApplyDocumentChangeProposal(t *testing.T) {
 			name: "maps a stale block revision to PROPOSAL_CONFLICT", arguments: `{"document_id":"document-1","proposal_id":"proposal-1"}`,
 			prepare: func(f *fakeMCPDocsProposalService, _ *mcpDocsLifecycleTestEnv) {
 				f.applyErr = ErrDocsStaleBlockRevision
+			},
+			wantCode: MCPErrorCodeProposalConflict,
+		},
+		{
+			name: "maps a removed insert anchor to PROPOSAL_CONFLICT", arguments: `{"document_id":"document-1","proposal_id":"proposal-1"}`,
+			prepare: func(f *fakeMCPDocsProposalService, _ *mcpDocsLifecycleTestEnv) {
+				f.applyErr = fmt.Errorf("insert anchor block b1: %w", ErrDocsProposalAnchorRemoved)
 			},
 			wantCode: MCPErrorCodeProposalConflict,
 		},

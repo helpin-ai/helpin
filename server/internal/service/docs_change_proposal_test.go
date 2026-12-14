@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
+	"github.com/helpin-ai/helpin/server/internal/tiptap"
 )
 
 func TestProposalApplyLabel(t *testing.T) {
@@ -342,4 +344,586 @@ func TestDocsChangeProposalServiceApplyRecordsProposalApplyVersionSnapshot(t *te
 	if versionSnapshotter.versionType != model.VersionTypeProposalApply {
 		t.Fatalf("snapshot versionType = %q, want %q", versionSnapshotter.versionType, model.VersionTypeProposalApply)
 	}
+}
+
+// setupBlockProposalApplyTest seeds a two-paragraph document and returns the
+// proposal service wired to real block and content services.
+func setupBlockProposalApplyTest(t *testing.T) (*DocsChangeProposalService, *repository.DocsChangeProposalRepository, *repository.DocsBlockRepository, []model.DocsBlock) {
+	t.Helper()
+	ctx := context.Background()
+	db := setupDocsBlockServiceTestDB(t)
+	if err := db.Exec(`CREATE TABLE docs_change_proposals (
+		mcp_client_name TEXT,
+		id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+		workspace_id TEXT NOT NULL,
+		document_id TEXT NOT NULL,
+		block_id TEXT,
+		agent_id TEXT,
+		agent_run_id TEXT,
+		scope TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending',
+		revision INTEGER NOT NULL DEFAULT 0,
+		summary TEXT NOT NULL,
+		content_markdown TEXT NOT NULL,
+		base_markdown TEXT NOT NULL DEFAULT '',
+		content BLOB NOT NULL,
+		sources BLOB NOT NULL DEFAULT '[]',
+		created_by TEXT NOT NULL,
+		resolved_by TEXT,
+		resolved_at DATETIME,
+		created_at DATETIME,
+		updated_at DATETIME
+	)`).Error; err != nil {
+		t.Fatalf("create proposals table: %v", err)
+	}
+	insertDocsBlockServiceTestDocument(t, db, "doc-1", "ws-1", false)
+	blockRepo, contentSvc, blockSvc := newDocsBlockServiceTestServices(db)
+	initial := `{"type":"doc","content":[` +
+		`{"type":"paragraph","content":[{"type":"text","text":"First paragraph"}]},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"Second paragraph"}]}]}`
+	if _, err := contentSvc.Save(ctx, "doc-1", json.RawMessage(initial), "user-1"); err != nil {
+		t.Fatalf("save initial content: %v", err)
+	}
+	blocks, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks: %v", err)
+	}
+	proposalRepo := repository.NewDocsChangeProposalRepository(db)
+	svc := NewDocsChangeProposalService(proposalRepo, repository.NewDocsDocumentRepository(db), contentSvc, blockSvc, nil, nil)
+	return svc, proposalRepo, blockRepo, blocks
+}
+
+func TestDocsChangeProposalServiceApplyInsertAfterAddsBlocksAfterAnchor(t *testing.T) {
+	ctx := context.Background()
+	svc, _, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	content, err := commandProposalInsertContentFromMarkdown("Inserted one\n\nInserted two")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	created, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "insert_after", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+		Summary: "Add two steps", ContentMarkdown: "Inserted one\n\nInserted two", Content: content, CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create insert proposal: %v", err)
+	}
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("apply insert proposal: %v", err)
+	}
+
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"First paragraph", "Inserted one", "Inserted two", "Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRemovesBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, _, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "delete_block", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+		Summary: "Remove outdated sentence", ContentMarkdown: "ignored", CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create delete proposal: %v", err)
+	}
+	if created.ContentMarkdown != "" {
+		t.Fatalf("ContentMarkdown = %q, want empty for a delete", created.ContentMarkdown)
+	}
+	if !strings.Contains(created.BaseMarkdown, "First paragraph") {
+		t.Fatalf("BaseMarkdown = %q, want the block being removed", created.BaseMarkdown)
+	}
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("apply delete proposal: %v", err)
+	}
+
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsEditedBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created, err := proposalRepo.Create(ctx, &model.DocsChangeProposal{
+		WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision + 1,
+		Scope: "delete_block", Status: model.DocsChangeProposalStatusPending, Summary: "Remove",
+		Content: json.RawMessage(`{}`), Sources: json.RawMessage(`[]`), CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("seed proposal: %v", err)
+	}
+
+	_, _, err = svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after failed apply: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"First paragraph", "Second paragraph"})
+}
+
+func TestDocsChangeProposalServiceBaseChangedIgnoresInsertAnchorEdits(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, blocks := setupBlockProposalApplyTest(t)
+	// The anchor now reads "First paragraph", not the markdown recorded at proposal time.
+	insert := &model.DocsChangeProposal{WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Scope: "insert_after", BaseMarkdown: "Old anchor text"}
+	if svc.BaseChanged(ctx, insert) {
+		t.Fatal("BaseChanged = true for insert_after, want false: the anchor only marks the position")
+	}
+}
+
+func TestDocsChangeProposalServiceBaseChangedReportsEditedBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, blocks := setupBlockProposalApplyTest(t)
+	replace := &model.DocsChangeProposal{WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Scope: "block", BaseMarkdown: "Old anchor text"}
+	if !svc.BaseChanged(ctx, replace) {
+		t.Fatal("BaseChanged = false for an edited block proposal, want true")
+	}
+}
+
+func TestDocsChangeProposalServiceBaseChangedReportsDeletedBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, blocks := setupBlockProposalApplyTest(t)
+	if _, err := svc.blockSvc.Delete(ctx, "doc-1", blocks[0].ID, "editor-1"); err != nil {
+		t.Fatalf("delete block: %v", err)
+	}
+	remove := &model.DocsChangeProposal{WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Scope: "delete_block", BaseMarkdown: "First paragraph"}
+	if !svc.BaseChanged(ctx, remove) {
+		t.Fatal("BaseChanged = false for a delete whose block is already gone, want true")
+	}
+}
+
+// runOnceAfterQuery runs fn once, right after the next query on table.
+func runOnceAfterQuery(t *testing.T, db *gorm.DB, table string, fn func()) {
+	t.Helper()
+	fired := false
+	err := db.Callback().Query().After("gorm:query").Register("test:once-after-"+table, func(tx *gorm.DB) {
+		if fired || tx.Statement.Table != table {
+			return
+		}
+		fired = true
+		fn()
+	})
+	if err != nil {
+		t.Fatalf("register query callback: %v", err)
+	}
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsEditDuringApply(t *testing.T) {
+	tests := []struct {
+		name    string
+		table   string
+		wantErr error
+	}{
+		{name: "edit lands after the revision check", table: "docs_blocks", wantErr: ErrDocsStaleBlockRevision},
+		{name: "edit lands after the content snapshot is read", table: "docs_contents", wantErr: ErrDocsContentConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+			created, err := proposalRepo.Create(ctx, &model.DocsChangeProposal{
+				WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+				Scope: "delete_block", Status: model.DocsChangeProposalStatusPending, Summary: "Remove",
+				Content: json.RawMessage(`{}`), Sources: json.RawMessage(`[]`), CreatedBy: "agent-1",
+			})
+			if err != nil {
+				t.Fatalf("seed proposal: %v", err)
+			}
+			edit := json.RawMessage(`{"type":"paragraph","content":[{"type":"text","text":"Edited during apply"}]}`)
+			runOnceAfterQuery(t, blockRepo.GetDB(), tt.table, func() {
+				if _, err := svc.blockSvc.Patch(ctx, "doc-1", blocks[0].ID, blocks[0].Revision, edit, "editor-1"); err != nil {
+					t.Errorf("concurrent edit: %v", err)
+				}
+			})
+
+			_, _, err = svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("apply error = %v, want %v", err, tt.wantErr)
+			}
+			after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+			if err != nil {
+				t.Fatalf("list blocks after failed apply: %v", err)
+			}
+			assertBlockTexts(t, after, []string{"Edited during apply", "Second paragraph"})
+			proposal, err := proposalRepo.GetByID(ctx, "ws-1", created.ID)
+			if err != nil {
+				t.Fatalf("reload proposal: %v", err)
+			}
+			if proposal.Status != model.DocsChangeProposalStatusPending {
+				t.Errorf("proposal status = %q, want pending", proposal.Status)
+			}
+		})
+	}
+}
+
+// failNextProposalStatusUpdate makes the next proposal status write fail once,
+// after the proposal's content change has been saved.
+func failNextProposalStatusUpdate(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	failed := false
+	err := db.Callback().Update().Before("gorm:update").Register("test:fail-resolve-once", func(tx *gorm.DB) {
+		if failed || tx.Statement.Table != "docs_change_proposals" {
+			return
+		}
+		failed = true
+		tx.AddError(errors.New("injected status update failure"))
+	})
+	if err != nil {
+		t.Fatalf("register update callback: %v", err)
+	}
+}
+
+// createInsertProposal proposes two paragraphs after the first block.
+func createInsertProposal(t *testing.T, svc *DocsChangeProposalService, anchor model.DocsBlock) *model.DocsChangeProposal {
+	t.Helper()
+	content, err := commandProposalInsertContentFromMarkdown("Inserted one\n\nInserted two")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	created, err := svc.Create(context.Background(), "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "insert_after", DocumentID: "doc-1", BlockID: &anchor.ID, Revision: anchor.Revision,
+		Summary: "Add two steps", ContentMarkdown: "Inserted one\n\nInserted two", Content: content, CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create insert proposal: %v", err)
+	}
+	return created
+}
+
+// createDeleteProposal proposes removing block at its current revision.
+func createDeleteProposal(t *testing.T, repo *repository.DocsChangeProposalRepository, block model.DocsBlock) *model.DocsChangeProposal {
+	t.Helper()
+	created, err := repo.Create(context.Background(), &model.DocsChangeProposal{
+		WorkspaceID: "ws-1", DocumentID: "doc-1", BlockID: &block.ID, Revision: block.Revision,
+		Scope: "delete_block", Status: model.DocsChangeProposalStatusPending, Summary: "Remove",
+		Content: json.RawMessage(`{}`), Sources: json.RawMessage(`[]`), CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("seed delete proposal: %v", err)
+	}
+	return created
+}
+
+func assertProposalStatus(t *testing.T, repo *repository.DocsChangeProposalRepository, id, want string) {
+	t.Helper()
+	proposal, err := repo.GetByID(context.Background(), "ws-1", id)
+	if err != nil {
+		t.Fatalf("reload proposal: %v", err)
+	}
+	if proposal.Status != want {
+		t.Errorf("proposal status = %q, want %q", proposal.Status, want)
+	}
+}
+
+func listDocBlocks(t *testing.T, repo *repository.DocsBlockRepository) []model.DocsBlock {
+	t.Helper()
+	blocks, err := repo.ListByDocument(context.Background(), "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks: %v", err)
+	}
+	return blocks
+}
+
+func TestDocsChangeProposalServiceApplyInsertAfterKeepsAnchorEdits(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createInsertProposal(t, svc, blocks[0])
+	edit := json.RawMessage(`{"type":"paragraph","content":[{"type":"text","text":"First paragraph, edited"}]}`)
+	if _, err := svc.blockSvc.Patch(ctx, "doc-1", blocks[0].ID, blocks[0].Revision, edit, "editor-1"); err != nil {
+		t.Fatalf("edit anchor: %v", err)
+	}
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("apply insert after anchor edit: %v", err)
+	}
+
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"First paragraph, edited", "Inserted one", "Inserted two", "Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusApplied)
+}
+
+func TestDocsChangeProposalServiceApplyInsertAfterRejectsRemovedAnchor(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createInsertProposal(t, svc, blocks[0])
+	if _, err := svc.blockSvc.Delete(ctx, "doc-1", blocks[0].ID, "editor-1"); err != nil {
+		t.Fatalf("delete anchor: %v", err)
+	}
+
+	_, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsProposalAnchorRemoved) {
+		t.Fatalf("apply error = %v, want ErrDocsProposalAnchorRemoved", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRollsBackWhenStatusUpdateFails(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	failNextProposalStatusUpdate(t, blockRepo.GetDB())
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err == nil {
+		t.Fatal("first apply succeeded, want the injected status update failure")
+	}
+	// The delete shares the status update's transaction, so it was undone too.
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"First paragraph", "Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("retried apply: %v", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusApplied)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsBlockAlreadyGone(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	if _, err := svc.blockSvc.Delete(ctx, "doc-1", blocks[0].ID, "editor-1"); err != nil {
+		t.Fatalf("delete block: %v", err)
+	}
+
+	_, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsDocumentRewrite(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	// A document proposal rebuilds the content from markdown, which gives every
+	// block a new ID; here it also rewords the block the delete targets.
+	markdown := "First paragraph, reworded\n\nSecond paragraph"
+	rewrite, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "document", DocumentID: "doc-1", Summary: "Rewrite", ContentMarkdown: markdown,
+		Content: tiptap.MarkdownToJSON(markdown), CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create document proposal: %v", err)
+	}
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", rewrite.ID, "user-1"); err != nil {
+		t.Fatalf("apply document proposal: %v", err)
+	}
+
+	_, _, err = svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"First paragraph, reworded", "Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsTextMovedToNewBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	// Only the first block loses its ID (cut and paste), so the save removes it alone.
+	moved := `{"type":"doc","content":[` +
+		`{"type":"paragraph","attrs":{"blockId":"` + blocks[1].ID + `"},"content":[{"type":"text","text":"Second paragraph"}]},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"First paragraph"}]}]}`
+	if _, err := svc.contentSvc.Save(ctx, "doc-1", json.RawMessage(moved), "editor-1"); err != nil {
+		t.Fatalf("save moved content: %v", err)
+	}
+
+	_, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"Second paragraph", "First paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRejectsEditedThenDeletedBlock(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	edit := json.RawMessage(`{"type":"paragraph","content":[{"type":"text","text":"First paragraph, edited"}]}`)
+	if _, err := svc.blockSvc.Patch(ctx, "doc-1", blocks[0].ID, blocks[0].Revision, edit, "editor-1"); err != nil {
+		t.Fatalf("edit block: %v", err)
+	}
+	if _, err := svc.blockSvc.Delete(ctx, "doc-1", blocks[0].ID, "editor-1"); err != nil {
+		t.Fatalf("delete block: %v", err)
+	}
+
+	_, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsStaleBlockRevision) {
+		t.Fatalf("apply error = %v, want ErrDocsStaleBlockRevision", err)
+	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyDeleteBlockRefusesLockedDocument(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	created := createDeleteProposal(t, proposalRepo, blocks[0])
+	if _, err := svc.blockSvc.Delete(ctx, "doc-1", blocks[0].ID, "editor-1"); err != nil {
+		t.Fatalf("delete block: %v", err)
+	}
+	if err := blockRepo.GetDB().Exec(`UPDATE docs_documents SET is_locked = ? WHERE id = ?`, true, "doc-1").Error; err != nil {
+		t.Fatalf("lock document: %v", err)
+	}
+
+	_, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1")
+	if !errors.Is(err, ErrDocsDocumentLocked) {
+		t.Fatalf("apply error = %v, want ErrDocsDocumentLocked", err)
+	}
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
+}
+
+func TestDocsChangeProposalServiceApplyInsertAfterRetryAddsBlocksOnce(t *testing.T) {
+	ctx := context.Background()
+	svc, proposalRepo, blockRepo, blocks := setupBlockProposalApplyTest(t)
+	content, err := commandProposalInsertContentFromMarkdown("Inserted one\n\nInserted two")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	created, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{
+		Scope: "insert_after", DocumentID: "doc-1", BlockID: &blocks[0].ID, Revision: blocks[0].Revision,
+		Summary: "Add two steps", ContentMarkdown: "Inserted one\n\nInserted two", Content: content, CreatedBy: "agent-1",
+	})
+	if err != nil {
+		t.Fatalf("create insert proposal: %v", err)
+	}
+	failNextProposalStatusUpdate(t, blockRepo.GetDB())
+
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err == nil {
+		t.Fatal("first apply succeeded, want the injected status update failure")
+	}
+	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
+		t.Fatalf("retried apply: %v", err)
+	}
+
+	after, err := blockRepo.ListByDocument(ctx, "doc-1", false)
+	if err != nil {
+		t.Fatalf("list blocks after retry: %v", err)
+	}
+	assertBlockTexts(t, after, []string{"First paragraph", "Inserted one", "Inserted two", "Second paragraph"})
+	proposal, err := proposalRepo.GetByID(ctx, "ws-1", created.ID)
+	if err != nil {
+		t.Fatalf("reload proposal: %v", err)
+	}
+	if proposal.Status != model.DocsChangeProposalStatusApplied {
+		t.Errorf("proposal status = %q, want applied", proposal.Status)
+	}
+}
+
+func TestCommandProposalInsertContentFromMarkdown(t *testing.T) {
+	raw, err := commandProposalInsertContentFromMarkdown("New step.\n\n![Settings page](helpin://artifacts/abc)")
+	if err != nil {
+		t.Fatalf("build insert content: %v", err)
+	}
+	var doc struct {
+		Content []struct {
+			Type  string         `json:"type"`
+			Attrs map[string]any `json:"attrs"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decode insert content: %v", err)
+	}
+	if len(doc.Content) != 2 || doc.Content[1].Type != "resizableImage" || doc.Content[1].Attrs["src"] != "helpin://artifacts/abc" {
+		t.Fatalf("insert content = %s, want a paragraph and a resizableImage", raw)
+	}
+}
+
+func TestPublishDocumentChangeProposalCommandBlockScopes(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     func(block model.DocsBlock) string
+		wantErr   string
+		wantStale bool
+	}{
+		{
+			name: "accepts an insert",
+			input: func(b model.DocsBlock) string {
+				return proposalCommandInput("insert_after", b.ID, b.Revision, "New step")
+			},
+		},
+		{
+			name:  "accepts a delete without content",
+			input: func(b model.DocsBlock) string { return proposalCommandInput("delete_block", b.ID, b.Revision, "") },
+		},
+		{
+			name: "requires block_id for an insert",
+			input: func(b model.DocsBlock) string {
+				return proposalCommandInput("insert_after", "", b.Revision, "New step")
+			},
+			wantErr: "block_id is required",
+		},
+		{
+			name:    "requires a revision for a delete",
+			input:   func(b model.DocsBlock) string { return proposalCommandInput("delete_block", b.ID, 0, "") },
+			wantErr: "revision is required",
+		},
+		{
+			name:    "requires content for an insert",
+			input:   func(b model.DocsBlock) string { return proposalCommandInput("insert_after", b.ID, b.Revision, "") },
+			wantErr: "content is required",
+		},
+		{
+			name: "rejects content on a delete",
+			input: func(b model.DocsBlock) string {
+				return proposalCommandInput("delete_block", b.ID, b.Revision, "Replacement")
+			},
+			wantErr: "content must be empty for delete_block proposals",
+		},
+		{
+			name:      "rejects a stale revision",
+			input:     func(b model.DocsBlock) string { return proposalCommandInput("delete_block", b.ID, b.Revision+1, "") },
+			wantStale: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, _, blocks := setupBlockProposalApplyTest(t)
+			commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+			commands.SetDocsChangeProposalService(svc)
+			commands.SetDocsBlockService(svc.blockSvc)
+
+			output, err := commands.Execute(context.Background(), model.InternalCommandContext{
+				WorkspaceID: "ws-1", TargetType: "document", TargetID: "doc-1",
+			}, "docs.publish_document_change_proposal", json.RawMessage(tt.input(blocks[0])))
+
+			switch {
+			case tt.wantStale:
+				if !errors.Is(err, ErrDocsStaleBlockRevision) {
+					t.Fatalf("error = %v, want ErrDocsStaleBlockRevision", err)
+				}
+			case tt.wantErr != "":
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				}
+			case err != nil:
+				t.Fatalf("publish proposal: %v", err)
+			default:
+				var result struct {
+					Status string `json:"status"`
+				}
+				if err := json.Unmarshal(output, &result); err != nil || result.Status != "submitted" {
+					t.Fatalf("output = %s, err = %v, want status submitted", output, err)
+				}
+			}
+		})
+	}
+}
+
+func proposalCommandInput(scope, blockID string, revision int, content string) string {
+	return fmt.Sprintf(`{"scope":%q,"document_id":"doc-1","block_id":%q,"revision":%d,"content":%q,"summary":"Change"}`,
+		scope, blockID, revision, content)
 }

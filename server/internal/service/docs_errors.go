@@ -51,6 +51,10 @@ var (
 	// an older revision than the current stored block.
 	ErrDocsStaleBlockRevision = errors.New("block revision is stale")
 
+	// ErrDocsProposalAnchorRemoved is returned when an insert_after proposal
+	// is applied after the block it was anchored to was removed.
+	ErrDocsProposalAnchorRemoved = errors.New("the block this proposal inserts after was removed")
+
 	// ErrDocsDocumentLocked is returned when a mutation targets a locked
 	// document.
 	ErrDocsDocumentLocked = errors.New("document is locked and cannot be modified")
