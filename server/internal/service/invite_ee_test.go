@@ -32,7 +32,7 @@ func TestCreateInvitation_LockedWorkspaceBlocksNewInvite(t *testing.T) {
 	memberID := "member-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, memberID, "member@example.com", "Member User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -70,7 +70,7 @@ func TestCreateInvitation_ActivePaidPlanAllowsAdditionalSeats(t *testing.T) {
 	memberID := "member-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, memberID, "member@example.com", "Member User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")

@@ -85,3 +85,9 @@ type AcceptInvitationWithSignupResponse struct {
 	User          UserProfile `json:"user"`
 	WorkspaceSlug string      `json:"workspace_slug"`
 }
+
+type InvitationAttempt struct {
+	ID        int64
+	UserID    string    `gorm:"type:uuid;not null;index:idx_invitation_attempt_sender"`
+	CreatedAt time.Time `gorm:"not null;index:idx_invitation_attempt_sender"`
+}

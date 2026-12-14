@@ -90,6 +90,8 @@ func TestInviteServiceCreateAndAcceptInvitationUsesWorkspaceMemberIdentity(t *te
 	settingsRepo := repository.NewSettingsRepository(db)
 
 	inviter := seedWorkspaceIdentityUser(t, db, "user-owner", "owner@example.com", "Owner User")
+	mustExec(t, db, "UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", inviter.ID)
+	mustExec(t, db, "CREATE TABLE invitation_attempts (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, created_at DATETIME NOT NULL)")
 	invitee := seedWorkspaceIdentityUser(t, db, "user-invitee", "pending@example.com", "Pending Invitee")
 	seedWorkspaceIdentityWorkspace(t, db, "ws-1", inviter.ID)
 	if _, err := workspaceRepo.AddMember(ctx, "ws-1", inviter.ID, model.RoleOwner); err != nil {

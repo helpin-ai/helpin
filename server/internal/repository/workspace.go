@@ -1326,3 +1326,9 @@ func stringPtr(value string) *string {
 	v := value
 	return &v
 }
+
+func (r *WorkspaceRepository) OwnerEmailVerified(ctx context.Context, id string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ? AND email_verified_at IS NOT NULL AND suspended_at IS NULL", id).Count(&count).Error
+	return count == 1, err
+}

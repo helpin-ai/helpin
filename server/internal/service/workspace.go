@@ -25,6 +25,7 @@ var workspaceKeyPattern = regexp.MustCompile(`^[A-Z]{2,5}$`)
 
 // WorkspaceService handles workspace business logic.
 type WorkspaceService struct {
+	allowUnverified    bool
 	subscriptionGrants *AIConnectionService
 	workspaceRepo      *repository.WorkspaceRepository
 	productAnalyticsEmitter
@@ -68,6 +69,8 @@ type WorkspaceSetupInitializer interface {
 type WorkspaceWebsiteDefaultsApplier interface {
 	ApplyWebsiteOriginDefaults(ctx context.Context, workspaceID string) error
 }
+
+func (s *WorkspaceService) SetEmailVerificationRequired(required bool) { s.allowUnverified = !required }
 
 // NewWorkspaceService creates a new WorkspaceService.
 func NewWorkspaceService(workspaceRepo *repository.WorkspaceRepository, attachmentRepo *repository.PMAttachmentRepository, s3Client *storage.S3Client, defaultsInitializer ...WorkspaceDefaultsInitializer) *WorkspaceService {
@@ -144,6 +147,9 @@ func (s *WorkspaceService) authorizeOrganizationWorkspace(ctx context.Context, o
 
 // Create creates a workspace and adds the creator as the owner member.
 func (s *WorkspaceService) Create(ctx context.Context, req model.CreateWorkspaceRequest, ownerID string) (*model.WorkspaceWithRole, error) {
+	if err := validatePublicName(req.Name); err != nil {
+		return nil, err
+	}
 	if req.Name == "" || req.Slug == "" {
 		return nil, fmt.Errorf("name and slug are required")
 	}
@@ -152,6 +158,16 @@ func (s *WorkspaceService) Create(ctx context.Context, req model.CreateWorkspace
 	}
 	if err := s.authorizeOrganizationWorkspace(ctx, req.OrganizationID, ownerID); err != nil {
 		return nil, err
+	}
+
+	if !s.allowUnverified {
+		verified, err := s.workspaceRepo.OwnerEmailVerified(ctx, ownerID)
+		if err != nil {
+			return nil, err
+		}
+		if !verified {
+			return nil, ErrEmailVerificationPending
+		}
 	}
 
 	// Validate and normalize workspace key. Auto-generate from name if empty.
@@ -325,6 +341,11 @@ func (s *WorkspaceService) GetByID(ctx context.Context, id string) (*model.Works
 
 // Update modifies a workspace.
 func (s *WorkspaceService) Update(ctx context.Context, id string, req model.UpdateWorkspaceRequest, actorID string) (*model.Workspace, error) {
+	if req.Name != nil {
+		if err := validatePublicName(*req.Name); err != nil {
+			return nil, err
+		}
+	}
 	websiteURL, err := normalizeWorkspaceWebsiteURL(req.WebsiteURL)
 	if err != nil {
 		return nil, err

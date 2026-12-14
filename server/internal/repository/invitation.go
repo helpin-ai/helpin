@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
@@ -132,4 +133,30 @@ func (r *InvitationRepository) GetByTokenWithDetails(ctx context.Context, token 
 		return nil, nil
 	}
 	return result, nil
+}
+
+// ReserveAttempt serializes rolling limits per sender, without holding the lock during email delivery.
+func (r *InvitationRepository) ReserveAttempt(ctx context.Context, userID string, minuteLimit, dailyLimit int64) (bool, error) {
+	allowed := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&model.User{}, "id = ?", userID).Error; err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		if err := tx.Where("user_id = ? AND created_at <= ?", userID, now.Add(-24*time.Hour)).Delete(&model.InvitationAttempt{}).Error; err != nil {
+			return err
+		}
+		var counts struct{ Minute, Day int64 }
+		if err := tx.Model(&model.InvitationAttempt{}).
+			Select("COUNT(CASE WHEN created_at > ? THEN 1 END) AS minute, COUNT(*) AS day", now.Add(-time.Minute)).
+			Where("user_id = ?", userID).Scan(&counts).Error; err != nil {
+			return err
+		}
+		if counts.Minute >= minuteLimit || (dailyLimit > 0 && counts.Day >= dailyLimit) {
+			return nil
+		}
+		allowed = true
+		return tx.Create(&model.InvitationAttempt{UserID: userID, CreatedAt: now}).Error
+	})
+	return allowed && err == nil, err
 }

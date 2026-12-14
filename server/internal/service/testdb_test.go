@@ -202,6 +202,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			created_at DATETIME,
 			updated_at DATETIME
 		)`,
+		`CREATE TABLE invitation_attempts (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, created_at DATETIME NOT NULL)`,
 		`CREATE TABLE workspace_invitations (
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
@@ -1347,6 +1348,12 @@ func seedUser(t *testing.T, db *gorm.DB, id, email, fullName, passwordHash strin
 	now := time.Now()
 	mustExec(t, db, `INSERT INTO users (id, email, password_hash, full_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		id, email, passwordHash, fullName, now, now)
+}
+
+func seedVerifiedUser(t *testing.T, db *gorm.DB, id, email, fullName, passwordHash string) {
+	t.Helper()
+	seedUser(t, db, id, email, fullName, passwordHash)
+	mustExec(t, db, "UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", id)
 }
 
 // seedWorkspace inserts a workspace into the test DB.
