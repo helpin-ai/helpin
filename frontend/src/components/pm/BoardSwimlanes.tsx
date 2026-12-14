@@ -79,7 +79,7 @@ export function BoardSwimlanes({ workspaceId, groupBy, columns, lanes, loading, 
           <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">No tasks match these filters</div>
         ) : (
           lanes.map((lane) => (
-            <section key={lane.key} aria-label={lane.label} data-swimlane={lane.key}>
+            <section key={lane.key} className="[contain:inline-size]" aria-label={lane.label} data-swimlane={lane.key}>
               <SwimlaneDivider lane={lane} groupBy={groupBy} expanded={!collapsed.has(lane.key)} onToggle={() => toggleLane(lane.key)} />
               {!collapsed.has(lane.key) && (
                 <div className="flex gap-1.5 py-1.5">
