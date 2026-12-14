@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -77,6 +78,10 @@ func (h *OrganizationHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	org, err := h.orgService.Update(r.Context(), id, userID, req)
+	if errors.Is(err, service.ErrInvalidPublicName) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusForbidden, err.Error())
 		return

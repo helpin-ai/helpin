@@ -297,6 +297,7 @@ func TestInviteAcceptanceWorksWhenInviteOnly(t *testing.T) {
 		t.Fatalf("self-signup error = %v, want invite only", err)
 	}
 
+	mustExec(t, env.db, "UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", first.User.ID)
 	seedWorkspace(t, env.db, "ws-1", "Team", "team", first.User.ID)
 	seedWorkspaceMember(t, env.db, "wm-1", "ws-1", first.User.ID, "owner@example.com", "Owner", "owner")
 	invites := NewInviteService(repository.NewInvitationRepository(env.db), repository.NewWorkspaceRepository(env.db), nil,

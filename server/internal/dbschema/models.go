@@ -63,6 +63,7 @@ func AutoMigrationModels() []any {
 		&model.PMAutomation{},
 		&model.AutomationRule{},
 		&model.WorkspaceInvitation{},
+		&model.InvitationAttempt{},
 		&model.InvitationTeamPreassignment{},
 		&model.PMTeamEstimateSettings{},
 		&model.PMTeamFieldVisibility{},

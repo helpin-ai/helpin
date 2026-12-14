@@ -136,7 +136,7 @@ func newWorkspaceTestHarness(t *testing.T) (*gorm.DB, *WorkspaceService) {
 	wsRepo := repository.NewWorkspaceRepository(db)
 	attachRepo := repository.NewPMAttachmentRepository(db)
 	svc := NewWorkspaceService(wsRepo, attachRepo, nil)
-	seedUser(t, db, "owner-1", "owner@test.com", "Test Owner", "hashed")
+	seedVerifiedUser(t, db, "owner-1", "owner@test.com", "Test Owner", "hashed")
 	return db, svc
 }
 
@@ -210,7 +210,7 @@ func newWorkspaceDefaultsTestHarness(t *testing.T) (*gorm.DB, *WorkspaceService,
 	defaults := NewCompositeDefaultsInitializer(pmWorkflowService, pmAutomationService, agentService)
 	svc := NewWorkspaceService(wsRepo, attachRepo, nil, defaults)
 
-	seedUser(t, db, "owner-1", "owner@test.com", "Test Owner", "hashed")
+	seedVerifiedUser(t, db, "owner-1", "owner@test.com", "Test Owner", "hashed")
 	return db, svc, automationRepo, workflowRepo
 }
 
@@ -778,7 +778,7 @@ func TestWorkspaceService_Delete_ReleasesRepoClaimsButKeepsSharedIntegrationForS
 	createDeleteStubTables(t, db)
 	ctx := context.Background()
 
-	seedUser(t, db, "owner-2", "owner2@test.com", "Owner Two", "hashed")
+	seedVerifiedUser(t, db, "owner-2", "owner2@test.com", "Owner Two", "hashed")
 	orgID := "org-shared"
 	if err := db.Create(&model.Organization{
 		ID:      orgID,

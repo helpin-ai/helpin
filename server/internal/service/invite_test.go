@@ -93,7 +93,7 @@ func TestCreateInvitation(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -154,7 +154,7 @@ func TestCreateInvitation_InvalidRole(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -187,7 +187,7 @@ func TestCreateInvitation_DuplicateEmail(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -226,7 +226,7 @@ func TestCreateInvitation_AlreadyMember(t *testing.T) {
 	existingUserID := "user-002"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, existingUserID, "existing@example.com", "Existing User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -261,7 +261,7 @@ func TestCreateInvitation_EmailNormalization(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -294,7 +294,7 @@ func TestListInvitations(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -352,7 +352,7 @@ func TestListInvitations_NonAdminForbidden(t *testing.T) {
 	memberID := "member-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, memberID, "member@example.com", "Member User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -383,7 +383,7 @@ func TestListInvitations_AdminAllowed(t *testing.T) {
 	adminID := "admin-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, adminID, "admin@example.com", "Admin User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -414,7 +414,7 @@ func TestAcceptInvitation(t *testing.T) {
 	inviteeID := "user-002"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, inviteeID, "invitee@example.com", "Invitee User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -493,7 +493,7 @@ func TestAcceptInvitationPreservesExistingOrganizationRole(t *testing.T) {
 				wsID      = "ws-001"
 			)
 			now := time.Now()
-			seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+			seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 			seedUser(t, db, inviteeID, "invitee@example.com", "Invitee User", "hashed")
 			mustExec(t, db, `INSERT INTO organizations (id, name, slug, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
 				orgID, "Test Organization", "test-org", ownerID, now, now)
@@ -543,7 +543,7 @@ func TestAcceptInvitation_EmailMismatch(t *testing.T) {
 	wrongUserID := "user-003"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, wrongUserID, "wrong@example.com", "Wrong User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -584,7 +584,7 @@ func TestAcceptInvitation_AlreadyAccepted(t *testing.T) {
 	inviteeID := "user-002"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, inviteeID, "invitee@example.com", "Invitee User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -650,7 +650,7 @@ func TestRevokeInvitation(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -706,7 +706,7 @@ func TestRevokeInvitation_NonAdminForbidden(t *testing.T) {
 	memberID := "member-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, memberID, "member@example.com", "Member User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -745,7 +745,7 @@ func TestRevokeInvitation_AlreadyRevoked(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -788,7 +788,7 @@ func TestRevokeInvitation_ThenCannotAccept(t *testing.T) {
 	inviteeID := "user-002"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, inviteeID, "invitee@example.com", "Invitee User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -833,7 +833,7 @@ func TestResendInvitation(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -881,7 +881,7 @@ func TestResendInvitation_NonAdminForbidden(t *testing.T) {
 	memberID := "member-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, memberID, "member@example.com", "Member User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -920,7 +920,7 @@ func TestGetInviteInfo(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -1004,7 +1004,7 @@ func TestAcceptInvitationWithSignup(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -1143,7 +1143,7 @@ func TestAcceptInvitationWithSignup_ExistingUser(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedUser(t, db, "existing-user", "existing@example.com", "Existing User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
@@ -1202,7 +1202,7 @@ func TestCreateInvitation_MultipleRoles(t *testing.T) {
 			ownerID := "owner-001"
 			wsID := "ws-001"
 
-			seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+			seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 			seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 			seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 
@@ -1235,7 +1235,7 @@ func TestCreateInvitation_OwnerRoleForbidden(t *testing.T) {
 	ownerID := "owner-001"
 	wsID := "ws-001"
 
-	seedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
+	seedVerifiedUser(t, db, ownerID, "owner@example.com", "Owner User", "hashed")
 	seedWorkspace(t, db, wsID, "Test Workspace", "test-ws", ownerID)
 	seedWorkspaceMember(t, db, "wm-001", wsID, ownerID, "owner@example.com", "Owner User", "owner")
 

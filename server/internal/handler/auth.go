@@ -338,6 +338,10 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	profile, err := h.authService.UpdateProfile(r.Context(), userID, req)
+	if errors.Is(err, service.ErrInvalidPublicName) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
