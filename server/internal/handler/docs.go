@@ -1245,6 +1245,8 @@ func (h *DocsHandler) ApplyChangeProposal(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusConflict, "block revision is stale")
 		case errors.Is(err, service.ErrDocsProposalAnchorRemoved):
 			writeError(w, http.StatusConflict, service.ErrDocsProposalAnchorRemoved.Error())
+		case errors.Is(err, service.ErrDocsChangeProposalResolved):
+			writeError(w, http.StatusConflict, service.ErrDocsChangeProposalResolved.Error())
 		case errors.Is(err, service.ErrDocsDocumentLocked):
 			writeError(w, http.StatusForbidden, err.Error())
 		case errors.Is(err, service.ErrDocsChangeProposalNotFound):
@@ -1270,6 +1272,10 @@ func (h *DocsHandler) DiscardChangeProposal(w http.ResponseWriter, r *http.Reque
 	userID := middleware.GetUserID(r.Context())
 	proposal, err := h.changeProposalSvc.Discard(r.Context(), getWorkspaceID(r), chi.URLParam(r, "docId"), chi.URLParam(r, "proposalId"), userID)
 	if err != nil {
+		if errors.Is(err, service.ErrDocsChangeProposalResolved) {
+			writeError(w, http.StatusConflict, service.ErrDocsChangeProposalResolved.Error())
+			return
+		}
 		if errors.Is(err, service.ErrDocsChangeProposalNotFound) {
 			writeError(w, http.StatusNotFound, "proposal not found")
 			return

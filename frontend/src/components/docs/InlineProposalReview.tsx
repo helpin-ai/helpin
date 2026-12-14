@@ -188,6 +188,7 @@ function InlineProposalCard({
   authorNames,
   block,
   canEdit,
+  acceptDisabled,
   applying,
   discarding,
   workspaceId,
@@ -198,6 +199,7 @@ function InlineProposalCard({
   authorNames: ReadonlyMap<string, string>
   block: DocsBlock | undefined
   canEdit: boolean
+  acceptDisabled: boolean
   applying: boolean
   discarding: boolean
   workspaceId?: string
@@ -247,7 +249,8 @@ function InlineProposalCard({
             <Button
               size="sm"
               className="h-7 gap-1 px-2 text-xs"
-              disabled={busy}
+              disabled={busy || acceptDisabled}
+              title={acceptDisabled && !busy ? 'Wait for document changes to finish saving' : undefined}
               onClick={() => onApply(proposal.id)}
               aria-label="Accept proposed change"
             >
@@ -288,6 +291,7 @@ export function InlineProposalReview({
   authorNames,
   blocks,
   canEdit,
+  waitingForSave,
   applyingProposalId,
   discardingProposalId,
   workspaceId,
@@ -299,6 +303,7 @@ export function InlineProposalReview({
   authorNames: ReadonlyMap<string, string>
   blocks: DocsBlock[]
   canEdit: boolean
+  waitingForSave: boolean
   applyingProposalId: string | null
   discardingProposalId: string | null
   workspaceId?: string
@@ -355,6 +360,7 @@ export function InlineProposalReview({
             authorNames={authorNames}
             block={blocksById.get(anchor.blockId)}
             canEdit={canEdit}
+            acceptDisabled={waitingForSave || applyingProposalId !== null}
             applying={applyingProposalId === proposal.id}
             discarding={discardingProposalId === proposal.id}
             workspaceId={workspaceId}

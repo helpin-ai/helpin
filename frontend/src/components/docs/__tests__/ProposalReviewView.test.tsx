@@ -2,11 +2,17 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Editor } from '@tiptap/react'
 
+import { InlineProposalReview } from '../InlineProposalReview'
+import type { DocsProposalAnchor } from '../ProposalAnchorExtension'
 import { ProposalReviewView } from '../proposals/ProposalReviewView'
 import type { DocsChangeProposal } from '@/lib/docsTypes'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+vi.mock('@/components/editor/NwdiagBlock', () => ({ NwdiagBlock: () => null }))
+vi.mock('@/components/editor/MermaidBlock', () => ({ MermaidBlock: () => null }))
 
 function proposal(overrides: Partial<DocsChangeProposal>): DocsChangeProposal {
   return {
@@ -65,6 +71,50 @@ const roots: Root[] = []
 afterEach(() => {
   act(() => roots.splice(0).forEach((root) => root.unmount()))
   document.body.innerHTML = ''
+})
+
+describe('InlineProposalReview', () => {
+  it('blocks acceptance during autosave or another apply while allowing rejection', () => {
+    const root = createRoot(document.createElement('div'))
+    roots.push(root)
+    const container = document.createElement('div')
+    const editor = {
+      commands: {
+        setProposalAnchors: (anchors: DocsProposalAnchor[]) => container.replaceChildren(...anchors.map(a => a.dom)),
+      },
+    } as unknown as Editor
+    const proposals = [proposal({ scope: 'insert_after', content_markdown: 'New step' })]
+    const onApply = vi.fn()
+    const render = (waitingForSave: boolean, applyingProposalId: string | null = null) => {
+      act(() => root.render(
+        <InlineProposalReview
+          editor={editor}
+          proposals={proposals}
+          authorNames={new Map()}
+          blocks={[]}
+          canEdit
+          waitingForSave={waitingForSave}
+          applyingProposalId={applyingProposalId}
+          discardingProposalId={null}
+          onApply={onApply}
+          onDiscard={vi.fn()}
+        />,
+      ))
+    }
+
+    render(true)
+    const accept = container.querySelector<HTMLButtonElement>('[aria-label="Accept proposed change"]')!
+    expect(accept.disabled).toBe(true)
+    expect(container.querySelector<HTMLButtonElement>('[aria-label="Reject proposed change"]')?.disabled).toBe(false)
+    accept.click()
+    render(false, 'another-proposal')
+    expect(accept.disabled).toBe(true)
+    expect(onApply).not.toHaveBeenCalled()
+    render(false)
+    expect(accept.disabled).toBe(false)
+    accept.click()
+    expect(onApply).toHaveBeenCalledWith('proposal-1')
+  })
 })
 
 describe('ProposalReviewView', () => {

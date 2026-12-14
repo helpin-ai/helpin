@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
-	"gorm.io/gorm"
 )
 
 // errDocsAfterBlockNotFound means the block an insert was anchored to is not
@@ -140,24 +141,11 @@ func (s *DocsBlockService) Create(ctx context.Context, documentID string, afterB
 // returns the saved aggregate plus the stable IDs assigned to the inserted
 // blocks, in insertion order.
 func (s *DocsBlockService) CreateBlocks(ctx context.Context, documentID string, afterBlockID *string, atStart bool, contents []json.RawMessage, actorID string) (*model.DocsContent, []string, error) {
-	return s.createBlocks(ctx, documentID, afterBlockID, atStart, contents, nil, actorID)
+	return s.createBlocks(ctx, documentID, afterBlockID, atStart, contents, actorID, nil)
 }
 
-// CreateBlocksOnce inserts blocks with caller-chosen IDs right after
-// afterBlockID. If any of those IDs is already in the document, an earlier
-// call inserted the blocks, so it saves nothing and returns the current
-// content. Callers derive the IDs from the request so a retry is safe.
-func (s *DocsBlockService) CreateBlocksOnce(ctx context.Context, documentID, afterBlockID string, contents []json.RawMessage, blockIDs []string, actorID string) (*model.DocsContent, error) {
-	if len(blockIDs) != len(contents) {
-		return nil, fmt.Errorf("got %d block ids for %d blocks", len(blockIDs), len(contents))
-	}
-	saved, _, err := s.createBlocks(ctx, documentID, &afterBlockID, false, contents, blockIDs, actorID)
-	return saved, err
-}
-
-// createBlocks implements CreateBlocks. With blockIDs set, the inserted
-// blocks get those IDs and an insert already in the document is skipped.
-func (s *DocsBlockService) createBlocks(ctx context.Context, documentID string, afterBlockID *string, atStart bool, contents []json.RawMessage, blockIDs []string, actorID string) (*model.DocsContent, []string, error) {
+// createBlocks runs afterSave in the content transaction, before any activity is emitted.
+func (s *DocsBlockService) createBlocks(ctx context.Context, documentID string, afterBlockID *string, atStart bool, contents []json.RawMessage, actorID string, afterSave func(*gorm.DB) error) (*model.DocsContent, []string, error) {
 	if len(contents) == 0 {
 		return nil, nil, errCommandInput("at least one block is required")
 	}
@@ -166,28 +154,17 @@ func (s *DocsBlockService) createBlocks(ctx context.Context, documentID string, 
 		return nil, nil, err
 	}
 	nodes := make([]map[string]any, 0, len(contents))
-	for i, content := range contents {
+	for _, content := range contents {
 		node, err := decodeBlockNode(content)
 		if err != nil {
 			return nil, nil, err
 		}
-		id := ""
-		if blockIDs != nil {
-			id = blockIDs[i]
-		}
-		setAggregateBlockID(node, id)
+		setAggregateBlockID(node, "")
 		nodes = append(nodes, node)
 	}
 	aggregate, err := s.currentAggregate(ctx, documentID)
 	if err != nil {
 		return nil, nil, err
-	}
-	if blockIDs != nil && aggregateHasAnyBlock(aggregate, blockIDs) {
-		current, err := s.contentSvc.Get(ctx, documentID)
-		if err != nil {
-			return nil, nil, err
-		}
-		return current, blockIDs, nil
 	}
 	insertAt := len(aggregate.Content)
 	if atStart {
@@ -210,8 +187,11 @@ func (s *DocsBlockService) createBlocks(ctx context.Context, documentID string, 
 	next = append(next, nodes...)
 	next = append(next, aggregate.Content[insertAt:]...)
 	aggregate.Content = next
-	raw, _ := json.Marshal(aggregate)
-	saved, err := s.contentSvc.SaveVersioned(ctx, documentID, raw, actorID, aggregate.snapshotVersion)
+	raw, err := json.Marshal(aggregate)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode document %s with new blocks: %w", documentID, err)
+	}
+	saved, err := s.contentSvc.SaveVersionedThen(ctx, documentID, raw, actorID, aggregate.snapshotVersion, afterSave)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -503,19 +483,6 @@ func aggregateBlockID(node map[string]any) string {
 		return ""
 	}
 	return strings.TrimSpace(asBlockString(attrs["blockId"]))
-}
-
-func aggregateHasAnyBlock(aggregate *aggregateDoc, blockIDs []string) bool {
-	want := make(map[string]struct{}, len(blockIDs))
-	for _, id := range blockIDs {
-		want[strings.TrimSpace(id)] = struct{}{}
-	}
-	for _, child := range aggregate.Content {
-		if _, ok := want[aggregateBlockID(child)]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func setAggregateBlockID(node map[string]any, id string) {

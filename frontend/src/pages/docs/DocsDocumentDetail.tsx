@@ -658,6 +658,9 @@ export function DocsDocumentDetail({
 
   const [moveDialogOpen, setMoveDialogOpen] = useState(false)
   const [editorSaveStatus, setEditorSaveStatus] = useState<SaveStatus>('idle')
+  const waitingForEditorSave = saveContent.isPending || (
+    !proposalSearchId && (editorSaveStatus === 'unsaved' || editorSaveStatus === 'saving')
+  )
   const [editorLastSavedAt, setEditorLastSavedAt] = useState<Date | null>(null)
   const handleEditorSaveStatusChange = useCallback((status: SaveStatus, lastSavedAt: Date | null) => {
     setEditorSaveStatus(status)
@@ -717,6 +720,11 @@ export function DocsDocumentDetail({
   }, [previewVersion, revertVersion, docId])
 
   const handleApplyChangeProposal = useCallback(async (proposalId?: string) => {
+    if (applyChangeProposal.isPending) return
+    if (waitingForEditorSave) {
+      toast.error('Finish saving your edits before applying this proposal.')
+      return
+    }
     const proposal = proposalId
       ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
       : activeReviewProposal ?? visibleChangeProposal
@@ -736,7 +744,7 @@ export function DocsDocumentDetail({
             : message,
       )
     }
-  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal])
+  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave])
 
   const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
     const proposal = proposalId
@@ -911,7 +919,7 @@ export function DocsDocumentDetail({
 
   const handleSave = useCallback(
     async (json: JSONContent) => {
-      await saveContent.mutateAsync({ docId, content: json })
+      const saved = await saveContent.mutateAsync({ docId, content: json })
       if (fromGapId && fromSuggestionId && !coverageGapClosedRef.current) {
         coverageGapClosedRef.current = true
         const result = await supportCoverageService.addDocumentToGap(wsId, fromGapId, {
@@ -924,6 +932,7 @@ export function DocsDocumentDetail({
       if (space?.type === 'external_capable' && (localesConfig?.enabled_locales?.length ?? 0) > 1) {
         queryClient.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
       }
+      return saved.content as JSONContent
     },
     [
       saveContent,
@@ -1795,6 +1804,7 @@ export function DocsDocumentDetail({
               proposals={changeProposals}
               blocks={blocks}
               canEdit={canEditDocs && !effectiveReadOnly}
+              waitingForSave={waitingForEditorSave}
               applyingProposalId={applyingProposalId}
               discardingProposalId={discardingProposalId}
               workspaceId={wsId}
@@ -1825,7 +1835,7 @@ export function DocsDocumentDetail({
             />
           ) : (
             <DocsEditor
-              key={isSourceLocaleActive ? 'source-editor' : `translation-${activeLocale}`}
+              key={isSourceLocaleActive ? `source-editor-${docId}` : `translation-${docId}-${activeLocale}`}
               title={displayedTitle}
               onTitleChange={isSourceLocaleActive ? handleTitleChange : handleTranslationTitleChange}
               onTitleCancel={() => {
@@ -1855,7 +1865,7 @@ export function DocsDocumentDetail({
                     : handleRepairInvalidTranslationContent
               }
               repairCreatesRecoveryVersion={isSourceLocaleActive}
-              readOnly={effectiveReadOnly}
+              readOnly={effectiveReadOnly || applyChangeProposal.isPending}
               uploadConfig={
                 !effectiveReadOnly
                   ? { workspaceId: wsId, entityType: 'editor_upload', entityId: docId }

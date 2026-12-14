@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,6 +10,9 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
+
+// ErrDocsChangeProposalResolved means another reviewer already resolved the pending proposal.
+var ErrDocsChangeProposalResolved = errors.New("proposal is already resolved")
 
 type DocsChangeProposalRepository struct {
 	db *gorm.DB
@@ -82,7 +86,7 @@ func (r *DocsChangeProposalRepository) ResolveTx(ctx context.Context, tx *gorm.D
 		return fmt.Errorf("resolve docs change proposal: %w", err)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("proposal not found")
+		return ErrDocsChangeProposalResolved
 	}
 	return nil
 }

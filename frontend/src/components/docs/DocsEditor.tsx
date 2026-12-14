@@ -892,7 +892,7 @@ interface DocsEditorProps {
   onSlugChange?: (slug: string) => Promise<void>
   slugHelperText?: string
   initialContent?: JSONContent | null
-  onSave: (content: JSONContent) => Promise<void>
+  onSave: (content: JSONContent) => Promise<void | JSONContent>
   onRepairInvalidContent?: (content: JSONContent) => Promise<void>
   repairCreatesRecoveryVersion?: boolean
   autoSaveMs?: number
@@ -932,7 +932,7 @@ export function DocsEditor({
   onRepairInvalidContent,
   repairCreatesRecoveryVersion = false,
   autoSaveMs = 2000,
-  readOnly = false,
+  readOnly: documentReadOnly = false,
   uploadConfig,
   topBanner,
   generatingOverlay,
@@ -954,11 +954,14 @@ export function DocsEditor({
   contentWidth = 'reading',
   pageScrollOnMobile = false,
 }: DocsEditorProps) {
+  const [saveConflict, setSaveConflict] = useState(false)
+  const saveConflictRef = useRef(false)
+  const readOnly = documentReadOnly || saveConflict
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
-  useEffect(() => {
-    onSaveStatusChange?.(saveStatus, lastSavedAt)
-  }, [saveStatus, lastSavedAt, onSaveStatusChange])
+  useLayoutEffect(() => {
+    onSaveStatusChange?.(saveConflict ? 'unsaved' : saveStatus, lastSavedAt)
+  }, [saveConflict, saveStatus, lastSavedAt, onSaveStatusChange])
   const toolbarContainerRef = useRef<HTMLDivElement>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const savedFadeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -1024,7 +1027,7 @@ export function DocsEditor({
   const [showSearchReplace, setShowSearchReplace] = useState(false)
 
   useUnsavedChangesGuard(() => (
-    saveStatus === 'unsaved' || savingRef.current || saveTimerRef.current !== undefined || pendingContentRef.current !== null ||
+    saveConflict || saveStatus === 'unsaved' || savingRef.current || saveTimerRef.current !== undefined || pendingContentRef.current !== null ||
     pendingFileUploadsRef.current > 0 || pendingImportedImageUploadsRef.current.size > 0 ||
     (hasLocalEditsRef.current && Boolean(editorRef.current) && stableJSONSnapshot(editorRef.current!.getJSON()) !== lastSavedSnapshotRef.current) ||
     (sourceView && sourceMarkdown !== (editorRef.current?.storage as Record<string, any>)?.markdown?.getMarkdown())
@@ -1032,25 +1035,36 @@ export function DocsEditor({
 
   const doSave = useCallback(
     async (json: JSONContent) => {
-      if (contentErrorRef.current) return
+      if (contentErrorRef.current || saveConflictRef.current) return
+      if (savingRef.current) {
+        pendingContentRef.current = json
+        return
+      }
       const snapshot = stableJSONSnapshot(json)
       if (lastSavedSnapshotRef.current === snapshot) {
         setSaveStatus('idle')
         return
       }
 
-      if (savingRef.current) {
-        pendingContentRef.current = json
-        return
-      }
       savingRef.current = true
       submittedSaveSnapshotsRef.current.add(snapshot)
       setSaveStatus('saving')
       try {
-        await onSave(json)
+        const saved = await onSave(json)
         lastSavedSnapshotRef.current = snapshot
-        setSaveStatus('saved')
         setLastSavedAt(new Date())
+        // An older request finishing must not re-enable Accept during the next debounce.
+        if (saveTimerRef.current !== undefined || pendingContentRef.current !== null) {
+          // The server can add block IDs. Its response is still an acknowledgement
+          // of this save, even if it differs from the submitted JSON.
+          if (saved) {
+            submittedSaveSnapshotsRef.current.delete(snapshot)
+            submittedSaveSnapshotsRef.current.add(stableJSONSnapshot(saved))
+          }
+          setSaveStatus('unsaved')
+          return
+        }
+        setSaveStatus('saved')
         if (savedFadeTimerRef.current) clearTimeout(savedFadeTimerRef.current)
         savedFadeTimerRef.current = setTimeout(() => setSaveStatus('idle'), 5000)
       } catch {
@@ -1071,7 +1085,7 @@ export function DocsEditor({
 
   const scheduleSave = useCallback(
     (json: JSONContent) => {
-      if (contentErrorRef.current) return
+      if (contentErrorRef.current || saveConflictRef.current) return
       hasLocalEditsRef.current = true
       setSaveStatus('unsaved')
       if (savedFadeTimerRef.current) clearTimeout(savedFadeTimerRef.current)
@@ -1712,9 +1726,10 @@ export function DocsEditor({
   // Sync editable state when readOnly prop changes (e.g. after unlock).
   // A content error also locks editing: the loaded document is not what is
   // stored, so edits on top of it would compound the damage.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (editor) {
-      editor.setEditable(!readOnly && !contentError)
+      // Toggling editability during proposal apply must not enqueue a content save.
+      editor.setEditable(!readOnly && !contentError, false)
     }
   }, [contentError, editor, readOnly])
 
@@ -1722,7 +1737,7 @@ export function DocsEditor({
   // Skip the first run — useEditor already sets initial content on mount.
   const initialContentMountedRef = useRef(false)
   useEffect(() => {
-    if (!editor || !initialContent) return
+    if (!editor || !initialContent || saveConflict) return
     if (!initialContentMountedRef.current) {
       initialContentMountedRef.current = true
       return
@@ -1734,16 +1749,23 @@ export function DocsEditor({
       return
     }
     if (currentJson !== newJson) {
+      // A proposal can also arrive from another reviewer. Keep the local draft
+      // visible, but never let its queued full-document save undo the proposal.
+      const hasDraft = hasLocalEditsRef.current && currentJson !== lastSavedSnapshotRef.current
+      if (hasDraft && newJson === lastSavedSnapshotRef.current) return
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = undefined
+      pendingContentRef.current = null
+      if (hasDraft) {
+        saveConflictRef.current = true
+        setSaveConflict(true)
+        return
+      }
       // Give the incoming document a clean slate; onContentError re-flags it
       // if this content does not parse either.
       contentErrorRef.current = false
       setContentError(null)
-      // Drop any queued save: it holds the pre-update document, and letting it
-      // land would overwrite the content that just arrived (for example an
-      // applied change proposal) a couple of seconds later.
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = undefined
-      pendingContentRef.current = null
+      hasLocalEditsRef.current = false
       skipNextSaveRef.current = true
       const { from, to } = editor.state.selection
       const wasFocused = editor.isFocused
@@ -1758,7 +1780,7 @@ export function DocsEditor({
       lastSavedSnapshotRef.current = newJson
       setSaveStatus('idle')
     }
-  }, [editor, initialContent])
+  }, [editor, initialContent, saveConflict])
 
   const repairInvalidContent = useCallback(async () => {
     if (!editor || !initialContent || !onRepairInvalidContent || repairingContent) return
@@ -2016,7 +2038,7 @@ export function DocsEditor({
   // ── Detect _markdown_source from backend AI import ─────────────────────────
 
   useEffect(() => {
-    if (!editor || !initialContent) return
+    if (!editor || !initialContent || saveConflict || saveConflictRef.current) return
     const raw = initialContent as Record<string, unknown>
     if (typeof raw._markdown_source === 'string') {
       // Backend stored raw markdown — parse it via tiptap-markdown and auto-save as JSON
@@ -2024,7 +2046,7 @@ export function DocsEditor({
       void persistImportedImages(editor)
       scheduleSave(editor.getJSON())
     }
-  }, [editor, initialContent, persistImportedImages, scheduleSave])
+  }, [editor, initialContent, persistImportedImages, scheduleSave, saveConflict])
 
   if (!editor) return null
 
@@ -2078,6 +2100,26 @@ export function DocsEditor({
         )}
 
         {topBanner}
+
+        {saveConflict && (
+          <div role="alert" className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b bg-background px-6 py-3 text-sm">
+            <p className="flex-1">The document changed before your edits were saved. Copy your edits below before loading the latest version.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                hasLocalEditsRef.current = false
+                submittedSaveSnapshotsRef.current.clear()
+                saveConflictRef.current = false
+                setSaveStatus('idle')
+                setSaveConflict(false)
+              }}
+            >
+              Discard my edits and load latest
+            </Button>
+          </div>
+        )}
 
         {contentError && (
           <div className="border-b border-destructive/30 bg-destructive/10 px-6 py-3 text-sm text-destructive">

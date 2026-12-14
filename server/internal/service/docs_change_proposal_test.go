@@ -805,6 +805,8 @@ func TestDocsChangeProposalServiceApplyInsertAfterRetryAddsBlocksOnce(t *testing
 	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err == nil {
 		t.Fatal("first apply succeeded, want the injected status update failure")
 	}
+	assertBlockTexts(t, listDocBlocks(t, blockRepo), []string{"First paragraph", "Second paragraph"})
+	assertProposalStatus(t, proposalRepo, created.ID, model.DocsChangeProposalStatusPending)
 	if _, _, err := svc.Apply(ctx, "ws-1", "doc-1", created.ID, "user-1"); err != nil {
 		t.Fatalf("retried apply: %v", err)
 	}
@@ -820,6 +822,50 @@ func TestDocsChangeProposalServiceApplyInsertAfterRetryAddsBlocksOnce(t *testing
 	}
 	if proposal.Status != model.DocsChangeProposalStatusApplied {
 		t.Errorf("proposal status = %q, want applied", proposal.Status)
+	}
+}
+
+func TestDocsChangeProposalServiceDiscardedInsertLeavesDocumentUnchanged(t *testing.T) {
+	for _, scenario := range []string{"discard during apply", "discard after failed status update"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := context.Background()
+			svc, proposals, blocks, original := setupBlockProposalApplyTest(t)
+			proposal := createInsertProposal(t, svc, original[0])
+			documentContent := func() string {
+				t.Helper()
+				content, err := svc.contentSvc.Get(ctx, "doc-1")
+				if err != nil || content == nil {
+					t.Fatalf("load document: %v", err)
+				}
+				return string(content.Content)
+			}
+			before := documentContent()
+			discard := func() {
+				if _, err := svc.Discard(ctx, "ws-1", "doc-1", proposal.ID, "reviewer-2"); err != nil {
+					t.Fatalf("discard proposal: %v", err)
+				}
+			}
+			if scenario == "discard during apply" {
+				runOnceAfterQuery(t, blocks.GetDB(), "docs_change_proposals", discard)
+			} else {
+				failNextProposalStatusUpdate(t, blocks.GetDB())
+			}
+
+			_, _, err := svc.Apply(ctx, "ws-1", "doc-1", proposal.ID, "reviewer-1")
+			if err == nil {
+				t.Fatal("apply unexpectedly succeeded")
+			}
+			if scenario == "discard after failed status update" {
+				discard()
+			} else if !errors.Is(err, ErrDocsChangeProposalResolved) {
+				t.Fatalf("apply error = %v, want proposal already resolved", err)
+			}
+			assertProposalStatus(t, proposals, proposal.ID, model.DocsChangeProposalStatusDiscarded)
+			if documentContent() != before {
+				t.Fatal("discarded insert changed the document content")
+			}
+			assertBlockTexts(t, listDocBlocks(t, blocks), []string{"First paragraph", "Second paragraph"})
+		})
 	}
 }
 

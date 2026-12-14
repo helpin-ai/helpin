@@ -6,17 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
-	"gorm.io/gorm"
 )
 
 // proposalVersionSnapshotter is the small consumer interface used by
@@ -227,6 +225,11 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	if strings.TrimSpace(proposal.DocumentID) != strings.TrimSpace(documentID) {
 		return nil, nil, ErrDocsChangeProposalNotFound
 	}
+	// Inserts and deletes commit only if this reviewer wins the pending status
+	// update. A concurrent discard or a failed update rolls back the content too.
+	resolveApplied := func(tx *gorm.DB) error {
+		return s.proposalRepo.ResolveTx(ctx, tx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID)
+	}
 	var content *model.DocsContent
 	switch proposal.Scope {
 	case "document":
@@ -237,18 +240,20 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 		}
 		content, err = s.blockSvc.Patch(ctx, proposal.DocumentID, strings.TrimSpace(*proposal.BlockID), proposal.Revision, proposal.Content, actorID)
 	case "insert_after":
-		content, err = s.applyInsertAfterProposal(ctx, proposal, actorID)
+		content, err = s.applyInsertAfterProposal(ctx, proposal, actorID, resolveApplied)
 	case "delete_block":
-		// The delete and the status change share one transaction, so a
-		// proposal is never left pending after its block was removed.
-		content, err = s.applyDeleteBlockProposal(ctx, proposal, actorID)
+		blockID := strings.TrimSpace(derefString(proposal.BlockID))
+		if blockID == "" {
+			return nil, nil, fmt.Errorf("block_id is required")
+		}
+		content, err = s.blockSvc.DeleteAtRevision(ctx, proposal.DocumentID, blockID, proposal.Revision, actorID, resolveApplied)
 	default:
 		err = fmt.Errorf("unsupported proposal scope %q", proposal.Scope)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if proposal.Scope != "delete_block" {
+	if proposal.Scope == "document" || proposal.Scope == "block" {
 		if err := s.proposalRepo.Resolve(ctx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID); err != nil {
 			return nil, nil, err
 		}
@@ -277,7 +282,7 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 // applyInsertAfterProposal adds the proposal's blocks right after its anchor
 // block. The anchor only marks the position, so an edit to the anchor since
 // the proposal was made does not block the insert.
-func (s *DocsChangeProposalService) applyInsertAfterProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string) (*model.DocsContent, error) {
+func (s *DocsChangeProposalService) applyInsertAfterProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string, resolveApplied func(*gorm.DB) error) (*model.DocsContent, error) {
 	anchorID := strings.TrimSpace(derefString(proposal.BlockID))
 	if anchorID == "" {
 		return nil, fmt.Errorf("block_id is required")
@@ -291,36 +296,11 @@ func (s *DocsChangeProposalService) applyInsertAfterProposal(ctx context.Context
 	if len(doc.Content) == 0 {
 		return nil, errCommandInput("insert proposal has no blocks")
 	}
-	content, err := s.blockSvc.CreateBlocksOnce(ctx, proposal.DocumentID, anchorID, doc.Content, insertProposalBlockIDs(proposal.ID, len(doc.Content)), actorID)
+	content, _, err := s.blockSvc.createBlocks(ctx, proposal.DocumentID, &anchorID, false, doc.Content, actorID, resolveApplied)
 	if errors.Is(err, errDocsAfterBlockNotFound) {
 		return nil, fmt.Errorf("insert anchor block %s: %w", anchorID, ErrDocsProposalAnchorRemoved)
 	}
 	return content, err
-}
-
-// insertProposalBlockIDs derives stable IDs for the blocks an insert proposal
-// adds. If marking the proposal applied fails after the blocks were saved, a
-// retried apply finds them by ID instead of inserting a second copy.
-func insertProposalBlockIDs(proposalID string, count int) []string {
-	ids := make([]string, count)
-	for i := range ids {
-		ids[i] = uuid.NewSHA1(uuid.NameSpaceOID, []byte("helpin:docs-proposal:"+proposalID+":"+strconv.Itoa(i))).String()
-	}
-	return ids
-}
-
-// applyDeleteBlockProposal removes the proposal's block only when the block is
-// unchanged since the proposal was made, so a reviewer never deletes text they
-// have not seen. The proposal is marked applied in the same transaction as the
-// delete: if either step fails, neither happens and a retry starts clean.
-func (s *DocsChangeProposalService) applyDeleteBlockProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string) (*model.DocsContent, error) {
-	blockID := strings.TrimSpace(derefString(proposal.BlockID))
-	if blockID == "" {
-		return nil, fmt.Errorf("block_id is required")
-	}
-	return s.blockSvc.DeleteAtRevision(ctx, proposal.DocumentID, blockID, proposal.Revision, actorID, func(tx *gorm.DB) error {
-		return s.proposalRepo.ResolveTx(ctx, tx, proposal.WorkspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID)
-	})
 }
 
 func (s *DocsChangeProposalService) Discard(ctx context.Context, workspaceID, documentID, proposalID, actorID string) (*model.DocsChangeProposal, error) {
