@@ -1110,8 +1110,8 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
                       onLoadMore={loadMoreGridCell}
                     />
                   ) : (
-                    <div className="min-h-0 flex-1 overflow-x-auto">
-                      <div className="flex h-full w-fit min-w-full gap-1.5 pb-2">
+                    <div className="min-h-0 flex-1 overflow-x-auto" data-pm-board-columns>
+                      <div className="flex h-full gap-1.5 pb-2">
                         {columnsMode === 'state_type'
                           ? visibleBoardColumns.map((column) => (
                               <BoardCategoryColumn key={column.key} column={column} stateColumns={columns.filter((c) => c.state.state_type === column.key)} loadingStateIds={columnLoading} />

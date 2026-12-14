@@ -30,7 +30,7 @@ const task = (displayId: number, stateId: string, owners: string[]) => ({
 // Task 1 is shared by Alice (wm-1) and Charlie (wm-3); Task 2 belongs to Bob (wm-2).
 const TASK_1 = task(1, 'st-todo', ['wm-1', 'wm-3']);
 const TASK_2 = task(2, 'st-doing', ['wm-2']);
-const TASK_3 = task(3, 'st-review', []);
+const TASK_3 = { ...task(3, 'st-review', []), name: 'Task 3 ' + 'long_identifier_'.repeat(10) };
 
 async function installBoardMocks(page: Page) {
   await installSupportAppMocks(page, { pmAccess: true });
@@ -86,6 +86,24 @@ const center = async (locator: ReturnType<Page['locator']>) => {
 test.beforeEach(async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
+});
+
+test('long task titles do not expand board columns', async ({ page }) => {
+  await installBoardMocks(page);
+  await page.goto('/w/workspace/pm/tasks', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Categories' }).click({ timeout: 90_000 });
+  await expect(page.locator('[data-category-column="started"]').getByText(TASK_3.name)).toBeVisible();
+  const columns = page.locator('[data-pm-board-columns]');
+  expect(await columns.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  await page.getByRole('button', { name: 'Group by: None' }).click();
+  await page.getByRole('option', { name: 'Epic' }).click();
+  const board = page.locator('[data-pm-board-swimlanes]');
+  await expect(board.getByText(TASK_3.name)).toBeVisible();
+  expect(await board.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(board.locator('[data-swimlane-cell]').first()).toHaveCSS('width', '300px');
 });
 
 test('category columns and member swimlanes move only the dragged member', async ({ page }, testInfo) => {
