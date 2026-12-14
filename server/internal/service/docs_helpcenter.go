@@ -2565,6 +2565,15 @@ func (s *DocsHelpcenterService) PreviewArticleHTML(ctx context.Context, workspac
 	var contentHTML string
 	if content != nil && len(content.Content) > 0 {
 		previewContent := resolvePublicDocumentLinksForRender(ctx, s.hcRepo, doc.WorkspaceID, "", content.Content)
+		var signer previewImageSigner
+		if s.s3Client != nil {
+			signer = s.s3Client
+		}
+		if signed, err := signPreviewImages(ctx, signer, s.attachmentRepo, doc.WorkspaceID, doc.ID, previewContent); err != nil {
+			slog.WarnContext(ctx, "preview image signing failed", "error", err, "workspace_id", doc.WorkspaceID, "doc_id", docID)
+		} else {
+			previewContent = signed
+		}
 		rendered, err := tiptap.RenderHTML(previewContent)
 		if err != nil {
 			slog.ErrorContext(ctx, "preview render failed", "error", err, "doc_id", docID)

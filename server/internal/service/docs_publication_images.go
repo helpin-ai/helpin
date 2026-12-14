@@ -29,12 +29,64 @@ type publicationImageLocator interface {
 // stay private. Never fetch an arbitrary URL or copy across workspace/document
 // boundaries. Source attributes are retained only in non-rendered provenance.
 func materializePublicationImages(ctx context.Context, store publicationArtifactStore, attachments publicationAttachmentRepository, workspaceID, documentID string, raw json.RawMessage) (json.RawMessage, error) {
-	if !bytes.Contains(raw, []byte("/api/docs/images/content")) && !bytes.Contains(raw, []byte("/api/pm/attachments/")) {
+	if !hasPrivateDocImages(raw) {
 		return raw, nil
 	}
 	if store == nil {
 		return nil, fmt.Errorf("image publication storage is not configured")
 	}
+	locator, _ := store.(publicationImageLocator)
+	return rewritePrivateDocImages(ctx, locator, attachments, workspaceID, documentID, raw, true, func(ctx context.Context, key, contentType string) (string, error) {
+		data, err := store.GetObject(ctx, key)
+		if err != nil {
+			return "", fmt.Errorf("read publication image: %w", err)
+		}
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		digest := sha256.Sum256([]byte(key))
+		publicKey := "helpcenter/" + workspaceID + "/articles/" + documentID + "/images/" + hex.EncodeToString(digest[:]) + path.Ext(key)
+		if err := store.PutObject(ctx, publicKey, contentType, int64(len(data)), bytes.NewReader(data), true); err != nil {
+			return "", err
+		}
+		publicURL := store.PublicURL(publicKey)
+		if publicURL == "" {
+			return "", fmt.Errorf("public image URL is not configured")
+		}
+		return publicURL, nil
+	})
+}
+
+type previewImageSigner interface {
+	publicationImageLocator
+	GeneratePresignedInlineGetURL(key string) (string, error)
+}
+
+// Previews are opened logged out on the help center domain, where private
+// image URLs return 401. Signed URLs expire on their own, so a preview shows
+// the draft's images without creating the public copy that publishing makes.
+// The URLs can outlive the 15-minute preview token, but each one only opens an
+// image the token holder could already see.
+func signPreviewImages(ctx context.Context, signer previewImageSigner, attachments publicationAttachmentRepository, workspaceID, documentID string, raw json.RawMessage) (json.RawMessage, error) {
+	if !hasPrivateDocImages(raw) {
+		return raw, nil
+	}
+	if signer == nil {
+		return nil, fmt.Errorf("preview image storage is not configured")
+	}
+	return rewritePrivateDocImages(ctx, signer, attachments, workspaceID, documentID, raw, false, func(_ context.Context, key, _ string) (string, error) {
+		return signer.GeneratePresignedInlineGetURL(key)
+	})
+}
+
+func hasPrivateDocImages(raw json.RawMessage) bool {
+	return bytes.Contains(raw, []byte("/api/docs/images/content")) || bytes.Contains(raw, []byte("/api/pm/attachments/"))
+}
+
+// rewritePrivateDocImages swaps each private image that belongs to this
+// document for the URL returned by replace. Images from another workspace or
+// document fail the whole rewrite.
+func rewritePrivateDocImages(ctx context.Context, locator publicationImageLocator, attachments publicationAttachmentRepository, workspaceID, documentID string, raw json.RawMessage, keepProvenance bool, replace func(ctx context.Context, key, contentType string) (string, error)) (json.RawMessage, error) {
 	var root tiptap.Node
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, err
@@ -56,10 +108,10 @@ func materializePublicationImages(ctx context.Context, store publicationArtifact
 			contentType := ""
 			switch {
 			case parsed.Path == "/api/docs/images/content":
-				locator, ok := store.(publicationImageLocator)
-				if !ok {
+				if locator == nil {
 					return fmt.Errorf("imported image publication is not configured")
 				}
+				var ok bool
 				key, ok = locator.DocsImageKeyFromURL(value, workspaceID)
 				if !ok {
 					return fmt.Errorf("imported image does not belong to this workspace or deployment")
@@ -81,23 +133,11 @@ func materializePublicationImages(ctx context.Context, store publicationArtifact
 			default:
 				continue
 			}
-			data, err := store.GetObject(ctx, key)
+			replacement, err := replace(ctx, key, contentType)
 			if err != nil {
-				return fmt.Errorf("read publication image: %w", err)
-			}
-			if contentType == "" {
-				contentType = "application/octet-stream"
-			}
-			digest := sha256.Sum256([]byte(key))
-			publicKey := "helpcenter/" + workspaceID + "/articles/" + documentID + "/images/" + hex.EncodeToString(digest[:]) + path.Ext(key)
-			if err := store.PutObject(ctx, publicKey, contentType, int64(len(data)), bytes.NewReader(data), true); err != nil {
 				return err
 			}
-			publicURL := store.PublicURL(publicKey)
-			if publicURL == "" {
-				return fmt.Errorf("public image URL is not configured")
-			}
-			node.Attrs[attr] = publicURL
+			node.Attrs[attr] = replacement
 			changed = true
 		}
 		if markup, ok := node.Attrs["html"].(string); ok && (strings.Contains(markup, "/api/docs/images/content") || strings.Contains(markup, "/api/pm/attachments/")) {
@@ -136,7 +176,7 @@ func materializePublicationImages(ctx context.Context, store publicationArtifact
 			node.Attrs["html"] = output.String()
 			changed = true
 		}
-		if changed {
+		if changed && keepProvenance {
 			if _, exists := node.Attrs["publishedFrom"]; !exists {
 				var source tiptap.Node
 				_ = json.Unmarshal(original, &source)
