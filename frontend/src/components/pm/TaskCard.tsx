@@ -484,14 +484,14 @@ function TaskCardComponent({
         {titleIsLong ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <h4 className="m-0 flex-1 line-clamp-2 text-sm font-medium leading-snug text-foreground">
+              <h4 className="m-0 flex-1 line-clamp-2 text-[0.84375rem] tracking-(--text-body--letter-spacing) font-medium leading-snug text-foreground">
                 {taskTitleContent}
               </h4>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-[300px]">{taskTitleText}</TooltipContent>
           </Tooltip>
         ) : (
-          <h4 className="m-0 flex-1 line-clamp-2 text-sm font-medium leading-snug text-foreground">
+          <h4 className="m-0 flex-1 line-clamp-2 text-[0.84375rem] tracking-(--text-body--letter-spacing) font-medium leading-snug text-foreground">
             {taskTitleContent}
           </h4>
         )}

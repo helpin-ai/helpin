@@ -205,7 +205,7 @@ function DocumentRow({
           onClick={onOpen}
           className={cn(
             'flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-            active && 'bg-sidebar-accent font-[650] text-sidebar-accent-foreground',
+            active && 'bg-sidebar-accent font-[640] text-sidebar-accent-foreground',
           )}
         >
           {pinned && (
@@ -281,7 +281,7 @@ function CollectionBranch({
             className="h-3.5 w-3.5 shrink-0"
             fallback={<FolderOpenIcon className="h-3.5 w-3.5 shrink-0" />}
           />
-          <span className={cn('truncate text-sm', isActive ? 'font-[650]' : 'font-medium')}>{node.collection.name}</span>
+          <span className={cn('truncate text-sm', isActive ? 'font-[640]' : 'font-medium')}>{node.collection.name}</span>
           <span
             data-slot="docs-sidebar-count"
             className={cn(
@@ -805,7 +805,7 @@ export function DocsRailNav({
             onClick={() => onNavigate(item.link)}
             className={cn(
               'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              isActive(item.link) && 'bg-sidebar-accent font-[650] text-sidebar-accent-foreground',
+              isActive(item.link) && 'bg-sidebar-accent font-[640] text-sidebar-accent-foreground',
             )}
           >
             <item.icon className="h-3.5 w-3.5 text-muted-foreground" />
@@ -821,7 +821,7 @@ export function DocsRailNav({
             onClick={() => navigateToSpace(activeSpaceId)}
             className={cn(
               'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              isActive(`/w/${wsSlug}/docs/spaces/${activeSpaceId}`) && 'bg-sidebar-accent font-[650] text-sidebar-accent-foreground',
+              isActive(`/w/${wsSlug}/docs/spaces/${activeSpaceId}`) && 'bg-sidebar-accent font-[640] text-sidebar-accent-foreground',
             )}
           >
             <File01Icon className="h-3.5 w-3.5 text-muted-foreground" />
