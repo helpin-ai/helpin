@@ -204,7 +204,7 @@ func TestAppEmailUnreadablePasswordReportsProblem(t *testing.T) {
 func TestInviteWithoutEmailReturnsShareableLink(t *testing.T) {
 	db := newTestDB(t)
 	mustExec(t, db, instanceSettingsTestSchema)
-	seedUser(t, db, "owner-1", "owner@example.com", "Owner", "hashed")
+	seedVerifiedUser(t, db, "owner-1", "owner@example.com", "Owner", "hashed")
 	seedWorkspace(t, db, "ws-1", "Team", "team", "owner-1")
 	seedWorkspaceMember(t, db, "wm-1", "ws-1", "owner-1", "owner@example.com", "Owner", "owner")
 	mailer, _ := newAppEmailTestService(t, AppEmailConfigOptions{})

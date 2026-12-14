@@ -20,6 +20,7 @@ type inviteEmailSender interface {
 
 // InviteService handles invitation business logic.
 type InviteService struct {
+	allowUnverified bool
 	productAnalyticsEmitter
 	invitationRepo   *repository.InvitationRepository
 	workspaceRepo    *repository.WorkspaceRepository
@@ -33,6 +34,8 @@ type InviteService struct {
 	billingService   WorkspaceSeatPolicy
 	customerIO       *CustomerIOIdentityService
 }
+
+func (s *InviteService) SetEmailVerificationRequired(required bool) { s.allowUnverified = !required }
 
 // NewInviteService creates a new InviteService.
 func NewInviteService(
@@ -112,6 +115,10 @@ func (s *InviteService) CreateInvitation(ctx context.Context, req model.CreateIn
 		}
 	}
 
+	inviterName, wsName, err := s.authorizeInvitation(ctx, inviterUserID, req.WorkspaceID, req.Email)
+	if err != nil {
+		return nil, err
+	}
 	pendingMember, err := s.workspaceRepo.UpsertPendingMember(ctx, req.WorkspaceID, req.Email, req.Role, inviterUserID)
 	if err != nil {
 		return nil, fmt.Errorf("prepare pending member: %w", err)
@@ -150,16 +157,6 @@ func (s *InviteService) CreateInvitation(ctx context.Context, req model.CreateIn
 
 	emailSent := appEmailReady(s.emailClient)
 	if emailSent {
-		workspace, _ := s.workspaceRepo.GetByID(ctx, req.WorkspaceID)
-		inviter, _ := s.userRepo.GetByID(ctx, inviterUserID)
-		wsName := req.WorkspaceID
-		inviterName := "A team member"
-		if workspace != nil {
-			wsName = workspace.Name
-		}
-		if inviter != nil {
-			inviterName = inviter.FullName
-		}
 		if err := s.emailClient.SendInviteEmail(req.Email, inviterName, wsName, joinURL); err != nil {
 			s.logger.ErrorContext(ctx, "failed to send invitation email",
 				"error", err,
@@ -329,6 +326,12 @@ func (s *InviteService) AcceptInvitationWithSignup(ctx context.Context, req mode
 		return nil, fmt.Errorf("an account already exists with this email, please sign in instead")
 	}
 
+	if err := validateAccountEmail(inv.Email); err != nil {
+		return nil, err
+	}
+	if err := validatePublicName(req.FullName); err != nil {
+		return nil, err
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
@@ -464,6 +467,10 @@ func (s *InviteService) ResendInvitation(ctx context.Context, invitationID, user
 		return fmt.Errorf("can only resend pending invitations")
 	}
 
+	inviterName, wsName, err := s.authorizeInvitation(ctx, userID, inv.WorkspaceID, inv.Email)
+	if err != nil {
+		return err
+	}
 	member, err := s.workspaceRepo.UpsertPendingMember(ctx, inv.WorkspaceID, inv.Email, inv.Role, userID)
 	if err != nil {
 		return fmt.Errorf("prepare pending member: %w", err)
@@ -494,16 +501,6 @@ func (s *InviteService) ResendInvitation(ctx context.Context, invitationID, user
 	)
 
 	if appEmailReady(s.emailClient) {
-		workspace, _ := s.workspaceRepo.GetByID(ctx, inv.WorkspaceID)
-		inviter, _ := s.userRepo.GetByID(ctx, userID)
-		wsName := inv.WorkspaceID
-		inviterName := "A team member"
-		if workspace != nil {
-			wsName = workspace.Name
-		}
-		if inviter != nil {
-			inviterName = inviter.FullName
-		}
 		if err := s.emailClient.SendInviteEmail(inv.Email, inviterName, wsName, joinURL); err != nil {
 			s.logger.ErrorContext(ctx, "failed to resend invitation email",
 				"error", err,

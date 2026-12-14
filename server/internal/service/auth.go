@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/storage"
 	apptotp "github.com/helpin-ai/helpin/server/internal/totp"
+	"golang.org/x/net/idna"
 	"gorm.io/gorm"
 )
 
@@ -156,8 +158,11 @@ func (s *AuthService) Signup(ctx context.Context, req model.SignupRequest) (*mod
 	if req.Email == "" || req.Password == "" || req.FullName == "" {
 		return nil, fmt.Errorf("email, password, and full_name are required")
 	}
-	if isDisposableEmailDomain(req.Email) {
-		return nil, fmt.Errorf("temporary email addresses are not allowed")
+	if err := validateAccountEmail(req.Email); err != nil {
+		return nil, err
+	}
+	if err := validatePublicName(req.FullName); err != nil {
+		return nil, err
 	}
 	candidate := SignupCandidate{Email: req.Email}
 	if s.signupGate != nil {
@@ -264,9 +269,6 @@ func (s *AuthService) SignInWithGoogle(ctx context.Context, identity GoogleIdent
 	if !identity.EmailVerified {
 		return nil, fmt.Errorf("google account email is not verified")
 	}
-	if isDisposableEmailDomain(email) {
-		return nil, fmt.Errorf("temporary email addresses are not allowed")
-	}
 	if fullName == "" {
 		fullName = email
 	}
@@ -277,6 +279,12 @@ func (s *AuthService) SignInWithGoogle(ctx context.Context, identity GoogleIdent
 		return nil, fmt.Errorf("get user by email: %w", err)
 	}
 	if user == nil {
+		if err := validateAccountEmail(email); err != nil {
+			return nil, err
+		}
+		if err := validatePublicName(fullName); err != nil {
+			return nil, err
+		}
 		passwordHash, err := auth.HashPassword(randomOAuthPassword())
 		if err != nil {
 			return nil, fmt.Errorf("hash oauth password placeholder: %w", err)
@@ -927,6 +935,11 @@ func (s *AuthService) GetProfile(ctx context.Context, userID string) (*model.Use
 
 // UpdateProfile updates the authenticated user's profile.
 func (s *AuthService) UpdateProfile(ctx context.Context, userID string, req model.UpdateProfileRequest) (*model.UserProfile, error) {
+	if req.FullName != nil {
+		if err := validatePublicName(*req.FullName); err != nil {
+			return nil, err
+		}
+	}
 	user, err := s.userRepo.Update(ctx, userID, req.FullName, req.AvatarURL, req.AvatarStyle, req.AvatarSeed, req.AvatarBackgroundMode, req.AvatarBackgroundColor, req.DefaultWorkspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("update profile: %w", err)
@@ -1407,16 +1420,42 @@ func normalizeAuthEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+func validateAccountEmail(email string) error {
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return errors.New("invalid email address")
+	}
+	if isDisposableEmailDomain(email) {
+		return errors.New("temporary email addresses are not allowed")
+	}
+	return nil
+}
+
 func isDisposableEmailDomain(email string) bool {
 	parts := strings.Split(normalizeAuthEmail(email), "@")
 	if len(parts) != 2 {
 		return false
 	}
-	_, blocked := disposableEmailDomains[parts[1]]
-	return blocked
+	domain, err := idna.Lookup.ToASCII(parts[1])
+	if err != nil {
+		return true
+	}
+	for domain = strings.TrimSuffix(domain, "."); domain != ""; {
+		if _, blocked := disposableEmailDomains[domain]; blocked {
+			return true
+		}
+		_, domain, _ = strings.Cut(domain, ".")
+	}
+	return false
 }
 
 var disposableEmailDomains = map[string]struct{}{
+	"qrypty.com":        {},
+	"duhastmail.com":    {},
+	"legenmail.com":     {},
+	"shoulaqil.com":     {},
+	"ttabcheney.com":    {},
+	"wahpanjim.com":     {},
 	"10minutemail.com":  {},
 	"guerrillamail.com": {},
 	"mailinator.com":    {},

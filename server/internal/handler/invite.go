@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,6 +10,17 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/service"
 )
+
+func writeInviteError(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, service.ErrInvitationLimit) {
+		status = http.StatusTooManyRequests
+	}
+	if errors.Is(err, service.ErrEmailVerificationPending) {
+		status = http.StatusForbidden
+	}
+	writeError(w, status, err.Error())
+}
 
 // InviteHandler handles invitation HTTP requests.
 type InviteHandler struct {
@@ -38,7 +50,7 @@ func (h *InviteHandler) Send(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserID(r.Context())
 	result, err := h.service.CreateInvitation(r.Context(), req, userID)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeInviteError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, result)
@@ -87,7 +99,7 @@ func (h *InviteHandler) Resend(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserID(r.Context())
 
 	if err := h.service.ResendInvitation(r.Context(), invitationID, userID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeInviteError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, model.MessageResponse{Message: "invitation resent"})

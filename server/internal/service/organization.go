@@ -37,6 +37,9 @@ func (s *OrganizationService) requireAdminOrOwner(ctx context.Context, orgID, us
 
 // Create creates an organization and adds the creator as the owner member.
 func (s *OrganizationService) Create(ctx context.Context, req model.CreateOrganizationRequest, ownerID string) (*model.OrganizationWithRole, error) {
+	if err := validatePublicName(req.Name); err != nil {
+		return nil, err
+	}
 	if req.Name == "" || req.Slug == "" {
 		return nil, fmt.Errorf("name and slug are required")
 	}
@@ -92,6 +95,11 @@ func (s *OrganizationService) GetByID(ctx context.Context, id, userID string) (*
 
 // Update modifies an organization. Only owner or admin can update.
 func (s *OrganizationService) Update(ctx context.Context, id, userID string, req model.UpdateOrganizationRequest) (*model.Organization, error) {
+	if req.Name != nil {
+		if err := validatePublicName(*req.Name); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.requireAdminOrOwner(ctx, id, userID); err != nil {
 		return nil, err
 	}
