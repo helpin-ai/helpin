@@ -13,6 +13,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
+	"gorm.io/gorm"
 )
 
 // ErrDocsInvalidContent identifies TipTap JSON that cannot be safely loaded by
@@ -88,12 +89,25 @@ func (s *DocsContentService) SaveVersioned(ctx context.Context, documentID strin
 	if version == "" {
 		return s.Save(ctx, documentID, content, actorID)
 	}
+	return s.SaveVersionedThen(ctx, documentID, content, actorID, version, nil)
+}
+
+// SaveVersionedThen works like SaveVersioned and also runs afterSave in the
+// save's transaction; if afterSave fails, the content change is rolled back.
+func (s *DocsContentService) SaveVersionedThen(ctx context.Context, documentID string, content json.RawMessage, actorID, version string, afterSave func(tx *gorm.DB) error) (*model.DocsContent, error) {
+	if version == "" {
+		return nil, fmt.Errorf("expected_version is required")
+	}
 	content = tiptap.NormalizeImageNodes(s.restoreImportedToggleAttrs(ctx, documentID, content))
-	return s.mutateContent(ctx, documentID, actorID, version, func(json.RawMessage) (json.RawMessage, error) { return content, nil })
+	return s.mutateContentThen(ctx, documentID, actorID, version, func(json.RawMessage) (json.RawMessage, error) { return content, nil }, afterSave)
 }
 
 func (s *DocsContentService) mutateContent(ctx context.Context, documentID, actorID, version string, transform func(json.RawMessage) (json.RawMessage, error)) (*model.DocsContent, error) {
-	before, saved, err := s.contentRepo.MutateWithActor(ctx, documentID, version, actorID, func(raw json.RawMessage) (json.RawMessage, error) {
+	return s.mutateContentThen(ctx, documentID, actorID, version, transform, nil)
+}
+
+func (s *DocsContentService) mutateContentThen(ctx context.Context, documentID, actorID, version string, transform func(json.RawMessage) (json.RawMessage, error), afterSave func(tx *gorm.DB) error) (*model.DocsContent, error) {
+	before, saved, err := s.contentRepo.MutateWithActorThen(ctx, documentID, version, actorID, func(raw json.RawMessage) (json.RawMessage, error) {
 		next, err := transform(raw)
 		if err != nil {
 			return nil, err
@@ -103,7 +117,7 @@ func (s *DocsContentService) mutateContent(ctx context.Context, documentID, acto
 			return nil, fmt.Errorf("%w: %v", ErrDocsInvalidContent, err)
 		}
 		return next, nil
-	})
+	}, afterSave)
 	if err != nil {
 		return nil, err
 	}

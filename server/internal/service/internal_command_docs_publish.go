@@ -472,6 +472,9 @@ func (s *InternalCommandService) executePublishDocumentChangeProposal(ctx contex
 	if req.Content == "" && req.Scope != "delete_block" {
 		return nil, errCommandInput("content is required")
 	}
+	if req.Content != "" && req.Scope == "delete_block" {
+		return nil, errCommandInput("content must be empty for delete_block proposals")
+	}
 	if req.Summary == "" {
 		return nil, errCommandInput("summary is required")
 	}

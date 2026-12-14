@@ -63,12 +63,18 @@ func (r *DocsChangeProposalRepository) ListPendingByDocument(ctx context.Context
 }
 
 func (r *DocsChangeProposalRepository) Resolve(ctx context.Context, workspaceID, id, status, actorID string) error {
+	return r.ResolveTx(ctx, r.db, workspaceID, id, status, actorID)
+}
+
+// ResolveTx resolves a pending proposal using tx, so the status change can
+// share a transaction with the content change it records.
+func (r *DocsChangeProposalRepository) ResolveTx(ctx context.Context, tx *gorm.DB, workspaceID, id, status, actorID string) error {
 	updates := map[string]any{
 		"status":      status,
 		"resolved_by": actorID,
 		"resolved_at": time.Now().UTC(),
 	}
-	result := r.db.WithContext(ctx).
+	result := tx.WithContext(ctx).
 		Model(&model.DocsChangeProposal{}).
 		Where("workspace_id = ? AND id = ? AND status = ?", workspaceID, id, model.DocsChangeProposalStatusPending).
 		Updates(updates)

@@ -77,7 +77,9 @@ func docsProposalMCPToolDefinitions() []MCPToolDefinition {
 			Name:  "apply_document_change_proposal",
 			Title: "Apply document change proposal",
 			Description: "Apply a pending change proposal as the reviewer. Fails with PROPOSAL_CONFLICT when the content " +
-				"it replaces changed after it was proposed; set force to apply anyway (block proposals always need the current revision).",
+				"it replaces or removes changed after it was proposed, or when an insert's anchor block was removed. " +
+				"An insert_after proposal still applies when its anchor block was only edited. Set force to apply a document " +
+				"proposal anyway; force does not override the block checks of block and delete_block proposals.",
 			InputSchema: withMCPIdempotencyKey(object(map[string]any{
 				"document_id": id,
 				"proposal_id": id,
@@ -299,7 +301,8 @@ func mapMCPProposalError(err error) error {
 		return newMCPToolError(MCPErrorCodeProposalNotFound, "No proposal with that id exists for this document.")
 	case errors.Is(err, ErrDocsChangeProposalResolved):
 		return newMCPToolError(MCPErrorCodeProposalNotFound, "The proposal was already applied or discarded.")
-	case errors.Is(err, ErrDocsContentConflict), errors.Is(err, ErrDocsStaleBlockRevision):
+	case errors.Is(err, ErrDocsContentConflict), errors.Is(err, ErrDocsStaleBlockRevision),
+		errors.Is(err, ErrDocsProposalAnchorRemoved):
 		return newMCPToolError(MCPErrorCodeProposalConflict, "The document changed after the proposal was made. Discard it or propose again against the current content.")
 	case errors.Is(err, ErrDocsDocumentLocked):
 		return newMCPToolError(MCPErrorCodeDocumentLocked, "The document is locked. Unlock it in Helpin first.")

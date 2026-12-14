@@ -3,15 +3,20 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
+	"gorm.io/gorm"
 )
 
 // proposalVersionSnapshotter is the small consumer interface used by
@@ -234,6 +239,8 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	case "insert_after":
 		content, err = s.applyInsertAfterProposal(ctx, proposal, actorID)
 	case "delete_block":
+		// The delete and the status change share one transaction, so a
+		// proposal is never left pending after its block was removed.
 		content, err = s.applyDeleteBlockProposal(ctx, proposal, actorID)
 	default:
 		err = fmt.Errorf("unsupported proposal scope %q", proposal.Scope)
@@ -241,8 +248,10 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.proposalRepo.Resolve(ctx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID); err != nil {
-		return nil, nil, err
+	if proposal.Scope != "delete_block" {
+		if err := s.proposalRepo.Resolve(ctx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID); err != nil {
+			return nil, nil, err
+		}
 	}
 	proposal.Status = model.DocsChangeProposalStatusApplied
 	proposal.ResolvedBy = &actorID
@@ -279,26 +288,39 @@ func (s *DocsChangeProposalService) applyInsertAfterProposal(ctx context.Context
 	if err := json.Unmarshal(proposal.Content, &doc); err != nil {
 		return nil, fmt.Errorf("parse insert proposal content: %w", err)
 	}
-	content, _, err := s.blockSvc.CreateBlocks(ctx, proposal.DocumentID, &anchorID, false, doc.Content, actorID)
+	if len(doc.Content) == 0 {
+		return nil, errCommandInput("insert proposal has no blocks")
+	}
+	content, err := s.blockSvc.CreateBlocksOnce(ctx, proposal.DocumentID, anchorID, doc.Content, insertProposalBlockIDs(proposal.ID, len(doc.Content)), actorID)
+	if errors.Is(err, errDocsAfterBlockNotFound) {
+		return nil, fmt.Errorf("insert anchor block %s: %w", anchorID, ErrDocsProposalAnchorRemoved)
+	}
 	return content, err
+}
+
+// insertProposalBlockIDs derives stable IDs for the blocks an insert proposal
+// adds. If marking the proposal applied fails after the blocks were saved, a
+// retried apply finds them by ID instead of inserting a second copy.
+func insertProposalBlockIDs(proposalID string, count int) []string {
+	ids := make([]string, count)
+	for i := range ids {
+		ids[i] = uuid.NewSHA1(uuid.NameSpaceOID, []byte("helpin:docs-proposal:"+proposalID+":"+strconv.Itoa(i))).String()
+	}
+	return ids
 }
 
 // applyDeleteBlockProposal removes the proposal's block only when the block is
 // unchanged since the proposal was made, so a reviewer never deletes text they
-// have not seen.
+// have not seen. The proposal is marked applied in the same transaction as the
+// delete: if either step fails, neither happens and a retry starts clean.
 func (s *DocsChangeProposalService) applyDeleteBlockProposal(ctx context.Context, proposal *model.DocsChangeProposal, actorID string) (*model.DocsContent, error) {
 	blockID := strings.TrimSpace(derefString(proposal.BlockID))
 	if blockID == "" {
 		return nil, fmt.Errorf("block_id is required")
 	}
-	block, err := s.blockSvc.Get(ctx, proposal.DocumentID, blockID)
-	if err != nil {
-		return nil, err
-	}
-	if block.Revision != proposal.Revision {
-		return nil, ErrDocsStaleBlockRevision
-	}
-	return s.blockSvc.Delete(ctx, proposal.DocumentID, blockID, actorID)
+	return s.blockSvc.DeleteAtRevision(ctx, proposal.DocumentID, blockID, proposal.Revision, actorID, func(tx *gorm.DB) error {
+		return s.proposalRepo.ResolveTx(ctx, tx, proposal.WorkspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID)
+	})
 }
 
 func (s *DocsChangeProposalService) Discard(ctx context.Context, workspaceID, documentID, proposalID, actorID string) (*model.DocsChangeProposal, error) {

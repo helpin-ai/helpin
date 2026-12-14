@@ -170,7 +170,7 @@ function DocCollectionIcon({ name }: { name?: string | null }) {
 }
 
 import type { DocumentOutlineItem } from '@/components/docs/DocsOutlineMinimap'
-import { isBlockScopedProposal } from '@/components/docs/proposalPreview'
+import { isBlockScopedProposal, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
 // Document JSON reaches this page from several sources (saved content, version
 // snapshots, coverage handoff, translation drafts) and agents can author it
@@ -275,7 +275,7 @@ function DocsPendingProposalsBanner({
   reviewLabel: string
   onReview: () => void
 }) {
-  const scopeLabel = isBlockScopedProposal(proposal.scope) ? 'Block change' : 'Document change'
+  const scopeLabel = proposalScopeLabel(proposal.scope)
   return (
     <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
@@ -730,8 +730,10 @@ export function DocsDocumentDetail({
       const message = err instanceof Error ? err.message : 'Failed to apply proposal'
       toast.error(
         message.includes('stale')
-          ? 'This block was edited after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
-          : message,
+          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
+          : message.includes('inserts after was removed')
+            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
+            : message,
       )
     }
   }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal])
@@ -1742,7 +1744,7 @@ export function DocsDocumentDetail({
             authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
             currentText={
-              activeReviewProposal.scope === 'block'
+              isBlockScopedProposal(activeReviewProposal.scope)
                 ? (blocks.find((block) => block.id === activeReviewProposal.block_id)?.content_text ?? '')
                 : (content?.content_text ?? '')
             }

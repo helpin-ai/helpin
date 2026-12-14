@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button'
 import { NwdiagBlock } from '@/components/editor/NwdiagBlock'
 import { MermaidBlock } from '@/components/editor/MermaidBlock'
 import { cn } from '@/lib/utils'
-import { buildMarkdownDiff } from '@/lib/markdownDiff'
 import { parseHelpinReference } from '@/lib/helpinReferences'
 import { automationService } from '@/lib/services/automationService'
 import type { DocsBlock, DocsChangeProposal } from '@/lib/docsTypes'
@@ -21,6 +20,7 @@ import {
   asProposalBlockNode,
   isBlockScopedProposal,
   markdownImageLineNode,
+  proposalDiffRows,
   proposalNodeText,
   proposalPreviewKind,
   type ProposalBlockNode,
@@ -99,19 +99,22 @@ function SideBySide({
   kind,
   current,
   proposed,
+  only,
   workspaceId,
 }: {
   kind: Exclude<ProposalPreviewKind, 'text'>
   current: ProposalBlockNode | null
   proposed: ProposalBlockNode | null
+  /** Show one side only: an insert has nothing current, a delete nothing proposed. */
+  only?: 'Current' | 'Proposed'
   workspaceId?: string
 }) {
   const panes: { label: string; node: ProposalBlockNode | null; tone: string }[] = [
     { label: 'Current', node: current, tone: 'border-rose-500/40' },
     { label: 'Proposed', node: proposed, tone: 'border-emerald-500/40' },
-  ]
+  ].filter((pane) => !only || pane.label === only)
   return (
-    <div className="grid gap-3 p-3 sm:grid-cols-2">
+    <div className={cn('grid gap-3 p-3', panes.length > 1 && 'sm:grid-cols-2')}>
       {panes.map((pane) => (
         <div key={pane.label} className={cn('min-w-0 overflow-hidden rounded border bg-background/60', pane.tone)}>
           <div className="border-b border-border/60 px-3 py-1.5 text-xs font-medium text-muted-foreground">
@@ -134,51 +137,48 @@ function SideBySide({
   )
 }
 
-function TextDiff({ baseText, proposedText, workspaceId }: { baseText: string; proposedText: string; workspaceId?: string }) {
-  // An insert has no base text and a delete has no proposed text; drop the
-  // empty line the diff reports for the missing side.
-  const rows = useMemo(
-    () => buildMarkdownDiff(baseText, proposedText).filter((row) =>
-      !(row.text === '' && ((row.kind === 'deleted' && !baseText) || (row.kind === 'added' && !proposedText)))),
-    [baseText, proposedText],
-  )
+function TextDiff({ scope, baseText, proposedText, workspaceId }: { scope: string; baseText: string; proposedText: string; workspaceId?: string }) {
+  const rows = useMemo(() => proposalDiffRows(scope, baseText, proposedText), [scope, baseText, proposedText])
   if (rows.length === 0) {
     return <p className="px-4 py-3 text-sm text-muted-foreground">No text changes detected.</p>
   }
   return (
     <div className="divide-y divide-border/60 font-mono text-sm leading-6">
-      {rows.map((row, index) => (
-        <div
-          key={`${row.kind}-${index}`}
-          className={cn(
-            'grid grid-cols-[1.5rem_1fr] gap-2 px-3 py-1',
-            row.kind === 'added' && 'bg-emerald-500/10 text-emerald-950 dark:text-emerald-100',
-            row.kind === 'deleted' && 'bg-rose-500/10 text-rose-950 dark:text-rose-100',
-            row.kind === 'kept' && 'text-muted-foreground',
-          )}
-        >
-          <span className="select-none text-muted-foreground">
-            {row.kind === 'added' ? '+' : row.kind === 'deleted' ? '-' : ''}
-          </span>
-          <span className="whitespace-pre-wrap break-words">
-            {row.kind !== 'kept' && markdownImageLineNode(row.text) ? (
-              <span className="block max-w-md py-1">
-                <ImagePane node={markdownImageLineNode(row.text)} workspaceId={workspaceId} />
-              </span>
-            ) : row.kind === 'kept' ? row.text : row.segments.map((segment, segmentIndex) => (
-              <span
-                key={segmentIndex}
-                className={cn(
-                  segment.changed && row.kind === 'added' && 'rounded-sm bg-emerald-500/30',
-                  segment.changed && row.kind === 'deleted' && 'rounded-sm bg-rose-500/30 line-through',
-                )}
-              >
-                {segment.text}
-              </span>
-            ))}
-          </span>
-        </div>
-      ))}
+      {rows.map((row, index) => {
+        const imageNode = row.kind === 'kept' ? null : markdownImageLineNode(row.text)
+        return (
+          <div
+            key={`${row.kind}-${index}`}
+            className={cn(
+              'grid grid-cols-[1.5rem_1fr] gap-2 px-3 py-1',
+              row.kind === 'added' && 'bg-emerald-500/10 text-emerald-950 dark:text-emerald-100',
+              row.kind === 'deleted' && 'bg-rose-500/10 text-rose-950 dark:text-rose-100',
+              row.kind === 'kept' && 'text-muted-foreground',
+            )}
+          >
+            <span className="select-none text-muted-foreground">
+              {row.kind === 'added' ? '+' : row.kind === 'deleted' ? '-' : ''}
+            </span>
+            <span className="whitespace-pre-wrap break-words">
+              {imageNode ? (
+                <span className="block max-w-md py-1">
+                  <ImagePane node={imageNode} workspaceId={workspaceId} />
+                </span>
+              ) : row.kind === 'kept' ? row.text : row.segments.map((segment, segmentIndex) => (
+                <span
+                  key={segmentIndex}
+                  className={cn(
+                    segment.changed && row.kind === 'added' && 'rounded-sm bg-emerald-500/30',
+                    segment.changed && row.kind === 'deleted' && 'rounded-sm bg-rose-500/30 line-through',
+                  )}
+                >
+                  {segment.text}
+                </span>
+              ))}
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -259,12 +259,19 @@ function InlineProposalCard({
       </div>
       {kind === 'text' ? (
         <TextDiff
-          baseText={isInsert ? '' : (proposal.base_markdown || block?.content_text || '')}
+          scope={proposal.scope}
+          baseText={proposal.base_markdown || block?.content_text || ''}
           proposedText={proposal.content_markdown ?? ''}
           workspaceId={workspaceId}
         />
       ) : (
-        <SideBySide kind={kind} current={currentNode} proposed={proposedNode} workspaceId={workspaceId} />
+        <SideBySide
+          kind={kind}
+          current={currentNode}
+          proposed={proposedNode}
+          only={isInsert ? 'Proposed' : isDelete ? 'Current' : undefined}
+          workspaceId={workspaceId}
+        />
       )}
     </div>
   )
