@@ -39,16 +39,18 @@ type ReplayConversation struct {
 	DisplayID    int
 	MailboxID    *string
 	CRMContactID *string
+	CustomerName *string `json:"-"`
 	Channel      string
 }
 
 type ReplayMessage struct {
-	ID             string
-	ConversationID string
-	SenderType     string
-	MessageType    string
-	Content        string
-	CreatedAt      time.Time
+	ID                string
+	ConversationID    string
+	SenderType        string
+	SenderDisplayName *string `json:"-"`
+	MessageType       string
+	Content           string
+	CreatedAt         time.Time
 }
 
 type ReplayArticle struct {
@@ -159,7 +161,7 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 		}
 	}
 	if len(threads) > 0 {
-		if err := readableImprovementConversations(db, actor).Select("c.id, c.display_id, c.mailbox_id, c.crm_contact_id, c.channel").
+		if err := readableImprovementConversations(db, actor).Select("c.id, c.display_id, c.mailbox_id, c.crm_contact_id, c.customer_name, c.channel").
 			Where("c.id IN ?", threads).Order("c.id").Find(&out.Conversations).Error; err != nil {
 			return err
 		}
@@ -167,7 +169,7 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 			return errors.New("incomplete replay scope")
 		}
 		// Bound each public excerpt before moving it out of the database.
-		if err := db.Table("support_messages").Select("id,conversation_id,sender_type,message_type,CASE WHEN message_type='reply' THEN substr(content,1,1600) ELSE '' END AS content,created_at").
+		if err := db.Table("support_messages").Select("id,conversation_id,sender_type,sender_display_name,message_type,CASE WHEN message_type='reply' THEN substr(content,1,1600) ELSE '' END AS content,created_at").
 			Where("workspace_id = ? AND conversation_id IN ? AND deleted_at IS NULL AND ((is_internal = ? AND message_type = ? AND sender_type IN ?) OR (message_type='system' AND system_event_type=?))",
 				ws, threads, false, "reply", []string{"customer", "ai", "user", "agent"}, model.SystemEventResolved).
 			Order("conversation_id, created_at, id").Find(&out.Messages).Error; err != nil {

@@ -18,12 +18,18 @@ import (
 
 var (
 	improvementSensitive   = regexp.MustCompile(`(?i)(?:https?://\S+|bearer\s+\S+|(?:password|token|secret|api[-_ ]?key)\s*[:=]\s*\S+|(?:password|token|secret|api[-_ ]?key)\s+[^\s]{12,}|[\w-]{25,}\.[\w-]{12,}\.[\w-]+|[\w-]{40,})`)
+	improvementSignature   = regexp.MustCompile("(?im)\\n\\s*(?:(?:kind regards|best regards|regards|sincerely|cheers|all my best|best|thanks|thank you),?[ \\t]*(?:\\n|$)|--[ \\t]*\\n|on [^\\n]{3,190} wrote:|>[^\\n]*\\n|[- ]+original message[- ]+)")
+	improvementContact     = regexp.MustCompile("(?i)(?:\\+\\d[\\d ().-]{7,}\\d|\\b[\\da-f]{8}-(?:[\\da-f]{4}-){3}[\\da-f]{12}\\b|\\b(?:[0-9][ -]?){12,18}[0-9]\\b)")
 	errImprovementContract = errors.New("invalid improvement response")
 )
 
 func improvementExcerpt(text string, limit int) string {
+	if quote := improvementSignature.FindStringIndex(text); quote != nil && strings.TrimSpace(text[:quote[0]]) != "" {
+		text = text[:quote[0]]
+	}
 	clean := improvementSensitive.ReplaceAllString(stripPII(text), "[redacted]")
-	return coverageTruncate(strings.Join(strings.Fields(clean), " "), limit)
+	clean = improvementContact.ReplaceAllString(clean, "[redacted]")
+	return coverageLimitRunes(strings.Join(strings.Fields(clean), " "), limit)
 }
 
 func cleanImprovementFacts(f improvement.Facts) improvement.Facts {

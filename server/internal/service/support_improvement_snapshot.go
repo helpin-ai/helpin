@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -193,6 +194,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 		}
 		seen := map[string]bool{}
 		audiences := map[string]bool{}
+		names := map[string]bool{}
 		for _, e := range evidence[g.ID] {
 			item.Evidence = append(item.Evidence, e.ID)
 			parts = append(parts, e.ID, e.CreatedAt, e.ConversationID, e.MessageID)
@@ -221,7 +223,9 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 				item.Hold = "Check the original conversation segment"
 				continue
 			}
-			source, excerpt := improvementPublicExchange(c, segment)
+			collectImprovementNames(names, c, segment)
+			request := firstNonEmptyCoverageString(latest[id].CustomerNeed, item.Title, e.Excerpt)
+			source, excerpt := improvementPublicExchange(c, segment, request)
 			for _, m := range segment {
 				parts = append(parts, m.ID, m.CreatedAt)
 			}
@@ -264,6 +268,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 		sort.Strings(audience)
 		item.Scope.Audience = strings.Join(audience, ",")
 		item.Facts.Request = firstNonEmptyCoverageString(item.Facts.Request, item.Title)
+		redactImprovementNames(&item, names)
 		item.Facts = cleanImprovementFacts(item.Facts)
 		parts = append(parts, item.Facts, item.Scope, item.messages, item.Sources, item.Hold)
 		item.Version = improvement.Fingerprint(parts)
@@ -339,40 +344,155 @@ func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageC
 	return all[start:end], true
 }
 
-func improvementPublicExchange(c repository.ReplayConversation, all []repository.ReplayMessage) (ImprovementSource, []improvementMessage) {
+// Public replies can include a sender signature, a greeting or a copied
+// contact form. Use display names solely to suppress identifying text.
+func collectImprovementNames(names map[string]bool, c repository.ReplayConversation, all []repository.ReplayMessage) {
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if len(name) < 3 || len(name) > 160 || len(names) >= 64 {
+			return
+		}
+		switch strings.ToLower(name) {
+		case "customer", "visitor", "agent", "support", "admin", "user", "unknown", "system":
+			return
+		}
+		names[name] = true
+	}
+	add(derefString(c.CustomerName))
+	for _, m := range all {
+		if m.SenderType != "ai" {
+			add(derefString(m.SenderDisplayName))
+		}
+	}
+}
+
+func redactImprovementNames(row *ImprovementPreviewItem, names map[string]bool) {
+	if len(names) == 0 {
+		return
+	}
+	patterns := make([]string, 0, len(names))
+	for s := range names {
+		patterns = append(patterns, regexp.QuoteMeta(s))
+	}
+	sort.Slice(patterns, func(i, j int) bool {
+		if len(patterns[i]) == len(patterns[j]) {
+			return patterns[i] < patterns[j]
+		}
+		return len(patterns[i]) > len(patterns[j])
+	})
+	// Word edges must work for names outside ASCII too.
+	matcher, err := regexp.Compile("(?i)(?:^|[^\\pL\\pN])(" + strings.Join(patterns, "|") + ")($|[^\\pL\\pN])")
+	if err != nil {
+		row.Hold = "Check sender details"
+		return
+	}
+	mask := func(value *string) {
+		if *value == "" {
+			return
+		}
+		spans := matcher.FindAllStringSubmatchIndex(*value, -1)
+		for i := len(spans) - 1; i >= 0; i-- {
+			a, b := spans[i][2], spans[i][3]
+			*value = (*value)[:a] + "[redacted]" + (*value)[b:]
+		}
+	}
+	f := &row.Facts
+	for _, s := range []*string{&row.Title, &f.Request, &f.Question, &f.AIAnswer, &f.Reply, &f.Failure, &f.Response, &f.Change, &f.Conditions, &f.Unknowns} {
+		mask(s)
+	}
+	for i := range f.Contrary {
+		mask(&f.Contrary[i])
+	}
+	for i := range row.Sources {
+		s := &row.Sources[i]
+		mask(&s.Question)
+		mask(&s.AIAnswer)
+		mask(&s.Answer)
+	}
+	for i := range row.messages {
+		mask(&row.messages[i].Text)
+	}
+}
+
+// Select the strongest customer turn for this issue, then stop pairing
+// replies at the next customer turn. A later question can concern a different
+// product or policy even if nobody closed the conversation in between.
+func improvementPublicExchange(c repository.ReplayConversation, all []repository.ReplayMessage, request string) (ImprovementSource, []improvementMessage) {
 	source := ImprovementSource{ConversationID: c.ID, DisplayID: c.DisplayID, Channel: c.Channel}
 	var out []improvementMessage
+	focus := coverageSearchObjectTokens(request).strong
+	anchor, best := -1, -1
 	for _, m := range all {
-		body := improvementExcerpt(normalizeCoverageTranscriptContent(m.Content), 440)
-		if body == "" {
-			continue
-		}
 		sender := m.SenderType
 		if sender == "agent" || sender == "user" {
 			sender = "teammate"
 		}
+		if sender != "customer" && sender != "ai" && sender != "teammate" {
+			continue
+		}
+		body := improvementExcerpt(normalizeCoverageTranscriptContent(m.Content), 440)
+		if body == "" {
+			continue
+		}
 		if sender == "customer" {
-			if source.MessageID == "" {
-				source.MessageID = m.ID
-				source.Question = body
+			terms := coverageSearchObjectTokens(body).strong
+			score := 0
+			for token := range terms {
+				if focus[token] {
+					score += 4
+				}
 			}
-			source.CustomerAt = &m.CreatedAt
-		}
-		if sender == "ai" && source.MessageID != "" {
-			source.AIAnswer = body
-		}
-		if sender == "teammate" && source.MessageID != "" {
-			source.Answer = body
+			if len(terms) > 1 {
+				score++
+			}
+			if strings.ContainsAny(body, "?？¿") {
+				score++
+			}
+			if score > best {
+				best = score
+				anchor = len(out)
+				source.Question = body
+				source.MessageID = m.ID
+				source.CustomerAt = &m.CreatedAt
+			}
 		}
 		out = append(out, improvementMessage{MessageID: m.ID, Role: sender, Text: body, Channel: c.Channel})
 	}
-	if len(out) > 10 {
-		anchor := slices.IndexFunc(out, func(m improvementMessage) bool { return m.Role == "customer" })
-		if anchor >= 0 && anchor < len(out)-8 {
-			out = append(append([]improvementMessage{}, out[anchor:min(anchor+2, len(out)-8)]...), out[len(out)-8:]...)
-		} else {
-			out = out[len(out)-10:]
+	if anchor < 0 {
+		return source, nil
+	}
+	out[anchor].Focus = true
+	// Prefer a concrete response to a short acknowledgement or sign-off.
+	bestReply := map[string]int{}
+	end := min(len(out), anchor+10)
+	for _, m := range out[anchor+1 : end] {
+		if m.Role == "customer" && (source.AIAnswer != "" || source.Answer != "") {
+			break
 		}
+		if m.Role == "customer" {
+			continue
+		}
+		terms := coverageSearchObjectTokens(m.Text).strong
+		score := 1 + min(len(terms), 20)
+		for token := range terms {
+			if focus[token] {
+				score += 10
+			}
+		}
+		if bestReply[m.Role] >= score {
+			continue
+		}
+		bestReply[m.Role] = score
+		switch m.Role {
+		case "ai":
+			source.AIAnswer = m.Text
+		case "teammate":
+			source.Answer = m.Text
+		}
+	}
+	if len(out) > 10 {
+		start := end - 10
+		out = out[start : start+10]
 	}
 	return source, out
 }

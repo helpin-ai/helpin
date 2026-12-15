@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,74 @@ func TestImprovementDraftRoutesOnly(t *testing.T) {
 		if request.Model != improvementFlash || provider.operations[i] != improvementPropose || !request.JSONSchemaStrict {
 			t.Fatalf("wrong draft route: %s", request.Model)
 		}
+	}
+}
+
+func TestImprovementSnapshotPairsRepliesWithTheRelevantQuestion(t *testing.T) {
+	now := time.Now().UTC()
+	thread := "thread"
+	gap := "gap"
+	rows := repository.ReplayInput{
+		Gaps:          []repository.ReplayGap{{SupportCoverageGap: model.SupportCoverageGap{ID: gap, WorkspaceID: "ws", Title: "Update an incorrect logo"}}},
+		Evidence:      []model.SupportGapEvidence{{ID: "one", GapID: gap, ConversationID: &thread, CreatedAt: now}},
+		Conversations: []repository.ReplayConversation{{ID: thread, Channel: "email"}},
+	}
+	add := func(id, role, text string) {
+		rows.Messages = append(rows.Messages, repository.ReplayMessage{ConversationID: thread, ID: id, SenderType: role, MessageType: "reply", CreatedAt: now.Add(time.Duration(len(rows.Messages)-30) * time.Minute), Content: text})
+	}
+	add("intro", "customer", "Hello")
+	add("greeting", "ai", "How can I help?")
+	for range 4 {
+		add("details", "customer", "Here are the additional details")
+		add("ack", "user", "Checking now.")
+	}
+	add("brand", "customer", "How do I replace an incorrect logo?")
+	add("firstAI", "ai", "Please ask a teammate to replace the logo.")
+	add("firstReply", "agent", "Choose your new logo in the editor.")
+	add("closing", "user", "Glad to help!")
+	add("payment", "customer", "What is the new billing frequency?")
+	add("lastAI", "ai", "Ask about the invoice.")
+	add("lastReply", "agent", "The billing interval is annual.")
+	for range 4 {
+		add("followup", "customer", "More details")
+		add("thanks", "user", "Thank you.")
+	}
+	first := buildImprovementSnapshot(rows).items[0]
+	if len(first.Sources) != 1 || first.Sources[0].MessageID != "brand" || !strings.Contains(first.Facts.AIAnswer, "logo") || first.Facts.Reply != "Choose your new logo in the editor." || !first.Sources[0].CustomerAt.Equal(rows.Messages[10].CreatedAt) {
+		t.Fatalf("first question joined to the wrong reply: %+v", first.Sources)
+	}
+	if len(first.messages) > 10 || !slices.ContainsFunc(first.messages, func(m improvementMessage) bool { return m.MessageID == "brand" }) {
+		t.Fatal("the selected customer message was omitted")
+	}
+	rows.Gaps[0].Title = "Explain the billing frequency"
+	second := buildImprovementSnapshot(rows).items[0]
+	if second.Sources[0].MessageID != "payment" || second.Facts.AIAnswer != "Ask about the invoice." || second.Facts.Reply != "The billing interval is annual." {
+		t.Fatal("did not find the later independent request")
+	}
+}
+
+func TestImprovementSnapshotLimitsPersonalDetailsAndQuotedReplies(t *testing.T) {
+	thread, gap, customer, staff := "thread", "gap", "Sample Visitor", "Example Teammate"
+	now := time.Now().UTC()
+	raw := repository.ReplayInput{
+		Gaps:          []repository.ReplayGap{{SupportCoverageGap: model.SupportCoverageGap{ID: gap, WorkspaceID: "ws", Title: "Help Sample Visitor with password resets"}}},
+		Evidence:      []model.SupportGapEvidence{{ID: "one", GapID: gap, ConversationID: &thread, CreatedAt: now}},
+		Conversations: []repository.ReplayConversation{{ID: thread, Channel: "email", CustomerName: &customer}},
+		Messages: []repository.ReplayMessage{
+			{ConversationID: thread, ID: "m1", SenderType: "customer", CreatedAt: now, Content: "Sample Visitor here. Can I reset a password? +44 7700 900123\nBest regards,\nPrivate signature"},
+			{ConversationID: thread, ID: "m2", SenderType: "user", CreatedAt: now, SenderDisplayName: &staff, Content: "Example Teammate here. Request a reset link.\nOn Monday someone wrote:\nQuoted history"},
+		}}
+	item := buildImprovementSnapshot(raw).items[0]
+	body, _ := json.Marshal([]any{item, item.messages})
+	for _, leak := range []string{customer, staff, "Quoted history", "Private signature", "900123"} {
+		if strings.Contains(string(body), leak) {
+			t.Fatalf("unnecessary detail %q", leak)
+		}
+	}
+	if !strings.Contains(item.Facts.Question, "password") || !strings.Contains(item.Facts.Reply, "reset link") {
+		t.Fatal("lost issue or response")
+	}
+	if improvementExcerpt("界面测试", 3) != "界面测" {
+		t.Fatal("invalid Unicode excerpt")
 	}
 }
