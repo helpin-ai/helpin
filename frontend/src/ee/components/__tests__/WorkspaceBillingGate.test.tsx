@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { expect, it, vi } from 'vitest'
 import type { WorkspaceBillingSummary } from '@/lib/types'
-import { WorkspaceBillingGate } from '../WorkspaceBillingNotice'
+import { WorkspaceBillingGate, WorkspaceBillingNotice } from '../WorkspaceBillingNotice'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -17,8 +17,10 @@ it.each([
   const support = vi.fn(() => <p>Support</p>)
   let finishBilling!: () => void
   const billingReady = new Promise<void>(resolve => { finishBilling = resolve })
+  const summary = { locked, status: 'past_due' } as WorkspaceBillingSummary
   const Gate = () => (
-    <WorkspaceBillingGate slug="acme" billing={{ locked } as WorkspaceBillingSummary}>
+    <WorkspaceBillingGate slug="acme" billing={summary}>
+      <WorkspaceBillingNotice slug="acme" billing={summary} isOwner />
       <Outlet />
     </WorkspaceBillingGate>
   )
@@ -60,7 +62,9 @@ it.each([
       expect(container.textContent).toBe('Billing')
       expect(support).not.toHaveBeenCalled()
     } else {
-      expect(container.textContent).toBe('Support')
+      expect(container.textContent).toContain('Support')
+      expect(container.textContent).toContain('Payment needs attention')
+      expect(container.querySelector('a')?.pathname).toBe('/w/acme/settings/billing')
     }
   } finally {
     finishBilling()
