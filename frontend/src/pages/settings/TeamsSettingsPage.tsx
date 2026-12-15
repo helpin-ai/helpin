@@ -1,5 +1,4 @@
 import { TeamsTab } from '@/components/settings';
-import { invalidateWorkspaceTeamsCache } from '@/hooks/useWorkspaceTeams';
 import { useInvalidateSettings } from '@/hooks/queries/useSettings';
 import { SettingsPageFrame, type SettingsPageContext } from './SettingsPageFrame';
 
@@ -34,10 +33,7 @@ function TeamsSettingsContent({
       teamFieldVisibility={settings.team_field_visibility}
       teamRepoDefaults={settings.team_repo_defaults}
       editable={permissions.canManageTeams}
-      onRefresh={() => {
-        invalidateWorkspaceTeamsCache();
-        invalidateSettings();
-      }}
+      onRefresh={() => void invalidateSettings()}
       initialTeamId={initialTeamId}
       initialSection={initialSection}
       access={access}
