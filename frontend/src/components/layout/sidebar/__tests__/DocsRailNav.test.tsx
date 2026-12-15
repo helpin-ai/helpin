@@ -17,6 +17,7 @@ const location = {
 const spaces = [
   {
     id: 'space-1',
+    document_count: undefined as number | undefined,
     workspace_id: 'ws-1',
     team_ids: [],
     name: 'Product docs',
@@ -73,11 +74,13 @@ vi.mock('@tanstack/react-router', () => ({
   useLocation: () => location,
 }))
 
+const useDocsDocuments = vi.hoisted(() => vi.fn())
+
 vi.mock('@/hooks/queries', () => ({
   useDocsSpaces: () => ({ data: spaces, isLoading: false }),
   useDocsDocument: (_wsId: string, documentId: string) => ({ data: documentId ? documents[0] : undefined }),
   useDocsCollections: () => ({ data: collections, isLoading: false }),
-  useDocsDocuments: () => ({ data: documents, isLoading: false }),
+  useDocsDocuments,
   useDeleteDocsCollection: () => ({ mutateAsync: vi.fn() }),
   useDeleteDocsSpace: () => ({ mutateAsync: vi.fn() }),
 }))
@@ -92,12 +95,44 @@ describe('DocsRailNav', () => {
     location.pathname = '/w/acme/docs/documents/doc-1'
     location.search = {}
     spaces.splice(1)
+    useDocsDocuments.mockClear().mockReturnValue({ data: documents, isLoading: false, isSuccess: true })
     localStorage.clear()
     vi.mocked(SpaceDialog).mockClear()
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+  })
+
+  it('shows space counts without loading inactive document lists', () => {
+    spaces.push(
+      { ...spaces[0], id: 'space-2', name: 'Support', document_count: 7 },
+      { ...spaces[0], id: 'space-3', name: 'Empty', document_count: 0 },
+      { ...spaces[0], id: 'space-4', name: 'Unknown', document_count: undefined },
+    )
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => root.render(
+      <TooltipProvider>
+        <DocsRailNav wsId="ws-1" wsSlug="acme" canEditDocs={false} isActive={() => false}
+          openCreate={vi.fn()} onNavigate={vi.fn()} />
+      </TooltipProvider>,
+    ))
+    try {
+      act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click())
+      const requestedSpaces = useDocsDocuments.mock.calls.map(([, filters]) => filters?.space_id).filter(Boolean)
+      expect([...new Set(requestedSpaces)]).toEqual(['space-1'])
+      const labels = Array.from(document.querySelectorAll('[role="option"] button'), el => el.textContent)
+      expect(labels[0]).toContain('1 doc · team')
+      expect(labels[1]).toContain('7 docs · team')
+      expect(labels[2]).toContain('0 docs · team')
+      expect(labels[3]).toContain('team')
+      expect(labels[3]).not.toContain('0 docs')
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+    }
   })
 
   it('starts keyboard navigation on the current space when opening and reopening the picker', () => {
@@ -282,6 +317,7 @@ describe('DocsRailNav', () => {
       const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!
       expect(trigger.textContent).toContain('All spaces')
       expect(trigger.textContent).toContain('2 spaces · 1 doc')
+      expect(useDocsDocuments).toHaveBeenCalledWith('ws-1', { space_id: 'space-1' }, { enabled: false })
       expect(container.textContent).not.toContain('All docs in space')
       expect(container.textContent).not.toContain('In this space')
       expect(container.textContent).toContain('Team spaces')

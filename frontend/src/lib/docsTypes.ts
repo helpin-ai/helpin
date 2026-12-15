@@ -71,6 +71,8 @@ export type LinkedObjectType = 'epic' | 'task' | 'project' | 'objective' | 'spri
 export interface DocsSpace {
   id: string;
   workspace_id: string;
+  /** Visible, non-archived documents. Omitted for a single space or unavailable counts. */
+  document_count?: number;
   team_id?: string;
   team_ids: string[];
   name: string;

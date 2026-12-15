@@ -104,7 +104,7 @@ function SpaceMark({ space, size = 'md' }: { space: DocsSpace; size?: 'xs' | 'sm
 
 function SpacePickerRow({
   space,
-  wsId,
+  count,
   active,
   highlighted,
   canEditDocs,
@@ -113,7 +113,7 @@ function SpacePickerRow({
   onDelete,
 }: {
   space: DocsSpace
-  wsId: string
+  count: number | undefined
   active: boolean
   highlighted: boolean
   canEditDocs: boolean
@@ -121,8 +121,6 @@ function SpacePickerRow({
   onEdit: () => void
   onDelete: () => void
 }) {
-  const { data: documents = [] } = useDocsDocuments(wsId, { space_id: space.id })
-
   return (
     <div
       role="option"
@@ -138,7 +136,8 @@ function SpacePickerRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium">{space.name}</span>
           <span className="block truncate text-[11px] text-muted-foreground">
-            {documents.length} {documents.length === 1 ? 'doc' : 'docs'} · {space.type === 'external_capable' ? 'external' : 'team'}
+            {count != null && `${count} ${count === 1 ? 'doc' : 'docs'} · `}
+            {space.type === 'external_capable' ? 'external' : 'team'}
           </span>
         </span>
       </button>
@@ -445,7 +444,12 @@ export function DocsRailNav({
   onNavigate,
 }: DocsRailNavProps) {
   const location = useLocation()
-  const { data: spaces = [], isLoading: spacesLoading } = useDocsSpaces(wsId)
+  const {
+    data: spaces = [],
+    isLoading: spacesLoading,
+    isStale: spacesStale,
+    refetch: refreshSpaces,
+  } = useDocsSpaces(wsId)
   const activeDocumentId = location.pathname.match(/\/docs\/documents\/([^/]+)/)?.[1] ?? ''
   const routeSpaceId = location.pathname.match(/\/docs\/spaces\/([^/]+)/)?.[1] ?? ''
   const { data: activeDocument } = useDocsDocument(wsId, activeDocumentId)
@@ -485,11 +489,24 @@ export function DocsRailNav({
   })
   const activeSpace = spaces.find((space) => space.id === activeSpaceId)
   const { data: collections = [], isLoading: collectionsLoading } = useDocsCollections(wsId, activeSpaceId)
-  const { data: documents = [], isLoading: documentsLoading } = useDocsDocuments(
+  const { data: documents = [], isLoading: documentsLoading, isSuccess: documentsReady } = useDocsDocuments(
     wsId,
     { space_id: activeSpaceId },
-    { enabled: !!activeSpaceId },
+    { enabled: !!activeSpaceId && !onAllSpaces },
   )
+
+  const countForSpace = (space: DocsSpace) => {
+    if (onAllSpaces && allDocuments) return documentCountBySpace.get(space.id) ?? 0
+    if (!onAllSpaces && space.id === activeSpaceId && documentsReady) return documents.length
+    return space.document_count
+  }
+
+  // Coalesce document changes while closed and refresh once when counts are visible.
+  useEffect(() => {
+    if (switcherOpen && spacesStale && !onAllSpaces && spaces.length > 1) {
+      void refreshSpaces({ cancelRefetch: false })
+    }
+  }, [switcherOpen, spacesStale, onAllSpaces, spaces.length, refreshSpaces])
 
   useEffect(() => {
     if (activeSpaceId) saveStoredDocsSpaceId(wsId, activeSpaceId)
@@ -715,7 +732,7 @@ export function DocsRailNav({
                       <SpacePickerRow
                         key={space.id}
                         space={space}
-                        wsId={wsId}
+                        count={countForSpace(space)}
                         active={!onAllSpaces && space.id === activeSpaceId}
                         highlighted={orderedFilteredSpaces[highlightedSpaceIndex]?.id === space.id}
                         canEditDocs={canEditDocs}
@@ -861,7 +878,7 @@ export function DocsRailNav({
                     <SpaceListRow
                       key={space.id}
                       space={space}
-                      count={allDocuments ? (documentCountBySpace.get(space.id) ?? 0) : undefined}
+                      count={countForSpace(space)}
                       canEditDocs={canEditDocs}
                       onOpen={() => navigateToSpace(space.id)}
                       onEdit={() => setEditingSpace(space)}

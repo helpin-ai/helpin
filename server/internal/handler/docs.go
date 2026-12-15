@@ -369,6 +369,14 @@ func (h *DocsHandler) ListSpaces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "article not found")
 		return
 	}
+	// Only enrich the HTTP list. Internal visibility checks also use spaceSvc.List.
+	if actor != nil {
+		userID := middleware.GetUserID(r.Context())
+		if err := h.documentSvc.AddSpaceDocumentCounts(r.Context(), wsID, spaces, userID, actor.Role); err != nil {
+			// A count failure should not prevent navigation.
+			slog.WarnContext(r.Context(), "count documents by space", "workspace_id", wsID, "error", err)
+		}
+	}
 	writeJSON(w, http.StatusOK, spaces)
 }
 

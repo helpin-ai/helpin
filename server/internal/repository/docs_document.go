@@ -186,9 +186,50 @@ func (r *DocsDocumentRepository) ListMine(ctx context.Context, workspaceID strin
 	return r.list(ctx, workspaceID, spaceID, collectionID, status, teamID, nil, &mine, draftViewerID, includeArchived)
 }
 
+// CountBySpace counts the default document list for each visible space in one query.
+func (r *DocsDocumentRepository) CountBySpace(
+	ctx context.Context, workspaceID string, spaceIDs []string, draftViewerID string,
+) (map[string]int64, error) {
+	counts := make(map[string]int64, len(spaceIDs))
+	if len(spaceIDs) == 0 {
+		return counts, nil
+	}
+	var rows []struct {
+		SpaceID string
+		Total   int64
+	}
+	err := r.listQuery(ctx, workspaceID, nil, draftViewerID, false).
+		Select("space_id, COUNT(*) AS total").
+		Where("space_id IN ?", spaceIDs).
+		Group("space_id").Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("count documents by space: %w", err)
+	}
+	for _, row := range rows {
+		counts[row.SpaceID] = row.Total
+	}
+	return counts, nil
+}
+
+// Keep list and count visibility identical, including the caller's own drafts.
+func (r *DocsDocumentRepository) listQuery(
+	ctx context.Context, workspaceID string, status *string, draftViewerID string, includeArchived bool,
+) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.DocsDocument{}).
+		Where("docs_documents.workspace_id = ? AND docs_documents.deleted_at IS NULL", workspaceID)
+	if status != nil && *status != "" {
+		query = query.Where("docs_documents.status = ?", *status)
+	} else if !includeArchived {
+		query = query.Where("docs_documents.status != ?", model.DocStatusArchived)
+	}
+	if draftViewerID != "" {
+		query = query.Where("docs_documents.status != ? OR docs_documents.created_by = ?", model.DocStatusDraft, draftViewerID)
+	}
+	return query
+}
+
 func (r *DocsDocumentRepository) list(ctx context.Context, workspaceID string, spaceID, collectionID, status, teamID, ownerID *string, mine *DocsDocumentMineFilter, draftViewerID string, includeArchived bool) ([]model.DocsDocument, error) {
-	query := r.db.WithContext(ctx).
-		Model(&model.DocsDocument{}).
+	query := r.listQuery(ctx, workspaceID, status, draftViewerID, includeArchived).
 		Select(`docs_documents.*, COALESCE(pending_proposals.pending_change_proposal_count, 0) AS pending_change_proposal_count`).
 		Joins(`LEFT JOIN (
 			SELECT workspace_id, document_id, COUNT(*) AS pending_change_proposal_count
@@ -197,19 +238,12 @@ func (r *DocsDocumentRepository) list(ctx context.Context, workspaceID string, s
 			GROUP BY workspace_id, document_id
 		) pending_proposals
 			ON pending_proposals.workspace_id = docs_documents.workspace_id
-			AND pending_proposals.document_id = docs_documents.id`, model.DocsChangeProposalStatusPending).
-		Where("docs_documents.workspace_id = ? AND docs_documents.deleted_at IS NULL", workspaceID)
+			AND pending_proposals.document_id = docs_documents.id`, model.DocsChangeProposalStatusPending)
 	if spaceID != nil && *spaceID != "" {
 		query = query.Where("docs_documents.space_id = ?", *spaceID)
 	}
 	if collectionID != nil && *collectionID != "" {
 		query = query.Where("docs_documents.collection_id = ?", *collectionID)
-	}
-	if status != nil && *status != "" {
-		query = query.Where("docs_documents.status = ?", *status)
-	} else if !includeArchived {
-		// By default, exclude archived documents unless explicitly requested.
-		query = query.Where("docs_documents.status != ?", model.DocStatusArchived)
 	}
 	if teamID != nil && *teamID != "" {
 		query = query.Where("docs_documents.team_id = ?", *teamID)
@@ -219,11 +253,6 @@ func (r *DocsDocumentRepository) list(ctx context.Context, workspaceID string, s
 	}
 	if mine != nil {
 		query = applyMineFilter(query, *mine)
-	}
-
-	// If draftViewerID is set, hide other users' drafts (admins/owners pass empty to see all).
-	if draftViewerID != "" {
-		query = query.Where("docs_documents.status != ? OR docs_documents.created_by = ?", model.DocStatusDraft, draftViewerID)
 	}
 
 	var docs []model.DocsDocument
