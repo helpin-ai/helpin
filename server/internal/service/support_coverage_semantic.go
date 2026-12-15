@@ -13,16 +13,15 @@ import (
 )
 
 const (
-	coverageEmbeddingProviderName    = "openai"
-	coverageGapEmbeddingVersion      = "coverage-gap-canonical-v1"
-	coverageFindingEmbeddingVersion  = "coverage-finding-canonical-v1"
-	coverageEmbeddingDimensions      = 1536
-	coverageDefaultEmbeddingModel    = "text-embedding-3-small"
-	coverageEvidenceSourceKeyPrefix  = "coverage_analysis:"
-	coverageEventEvidenceKeyPrefix   = "support_event:"
-	coverageSemanticAttachThreshold  = 0.90
+	coverageEmbeddingProviderName   = "openai"
+	coverageGapEmbeddingVersion     = "coverage-gap-canonical-v1"
+	coverageFindingEmbeddingVersion = "coverage-finding-canonical-v1"
+	coverageEmbeddingDimensions     = 1536
+	coverageDefaultEmbeddingModel   = "text-embedding-3-small"
+	coverageEvidenceSourceKeyPrefix = "coverage_analysis:"
+	coverageEventEvidenceKeyPrefix  = "support_event:"
+
 	coverageSemanticSuggestThreshold = 0.78
-	coverageSameRunClusterThreshold  = 0.88
 )
 
 func coverageGapEmbeddingText(item model.SupportCoverageGapListItem) string {

@@ -91,3 +91,39 @@ func TestJevTimeout(t *testing.T) {
 		t.Fatal("deadline not bounded")
 	}
 }
+
+func TestJevCoverageVersionIsIsolatedAndVerified(t *testing.T) {
+	client, err := NewJev("test-only", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := []string{CoverageModel, CoverageModel, Model}
+	calls := 0
+	client.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || calls >= len(versions) || body.Model != versions[calls] {
+			t.Fatalf("request %d model %q / %v", calls, body.Model, err)
+		}
+		calls++
+		if calls == 2 {
+			body.Model = Model
+		}
+		payload := `{"model":"` + body.Model + `","answers":{"category":{"type":"choice","choice":"option_000","probabilities":{"option_000":0.95,"option_001":0.05},"confidence":0.95}},"usage":{"input_tokens":44,"output_tokens":5}}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})
+	questions := map[string]Question{"category": {Instructions: "Identify the problem", Choices: map[string]string{"action": "Action", "policy": "Policy"}}}
+	ctx := context.Background()
+	got, err := client.DecideManyVersion(ctx, CoverageModel, "example", questions)
+	if err != nil || got.Model != "jev-1.14.0" || got.InputTokens != 44 || got.OutputTokens != 5 {
+		t.Fatalf("invalid result: %+v %v", got, err)
+	}
+	if _, err := client.DecideManyVersion(ctx, CoverageModel, "example", questions); err == nil {
+		t.Fatal("wrong version was accepted")
+	}
+	got, err = client.DecideMany(ctx, "other", questions)
+	if err != nil || got.Model != "jev-1.13.0" || calls != 3 {
+		t.Fatalf("unrelated version changed: %+v %v", got, err)
+	}
+}

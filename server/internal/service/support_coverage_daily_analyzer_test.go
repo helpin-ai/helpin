@@ -749,7 +749,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 	}{
 		{
 			name: "no customer messages",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Internal note",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "user", Content: "Forwarding this for reference"},
@@ -759,8 +759,17 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 			wantType: "other",
 		},
 		{
+			name: "customer reporting a bounce in chat", input: CoverageConversationAnalysisInput{Channel: "widget", Subject: "Mail delivery failed: sending invoices", Messages: []CoverageConversationMessage{{SenderType: "customer", Content: "Please fix the returned mail error."}}},
+		},
+		{
+			name: "customer replying to an automatic notice", input: CoverageConversationAnalysisInput{Channel: "email", Subject: "Delivery Status Notification", Messages: []CoverageConversationMessage{{SenderType: "customer", Content: "Automatically generated"}, {SenderType: "customer", Content: "Why does my integration keep failing?"}}},
+		},
+		{
+			name: "customer asking to schedule", input: CoverageConversationAnalysisInput{Channel: "email", Subject: "Book a call", Messages: []CoverageConversationMessage{{SenderType: "customer", Content: "Please let me book a call about my invoice."}}},
+		},
+		{
 			name: "auto-reply subject",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Out of Office: Re: Your inquiry",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "I am currently out of the office."},
@@ -771,7 +780,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "delivery status notification",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Delivery Status Notification (Failure)",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "This is an automatically generated Delivery Status Notification."},
@@ -782,7 +791,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "automatic reply",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Automatic Reply: Meeting request",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "Thank you for your email. I will respond shortly."},
@@ -793,7 +802,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "newsletter with unsubscribe",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Weekly Product Update",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "Check out our latest features! Click here to unsubscribe from this list."},
@@ -804,7 +813,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "cold outreach with book a call",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Quick question about your growth",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "Hi, we help companies like yours increase traffic. Let's book a call to discuss!"},
@@ -815,7 +824,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "cold outreach with question mark — not skipped",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Partnership opportunity",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "Would you be interested in a partnership opportunity?"},
@@ -825,7 +834,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "newsletter pattern but has question — not skipped",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Weekly Product Update",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "Can I unsubscribe from this list? How do I manage that?"},
@@ -835,7 +844,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "real support query",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Help with billing",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "I was charged twice for my subscription. Can you help?"},
@@ -845,7 +854,7 @@ func TestClassifyCoverageConversationLocally(t *testing.T) {
 		},
 		{
 			name: "prospect pricing question",
-			input: CoverageConversationAnalysisInput{
+			input: CoverageConversationAnalysisInput{Channel: "email",
 				Subject: "Pricing inquiry",
 				Messages: []CoverageConversationMessage{
 					{SenderType: "customer", Content: "What are your enterprise pricing plans?"},

@@ -697,7 +697,7 @@ func main() {
 	supportCoverageDailyAnalyzer.SetJevDecisions(jevDecisions)
 	supportCoverageDailyAnalyzer.SetDuplicateChecker(
 		service.NewSupportCoverageClusterRebuildService(supportCoverageRepo, coverageEmbeddingProvider, cfg.OpenAIEmbeddingModel).
-			SetNeedJudge(llmProvider, jevDecisions),
+			SetNeedJudge(llmProvider),
 	)
 	commandService.SetJevDecisions(jevDecisions)
 	ruleEngine.SetJevDecisions(jevDecisions)

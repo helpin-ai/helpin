@@ -371,6 +371,7 @@ type SupportImprovementFollow struct {
 
 // SupportCoverageGapFilter controls gap list queries.
 type SupportCoverageGapFilter struct {
+	ImprovementID       string `json:"-"`
 	ImprovementView     string `json:"-"`
 	ReviewerID          string `json:"-"`
 	Status              string `json:"status"`

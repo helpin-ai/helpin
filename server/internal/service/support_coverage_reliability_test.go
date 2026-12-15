@@ -21,6 +21,7 @@ func TestCoverageRevisionsShareOneObservation(t *testing.T) {
 		{name: "reverse", batch: true, reverse: true, sameThread: true, sameFix: true, wantGaps: 1, wantEvidence: 1},
 		{name: "distinct requests in one thread", batch: true, sameThread: true, wantGaps: 2, wantEvidence: 2},
 		{name: "different customers", batch: true, sameFix: true, wantGaps: 1, wantEvidence: 2},
+		{name: "identical titles but negative verdict", batch: true, wantGaps: 2, wantEvidence: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupCoverageFindingUpsertTestDB(t)
@@ -43,6 +44,9 @@ func TestCoverageRevisionsShareOneObservation(t *testing.T) {
 			}
 			if !tc.sameFix {
 				second = "How can I request a refund?"
+			}
+			if tc.name == "identical titles but negative verdict" {
+				second = first
 			}
 			if tc.reverse {
 				first, second = second, first
@@ -117,7 +121,7 @@ func TestCoverageQueueSkipsStalePairsBeforeLimit(t *testing.T) {
 		t.Fatalf("got %d rows, total %d, want the one eligible pair", len(list), count)
 	}
 	judge := &needMatchLLM{}
-	checker := NewSupportCoverageClusterRebuildService(r, nil, "").SetNeedJudge(judge, nil)
+	checker := NewSupportCoverageClusterRebuildService(r, nil, "").SetNeedJudge(judge)
 	result, err := checker.ProcessPendingPairs(ctx, "ws-1")
 	if err != nil {
 		t.Fatal(err)

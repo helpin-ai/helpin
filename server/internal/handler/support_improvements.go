@@ -57,13 +57,21 @@ func (a SupportImprovementsAccess) Require(next http.Handler) http.Handler {
 }
 
 func (h *SupportCoverageHandler) ListImprovements(w http.ResponseWriter, r *http.Request) {
+	if h.improvementActor(w, r) == nil {
+		return
+	}
 	view := r.URL.Query().Get("view")
 	if view != "review" && view != "following" {
 		writeError(w, 400, "Unknown improvement view")
 		return
 	}
+	item := r.URL.Query().Get("item")
+	if item != "" && uuid.Validate(item) != nil {
+		writeError(w, 400, "Invalid improvement")
+		return
+	}
 	items, total, err := h.coverageSvc.ListGaps(r.Context(), middleware.GetWorkspaceID(r.Context()), model.SupportCoverageGapFilter{
-		ImprovementView: view, ReviewerID: middleware.GetUserID(r.Context()), Page: queryInt(r, "page", 1), PerPage: 20,
+		ImprovementID: item, ImprovementView: view, ReviewerID: middleware.GetUserID(r.Context()), Page: queryInt(r, "page", 1), PerPage: 20,
 	})
 	if err != nil {
 		writeError(w, 500, "Could not load improvements")

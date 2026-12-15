@@ -1,0 +1,108 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/helpin-ai/helpin/server/internal/improvement"
+	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
+)
+
+func TestImprovementSnapshotPinsAnalysisSegmentAndCitations(t *testing.T) {
+	now := time.Now().UTC()
+	thread := "thread"
+	gap := "gap"
+	build := func(id string, at time.Time, content string) repository.ReplayMessage {
+		return repository.ReplayMessage{ConversationID: thread, ID: id, SenderType: "customer", MessageType: "reply", CreatedAt: at, Content: content}
+	}
+	raw := repository.ReplayInput{
+		Gaps:          []repository.ReplayGap{{SupportCoverageGap: model.SupportCoverageGap{ID: gap, WorkspaceID: "ws", Title: "Refund status"}}},
+		Evidence:      []model.SupportGapEvidence{{ID: "e", GapID: gap, ConversationID: &thread, CreatedAt: now.Add(-time.Hour)}},
+		Analyses:      []model.SupportCoverageConversationAnalysis{{ID: "new", ConversationID: thread, GapID: &gap, CreatedAt: now, MaterializationMetadata: json.RawMessage(`{"segment_start_message_id":"start","segment_end_message_id":"resolved"}`)}},
+		Conversations: []repository.ReplayConversation{{ID: thread, Channel: "email"}},
+		Messages: []repository.ReplayMessage{
+			build("old", now.Add(-2*time.Hour), "Unrelated closed issue"),
+			build("start", now.Add(-5*time.Minute), "Where is my refund?"),
+			build("later", now.Add(-4*time.Minute), "It was approved last week."),
+			{ConversationID: thread, ID: "reply", CreatedAt: now.Add(-3 * time.Minute), SenderType: "agent", Content: "Please confirm the payment method."},
+			{ConversationID: thread, ID: "resolved", CreatedAt: now.Add(-2 * time.Minute), MessageType: "system"},
+			build("reopen", now.Add(-time.Minute), "Do not use the reopened request."),
+		},
+	}
+	item := buildImprovementSnapshot(raw).items[0]
+	if item.Hold != "" || len(item.messages) != 3 || len(item.Sources) != 1 || item.Sources[0].Question != "Where is my refund?" || item.Sources[0].Answer != "Please confirm the payment method." {
+		t.Fatal(item)
+	}
+	raw.Messages[2].ID = "replaced"
+	next := buildImprovementSnapshot(raw).items[0]
+	if next.Version == item.Version {
+		t.Fatal("replacement with same wording retained stale citations")
+	}
+	raw.Messages[1].ID = "deleted"
+	if buildImprovementSnapshot(raw).items[0].Hold == "" {
+		t.Fatal("deleted anchor selected a different exchange")
+	}
+}
+
+func TestImprovementExtractionRequiresActualCustomerEvidence(t *testing.T) {
+	row := ImprovementPreviewItem{Item: improvement.Item{ID: "row", Scope: improvement.Scope{Workspace: "workspace"}, Version: "v1"}, messages: []improvementMessage{
+		{MessageID: "private-customer-id", Role: "customer", Channel: "web", Text: "Stop renewal and request a refund."},
+		{MessageID: "private-team-id", Role: "teammate", Text: "Confirm who purchased it."},
+	}}
+	result := `{"status":"issues","reason":"Two decisions","issues":[{"request":"Stop renewal","failure":"Missing instructions","response":"","diagnosis":"missing_guidance","change":"Explain the renewal setting","conditions":"","unknowns":"","messages":["m1"]},{"request":"Return payment","failure":"Unknown eligibility","response":"","diagnosis":"policy","change":"Confirm eligibility","conditions":"","unknowns":"Purchase channel","messages":["m1"]}]}`
+	for _, ref := range []string{"m1", "m2", "m9"} {
+		response := strings.ReplaceAll(result, "m1", ref)
+		provider := &scriptedImprovementJudge{answers: []string{response, response}}
+		extracted, _, failure := (improvementJudge{provider: provider}).extract(context.Background(), row)
+		if strings.Contains(provider.requests[0].Messages[0].Content, "private-") || provider.operations[0] != improvementAnalyze || provider.requests[0].Model != improvementFlash {
+			t.Fatal("unscoped analysis")
+		}
+		if ref == "m1" {
+			if failure != "" || len(extracted.Issues) != 2 || extracted.Issues[0].MessageIDs[0] != "private-customer-id" {
+				t.Fatal(extracted, failure)
+			}
+			copy := row
+			applyImprovementExtraction(&copy, extracted)
+			if copy.Parts != 2 || copy.Hold == "" {
+				t.Fatal("independent corrections collapsed")
+			}
+		} else if failure != "schema" {
+			t.Fatalf("invalid anchor %s was accepted", ref)
+		}
+	}
+}
+
+func TestImprovementEditsRequireVerifiedQuoteAndDocument(t *testing.T) {
+	row := ImprovementPreviewItem{Item: improvement.Item{ID: "row", Scope: improvement.Scope{Workspace: "workspace"}, Documents: []string{"doc"}, Facts: improvement.Facts{Request: "Cancel renewal"}}, Published: "Owners can cancel from account settings."}
+	valid := `{"action":"edit","change":"Explain owner access","basis":"Owners can cancel from account settings.","test":"Ask as a viewer","unknowns":""}`
+	for _, basis := range []string{row.Published, "All viewers can cancel from settings."} {
+		response := strings.Replace(valid, row.Published, basis, 1)
+		provider := &scriptedImprovementJudge{answers: []string{response, response}}
+		got, _, failure := (improvementJudge{provider: provider}).propose(context.Background(), row)
+		if (failure == "") != (basis == row.Published) || (got != nil) != (basis == row.Published) {
+			t.Fatal(got, failure)
+		}
+	}
+}
+
+func TestImprovementDraftRoutesOnly(t *testing.T) {
+	answer := `{"title":"Reset a password","content":"Request a reset link."}`
+	provider := &scriptedImprovementJudge{answers: []string{answer, answer}}
+	service := &SupportCoverageDraftService{llmProvider: provider}
+	detail := &model.SupportCoverageGapDetail{SupportCoverageGap: model.SupportCoverageGap{Title: "Password reset", WorkspaceID: "workspace"}}
+	if _, err := service.generateDraftFromEvidence(context.Background(), detail); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.generateUpdateFromEvidence(context.Background(), detail, &model.DocsContent{ContentText: "Reset a password."}); err != nil {
+		t.Fatal(err)
+	}
+	for i, request := range provider.requests {
+		if request.Model != improvementFlash || provider.operations[i] != improvementPropose || !request.JSONSchemaStrict {
+			t.Fatalf("wrong draft route: %s", request.Model)
+		}
+	}
+}

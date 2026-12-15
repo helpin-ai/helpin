@@ -220,8 +220,8 @@ func (r *SupportCoverageAnalysisRepository) RecordConversationAnalysis(ctx conte
 	return nil
 }
 
-func (r *SupportCoverageAnalysisRepository) SetConversationAnalysisGap(ctx context.Context, analysisID, gapID, primaryRecommendationType string) error {
-	if analysisID == "" || gapID == "" {
+func (r *SupportCoverageAnalysisRepository) SetConversationAnalysisGap(ctx context.Context, workspaceID, analysisID, gapID, primaryRecommendationType string) error {
+	if workspaceID == "" || analysisID == "" || gapID == "" {
 		return fmt.Errorf("analysis_id and gap_id are required")
 	}
 	updates := map[string]interface{}{
@@ -231,11 +231,15 @@ func (r *SupportCoverageAnalysisRepository) SetConversationAnalysisGap(ctx conte
 	if primaryRecommendationType != "" {
 		updates["primary_recommendation_type"] = primaryRecommendationType
 	}
-	if err := r.db.WithContext(ctx).
+	result := r.db.WithContext(ctx).
 		Model(&model.SupportCoverageConversationAnalysis{}).
-		Where("id = ?", analysisID).
-		Updates(updates).Error; err != nil {
+		Where("workspace_id = ? AND id = ?", workspaceID, analysisID).
+		Updates(updates)
+	if err := result.Error; err != nil {
 		return fmt.Errorf("set conversation analysis gap: %w", err)
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
 	}
 	return nil
 }
@@ -266,8 +270,8 @@ func (r *SupportCoverageAnalysisRepository) ListUnmaterializedGapAnalyses(ctx co
 	return analyses, nil
 }
 
-func (r *SupportCoverageAnalysisRepository) UpdateAnalysisEmbedding(ctx context.Context, analysisID string, embedding string, provider string, modelName string, version string, dimensions int, textHash string, updatedAt time.Time) error {
-	if analysisID == "" {
+func (r *SupportCoverageAnalysisRepository) UpdateAnalysisEmbedding(ctx context.Context, workspaceID, analysisID string, embedding string, provider string, modelName string, version string, dimensions int, textHash string, updatedAt time.Time) error {
+	if workspaceID == "" || analysisID == "" {
 		return fmt.Errorf("analysis_id is required")
 	}
 	updates := map[string]interface{}{
@@ -280,11 +284,15 @@ func (r *SupportCoverageAnalysisRepository) UpdateAnalysisEmbedding(ctx context.
 		"embedding_updated_at": updatedAt,
 		"updated_at":           time.Now(),
 	}
-	if err := r.db.WithContext(ctx).
+	result := r.db.WithContext(ctx).
 		Model(&model.SupportCoverageConversationAnalysis{}).
-		Where("id = ?", analysisID).
-		Updates(updates).Error; err != nil {
+		Where("workspace_id = ? AND id = ?", workspaceID, analysisID).
+		Updates(updates)
+	if err := result.Error; err != nil {
 		return fmt.Errorf("update analysis embedding: %w", err)
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
 	}
 	return nil
 }

@@ -183,7 +183,11 @@ func (s *SupportCoverageDailyAnalyzer) matchExistingMaterializedGap(ctx context.
 	if err != nil {
 		return nil, err
 	}
-	if match := s.pickMaterializedGapMatch(ctx, workspaceID, finding, previous); match != nil {
+	previous, err = s.coverageRepo.CompatibleObservationGaps(ctx, workspaceID, finding.Analysis.ConversationID, previous)
+	if err != nil {
+		return nil, err
+	}
+	if match := s.pickMaterializedGapMatch(ctx, workspaceID, finding, previous, true); match != nil {
 		return match, nil
 	}
 	candidates, err := s.coverageRepo.FindNearestOpenGapsByEmbedding(ctx, workspaceID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageGapEmbeddingVersion, len(finding.Vector), 10)
@@ -210,7 +214,11 @@ func (s *SupportCoverageDailyAnalyzer) matchExistingMaterializedGap(ctx context.
 		}
 		candidates = filtered
 	}
-	return s.pickMaterializedGapMatch(ctx, workspaceID, finding, candidates), nil
+	candidates, err = s.coverageRepo.CompatibleObservationGaps(ctx, workspaceID, finding.Analysis.ConversationID, candidates)
+	if err != nil {
+		return nil, err
+	}
+	return s.pickMaterializedGapMatch(ctx, workspaceID, finding, candidates, false), nil
 }
 
 func (s *SupportCoverageDailyAnalyzer) matchRecentClosedMaterializedGap(ctx context.Context, workspaceID string, finding coverageMaterializedFinding) (*model.SupportCoverageGapListItem, error) {
@@ -228,13 +236,17 @@ func (s *SupportCoverageDailyAnalyzer) matchRecentClosedMaterializedGap(ctx cont
 		}
 		candidates = items
 	}
-	return s.pickMaterializedGapMatch(ctx, workspaceID, finding, candidates), nil
+	candidates, err = s.coverageRepo.CompatibleObservationGaps(ctx, workspaceID, finding.Analysis.ConversationID, candidates)
+	if err != nil {
+		return nil, err
+	}
+	return s.pickMaterializedGapMatch(ctx, workspaceID, finding, candidates, false), nil
 }
 
-// pickMaterializedGapMatch takes the nearest compatible gap when it is clearly
-// the same need and asks the need judge when it is only close. Anything else,
-// including a judge failure, keeps the finding as its own gap.
-func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Context, workspaceID string, finding coverageMaterializedFinding, candidates []model.SupportCoverageGapListItem) *model.SupportCoverageGapListItem {
+// Keep the existing live candidate boundaries during the private trial.
+// Only a revision of the same observation can bypass the judge. Scores and
+// identical wording in different conversations are never sufficient.
+func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Context, workspaceID string, finding coverageMaterializedFinding, candidates []model.SupportCoverageGapListItem, sameThread bool) *model.SupportCoverageGapListItem {
 	type scoredGap struct {
 		gap   model.SupportCoverageGapListItem
 		score float64
@@ -243,11 +255,18 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 	incoming := coverageMaterializedFindingCandidate(finding)
 	var near []scoredGap
 	for _, candidate := range candidates {
-		if !coverageClusterCompatible(incoming, candidate) {
+		if candidate.WorkspaceID != workspaceID || !coverageClusterCompatible(incoming, candidate) {
 			continue
 		}
 		if key := coverageNormalizeEmbeddingText(finding.Analysis.CustomerNeed); key != "" && key == coverageNormalizeEmbeddingText(candidate.CustomerNeedText) {
+			if sameThread && sameCoverageObservation(finding.Analysis, candidate) {
+				return &candidate
+			}
 			near = append(near, scoredGap{gap: candidate, score: 1})
+			continue
+		}
+		if sameThread {
+			near = append(near, scoredGap{gap: candidate, score: coverageJudgeFloor})
 			continue
 		}
 		if candidate.Embedding == "" ||
@@ -272,9 +291,6 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 		}
 		return near[i].score > near[j].score
 	})
-	if near[0].score >= coverageSemanticAttachThreshold {
-		return &near[0].gap
-	}
 	judge := s.needJudge()
 	if !judge.available() {
 		return nil
@@ -285,7 +301,7 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 	}
 	verdict, err := judge.Match(ctx, workspaceID, finding.Analysis.ID, coverageFindingNeedText(finding), options)
 	if err != nil {
-		slog.WarnContext(ctx, "coverage gap match deferred to a new gap", "workspace_id", workspaceID, "analysis_id", finding.Analysis.ID, "error", err)
+		slog.WarnContext(ctx, "coverage gap match deferred to a new gap", "workspace_id", workspaceID, "analysis_id", finding.Analysis.ID)
 		return nil
 	}
 	for _, candidate := range near {
@@ -298,10 +314,44 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 }
 
 func (s *SupportCoverageDailyAnalyzer) needJudge() *coverageNeedJudge {
-	if s == nil || (s.llmProvider == nil && s.jevDecisions == nil) {
+	if s == nil || s.llmProvider == nil {
 		return nil
 	}
-	return &coverageNeedJudge{llmProvider: s.llmProvider, jev: s.jevDecisions}
+	return &coverageNeedJudge{llmProvider: s.llmProvider}
+}
+
+// Only reuse an unchanged issue within its original conversation. The
+// signature includes the proposed correction and resolution, not just a title.
+func coverageObservationSignature(a model.SupportCoverageConversationAnalysis) string {
+	var result CoverageConversationAnalysisResult
+	if len(a.RawOutput) > 0 && json.Unmarshal(a.RawOutput, &result) != nil {
+		return ""
+	}
+	if strings.TrimSpace(a.CustomerNeed) == "" {
+		return ""
+	}
+	var segment struct {
+		Start string `json:"segment_start_message_id"`
+	}
+	if len(a.MaterializationMetadata) > 0 && json.Unmarshal(a.MaterializationMetadata, &segment) != nil {
+		return ""
+	}
+	b, err := json.Marshal([]any{a.WorkspaceID, a.ConversationID, segment.Start, a.CustomerNeed, a.AIFailure, a.HumanResolution, a.GapKind, a.GapCategory, a.PrimaryRecommendationType, result.RecommendedFixes})
+	if err != nil {
+		return ""
+	}
+	return coverageEmbeddingTextHash(string(b))
+}
+
+func sameCoverageObservation(a model.SupportCoverageConversationAnalysis, gap model.SupportCoverageGapListItem) bool {
+	var meta struct {
+		Signature string `json:"observation_signature"`
+		Split     bool   `json:"split_review_needed"`
+	}
+	if json.Unmarshal(gap.Metadata, &meta) != nil || meta.Split || meta.Signature == "" {
+		return false
+	}
+	return meta.Signature == coverageObservationSignature(a)
 }
 
 func coverageFindingNeedText(finding coverageMaterializedFinding) string {
@@ -388,7 +438,7 @@ func (s *SupportCoverageDailyAnalyzer) embedMaterializationFindings(ctx context.
 		vector := resp.Vectors[idx]
 		vectorLiteral := coverageVectorLiteral(vector)
 		textHash := coverageEmbeddingTextHash(text)
-		if err := s.analysisRepo.UpdateAnalysisEmbedding(ctx, analysis.ID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageFindingEmbeddingVersion, len(vector), textHash, now); err != nil {
+		if err := s.analysisRepo.UpdateAnalysisEmbedding(ctx, analysis.WorkspaceID, analysis.ID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageFindingEmbeddingVersion, len(vector), textHash, now); err != nil {
 			return nil, err
 		}
 		analysis.Embedding = vectorLiteral
@@ -418,11 +468,11 @@ func degradedCoverageMaterializationFindings(analyses []model.SupportCoverageCon
 
 func (s *SupportCoverageDailyAnalyzer) newMaterializedGap(workspaceID string, primary coverageMaterializedFinding, now time.Time) model.SupportCoverageGap {
 	title := coverageTruncate(firstNonEmptyCoverageString(primary.Analysis.CanonicalTitle, primary.Analysis.CustomerNeed, "Coverage gap"), 160)
-	dedupeKey := coverageDeterministicClusterKey(workspaceID, primary.Text)
-	if dedupeKey == "" {
-		dedupeKey = "semantic:" + primary.Analysis.ID
-	}
+	// Do not collapse a negative or uncertain judgment through a uniqueness
+	// constraint on the title. Retries use the analysis identity.
+	dedupeKey := "semantic:" + primary.Analysis.ID
 	metadata, _ := json.Marshal(map[string]any{
+		"observation_signature":      coverageObservationSignature(primary.Analysis),
 		"source":                     "daily_conversation_analysis",
 		"primary_analysis_id":        primary.Analysis.ID,
 		"representative_analysis_id": primary.Analysis.ID,

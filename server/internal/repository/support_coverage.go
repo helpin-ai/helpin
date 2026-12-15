@@ -1400,11 +1400,45 @@ func (r *SupportCoverageRepository) MergeGaps(ctx context.Context, workspaceID, 
 			source, target = target, source
 		}
 		var exclusions int64
-		if err := tx.Model(&model.SupportCoverageGapPairDecision{}).Where("workspace_id = ? AND pair_key = ? AND decision = ? AND decided_by IS NOT NULL", workspaceID, CoverageGapPairKey(sourceGapID, targetGapID), "keep_separate").Count(&exclusions).Error; err != nil {
+		if err := tx.Model(&model.SupportCoverageGapPairDecision{}).Where("workspace_id = ? AND (gap_a_id = ? OR gap_b_id = ?) AND decision = ? AND decided_by IS NOT NULL", workspaceID, sourceGapID, sourceGapID, "keep_separate").Count(&exclusions).Error; err != nil {
 			return err
 		}
 		if exclusions != 0 {
-			return fmt.Errorf("a reviewer kept these improvements separate")
+			return fmt.Errorf("this item has a decision to keep it separate")
+		}
+		if source.StatusChangedBy != nil || source.IssueResolved != nil {
+			return fmt.Errorf("preserve the reviewed item as the destination")
+		}
+		var activeDrafts int64
+		if err := tx.Model(&model.SupportGapSuggestion{}).Where("workspace_id=? AND gap_id IN ? AND is_active AND status=?", workspaceID, []string{sourceGapID, targetGapID}, model.SupportCoverageSuggestionStatusDraft).Count(&activeDrafts).Error; err != nil {
+			return err
+		}
+		if activeDrafts > 1 {
+			return fmt.Errorf("review the two active drafts before merging")
+		}
+		// Copy a personal follow only if it does not conflict with an existing
+		// decision. Keep the earliest observation window on a duplicate follow.
+		var conflicts int64
+		if err := tx.Table("support_improvement_follows a").Joins("JOIN support_improvement_follows b ON b.workspace_id=a.workspace_id AND b.user_id=a.user_id").
+			Where("a.workspace_id=? AND a.gap_id=? AND b.gap_id=? AND a.decision<>b.decision", workspaceID, sourceGapID, targetGapID).Count(&conflicts).Error; err != nil {
+			return err
+		}
+		if conflicts > 0 {
+			return fmt.Errorf("resolve conflicting follow decisions before merging")
+		}
+		if err := tx.Exec(`INSERT INTO support_improvement_follows(workspace_id,user_id,gap_id,decision,followed_at)
+			SELECT workspace_id,user_id,?,decision,followed_at FROM support_improvement_follows WHERE workspace_id=? AND gap_id=?
+			ON CONFLICT(workspace_id,user_id,gap_id) DO UPDATE SET followed_at=excluded.followed_at
+			WHERE excluded.followed_at < support_improvement_follows.followed_at`, targetGapID, workspaceID, sourceGapID).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("workspace_id=? AND gap_id=?", workspaceID, sourceGapID).Delete(&model.SupportImprovementFollow{}).Error; err != nil {
+			return err
+		}
+		for _, table := range []string{"support_coverage_conversation_analyses", "support_coverage_recommendations"} {
+			if err := tx.Table(table).Where("workspace_id=? AND gap_id=?", workspaceID, sourceGapID).Update("gap_id", targetGapID).Error; err != nil {
+				return fmt.Errorf("move linked improvement records: %w", err)
+			}
 		}
 
 		// Move evidence.
@@ -1441,9 +1475,22 @@ func (r *SupportCoverageRepository) MergeGaps(ctx context.Context, workspaceID, 
 			return fmt.Errorf("mark source merged: %w", err)
 		}
 
-		// Update target evidence count.
+		// Older analyses can contribute more than one evidence record per
+		// conversation. Preserve the records while counting the thread once.
+		var impact int64
+		if err := tx.Model(&model.SupportGapEvidence{}).Select("COUNT(DISTINCT conversation_id) + COUNT(*) - COUNT(conversation_id)").Where("workspace_id=? AND gap_id=?", workspaceID, targetGapID).Scan(&impact).Error; err != nil {
+			return err
+		}
+		if source.FirstSeenAt.Before(target.FirstSeenAt) {
+			target.FirstSeenAt = source.FirstSeenAt
+		}
+		if source.LastSeenAt.After(target.LastSeenAt) {
+			target.LastSeenAt = source.LastSeenAt
+		}
 		if err := tx.Model(&target).Updates(map[string]interface{}{
-			"evidence_count": gorm.Expr("evidence_count + ?", source.EvidenceCount),
+			"first_seen_at":  target.FirstSeenAt,
+			"last_seen_at":   target.LastSeenAt,
+			"evidence_count": impact,
 			"updated_at":     time.Now(),
 		}).Error; err != nil {
 			return fmt.Errorf("update target evidence count: %w", err)

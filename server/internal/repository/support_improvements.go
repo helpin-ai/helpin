@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -13,6 +14,15 @@ import (
 func improvementQueue(q *gorm.DB, alias string, filter model.SupportCoverageGapFilter) *gorm.DB {
 	if filter.ImprovementView == "" {
 		return q
+	}
+	if actor := authorization.GetActor(q.Statement.Context); actor != nil {
+		if actor.UserID != filter.ReviewerID {
+			return q.Where("1=0")
+		}
+		q = readableImprovements(q, alias, *actor)
+	}
+	if filter.ImprovementID != "" {
+		q = q.Where(alias+".id = ?", filter.ImprovementID)
 	}
 	join := fmt.Sprintf("JOIN support_improvement_follows f ON f.workspace_id = %s.workspace_id AND f.gap_id = %s.id AND f.user_id = ?", alias, alias)
 	if filter.ImprovementView == "following" {

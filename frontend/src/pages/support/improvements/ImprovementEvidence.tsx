@@ -7,6 +7,7 @@ import { SupportCreateTaskModal } from '@/components/support/SupportCreateTaskMo
 import { useTask } from '@/hooks/queries/useTasks'
 import type { AssociationObjectSummary } from '@/lib/pmTypes'
 import { useConversationAssociations } from '@/hooks/queries/useAssociations'
+import { recordDate } from './improvementCopy'
 import type { SupportGapEvidence } from '@/lib/supportCoverageTypes'
 
 export function RecordLink({
@@ -30,14 +31,6 @@ export function RecordLink({
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
   )
-}
-
-export function recordDate(date: string) {
-  return new Date(date).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
 }
 
 function LinkedTask({

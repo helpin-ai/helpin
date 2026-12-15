@@ -13,13 +13,15 @@ import (
 )
 
 type fakeCoverageEnrichmentLLM struct {
-	resp  string
-	err   error
-	calls int
+	resp    string
+	err     error
+	calls   int
+	request llm.ChatRequest
 }
 
 func (f *fakeCoverageEnrichmentLLM) ChatCompletion(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
 	f.calls++
+	f.request = req
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -69,7 +71,7 @@ func TestSupportCoverageEnrichment_EnrichTopicWritesVersionedSuggestion(t *testi
 		"gap_subtype": "missing_article",
 		"route": "create_article",
 		"target_document_id": "",
-		"draft_content": {"type":"doc","content":[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Reset your password"}]}]},
+		"draft_content": "# Reset your password",
 		"confidence": 0.82
 	}`}
 	svc := NewSupportCoverageEnrichmentService(db, fake)
@@ -79,6 +81,9 @@ func TestSupportCoverageEnrichment_EnrichTopicWritesVersionedSuggestion(t *testi
 		t.Fatalf("EnrichTopic: %v", err)
 	}
 
+	if fake.request.Model != improvementFlash || !fake.request.JSONSchemaStrict {
+		t.Fatalf("unscoped enrichment: %s", fake.request.Model)
+	}
 	var active []model.SupportGapSuggestion
 	if err := db.Where("gap_id = ? AND is_active", "gap-1").Find(&active).Error; err != nil {
 		t.Fatalf("load active suggestions: %v", err)

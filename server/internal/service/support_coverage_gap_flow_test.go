@@ -187,11 +187,11 @@ func TestCoverageDuplicateCheckSettlesSuggestionsWithJudge(t *testing.T) {
 	tests := []struct {
 		name             string
 		match            bool
-		wantMerged       int
+		wantPending      int
 		wantKeptSeparate int
 		wantSourceOpen   bool
 	}{
-		{name: "same need is merged", match: true, wantMerged: 1, wantSourceOpen: false},
+		{name: "same need stays open for review", match: true, wantPending: 1, wantSourceOpen: true},
 		{name: "different need is kept separate", match: false, wantKeptSeparate: 1, wantSourceOpen: true},
 	}
 	for _, tt := range tests {
@@ -200,7 +200,7 @@ func TestCoverageDuplicateCheckSettlesSuggestionsWithJudge(t *testing.T) {
 			repo := repository.NewSupportCoverageRepository(db)
 			judge := &needMatchLLM{match: tt.match}
 			svc := NewSupportCoverageClusterRebuildService(repo, &fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}, {0.8, 0.6, 0}}}, "").
-				SetNeedJudge(judge, nil)
+				SetNeedJudge(judge)
 			ctx := context.Background()
 			now := time.Now()
 			for _, gap := range []model.SupportCoverageGap{
@@ -217,11 +217,11 @@ func TestCoverageDuplicateCheckSettlesSuggestionsWithJudge(t *testing.T) {
 				t.Fatalf("RebuildWorkspace: %v", err)
 			}
 
-			if result.AutoMerged != tt.wantMerged || result.KeptSeparate != tt.wantKeptSeparate {
-				t.Fatalf("merged=%d kept separate=%d, want %d and %d", result.AutoMerged, result.KeptSeparate, tt.wantMerged, tt.wantKeptSeparate)
+			if result.AutoMerged != 0 || result.KeptSeparate != tt.wantKeptSeparate {
+				t.Fatalf("merged=%d kept separate=%d, want %d and %d", result.AutoMerged, result.KeptSeparate, 0, tt.wantKeptSeparate)
 			}
-			if result.SuggestionsCreated != 0 {
-				t.Fatalf("suggestions left for review = %d, want 0", result.SuggestionsCreated)
+			if result.SuggestionsCreated != tt.wantPending {
+				t.Fatalf("suggestions left for review = %d, want %d", result.SuggestionsCreated, tt.wantPending)
 			}
 			var source model.SupportCoverageGap
 			if err := db.First(&source, "id = ?", "gap-password").Error; err != nil {
@@ -235,8 +235,8 @@ func TestCoverageDuplicateCheckSettlesSuggestionsWithJudge(t *testing.T) {
 			if err != nil {
 				t.Fatalf("second RebuildWorkspace: %v", err)
 			}
-			if again.SuggestionsCreated != 0 || judge.calls != 1 {
-				t.Fatalf("second check: pending=%d judge calls=%d, want 0 and 1", again.SuggestionsCreated, judge.calls)
+			if again.SuggestionsCreated != tt.wantPending || judge.calls != 1 {
+				t.Fatalf("second check: pending=%d judge calls=%d, want %d and 1", again.SuggestionsCreated, judge.calls, tt.wantPending)
 			}
 		})
 	}
@@ -247,7 +247,7 @@ func TestCoverageDuplicateCheckLeavesUnsureSuggestionsForReview(t *testing.T) {
 	repo := repository.NewSupportCoverageRepository(db)
 	unsure := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{{Content: `{"match_id":"none","confidence":0.4}`}}}
 	svc := NewSupportCoverageClusterRebuildService(repo, &fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}, {0.8, 0.6, 0}}}, "").
-		SetNeedJudge(unsure, nil)
+		SetNeedJudge(unsure)
 	now := time.Now()
 	for _, gap := range []model.SupportCoverageGap{
 		{ID: "gap-reset", DedupeKey: "reset", Title: "Users cannot reset passwords", EvidenceCount: 3},

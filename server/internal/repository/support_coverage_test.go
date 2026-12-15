@@ -998,6 +998,12 @@ func TestSupportCoverageRepository_MarkGapRejectedSnapshotsReasonAndRejectsClose
 
 func TestSupportCoverageRepository_MergeGaps(t *testing.T) {
 	db := setupSupportCoverageTestDB(t)
+	if err := db.AutoMigrate(&model.SupportImprovementFollow{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE support_coverage_conversation_analyses(id TEXT,workspace_id TEXT,gap_id TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
 	repo := NewSupportCoverageRepository(db)
 	ctx := context.Background()
 	now := time.Now()
@@ -1015,6 +1021,18 @@ func TestSupportCoverageRepository_MergeGaps(t *testing.T) {
 		EvidenceType: "test", CreatedAt: now,
 	})
 
+	thread := "one"
+	for i, gap := range []string{"gap-src", "gap-tgt"} {
+		if err := repo.CreateEvidence(ctx, &model.SupportGapEvidence{ID: fmt.Sprint(i), WorkspaceID: "ws-1", GapID: gap, ConversationID: &thread, EvidenceType: "test", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.SetImprovementFollow(ctx, "ws-1", "reviewer", "gap-src", true, "watch"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO support_coverage_conversation_analyses VALUES('a','ws-1','gap-src')").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := repo.MergeGaps(ctx, "ws-1", "gap-src", "gap-tgt"); err != nil {
 		t.Fatalf("MergeGaps: %v", err)
 	}
@@ -1029,8 +1047,18 @@ func TestSupportCoverageRepository_MergeGaps(t *testing.T) {
 	// Evidence should be moved to target.
 	var evidence []model.SupportGapEvidence
 	db.Where("gap_id = ?", "gap-tgt").Find(&evidence)
-	if len(evidence) != 1 {
-		t.Errorf("expected 1 evidence on target, got %d", len(evidence))
+	if len(evidence) != 3 {
+		t.Errorf("expected all original evidence on target, got %d", len(evidence))
+	}
+	var target model.SupportCoverageGap
+	if err := db.Where("id=?", "gap-tgt").Take(&target).Error; err != nil || target.EvidenceCount != 2 {
+		t.Fatalf("expected one thread plus one signal, got %d, %v", target.EvidenceCount, err)
+	}
+	for _, table := range []string{"support_improvement_follows", "support_coverage_conversation_analyses"} {
+		var n int64
+		if err := db.Table(table).Where("gap_id=?", "gap-tgt").Count(&n).Error; err != nil || n != 1 {
+			t.Fatalf("lost %s: %v / %d", table, err, n)
+		}
 	}
 }
 

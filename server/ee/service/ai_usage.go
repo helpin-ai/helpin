@@ -78,7 +78,7 @@ func (s *AIUsageService) ResolveMeteringContext(input MeteringRequest) (Metering
 			return MeteringContext{}, fmt.Errorf("%w: %v", model.ErrModelUnavailableUnderPricing, err)
 		}
 	}
-	if err := validateAIUsageOperation(input.OperationKey, input.TaskNature, resolved); err != nil {
+	if err := validateAIUsageOperation(input.OperationKey, input.FeatureKey, resolved); err != nil {
 		return MeteringContext{}, err
 	}
 	funding := input.FundingMode
@@ -376,9 +376,21 @@ func (s *AIUsageService) acceptedToolRate(metering MeteringContext, key string) 
 	return 0, false
 }
 
-func validateAIUsageOperation(operationKey, taskNature string, resolved aiusage.ResolvedRoute) error {
+func validateAIUsageOperation(operationKey, featureKey string, resolved aiusage.ResolvedRoute) error {
 	switch strings.ToLower(strings.TrimSpace(operationKey)) {
 	case "":
+		return nil
+	case aiusage.ImprovementAnalyze, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
+		expectedFeature, canonical, route, tier := "coverage_gap_analysis", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1214", aiusage.TierSmall
+		switch strings.ToLower(strings.TrimSpace(operationKey)) {
+		case aiusage.ImprovementAdjudicate:
+			canonical, route, tier = "gpt-6.2-sol", "openai/gpt-6.2-sol", aiusage.TierLarge
+		case aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
+			expectedFeature = "docs_article_generation"
+		}
+		if featureKey != expectedFeature || resolved.Provider != "openrouter" || resolved.CanonicalModel != canonical || resolved.Route != route || resolved.Tier != tier {
+			return fmt.Errorf("%w: %s requires the approved improvement route", model.ErrModelUnavailableUnderPricing, operationKey)
+		}
 		return nil
 	case aiusage.AIUsageOperationSupportGreeting:
 		if resolved.Provider != "openrouter" || resolved.CanonicalModel != "gpt-6-luna" || resolved.Route != "openai/gpt-6-luna" || resolved.Tier != aiusage.TierSmall {

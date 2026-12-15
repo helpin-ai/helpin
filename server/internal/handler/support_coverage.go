@@ -20,6 +20,7 @@ import (
 // SupportCoverageHandler handles docs coverage HTTP endpoints.
 type SupportCoverageHandler struct {
 	ImprovementsPreview SupportImprovementsAccess
+	ImprovementReplay   *service.ImprovementReplay
 	coverageSvc         *service.SupportCoverageService
 	eventSvc            *service.SupportEventService
 	draftSvc            *service.SupportCoverageDraftService

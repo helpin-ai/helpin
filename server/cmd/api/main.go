@@ -1636,7 +1636,7 @@ func main() {
 		SetKnowledgeMatcher(supportCoverageKnowledgeMatcher, docsSpaceRepo, supportContentSourceRepo).
 		SetTemporalClient(temporalClient)
 	supportCoverageDailyAnalyzer.SetJevDecisions(jevProductDecisions)
-	supportCoverageClusterRebuildService.SetNeedJudge(llmProvider, jevProductDecisions)
+	supportCoverageClusterRebuildService.SetNeedJudge(llmProvider)
 	commandService.SetJevDecisions(jevProductDecisions)
 	supportCoverageTraceService := service.NewSupportCoverageRetrievalTraceService(supportCoverageAnalysisRepo)
 	supportEventService := service.NewSupportEventService(supportEventRepo, supportCoverageService).
@@ -2202,6 +2202,7 @@ func main() {
 	improvementsPreview := handler.NewSupportImprovementsAccess(userRepo.GetByID)
 	handlers.Workspace.ImprovementsPreview = improvementsPreview
 	handlers.SupportCoverage.ImprovementsPreview = improvementsPreview
+	handlers.SupportCoverage.ImprovementReplay = service.NewImprovementReplay(supportCoverageRepo, llmProvider)
 
 	// Set support event recorder on DocsHandler after handler creation.
 	handlers.Docs.SetSupportEventRecorder(supportEventRecorder)

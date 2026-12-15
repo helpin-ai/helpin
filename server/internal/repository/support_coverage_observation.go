@@ -59,6 +59,50 @@ func (r *SupportCoverageRepository) ObservationTarget(ctx context.Context, ws, a
 	return r.FindGapByEvidenceSourceKey(ctx, ws, sourceKey)
 }
 
+// CompatibleObservationGaps keeps the same inbox boundary before model I/O
+// and at commit. A moved, deleted, merged or spam source makes a candidate
+// ineligible. Evidence-free signals carry no permission to combine audiences.
+func (r *SupportCoverageRepository) CompatibleObservationGaps(ctx context.Context, ws, thread string, items []model.SupportCoverageGapListItem) ([]model.SupportCoverageGapListItem, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if r.db.Dialector.Name() == "sqlite" && !r.db.Migrator().HasColumn("support_conversations", "mailbox_id") {
+		// Focused in-memory tests have no inbox schema.
+		return items, nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.WorkspaceID == ws {
+			ids = append(ids, item.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var allowed []string
+	err := r.db.WithContext(ctx).Table("support_gap_evidence AS e").
+		Joins("JOIN support_conversations src ON src.workspace_id=e.workspace_id AND src.id=? AND src.merged_into_id IS NULL AND src.status <> ?", thread, model.SupportConversationStatusSpam).
+		Joins("LEFT JOIN support_conversations dest ON dest.workspace_id=e.workspace_id AND dest.id=e.conversation_id AND dest.merged_into_id IS NULL AND dest.status <> ?", model.SupportConversationStatusSpam).
+		Where("e.workspace_id=? AND e.gap_id IN ? AND e.conversation_id IS NOT NULL", ws, ids).
+		Group("e.gap_id").
+		Having("COUNT(*)=SUM(CASE WHEN dest.id IS NOT NULL AND dest.mailbox_id IS NOT DISTINCT FROM src.mailbox_id THEN 1 ELSE 0 END)").
+		Pluck("e.gap_id", &allowed).Error
+	if err != nil {
+		return nil, fmt.Errorf("read coverage inbox scope: %w", err)
+	}
+	byID := make(map[string]bool, len(allowed))
+	for _, id := range allowed {
+		byID[id] = true
+	}
+	out := make([]model.SupportCoverageGapListItem, 0, len(allowed))
+	for _, item := range items {
+		if item.WorkspaceID == ws && byID[item.ID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
 // LinkObservation revalidates the candidate after model I/O. Only writes are
 // serialized. A racing writer causes a fresh shortlist, never a second gap.
 func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w CoverageObservationWrite) (CoverageObservationLink, error) {
@@ -96,7 +140,7 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 		}
 		if tx.Dialector.Name() == "postgres" {
 			var count int64
-			if err := tx.Table("support_conversations").Where("workspace_id = ? AND id = ? AND merged_into_id IS NULL", ws, a.ConversationID).Count(&count).Error; err != nil {
+			if err := tx.Table("support_conversations").Where("workspace_id = ? AND id = ? AND merged_into_id IS NULL AND status <> ?", ws, a.ConversationID, model.SupportConversationStatusSpam).Count(&count).Error; err != nil {
 				return err
 			}
 			if count != 1 {
@@ -123,6 +167,15 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 			Order("created_at ASC, id ASC").Take(&prior).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
+			if !link.Created {
+				candidates, scopeErr := repo.CompatibleObservationGaps(ctx, ws, a.ConversationID, []model.SupportCoverageGapListItem{{SupportCoverageGap: link.Gap}})
+				if scopeErr != nil {
+					return scopeErr
+				}
+				if len(candidates) != 1 {
+					return ErrCoverageCandidatesChanged
+				}
+			}
 			if !link.Created && link.Gap.Status != model.SupportCoverageGapStatusOpen && link.Gap.Status != model.SupportCoverageGapStatusDone {
 				return ErrCoverageCandidatesChanged
 			}
@@ -153,6 +206,11 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 			return err
 		default:
 			e.ID = prior.ID
+			if w.CustomerAt != nil && w.CustomerAt.After(link.Gap.LastSeenAt) {
+				if err := tx.Model(&model.SupportCoverageGap{}).Where("workspace_id=? AND id=?", ws, e.GapID).Update("last_seen_at", *w.CustomerAt).Error; err != nil {
+					return err
+				}
+			}
 		}
 		ids, err := json.Marshal(append([]string{}, w.MessageIDs...))
 		if err != nil {
@@ -168,10 +226,13 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 		// Retain the legacy primary pointer for Coverage Gaps. Additional
 		// issues are joined via the revision table only.
 		if w.IssueKey == "primary" {
+			if stored.GapID != nil && *stored.GapID == e.GapID {
+				return nil
+			}
 			if stored.GapID != nil && *stored.GapID != e.GapID {
 				return ErrCoverageCandidatesChanged
 			}
-			return NewSupportCoverageAnalysisRepository(tx).SetConversationAnalysisGap(ctx, a.ID, e.GapID, a.PrimaryRecommendationType)
+			return NewSupportCoverageAnalysisRepository(tx).SetConversationAnalysisGap(ctx, ws, a.ID, e.GapID, a.PrimaryRecommendationType)
 		}
 		return nil
 	})

@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"time"
 )
 
 const maxCoveragePairAttempts = 4
@@ -107,7 +108,7 @@ func (r *SupportCoverageRepository) ResolveCoveragePair(ctx context.Context, ws,
 		repo := r.WithTx(tx)
 		q := repo.pendingPairs(ctx, ws).Where("id = ?", id)
 		if claim != nil {
-			if claim.LeaseID == nil {
+			if merge || claim.LeaseID == nil {
 				return ErrCoveragePairLeaseLost
 			}
 			q = q.Where("lease_id = ? AND lease_until > ?", *claim.LeaseID, time.Now().UTC())

@@ -8,9 +8,33 @@ import (
 
 	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
+	"github.com/helpin-ai/helpin/server/internal/aiusage"
 )
 
 const defaultAICompletionServiceTier = "standard"
+
+// Version the operations independently of the broad coverage and Docs
+// defaults. A provider failure must not silently change the model under test.
+const (
+	improvementAnalyze    = aiusage.ImprovementAnalyze
+	improvementRefine     = aiusage.ImprovementRefine
+	improvementMatch      = aiusage.ImprovementMatch
+	improvementAdjudicate = aiusage.ImprovementAdjudicate
+	improvementPropose    = aiusage.ImprovementPropose
+	improvementEnrich     = aiusage.ImprovementEnrich
+	improvementFlash      = "deepseek/deepseek-v4.1-flash-1214"
+	improvementSol        = "openai/gpt-6.2-sol"
+)
+
+func improvementPolicy(feature, operation, model string, limit int) AICompletionRoutePolicy {
+	route := AICompletionRoute{Provider: "openrouter", Model: model, ServiceTier: defaultAICompletionServiceTier,
+		ProviderOptions: coverageStrictSchemaProviderOptions, AttemptTimeout: 40 * time.Second}
+	if model == improvementFlash {
+		route.DisableReasoning = true
+		route.ProviderOptions = `{"require_parameters":true,"ignore":["relace/prime"],"max_price":{"prompt":0.1,"completion":0.9}}`
+	}
+	return AICompletionRoutePolicy{FeatureKey: feature, OperationKey: operation, Primary: route, MaximumOutputTokens: limit}
+}
 
 var (
 	glm53FlashExactoRoute = AICompletionRoute{
@@ -94,6 +118,12 @@ func NewAICompletionRouteRegistry(crmConfig CRMCompletionRouteConfig) AICompleti
 		{FeatureKey: BillingFeatureSupportTranslation, Primary: AICompletionRoute{Provider: "openrouter", Model: "openai/gpt-oss-120b", OpenRouterProvider: "cerebras/fp16", ServiceTier: defaultAICompletionServiceTier}, Fallbacks: []AICompletionRoute{openRouterDeepSeekTranslationRoute}, MaximumOutputTokens: 4000},
 		common(BillingFeatureAIRouting, 400),
 		common(BillingFeatureCoverageGapAnalysis, 4000),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAnalyze, improvementFlash, 4000),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementRefine, improvementFlash, 3000),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementMatch, improvementFlash, 2200),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAdjudicate, improvementSol, 3200),
+		improvementPolicy(BillingFeatureDocsArticleGeneration, improvementPropose, improvementFlash, 2000),
+		improvementPolicy(BillingFeatureDocsArticleGeneration, improvementEnrich, improvementFlash, 2000),
 		crm(BillingFeatureCRMSignalDetection, 4096),
 		{
 			FeatureKey: BillingFeatureSupportReplyRewrite,

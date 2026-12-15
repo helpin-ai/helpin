@@ -26,7 +26,12 @@ func (p Policy) Validate() error {
 // ValidateResult rejects malformed choices and distributions at the service
 // boundary, including cached results and alternate provider implementations.
 func ValidateResult(result *Result, questions map[string]Question) error {
-	if result == nil || result.Model != Model || len(result.Answers) != len(questions) || result.InputTokens < 0 || result.OutputTokens < 0 {
+	return ValidateResultVersion(Model, result, questions)
+}
+
+// ValidateResultVersion applies the same checks to cached and fresh results.
+func ValidateResultVersion(version string, result *Result, questions map[string]Question) error {
+	if (version != Model && version != CoverageModel) || result == nil || result.Model != version || len(result.Answers) != len(questions) || result.InputTokens < 0 || result.OutputTokens < 0 {
 		return errors.New("invalid decision result")
 	}
 	for key, question := range questions {

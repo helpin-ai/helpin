@@ -2,6 +2,7 @@ package aiusage
 
 import (
 	"context"
+
 	sdk "github.com/helpin-ai/agent-runtime-go"
 )
 
@@ -52,6 +53,16 @@ type MeteringContext struct {
 
 // AIUsageOperationMediaEnrichment identifies the separately governed media pass.
 const AIUsageOperationMediaEnrichment = "media_enrichment"
+
+// Improvement operations are separate from the shared support and Docs defaults.
+const (
+	ImprovementAnalyze    = "improvement_analyze_v1"
+	ImprovementRefine     = "improvement_refine_v1"
+	ImprovementMatch      = "improvement_match_v1"
+	ImprovementAdjudicate = "improvement_adjudicate_v1"
+	ImprovementPropose    = "improvement_propose_v1"
+	ImprovementEnrich     = "improvement_enrich_v1"
+)
 
 // AIUsageOperationSupportGreeting identifies a bounded first-greeting reply.
 const AIUsageOperationSupportGreeting = "initial_greeting"

@@ -425,6 +425,7 @@
 /api/support/email/image-proxy
 /api/support/imports
 /api/support/improvements/
+/api/support/improvements/replay
 /api/support/improvements/{gapId}
 /api/support/inbox/attachments/policy
 /api/support/inbox/canned-responses

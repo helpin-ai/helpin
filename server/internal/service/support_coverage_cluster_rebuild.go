@@ -20,7 +20,7 @@ const (
 	coverageClusterRebuildLimit           = 1000
 	coverageMergeSettleLimit              = 300
 	coverageClusterEmbeddingSuggest       = 0.72
-	coverageClusterEmbeddingAutoMerge     = 0.88
+	coverageClusterEmbeddingResurface     = 0.88
 	coverageClusterCreationDedupeLimit    = 200
 	coverageClusterDecisionResurfaceDelta = 0.05
 )
@@ -120,12 +120,11 @@ func NewSupportCoverageClusterRebuildService(coverageRepo *repository.SupportCov
 	}
 }
 
-// SetNeedJudge lets the duplicate check settle merge suggestions itself: a pair
-// judged the same need is merged and a pair judged different is kept separate.
-// Only pairs the judge is unsure about stay for a person.
-func (s *SupportCoverageClusterRebuildService) SetNeedJudge(llmProvider llm.Provider, jev *JevDecisionService) *SupportCoverageClusterRebuildService {
-	if s != nil && (llmProvider != nil || jev != nil) {
-		s.judge = &coverageNeedJudge{llmProvider: llmProvider, jev: jev}
+// SetNeedJudge enables a bounded pass over pending suggestions. A positive
+// model verdict always requires review before any existing records are moved.
+func (s *SupportCoverageClusterRebuildService) SetNeedJudge(llmProvider llm.Provider) *SupportCoverageClusterRebuildService {
+	if s != nil && llmProvider != nil {
+		s.judge = &coverageNeedJudge{llmProvider: llmProvider}
 	}
 	return s
 }
@@ -243,32 +242,11 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 			score: pair.score,
 		})
 	}
-	groups := map[int][]int{}
-	for i := range candidates {
-		groups[uf.find(i)] = append(groups[uf.find(i)], i)
-	}
-	merged := map[string]bool{}
-	for _, group := range groups {
-		if len(group) < 2 {
-			continue
-		}
-		result.ClustersFound++
-		primaryIndex := coverageClusterPrimaryIndex(group, candidates)
-		primary := candidates[primaryIndex].Gap
-		for _, idx := range group {
-			if idx == primaryIndex || merged[candidates[idx].Gap.ID] {
-				continue
-			}
-			duplicate := candidates[idx].Gap
-			directScore := coverageClusterBestPairScore(primaryIndex, idx, pairs)
-			if directScore >= coverageClusterAutoMergeThresholdFor(candidates[primaryIndex], candidates[idx]) && coverageClusterAutoMergeAllowed(primary, duplicate) {
-				if err := s.coverageRepo.MergeGaps(ctx, workspaceID, duplicate.ID, primary.ID); err != nil {
-					result.Skipped++
-					continue
-				}
-				merged[duplicate.ID] = true
-				result.AutoMerged++
-			}
+	// A shared article, an identical need and a high score are retrieval
+	// signals. None of these authorizes a merge of existing improvements.
+	for _, group := range members {
+		if len(group) > 1 {
+			result.ClustersFound++
 		}
 	}
 
@@ -279,9 +257,6 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 	for _, pair := range acceptedPairs {
 		left := candidates[pair.left].Gap
 		right := candidates[pair.right].Gap
-		if merged[left.ID] || merged[right.ID] {
-			continue
-		}
 		target, source := chooseCoverageClusterPrimary(left, right)
 		reason := coverageClusterReason(pair.score, target, source)
 		metadata, _ := json.Marshal(map[string]any{
@@ -356,7 +331,7 @@ func (s *SupportCoverageClusterRebuildService) ProcessPendingPairs(ctx context.C
 		}
 		result.Queue.Attempted++
 		verdict, err := s.judgePair(budget, workspaceID, pair)
-		if err != nil || !verdict.Decided {
+		if err != nil || !verdict.Decided || verdict.MatchID != "" {
 			technical := err != nil
 			if technical {
 				result.Queue.Failed++
@@ -371,8 +346,7 @@ func (s *SupportCoverageClusterRebuildService) ProcessPendingPairs(ctx context.C
 			}
 			continue
 		}
-		merge := verdict.MatchID == pair.TargetGapID
-		if err := s.coverageRepo.ResolveCoveragePair(ctx, workspaceID, pair.ID, "", pair, merge); err != nil {
+		if err := s.coverageRepo.ResolveCoveragePair(ctx, workspaceID, pair.ID, "", pair, false); err != nil {
 			if errors.Is(err, repository.ErrCoveragePairLeaseLost) {
 				result.Queue.Stale++
 				continue
@@ -380,11 +354,7 @@ func (s *SupportCoverageClusterRebuildService) ProcessPendingPairs(ctx context.C
 			return result, err
 		}
 		result.Queue.Decided++
-		if merge {
-			result.AutoMerged++
-		} else {
-			result.KeptSeparate++
-		}
+		result.KeptSeparate++
 	}
 	remaining, err := s.coverageRepo.CountReadyPairs(ctx, workspaceID)
 	if err != nil {
@@ -546,8 +516,8 @@ func coverageClusterDecisionIsStale(decision model.SupportCoverageGapPairDecisio
 	if score >= decision.SimilarityAtDecision+coverageClusterDecisionResurfaceDelta {
 		return true
 	}
-	autoThreshold := coverageClusterAutoMergeThresholdFor(a, b)
-	return score >= autoThreshold && decision.SimilarityAtDecision < autoThreshold
+	resurfaceThreshold := coverageClusterResurfaceThresholdFor(a, b)
+	return score >= resurfaceThreshold && decision.SimilarityAtDecision < resurfaceThreshold
 }
 
 func coverageClusterAddCannotLink(cannotLink map[string]map[string]bool, leftID, rightID string) {
@@ -585,19 +555,6 @@ func coverageClusterCanUnion(leftMembers, rightMembers []int, candidates []cover
 	return true
 }
 
-func coverageClusterStrongTargetMatch(a, b model.SupportCoverageGapListItem) bool {
-	return a.RelatedArticleID != nil && b.RelatedArticleID != nil && *a.RelatedArticleID == *b.RelatedArticleID
-}
-
-func coverageClusterAutoMergeAllowed(a, b model.SupportCoverageGapListItem) bool {
-	if coverageClusterStrongTargetMatch(a, b) {
-		return true
-	}
-	aNeed := normalizeForCluster(a.CustomerNeedText)
-	bNeed := normalizeForCluster(b.CustomerNeedText)
-	return aNeed != "" && aNeed == bNeed
-}
-
 func coverageDisplayGapKind(kind string) string {
 	if kind == "policy" {
 		return "action"
@@ -627,9 +584,9 @@ func coverageClusterSuggestThresholdFor(a, b coverageClusterCandidate) float64 {
 	return 1.01
 }
 
-func coverageClusterAutoMergeThresholdFor(a, b coverageClusterCandidate) float64 {
+func coverageClusterResurfaceThresholdFor(a, b coverageClusterCandidate) float64 {
 	if coverageClusterUsesEmbeddings(a, b) {
-		return coverageClusterEmbeddingAutoMerge
+		return coverageClusterEmbeddingResurface
 	}
 	return 1.01
 }
@@ -647,7 +604,7 @@ func coverageClusterRunMetadata(summary coverageClusterEmbeddingSummary, progres
 		"embeddings_created":        summary.created,
 		"missing_embeddings":        summary.missing,
 		"vector_candidates_scanned": summary.candidatesUsed,
-		"auto_merge_policy":         "strict-v1",
+		"auto_merge_policy":         "review-required",
 	}
 	if len(progress) > 0 {
 		payload["queue"] = progress[0]
@@ -670,31 +627,6 @@ func chooseCoverageClusterPrimary(a, b model.SupportCoverageGapListItem) (model.
 		return b, a
 	}
 	return a, b
-}
-
-func coverageClusterPrimaryIndex(group []int, candidates []coverageClusterCandidate) int {
-	primaryIndex := group[0]
-	for _, idx := range group[1:] {
-		current := candidates[primaryIndex].Gap
-		next := candidates[idx].Gap
-		primary, _ := chooseCoverageClusterPrimary(current, next)
-		if primary.ID == next.ID {
-			primaryIndex = idx
-		}
-	}
-	return primaryIndex
-}
-
-func coverageClusterBestPairScore(a, b int, pairs []coverageClusterScoredPair) float64 {
-	best := 0.0
-	for _, pair := range pairs {
-		if (pair.left == a && pair.right == b) || (pair.left == b && pair.right == a) {
-			if pair.score > best {
-				best = pair.score
-			}
-		}
-	}
-	return best
 }
 
 func coverageClusterReason(score float64, a, b model.SupportCoverageGapListItem) string {

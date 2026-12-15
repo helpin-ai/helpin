@@ -27,7 +27,10 @@ type conversationScriptedLLM struct {
 	failing map[string]bool
 }
 
-func (f *conversationScriptedLLM) ChatCompletion(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	if req.SystemPrompt == coverageNeedMatchSystemPrompt {
+		return (&needMatchLLM{match: true}).ChatCompletion(ctx, req)
+	}
 	var input struct {
 		ConversationID string `json:"conversation_id"`
 	}
@@ -267,7 +270,7 @@ func (titleCoverageEmbeddings) CreateEmbeddings(_ context.Context, req llm.Embed
 	return &llm.EmbeddingResponse{Vectors: vectors}, nil
 }
 
-func TestCoverageDuplicateCheckPostgresMergesJudgedDuplicates(t *testing.T) {
+func TestCoverageDuplicateCheckPostgresMergesOnlyAfterReview(t *testing.T) {
 	db := openCoverageRunPostgres(t)
 	ctx := context.Background()
 	workspaceID := uuid.NewString()
@@ -287,22 +290,29 @@ func TestCoverageDuplicateCheckPostgresMergesJudgedDuplicates(t *testing.T) {
 	}
 	judge := &needMatchLLM{match: true}
 	checker := NewSupportCoverageClusterRebuildService(repository.NewSupportCoverageRepository(db), titleCoverageEmbeddings{}, "").
-		SetNeedJudge(judge, nil)
+		SetNeedJudge(judge)
 
 	result, err := checker.RebuildWorkspace(ctx, workspaceID)
 
 	if err != nil {
 		t.Fatalf("RebuildWorkspace: %v", err)
 	}
-	if result.AutoMerged != 1 || result.SuggestionsCreated != 0 || judge.calls != 1 {
-		t.Fatalf("result = %+v, judge calls = %d; want one judged merge and nothing left", result, judge.calls)
+	if result.AutoMerged != 0 || result.SuggestionsCreated != 1 || judge.calls != 1 {
+		t.Fatalf("result = %+v, judge calls = %d; want review only", result, judge.calls)
+	}
+	pairs, err := checker.ListMergeSuggestionsForGap(ctx, workspaceID, source)
+	if err != nil || len(pairs) != 1 || !pairs[0].ReviewRequired {
+		t.Fatalf("expected a deferred suggestion: %v / %+v", err, pairs)
+	}
+	if err := checker.ApplyMergeSuggestion(ctx, workspaceID, pairs[0].ID, uuid.NewString()); err != nil {
+		t.Fatal(err)
 	}
 	var status string
 	if err := db.Raw(`SELECT status FROM support_coverage_gaps WHERE id = ?`, source).Scan(&status).Error; err != nil {
 		t.Fatal(err)
 	}
 	if status == model.SupportCoverageGapStatusOpen {
-		t.Fatal("judged duplicate should no longer be open")
+		t.Fatal("reviewed duplicate should no longer be open")
 	}
 }
 
