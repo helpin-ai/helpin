@@ -11,7 +11,7 @@ import { withDockReadDeadline } from './dockReadDeadline';
 import { isDockNetworkAvailable } from './useDockNetworkActivity';
 
 type ListKind = 'chats' | 'runs';
-type Activity = { active: boolean; open: boolean };
+type Activity = { active: boolean; open: boolean; showChatStatus: boolean };
 type RosterState = {
   runs: DockRunSummary[];
   runsLoading: boolean;
@@ -42,6 +42,7 @@ class DockRosterOwner {
   private revisions = { chats: 0, runs: 0 };
   private loadedPages = { chats: false, runs: false };
   private started = false;
+  private chatsStarted = false;
   private activated = false;
   private disposeEvents?: () => void;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -92,11 +93,16 @@ class DockRosterOwner {
       this.requests.clear();
       this.followups = {};
       this.started = false;
+      this.chatsStarted = false;
       this.revisions.chats += 1;
       this.revisions.runs += 1;
       if (owners.get(this.key) === this) owners.delete(this.key);
     };
   };
+
+  private needsChats() {
+    return this.chatsStarted || [...this.activities.values()].some(entry => entry.active && (entry.open || entry.showChatStatus));
+  }
 
   setActivity(token: symbol, activity: Activity) {
     const previous = this.activities.get(token);
@@ -114,9 +120,12 @@ class DockRosterOwner {
     if (!this.started) {
       this.started = true;
       void this.read('runs');
-      void this.read('chats');
     } else if (previous && ((!previous.active && activity.active) || (!previous.open && activity.open))) {
-      this.schedule('runs', 'chats');
+      if (this.chatsStarted) this.schedule('runs', 'chats');
+      else this.schedule('runs');
+    }
+    if (!this.chatsStarted && this.needsChats()) {
+      void this.read('chats');
     }
   }
   removeActivity(token: symbol) { this.activities.delete(token); }
@@ -142,6 +151,8 @@ class DockRosterOwner {
         } else { this.pending.add('runs'); this.pending.add('chats'); }
       }
       this.pendingRunUpdates.clear();
+      // Until history is needed, reconcile live activity through the run indicators.
+      if (!this.needsChats() && this.pending.delete('chats')) this.pending.add('runs');
       const pending = [...this.pending];
       this.pending.clear();
       pending.forEach((kind) => { void this.refreshFresh(kind, true, true); });
@@ -228,6 +239,7 @@ class DockRosterOwner {
     const requestKey = `${kind}:${cursor ?? ''}`;
     const existing = this.requests.get(requestKey);
     if (existing) return existing;
+    if (kind === 'chats') this.chatsStarted = true;
     if (!cursor) this.revisions[kind] += 1;
     const revision = this.revisions[kind];
     const controller = new AbortController();
@@ -272,6 +284,10 @@ class DockRosterOwner {
           }
           const current = this.state.runs;
           const incoming = (result.data.runs ?? []).filter((summary) => !this.archivedChatIds.has(summary.run.dock_chat_id ?? ''));
+          // A linked run can change the minimized avatar before a chat is selected.
+          if (!this.chatsStarted && incoming.some(({ run }) => run.dock_chat_id && ['queued', 'running', 'failed'].includes(run.status))) {
+            void this.read('chats');
+          }
           const known = new Set(current.map((summary) => summary.run.id));
           const incomingIds = new Set(incoming.map((summary) => summary.run.id));
           this.publish({
@@ -370,7 +386,7 @@ class DockRosterOwner {
 const subscribeEmpty = () => () => {};
 const getEmptySnapshot = () => emptyState;
 
-export function useDockRoster(workspaceId: string | undefined, userId: string | undefined, active: boolean, open: boolean) {
+export function useDockRoster(workspaceId: string | undefined, userId: string | undefined, active: boolean, open: boolean, showChatStatus = false) {
   const token = useRef(Symbol('dock-roster-consumer'));
   const owner = useMemo(() => {
     if (!workspaceId || !userId) return null;
@@ -381,8 +397,8 @@ export function useDockRoster(workspaceId: string | undefined, userId: string | 
   }, [workspaceId, userId]);
   const state = useSyncExternalStore(owner?.subscribe ?? subscribeEmpty, owner?.getSnapshot ?? getEmptySnapshot);
   useEffect(() => {
-    owner?.setActivity(token.current, { active, open });
-  }, [owner, active, open]);
+    owner?.setActivity(token.current, { active, open, showChatStatus });
+  }, [owner, active, open, showChatStatus]);
   useEffect(() => {
     const id = token.current;
     return () => owner?.removeActivity(id);

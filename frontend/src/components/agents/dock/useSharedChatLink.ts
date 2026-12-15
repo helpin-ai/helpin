@@ -19,6 +19,13 @@ export function useSharedChatLink(workspaceId: string | undefined, enabled: bool
   }, [workspaceId]);
 
   useEffect(() => {
+    // A direct link is an explicit open request, even before history loads.
+    if (enabled && workspaceId && target && !ready && !boundWorkspace.current) {
+      useDockStore.getState().setCollapsed(false);
+    }
+  }, [enabled, workspaceId, target, ready]);
+
+  useEffect(() => {
     if (!enabled || !workspaceId || !target || !ready) return;
     if (boundWorkspace.current && boundWorkspace.current !== workspaceId) {
       setTarget(null);

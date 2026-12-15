@@ -12,7 +12,8 @@ vi.mock('@/lib/services/supportAttachmentService', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/services/supportAttachmentService')>(),
   supportAttachmentService: { discardDraft: mocks.discard },
 }));
-vi.mock('@/hooks/queries/useCRM', () => ({ useContacts: () => ({}) }));
+const lookup = vi.hoisted(() => vi.fn(() => ({})));
+vi.mock('@/hooks/queries/useCRM', () => ({ useContacts: lookup }));
 vi.mock('@/hooks/queries/useSupport', () => ({
   useInboxScopes: () => ({}),
   useSupportTags: () => ({ data: mocks.empty }),
@@ -59,6 +60,12 @@ describe('manual conversation attachments', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+  it('looks up contacts only while a nonempty recipient search is open', () => {
+    expect(lookup).toHaveBeenNthCalledWith(1, '', expect.anything());
+    expect(lookup).toHaveBeenLastCalledWith('workspace', expect.objectContaining({ search: 'customer@example.com' }));
+    typeInto('[placeholder="Search contacts or enter email"]', '  ');
+    expect(lookup).toHaveBeenLastCalledWith('', expect.anything());
   });
   it('sends an attachment-only first message after unfinished files are removed', async () => {
     let finish!: (value: { id: string }) => void;

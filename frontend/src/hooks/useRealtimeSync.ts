@@ -410,6 +410,8 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
       if (event.actor_id && event.actor_id === selfIdRef.current) {
         return
       }
+      // Refresh counts on the next picker open, without reloading the space tree.
+      queryClient.invalidateQueries({ queryKey: queryKeys.docs.spaces(workspaceId), exact: true, refetchType: 'none' })
       queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(workspaceId, event.entity_id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.docs.documents(workspaceId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.docs.content(workspaceId, event.entity_id) })

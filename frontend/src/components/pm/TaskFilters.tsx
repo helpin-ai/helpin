@@ -64,6 +64,8 @@ function normalizeHexColor(color?: string | null): string | undefined {
 
 interface FilterContextValue {
   workspaceId: string;
+  setMenuOpen: (open: boolean) => void;
+  loadingOptions: boolean;
   filterState: FilterState;
   definitions: FilterDefinition[];
   assignableMembers: AssignableMember[];
@@ -117,10 +119,19 @@ export function TaskFilterProvider({
 }: TaskFilterProviderProps) {
   const [filterState, setFilterState] = useState<FilterState>({});
   const internalChangeRef = useRef(false);
-  const { data: contactsRes } = useContacts(workspaceId, { page: 1, per_page: 100 });
-  const { data: companiesRes } = useCompanies(workspaceId, { page: 1, per_page: 100 });
-  const { data: dealsRes } = useDeals(workspaceId, { page: 1, per_page: 100 });
-  const { data: conversationsRes } = useConversations(workspaceId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Saved filters and visible pills still need their labels with the menu closed.
+  const optionsWorkspace = (key: FilterKey) =>
+    (menuOpen || filterState[key] !== undefined) && !excludedKeys?.includes(key) ? workspaceId : '';
+  const { data: contactsRes, isLoading: loadingContacts } = useContacts(optionsWorkspace('contact_id'), { page: 1, per_page: 100 });
+  const { data: companiesRes, isLoading: loadingCompanies } = useCompanies(optionsWorkspace('company_id'), { page: 1, per_page: 100 });
+  const { data: dealsRes, isLoading: loadingDeals } = useDeals(optionsWorkspace('deal_id'), { page: 1, per_page: 100 });
+  const { data: conversationsRes, isLoading: loadingConversations } = useConversations(optionsWorkspace('support_conversation_id'));
+  // Keep the trigger usable when every other field is already a visible pill.
+  const deferredFields: FilterKey[] = ['contact_id', 'company_id', 'deal_id', 'support_conversation_id'];
+  const loadingOptions = menuOpen
+    ? loadingContacts || loadingCompanies || loadingDeals || loadingConversations
+    : deferredFields.some(key => !excludedKeys?.includes(key) && filterState[key] === undefined);
 
   // Hydrate internal filter state from external filters (e.g. when a view is applied).
   // Skip when the change originated from user interaction with filter pills.
@@ -311,6 +322,8 @@ export function TaskFilterProvider({
 
   const value = useMemo<FilterContextValue>(() => ({
     workspaceId,
+    setMenuOpen,
+    loadingOptions,
     filterState,
     definitions,
     assignableMembers,
@@ -323,7 +336,7 @@ export function TaskFilterProvider({
     handleToggle,
     handleRemove,
     handleClearAll,
-  }), [workspaceId, filterState, definitions, assignableMembers, activeTeamId, userMemberships, activeKeys, visibleKeys, handleAdd, handleToggle, handleRemove, handleClearAll]);
+  }), [workspaceId, loadingOptions, filterState, definitions, assignableMembers, activeTeamId, userMemberships, activeKeys, visibleKeys, handleAdd, handleToggle, handleRemove, handleClearAll]);
 
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;
 }
@@ -331,13 +344,15 @@ export function TaskFilterProvider({
 // ── Trigger button (goes in the header row) ────────────────────────
 
 export function TaskFilterTrigger() {
-  const { definitions, filterState, visibleKeys, activeCount, handleAdd, handleToggle } = useFilterContext();
+  const { definitions, filterState, visibleKeys, activeCount, handleAdd, handleToggle, setMenuOpen, loadingOptions } = useFilterContext();
   return (
     <PMFilterTrigger
       definitions={definitions}
       values={filterState}
       visibleKeys={visibleKeys}
       activeCount={activeCount}
+      onOpenChange={setMenuOpen}
+      loadingOptions={loadingOptions}
       onAdd={handleAdd}
       onToggle={handleToggle}
     />

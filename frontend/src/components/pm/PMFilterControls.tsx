@@ -246,6 +246,8 @@ export function PMFilterTrigger<K extends string>({
   values,
   visibleKeys,
   activeCount,
+  onOpenChange,
+  loadingOptions,
   onAdd,
   onToggle,
 }: {
@@ -253,6 +255,8 @@ export function PMFilterTrigger<K extends string>({
   values: PMFilterValues<K>;
   visibleKeys: Set<K>;
   activeCount: number;
+  onOpenChange?: (open: boolean) => void;
+  loadingOptions?: boolean;
   onAdd: (key: K) => void;
   onToggle: (key: K, value: string) => void;
 }) {
@@ -265,10 +269,11 @@ export function PMFilterTrigger<K extends string>({
   const selectedDefinition = selectedKey
     ? definitions.find((definition) => definition.key === selectedKey)
     : undefined;
-  const canChooseFilter = available.length > 0 || Boolean(selectedDefinition);
+  const canChooseFilter = open || loadingOptions || available.length > 0 || Boolean(selectedDefinition);
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
+    onOpenChange?.(nextOpen);
     if (!nextOpen) setSelectedKey(null);
   };
 
@@ -354,8 +359,7 @@ export function PMFilterTrigger<K extends string>({
                     onSelect={() => {
                       onToggle(selectedDefinition.key, option.value);
                       if (selectedDefinition.singleSelect) {
-                        setOpen(false);
-                        setSelectedKey(null);
+                        handleOpenChange(false);
                       }
                     }}
                   >
@@ -377,7 +381,9 @@ export function PMFilterTrigger<K extends string>({
           </QuietDropdownOptions>
         ) : (
           <QuietDropdownOptions key="fields" searchPlaceholder="Filter by...">
-            <QuietDropdownEmpty>No filters.</QuietDropdownEmpty>
+            {loadingOptions
+              ? <div role="status" className="px-3 py-2 text-muted-foreground">Loading more filters…</div>
+              : <QuietDropdownEmpty>No filters.</QuietDropdownEmpty>}
             {groupDefinitions(available).map(([group, entries]) => (
               <QuietDropdownGroup key={group || '__filters__'} heading={group || undefined}>
                 {entries.map((definition) => (
@@ -389,7 +395,7 @@ export function PMFilterTrigger<K extends string>({
                       onAdd(definition.key);
                       // Number and date filters are completed in their pill, not a value list.
                       if (isConditionFilter(definition)) {
-                        setOpen(false);
+                        handleOpenChange(false);
                         return;
                       }
                       setSelectedKey(definition.key);

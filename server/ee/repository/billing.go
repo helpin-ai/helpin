@@ -100,20 +100,21 @@ func (r *BillingRepository) UpdateOpenAIUsageControls(ctx context.Context, perio
 	if period == nil {
 		return nil
 	}
-	updates := map[string]any{}
-	if enforcementMode != period.EnforcementMode {
-		updates["enforcement_mode"] = enforcementMode
-	}
-	if allowanceMicrousd > period.AllowanceMicrousd {
-		updates["allowance_microusd"] = allowanceMicrousd
-	}
-	if len(updates) == 0 {
+	increaseAllowance := allowanceMicrousd > period.AllowanceMicrousd
+	if !increaseAllowance && period.EnforcementMode == enforcementMode {
 		return nil
 	}
-	if err := r.db.WithContext(ctx).Model(&model.AIUsagePeriod{}).Where("id = ? AND status = ?", period.ID, model.AIUsagePeriodOpen).Updates(updates).Error; err != nil {
+
+	updates := map[string]any{"enforcement_mode": enforcementMode}
+	if increaseAllowance {
+		updates["allowance_microusd"] = allowanceMicrousd
+	}
+	if err := r.db.WithContext(ctx).Model(&model.AIUsagePeriod{}).
+		Where("id = ? AND status = ?", period.ID, model.AIUsagePeriodOpen).
+		Updates(updates).Error; err != nil {
 		return err
 	}
-	if allowanceMicrousd > period.AllowanceMicrousd {
+	if increaseAllowance {
 		period.AllowanceMicrousd = allowanceMicrousd
 	}
 	period.EnforcementMode = enforcementMode

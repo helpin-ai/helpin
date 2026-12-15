@@ -7,19 +7,6 @@ import type { Permission, WorkspaceAccess, WorkspaceMember, WorkspaceModule } fr
 import { useAuthStore } from '@/stores/authStore'
 
 /**
- * useSession fetches the legacy my-membership endpoint.
- * Kept for backward compatibility — prefer useWorkspaceAccess for new code.
- */
-export function useSession(wsId: string, options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: queryKeys.workspaces.session(wsId),
-    queryFn: async () => unwrap(await workspacesService.getMyMembership(wsId)),
-    enabled: !!wsId && (options?.enabled ?? true),
-    staleTime: 5 * 60_000,
-  })
-}
-
-/**
  * useWorkspaceAccess fetches the /me endpoint which returns
  * membership, effective permissions, and team memberships.
  * This is the canonical source of truth for frontend access control.

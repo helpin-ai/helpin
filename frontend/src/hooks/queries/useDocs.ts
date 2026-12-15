@@ -299,12 +299,19 @@ export function useDocsDocument(wsId: string, docId: string) {
   })
 }
 
+// Counts are only needed in the picker. Refresh its list on the next open,
+// without refetching space details, collections or editor data after a write.
+function markSpaceCountsStale(qc: ReturnType<typeof useQueryClient>, wsId: string) {
+  qc.invalidateQueries({ queryKey: queryKeys.docs.spaces(wsId), exact: true, refetchType: 'none' })
+}
+
 export function useCreateDocsDocument(wsId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (data: CreateDocsDocumentRequest) =>
       unwrap(await docsService.createDocument(wsId, data)),
     onSuccess: () => {
+      markSpaceCountsStale(qc, wsId)
       qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
     },
   })
@@ -341,6 +348,7 @@ export function useDuplicateDocsDocument(wsId: string) {
       return unwrap(await docsService.getDocument(wsId, duplicatedDoc.id))
     },
     onSuccess: (duplicatedDoc) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, duplicatedDoc.id), duplicatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {
@@ -381,6 +389,7 @@ export function useDeleteDocsDocument(wsId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await docsService.deleteDocument(wsId, id)),
     onSuccess: () => {
+      markSpaceCountsStale(qc, wsId)
       qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
     },
   })
@@ -391,6 +400,7 @@ export function useRestoreDocsDocument(wsId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await docsService.restoreDocument(wsId, id)),
     onSuccess: () => {
+      markSpaceCountsStale(qc, wsId)
       qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
     },
   })
@@ -401,6 +411,7 @@ export function useArchiveDocsDocument(wsId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await docsService.archiveDocument(wsId, id)),
     onSuccess: (updatedDoc, id) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, id), updatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {
@@ -418,6 +429,7 @@ export function useUnarchiveDocsDocument(wsId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await docsService.unarchiveDocument(wsId, id)),
     onSuccess: (updatedDoc, id) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, id), updatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {
@@ -436,6 +448,7 @@ export function useMoveDocsDocument(wsId: string) {
     mutationFn: async ({ id, ...data }: MoveDocsDocumentRequest & { id: string }) =>
       unwrap(await docsService.moveDocument(wsId, id, data)),
     onSuccess: (updatedDoc, { id }) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, id), updatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {
@@ -454,6 +467,7 @@ export function usePublishDocsDocument(wsId: string) {
     mutationFn: async ({ id, slug, published_content }: { id: string; slug?: string; published_content?: unknown }) =>
       unwrap(await docsService.publishDocument(wsId, id, { slug, published_content })),
     onSuccess: (updatedDoc, { id }) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, id), updatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {
@@ -471,6 +485,7 @@ export function useUnpublishDocsDocument(wsId: string) {
   return useMutation({
     mutationFn: async (id: string) => unwrap(await docsService.unpublishDocument(wsId, id)),
     onSuccess: (updatedDoc, id) => {
+      markSpaceCountsStale(qc, wsId)
       qc.setQueryData(queryKeys.docs.document(wsId, id), updatedDoc)
       qc.invalidateQueries({
         predicate: (query) => {

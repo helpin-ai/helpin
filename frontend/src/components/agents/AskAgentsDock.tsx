@@ -137,11 +137,14 @@ export function AskAgentsDock({
     if (!embedded) setGlobalActiveRunId(runId);
   }, [embedded, setGlobalActiveRunId]);
   const workspaceId = workspace?.id;
+  // Support hides the global trigger but shows the associated chat status in
+  // its reply composer. A restored chat also supplies the minimized avatar.
+  const showChatStatus = hideCollapsedTrigger || !!globalActiveChatId;
   const {
     runs: rosterRuns, runsLoading, chatsLoading, runsError, chatsError,
     nextChatCursor, loadingMoreChats, nextRunCursor, loadingMoreRuns,
     refreshRuns, refreshChats, loadMoreRuns, loadMoreChats, updateChatRunStatus, invalidateChats, archiveChat,
-  } = useDockRoster(workspaceId, currentUserId, active, active && (embedded || !collapsed));
+  } = useDockRoster(workspaceId, currentUserId, active, active && (embedded || !collapsed), showChatStatus);
   const pins = useDockPins(workspaceId, currentUserId, active && !embedded && !collapsed);
   const runs = useMemo(() => [...rosterRuns, ...pins.runs.filter(pin => !rosterRuns.some(row => row.run.id === pin.run.id))], [rosterRuns, pins.runs]);
   const pinnedChatIds = useMemo(() => pins.chats.map(chat => chat.id), [pins.chats]);
@@ -163,7 +166,7 @@ export function AskAgentsDock({
     runId: string | null;
     rosterRunId: string | null;
   } | null>(null);
-  const [draftChat, setDraftChat] = useState(false);
+  const [draftIntent, setDraftChat] = useState<boolean | 'if-empty'>(false);
   const [draftIdentity, setDraftIdentity] = useState({ generation: 0, chatId: null as string | null });
   const [associatedChatError, setAssociatedChatError] = useState<{ associationKey: string; message: string } | null>(null);
   const [associatedChatRetry, setAssociatedChatRetry] = useState(0);
@@ -213,6 +216,12 @@ export function AskAgentsDock({
     return withPins.filter(chat => pinnedChatIds.includes(chat.id) || chat.id === activeChatId || chat.title.trim() !== '' || chat.last_message_at != null);
   }, [activeChatId, chats, sharedChatLink.chat, pins.chats, pinnedChatIds]);
   const activeChat = sharedChatLink.pending || sharedChatLink.error ? null : visibleChats.find((chat) => chat.id === activeChatId) ?? null;
+  // Resolve the shortcut once. Later history updates must not replace an
+  // unsent draft or switch an existing conversation back to draft mode.
+  if (draftIntent === 'if-empty' && !chatsLoading && !pins.loading) {
+    setDraftChat(visibleChats.length === 0);
+  }
+  const draftChat = draftIntent === true;
   const chatViewKey = !embedded && (draftChat || (!!activeChat && activeChat.id === draftIdentity.chatId))
     ? `global:draft:${draftIdentity.generation}`
     : draftChat
@@ -452,7 +461,7 @@ export function AskAgentsDock({
       }
     }
     panelRef.current.querySelector<HTMLElement>('[data-dock-header]')?.focus();
-  }, [activeChatId, activeRunId, collapsed, embedded, tab]);
+  }, [activeChatId, activeRunId, collapsed, draftChat, embedded, tab]);
 
   useEffect(() => {
     if (embedded || hiddenByModal) return;
@@ -463,7 +472,10 @@ export function AskAgentsDock({
       if (event.key === '/' && !editable && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         openDock('chats', 'composer');
-        if (!useDockStore.getState().activeChatId) void newChat();
+        if (!useDockStore.getState().activeChatId) {
+          if (chatsLoading || pins.loading) setDraftChat('if-empty');
+          else newChat();
+        }
       } else if (event.key.toLowerCase() === 'n' && !collapsed && !editable && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         void newChat();
@@ -474,7 +486,7 @@ export function AskAgentsDock({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [closeDock, collapsed, embedded, hiddenByModal, newChat, openDock]);
+  }, [closeDock, collapsed, embedded, hiddenByModal, newChat, openDock, chatsLoading, pins.loading]);
 
   useEffect(() => {
     if (embedded || collapsed || hiddenByModal) return;
@@ -749,7 +761,7 @@ export function AskAgentsDock({
                 }}
                 onUpdateVisibility={updateChatVisibility}
               />
-              {sharedChatLink.pending ? <DockChatLoadingPane /> : sharedChatLink.error ? <DockChatErrorPane message={sharedChatLink.error} onRetry={sharedChatLink.retry} /> : tab === 'agents' ? (
+              {sharedChatLink.pending || (tab === 'chats' && chatsLoading && !activeChat && !draftChat) ? <DockChatLoadingPane /> : sharedChatLink.error ? <DockChatErrorPane message={sharedChatLink.error} onRetry={sharedChatLink.retry} /> : tab === 'agents' ? (
                 activeRun ? (
                   <DockRunView
                     key={activeRun.run.id}

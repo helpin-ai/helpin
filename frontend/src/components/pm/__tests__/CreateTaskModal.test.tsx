@@ -200,8 +200,8 @@ vi.mock('@/hooks/queries/useSettings', () => ({
 }))
 
 vi.mock('@/hooks/queries/useSession', () => ({
-  useSession: () => ({
-    data: { id: 'member-1' },
+  useWorkspaceAccess: () => ({
+    data: { membership: { id: 'member-1', user_id: 'user-1' } },
   }),
 }))
 
@@ -785,7 +785,7 @@ describe('CreateTaskModal', () => {
     })
   })
 
-  it('does not assign or run an agent by default', async () => {
+  it('uses the workspace member as requester without assigning or running an agent by default', async () => {
     const onCreate = vi.fn(async () => ({ id: 'task-1' }))
     const onOpenChange = vi.fn()
     const container = document.createElement('div')
@@ -830,6 +830,7 @@ describe('CreateTaskModal', () => {
       await Promise.resolve()
     })
 
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ requester_member_id: 'member-1' }))
     expect(onCreate).toHaveBeenCalledWith(
       expect.not.objectContaining({
         assigned_agent_id: expect.any(String),
