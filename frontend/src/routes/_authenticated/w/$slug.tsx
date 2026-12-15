@@ -6,7 +6,7 @@ import {
   useWorkspaceBySlug,
   useWorkspaces,
 } from "@/hooks/queries/useWorkspaces";
-import { useSession, useWorkspaceAccess } from "@/hooks/queries/useSession";
+import { useWorkspaceAccess } from "@/hooks/queries/useSession";
 import { useWorkspaceSettings } from "@/hooks/queries/useSettings";
 import {
   useWorkspaceBilling,
@@ -55,9 +55,6 @@ function WorkspaceLayout() {
   const securityPolicy = access?.security_policy;
   const mfaBlocked = !!securityPolicy?.mfa_required;
   const canLoadWorkspaceData = !!access && !mfaBlocked;
-  const { isLoading: sessionLoading } = useSession(wsId, {
-    enabled: canLoadWorkspaceData,
-  });
   const { isLoading: settingsLoading } = useWorkspaceSettings(wsId, {
     enabled: canLoadWorkspaceData,
   });
@@ -68,7 +65,7 @@ function WorkspaceLayout() {
   const user = useAuthStore((s) => s.user);
   const currentOrganization =
     orgs?.find((org) => org.id === workspace?.organization_id) ?? null;
-  const { data: organizationWorkspaces = [] } = useWorkspaces(
+  const { data: organizationWorkspaces } = useWorkspaces(
     currentOrganization?.id,
   );
 
@@ -115,7 +112,7 @@ function WorkspaceLayout() {
   const loading =
     wsLoading ||
     orgsLoading ||
-    (!!wsId && (sessionLoading || accessLoading || settingsLoading)) ||
+    (!!wsId && (accessLoading || settingsLoading)) ||
     (!!wsId && billingLoading) ||
     (!!workspace && currentWorkspace?.id !== workspace.id);
 
@@ -168,9 +165,6 @@ function WorkspaceLayout() {
         onComplete={() => {
           queryClient.invalidateQueries({
             queryKey: queryKeys.workspaces.access(wsId),
-          });
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.workspaces.session(wsId),
           });
           queryClient.invalidateQueries({
             queryKey: queryKeys.workspaces.settings(wsId),

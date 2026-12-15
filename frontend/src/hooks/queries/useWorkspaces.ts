@@ -1,14 +1,23 @@
+import { useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { workspacesService } from '@/lib/services/workspacesService'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryUtils'
 import { useRealtimeFallbackPolling } from '@/hooks/useRealtimeFallbackPolling'
-import type { WorkspaceMemberPresenceStatus } from '@/lib/types'
+import type { Workspace, WorkspaceMemberPresenceStatus } from '@/lib/types'
 
 export function useWorkspaces(organizationId?: string) {
+  // The switcher needs every workspace available to the signed-in user.
+  // Keep the full list in the cache and scope only this observer's result.
+  const select = useCallback(
+    (workspaces: Workspace[]) =>
+      organizationId ? workspaces.filter(ws => ws.organization_id === organizationId) : workspaces,
+    [organizationId],
+  )
   return useQuery({
-    queryKey: queryKeys.workspaces.all(organizationId),
-    queryFn: async () => unwrap(await workspacesService.list(organizationId)),
+    queryKey: queryKeys.workspaces.all(),
+    queryFn: async () => unwrap(await workspacesService.list()),
+    select,
     staleTime: 60_000,
   })
 }
