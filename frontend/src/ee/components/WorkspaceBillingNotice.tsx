@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link, Navigate, useLocation } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useMatch } from "@tanstack/react-router";
 import { CalendarClock, CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceBillingSummary } from "@/lib/types";
@@ -17,8 +17,14 @@ export function WorkspaceBillingGate({
   billing?: WorkspaceBillingSummary | null;
   slug: string;
 }) {
-  const location = useLocation();
-  return billing?.locked && !location.pathname.endsWith("/settings/billing") ? (
+  // The URL changes before the outlet switches. Keep the previous screen
+  // unmounted until the billing route for this workspace actually matches.
+  const billingSlug = useMatch({
+    from: "/_authenticated/w/$slug/settings/billing",
+    shouldThrow: false,
+    select: (match) => match.params.slug,
+  });
+  return billing?.locked && billingSlug !== slug ? (
     <Navigate
       to="/w/$slug/settings/billing"
       params={{ slug }}
