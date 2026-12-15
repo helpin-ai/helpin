@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
 	"unicode/utf8"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -254,14 +253,6 @@ func coverageCosineSimilarity(a, b []float32) float64 {
 		return 1
 	}
 	return score
-}
-
-func coverageDeterministicClusterKey(workspaceID string, text string) string {
-	hash := coverageEmbeddingTextHash(workspaceID + "\n" + text)
-	if hash == "" {
-		return ""
-	}
-	return "semantic:" + hash
 }
 
 func coverageEvidenceSourceKey(analysisID string) string {

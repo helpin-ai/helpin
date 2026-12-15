@@ -233,7 +233,7 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 		if !coverageClusterCanUnion(members[leftRoot], members[rightRoot], candidates, cannotLink) {
 			continue
 		}
-		uf.parent[rightRoot] = leftRoot
+		uf.union(leftRoot, rightRoot)
 		members[leftRoot] = append(members[leftRoot], members[rightRoot]...)
 		delete(members, rightRoot)
 		acceptedPairs = append(acceptedPairs, coverageClusterAcceptedPair{
