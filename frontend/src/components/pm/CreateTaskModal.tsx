@@ -67,7 +67,7 @@ import { EstimatePicker } from "@/components/pm/EstimatePicker";
 import { useAccessibleTeams } from "@/hooks/useAccessibleTeams";
 import { useAssignableWorkspaceMembers } from "@/hooks/useAssignableWorkspaceMembers";
 import { useTeamFieldVisibilityForTeam } from "@/hooks/queries/useSettings";
-import { useSession } from "@/hooks/queries/useSession";
+import { useWorkspaceAccess } from "@/hooks/queries/useSession";
 import { DatePicker } from "@/components/ui/date-picker";
 import { MemberPickerPopover, MultiMemberPickerPopover } from "@/components/pm/MemberPickerPopover";
 import { OwnerAvatarStack } from "@/components/pm/OwnerAvatarStack";
@@ -364,8 +364,8 @@ export function CreateTaskModal({
   teamsRef.current = teams;
   const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
   const fieldVis = useTeamFieldVisibilityForTeam(workspaceId, form.team_id || null);
-  const { data: membership } = useSession(workspaceId);
-  const currentMemberId = membership?.id ?? '';
+  const { data: access } = useWorkspaceAccess(workspaceId);
+  const currentMemberId = access?.membership?.id ?? '';
   const memberNameMap = useMemo(
     () => buildAssignableMemberNameMap(assignableMembers),
     [assignableMembers],

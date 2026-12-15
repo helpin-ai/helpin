@@ -997,16 +997,36 @@ describe('AskAgentsDock', () => {
 
 		expect(document.body.textContent).not.toContain('Untitled chat');
 	});
-  it('renders the collapsed pill and expands via the / key', async () => {
+  it.each([true, false])('opens the latest chat via the / key (restored selection: %s)', async (restored) => {
+    if (!restored) localStorage.removeItem('helpin:agent-dock-selection:ws-1');
     useDockStore.setState({ collapsed: true });
     await renderDock();
     await waitForText('Ask Agent');
+    expect(mocks.listChats).toHaveBeenCalledTimes(restored ? 1 : 0);
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
     });
     await waitForText('Sprint questions');
     expect(useDockStore.getState().collapsed).toBe(false);
+    expect(useDockStore.getState().activeChatId).toBe(CHAT.id);
+  });
+
+  it('opens a composer via the / key when the deferred history is empty', async () => {
+    localStorage.removeItem('helpin:agent-dock-selection:ws-1');
+    useDockStore.setState({ collapsed: true });
+    mocks.listChats.mockResolvedValue({ data: { chats: [] }, error: null });
+    await renderDock();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+    });
+    await flush();
+    expect(mocks.listChats).toHaveBeenCalledTimes(1);
+    expect(dockTextarea().disabled).toBe(false);
+    await act(async () => { setTextareaValue(dockTextarea(), 'Unsent draft'); });
+    await act(async () => { useDockStore.getState().setChats([CHAT]); });
+    expect(dockTextarea().value).toBe('Unsent draft');
+    expect(useDockStore.getState().activeChatId).toBeNull();
   });
 
   it('loads chats and shows the active chat view with an enabled composer', async () => {
@@ -2925,6 +2945,22 @@ describe('inherited AI route disclosure', () => {
     expect(document.body.textContent).toContain('Loading…');
     expect(mocks.aiPicker).not.toHaveBeenCalled();
   });
+});
+
+it('opens a direct link from a collapsed dock with no previous selection', async () => {
+  localStorage.removeItem('helpin:agent-dock-selection:ws-1');
+  useDockStore.setState({ collapsed: true });
+  const shared = { ...CHAT, id: 'linked-chat', title: 'Linked conversation' };
+  window.history.replaceState({}, '', '/w/acme/pm/my-work?ask_chat=linked-chat');
+  mocks.getChat.mockResolvedValue({ data: chatDetail({ chat: shared }), error: null });
+  try {
+    await renderDock();
+    expect(useDockStore.getState()).toMatchObject({ collapsed: false, activeChatId: shared.id });
+    expect(mocks.listChats).toHaveBeenCalledTimes(1);
+    expect(window.location.search).not.toContain('ask_chat');
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
 });
 
 it.each([true, false])('opens the linked chat instead of the saved selection (in first page: %s)', async (inFirstPage) => {

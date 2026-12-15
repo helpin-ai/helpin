@@ -50,10 +50,20 @@ function mergeAuthHeaders(token: string | null, headers?: HeadersInit): HeadersI
   }
 }
 
-function mergeJsonHeaders(token: string | null, headers?: HeadersInit): HeadersInit {
+function requestHeaders({ method = 'GET', body, headers }: RequestInit): HeadersInit | undefined {
+  // An automatic JSON content type forces a CORS preflight even for cookie-only reads.
+  if (method.toUpperCase() === 'GET' && body == null) {
+    if (!headers) return undefined
+
+    // The retry path spreads a record and supplies the current session token on each attempt.
+    const explicit = new Headers(headers)
+    if (currentToken()) explicit.delete('Authorization')
+    return Object.fromEntries(explicit)
+  }
+
   return {
     'Content-Type': 'application/json',
-    ...mergeAuthHeaders(token, headers),
+    ...mergeAuthHeaders(currentToken(), headers),
   }
 }
 
@@ -156,7 +166,7 @@ async function request<T>(
       path,
       {
         ...options,
-        headers: mergeJsonHeaders(currentToken(), options.headers),
+        headers: requestHeaders(options),
       },
       { onUnauthorized },
     )

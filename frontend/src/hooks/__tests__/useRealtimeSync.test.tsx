@@ -629,6 +629,25 @@ describe('useRealtimeSync task ordering events', () => {
     act(() => root.unmount())
   })
 
+  it('marks only the spaces list stale for picker counts after a teammate moves a document', () => {
+    const client = new QueryClient()
+    const root = createRoot(document.createElement('div'))
+    act(() => root.render(<QueryClientProvider client={client}><Harness workspaceId="ws-1" /></QueryClientProvider>))
+    const spaces = queryKeys.docs.spaces('ws-1')
+    const collections = queryKeys.docs.collections('ws-1', 'space-1')
+    const other = queryKeys.docs.spaces('ws-2')
+    for (const key of [spaces, collections, other]) client.setQueryData(key, [])
+    const invalidations = vi.spyOn(client, 'invalidateQueries')
+    act(() => captured.onEvent?.({
+      entity: 'docs_document', action: 'moved', workspace_id: 'ws-1', actor_id: 'user-2', entity_id: 'doc-1',
+    }))
+    expect(invalidations).toHaveBeenCalledWith({ queryKey: spaces, exact: true, refetchType: 'none' })
+    expect(client.getQueryState(spaces)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(collections)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+    act(() => root.unmount())
+  })
+
   it('refreshes skills after an agent edits a workspace skill', () => {
     const client = new QueryClient()
     const invalidations = vi.spyOn(client, 'invalidateQueries')

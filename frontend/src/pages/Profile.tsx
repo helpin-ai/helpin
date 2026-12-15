@@ -154,6 +154,7 @@ export default function Profile() {
     useAuthStore.setState({ user: data });
     if (currentWorkspace?.id) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.members(currentWorkspace.id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.assignableMembers(currentWorkspace.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.support.teammatePresence(currentWorkspace.id) });
     }
     resetPendingAvatar();

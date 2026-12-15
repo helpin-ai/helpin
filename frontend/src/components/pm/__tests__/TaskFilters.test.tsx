@@ -10,11 +10,16 @@ import type { Label } from '@/lib/pmTypes';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const requests = vi.hoisted(() => new Set<string>());
+function options(workspaceId: string, key: string, records: unknown[] = []) {
+  if (workspaceId) requests.add(key);
+  return { data: { data: workspaceId ? records : [] } };
+}
 vi.mock('@/hooks/queries', () => ({
-  useCompanies: () => ({ data: { data: [] } }),
-  useContacts: () => ({ data: { data: [] } }),
-  useConversations: () => ({ data: { data: [] } }),
-  useDeals: () => ({ data: { data: [] } }),
+  useCompanies: (id: string) => options(id, 'companies', [{ id: 'co', name: 'Acme' }]),
+  useContacts: (id: string) => options(id, 'contacts'),
+  useConversations: (id: string) => options(id, 'support'),
+  useDeals: (id: string) => options(id, 'deals'),
   useWorkspaceMemberPresenceMap: () => ({ data: new Map() }),
 }));
 
@@ -87,6 +92,40 @@ function findCommandItem(label: string) {
 }
 
 describe('TaskFilters', () => {
+  it('waits for the filter menu before looking up CRM and Support options', () => {
+    requests.clear();
+    const rendered = renderFilters();
+    try {
+      expect(requests.size).toBe(0);
+      clickElement(rendered.container.querySelector('button'));
+      expect(requests).toEqual(new Set(['contacts', 'companies', 'deals', 'support']));
+      clickElement(findCommandItem('Company'));
+      clickElement(findCommandItem('Acme'));
+      expect(rendered.onChange).toHaveBeenLastCalledWith({ company_id: 'co' });
+      expect(rendered.container.textContent).toContain('Acme');
+    } finally { rendered.cleanup(); }
+  });
+
+  it('keeps the menu accessible when only deferred fields are left', () => {
+    const rendered = renderFilters({ externalFilters: {
+      priority: 'high', severity: 'critical', task_type: 'task', blocking: 'true', blocked: 'true', archived: 'false',
+    } });
+    try {
+      clickElement(rendered.container.querySelector('button'));
+      expect(findCommandItem('Company')).toBeTruthy();
+    } finally { rendered.cleanup(); }
+  });
+
+  it('resolves just the labels required by a saved view without opening the menu', () => {
+    requests.clear();
+    const rendered = renderFilters({ externalFilters: { company_id: 'co', priority: 'high' } });
+    try {
+      expect(requests).toEqual(new Set(['companies']));
+      expect(rendered.container.textContent).toContain('Acme');
+      expect(rendered.onChange).not.toHaveBeenCalled();
+    } finally { rendered.cleanup(); }
+  });
+
   it('lets users pick a filter value directly without applying the first option', () => {
     const onChange = vi.fn();
     const rendered = renderFilters({ onChange });

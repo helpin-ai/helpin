@@ -17,6 +17,10 @@ const harness = vi.hoisted(() => ({
   lookups: new Map<string, { data?: unknown; error?: Error }>(),
   scopes: { data: undefined as unknown, isFetched: false },
   navigate: vi.fn(),
+  mailboxes: vi.fn(),
+  newDialog: vi.fn(),
+  teamDialog: vi.fn(),
+  width: 1000,
   threads: [] as { conversationId: string | null; onBackToInbox?: () => void }[],
   views: { data: [] as unknown[] },
 }))
@@ -31,7 +35,7 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/hooks/queries/useSupport', () => ({
   useConversation: (_workspaceId: string, id: string | null) => (id ? harness.lookups.get(id) ?? {} : {}),
   useInboxScopes: () => harness.scopes,
-  useSupportMailboxes: () => ({ data: [] }),
+  useSupportMailboxes: harness.mailboxes,
   useSupportRoutingUsage: () => ({ data: undefined }),
   // Stable like real query data, so the route sync effect does not rerun every render.
   useSupportInboxViews: () => harness.views,
@@ -43,7 +47,7 @@ vi.mock('@/hooks/queries', () => ({
 }))
 vi.mock('@/hooks/useNotificationView', () => ({ useNotificationView: () => undefined }))
 vi.mock('@/hooks/useSupportInboxShortcuts', () => ({ useSupportInboxShortcuts: () => undefined }))
-vi.mock('@/hooks/use-min-width', () => ({ useMinWidth: (width: number) => width < 1000 }))
+vi.mock('@/hooks/use-min-width', () => ({ useMinWidth: (width: number) => width <= harness.width }))
 vi.mock('../ConversationList', () => ({ ConversationList: () => <div data-testid="list" /> }))
 vi.mock('../MessageThread', () => ({
   MessageThread: (props: { conversationId: string | null; onBackToInbox?: () => void }) => {
@@ -51,11 +55,11 @@ vi.mock('../MessageThread', () => ({
     return <div data-testid="thread" data-conversation-id={props.conversationId ?? ''} />
   },
 }))
-vi.mock('../NewConversationDialog', () => ({ NewConversationDialog: () => null }))
+vi.mock('../NewConversationDialog', () => ({ NewConversationDialog: harness.newDialog }))
 vi.mock('../SupportShortcutsDialog', () => ({ SupportShortcutsDialog: () => null }))
-vi.mock('../TeamInboxDialog', () => ({ TeamInboxDialog: () => null }))
+vi.mock('../TeamInboxDialog', () => ({ TeamInboxDialog: harness.teamDialog }))
 vi.mock('@/components/ui/sheet', () => ({
-  Sheet: () => null,
+  Sheet: ({ open }: { open: boolean }) => open ? <div data-testid="mobile-sheet" /> : null,
   SheetContent: () => null,
   SheetTitle: () => null,
   SheetDescription: () => null,
@@ -90,6 +94,11 @@ describe('SupportInboxLayout routed conversation context', () => {
     harness.lookups.clear()
     harness.scopes = selectable
     harness.navigate.mockReset()
+    harness.width = 1000
+    harness.mailboxes.mockReset().mockReturnValue({ data: [] })
+    harness.teamDialog.mockReset().mockReturnValue(null)
+    harness.newDialog.mockReset().mockReturnValue(null)
+    useSupportInboxStore.setState({ createDialogOpen: false, teamInboxDialogOpen: false, editMailboxId: null })
     harness.threads = []
     useWorkspaceStore.setState({ currentWorkspace: { id: 'ws-1', name: 'Acme', slug: 'acme' } } as never)
     useSupportInboxStore.setState({ selectedConversationId: null, selectedMailboxId: 'all', navFilter: 'inbox', activeCustomViewId: null })
@@ -101,6 +110,39 @@ describe('SupportInboxLayout routed conversation context', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+  })
+
+  it('only mounts requested dialogs and never treats a pending edit as a new inbox', () => {
+    render()
+    expect(harness.mailboxes).toHaveBeenLastCalledWith('')
+    expect(harness.newDialog).not.toHaveBeenCalled()
+    expect(harness.teamDialog).not.toHaveBeenCalled()
+    act(() => useSupportInboxStore.getState().setCreateDialogOpen(true))
+    expect(harness.newDialog).toHaveBeenCalled()
+    harness.mailboxes.mockReturnValue({ isPending: true })
+    act(() => useSupportInboxStore.setState({ createDialogOpen: false, editMailboxId: 'billing', teamInboxDialogOpen: true }))
+    expect(harness.mailboxes).toHaveBeenLastCalledWith('ws-1')
+    expect(harness.teamDialog).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Loading inbox')
+    harness.mailboxes.mockReturnValue({ data: [] })
+    render()
+    expect(harness.teamDialog).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('Inbox unavailable')
+    harness.mailboxes.mockReturnValue({ data: [{ id: 'billing', name: 'Billing' }] })
+    render()
+    expect(harness.teamDialog.mock.calls.at(-1)?.[0].mailbox.id).toBe('billing')
+  })
+
+  it('keeps the inbox retry accessible on resize and shows the conversation again after closing', () => {
+    harness.route = { conversationId: 'conv-1', search: {} }
+    useSupportInboxStore.setState({ editMailboxId: 'billing', teamInboxDialogOpen: true })
+    render()
+    harness.width = 390
+    render()
+    expect(document.body.textContent).toContain('Inbox unavailable')
+    expect(container.querySelector('[data-testid="mobile-sheet"]')).toBeNull()
+    act(() => useSupportInboxStore.getState().setTeamInboxDialogOpen(false))
+    expect(container.querySelector('[data-testid="mobile-sheet"]')).not.toBeNull()
   })
 
   it('keeps a bare link open after the conversation moved, even with a stale persisted inbox', () => {

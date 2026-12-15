@@ -194,7 +194,7 @@ export function NotificationCenter() {
   const location = useLocation()
 
   const { data: unreadData } = useUnreadCount(wsId)
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useNotifications(wsId, filter)
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, refetch } = useNotifications(wsId, filter, open)
   const markAsRead = useMarkAsRead(wsId)
   const markAsUnread = useMarkAsUnread(wsId)
   const archive = useArchiveNotification(wsId)
@@ -339,7 +339,14 @@ export function NotificationCenter() {
 
         {/* Notification list */}
         <div className="overflow-y-auto overscroll-contain">
-          {notifications.length === 0 ? (
+          {isLoading ? (
+            <p role="status" className="py-12 text-center text-sm text-muted-foreground">Loading notifications…</p>
+          ) : isError && !data ? (
+            <div className="py-12 text-center text-sm">
+              <p>Couldn’t load notifications.</p>
+              <Button variant="ghost" size="sm" onClick={() => void refetch()}>Try again</Button>
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
               <Notification02Icon className="h-8 w-8 mb-2 opacity-40" />
               <p className="text-sm">No notifications</p>

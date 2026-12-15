@@ -3,6 +3,8 @@ import { useNotificationView } from '@/hooks/useNotificationView';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { QuietPrimaryAction } from '@/components/design-system/quiet';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -104,7 +106,7 @@ export function SupportInboxLayout() {
     detailSidebarCollapsed,
     setDetailSidebarMode,
   } = useSupportInboxStore();
-  const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
+  const mailboxQuery = useSupportMailboxes(teamInboxDialogOpen && editMailboxId ? workspaceId : '');
   const { data: routingUsage } = useSupportRoutingUsage(workspaceId);
   const { data: inboxScopes, isFetched: inboxScopesFetched } = useInboxScopes(workspaceId);
   const { data: selectedConversationData, error: selectedConversationError, isFetching: conversationFetching } = useConversation(workspaceId, selectedConversationId);
@@ -117,7 +119,7 @@ export function SupportInboxLayout() {
   );
   const { data: access } = useWorkspaceAccess(workspaceId);
   const { isAdmin } = usePermissions(access);
-  const editMailbox = editMailboxId ? mailboxes.find((m) => m.id === editMailboxId) ?? null : null;
+  const editMailbox = mailboxQuery.data?.find((m) => m.id === editMailboxId);
   const [inboxEmptyState, setInboxEmptyState] = useState<SupportInboxEmptyState>(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -128,6 +130,8 @@ export function SupportInboxLayout() {
   const routeConversationId = params.conversationId ?? null;
   const linkedMessageId = /^message-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(location.hash)?.[1];
   const isMultiPanel = useMinWidth(768);
+  // When the viewport narrows mid-edit, keep the inbox dialog above the thread.
+  const showMobileConversation = !isMultiPanel && !!routeConversationId && !teamInboxDialogOpen;
   useNotificationView(workspaceId, 'support_conversation', isMultiPanel ? selectedConversationId : routeConversationId);
   const showDetailSidebar = useMinWidth(1280) && !!selectedConversationId && !selectedConversationUnavailable;
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
@@ -550,7 +554,7 @@ export function SupportInboxLayout() {
       </div>
 
       <Sheet
-        open={!isMultiPanel && !!routeConversationId}
+        open={showMobileConversation}
         onOpenChange={(open) => {
           if (!open && routeConversationId) {
             handleCloseMobileConversation();
@@ -578,7 +582,7 @@ export function SupportInboxLayout() {
         </SheetContent>
       </Sheet>
 
-      <Sheet open={!isMultiPanel && !!routeConversationId && mobileDetailsOpen} onOpenChange={setMobileDetailsOpen}>
+      <Sheet open={showMobileConversation && mobileDetailsOpen} onOpenChange={setMobileDetailsOpen}>
         <SheetContent
           side="right"
           showCloseButton={false}
@@ -601,18 +605,39 @@ export function SupportInboxLayout() {
 
       <SupportShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
-      <NewConversationDialog
-        workspaceId={workspaceId}
-        workspaceSlug={slug}
-        open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
-      />
-      <TeamInboxDialog
-        workspaceId={workspaceId}
-        open={teamInboxDialogOpen}
-        onOpenChange={setTeamInboxDialogOpen}
-        mailbox={editMailbox}
-      />
+      {createDialogOpen && (
+        <NewConversationDialog
+          workspaceId={workspaceId}
+          workspaceSlug={slug}
+          open
+          onOpenChange={setCreateDialogOpen}
+        />
+      )}
+      {/* An unresolved edit must never open the create form. */}
+      {teamInboxDialogOpen && (editMailboxId && !editMailbox ? (
+        <Dialog open onOpenChange={setTeamInboxDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Edit team inbox</DialogTitle>
+              <DialogDescription role="status">
+                {mailboxQuery.isPending ? 'Loading inbox…' : 'Inbox unavailable. Check your access or try again.'}
+              </DialogDescription>
+            </DialogHeader>
+            {!mailboxQuery.isPending && (
+              <QuietPrimaryAction className="justify-self-end" disabled={mailboxQuery.isFetching} onClick={() => void mailboxQuery.refetch()}>
+                Try again
+              </QuietPrimaryAction>
+            )}
+          </DialogContent>
+        </Dialog>
+      ) : (
+        <TeamInboxDialog
+          workspaceId={workspaceId}
+          open
+          onOpenChange={setTeamInboxDialogOpen}
+          mailbox={editMailbox}
+        />
+      ))}
     </div>
   );
 }

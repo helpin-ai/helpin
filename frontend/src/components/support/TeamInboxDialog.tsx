@@ -253,12 +253,13 @@ export function TeamInboxDialog({
 
   const currentUserId = useAuthStore((state) => state.user?.id);
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.slug);
-  const { data: members = [], isPending: membersLoading } = useAssignableMembers(workspaceId);
-  const { teams, userMemberships, loading: teamsLoading } = useWorkspaceTeams(workspaceId);
-  const { data: moduleAccess, isPending: moduleAccessLoading } = useWorkspaceModuleAccess(workspaceId);
-  const { data: chatSettings } = useChatSettings(workspaceId);
-  const { data: triageRules = EMPTY_TRIAGE_RULES } = useSupportTriageRules(workspaceId);
-  const { data: mailboxMembersData = EMPTY_MEMBERS, isPending: mailboxMembersLoading } = useMailboxMembers(workspaceId, mailbox?.id);
+  const queryWorkspaceId = open ? workspaceId : '';
+  const { data: members = [], isPending: membersLoading } = useAssignableMembers(queryWorkspaceId);
+  const { teams, userMemberships, loading: teamsLoading } = useWorkspaceTeams(queryWorkspaceId);
+  const { data: moduleAccess, isPending: moduleAccessLoading } = useWorkspaceModuleAccess(queryWorkspaceId);
+  const { data: chatSettings } = useChatSettings(queryWorkspaceId);
+  const { data: triageRules = EMPTY_TRIAGE_RULES, isPending: rulesLoading } = useSupportTriageRules(queryWorkspaceId);
+  const { data: mailboxMembersData = EMPTY_MEMBERS, isPending: mailboxMembersLoading } = useMailboxMembers(queryWorkspaceId, mailbox?.id);
   const mailboxMembers = Array.isArray(mailboxMembersData) ? mailboxMembersData : EMPTY_MEMBERS;
   const createMailbox = useCreateMailbox(workspaceId);
   const updateMailbox = useUpdateMailbox(workspaceId);
@@ -451,7 +452,7 @@ export function TeamInboxDialog({
     if (createdNewInbox) return target === 4;
     if (target === 1) return true;
     if (target === 2) return canProceedToStep2;
-    if (target === 3) return canProceedToStep2 && assignmentValid;
+    if (target === 3) return canProceedToStep2 && assignmentValid && !rulesLoading;
     return Boolean(mailbox);
   };
   const hasUnsavedChanges = useMemo(() => {
@@ -467,6 +468,7 @@ export function TeamInboxDialog({
     );
   }, [form, mailbox, mailboxMembers, mailboxRoutingRules, manualRuleDraft]);
   const saveDisabled =
+    rulesLoading ||
     !assignmentValid ||
     createMailbox.isPending ||
     updateMailbox.isPending ||
@@ -1238,8 +1240,8 @@ export function TeamInboxDialog({
                 <ArrowLeft01Icon className="h-4 w-4" />
                 Back
               </Button>
-              <Button onClick={() => setStep(3)} disabled={!assignmentValid} className="gap-2">
-                Continue
+              <Button onClick={() => setStep(3)} disabled={!canOpenStep(3)} className="gap-2">
+                {rulesLoading ? 'Loading routing rules…' : 'Continue'}
                 <ArrowRight02Icon className="h-4 w-4" />
               </Button>
             </>

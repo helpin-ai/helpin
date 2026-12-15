@@ -26,7 +26,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 let root: Root;
 let container: HTMLDivElement;
 let rosters: Record<string, ReturnType<typeof useDockRoster>>;
-function Harness({ id = 'first', userId = 'user-1', open = false }: { id?: string; userId?: string; open?: boolean }) {
+function Harness({ id = 'first', userId = 'user-1', open = true }: { id?: string; userId?: string; open?: boolean }) {
   rosters[id] = useDockRoster('ws-1', userId, true, open);
   return null;
 }
@@ -80,6 +80,32 @@ describe('shared roster request ordering and recovery', () => {
     expect(rosters.second.runs.map((item) => item.run.id).sort()).toEqual(success ? ['other-run'] : ['ask-run', 'other-run']);
   });
 
+  it('keeps the minimized avatar up to date for a running chat', async () => {
+    const linked = runSummary('ask-run', 'running', 'none');
+    linked.run.dock_chat_id = 'first';
+    mocks.listRuns.mockResolvedValue({ data: { runs: [linked] }, error: null });
+    await act(async () => root.render(<Harness open={false} />));
+    expect(mocks.listChats).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps attention active but defers history until the first open dock needs it', async () => {
+    await act(async () => root.render(<Harness open={false} />));
+    expect(mocks.listRuns).toHaveBeenCalledTimes(1);
+    expect(mocks.listChats).not.toHaveBeenCalled();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(mocks.listRuns).toHaveBeenCalledTimes(2);
+    expect(mocks.listChats).not.toHaveBeenCalled();
+    await act(async () => root.render(<><Harness open /><Harness id="other" open /></>));
+    expect(mocks.listChats).toHaveBeenCalledTimes(1);
+    expect(rosters.first.chatsLoading).toBe(false);
+    expect(useDockStore.getState().chats[0].id).toBe('first');
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(mocks.listChats).toHaveBeenCalledTimes(1);
+  });
+
   it('removes answered chat attention when the active run leaves the roster', async () => {
     const awaiting = runSummary('ask-run', 'paused', 'human_input', 'input');
     mocks.listRuns.mockResolvedValueOnce({ data: { runs: [awaiting] }, error: null })
@@ -93,6 +119,7 @@ describe('shared roster request ordering and recovery', () => {
   it('refreshes the collapsed run indicators when a known chat gains attention', async () => {
     mocks.listChats.mockResolvedValue({ data: { chats: [{ ...chat('first'), active_run_id: 'ask-run' }] }, error: null });
     await act(async () => root.render(<Harness />));
+    await act(async () => root.render(<Harness open={false} />));
     mocks.listRuns.mockClear();
     await act(async () => {
       window.dispatchEvent(new CustomEvent('coding_session_event-created', { detail: { parent_id: 'ask-run', data: { type: 'interaction.created' } } }));

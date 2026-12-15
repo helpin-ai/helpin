@@ -203,6 +203,29 @@ func (s *DocsDocumentService) list(ctx context.Context, workspaceID string, spac
 	return s.docRepo.ListWithOwner(ctx, workspaceID, spaceID, collectionID, status, teamID, ownerID, draftViewerFor(userID, role), includeArchived)
 }
 
+// AddSpaceDocumentCounts fills the picker counts for a list of visible spaces.
+func (s *DocsDocumentService) AddSpaceDocumentCounts(
+	ctx context.Context, workspaceID string, spaces []model.DocsSpaceWithTeams, userID, role string,
+) error {
+	// With one visible space the picker already has its document list.
+	if userID == "" || len(spaces) < 2 {
+		return nil
+	}
+	ids := make([]string, len(spaces))
+	for i := range spaces {
+		ids[i] = spaces[i].ID
+	}
+	counts, err := s.docRepo.CountBySpace(ctx, workspaceID, ids, draftViewerFor(userID, role))
+	if err != nil {
+		return err
+	}
+	for i := range spaces {
+		count := counts[spaces[i].ID]
+		spaces[i].DocumentCount = &count
+	}
+	return nil
+}
+
 // ListMine returns documents the caller owns (memberID) or created
 // (userID), with the same filters and draft visibility as ListWithOwner.
 func (s *DocsDocumentService) ListMine(ctx context.Context, workspaceID string, spaceID, collectionID, status, teamID *string, memberID, userID, role string, includeArchived bool) ([]model.DocsDocument, error) {
