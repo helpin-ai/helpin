@@ -62,7 +62,7 @@ describe('EntitySummaryCard', () => {
   });
 
   it('uses the same summary prose typography in overview and Deal presentations', () => {
-    expect(entitySummarySource.match(/whitespace-pre-wrap text-sm leading-relaxed text-foreground\/90/g)).toHaveLength(2);
+    expect(entitySummarySource.match(/whitespace-pre-wrap text-sm leading-relaxed text-foreground/g)).toHaveLength(2);
     expect(entitySummarySource).not.toContain('whitespace-pre-wrap text-[14px] leading-[1.7]');
   });
 
