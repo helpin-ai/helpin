@@ -7,13 +7,15 @@ import { NotificationCenter } from '../NotificationCenter'
 import { isDesktopEnabled, setDesktopEnabled } from '@/lib/desktopNotifications'
 
 const navigate = vi.hoisted(() => vi.fn())
+const list = vi.hoisted(() => vi.fn(() => ({ data: { pages: [{ data: [] }] } })))
+const unread = vi.hoisted(() => vi.fn(() => ({ data: { count: 0 } })))
 const session = vi.hoisted(() => ({ user: { id: 'u1' } as { id: string } | null }))
 vi.mock('@/stores/authStore', () => ({ useAuthStore: Object.assign((select: (state: unknown) => unknown) => select(session), { getState: () => session }) }))
 vi.mock('@/stores/workspaceStore', () => ({ useWorkspaceStore: (select: (state: unknown) => unknown) => select({ currentWorkspace: { id: 'w1', slug: 'acme' } }) }))
 vi.mock('@tanstack/react-router', () => ({ useLocation: () => ({}), useNavigate: () => navigate }))
 vi.mock('@/hooks/queries', () => ({
-  useNotifications: () => ({ data: { pages: [{ data: [] }] } }),
-  useUnreadCount: () => ({ data: { count: 0 } }),
+  useNotifications: list,
+  useUnreadCount: unread,
   useMarkAsRead: () => ({}), useMarkAsUnread: () => ({}), useArchiveNotification: () => ({}),
   useMarkAllAsRead: () => ({}), useDeleteNotification: () => ({}), useSnoozeNotification: () => ({}),
 }))
@@ -29,6 +31,8 @@ beforeEach(() => {
   session.user = { id: 'u1' }
   requestPermission.mockReset()
   navigate.mockReset()
+  list.mockClear()
+  unread.mockClear()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('Notification', class { static permission = 'default'; static requestPermission = requestPermission })
@@ -65,6 +69,16 @@ it('opens the inbox when the bell is clicked during the invitation and enables f
   expect(requestPermission).toHaveBeenCalledOnce()
   expect(isDesktopEnabled('u1')).toBe(true)
   expect(button('Enable desktop notifications')).toBeUndefined()
+})
+
+it('keeps the count live but waits for the bell before loading notification pages', async () => {
+  render()
+  expect(unread).toHaveBeenCalledWith('w1')
+  expect(list).toHaveBeenLastCalledWith('w1', 'all', false)
+  await click('Notifications')
+  expect(list).toHaveBeenLastCalledWith('w1', 'all', true)
+  await click('Notifications')
+  expect(list).toHaveBeenLastCalledWith('w1', 'all', false)
 })
 
 it('enables directly from the invitation', async () => {

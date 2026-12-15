@@ -163,7 +163,8 @@ func (DocsSpaceTeam) TableName() string { return "docs_space_teams" }
 // DocsSpaceWithTeams is a space with its associated team IDs.
 type DocsSpaceWithTeams struct {
 	DocsSpace
-	TeamIDs []string `json:"team_ids" gorm:"-"`
+	TeamIDs       []string `json:"team_ids" gorm:"-"`
+	DocumentCount *int64   `json:"document_count,omitempty" gorm:"-"`
 }
 
 // DocsCollection groups documents inside a space. Collections form a bounded

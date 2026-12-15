@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest'
 const source = readFileSync(new URL('../KanbanBoard.tsx', import.meta.url), 'utf8')
 
 describe('KanbanBoard loading sources', () => {
+  it('uses the workspace access membership for saved views', () => {
+    expect(source).toContain('useWorkspaceAccess(workspaceId)')
+    expect(source).toContain('access?.membership?.id')
+    expect(source).not.toContain('useSession(workspaceId)')
+  })
+
   it('uses shared query hooks for task reference data', () => {
     expect(source).toContain('useLabels(workspaceId)')
     expect(source).toContain('useEpics(workspaceId)')

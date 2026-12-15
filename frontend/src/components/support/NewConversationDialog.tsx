@@ -499,7 +499,8 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
   const { pendingAttachments, attachmentsPending, setPendingAttachments, releaseDraft } = attachments;
   useEffect(() => () => releaseDraft(), [open, selectedMailboxId, releaseDraft]);
   const createConversation = useCreateConversationWithMessage(workspaceId);
-  const contactsQuery = useContacts(workspaceId, {
+  const searchingContacts = open && recipientOpen && recipientSearch.trim().length > 0;
+  const contactsQuery = useContacts(searchingContacts ? workspaceId : '', {
     search: recipientSearch.trim(),
     per_page: 8,
   });
@@ -637,9 +638,11 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
                       className="h-9"
                     />
                   </div>
-                  {recipientOpen && recipientSearch.trim().length > 0 ? (
+                  {searchingContacts ? (
                     <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
-                      {contacts.length === 0 && !recipientSearch.includes('@') ? (
+                      {contactsQuery.isLoading ? (
+                        <div role="status" className="px-3 py-3 text-xs text-muted-foreground">Searching contacts…</div>
+                      ) : contacts.length === 0 && !recipientSearch.includes('@') ? (
                         <div className="px-3 py-3 text-xs text-muted-foreground">No contacts found.</div>
                       ) : null}
                       {contacts.map((contact) => (

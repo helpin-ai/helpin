@@ -31,7 +31,7 @@ import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
 import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams';
 import { useAuthStore } from '@/stores/authStore';
-import { useAgents, useSession, useAutomationRulesByWorkflow, useTeamFieldVisibilityForTeam, useLabels, useEpics, useSprints } from '@/hooks/queries';
+import { useAgents, useWorkspaceAccess, useAutomationRulesByWorkflow, useTeamFieldVisibilityForTeam, useLabels, useEpics, useSprints } from '@/hooks/queries';
 import { TaskCard } from './TaskCard';
 import { CreateTaskModal } from './CreateTaskModal';
 import { TaskFilterProvider, TaskFilterTrigger, TaskFilterBar, TaskOwnerAvatarFilterRow } from './TaskFilters';
@@ -355,8 +355,8 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const allWorkflows = usePMBoardStore((state) => state.workflows);
 
   const currentUser = useAuthStore((s) => s.user);
-  const { data: sessionMembership } = useSession(workspaceId);
-  const currentMemberId = sessionMembership?.id;
+  const { data: access } = useWorkspaceAccess(workspaceId);
+  const currentMemberId = access?.membership?.id;
   const { teams, findTeamName } = useAccessibleTeams(workspaceId);
   const teamLabel = teamId ? findTeamName(teamId) : null;
   const { userMemberships } = useWorkspaceTeams(workspaceId);

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -455,6 +456,37 @@ func TestBillingServiceSummaryUsesPercentageAIUsagePeriod(t *testing.T) {
 	if summary.AIUsageUsedMicrousd != 24_750_000 || summary.AIUsageRemainingMicrousd != 73_250_000 || summary.PricingVersion != "2026-08-13" {
 		t.Fatalf("AI usage summary = %#v", summary)
 	}
+}
+
+func TestBillingServiceConcurrentReadsLeaveUsagePeriodUnchanged(t *testing.T) {
+	db := newBillingTestDB(t)
+	if err := db.AutoMigrate(&model.AIUsagePeriod{}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewBillingService(eerepository.NewBillingRepository(db), &fakeBillingGateway{}, nil)
+	initial, err := svc.EnsureTrialForWorkspace(t.Context(), "ws")
+	if err != nil || initial.AIUsageAllowanceMicrousd == 0 {
+		t.Fatalf("initialize trial with AI usage: %v, %v", initial, err)
+	}
+	if err := db.Exec(`CREATE TRIGGER reject_period_update BEFORE UPDATE ON billing_ai_usage_periods
+		BEGIN SELECT RAISE(ABORT, 'unexpected usage period update'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var readers sync.WaitGroup
+	for range 8 {
+		readers.Go(func() {
+			summary, err := svc.GetWorkspaceBilling(t.Context(), "ws")
+			if err != nil {
+				t.Errorf("read billing: %v", err)
+				return
+			}
+			if summary.Locked || summary.AIUsageRemainingMicrousd != initial.AIUsageRemainingMicrousd {
+				t.Errorf("unexpected billing summary: %+v", summary)
+			}
+		})
+	}
+	readers.Wait()
 }
 
 func TestBillingServiceRejectsStripeActionsForFounderPlan(t *testing.T) {
