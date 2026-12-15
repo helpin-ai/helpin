@@ -95,7 +95,7 @@ Avatar fallback pairs, selected by the centralized avatar seed, are:
 
 ## Type
 
-Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Reading styles inherit the app’s default body weight of 460 (with `-webkit-font-smoothing: antialiased`) and tightened per-size letter-spacing (`0em` at `text-xs`/`text-table`/code, `-0.015em` at `text-ui`/`text-sm`/sidebar/dropdowns, `-0.01em` at `text-body`/`text-article`, `-0.025em` on headings). Use weights 460, 500, and 600 for explicit UI weight changes (the left sidebar uses weight `500` / `font-medium`, with active items at `650`).
+Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Reading styles inherit the app’s default body weight of 460 (with `-webkit-font-smoothing: antialiased`) and tightened per-size letter-spacing (`0em` at `text-xs`/`text-table`/`text-body`/`text-article`/code, `-0.015em` at `text-ui`/`text-sm`/sidebar/dropdowns, `-0.025em` on headings). Use weights 460, 500, and 600 for explicit UI weight changes (the left sidebar uses weight `500` / `font-medium`, with active items at `650`).
 
 - Static route page title: `20px / 600`, letter spacing `-.018em`. Identity titles remain `24px / 600`; keep editable entity-name fields at `26px / 600` outside the compact detail-header context.
 - Section or thread title: `20–21px / 600`, `-.018em`.

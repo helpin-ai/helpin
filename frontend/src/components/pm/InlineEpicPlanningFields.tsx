@@ -149,7 +149,7 @@ export function InlineEpicObjectivesControl({
     >
       {summary ? (
         <span
-          className="min-w-0 truncate text-sm font-medium text-foreground/90"
+          className="min-w-0 truncate text-sm font-medium text-foreground"
           title={objectives.map((objective) => objective.name).join(', ')}
         >
           {summary}

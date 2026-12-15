@@ -631,10 +631,10 @@
   --text-base--line-height: 1.5rem;
   --text-body: 0.875rem;
   --text-body--line-height: 1.375rem;
-  --text-body--letter-spacing: -0.01em;
+  --text-body--letter-spacing: 0em;
   --text-article: 0.9375rem;
   --text-article--line-height: 1.5rem;
-  --text-article--letter-spacing: -0.01em;
+  --text-article--letter-spacing: 0em;
 }
 
 @theme inline {

@@ -124,7 +124,7 @@ export function EntitySignals({ workspaceId, contactId, dealId, companyId, prese
             <Icon className={cn('mt-0.5 h-[15px] w-[15px] shrink-0', tone.icon)} />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2 pr-8">
-                <span className="truncate text-[13.5px] font-semibold tracking-[-0.008em] text-foreground/90">{config.label}</span>
+                <span className="truncate text-[13.5px] font-semibold tracking-[-0.008em] text-foreground">{config.label}</span>
                 <span className={cn('shrink-0 text-[11.5px] font-semibold uppercase tracking-[0.03em]', tone.word)}>{config.toneLabel}</span>
                 <time className="ml-auto shrink-0 text-[11.5px] text-muted-foreground/60">{formatDistanceToNow(new Date(signal.detected_at), { addSuffix: true })}</time>
               </div>

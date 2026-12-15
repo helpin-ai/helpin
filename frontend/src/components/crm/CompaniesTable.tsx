@@ -894,7 +894,7 @@ function InlineOwnerCell({
               avatarBackgroundColor={selectedMember.avatar_background_color}
               className="size-5 shrink-0"
             />
-            <span className="min-w-0 truncate text-foreground/90">{ownerName}</span>
+            <span className="min-w-0 truncate text-foreground">{ownerName}</span>
           </>
         ) : (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/tablecell:opacity-100">

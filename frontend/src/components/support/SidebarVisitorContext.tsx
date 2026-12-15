@@ -53,7 +53,7 @@ function InfoRow({
         {Icon && <Icon className="h-3 w-3" />}
         {label}
       </span>
-      <span className="truncate font-medium text-foreground/90" title={value}>{value}</span>
+      <span className="truncate font-medium text-foreground" title={value}>{value}</span>
     </div>
   );
 }
@@ -168,7 +168,7 @@ function MainInfoRow({
           {value}
         </a>
       ) : (
-        <span className="truncate text-foreground/90" title={value}>{value}</span>
+        <span className="truncate text-foreground" title={value}>{value}</span>
       )}
     </div>
   );
