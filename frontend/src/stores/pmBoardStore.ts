@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import type {
   CreateTaskRequest,
   PMView,
@@ -112,9 +113,7 @@ interface PMBoardState {
   activeViewId: string | null;
   savedViewFilters: BoardFilters;
 
-  loadBoard: (workspaceId: string, workflowId?: string) => Promise<void>;
-  setWorkflow: (workflowId: string) => Promise<void>;
-  setTeamFilter: (teamId: string | null) => Promise<void>;
+  loadBoard: (workspaceId: string, teamId: string, workflows: WorkflowWithStates[], initialFilters?: BoardFilters) => Promise<void>;
   setFilters: (filters: BoardFilters) => Promise<void>;
   refreshBoard: () => Promise<void>;
   createTask: (payload: CreateTaskRequest) => Promise<Task | null>;
@@ -134,7 +133,7 @@ interface PMBoardState {
 
   // View actions
   loadViews: (workspaceId: string, currentMemberId: string) => Promise<void>;
-  applyView: (view: PMView) => void;
+  applyView: (view: PMView, overrides?: BoardFilters) => void;
   saveCurrentAsView: (workspaceId: string, name: string, isShared: boolean) => Promise<PMView | null>;
   saveChangesToView: (workspaceId: string) => Promise<void>;
   discardChanges: () => void;
@@ -330,8 +329,16 @@ const buildApiFilters = (teamId: string | null, filters: BoardFilters): Record<s
 const sortColumns = (data: TaskStateColumn[]) =>
   [...data].sort((a, b) => a.state.position - b.state.position);
 
-const findTeamWorkflow = (workflows: WorkflowWithStates[], teamId: string) =>
-  workflows.find((workflow) => workflow.workflow.team_id === teamId) ?? null;
+export function resolveBoardTeamId(
+  accessibleIds: string[],
+  workflows: WorkflowWithStates[],
+  requestedId?: string,
+  savedWorkflowId?: string | null,
+) {
+  if (requestedId && accessibleIds.includes(requestedId)) return requestedId;
+  const savedTeamId = workflows.find(({ workflow }) => workflow.id === savedWorkflowId)?.workflow.team_id;
+  return savedTeamId && accessibleIds.includes(savedTeamId) ? savedTeamId : accessibleIds[0];
+}
 
 type BoardFetchArgs = {
   workspaceId: string;
@@ -344,7 +351,7 @@ type BoardFetchArgs = {
 const WORKFLOW_KEY = (wsId: string) => `pm_workflow_${wsId}`;
 const VIEW_KEY = (wsId: string) => `pm_active_view_${wsId}`;
 
-function getSavedWorkflowId(workspaceId: string): string | null {
+export function getSavedWorkflowId(workspaceId: string): string | null {
   try { return localStorage.getItem(WORKFLOW_KEY(workspaceId)); } catch { return null; }
 }
 function saveWorkflowId(workspaceId: string, id: string) {
@@ -370,17 +377,11 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     args: BoardFetchArgs,
     options: {
       errorMessage: string;
-      setLoading?: boolean;
-      onSuccess?: () => Partial<PMBoardState>;
-      onError?: () => Partial<PMBoardState>;
+      initial?: boolean;
     },
   ) => {
     const requestId = ++latestBoardFetchRequest;
-    if (options.setLoading) {
-      set({ loading: true, error: null });
-    } else {
-      set({ error: null });
-    }
+    set({ error: null, columnLoading: {} });
 
     const boardRes = await pmTaskService.listBoard(
       args.workspaceId,
@@ -397,7 +398,6 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       set({
         loading: false,
         error: boardRes.error ?? options.errorMessage,
-        ...(options.onError?.() ?? {}),
       });
       return null;
     }
@@ -407,10 +407,10 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       columns,
       loading: false,
       error: null,
-      ...(options.onSuccess?.() ?? {}),
     });
+    // On first mount the board may already have requested these swimlanes.
     const gridLayout = get().gridLayout;
-    if (gridLayout) void get().loadGrid(gridLayout);
+    if (gridLayout && (!options.initial || gridScope !== currentGridScope())) void get().loadGrid(gridLayout);
     return columns;
   };
 
@@ -447,127 +447,50 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
   activeViewId: null,
   savedViewFilters: {},
 
-  loadBoard: async (workspaceId, workflowId) => {
+  loadBoard: async (workspaceId, teamId, workflows, initialFilters) => {
     cancelPendingFilterFetch();
-    if (get().workspaceId !== workspaceId) {
-      ++latestBoardFetchRequest;
-      ++latestGridRequest;
-      set({ workflow: null, workflows: [], columns: [], gridCells: [], gridCellLoading: {}, gridLoading: false });
-    }
-    set({ loading: true, error: null, workspaceId });
-
-    const workflowRes = await pmWorkflowService.list(workspaceId);
-    if (get().workspaceId !== workspaceId) return;
-    if (workflowRes.error || !workflowRes.data) {
-      set({ loading: false, error: workflowRes.error ?? 'Failed to load workflows' });
+    // Invalidate every in-flight request before waiting for a missing workflow.
+    const request = ++latestBoardFetchRequest;
+    ++latestGridRequest;
+    gridScope = '';
+    const changedWorkspace = workspaceId !== get().workspaceId;
+    set({
+      workspaceId,
+      teamId,
+      workflows,
+      workflow: null,
+      columns: [],
+      columnLoading: {},
+      gridCells: [],
+      gridCellLoading: {},
+      gridLoading: false,
+      loading: true,
+      error: null,
+      filters: initialFilters ?? (changedWorkspace ? {} : get().filters),
+      ...(changedWorkspace && { views: [], activeViewId: null, savedViewFilters: {} }),
+    });
+    if (!teamId) {
+      set({ loading: false, error: 'Select a team to view tasks.' });
       return;
     }
-    const workflows = workflowRes.data;
 
-    const { teamId, filters } = get();
-
-    let selected: WorkflowWithStates | null = null;
-
-    if (workflowId) {
-      // Explicit workflow ID provided — use it
-      selected = workflows.find((workflow) => workflow.workflow.id === workflowId) ?? workflows[0] ?? null;
-    } else if (teamId) {
-      // Reuse the workflow already returned by the list request. Resolve only
-      // when a team has no workflow yet, preserving the auto-seed fallback.
-      selected = findTeamWorkflow(workflows, teamId);
-      if (!selected) {
-        const resolved = await pmWorkflowService.resolveTeamWorkflow(workspaceId, teamId);
-        if (get().workspaceId !== workspaceId || get().teamId !== teamId) return;
-        if (resolved.error || !resolved.data) {
-          set({
-            loading: false,
-            error: resolved.error ?? 'Failed to resolve team workflow',
-            workflows,
-            workflow: null,
-            columns: [],
-          });
-          return;
-        }
-        selected = resolved.data;
-      }
-    } else {
-      // No team filter — use saved workflow or first available
-      const resolvedId = getSavedWorkflowId(workspaceId);
-      selected = resolvedId
-        ? workflows.find((workflow) => workflow.workflow.id === resolvedId) ?? workflows[0] ?? null
-        : workflows[0] ?? null;
-    }
-
+    let selected = workflows.find(({ workflow }) => workflow.team_id === teamId);
     if (!selected) {
-      set({ loading: false, workflows, workflow: null, columns: [] });
-      return;
+      // The resolver seeds a workflow only when this team does not have one yet.
+      const resolved = await pmWorkflowService.resolveTeamWorkflow(workspaceId, teamId);
+      if (request !== latestBoardFetchRequest) return;
+      if (resolved.error || resolved.data?.workflow.team_id !== teamId) {
+        set({ loading: false, error: resolved.error ?? 'Failed to resolve team workflow' });
+        return;
+      }
+      selected = resolved.data;
     }
 
     saveWorkflowId(workspaceId, selected.workflow.id);
+    set({ workflow: selected, workflows: workflows.includes(selected) ? workflows : [...workflows, selected] });
     await runBoardFetch(
-      {
-        workspaceId,
-        workflowId: selected.workflow.id,
-        teamId,
-        filters,
-      },
-      {
-        errorMessage: 'Failed to load board',
-        onSuccess: () => ({ workflows, workflow: selected }),
-        onError: () => ({ workflows, workflow: selected }),
-      },
-    );
-  },
-
-  setWorkflow: async (workflowId) => {
-    const workspaceId = get().workspaceId;
-    if (!workspaceId) return;
-    await get().loadBoard(workspaceId, workflowId);
-  },
-
-  setTeamFilter: async (teamId) => {
-    if (teamId === get().teamId) return;
-    cancelPendingFilterFetch();
-    set({ teamId });
-    const { workspaceId, workflows, filters } = get();
-    if (!workspaceId) return;
-
-    // Select the new team's loaded workflow, resolving only when it has not
-    // been created yet.
-    let selected: WorkflowWithStates | null = null;
-    if (teamId) {
-      selected = findTeamWorkflow(workflows, teamId);
-      if (!selected) {
-        const resolved = await pmWorkflowService.resolveTeamWorkflow(workspaceId, teamId);
-        if (get().workspaceId !== workspaceId || get().teamId !== teamId) return;
-        if (resolved.error || !resolved.data) {
-          set({ error: resolved.error ?? 'Failed to resolve team workflow' });
-          return;
-        }
-        selected = resolved.data;
-      }
-    } else {
-      const resolvedId = getSavedWorkflowId(workspaceId);
-      selected = resolvedId
-        ? workflows.find((w) => w.workflow.id === resolvedId) ?? workflows[0] ?? null
-        : workflows[0] ?? null;
-    }
-
-    if (!selected) {
-      set({ workflow: null, columns: [] });
-      return;
-    }
-
-    set({ workflow: selected });
-    saveWorkflowId(workspaceId, selected.workflow.id);
-    await runBoardFetch(
-      {
-        workspaceId,
-        workflowId: selected.workflow.id,
-        teamId,
-        filters,
-      },
-      { errorMessage: 'Failed to filter board' },
+      { workspaceId, workflowId: selected.workflow.id, teamId, filters: get().filters },
+      { errorMessage: 'Failed to load board', initial: true },
     );
   },
 
@@ -610,6 +533,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     set({ columnLoading: { ...columnLoading, [stateId]: true } });
 
     const offset = column.tasks.length;
+    const request = latestBoardFetchRequest;
     const res = await pmTaskService.listBoardColumn(
       workspaceId,
       stateId,
@@ -618,6 +542,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       buildApiFilters(teamId, filters),
     );
 
+    if (request !== latestBoardFetchRequest) return;
     const doneLoading = { ...get().columnLoading };
     delete doneLoading[stateId];
 
@@ -785,6 +710,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     }
 
     const task = data.task.task;
+    if (get().teamId && task.team_id !== get().teamId) return task;
     set((state) => {
       const columns = cloneColumns(state.columns);
       const targetIndex = columns.findIndex((column) => column.state.id === task.workflow_state_id);
@@ -1033,6 +959,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
   loadViews: async (workspaceId, currentMemberId) => {
     const defaults = getDefaultViews(currentMemberId);
     const res = await pmViewService.list(workspaceId);
+    if (workspaceId !== get().workspaceId) return;
     const custom = res.data ?? [];
     const allViews = [...defaults, ...custom];
     set({ views: allViews });
@@ -1041,24 +968,30 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     if (!get().activeViewId) {
       const savedId = getSavedViewId(workspaceId);
       const savedView = savedId ? allViews.find((v) => v.id === savedId) : null;
-      get().applyView(savedView ?? defaults[0]);
+      // Keep filters from the incoming link when saved views arrive later.
+      get().applyView(savedView ?? defaults[0], get().filters);
     }
   },
 
-  applyView: (view) => {
-    cancelPendingFilterFetch();
+  applyView: (view, overrides) => {
     const cleanFilters: Record<string, string> = {};
     for (const [k, v] of Object.entries(view.filters)) {
+      // Older views may carry a team or workflow. The route owns both.
+      if (k === 'workspace_id' || k === 'team_id' || k === 'workflow_id') continue;
       if (v) cleanFilters[k] = v;
     }
     const wsId = get().workspaceId;
     if (wsId) saveActiveViewId(wsId, view.id);
+    const previous = get().filters;
+    const filters = { ...cleanFilters, ...overrides };
     set({
       activeViewId: view.id,
-      filters: { ...cleanFilters },
-      savedViewFilters: { ...cleanFilters },
+      filters,
+      savedViewFilters: cleanFilters,
     });
-    const filters = cleanFilters;
+    // Restoring the default view during startup should not repeat the board request.
+    if (shallow(previous, filters)) return;
+    cancelPendingFilterFetch();
     const { workspaceId, workflow, teamId } = get();
     const workflowId = workflow?.workflow.id;
     if (!workspaceId || !workflowId) return;
