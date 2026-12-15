@@ -362,7 +362,7 @@ export function CreateTaskModal({
   const { teams } = useAccessibleTeams(workspaceId);
   const teamsRef = useRef(teams);
   teamsRef.current = teams;
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { members: assignableMembers } = useAssignableWorkspaceMembers(open ? workspaceId : undefined);
   const fieldVis = useTeamFieldVisibilityForTeam(workspaceId, form.team_id || null);
   const { data: access } = useWorkspaceAccess(workspaceId);
   const currentMemberId = access?.membership?.id ?? '';

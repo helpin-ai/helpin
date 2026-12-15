@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { TasksPage } from '@/pages/pm/Tasks';
-import type { BoardFilters } from '@/stores/pmBoardStore';
 
 type TasksSearch = { team?: string; task?: string; run?: string; epic?: string };
 
@@ -16,11 +15,10 @@ export const Route = createFileRoute('/_authenticated/w/$slug/pm/tasks/')({
 
 function TasksRoute() {
   const { team, epic } = Route.useSearch();
-  const initialFilters: BoardFilters | undefined = epic ? { epic_id: epic } : undefined;
 
   return (
     <div className="h-full overflow-hidden">
-      <TasksPage teamId={team} initialFilters={initialFilters} />
+      <TasksPage teamId={team} epicId={epic} />
     </div>
   );
 }

@@ -22,14 +22,13 @@ import { ChartColumnIcon, StickyNote01Icon } from '@/lib/pmIcons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { findGridTask, usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
+import { findGridTask, usePMBoardStore } from '@/stores/pmBoardStore';
 import type { CreateTaskRequest, Task, TaskStateColumn } from '@/lib/pmTypes';
 import { pmTaskService } from '@/lib/services/pmTaskService';
 import { StateTypeIcon } from '@/lib/pmConstants';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
-import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams';
 import { useAuthStore } from '@/stores/authStore';
 import { useAgents, useWorkspaceAccess, useAutomationRulesByWorkflow, useTeamFieldVisibilityForTeam, useLabels, useEpics, useSprints } from '@/hooks/queries';
 import { TaskCard } from './TaskCard';
@@ -67,8 +66,7 @@ import {
 
 interface KanbanBoardProps {
   workspaceId: string;
-  teamId?: string;
-  initialFilters?: BoardFilters;
+  teamId: string;
 }
 
 interface ColumnProps {
@@ -327,18 +325,15 @@ const DragOverlayCard = memo(function DragOverlayCard({ manager, resolveTeamName
 });
 DragOverlayCard.displayName = 'DragOverlayCard';
 
-export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoardProps) {
+export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
   const navigate = useNavigate();
   const workspaceSlug = useWorkspaceStore((s) => s.currentWorkspace?.slug ?? '');
   const workflow = usePMBoardStore((state) => state.workflow);
   const columns = usePMBoardStore((state) => state.columns);
   const loading = usePMBoardStore((state) => state.loading);
   const error = usePMBoardStore((state) => state.error);
-  const storeTeamId = usePMBoardStore((state) => state.teamId);
   const filters = usePMBoardStore((state) => state.filters);
   const columnLoading = usePMBoardStore((state) => state.columnLoading);
-  const loadBoard = usePMBoardStore((state) => state.loadBoard);
-  const setTeamFilter = usePMBoardStore((state) => state.setTeamFilter);
   const setFilters = usePMBoardStore((state) => state.setFilters);
   const createTask = usePMBoardStore((state) => state.createTask);
   const moveTask = usePMBoardStore((state) => state.moveTask);
@@ -357,11 +352,10 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const currentUser = useAuthStore((s) => s.user);
   const { data: access } = useWorkspaceAccess(workspaceId);
   const currentMemberId = access?.membership?.id;
-  const { teams, findTeamName } = useAccessibleTeams(workspaceId);
-  const teamLabel = teamId ? findTeamName(teamId) : null;
-  const { userMemberships } = useWorkspaceTeams(workspaceId);
+  const { teams, findTeamName, userMemberships } = useAccessibleTeams(workspaceId);
+  const teamLabel = findTeamName(teamId);
   const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
-  const listFieldVis = useTeamFieldVisibilityForTeam(workspaceId, storeTeamId);
+  const listFieldVis = useTeamFieldVisibilityForTeam(workspaceId, teamId);
   const ownerNameMap = useMemo(() => buildAssignableMemberNameMap(assignableMembers), [assignableMembers]);
   const showEmptyColumns = useBoardDisplayStore((s) => s.showEmptyColumns);
   const columnsMode = useBoardDisplayStore((s) => s.columns);
@@ -373,8 +367,6 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     [columnsMode, swimlanes],
   );
   const initDisplay = useBoardDisplayStore((s) => s.init);
-  const initialFiltersKey = useMemo(() => JSON.stringify(initialFilters ?? {}), [initialFilters]);
-  const appliedInitialFiltersRef = useRef<string | null>(null);
 
   useEffect(() => {
     initDisplay(workspaceId);
@@ -418,20 +410,6 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   useEffect(() => {
     if (workflowId) void loadGrid(gridLayout);
   }, [gridLayout, workflowId, loadGrid]);
-
-  // Sync URL team param → store on mount / prop change.
-  // No team in the URL means "all work", not "first team".
-  useEffect(() => {
-    setTeamFilter(teamId ?? null);
-  }, [teamId, setTeamFilter]);
-
-  useEffect(() => {
-    if (!initialFilters || Object.keys(initialFilters).length === 0) return;
-    if (appliedInitialFiltersRef.current === initialFiltersKey) return;
-
-    appliedInitialFiltersRef.current = initialFiltersKey;
-    void setFilters(initialFilters);
-  }, [initialFilters, initialFiltersKey, setFilters]);
 
   const { data: refLabels = [] } = useLabels(workspaceId);
   const { data: refEpics = [] } = useEpics(workspaceId);
@@ -480,14 +458,14 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         ? buildSwimlanes(gridCells, gridLayout.groupBy, {
             members: assignableMembers,
             // Empty lanes come from the selected team's epics and sprints only.
-            epics: storeTeamId ? refEpics.filter(({ epic }) => !epic.team_id || epic.team_id === storeTeamId) : refEpics,
-            sprints: storeTeamId ? refSprints.filter(({ sprint }) => !sprint.team_id || sprint.team_id === storeTeamId) : refSprints,
+            epics: refEpics.filter(({ epic }) => !epic.team_id || epic.team_id === teamId),
+            sprints: refSprints.filter(({ sprint }) => !sprint.team_id || sprint.team_id === teamId),
           }, {
             showEmpty: showEmptyColumns,
             doneColumns: new Set(boardColumns.filter((column) => column.stateType === 'done').map((column) => column.key)),
           })
         : [],
-    [gridLayout, gridCells, assignableMembers, refEpics, refSprints, storeTeamId, showEmptyColumns, boardColumns],
+    [gridLayout, gridCells, assignableMembers, refEpics, refSprints, teamId, showEmptyColumns, boardColumns],
   );
   const [createOpen, setCreateOpen] = useState(false);
   const [createStateId, setCreateStateId] = useState<string>('');
@@ -566,9 +544,9 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     if (!listFieldVis.sprint) keys.add('sprint');
     if (!listFieldVis.due_date) keys.add('due_date');
     if (!listFieldVis.labels) keys.add('labels');
-    if (teamId) keys.add('team');
+    keys.add('team');
     return keys;
-  }, [listFieldVis, teamId]);
+  }, [listFieldVis]);
 
   const collisionDetection = useMemo(
     () => createPMBoardCollisionDetection({ gridLayout: !!gridLayout, columnsMode }),
@@ -580,10 +558,6 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       activationConstraint: { distance: PM_BOARD_DRAG_ACTIVATION_DISTANCE },
     }),
   );
-
-  useEffect(() => {
-    loadBoard(workspaceId);
-  }, [workspaceId, loadBoard]);
 
   // Load views once board and user are ready
   useEffect(() => {
@@ -604,24 +578,20 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   const openTask = useCallback(
     (task: Task) => {
       if (!workspaceSlug) return;
-      openTaskRoute(navigate as never, { pathname: window.location.pathname } as never, workspaceSlug, task.id);
+      openTaskRoute(navigate as never, { pathname: window.location.pathname } as never, workspaceSlug, task.id, { team: teamId });
     },
-    [navigate, workspaceSlug],
+    [navigate, workspaceSlug, teamId],
   );
   const openAgentRun = useCallback(
     (task: Task) => {
       if (!workspaceSlug) return;
       const hasActiveRun = !!task.latest_run_id && !!task.latest_run_status && ACTIVE_RUN_STATUSES.has(task.latest_run_status);
-      openTaskRoute(navigate as never, { pathname: window.location.pathname } as never, workspaceSlug, task.id, hasActiveRun ? { run: task.latest_run_id! } : undefined);
+      openTaskRoute(navigate as never, { pathname: window.location.pathname } as never, workspaceSlug, task.id, {
+        team: teamId,
+        run: hasActiveRun ? task.latest_run_id! : undefined,
+      });
     },
-    [navigate, workspaceSlug],
-  );
-  const resolveTeamName = useCallback(
-    (taskTeamId: string | undefined) => {
-      if (storeTeamId) return undefined;
-      return findTeamName(taskTeamId);
-    },
-    [storeTeamId, findTeamName],
+    [navigate, workspaceSlug, teamId],
   );
   const handleCreateForState = useCallback((stateId: string) => {
     setCreateStateId(stateId);
@@ -943,7 +913,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
         toast.error(error);
         return;
       }
-      await loadBoard(workspaceId);
+      await refreshBoard();
       toast.success(`Created ${result?.created ?? 500} test tasks`);
       setSeedConfirmOpen(false);
     } catch (error) {
@@ -951,7 +921,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
     } finally {
       setIsSeeding(false);
     }
-  }, [workspaceId, isSeeding, loadBoard]);
+  }, [workspaceId, isSeeding, refreshBoard]);
 
   const handleTaskPatched = useCallback(
     (task: Task) => {
@@ -984,10 +954,10 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
       agentById,
       assignableMembers,
       automatedStateIds,
-      findTeamName: resolveTeamName,
+      findTeamName: () => undefined,
       findTeamColor: (id) => teams.find(team => team.id === id)?.color,
     }),
-    [workspaceId, ownerNameMap, agentById, assignableMembers, automatedStateIds, resolveTeamName, refEpics, teams],
+    [workspaceId, ownerNameMap, agentById, assignableMembers, automatedStateIds, refEpics, teams],
   );
 
   // Use a ref so the context value identity never changes — consumers never
@@ -1010,12 +980,12 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
   };
 
   return (
-    <TaskFilterProvider workspaceId={workspaceId} assignableMembers={assignableMembers} activeTeamId={storeTeamId} userMemberships={userMemberships} labels={refLabels} epics={refEpics} sprints={refSprints} onChange={setFilters} externalFilters={filters}>
+    <TaskFilterProvider workspaceId={workspaceId} assignableMembers={assignableMembers} activeTeamId={teamId} userMemberships={userMemberships} labels={refLabels} epics={refEpics} sprints={refSprints} onChange={setFilters} externalFilters={filters}>
       <div className="flex h-full min-h-0 flex-col">
         <QuietPageHeader
           variant="shell"
           title="Tasks"
-          context={teamLabel || null}
+          context={teams.length === 1 ? teamLabel : null}
           actions={
             <QuietPrimaryAction className="gap-1.5" disabled={!workflow} onClick={() => handleCreateForState(workflow?.states[0]?.id ?? '')}>
               <PlusSignIcon className="h-4 w-4" />
@@ -1029,17 +999,18 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           <TaskFilterTrigger />
           <TaskOwnerAvatarFilterRow />
 
-          {/* Team selector — only shown when no team is pre-selected via URL */}
-          {!teamId && teams.length > 0 && (
-            <Select value={storeTeamId ?? '__all__'} onValueChange={(value) => setTeamFilter(value === '__all__' ? null : value)}>
-              <SelectTrigger className="h-7 w-auto gap-1.5 px-2.5 text-ui">
+          {teams.length > 1 && (
+            <Select
+              value={teamId}
+              onValueChange={(team) => navigate({ to: '.', search: (prev) => ({ ...prev, team }) })}
+            >
+              <SelectTrigger aria-label="Task team" className="h-7 w-auto gap-1.5 px-2.5 text-ui">
                 <span className="text-muted-foreground">Team:</span>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">All teams</SelectItem>
                 {teams.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
+                  <SelectItem key={t.id} value={t.id} textValue={t.name}>
                     <TeamLabel team={t} />
                   </SelectItem>
                 ))}
@@ -1122,7 +1093,7 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
                   )}
 
                   <DragOverlay>
-                    <DragOverlayCard manager={dragManager} resolveTeamName={resolveTeamName} resolveTeamColor={boardData.findTeamColor} showStateBadge={columnsMode === 'state_type'} />
+                    <DragOverlayCard manager={dragManager} resolveTeamName={boardData.findTeamName} resolveTeamColor={boardData.findTeamColor} showStateBadge={columnsMode === 'state_type'} />
                   </DragOverlay>
                 </DndContext>
               </DragPreviewContext.Provider>
@@ -1130,9 +1101,9 @@ export function KanbanBoard({ workspaceId, teamId, initialFilters }: KanbanBoard
           </BoardDataContext.Provider>
         ) : null}
 
-        {!loading && viewMode === 'list' && workflow ? <TaskListView workspaceId={workspaceId} workflow={workflow} workflows={allWorkflows} teams={teams} assignableMembers={assignableMembers} epics={refEpics} sprints={refSprints} filters={filters} teamId={storeTeamId} onOpenTask={openTask} groupBy={listGroupBy} onGroupByChange={setListGroupBy} showToolbar={false} bulkTriggerContainer={bulkTriggerSlot} /> : null}
+        {!loading && viewMode === 'list' && workflow ? <TaskListView workspaceId={workspaceId} workflow={workflow} workflows={allWorkflows} teams={teams} assignableMembers={assignableMembers} epics={refEpics} sprints={refSprints} filters={filters} teamId={teamId} onOpenTask={openTask} groupBy={listGroupBy} onGroupByChange={setListGroupBy} showToolbar={false} bulkTriggerContainer={bulkTriggerSlot} /> : null}
 
-        {workflow ? <CreateTaskModal open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} workflow={workflow} initialStateId={createStateId || workflow.states[0]?.id || ''} initialTeamId={storeTeamId ?? undefined} onCreate={handleCreate} /> : null}
+        {workflow ? <CreateTaskModal open={createOpen} onOpenChange={setCreateOpen} workspaceId={workspaceId} workflow={workflow} initialStateId={createStateId || workflow.states[0]?.id || ''} initialTeamId={teamId} onCreate={handleCreate} /> : null}
 
         <ConfirmDialog
           open={seedConfirmOpen}
