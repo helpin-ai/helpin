@@ -54,7 +54,7 @@ export function EmphasizedActivityLabel({ label, values = [] }: { label: string;
         <span className="sr-only">→</span>
       </span> </span>;
     }
-    return valueSet.has(part) ? <strong key={index} className="font-semibold text-foreground/90">{part}</strong> : part;
+    return valueSet.has(part) ? <strong key={index} className="font-semibold text-foreground">{part}</strong> : part;
   });
 }
 

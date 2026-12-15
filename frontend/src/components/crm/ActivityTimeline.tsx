@@ -166,7 +166,7 @@ function ContentTimelineEntry({
           )}
           {presentation.attribution && (
             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-              by <strong className="font-semibold text-foreground/90">{presentation.attribution}</strong>
+              by <strong className="font-semibold text-foreground">{presentation.attribution}</strong>
             </span>
           )}
           {(item.can_edit || item.can_delete) && (
@@ -205,7 +205,7 @@ function ContentTimelineEntry({
         </div>
 
         <div ref={contentRef} className={cn('mt-1.5', !expanded && (isEmailPreview ? 'max-h-10 overflow-hidden' : 'max-h-[6.75rem] overflow-hidden'))}>
-          {presentation.contentTitle && <p className="text-sm font-medium leading-5 text-foreground/90">{presentation.contentTitle}</p>}
+          {presentation.contentTitle && <p className="text-sm font-medium leading-5 text-foreground">{presentation.contentTitle}</p>}
           {presentation.contentBody && presentation.contentFormat === 'markdown' ? (
             <MarkdownContent content={presentation.contentBody} className={cn('text-[13px] leading-5 text-foreground/75', presentation.contentTitle && 'mt-1')} />
           ) : presentation.contentBody ? (

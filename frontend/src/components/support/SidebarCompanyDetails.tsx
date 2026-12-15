@@ -75,7 +75,7 @@ function CompanyRow({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px]">
       <span className="text-muted-foreground">{label}</span>
-      <span className="truncate font-medium text-foreground/90" title={value}>{value}</span>
+      <span className="truncate font-medium text-foreground" title={value}>{value}</span>
     </div>
   );
 }

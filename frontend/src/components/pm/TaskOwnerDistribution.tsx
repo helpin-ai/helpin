@@ -118,7 +118,7 @@ export function TaskOwnerDistribution({ tasks, members }: TaskOwnerDistributionP
                       </span>
                     )}
                     <span className="min-w-0">
-                      <span className="block truncate text-ui text-foreground/90">{entry.name}</span>
+                      <span className="block truncate text-ui text-foreground">{entry.name}</span>
                       <span className="flex items-center gap-1.5 text-[11px] leading-4 tabular-nums text-muted-foreground">
                         <span className={`${getSegmentColor(entry)} h-1.5 w-1.5 shrink-0 rounded-full`} aria-hidden="true" />
                         {formatTaskCount(entry.taskCount)} · {entry.percentage}%

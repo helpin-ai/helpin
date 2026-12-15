@@ -33,7 +33,7 @@ describe('TaskDetailSectionHeading', () => {
     expect(updateRowSource).toContain('<AgentAvatar');
     expect(updateRowSource).toContain('<UserAvatar');
     expect(updatesSource).toContain('!agentActivity.automated');
-    expect(updateRowSource).toContain('font-semibold text-foreground/90');
+    expect(updateRowSource).toContain('font-semibold text-foreground');
     expect(updatesSource).toContain('taskUpdateAgentPresentation');
     expect(updatesSource).toContain("{ value: 'all', label: 'All' }");
     expect(updatesSource).toContain("{ value: 'discussion', label: 'Discussion' }");

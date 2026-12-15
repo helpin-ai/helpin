@@ -109,7 +109,7 @@ export function DealRelationships({
         {customer ? (
 			<button type="button" className="flex w-full items-center gap-2 rounded px-1.5 py-1.5 text-left hover:bg-accent" onClick={() => onNavigate(customer.linkedType as 'contact' | 'company', customer.linkedId)}>
 				{customer.linkedType === 'company' ? <Building03Icon className="h-3.5 w-3.5 text-muted-foreground" /> : <UserIcon className="h-3.5 w-3.5 text-muted-foreground" />}
-				<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">{customer.linked_object_name || 'Customer'}</span>
+				<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{customer.linked_object_name || 'Customer'}</span>
 				<span className="text-[10px] text-muted-foreground">{customer.linked_object_display_id}</span>
           </button>
         ) : (
@@ -129,7 +129,7 @@ export function DealRelationships({
         {people.length ? people.map((person) => (
 			<div key={person.id} className="group flex items-center gap-2 border-b border-border/40 px-1.5 py-1.5 last:border-b-0 hover:bg-accent">
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onNavigate('contact', person.linkedId)}>
-				<span className="block truncate text-sm font-medium text-foreground/90">{person.linked_object_name || 'Contact'}</span>
+				<span className="block truncate text-sm font-medium text-foreground">{person.linked_object_name || 'Contact'}</span>
 				<span className="text-[10px] text-muted-foreground">{person.association_label === 'deal_primary_contact' ? 'Primary contact' : person.association_label === 'deal_customer' ? 'Customer' : 'Participant'}</span>
             </button>
             {customer?.linkedType === 'company' && person.association_label !== 'deal_primary_contact' && <QuietTextAction type="button" className="text-xs" disabled={setCustomer.isPending} onClick={async () => {
@@ -147,7 +147,7 @@ export function DealRelationships({
 			<p className="mb-2 text-[10px] leading-4 text-muted-foreground">Legacy related companies are not deal customers.</p>
           {legacyCompanies.map((company) => (
 			<div key={company.id} className="group flex items-center gap-2 border-b border-border/40 px-1.5 py-1.5 last:border-b-0 hover:bg-accent">
-				<button type="button" onClick={() => onNavigate('company', company.linkedId)} className="min-w-0 flex-1 truncate text-left text-sm font-medium text-foreground/90">{company.linked_object_name || 'Company'}</button>
+				<button type="button" onClick={() => onNavigate('company', company.linkedId)} className="min-w-0 flex-1 truncate text-left text-sm font-medium text-foreground">{company.linked_object_name || 'Company'}</button>
 				<QuietTextAction className="text-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => void remove(company)}>Remove</QuietTextAction>
             </div>
           ))}

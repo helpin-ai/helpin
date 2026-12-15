@@ -421,7 +421,7 @@ function ShortcutsList({
                     <span className="min-w-0 flex-1">
                       <span
                         className={cn(
-                          'block truncate text-sm text-foreground/90',
+                          'block truncate text-sm text-foreground',
                           compact && 'max-w-[640px]',
                         )}
                       >
