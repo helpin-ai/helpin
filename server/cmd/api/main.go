@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -123,10 +124,16 @@ func main() {
 		fatalWithSentry("failed to get underlying sql.DB", err)
 	}
 	defer sqlDB.Close()
-	// Keep warm connections between requests: the database/sql default of 2 idle
-	// connections makes ordinary traffic open new ones constantly, and opening a
-	// connection in the cluster sometimes stalls for 5s. Total connections stay
-	// uncapped as before; the idle limit lets quiet periods release them.
+	// Keep warm connections between requests and cap open connections per API pod
+	// so query bursts cannot flood PostgreSQL with hundreds of concurrent backends
+	// and trigger OOMKills. Override via DB_MAX_OPEN_CONNS if needed.
+	maxOpenConns := 35
+	if raw := strings.TrimSpace(os.Getenv("DB_MAX_OPEN_CONNS")); raw != "" {
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed > 0 {
+			maxOpenConns = parsed
+		}
+	}
+	sqlDB.SetMaxOpenConns(maxOpenConns)
 	sqlDB.SetMaxIdleConns(10)
 	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
 

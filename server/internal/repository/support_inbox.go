@@ -678,12 +678,18 @@ func (r *SupportInboxSessionRepository) UpdatePageURL(ctx context.Context, sessi
 	return nil
 }
 
+// widgetActivityTouchMinInterval throttles heartbeat writes to support_widget_sessions.last_active_at
+// so high-frequency widget pings do not generate constant non-HOT UPDATE churn.
+const widgetActivityTouchMinInterval = 60 * time.Second
+
 // TouchActivityByToken records that a widget visitor was active.
 func (r *SupportInboxSessionRepository) TouchActivityByToken(ctx context.Context, sessionToken string) error {
+	now := time.Now().UTC()
+	cutoff := now.Add(-widgetActivityTouchMinInterval)
 	result := r.db.WithContext(ctx).
 		Model(&model.SupportWidgetSession{}).
-		Where("session_token = ? AND revoked_at IS NULL", sessionToken).
-		Update("last_active_at", time.Now().UTC())
+		Where("session_token = ? AND revoked_at IS NULL AND (last_active_at IS NULL OR last_active_at < ?)", sessionToken, cutoff).
+		Update("last_active_at", now)
 	if result.Error != nil {
 		return fmt.Errorf("touch session activity: %w", result.Error)
 	}
@@ -707,10 +713,12 @@ func (r *SupportInboxSessionRepository) TouchActivityByAnonymousID(ctx context.C
 	if strings.TrimSpace(anonymousID) == "" {
 		return nil
 	}
+	now := time.Now().UTC()
+	cutoff := now.Add(-widgetActivityTouchMinInterval)
 	result := r.db.WithContext(ctx).
 		Model(&model.SupportWidgetSession{}).
-		Where("workspace_id = ? AND anonymous_id = ? AND revoked_at IS NULL", workspaceID, anonymousID).
-		Update("last_active_at", time.Now().UTC())
+		Where("workspace_id = ? AND anonymous_id = ? AND revoked_at IS NULL AND (last_active_at IS NULL OR last_active_at < ?)", workspaceID, anonymousID, cutoff).
+		Update("last_active_at", now)
 	if result.Error != nil {
 		return fmt.Errorf("touch anonymous session activity: %w", result.Error)
 	}
@@ -791,23 +799,30 @@ func (r *SupportInboxSessionRepository) GetLatestActivityByAnonymousID(ctx conte
 // GetLatestActivityByContactID returns the latest known widget activity across sessions linked to a CRM contact.
 func (r *SupportInboxSessionRepository) GetLatestActivityByContactID(ctx context.Context, workspaceID, contactID string) (*time.Time, error) {
 	var raw sql.NullString
-	if err := r.db.WithContext(ctx).
-		Table("support_widget_sessions sws").
-		Where("sws.workspace_id = ? AND sws.last_active_at IS NOT NULL", workspaceID).
-		Where(`
-			EXISTS (
-				SELECT 1
-				FROM support_conversations sc
-				WHERE sc.workspace_id = sws.workspace_id
-				  AND sc.crm_contact_id = ?
-				  AND (
-					sc.id = sws.conversation_id
-					OR (sc.anonymous_id IS NOT NULL AND sc.anonymous_id <> '' AND sc.anonymous_id = sws.anonymous_id)
-				  )
-			)
-		`, contactID).
-		Select("MAX(sws.last_active_at)").
-		Scan(&raw).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`
+		SELECT MAX(last_active_at)
+		FROM (
+			SELECT MAX(sws.last_active_at) AS last_active_at
+			FROM support_conversations sc
+			JOIN support_widget_sessions sws
+			  ON sws.conversation_id = sc.id
+			 AND sws.workspace_id = sc.workspace_id
+			WHERE sc.workspace_id = ?
+			  AND sc.crm_contact_id = ?
+			  AND sws.last_active_at IS NOT NULL
+			UNION ALL
+			SELECT MAX(sws.last_active_at) AS last_active_at
+			FROM support_conversations sc
+			JOIN support_widget_sessions sws
+			  ON sws.workspace_id = sc.workspace_id
+			 AND sws.anonymous_id = sc.anonymous_id
+			WHERE sc.workspace_id = ?
+			  AND sc.crm_contact_id = ?
+			  AND sc.anonymous_id IS NOT NULL
+			  AND sc.anonymous_id <> ''
+			  AND sws.last_active_at IS NOT NULL
+		) contact_activity
+	`, workspaceID, contactID, workspaceID, contactID).Scan(&raw).Error; err != nil {
 		return nil, fmt.Errorf("get latest activity by contact_id: %w", err)
 	}
 	lastActiveAt, err := scanNullableTime(raw)
@@ -2478,22 +2493,76 @@ func (r *SupportConversationRepository) ListByCompany(ctx context.Context, works
 // ListByAnonymousID returns conversations for a visitor by anonymous_id.
 func (r *SupportConversationRepository) ListByAnonymousID(ctx context.Context, workspaceID, anonymousID string) ([]model.SupportConversation, error) {
 	var conversations []model.SupportConversation
-	if err := r.db.WithContext(ctx).
-		Select(fmt.Sprintf(`support_conversations.*,
-		(SELECT COALESCE(`+supportMetadataValueSQL(r.db, "support_messages", "merge_public_text")+`, content) FROM support_messages WHERE (support_messages.conversation_id = support_conversations.id OR EXISTS (SELECT 1 FROM support_merge_messages g WHERE g.workspace_id = support_messages.workspace_id AND g.conversation_id = support_conversations.id AND g.message_id = support_messages.id)) AND support_messages.deleted_at IS NULL AND support_messages.is_internal = false AND support_messages.message_type = 'reply' AND support_messages.system_event_type IS NULL AND `+supportChatDeliveryVisibleSQL(r.db, "support_messages")+` ORDER BY created_at DESC LIMIT 1) AS last_message,
+	visibleSM := supportChatDeliveryVisibleSQL(r.db, "sm")
+	mergePublicTextSM := supportMetadataValueSQL(r.db, "sm", "merge_public_text")
+	epochExpr := r.epochExpr()
+	// Split direct conversation messages and merge-shared messages into separate
+	// index-friendly lookups instead of `conversation_id = sc.id OR EXISTS (...)`,
+	// which prevents PostgreSQL from using idx_support_messages_conversation_created_id
+	// and forces repeated ~30k-row scans + LLVM JIT per widget load.
+	unreadCountExpr := fmt.Sprintf(`(
 		(SELECT COUNT(*)
 			FROM support_messages sm
-			WHERE (sm.conversation_id = support_conversations.id OR EXISTS (SELECT 1 FROM support_merge_messages g WHERE g.workspace_id = sm.workspace_id AND g.conversation_id = support_conversations.id AND g.message_id = sm.id))
+			WHERE sm.conversation_id = support_conversations.id
 			  AND sm.deleted_at IS NULL
-			  AND sm.is_internal = false AND `+supportChatDeliveryVisibleSQL(r.db, "sm")+`
+			  AND sm.is_internal = false AND %s
 			  AND sm.sender_type IN ('user', 'agent', 'ai')
 			  AND sm.message_type = 'reply'
 			  AND sm.system_event_type IS NULL
 			  AND sm.created_at > COALESCE(support_conversations.contact_last_seen_at, %s)
-		) AS unread_count`, r.epochExpr())).
-		Where("workspace_id = ? AND anonymous_id = ?", workspaceID, anonymousID).
-		Order("updated_at DESC").
-		Find(&conversations).Error; err != nil {
+		) +
+		(SELECT COUNT(DISTINCT sm.id)
+			FROM support_merge_messages g
+			JOIN support_messages sm
+			  ON sm.id = g.message_id AND sm.workspace_id = g.workspace_id
+			WHERE g.workspace_id = support_conversations.workspace_id
+			  AND g.conversation_id = support_conversations.id
+			  AND sm.conversation_id <> support_conversations.id
+			  AND sm.deleted_at IS NULL
+			  AND sm.is_internal = false AND %s
+			  AND sm.sender_type IN ('user', 'agent', 'ai')
+			  AND sm.message_type = 'reply'
+			  AND sm.system_event_type IS NULL
+			  AND sm.created_at > COALESCE(support_conversations.contact_last_seen_at, %s)
+		)
+	) AS unread_count`, visibleSM, epochExpr, visibleSM, epochExpr)
+
+	q := r.db.WithContext(ctx).
+		Where("support_conversations.workspace_id = ? AND support_conversations.anonymous_id = ?", workspaceID, anonymousID).
+		Order("support_conversations.updated_at DESC")
+	if r.db.Dialector.Name() == "postgres" {
+		q = q.Joins(fmt.Sprintf(`LEFT JOIN LATERAL (
+			(SELECT COALESCE(%s, sm.content) AS body, sm.created_at
+				FROM support_messages sm
+				WHERE sm.conversation_id = support_conversations.id
+				  AND sm.deleted_at IS NULL
+				  AND sm.is_internal = false
+				  AND sm.message_type = 'reply'
+				  AND sm.system_event_type IS NULL
+				  AND %s
+				ORDER BY sm.created_at DESC LIMIT 1)
+			UNION ALL
+			(SELECT COALESCE(%s, sm.content) AS body, sm.created_at
+				FROM support_merge_messages g
+				JOIN support_messages sm
+				  ON sm.id = g.message_id AND sm.workspace_id = g.workspace_id
+				WHERE g.workspace_id = support_conversations.workspace_id
+				  AND g.conversation_id = support_conversations.id
+				  AND sm.deleted_at IS NULL
+				  AND sm.is_internal = false
+				  AND sm.message_type = 'reply'
+				  AND sm.system_event_type IS NULL
+				  AND %s
+				ORDER BY sm.created_at DESC LIMIT 1)
+			ORDER BY created_at DESC LIMIT 1
+		) AS last_visible_msg ON TRUE`, mergePublicTextSM, visibleSM, mergePublicTextSM, visibleSM)).
+			Select(`support_conversations.*, last_visible_msg.body AS last_message, ` + unreadCountExpr)
+	} else {
+		q = q.Select(`support_conversations.*,
+		(SELECT COALESCE(` + supportMetadataValueSQL(r.db, "support_messages", "merge_public_text") + `, content) FROM support_messages WHERE (support_messages.conversation_id = support_conversations.id OR EXISTS (SELECT 1 FROM support_merge_messages g WHERE g.workspace_id = support_messages.workspace_id AND g.conversation_id = support_conversations.id AND g.message_id = support_messages.id)) AND support_messages.deleted_at IS NULL AND support_messages.is_internal = false AND support_messages.message_type = 'reply' AND support_messages.system_event_type IS NULL AND ` + supportChatDeliveryVisibleSQL(r.db, "support_messages") + ` ORDER BY created_at DESC LIMIT 1) AS last_message,
+		` + unreadCountExpr)
+	}
+	if err := q.Find(&conversations).Error; err != nil {
 		return nil, fmt.Errorf("list conversations by anonymous_id: %w", err)
 	}
 	for i := range conversations {
@@ -2622,20 +2691,36 @@ func (r *SupportConversationRepository) Delete(ctx context.Context, workspaceID,
 // MarkContactRead sets contact_last_seen_at = NOW() if unread messages exist beyond the current cursor.
 // Uses raw SQL to avoid GORM's autoUpdateTime touching updated_at (which would re-sort the conversation).
 func (r *SupportConversationRepository) MarkContactRead(ctx context.Context, conversationID string) error {
+	visibleSM := supportChatDeliveryVisibleSQL(r.db, "sm")
+	epochExpr := r.epochExpr()
 	result := r.db.WithContext(ctx).Exec(fmt.Sprintf(`
 		UPDATE support_conversations
 		SET contact_last_seen_at = %s
 		WHERE id = ?
-		  AND EXISTS (
-			SELECT 1 FROM support_messages sm
-			WHERE (sm.conversation_id = support_conversations.id OR EXISTS (SELECT 1 FROM support_merge_messages g WHERE g.workspace_id = sm.workspace_id AND g.conversation_id = support_conversations.id AND g.message_id = sm.id))
-			  AND sm.deleted_at IS NULL
-			  AND sm.is_internal = false AND `+supportChatDeliveryVisibleSQL(r.db, "sm")+`
-			  AND sm.sender_type IN ('user', 'agent', 'ai')
-			  AND sm.message_type = 'reply'
-			  AND sm.created_at > COALESCE(support_conversations.contact_last_seen_at, %s)
+		  AND (
+			EXISTS (
+				SELECT 1 FROM support_messages sm
+				WHERE sm.conversation_id = support_conversations.id
+				  AND sm.deleted_at IS NULL
+				  AND sm.is_internal = false AND %s
+				  AND sm.sender_type IN ('user', 'agent', 'ai')
+				  AND sm.message_type = 'reply'
+				  AND sm.created_at > COALESCE(support_conversations.contact_last_seen_at, %s)
+			)
+			OR EXISTS (
+				SELECT 1 FROM support_merge_messages g
+				JOIN support_messages sm
+				  ON sm.id = g.message_id AND sm.workspace_id = g.workspace_id
+				WHERE g.workspace_id = support_conversations.workspace_id
+				  AND g.conversation_id = support_conversations.id
+				  AND sm.deleted_at IS NULL
+				  AND sm.is_internal = false AND %s
+				  AND sm.sender_type IN ('user', 'agent', 'ai')
+				  AND sm.message_type = 'reply'
+				  AND sm.created_at > COALESCE(support_conversations.contact_last_seen_at, %s)
+			)
 		  )
-	`, r.nowExpr(), r.epochExpr()), conversationID)
+	`, r.nowExpr(), visibleSM, epochExpr, visibleSM, epochExpr), conversationID)
 	if result.Error != nil {
 		return fmt.Errorf("mark contact read: %w", result.Error)
 	}
@@ -2760,9 +2845,10 @@ func (r *SupportConversationRepository) getLegacyUnreadStats(ctx context.Context
 	var stats model.UnreadStats
 	humanInboxCondition := conversationHumanInboxCondition("sc")
 	aiActiveCondition := conversationAIActiveCondition("sc")
+	waitingCondition := conversationWaitingOnCustomerCondition("sc")
 	supportUnreadScopeCondition := `NOT (` + conversationResolvedByAICondition("sc") + `)`
 	mentionCondition, mentionArgs := r.mentionExistsCondition("sc", userID)
-	mineCondition := `(` + conversationHumanInboxCondition("sc") + ` OR sc.status = 'waiting_on_customer') AND (
+	mineCondition := `(` + humanInboxCondition + ` OR sc.status = 'waiting_on_customer') AND (
 		sc.assigned_user_id = ? OR sc.opened_by_user_id = ? OR ` + mentionCondition + `)`
 	unreadCondition := fmt.Sprintf(`EXISTS (
 		SELECT 1 FROM support_messages unread_message
@@ -2774,50 +2860,64 @@ func (r *SupportConversationRepository) getLegacyUnreadStats(ctx context.Context
 		  AND unread_message.message_type = 'reply'
 		  AND unread_message.created_at > COALESCE(sc.team_last_seen_at, %s)
 	)`, r.epochExpr())
-	query := fmt.Sprintf(`
-		SELECT
-			COUNT(*) FILTER (WHERE %s AND %s) AS inbox,
-			COUNT(*) FILTER (WHERE %s AND %s) AS mine,
-			COUNT(*) FILTER (WHERE %s AND `+conversationWaitingOnCustomerCondition("sc")+`) AS waiting,
-			COUNT(*) FILTER (WHERE %s AND %s) AS ai_active,
-			COUNT(*) FILTER (WHERE %s AND %s) AS total,
-			COUNT(*) FILTER (WHERE %s AND %s) AS my_inbox,
-			COUNT(*) FILTER (WHERE %s AND %s AND sc.assigned_agent_id IS NULL AND sc.assigned_user_id IS NULL) AS unassigned,
-			COUNT(*) FILTER (WHERE %s) AS inbox_total,
-			COUNT(*) FILTER (WHERE %s) AS mine_total,
-			COUNT(*) FILTER (WHERE `+conversationWaitingOnCustomerCondition("sc")+`) AS waiting_total,
-			COUNT(*) FILTER (WHERE %s) AS ai_active_total,
-			COUNT(*) FILTER (WHERE sc.needs_human_reply AND %s) AS inbox_needs_human_reply,
-			COUNT(*) FILTER (WHERE sc.needs_human_reply AND %s) AS mine_needs_human_reply,
-			COUNT(*) FILTER (WHERE sc.needs_human_reply AND `+conversationWaitingOnCustomerCondition("sc")+`) AS waiting_needs_human_reply,
-			COUNT(*) FILTER (WHERE sc.needs_human_reply AND %s) AS ai_active_needs_human_reply
-		FROM support_conversations sc
-		WHERE sc.workspace_id = ? AND sc.merged_into_id IS NULL
-		  AND sc.status NOT IN ('resolved', 'spam') AND sc.snoozed_until IS NULL
-	`, unreadCondition, humanInboxCondition, unreadCondition, mineCondition,
-		unreadCondition, unreadCondition, aiActiveCondition, unreadCondition, supportUnreadScopeCondition,
-		unreadCondition, mineCondition, unreadCondition, humanInboxCondition,
-		humanInboxCondition, mineCondition, aiActiveCondition, humanInboxCondition, mineCondition, aiActiveCondition)
-	args := make([]any, 0, 20)
-	for range 4 {
-		args = append(args, userID, userID)
-		args = append(args, mentionArgs...)
-	}
+
+	whereClauses := `sc.workspace_id = ? AND sc.merged_into_id IS NULL
+		  AND sc.status NOT IN ('resolved', 'spam') AND sc.snoozed_until IS NULL`
+	args := make([]any, 0, 10)
+	args = append(args, userID, userID)
+	args = append(args, mentionArgs...)
 	args = append(args, workspaceID)
 	if mailboxID != nil {
 		if strings.TrimSpace(*mailboxID) == "" {
-			query += " AND sc.mailbox_id IS NULL"
+			whereClauses += " AND sc.mailbox_id IS NULL"
 		} else {
-			query += " AND sc.mailbox_id = ?"
+			whereClauses += " AND sc.mailbox_id = ?"
 			args = append(args, strings.TrimSpace(*mailboxID))
 		}
 	}
 	if !isElevatedSupportRole(role) {
-		query += ` AND (sc.mailbox_id IS NULL OR sc.mailbox_id IN (
+		whereClauses += ` AND (sc.mailbox_id IS NULL OR sc.mailbox_id IN (
 			SELECT mailbox.id FROM support_mailboxes mailbox
 			WHERE mailbox.active = TRUE AND ` + supportMailboxAccessCondition("mailbox") + `))`
 		args = append(args, workspaceMemberID, workspaceMemberID)
 	}
+
+	// Evaluate has_unread and is_mine once per conversation in a CTE instead of
+	// repeating the correlated EXISTS subqueries 7x / 4x in the outer SELECT list.
+	query := fmt.Sprintf(`
+		WITH scoped AS (
+			SELECT
+				sc.assigned_agent_id,
+				sc.assigned_user_id,
+				sc.needs_human_reply,
+				(%s) AS is_human_inbox,
+				(%s) AS is_ai_active,
+				(%s) AS is_waiting,
+				(%s) AS is_support_scope,
+				(%s) AS is_mine,
+				(%s) AS has_unread
+			FROM support_conversations sc
+			WHERE %s
+		)
+		SELECT
+			COUNT(*) FILTER (WHERE has_unread AND is_human_inbox) AS inbox,
+			COUNT(*) FILTER (WHERE has_unread AND is_mine) AS mine,
+			COUNT(*) FILTER (WHERE has_unread AND is_waiting) AS waiting,
+			COUNT(*) FILTER (WHERE has_unread AND is_ai_active) AS ai_active,
+			COUNT(*) FILTER (WHERE has_unread AND is_support_scope) AS total,
+			COUNT(*) FILTER (WHERE has_unread AND is_mine) AS my_inbox,
+			COUNT(*) FILTER (WHERE has_unread AND is_human_inbox AND assigned_agent_id IS NULL AND assigned_user_id IS NULL) AS unassigned,
+			COUNT(*) FILTER (WHERE is_human_inbox) AS inbox_total,
+			COUNT(*) FILTER (WHERE is_mine) AS mine_total,
+			COUNT(*) FILTER (WHERE is_waiting) AS waiting_total,
+			COUNT(*) FILTER (WHERE is_ai_active) AS ai_active_total,
+			COUNT(*) FILTER (WHERE needs_human_reply AND is_human_inbox) AS inbox_needs_human_reply,
+			COUNT(*) FILTER (WHERE needs_human_reply AND is_mine) AS mine_needs_human_reply,
+			COUNT(*) FILTER (WHERE needs_human_reply AND is_waiting) AS waiting_needs_human_reply,
+			COUNT(*) FILTER (WHERE needs_human_reply AND is_ai_active) AS ai_active_needs_human_reply
+		FROM scoped
+	`, humanInboxCondition, aiActiveCondition, waitingCondition, supportUnreadScopeCondition, mineCondition, unreadCondition, whereClauses)
+
 	if err := r.db.WithContext(ctx).Raw(query, args...).Scan(&stats).Error; err != nil {
 		return stats, fmt.Errorf("get legacy unread stats: %w", err)
 	}
