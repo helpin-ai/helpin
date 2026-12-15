@@ -1,7 +1,7 @@
 -- dbmigrate:no-transaction
 
 -- Drop unused bloated last_active_at B-tree indexes on support_widget_sessions
--- (~4.95 GB in production, 0 scans; prevented HOT updates on heartbeat writes).
+-- (~4.95 GB in production, 0 scans, prevented HOT updates on heartbeat writes).
 DROP INDEX CONCURRENTLY IF EXISTS idx_support_widget_sessions_workspace_active;
 DROP INDEX CONCURRENTLY IF EXISTS idx_support_widget_sessions_last_active_at;
 DROP INDEX CONCURRENTLY IF EXISTS idx_support_widget_sessions_workspace_anon_active;
