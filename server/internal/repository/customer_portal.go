@@ -466,8 +466,12 @@ func (r *CustomerPortalRepository) ListRequests(ctx context.Context, workspaceID
 // to the selection.
 func (r *CustomerPortalRepository) listRequests(query *gorm.DB, extraColumns, status string) ([]model.SupportPortalRequest, error) {
 	var requests []model.SupportPortalRequest
+	if r.db.Dialector.Name() == "postgres" {
+		query = query.Joins(r.lastPortalVisibleMessageLateralJoinSQL())
+	} else {
+		query = query.Joins("LEFT JOIN support_messages AS lm ON lm.id = " + r.lastPortalVisibleMessageSQL())
+	}
 	query = query.
-		Joins("LEFT JOIN support_messages AS lm ON lm.id = " + r.lastPortalVisibleMessageSQL()).
 		Select(`refs.reference, conv.id AS conversation_id, conv.subject, conv.status, conv.created_at, conv.last_public_message_at, conv.resolved_at,
 			conv.display_id, conv.last_public_sender_type, conv.customer_awaiting_response, refs.customer_last_read_at,
 			refs.portal_identity_id AS owner_identity_id,
@@ -496,6 +500,33 @@ func (r *CustomerPortalRepository) listRequests(query *gorm.DB, extraColumns, st
 		projectPortalRequestActivity(&requests[i])
 	}
 	return requests, nil
+}
+
+// lastPortalVisibleMessageLateralJoinSQL splits direct and merge-shared portal
+// messages into separate index-friendly branches on PostgreSQL instead of
+// `conversation_id = conv.id OR EXISTS (...)`, which defeats the conversation_id index.
+func (r *CustomerPortalRepository) lastPortalVisibleMessageLateralJoinSQL() string {
+	visible := supportChatDeliveryVisibleSQL(r.db, "msg")
+	commonFilter := `
+		  AND msg.workspace_id = conv.workspace_id AND msg.deleted_at IS NULL AND msg.is_internal = false
+		  AND msg.message_type = 'reply' AND msg.sender_type IN ('customer', 'user', 'agent', 'ai')
+		  AND ` + visible + `
+		  AND NOT EXISTS (SELECT 1 FROM support_conversations AS origin
+			WHERE origin.id = COALESCE(msg.origin_conversation_id, msg.conversation_id) AND origin.anonymized_at IS NOT NULL)`
+	return `LEFT JOIN LATERAL (
+		(SELECT msg.id, msg.metadata, msg.content, msg.sender_type, msg.created_at
+			FROM support_messages AS msg
+			WHERE msg.conversation_id = conv.id` + commonFilter + `
+			ORDER BY msg.created_at DESC, msg.id DESC LIMIT 1)
+		UNION ALL
+		(SELECT msg.id, msg.metadata, msg.content, msg.sender_type, msg.created_at
+			FROM support_merge_messages AS grant_row
+			JOIN support_messages AS msg
+			  ON msg.id = grant_row.message_id AND msg.workspace_id = grant_row.workspace_id
+			WHERE grant_row.workspace_id = conv.workspace_id AND grant_row.conversation_id = conv.id` + commonFilter + `
+			ORDER BY msg.created_at DESC, msg.id DESC LIMIT 1)
+		ORDER BY created_at DESC, id DESC LIMIT 1
+	) AS lm ON TRUE`
 }
 
 // lastPortalVisibleMessageSQL selects the id of the latest message the portal
