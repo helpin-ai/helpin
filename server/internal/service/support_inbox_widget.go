@@ -112,12 +112,6 @@ func (s *SupportInboxService) TouchWidgetSessionActivity(ctx context.Context, se
 	return s.sessionRepo.TouchActivityByToken(ctx, sessionToken)
 }
 
-func (s *SupportInboxService) touchWidgetSessionActivity(ctx context.Context, sessionToken string) {
-	if err := s.TouchWidgetSessionActivity(ctx, sessionToken); err != nil {
-		slog.WarnContext(ctx, "widget session activity touch failed", "error", err)
-	}
-}
-
 // GetVisitorConversations returns all conversations for a visitor by anonymous_id.
 func (s *SupportInboxService) GetVisitorConversations(ctx context.Context, workspaceID, anonymousID string) ([]model.SupportConversation, error) {
 	conversations, err := s.conversationRepo.ListByAnonymousID(ctx, workspaceID, anonymousID)
