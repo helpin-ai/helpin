@@ -24,7 +24,7 @@ function SupportHandoffCardBody({ card, conversationId, readOnly, renderMarkdown
   const docsGap = card.help_article_gap?.trim() ?? '';
   const applyReply = () => restoreReplyDraft(conversationId, heldReply);
   const askToUpdateDocs = () => askAgentWithDraft(conversationId, `Update our help articles so they cover this: ${docsGap}. Use this conversation, including our reply to the customer, as the source.`);
-  return <div className="text-sm [overflow-wrap:anywhere]">
+  return <div className="text-sm leading-normal [overflow-wrap:anywhere]">
     {card.issue && <div className="mb-2">{renderMarkdown(card.issue)}</div>}
     <dl>
       <CardRow label="Reason">{renderMarkdown(card.reason)}</CardRow>
@@ -101,16 +101,16 @@ export function SupportAIActivity({ message, activity, teammateName, avatarUrl, 
   const card = getSupportHandoffCard(message);
   const sections = card ? null : handoffSections(message.content);
   return <SupportAICard kind="handoff" title="AI handoff" timestamp={message.created_at} folded={folded} summary={card ? card.issue || card.reason : sections?.issue}>
-    {card ? <SupportHandoffCardBody card={card} conversationId={message.conversation_id} readOnly={readOnly} renderMarkdown={renderMarkdown} /> : sections ? <div className="text-sm [overflow-wrap:anywhere]">
+    {card ? <SupportHandoffCardBody card={card} conversationId={message.conversation_id} readOnly={readOnly} renderMarkdown={renderMarkdown} /> : sections ? <div className="text-sm leading-normal [overflow-wrap:anywhere]">
       <div className={expanded ? undefined : 'line-clamp-2'}>{renderMarkdown(sections.issue)}</div>
       <details className="mt-2 text-xs text-muted-foreground" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">View details</summary>
-        <dl className="mt-2 space-y-2 text-sm text-foreground">
+        <dl className="mt-2 space-y-2 text-sm leading-normal text-foreground">
           {sections.checked !== 'No attempted steps recorded.' && <div><dt className="text-xs font-medium text-muted-foreground">What AI checked / suggested</dt><dd>{renderMarkdown(sections.checked)}</dd></div>}
           <div><dt className="text-xs font-medium text-muted-foreground">Still unresolved</dt><dd>{renderMarkdown(sections.next)}</dd></div>
           <div><dt className="text-xs font-medium text-muted-foreground">Reason for handoff</dt><dd>{renderMarkdown(sections.reason)}</dd></div>
         </dl>
       </details>
-    </div> : <div className="text-sm">{renderMarkdown(message.content)}</div>}
+    </div> : <div className="text-sm leading-normal">{renderMarkdown(message.content)}</div>}
   </SupportAICard>;
 }
