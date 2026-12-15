@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -122,5 +124,57 @@ func TestGetLatestActivityByContactIDMatchesConversationAndAnonymousID(t *testin
 	}
 	if got == nil || !got.Equal(newer) {
 		t.Fatalf("GetLatestActivityByContactID = %v, want %v", got, newer)
+	}
+}
+
+func TestTouchActivityForSessionUsesRedisWriteBehind(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	db := setupWidgetActivityTestDB(t)
+	repo := NewSupportInboxSessionRepository(db)
+	repo.SetRedisClient(rdb)
+	ctx := context.Background()
+
+	if err := db.Exec(`INSERT INTO support_widget_sessions (id, workspace_id, session_token, anonymous_id) VALUES ('s1', 'ws1', 'tok1', 'anon1')`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// First touch writes to Redis AND flushes to SQL (SetNX succeeds).
+	if err := repo.TouchActivityForSession(ctx, "tok1", "ws1", "anon1"); err != nil {
+		t.Fatalf("first touch: %v", err)
+	}
+	var flushed time.Time
+	if err := db.Raw(`SELECT last_active_at FROM support_widget_sessions WHERE id = 's1'`).Scan(&flushed).Error; err != nil {
+		t.Fatal(err)
+	}
+	if flushed.IsZero() {
+		t.Fatal("expected first touch to flush last_active_at to SQL")
+	}
+
+	// Overwrite SQL with an older timestamp; second touch within 5m must NOT hit SQL
+	// because Redis SetNX throttle key is held, yet GetLatestActivityByAnonymousID returns Redis value.
+	oldSQL := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	if err := db.Exec(`UPDATE support_widget_sessions SET last_active_at = ? WHERE id = 's1'`, oldSQL).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.TouchActivityForSession(ctx, "tok1", "ws1", "anon1"); err != nil {
+		t.Fatalf("second touch: %v", err)
+	}
+	var stillOld time.Time
+	if err := db.Raw(`SELECT last_active_at FROM support_widget_sessions WHERE id = 's1'`).Scan(&stillOld).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stillOld.Equal(oldSQL) {
+		t.Fatalf("expected second touch to skip SQL flush via Redis throttle: got %v, want %v", stillOld, oldSQL)
+	}
+
+	got, err := repo.GetLatestActivityByAnonymousID(ctx, "ws1", "anon1")
+	if err != nil {
+		t.Fatalf("GetLatestActivityByAnonymousID: %v", err)
+	}
+	if got == nil || !got.After(oldSQL) {
+		t.Fatalf("expected GetLatestActivityByAnonymousID to return fresher Redis timestamp, got %v (oldSQL=%v)", got, oldSQL)
 	}
 }

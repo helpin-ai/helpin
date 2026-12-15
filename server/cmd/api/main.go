@@ -522,6 +522,7 @@ func main() {
 	productAnalytics := service.NewProductAnalyticsService(productAnalyticsOutboxRepo)
 	supportInstallRepo := repository.NewSupportInboxInstallationRepository(db)
 	supportSessionRepo := repository.NewSupportInboxSessionRepository(db)
+	supportSessionRepo.SetRedisClient(redisClient)
 	supportAttachmentRepo := repository.NewSupportAttachmentRepository(db)
 	orgService := service.NewOrganizationService(orgRepo)
 	authzMemberRepo := authorization.NewGORMMemberRepository(db)
