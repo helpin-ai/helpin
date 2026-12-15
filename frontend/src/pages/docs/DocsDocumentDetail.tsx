@@ -170,6 +170,7 @@ function DocCollectionIcon({ name }: { name?: string | null }) {
 }
 
 import type { DocumentOutlineItem } from '@/components/docs/DocsOutlineMinimap'
+import { isBlockScopedProposal, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
 // Document JSON reaches this page from several sources (saved content, version
 // snapshots, coverage handoff, translation drafts) and agents can author it
@@ -274,7 +275,7 @@ function DocsPendingProposalsBanner({
   reviewLabel: string
   onReview: () => void
 }) {
-  const scopeLabel = proposal.scope === 'block' ? 'Block change' : 'Document change'
+  const scopeLabel = proposalScopeLabel(proposal.scope)
   return (
     <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
@@ -657,6 +658,9 @@ export function DocsDocumentDetail({
 
   const [moveDialogOpen, setMoveDialogOpen] = useState(false)
   const [editorSaveStatus, setEditorSaveStatus] = useState<SaveStatus>('idle')
+  const waitingForEditorSave = saveContent.isPending || (
+    !proposalSearchId && (editorSaveStatus === 'unsaved' || editorSaveStatus === 'saving')
+  )
   const [editorLastSavedAt, setEditorLastSavedAt] = useState<Date | null>(null)
   const handleEditorSaveStatusChange = useCallback((status: SaveStatus, lastSavedAt: Date | null) => {
     setEditorSaveStatus(status)
@@ -716,6 +720,11 @@ export function DocsDocumentDetail({
   }, [previewVersion, revertVersion, docId])
 
   const handleApplyChangeProposal = useCallback(async (proposalId?: string) => {
+    if (applyChangeProposal.isPending) return
+    if (waitingForEditorSave) {
+      toast.error('Finish saving your edits before applying this proposal.')
+      return
+    }
     const proposal = proposalId
       ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
       : activeReviewProposal ?? visibleChangeProposal
@@ -729,11 +738,13 @@ export function DocsDocumentDetail({
       const message = err instanceof Error ? err.message : 'Failed to apply proposal'
       toast.error(
         message.includes('stale')
-          ? 'This block was edited after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
-          : message,
+          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
+          : message.includes('inserts after was removed')
+            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
+            : message,
       )
     }
-  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal])
+  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave])
 
   const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
     const proposal = proposalId
@@ -756,7 +767,7 @@ export function DocsDocumentDetail({
   // used for document-scope rewrites.
   useEffect(() => {
     if (!proposalSearchId || !activeReviewProposal) return
-    if (activeReviewProposal.scope !== 'block' || activeReviewProposal.status !== 'pending') return
+    if (!isBlockScopedProposal(activeReviewProposal.scope) || activeReviewProposal.status !== 'pending') return
     const blockId = activeReviewProposal.block_id?.trim()
     if (!blockId || !editorInstance || editorInstance.isDestroyed) return
     setProposalSearchId(null)
@@ -771,7 +782,7 @@ export function DocsDocumentDetail({
   // Block proposals are reviewed inline, so the banner jumps to the block
   // rather than opening a separate review screen.
   const handleRevealChangeProposal = useCallback((proposal: DocsChangeProposal) => {
-    const blockId = proposal.scope === 'block' ? proposal.block_id?.trim() : ''
+    const blockId = isBlockScopedProposal(proposal.scope) ? proposal.block_id?.trim() : ''
     if (!blockId || !editorInstance || editorInstance.isDestroyed) {
       setProposalSearchId(proposal.id)
       return
@@ -908,7 +919,7 @@ export function DocsDocumentDetail({
 
   const handleSave = useCallback(
     async (json: JSONContent) => {
-      await saveContent.mutateAsync({ docId, content: json })
+      const saved = await saveContent.mutateAsync({ docId, content: json })
       if (fromGapId && fromSuggestionId && !coverageGapClosedRef.current) {
         coverageGapClosedRef.current = true
         const result = await supportCoverageService.addDocumentToGap(wsId, fromGapId, {
@@ -921,6 +932,7 @@ export function DocsDocumentDetail({
       if (space?.type === 'external_capable' && (localesConfig?.enabled_locales?.length ?? 0) > 1) {
         queryClient.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
       }
+      return saved.content as JSONContent
     },
     [
       saveContent,
@@ -1709,7 +1721,7 @@ export function DocsDocumentDetail({
         <DocsPendingProposalsBanner
           proposal={visibleChangeProposal}
           count={changeProposals.length}
-          reviewLabel={visibleChangeProposal.scope === 'block' ? 'Jump to change' : 'Review'}
+          reviewLabel={isBlockScopedProposal(visibleChangeProposal.scope) ? 'Jump to change' : 'Review'}
           onReview={() => handleRevealChangeProposal(visibleChangeProposal)}
         />
       )}
@@ -1741,7 +1753,7 @@ export function DocsDocumentDetail({
             authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
             currentText={
-              activeReviewProposal.scope === 'block'
+              isBlockScopedProposal(activeReviewProposal.scope)
                 ? (blocks.find((block) => block.id === activeReviewProposal.block_id)?.content_text ?? '')
                 : (content?.content_text ?? '')
             }
@@ -1792,6 +1804,7 @@ export function DocsDocumentDetail({
               proposals={changeProposals}
               blocks={blocks}
               canEdit={canEditDocs && !effectiveReadOnly}
+              waitingForSave={waitingForEditorSave}
               applyingProposalId={applyingProposalId}
               discardingProposalId={discardingProposalId}
               workspaceId={wsId}
@@ -1822,7 +1835,7 @@ export function DocsDocumentDetail({
             />
           ) : (
             <DocsEditor
-              key={isSourceLocaleActive ? 'source-editor' : `translation-${activeLocale}`}
+              key={isSourceLocaleActive ? `source-editor-${docId}` : `translation-${docId}-${activeLocale}`}
               title={displayedTitle}
               onTitleChange={isSourceLocaleActive ? handleTitleChange : handleTranslationTitleChange}
               onTitleCancel={() => {
@@ -1852,7 +1865,7 @@ export function DocsDocumentDetail({
                     : handleRepairInvalidTranslationContent
               }
               repairCreatesRecoveryVersion={isSourceLocaleActive}
-              readOnly={effectiveReadOnly}
+              readOnly={effectiveReadOnly || applyChangeProposal.isPending}
               uploadConfig={
                 !effectiveReadOnly
                   ? { workspaceId: wsId, entityType: 'editor_upload', entityId: docId }

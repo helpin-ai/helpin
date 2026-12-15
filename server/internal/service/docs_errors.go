@@ -1,6 +1,10 @@
 package service
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/helpin-ai/helpin/server/internal/repository"
+)
 
 // Sentinel errors returned by the docs service layer. Handlers should use
 // errors.Is to map these to HTTP status codes via DocsErrorStatus.
@@ -51,6 +55,10 @@ var (
 	// an older revision than the current stored block.
 	ErrDocsStaleBlockRevision = errors.New("block revision is stale")
 
+	// ErrDocsProposalAnchorRemoved is returned when an insert_after proposal
+	// is applied after the block it was anchored to was removed.
+	ErrDocsProposalAnchorRemoved = errors.New("the block this proposal inserts after was removed")
+
 	// ErrDocsDocumentLocked is returned when a mutation targets a locked
 	// document.
 	ErrDocsDocumentLocked = errors.New("document is locked and cannot be modified")
@@ -61,7 +69,7 @@ var (
 
 	// ErrDocsChangeProposalResolved is returned when a proposal was already
 	// applied or discarded.
-	ErrDocsChangeProposalResolved = errors.New("proposal is already resolved")
+	ErrDocsChangeProposalResolved = repository.ErrDocsChangeProposalResolved
 
 	// ErrDocsRedirectNotFound is returned when a help center redirect does
 	// not exist in the calling workspace.

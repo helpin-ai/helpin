@@ -8,10 +8,16 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
 )
+
+// errDocsAfterBlockNotFound means the block an insert was anchored to is not
+// in the document.
+var errDocsAfterBlockNotFound = errCommandNotFound("after block")
 
 // DocsBlockService exposes block-level operations while keeping docs_contents
 // as the materialized compatibility aggregate.
@@ -135,6 +141,11 @@ func (s *DocsBlockService) Create(ctx context.Context, documentID string, afterB
 // returns the saved aggregate plus the stable IDs assigned to the inserted
 // blocks, in insertion order.
 func (s *DocsBlockService) CreateBlocks(ctx context.Context, documentID string, afterBlockID *string, atStart bool, contents []json.RawMessage, actorID string) (*model.DocsContent, []string, error) {
+	return s.createBlocks(ctx, documentID, afterBlockID, atStart, contents, actorID, nil)
+}
+
+// createBlocks runs afterSave in the content transaction, before any activity is emitted.
+func (s *DocsBlockService) createBlocks(ctx context.Context, documentID string, afterBlockID *string, atStart bool, contents []json.RawMessage, actorID string, afterSave func(*gorm.DB) error) (*model.DocsContent, []string, error) {
 	if len(contents) == 0 {
 		return nil, nil, errCommandInput("at least one block is required")
 	}
@@ -168,7 +179,7 @@ func (s *DocsBlockService) CreateBlocks(ctx context.Context, documentID string, 
 			}
 		}
 		if insertAt < 0 {
-			return nil, nil, errCommandNotFound("after block")
+			return nil, nil, errDocsAfterBlockNotFound
 		}
 	}
 	next := make([]map[string]any, 0, len(aggregate.Content)+len(nodes))
@@ -176,8 +187,11 @@ func (s *DocsBlockService) CreateBlocks(ctx context.Context, documentID string, 
 	next = append(next, nodes...)
 	next = append(next, aggregate.Content[insertAt:]...)
 	aggregate.Content = next
-	raw, _ := json.Marshal(aggregate)
-	saved, err := s.contentSvc.SaveVersioned(ctx, documentID, raw, actorID, aggregate.snapshotVersion)
+	raw, err := json.Marshal(aggregate)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode document %s with new blocks: %w", documentID, err)
+	}
+	saved, err := s.contentSvc.SaveVersionedThen(ctx, documentID, raw, actorID, aggregate.snapshotVersion, afterSave)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -245,11 +259,58 @@ func (s *DocsBlockService) Reorder(ctx context.Context, documentID string, block
 	return saved, nil
 }
 
+// Delete removes a block from the document, whatever its current content.
 func (s *DocsBlockService) Delete(ctx context.Context, documentID, blockID, actorID string) (*model.DocsContent, error) {
 	doc, err := s.loadEditableDocument(ctx, documentID)
 	if err != nil {
 		return nil, err
 	}
+	return s.deleteBlock(ctx, doc, blockID, actorID, nil, nil)
+}
+
+// DeleteAtRevision removes a block only while it still has expectedRevision.
+// The revision is checked against the same content snapshot the delete saves,
+// and the save refuses a snapshot that changed, so an edit that lands during
+// the call fails the delete instead of removing text the caller has not seen.
+// A block that is already gone is reported as stale. afterSave, when set, runs
+// in the save's transaction, so the caller can record the delete atomically.
+func (s *DocsBlockService) DeleteAtRevision(ctx context.Context, documentID, blockID string, expectedRevision int, actorID string, afterSave func(tx *gorm.DB) error) (*model.DocsContent, error) {
+	if expectedRevision <= 0 {
+		return nil, errCommandInput("revision is required")
+	}
+	doc, err := s.loadEditableDocument(ctx, documentID)
+	if err != nil {
+		return nil, err
+	}
+	block, err := s.blockRepo.GetByID(ctx, blockID)
+	if err != nil {
+		return nil, err
+	}
+	if block == nil || block.DocumentID != documentID {
+		return nil, errCommandNotFound("block")
+	}
+	if block.Revision != expectedRevision || block.DeletedAt != nil {
+		return nil, ErrDocsStaleBlockRevision
+	}
+	expectedContent := tiptap.DocumentVersion(block.Content)
+	return s.deleteBlock(ctx, doc, blockID, actorID, func(child map[string]any) error {
+		current, err := json.Marshal(child)
+		if err != nil {
+			return fmt.Errorf("encode block %s: %w", blockID, err)
+		}
+		if tiptap.DocumentVersion(current) != expectedContent {
+			return ErrDocsStaleBlockRevision
+		}
+		return nil
+	}, afterSave)
+}
+
+// deleteBlock removes blockID from one content snapshot of doc and saves it
+// only if that snapshot is still current. check, when set, vets the block as
+// it appears in the snapshot; afterSave, when set, runs in the save's
+// transaction.
+func (s *DocsBlockService) deleteBlock(ctx context.Context, doc *model.DocsDocument, blockID, actorID string, check func(map[string]any) error, afterSave func(tx *gorm.DB) error) (*model.DocsContent, error) {
+	documentID := doc.ID
 	aggregate, err := s.currentAggregate(ctx, documentID)
 	if err != nil {
 		return nil, err
@@ -259,6 +320,11 @@ func (s *DocsBlockService) Delete(ctx context.Context, documentID, blockID, acto
 	removedType := ""
 	for _, child := range aggregate.Content {
 		if aggregateBlockID(child) == blockID {
+			if check != nil {
+				if err := check(child); err != nil {
+					return nil, err
+				}
+			}
 			removed = true
 			removedType = asBlockString(child["type"])
 			continue
@@ -269,8 +335,11 @@ func (s *DocsBlockService) Delete(ctx context.Context, documentID, blockID, acto
 		return nil, errCommandNotFound("block")
 	}
 	aggregate.Content = next
-	raw, _ := json.Marshal(aggregate)
-	saved, err := s.contentSvc.SaveVersioned(ctx, documentID, raw, actorID, aggregate.snapshotVersion)
+	raw, err := json.Marshal(aggregate)
+	if err != nil {
+		return nil, fmt.Errorf("encode document %s without block %s: %w", documentID, blockID, err)
+	}
+	saved, err := s.contentSvc.SaveVersionedThen(ctx, documentID, raw, actorID, aggregate.snapshotVersion, afterSave)
 	if err != nil {
 		return nil, err
 	}

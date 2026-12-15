@@ -10,8 +10,8 @@ import {
 } from '@/lib/icons'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { buildMarkdownDiff } from '@/lib/markdownDiff'
 import type { DocsChangeProposal } from '@/lib/docsTypes'
+import { proposalDiffRows, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
 function proposalSourceHref(source: NonNullable<DocsChangeProposal['sources']>[number], workspaceSlug: string): string | null {
   if (source.url) return source.url
@@ -54,8 +54,8 @@ export function ProposalReviewView({
   // proposals that predate base_markdown.
   const baseText = proposal.base_markdown || currentText
   const rows = useMemo(
-    () => buildMarkdownDiff(baseText, proposal.content_markdown ?? ''),
-    [baseText, proposal.content_markdown],
+    () => proposalDiffRows(proposal.scope, baseText, proposal.content_markdown ?? ''),
+    [proposal.scope, baseText, proposal.content_markdown],
   )
   const pendingIndex = pendingProposals.findIndex((item) => item.id === proposal.id)
   const isPending = proposal.status === 'pending'
@@ -81,7 +81,7 @@ export function ProposalReviewView({
               {proposal.summary}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="rounded border border-border px-2 py-0.5 capitalize">{proposal.scope} proposal</span>
+              <span className="rounded border border-border px-2 py-0.5">{proposalScopeLabel(proposal.scope)}</span>
               <span className="rounded border border-border px-2 py-0.5 capitalize">{proposal.status}</span>
               {pendingProposals.length > 1 && pendingIndex >= 0 && (
                 <span className="rounded border border-border px-2 py-0.5">{pendingIndex + 1} of {pendingProposals.length}</span>

@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { JSONContent } from '@tiptap/react'
 
 type MockEditorBundle = ReturnType<typeof createMockEditor>
 
@@ -345,7 +346,10 @@ describe('DocsEditor', () => {
   it('blocks release refresh until the latest edit has finished saving, including edits queued behind an earlier save', async () => {
     const saves: Array<() => void> = []
     const onSave = vi.fn(() => new Promise<void>(resolve => saves.push(resolve)))
-    await act(async () => root.render(<DocsEditor onSave={onSave} autoSaveMs={25} />))
+    const onSaveStatusChange = vi.fn()
+    await act(async () => root.render(
+      <DocsEditor onSave={onSave} onSaveStatusChange={onSaveStatusChange} autoSaveMs={25} />,
+    ))
     await markEditorReady()
     expect(prepareAppRefresh()).toBeNull()
     const edit = async (text: string) => {
@@ -355,12 +359,15 @@ describe('DocsEditor', () => {
     await edit('First edit')
     expect(prepareAppRefresh()).toContain('document')
     await act(async () => { vi.advanceTimersByTime(25) })
+    expect(onSaveStatusChange).toHaveBeenLastCalledWith('saving', null)
     await edit('Latest edit')
     await act(async () => saves[0]())
-    // The first save finishing must not allow refresh during the next debounce.
+    // Both refresh and proposal approval stay blocked during the next debounce.
+    expect(onSaveStatusChange).toHaveBeenLastCalledWith('unsaved', expect.any(Date))
     expect(prepareAppRefresh()).toContain('document')
     await act(async () => { vi.advanceTimersByTime(25) })
     await act(async () => saves[1]())
+    expect(onSaveStatusChange).toHaveBeenLastCalledWith('saved', expect.any(Date))
     expect(prepareAppRefresh()).toBeNull()
   })
 
@@ -519,6 +526,37 @@ describe('DocsEditor', () => {
     await act(async () => resolveSave?.())
   })
 
+  it('keeps saving newer edits when the server assigns a block ID to the previous edit', async () => {
+    const initial = { type: 'doc', content: [] }
+    const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'First edit' }] }
+    const submitted = { type: 'doc', content: [paragraph] }
+    const saved = { type: 'doc', content: [{ ...paragraph, attrs: { blockId: 'new-id' } }] }
+    const latest = { type: 'doc', content: [paragraph, { type: 'paragraph' }] }
+    let finishSave: () => void
+    const onSave = vi.fn().mockImplementationOnce(() => new Promise(resolve => {
+      finishSave = () => resolve(saved)
+    })).mockResolvedValue(undefined)
+    const render = (initialContent: JSONContent) => (
+      root.render(<DocsEditor initialContent={initialContent} onSave={onSave} autoSaveMs={25} />)
+    )
+    testState.editorBundle?.setCurrentJson(initial)
+    await act(async () => render(initial))
+    await markEditorReady()
+    testState.editorBundle?.setCurrentJson(submitted)
+    await act(async () => {
+      testState.editorOptions?.onUpdate?.({ editor: testState.editorBundle?.editor })
+      vi.advanceTimersByTime(25)
+    })
+    testState.editorBundle?.setCurrentJson(latest)
+    await act(async () => testState.editorOptions?.onUpdate?.({ editor: testState.editorBundle?.editor }))
+    await act(async () => finishSave())
+    await act(async () => render(saved))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(testState.editorBundle?.editor.commands.setContent).not.toHaveBeenCalled()
+    await act(async () => { vi.advanceTimersByTime(25) })
+    expect(onSave).toHaveBeenNthCalledWith(2, latest)
+  })
+
   it('still applies incoming content that was not submitted by this editor', async () => {
     const initialContent = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'initial' }] }] }
     const localContent = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'local' }] }] }
@@ -662,5 +700,41 @@ describe('DocsEditor', () => {
       errorOnInvalidContent: true,
     })
     expect(container.textContent).not.toContain('This document could not be loaded correctly.')
+  })
+
+  it('preserves a pending edit when an applied insert arrives before autosave', async () => {
+    const doc = (...lines: string[]) => ({
+      type: 'doc',
+      content: lines.map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+    })
+    const initial = doc('Anchor', 'Old note')
+    const local = doc('Anchor', 'Edited note')
+    const applied = doc('Anchor', 'Proposed step', 'Old note')
+    const onSave = vi.fn().mockResolvedValue(undefined)
+
+    testState.editorBundle?.setCurrentJson(initial)
+    await act(async () => root.render(<DocsEditor initialContent={initial} onSave={onSave} />))
+    await markEditorReady()
+    testState.editorBundle?.setCurrentJson(local)
+    await act(async () => testState.editorOptions?.onUpdate?.({ editor: testState.editorBundle?.editor }))
+    await act(async () => { vi.advanceTimersByTime(250) })
+    expect(prepareAppRefresh()).toContain('document')
+
+    await act(async () => root.render(<DocsEditor initialContent={applied} onSave={onSave} />))
+    await act(async () => { vi.advanceTimersByTime(3000) })
+    const editor = testState.editorBundle!.editor
+    expect(editor.commands.setContent).not.toHaveBeenCalled()
+    expect(editor.getJSON()).toEqual(local)
+    expect(editor.setEditable).toHaveBeenLastCalledWith(false, false)
+    expect(onSave).not.toHaveBeenCalled()
+    expect(prepareAppRefresh()).toContain('document')
+    const alert = container.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain('Copy your edits')
+
+    await act(async () => alert!.querySelector('button')!.click())
+    expect(editor.commands.setContent).toHaveBeenCalledWith(applied)
+    expect(editor.setEditable).toHaveBeenLastCalledWith(true, false)
+    expect(prepareAppRefresh()).toBeNull()
+    expect(onSave).not.toHaveBeenCalled()
   })
 })

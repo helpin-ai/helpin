@@ -95,7 +95,7 @@ func (r *DocsContentRepository) Upsert(ctx context.Context, documentID string, c
 // block repository is wired, synchronizes addressable block rows in the same
 // transaction.
 func (r *DocsContentRepository) UpsertWithActor(ctx context.Context, documentID string, content json.RawMessage, actorID string) (*model.DocsContent, error) {
-	_, saved, err := r.transformContent(ctx, documentID, "", actorID, func(json.RawMessage) (json.RawMessage, error) { return content, nil })
+	_, saved, err := r.transformContent(ctx, documentID, "", actorID, func(json.RawMessage) (json.RawMessage, error) { return content, nil }, nil)
 	return saved, err
 }
 
