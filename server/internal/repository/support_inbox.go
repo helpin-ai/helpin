@@ -12,9 +12,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -550,12 +552,19 @@ func (r *SupportInboxInstallationRepository) rotateKeys(
 
 // SupportInboxSessionRepository handles widget sessions.
 type SupportInboxSessionRepository struct {
-	db *gorm.DB
+	db    *gorm.DB
+	redis *redis.Client
 }
 
 // NewSupportInboxSessionRepository creates a new SupportInboxSessionRepository.
 func NewSupportInboxSessionRepository(db *gorm.DB) *SupportInboxSessionRepository {
 	return &SupportInboxSessionRepository{db: db}
+}
+
+// SetRedisClient attaches an optional Redis/DragonflyDB client for hot-path
+// widget session activity tracking with write-behind throttling to PostgreSQL.
+func (r *SupportInboxSessionRepository) SetRedisClient(client *redis.Client) {
+	r.redis = client
 }
 
 // GetByToken returns a session by token.
@@ -678,13 +687,54 @@ func (r *SupportInboxSessionRepository) UpdatePageURL(ctx context.Context, sessi
 	return nil
 }
 
-// widgetActivityTouchMinInterval throttles heartbeat writes to support_widget_sessions.last_active_at
-// so high-frequency widget pings do not generate constant non-HOT UPDATE churn.
-const widgetActivityTouchMinInterval = 60 * time.Second
+// widgetActivityTouchMinInterval throttles SQL heartbeat writes to support_widget_sessions.last_active_at
+// when no Redis/DragonflyDB client is configured.
+const (
+	widgetActivityTouchMinInterval     = 60 * time.Second
+	widgetActivityCacheTTL             = 24 * time.Hour
+	widgetActivityRedisPGFlushInterval = 5 * time.Minute
+)
+
+func widgetSessionActiveKey(sessionToken string) string {
+	return "helpin:widget:session_active:" + sessionToken
+}
+
+func widgetSessionPGFlushKey(sessionToken string) string {
+	return "helpin:widget:session_pg_flush:" + sessionToken
+}
+
+func widgetAnonActiveKey(workspaceID, anonymousID string) string {
+	return "helpin:widget:anon_active:" + workspaceID + ":" + anonymousID
+}
+
+func widgetAnonPGFlushKey(workspaceID, anonymousID string) string {
+	return "helpin:widget:anon_pg_flush:" + workspaceID + ":" + anonymousID
+}
 
 // TouchActivityByToken records that a widget visitor was active.
 func (r *SupportInboxSessionRepository) TouchActivityByToken(ctx context.Context, sessionToken string) error {
+	return r.TouchActivityForSession(ctx, sessionToken, "", "")
+}
+
+// TouchActivityForSession records widget visitor activity in DragonflyDB/Redis
+// (sub-millisecond hot path) and flushes last_active_at to PostgreSQL at most
+// once per widgetActivityRedisPGFlushInterval per session.
+func (r *SupportInboxSessionRepository) TouchActivityForSession(ctx context.Context, sessionToken, workspaceID, anonymousID string) error {
 	now := time.Now().UTC()
+	if r.redis != nil && sessionToken != "" {
+		ts := strconv.FormatInt(now.UnixMilli(), 10)
+		pipe := r.redis.Pipeline()
+		pipe.Set(ctx, widgetSessionActiveKey(sessionToken), ts, widgetActivityCacheTTL)
+		if workspaceID != "" && strings.TrimSpace(anonymousID) != "" {
+			pipe.Set(ctx, widgetAnonActiveKey(workspaceID, anonymousID), ts, widgetActivityCacheTTL)
+		}
+		flushCmd := pipe.SetNX(ctx, widgetSessionPGFlushKey(sessionToken), "1", widgetActivityRedisPGFlushInterval)
+		if _, err := pipe.Exec(ctx); err == nil {
+			if flushed, fErr := flushCmd.Result(); fErr == nil && !flushed {
+				return nil
+			}
+		}
+	}
 	cutoff := now.Add(-widgetActivityTouchMinInterval)
 	result := r.db.WithContext(ctx).
 		Model(&model.SupportWidgetSession{}).
@@ -714,6 +764,17 @@ func (r *SupportInboxSessionRepository) TouchActivityByAnonymousID(ctx context.C
 		return nil
 	}
 	now := time.Now().UTC()
+	if r.redis != nil && workspaceID != "" {
+		ts := strconv.FormatInt(now.UnixMilli(), 10)
+		pipe := r.redis.Pipeline()
+		pipe.Set(ctx, widgetAnonActiveKey(workspaceID, anonymousID), ts, widgetActivityCacheTTL)
+		flushCmd := pipe.SetNX(ctx, widgetAnonPGFlushKey(workspaceID, anonymousID), "1", widgetActivityRedisPGFlushInterval)
+		if _, err := pipe.Exec(ctx); err == nil {
+			if flushed, fErr := flushCmd.Result(); fErr == nil && !flushed {
+				return nil
+			}
+		}
+	}
 	cutoff := now.Add(-widgetActivityTouchMinInterval)
 	result := r.db.WithContext(ctx).
 		Model(&model.SupportWidgetSession{}).
@@ -781,6 +842,14 @@ func (r *SupportInboxSessionRepository) GetLatestByAnonymousID(ctx context.Conte
 
 // GetLatestActivityByAnonymousID returns the latest known visitor activity across all sessions for an anonymous_id.
 func (r *SupportInboxSessionRepository) GetLatestActivityByAnonymousID(ctx context.Context, workspaceID, anonymousID string) (*time.Time, error) {
+	if r.redis != nil && workspaceID != "" && strings.TrimSpace(anonymousID) != "" {
+		if rawTS, err := r.redis.Get(ctx, widgetAnonActiveKey(workspaceID, anonymousID)).Result(); err == nil {
+			if ms, parseErr := strconv.ParseInt(strings.TrimSpace(rawTS), 10, 64); parseErr == nil && ms > 0 {
+				t := time.UnixMilli(ms).UTC()
+				return &t, nil
+			}
+		}
+	}
 	var raw sql.NullString
 	if err := r.db.WithContext(ctx).
 		Model(&model.SupportWidgetSession{}).
@@ -867,14 +936,59 @@ func (r *SupportInboxSessionRepository) UpdateGeoLocation(ctx context.Context, s
 	return nil
 }
 
+const inboxRolloutCacheTTL = 30 * time.Second
+
+type inboxRolloutCacheEntry struct {
+	v2        bool
+	expiresAt time.Time
+}
+
 // SupportConversationRepository handles DB operations for support conversations.
 type SupportConversationRepository struct {
-	db *gorm.DB
+	db           *gorm.DB
+	rolloutMu    sync.RWMutex
+	rolloutCache map[string]inboxRolloutCacheEntry
 }
 
 // NewSupportConversationRepository creates a new SupportConversationRepository.
 func NewSupportConversationRepository(db *gorm.DB) *SupportConversationRepository {
-	return &SupportConversationRepository{db: db}
+	return &SupportConversationRepository{
+		db:           db,
+		rolloutCache: make(map[string]inboxRolloutCacheEntry),
+	}
+}
+
+// isInboxRolloutV2 caches workspace support_inbox_state_rollouts mode in memory
+// for 30s so list/count queries do not execute per-row EXISTS subqueries against
+// support_inbox_state_rollouts millions of times.
+func (r *SupportConversationRepository) isInboxRolloutV2(ctx context.Context, workspaceID string) (bool, error) {
+	if r.db == nil || r.db.Dialector.Name() != "postgres" || strings.TrimSpace(workspaceID) == "" {
+		return false, nil
+	}
+	now := time.Now()
+	r.rolloutMu.RLock()
+	if entry, ok := r.rolloutCache[workspaceID]; ok && now.Before(entry.expiresAt) {
+		r.rolloutMu.RUnlock()
+		return entry.v2, nil
+	}
+	r.rolloutMu.RUnlock()
+
+	var mode string
+	if err := r.db.WithContext(ctx).Table("support_inbox_state_rollouts").
+		Select("mode").Where("workspace_id = ?", workspaceID).Scan(&mode).Error; err != nil {
+		return false, fmt.Errorf("load support inbox rollout mode: %w", err)
+	}
+	v2 := mode == "v2"
+	r.rolloutMu.Lock()
+	if r.rolloutCache == nil {
+		r.rolloutCache = make(map[string]inboxRolloutCacheEntry)
+	}
+	r.rolloutCache[workspaceID] = inboxRolloutCacheEntry{
+		v2:        v2,
+		expiresAt: now.Add(inboxRolloutCacheTTL),
+	}
+	r.rolloutMu.Unlock()
+	return v2, nil
 }
 
 func isElevatedSupportRole(role string) bool {
@@ -1148,13 +1262,10 @@ func (r *SupportConversationRepository) mentionExistsCondition(alias string, use
 		}
 }
 
-func (r *SupportConversationRepository) conversationListProjectionSelect() string {
+func (r *SupportConversationRepository) conversationListProjectionSelect(useRolloutV2 bool) string {
 	legacyUnreadCondition := "support_conversations.support_state_version = 0"
-	if r.db.Dialector.Name() == "postgres" {
-		legacyUnreadCondition += ` OR NOT EXISTS (
-			SELECT 1 FROM support_inbox_state_rollouts rollout
-			WHERE rollout.workspace_id = support_conversations.workspace_id AND rollout.mode = 'v2'
-		)`
+	if r.db.Dialector.Name() == "postgres" && !useRolloutV2 {
+		legacyUnreadCondition = "TRUE"
 	}
 	projection := `support_conversations.*, list_activity.created_at AS list_last_activity_at,
 		CASE WHEN support_conversations.support_state_version = 0 THEN (
@@ -1930,12 +2041,17 @@ func (r *SupportConversationRepository) List(ctx context.Context, params Convers
 	fetch := r.db.WithContext(ctx).Table("support_conversations").Where("support_conversations.workspace_id = ?", params.WorkspaceID)
 	fetch = r.applyConversationListParams(fetch, "support_conversations", params)
 
+	useRolloutV2, err := r.isInboxRolloutV2(ctx, params.WorkspaceID)
+	if err != nil {
+		return nil, 0, err
+	}
+
 	var conversations []model.SupportConversation
 	if err := fetch.
 		Joins("LEFT JOIN support_mailboxes sm ON sm.id = support_conversations.mailbox_id").
 		Joins(conversationActivityJoin).
 		Joins("LEFT JOIN support_conversation_user_states scus ON scus.conversation_id = support_conversations.id AND scus.user_id = ?", nullableSupportUserID(params.UserID)).
-		Select(r.conversationListProjectionSelect()).
+		Select(r.conversationListProjectionSelect(useRolloutV2)).
 		Order(conversationListOrder(params.Sort)).Offset(offset).Limit(perPage).Find(&conversations).Error; err != nil {
 		return nil, 0, fmt.Errorf("list conversations: %w", err)
 	}
@@ -1977,15 +2093,16 @@ func (r *SupportConversationRepository) CountByParamsWithAttention(ctx context.C
 		  AND personal_state.user_id = ?
 		  AND (personal_state.unread_customer_message_count > 0 OR personal_state.manually_unread)
 	)`
+	var selectArgs []any
 	if r.db.Dialector.Name() == "postgres" {
-		unreadCondition = `(
-			(EXISTS (SELECT 1 FROM support_inbox_state_rollouts rollout
-				WHERE rollout.workspace_id = sc.workspace_id AND rollout.mode = 'v2')
-			 AND ` + unreadCondition + `)
-			OR
-			(NOT EXISTS (SELECT 1 FROM support_inbox_state_rollouts rollout
-				WHERE rollout.workspace_id = sc.workspace_id AND rollout.mode = 'v2')
-			 AND EXISTS (
+		useRolloutV2, err := r.isInboxRolloutV2(ctx, params.WorkspaceID)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		if useRolloutV2 {
+			selectArgs = append(selectArgs, nullableSupportUserID(params.UserID))
+		} else {
+			unreadCondition = `EXISTS (
 				SELECT 1 FROM support_messages legacy_message
 				WHERE legacy_message.conversation_id = sc.id
 				  AND legacy_message.deleted_at IS NULL
@@ -1994,8 +2111,10 @@ func (r *SupportConversationRepository) CountByParamsWithAttention(ctx context.C
 				  AND legacy_message.sender_type = 'customer'
 				  AND legacy_message.message_type = 'reply'
 				  AND legacy_message.created_at > COALESCE(sc.team_last_seen_at, '1970-01-01 00:00:00')
-			))
-		)`
+			)`
+		}
+	} else {
+		selectArgs = append(selectArgs, nullableSupportUserID(params.UserID))
 	}
 
 	type aggregate struct {
@@ -2008,7 +2127,7 @@ func (r *SupportConversationRepository) CountByParamsWithAttention(ctx context.C
 		COUNT(*) AS total_count,
 		COALESCE(SUM(CASE WHEN %s THEN 1 ELSE 0 END), 0) AS unread_count,
 		COALESCE(SUM(CASE WHEN sc.needs_human_reply THEN 1 ELSE 0 END), 0) AS needs_human_reply_count
-	`, unreadCondition), nullableSupportUserID(params.UserID)).Scan(&counts).Error; err != nil {
+	`, unreadCondition), selectArgs...).Scan(&counts).Error; err != nil {
 		return 0, 0, 0, fmt.Errorf("count conversations: %w", err)
 	}
 
@@ -2222,8 +2341,12 @@ func (r *SupportConversationRepository) GetByIDForUser(ctx context.Context, work
 		Joins(conversationActivityJoin).
 		Joins("LEFT JOIN support_conversation_user_states scus ON scus.conversation_id = support_conversations.id AND scus.user_id = ?", nullableSupportUserID(userID)).
 		Where("support_conversations.workspace_id = ? AND support_conversations.id = ?", workspaceID, id)
+	useRolloutV2, err := r.isInboxRolloutV2(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	query = r.applyMailboxAccess(query, "support_conversations", workspaceMemberID, role)
-	if err := query.Select(r.conversationListProjectionSelect()).First(&conversation).Error; err != nil {
+	if err := query.Select(r.conversationListProjectionSelect(useRolloutV2)).First(&conversation).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil
 		}
@@ -2936,12 +3059,11 @@ func (r *SupportConversationRepository) getUnreadStatsFromCoreBuckets(
 	if r.db.Dialector.Name() != "postgres" {
 		return stats, false, nil
 	}
-	var mode string
-	if err := r.db.WithContext(ctx).Table("support_inbox_state_rollouts").
-		Select("mode").Where("workspace_id = ?", workspaceID).Scan(&mode).Error; err != nil {
-		return stats, false, fmt.Errorf("load support inbox rollout mode: %w", err)
+	useRolloutV2, err := r.isInboxRolloutV2(ctx, workspaceID)
+	if err != nil {
+		return stats, false, err
 	}
-	if mode != "v2" {
+	if !useRolloutV2 {
 		return stats, false, nil
 	}
 

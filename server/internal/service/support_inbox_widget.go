@@ -98,7 +98,9 @@ func (s *SupportInboxService) GetWidgetSession(ctx context.Context, token string
 		session.ExpiresAt = nextExpiry
 	}
 	s.refreshWidgetSessionGeo(ctx, session)
-	s.touchWidgetSessionActivity(ctx, session.SessionToken)
+	if err := s.sessionRepo.TouchActivityForSession(ctx, session.SessionToken, session.WorkspaceID, session.AnonymousID); err != nil {
+		slog.WarnContext(ctx, "widget session activity touch failed", "error", err)
+	}
 	return session, nil
 }
 
@@ -108,12 +110,6 @@ func (s *SupportInboxService) TouchWidgetSessionActivity(ctx context.Context, se
 		return nil
 	}
 	return s.sessionRepo.TouchActivityByToken(ctx, sessionToken)
-}
-
-func (s *SupportInboxService) touchWidgetSessionActivity(ctx context.Context, sessionToken string) {
-	if err := s.TouchWidgetSessionActivity(ctx, sessionToken); err != nil {
-		slog.WarnContext(ctx, "widget session activity touch failed", "error", err)
-	}
 }
 
 // GetVisitorConversations returns all conversations for a visitor by anonymous_id.

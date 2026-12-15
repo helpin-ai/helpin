@@ -624,7 +624,7 @@ type SupportWidgetSession struct {
 	IdentityTrust           string     `json:"identity_trust" gorm:"not null;default:'untrusted';index"`
 	IdentityVerifiedAt      *time.Time `json:"identity_verified_at,omitempty" gorm:"type:timestamptz"`
 	IdentityVerifierVersion *string    `json:"identity_verifier_version,omitempty"`
-	LastActiveAt            *time.Time `json:"last_active_at,omitempty" gorm:"type:timestamptz;index"`
+	LastActiveAt            *time.Time `json:"last_active_at,omitempty" gorm:"type:timestamptz"`
 	RevokedAt               *time.Time `json:"-" gorm:"index"`
 	ExpiresAt               time.Time  `json:"expires_at" gorm:"not null"`
 	CreatedAt               time.Time  `json:"created_at" gorm:"autoCreateTime"`
