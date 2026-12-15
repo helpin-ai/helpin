@@ -8,31 +8,41 @@ import { WorkspaceBillingGate } from '../WorkspaceBillingNotice'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-it.each([true, false])('only mounts the permitted workspace screen during a slow redirect (locked=%s)', async locked => {
+it.each([
+  { app: 'web', locked: true },
+  { app: 'web', locked: false },
+  { app: 'desktop', locked: true },
+  { app: 'desktop', locked: false },
+])('only mounts the permitted workspace screen during a slow redirect ($app, locked=$locked)', async ({ app, locked }) => {
   const support = vi.fn(() => <p>Support</p>)
   let finishBilling!: () => void
   const billingReady = new Promise<void>(resolve => { finishBilling = resolve })
-  const rootRoute = createRootRoute()
+  const Gate = () => (
+    <WorkspaceBillingGate slug="acme" billing={{ locked } as WorkspaceBillingSummary}>
+      <Outlet />
+    </WorkspaceBillingGate>
+  )
+  // Desktop registers the same URLs directly under the root, without the web auth layout.
+  const desktop = app === 'desktop'
+  const rootRoute = createRootRoute({ component: desktop ? Gate : Outlet })
   const auth = createRoute({ getParentRoute: () => rootRoute, id: '_authenticated' })
-  const workspace = createRoute({
-    getParentRoute: () => auth,
-    path: 'w/$slug',
-    component: () => (
-      <WorkspaceBillingGate slug="acme" billing={{ locked } as WorkspaceBillingSummary}>
-        <Outlet />
-      </WorkspaceBillingGate>
-    ),
+  const workspace = createRoute({ getParentRoute: () => auth, path: 'w/$slug', component: Gate })
+  const getParentRoute = () => desktop ? rootRoute : workspace
+  const inbox = createRoute({
+    getParentRoute,
+    path: desktop ? '/w/$slug/support' : 'support',
+    component: support,
   })
-  const inbox = createRoute({ getParentRoute: () => workspace, path: 'support', component: support })
   const billing = createRoute({
-    getParentRoute: () => workspace,
-    path: 'settings/billing',
+    getParentRoute,
+    path: desktop ? '/w/$slug/settings/billing' : 'settings/billing',
     loader: () => billingReady,
     component: () => <p>Billing</p>,
   })
+  const screens = [inbox, billing]
   const router = createRouter({
     defaultPendingMinMs: 0,
-    routeTree: rootRoute.addChildren([auth.addChildren([workspace.addChildren([inbox, billing])])]),
+    routeTree: rootRoute.addChildren(desktop ? screens : [auth.addChildren([workspace.addChildren(screens)])]),
     history: createMemoryHistory({ initialEntries: ['/w/acme/support'] }),
   })
   const container = document.createElement('div')
