@@ -740,7 +740,19 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	}
 	materializationMetadata := json.RawMessage(`{}`)
 	if result.HasGap {
+		var customerAt *time.Time
+		var messageIDs []string
+		for _, message := range input.Messages {
+			if message.SenderType == "customer" && message.ID != "" {
+				messageIDs = append(messageIDs, message.ID)
+				if !message.CreatedAt.IsZero() && (customerAt == nil || message.CreatedAt.After(*customerAt)) {
+					customerAt = &message.CreatedAt
+				}
+			}
+		}
 		payload, err := json.Marshal(map[string]any{
+			"customer_message_ids":           messageIDs,
+			"customer_at":                    customerAt,
 			"matched_knowledge_candidates":   matchedKnowledge,
 			"recommendation_decision_reason": recommendationDecisionReason,
 			"segment_id":                     input.SegmentID,

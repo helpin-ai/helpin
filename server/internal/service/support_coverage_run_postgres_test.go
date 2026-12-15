@@ -305,3 +305,111 @@ func TestCoverageDuplicateCheckPostgresMergesJudgedDuplicates(t *testing.T) {
 		t.Fatal("judged duplicate should no longer be open")
 	}
 }
+
+func TestCoverageObservationsPostgresConcurrentWriters(t *testing.T) {
+	db := openCoverageRunPostgres(t)
+	ctx := context.Background()
+	ws, thread := uuid.NewString(), uuid.NewString()
+	seedCoverageRunWorkspace(t, db, ws)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	seedCoverageRunConversation(t, db, ws, thread, 1, now)
+	repo := repository.NewSupportCoverageRepository(db)
+	analyses := repository.NewSupportCoverageAnalysisRepository(db)
+	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").SetCoverageRepositories(repo, analyses).SetEmbeddingProvider(fixedCoverageEmbeddings{}, "")
+	var rows []model.SupportCoverageConversationAnalysis
+	for i := range 2 {
+		row := model.SupportCoverageConversationAnalysis{
+			ID: uuid.NewString(), WorkspaceID: ws, RunID: uuid.NewString(), ConversationID: thread,
+			HasGap: true, Status: model.SupportCoverageConversationAnalysisStatusAnalyzed,
+			GapKind: "content", GapCategory: model.SupportCoverageGapCategoryKnowledge, TranscriptHash: uuid.NewString(),
+			AnalyzerVersion: coverageAnalyzerVersion, CustomerNeed: "Turn off renewal", CanonicalTitle: "Turn off renewal",
+			Confidence: .95, RawOutput: json.RawMessage(`{}`), CreatedAt: now.Add(time.Duration(i) * time.Minute),
+		}
+		if err := analyses.RecordConversationAnalysis(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	for i := range cap(results) {
+		go func() {
+			<-start
+			_, err := analyzer.materializeAnalyses(ctx, ws, []model.SupportCoverageConversationAnalysis{rows[i%len(rows)]})
+			results <- err
+		}()
+	}
+	close(start)
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	for _, test := range []struct {
+		q    string
+		want int64
+	}{
+		{"SELECT count(*) FROM support_coverage_gaps WHERE workspace_id = ?", 1},
+		{"SELECT SUM(evidence_count) FROM support_coverage_gaps WHERE workspace_id = ?", 1},
+		{"SELECT count(*) FROM support_coverage_observation_revisions WHERE workspace_id = ?", 2},
+		{"SELECT count(DISTINCT evidence_id) FROM support_coverage_observation_revisions WHERE workspace_id = ?", 1},
+		{"SELECT count(*) FROM support_coverage_conversation_analyses WHERE workspace_id = ? AND gap_id IS NOT NULL", 2},
+	} {
+		var got int64
+		if err := db.Raw(test.q, ws).Scan(&got).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got != test.want {
+			t.Errorf("%s = %d, want %d", test.q, got, test.want)
+		}
+	}
+	if _, err := analyzer.materializeAnalyses(ctx, uuid.NewString(), rows); err == nil {
+		t.Fatal("cross-workspace analysis accepted")
+	}
+}
+
+func TestCoveragePairsPostgresLeasesAndHumanOverride(t *testing.T) {
+	db := openCoverageRunPostgres(t)
+	repo := repository.NewSupportCoverageRepository(db)
+	ctx := context.Background()
+	ws := uuid.NewString()
+	seedCoverageRunWorkspace(t, db, ws)
+	now := time.Now().UTC()
+	left, right := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{left, right} {
+		_, _, err := repo.UpsertOpenGapByDedupeKeyNoBump(ctx, &model.SupportCoverageGap{ID: id, WorkspaceID: ws, DedupeKey: id, Title: "Scope", FirstSeenAt: now, LastSeenAt: now, Metadata: json.RawMessage(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pair := &model.SupportCoverageGapMergeSuggestion{WorkspaceID: ws, SourceGapID: left, TargetGapID: right}
+	if ok, err := repo.UpsertMergeSuggestion(ctx, pair); err != nil || !ok {
+		t.Fatalf("seed: %v", err)
+	}
+	expired, err := repo.ClaimCoveragePair(ctx, ws, now.Add(-4*time.Minute))
+	if err != nil || expired == nil {
+		t.Fatalf("expired: %v", err)
+	}
+	current, err := repo.ClaimCoveragePair(ctx, ws, now)
+	if err != nil || current == nil {
+		t.Fatalf("active: %v", err)
+	}
+	if another, err := repo.ClaimCoveragePair(ctx, ws, now); err != nil || another != nil {
+		t.Fatalf("duplicate lease: %v", err)
+	}
+	if err := repo.DeferCoveragePair(ctx, *expired, true); err == nil {
+		t.Fatal("expired lease accepted")
+	}
+	if err := repo.ResolveCoveragePair(ctx, ws, current.ID, uuid.NewString(), nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeferCoveragePair(ctx, *current, false); err == nil {
+		t.Fatal("worker replaced reviewer decision")
+	}
+	if err := repo.ResolveCoveragePair(ctx, ws, current.ID, uuid.NewString(), nil, true); err == nil {
+		t.Fatal("stale reviewer overrode exclusion")
+	}
+	if n, err := repo.CountPendingMergeSuggestions(ctx, ws); err != nil || n != 0 {
+		t.Fatalf("pending: %d / %v", n, err)
+	}
+}

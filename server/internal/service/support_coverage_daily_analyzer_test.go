@@ -564,6 +564,13 @@ func setupCoverageFindingUpsertTestDB(t *testing.T) *gorm.DB {
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(gap_id, document_id)
 		)`,
+		`CREATE TABLE support_coverage_observation_revisions (
+            revision INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL, evidence_id TEXT NOT NULL, analysis_id TEXT NOT NULL,
+            issue_key TEXT NOT NULL, fingerprint TEXT NOT NULL, message_ids TEXT NOT NULL,
+            customer_at DATETIME, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(workspace_id, analysis_id, issue_key, fingerprint)
+        )`,
 		`CREATE TABLE support_coverage_conversation_analyses (
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,

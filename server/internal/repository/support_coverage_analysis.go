@@ -120,7 +120,7 @@ func (r *SupportCoverageAnalysisRepository) FailRun(ctx context.Context, runID s
 }
 
 // RefreshConversationAnalysis replaces a transcript's current result while retaining
-// its ID, which is also the evidence deduplication identity. Gap lifecycle remains
+// its ID. Revisions link the result to stable observations. Gap lifecycle remains
 // a separate human decision; reanalysis never automatically closes existing gaps.
 func (r *SupportCoverageAnalysisRepository) RefreshConversationAnalysis(ctx context.Context, analysis *model.SupportCoverageConversationAnalysis) error {
 	if analysis.WorkspaceID == "" || analysis.ConversationID == "" || analysis.RunID == "" || analysis.TranscriptHash == "" {
@@ -252,9 +252,12 @@ func (r *SupportCoverageAnalysisRepository) ListUnmaterializedGapAnalyses(ctx co
 		limit = 1000
 	}
 	var analyses []model.SupportCoverageConversationAnalysis
-	if err := r.db.WithContext(ctx).
-		Where("workspace_id = ? AND has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ?",
-			workspaceID, true, model.SupportCoverageConversationAnalysisStatusAnalyzed, minConfidence).
+	query := r.db.WithContext(ctx)
+	if r.db.Dialector.Name() == "postgres" {
+		query = query.Where(`EXISTS (SELECT 1 FROM support_conversations sc WHERE sc.workspace_id = support_coverage_conversation_analyses.workspace_id AND sc.id = support_coverage_conversation_analyses.conversation_id AND sc.merged_into_id IS NULL)`)
+	}
+	if err := query.Where("workspace_id = ? AND has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ?",
+		workspaceID, true, model.SupportCoverageConversationAnalysisStatusAnalyzed, minConfidence).
 		Order("created_at ASC, id ASC").
 		Limit(limit).
 		Find(&analyses).Error; err != nil {

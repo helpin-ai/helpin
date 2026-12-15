@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
 type CoverageMaterializationResult struct {
@@ -51,122 +53,139 @@ func (s *SupportCoverageDailyAnalyzer) materializeAnalyses(ctx context.Context, 
 	if len(analyses) == 0 {
 		return result, nil
 	}
+	for _, a := range analyses {
+		if a.WorkspaceID != workspaceID || a.ID == "" || a.ConversationID == "" {
+			return nil, fmt.Errorf("invalid coverage finding for workspace")
+		}
+	}
+	sort.SliceStable(analyses, func(i, j int) bool {
+		if analyses[i].CreatedAt.Equal(analyses[j].CreatedAt) {
+			return analyses[i].ID < analyses[j].ID
+		}
+		return analyses[i].CreatedAt.Before(analyses[j].CreatedAt)
+	})
 	findings, err := s.embedMaterializationFindings(ctx, analyses, result)
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	remaining := make([]coverageMaterializedFinding, 0, len(findings))
-	touchedOpenGapIDs := map[string]struct{}{}
+	newIDs := map[string]bool{}
+	touched := map[string]bool{}
+	now := time.Now().UTC()
+	// Commit one observation at a time. The next finding sees exactly the
+	// same candidate set it would have seen at the start of the next run.
 	for _, finding := range findings {
-		if coverageReanalysisRequest(ctx) != "" {
-			// Reassessment of the same transcript keeps its existing gap and evidence
-			// identity, even if its freshly generated wording or category changes.
-			prior, err := s.coverageRepo.FindGapByEvidenceSourceKey(ctx, workspaceID, coverageEvidenceSourceKey(finding.Analysis.ID))
-			if err != nil {
-				return nil, err
-			}
-			if prior != nil {
-				if err := s.analysisRepo.SetConversationAnalysisGap(ctx, finding.Analysis.ID, prior.ID, finding.Analysis.PrimaryRecommendationType); err != nil {
-					return nil, err
-				}
-				if prior.Status == model.SupportCoverageGapStatusOpen {
-					if err := s.applyMaterializedGapKnowledgeMatch(ctx, workspaceID, prior.ID, finding, now); err != nil {
-						return nil, err
-					}
-				}
-				result.ExistingGapAttached++
-				result.AlreadyMaterialized++
-				continue
+		var link repository.CoverageObservationLink
+		for attempt := 0; attempt < 3; attempt++ {
+			link, err = s.materializeFinding(ctx, workspaceID, finding, now)
+			if !errors.Is(err, repository.ErrCoverageCandidatesChanged) {
+				break
 			}
 		}
-		existing, err := s.matchExistingMaterializedGap(ctx, workspaceID, finding)
 		if err != nil {
 			return nil, err
 		}
-		if existing == nil {
-			closed, err := s.matchRecentClosedMaterializedGap(ctx, workspaceID, finding)
-			if err != nil {
-				return nil, err
-			}
-			if closed == nil {
-				remaining = append(remaining, finding)
-				continue
-			}
-			inserted, err := s.insertMaterializedEvidence(ctx, workspaceID, closed.ID, finding, now)
-			if err != nil {
-				return nil, err
-			}
+		switch {
+		case link.Created:
+			newIDs[link.Gap.ID] = true
+			result.NewGapsCreated++
+		case newIDs[link.Gap.ID]:
+			result.SameRunFindingsMerged++
+		default:
 			result.ExistingGapAttached++
-			if inserted {
-				result.EvidenceInserted++
-				if err := s.coverageRepo.MarkGapRecurrenceWatch(ctx, workspaceID, closed.ID, now); err != nil {
-					return nil, err
-				}
-			} else {
-				result.AlreadyMaterialized++
-			}
-			continue
 		}
-		if err := s.applyMaterializedGapKnowledgeMatch(ctx, workspaceID, existing.ID, finding, now); err != nil {
-			return nil, err
-		}
-		inserted, err := s.insertMaterializedEvidence(ctx, workspaceID, existing.ID, finding, now)
-		if err != nil {
-			return nil, err
-		}
-		result.ExistingGapAttached++
-		if inserted {
+		if link.Inserted {
 			result.EvidenceInserted++
-			touchedOpenGapIDs[existing.ID] = struct{}{}
 		} else {
 			result.AlreadyMaterialized++
 		}
-	}
-	groups := coverageMaterializationGroups(remaining)
-	for _, group := range groups {
-		if len(group) == 0 {
-			continue
-		}
-		primary := coveragePrimaryFinding(group)
-		representative := coverageRepresentativeFinding(group)
-		gap, created, err := s.createMaterializedGap(ctx, workspaceID, primary, representative, now)
-		if err != nil {
-			return nil, err
-		}
-		if created {
-			result.NewGapsCreated++
-		}
-		if err := s.applyMaterializedGapKnowledgeMatch(ctx, workspaceID, gap.ID, primary, now); err != nil {
-			return nil, err
-		}
-		if len(group) > 1 {
-			result.SameRunFindingsMerged += len(group) - 1
-		}
-		for _, finding := range group {
-			inserted, err := s.insertMaterializedEvidence(ctx, workspaceID, gap.ID, finding, now)
-			if err != nil {
-				return nil, err
+		if link.Gap.Status == model.SupportCoverageGapStatusOpen {
+			if link.Inserted || coverageReanalysisRequest(ctx) != "" {
+				if err := s.applyMaterializedGapKnowledgeMatch(ctx, workspaceID, link.Gap.ID, finding, now); err != nil {
+					return nil, err
+				}
 			}
-			if inserted {
-				result.EvidenceInserted++
-				touchedOpenGapIDs[gap.ID] = struct{}{}
-			} else {
-				result.AlreadyMaterialized++
-			}
+			touched[link.Gap.ID] = true
 		}
 	}
-	for gapID := range touchedOpenGapIDs {
-		if err := s.flagPotentialOverAttachment(ctx, workspaceID, gapID); err != nil {
+	for id := range touched {
+		if err := s.flagPotentialOverAttachment(ctx, workspaceID, id); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
 }
 
+func (s *SupportCoverageDailyAnalyzer) materializeFinding(ctx context.Context, workspaceID string, finding coverageMaterializedFinding, now time.Time) (repository.CoverageObservationLink, error) {
+	var none repository.CoverageObservationLink
+	a := finding.Analysis
+	version, err := s.coverageRepo.ObservationVersion(ctx, workspaceID)
+	if err != nil {
+		return none, err
+	}
+	var source struct {
+		MessageIDs []string   `json:"customer_message_ids"`
+		CustomerAt *time.Time `json:"customer_at"`
+	}
+	if len(a.MaterializationMetadata) > 0 {
+		if err := json.Unmarshal(a.MaterializationMetadata, &source); err != nil {
+			return none, fmt.Errorf("invalid coverage source: %w", err)
+		}
+	}
+	evidence, err := materializedEvidence(workspaceID, finding, now)
+	if err != nil {
+		return none, err
+	}
+	if len(source.MessageIDs) > 0 {
+		evidence.MessageID = &source.MessageIDs[0]
+	}
+	prior, err := s.coverageRepo.ObservationTarget(ctx, workspaceID, a.ID, "primary", evidence.SourceKey)
+	if err != nil {
+		return none, err
+	}
+	write := repository.CoverageObservationWrite{
+		Version: version, Analysis: a, Evidence: *evidence, IssueKey: "primary", CustomerAt: source.CustomerAt, MessageIDs: source.MessageIDs,
+		Fingerprint: coverageEmbeddingTextHash(strings.Join([]string{a.TranscriptHash, a.AnalyzerVersion, string(a.RawOutput), string(evidence.Metadata)}, "\x00")),
+	}
+	if prior != nil {
+		write.Target = *prior
+	} else {
+		match, err := s.matchExistingMaterializedGap(ctx, workspaceID, finding)
+		if err != nil {
+			return none, err
+		}
+		if match == nil {
+			match, err = s.matchRecentClosedMaterializedGap(ctx, workspaceID, finding)
+			if err != nil {
+				return none, err
+			}
+		}
+		if match != nil {
+			write.Target = match.SupportCoverageGap
+		} else {
+			seen := a.CreatedAt
+			if source.CustomerAt != nil {
+				seen = *source.CustomerAt
+			}
+			if seen.IsZero() {
+				seen = now
+			}
+			write.Target = s.newMaterializedGap(workspaceID, finding, seen)
+			write.Create = true
+		}
+	}
+	return s.coverageRepo.LinkObservation(ctx, write)
+}
+
 func (s *SupportCoverageDailyAnalyzer) matchExistingMaterializedGap(ctx context.Context, workspaceID string, finding coverageMaterializedFinding) (*model.SupportCoverageGapListItem, error) {
 	vectorLiteral := coverageVectorLiteral(finding.Vector)
 	modelName := coverageEmbeddingModel(s.embeddingModel)
+	previous, err := s.coverageRepo.OpenGapsForConversation(ctx, workspaceID, finding.Analysis.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	if match := s.pickMaterializedGapMatch(ctx, workspaceID, finding, previous); match != nil {
+		return match, nil
+	}
 	candidates, err := s.coverageRepo.FindNearestOpenGapsByEmbedding(ctx, workspaceID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageGapEmbeddingVersion, len(finding.Vector), 10)
 	if err != nil {
 		return nil, err
@@ -177,6 +196,19 @@ func (s *SupportCoverageDailyAnalyzer) matchExistingMaterializedGap(ctx context.
 			return nil, err
 		}
 		candidates = items
+	}
+	if len(previous) > 0 {
+		seen := map[string]bool{}
+		for _, p := range previous {
+			seen[p.ID] = true
+		}
+		filtered := candidates[:0]
+		for _, c := range candidates {
+			if !seen[c.ID] {
+				filtered = append(filtered, c)
+			}
+		}
+		candidates = filtered
 	}
 	return s.pickMaterializedGapMatch(ctx, workspaceID, finding, candidates), nil
 }
@@ -211,6 +243,13 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 	incoming := coverageMaterializedFindingCandidate(finding)
 	var near []scoredGap
 	for _, candidate := range candidates {
+		if !coverageClusterCompatible(incoming, candidate) {
+			continue
+		}
+		if key := coverageNormalizeEmbeddingText(finding.Analysis.CustomerNeed); key != "" && key == coverageNormalizeEmbeddingText(candidate.CustomerNeedText) {
+			near = append(near, scoredGap{gap: candidate, score: 1})
+			continue
+		}
 		if candidate.Embedding == "" ||
 			candidate.EmbeddingProvider != coverageEmbeddingProviderName ||
 			candidate.EmbeddingModel != modelName ||
@@ -218,9 +257,7 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 			candidate.EmbeddingDimensions != len(finding.Vector) {
 			continue
 		}
-		if !coverageClusterCompatible(incoming, candidate) {
-			continue
-		}
+
 		score := coverageCosineSimilarity(finding.Vector, coverageParseVectorLiteral(candidate.Embedding))
 		if score >= coverageJudgeFloor {
 			near = append(near, scoredGap{gap: candidate, score: score})
@@ -229,7 +266,12 @@ func (s *SupportCoverageDailyAnalyzer) pickMaterializedGapMatch(ctx context.Cont
 	if len(near) == 0 {
 		return nil
 	}
-	sort.SliceStable(near, func(i, j int) bool { return near[i].score > near[j].score })
+	sort.SliceStable(near, func(i, j int) bool {
+		if near[i].score == near[j].score {
+			return near[i].gap.ID < near[j].gap.ID
+		}
+		return near[i].score > near[j].score
+	})
 	if near[0].score >= coverageSemanticAttachThreshold {
 		return &near[0].gap
 	}
@@ -374,129 +416,7 @@ func degradedCoverageMaterializationFindings(analyses []model.SupportCoverageCon
 	return findings
 }
 
-func coverageMaterializationGroups(findings []coverageMaterializedFinding) [][]coverageMaterializedFinding {
-	if len(findings) == 0 {
-		return nil
-	}
-	type materializationPair struct {
-		left  int
-		right int
-		score float64
-	}
-	pairs := make([]materializationPair, 0)
-	compatible := make([][]bool, len(findings))
-	for idx := range compatible {
-		compatible[idx] = make([]bool, len(findings))
-		compatible[idx][idx] = true
-	}
-	for i := 0; i < len(findings); i++ {
-		for j := i + 1; j < len(findings); j++ {
-			score, ok := coverageFindingsClusterScore(findings[i], findings[j])
-			compatible[i][j] = ok
-			compatible[j][i] = ok
-			if ok {
-				pairs = append(pairs, materializationPair{left: i, right: j, score: score})
-			}
-		}
-	}
-	sort.SliceStable(pairs, func(i, j int) bool {
-		if pairs[i].score == pairs[j].score {
-			leftI := findings[pairs[i].left].Analysis.ID + ":" + findings[pairs[i].right].Analysis.ID
-			leftJ := findings[pairs[j].left].Analysis.ID + ":" + findings[pairs[j].right].Analysis.ID
-			return leftI < leftJ
-		}
-		return pairs[i].score > pairs[j].score
-	})
-	uf := newCoverageClusterUnionFind(len(findings))
-	members := make(map[int][]int, len(findings))
-	for idx := range findings {
-		members[idx] = []int{idx}
-	}
-	for _, pair := range pairs {
-		leftRoot := uf.find(pair.left)
-		rightRoot := uf.find(pair.right)
-		if leftRoot == rightRoot {
-			continue
-		}
-		if !coverageMaterializationCanUnion(members[leftRoot], members[rightRoot], compatible) {
-			continue
-		}
-		uf.parent[rightRoot] = leftRoot
-		members[leftRoot] = append(members[leftRoot], members[rightRoot]...)
-		delete(members, rightRoot)
-	}
-	byRoot := map[int][]coverageMaterializedFinding{}
-	order := []int{}
-	for idx, finding := range findings {
-		root := uf.find(idx)
-		if _, ok := byRoot[root]; !ok {
-			order = append(order, root)
-		}
-		byRoot[root] = append(byRoot[root], finding)
-	}
-	groups := make([][]coverageMaterializedFinding, 0, len(order))
-	for _, root := range order {
-		groups = append(groups, byRoot[root])
-	}
-	return groups
-}
-
-func coverageFindingsClusterScore(a, b coverageMaterializedFinding) (float64, bool) {
-	if !coverageClusterCompatible(coverageMaterializedFindingCandidate(a), coverageMaterializedFindingCandidate(b)) {
-		return 0, false
-	}
-	aNeed := coverageNormalizeEmbeddingText(a.Analysis.CustomerNeed)
-	bNeed := coverageNormalizeEmbeddingText(b.Analysis.CustomerNeed)
-	if aNeed != "" && aNeed == bNeed {
-		return 1, true
-	}
-	score := coverageCosineSimilarity(a.Vector, b.Vector)
-	return score, score >= coverageSameRunClusterThreshold
-}
-
-func coverageMaterializationCanUnion(left, right []int, compatible [][]bool) bool {
-	for _, leftIndex := range left {
-		for _, rightIndex := range right {
-			if !compatible[leftIndex][rightIndex] {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func coveragePrimaryFinding(group []coverageMaterializedFinding) coverageMaterializedFinding {
-	primary := group[0]
-	for _, finding := range group[1:] {
-		if finding.Analysis.Confidence > primary.Analysis.Confidence {
-			primary = finding
-			continue
-		}
-		if finding.Analysis.Confidence == primary.Analysis.Confidence && finding.Analysis.ID < primary.Analysis.ID {
-			primary = finding
-		}
-	}
-	return primary
-}
-
-func coverageRepresentativeFinding(group []coverageMaterializedFinding) coverageMaterializedFinding {
-	representative := group[0]
-	bestAverage := -1.0
-	for _, candidate := range group {
-		total := 0.0
-		for _, other := range group {
-			total += coverageCosineSimilarity(candidate.Vector, other.Vector)
-		}
-		average := total / float64(len(group))
-		if average > bestAverage || (average == bestAverage && candidate.Analysis.ID < representative.Analysis.ID) {
-			representative = candidate
-			bestAverage = average
-		}
-	}
-	return representative
-}
-
-func (s *SupportCoverageDailyAnalyzer) createMaterializedGap(ctx context.Context, workspaceID string, primary coverageMaterializedFinding, representative coverageMaterializedFinding, now time.Time) (*model.SupportCoverageGap, bool, error) {
+func (s *SupportCoverageDailyAnalyzer) newMaterializedGap(workspaceID string, primary coverageMaterializedFinding, now time.Time) model.SupportCoverageGap {
 	title := coverageTruncate(firstNonEmptyCoverageString(primary.Analysis.CanonicalTitle, primary.Analysis.CustomerNeed, "Coverage gap"), 160)
 	dedupeKey := coverageDeterministicClusterKey(workspaceID, primary.Text)
 	if dedupeKey == "" {
@@ -505,9 +425,9 @@ func (s *SupportCoverageDailyAnalyzer) createMaterializedGap(ctx context.Context
 	metadata, _ := json.Marshal(map[string]any{
 		"source":                     "daily_conversation_analysis",
 		"primary_analysis_id":        primary.Analysis.ID,
-		"representative_analysis_id": representative.Analysis.ID,
+		"representative_analysis_id": primary.Analysis.ID,
 	})
-	gap := &model.SupportCoverageGap{
+	gap := model.SupportCoverageGap{
 		ID:                  uuid.New().String(),
 		WorkspaceID:         workspaceID,
 		DedupeKey:           dedupeKey,
@@ -522,15 +442,15 @@ func (s *SupportCoverageDailyAnalyzer) createMaterializedGap(ctx context.Context
 		Metadata:            metadata,
 		FirstSeenAt:         now,
 		LastSeenAt:          now,
-		Embedding:           coverageVectorLiteral(representative.Vector),
+		Embedding:           coverageVectorLiteral(primary.Vector),
 		EmbeddingProvider:   coverageEmbeddingProviderName,
 		EmbeddingModel:      coverageEmbeddingModel(s.embeddingModel),
 		EmbeddingVersion:    coverageGapEmbeddingVersion,
-		EmbeddingDimensions: len(representative.Vector),
-		EmbeddingTextHash:   coverageEmbeddingTextHash(representative.Text),
+		EmbeddingDimensions: len(primary.Vector),
+		EmbeddingTextHash:   coverageEmbeddingTextHash(primary.Text),
 		EmbeddingUpdatedAt:  &now,
 	}
-	return s.coverageRepo.UpsertOpenGapByDedupeKeyNoBump(ctx, gap)
+	return gap
 }
 
 func (s *SupportCoverageDailyAnalyzer) applyMaterializedGapKnowledgeMatch(ctx context.Context, workspaceID, gapID string, finding coverageMaterializedFinding, now time.Time) error {
@@ -579,7 +499,7 @@ func (s *SupportCoverageDailyAnalyzer) applyMaterializedGapKnowledgeMatch(ctx co
 	return nil
 }
 
-func (s *SupportCoverageDailyAnalyzer) insertMaterializedEvidence(ctx context.Context, workspaceID, gapID string, finding coverageMaterializedFinding, now time.Time) (bool, error) {
+func materializedEvidence(workspaceID string, finding coverageMaterializedFinding, now time.Time) (*model.SupportGapEvidence, error) {
 	metadata, err := json.Marshal(map[string]any{
 		"customer_need":            finding.Analysis.CustomerNeed,
 		"ai_failure":               finding.Analysis.AIFailure,
@@ -588,10 +508,10 @@ func (s *SupportCoverageDailyAnalyzer) insertMaterializedEvidence(ctx context.Co
 		"conversation_analysis_id": finding.Analysis.ID,
 	})
 	if err != nil {
-		return false, fmt.Errorf("marshal materialized evidence metadata: %w", err)
+		return nil, fmt.Errorf("marshal materialized evidence metadata: %w", err)
 	}
 	evidence := &model.SupportGapEvidence{
-		GapID:          gapID,
+
 		WorkspaceID:    workspaceID,
 		EvidenceType:   model.SupportCoverageGapSourceDailyConversationAnalysis,
 		ConversationID: emptyToNil(finding.Analysis.ConversationID),
@@ -601,19 +521,7 @@ func (s *SupportCoverageDailyAnalyzer) insertMaterializedEvidence(ctx context.Co
 		Metadata:       metadata,
 		CreatedAt:      now,
 	}
-	inserted, err := s.coverageRepo.CreateEvidenceIfAbsent(ctx, evidence)
-	if err != nil {
-		return false, err
-	}
-	if inserted {
-		if err := s.coverageRepo.IncrementGapEvidenceAfterInsert(ctx, workspaceID, gapID, now); err != nil {
-			return false, err
-		}
-	}
-	if err := s.analysisRepo.SetConversationAnalysisGap(ctx, finding.Analysis.ID, gapID, finding.Analysis.PrimaryRecommendationType); err != nil {
-		return false, err
-	}
-	return inserted, nil
+	return evidence, nil
 }
 
 func (s *SupportCoverageDailyAnalyzer) flagPotentialOverAttachment(ctx context.Context, workspaceID, gapID string) error {
