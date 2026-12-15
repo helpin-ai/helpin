@@ -174,7 +174,7 @@ function StoryRow({
             <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
               Why now
             </p>
-            <p className="mt-1 text-[13px] leading-5 text-foreground/90">
+            <p className="mt-1 text-[13px] leading-5 text-foreground">
               {story.signals[0]?.metadata?.commercial_consequence ||
                 story.signals[0]?.summary ||
                 "New customer evidence needs review."}
@@ -253,7 +253,7 @@ function StoryRow({
                 </p>
               </div>
               <div className="min-w-0">
-                <p className="text-[13px] leading-5 text-foreground/90">
+                <p className="text-[13px] leading-5 text-foreground">
                   {signal.summary}
                 </p>
                 {signal.evidence_excerpt ? (

@@ -1100,7 +1100,7 @@ export function CommentThread({
                 </div>
                 <div className={cn(
                   'mt-0.5',
-                  usesPmRichText ? 'text-foreground/90' : 'text-[13px] leading-relaxed text-foreground/80',
+                  usesPmRichText ? 'text-foreground' : 'text-[13px] leading-relaxed text-foreground/80',
                 )}>
                   <CommentBody
                     body={entry.comment.body}

@@ -13,7 +13,7 @@ export const workspaceSidebarSafeInsetClassName =
   'group-data-[sidebar-toggle-visible=true]/workspace-main:pl-14';
 
 export const quietRelatedItemTitleClassName =
-  'text-[12.5px] font-medium text-foreground/90';
+  'text-[12.5px] font-medium text-foreground';
 
 export const quietRelationshipResultRowClassName = 'min-w-0 overflow-hidden';
 

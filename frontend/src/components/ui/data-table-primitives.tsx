@@ -414,7 +414,7 @@ export function FieldsPopoverContent({
                     opt.locked ? 'opacity-60' : 'cursor-pointer hover:bg-muted/70',
                   )}
                 >
-                  <span className="min-w-0 truncate pr-2 text-foreground/90">{opt.label}</span>
+                  <span className="min-w-0 truncate pr-2 text-foreground">{opt.label}</span>
                   <Switch
                     checked={opt.visible}
                     disabled={opt.locked}
@@ -784,7 +784,7 @@ export function TableSummaryFooter<T>({
                       <span className="text-xs font-normal text-muted-foreground">
                         {AGGREGATION_SHORT_LABELS[activeType]}
                       </span>
-                      <span className="font-medium text-foreground/90">{formatted}</span>
+                      <span className="font-medium text-foreground">{formatted}</span>
                     </span>
                   )}
                   <ArrowDown01Icon className="size-3 shrink-0 text-muted-foreground/70" />

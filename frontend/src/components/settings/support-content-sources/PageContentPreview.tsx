@@ -66,7 +66,7 @@ export function PageContentPreview({
         </div>
       ) : page?.content_text ? (
         <div className="flex-1 overflow-auto p-6">
-          <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-foreground/90">
+          <pre className="whitespace-pre-wrap break-words font-mono text-sm leading-relaxed text-foreground">
             {page.content_text}
           </pre>
         </div>

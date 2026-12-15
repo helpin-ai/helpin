@@ -43,7 +43,7 @@ describe('task detail optional section labels', () => {
     const taskPanel = readFileSync(resolve(__dirname, '../TaskDetailPanel.tsx'), 'utf8');
     const epicDetail = readFileSync(resolve(__dirname, '../../../pages/pm/EpicDetail.tsx'), 'utf8');
 
-    expect(quiet).toContain("'text-[12.5px] font-medium text-foreground/90'");
+    expect(quiet).toContain("'text-[12.5px] font-medium text-foreground'");
     expect(relationships).toContain('quietRelatedItemTitleClassName');
     expect(associations).toContain('quietRelatedItemTitleClassName');
     expect(externalLinks).toContain('quietRelatedItemTitleClassName');
