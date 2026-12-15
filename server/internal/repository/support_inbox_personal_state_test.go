@@ -18,7 +18,7 @@ func TestConversationListProjectionSelectUsesMaterializedState(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewSupportConversationRepository(db)
-	selectSQL := repo.conversationListProjectionSelect()
+	selectSQL := repo.conversationListProjectionSelect(true)
 	for _, expected := range []string{
 		"list_last_message_preview",
 		"last_public_sender_type",

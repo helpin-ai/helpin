@@ -98,7 +98,9 @@ func (s *SupportInboxService) GetWidgetSession(ctx context.Context, token string
 		session.ExpiresAt = nextExpiry
 	}
 	s.refreshWidgetSessionGeo(ctx, session)
-	s.touchWidgetSessionActivity(ctx, session.SessionToken)
+	if err := s.sessionRepo.TouchActivityForSession(ctx, session.SessionToken, session.WorkspaceID, session.AnonymousID); err != nil {
+		slog.WarnContext(ctx, "widget session activity touch failed", "error", err)
+	}
 	return session, nil
 }
 

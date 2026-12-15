@@ -100,13 +100,24 @@ func (r *BillingRepository) UpdateOpenAIUsageControls(ctx context.Context, perio
 	if period == nil {
 		return nil
 	}
-	updates := map[string]any{"enforcement_mode": enforcementMode}
+	updates := map[string]any{}
+	if enforcementMode != period.EnforcementMode {
+		updates["enforcement_mode"] = enforcementMode
+	}
 	if allowanceMicrousd > period.AllowanceMicrousd {
 		updates["allowance_microusd"] = allowanceMicrousd
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	if err := r.db.WithContext(ctx).Model(&model.AIUsagePeriod{}).Where("id = ? AND status = ?", period.ID, model.AIUsagePeriodOpen).Updates(updates).Error; err != nil {
+		return err
+	}
+	if allowanceMicrousd > period.AllowanceMicrousd {
 		period.AllowanceMicrousd = allowanceMicrousd
 	}
 	period.EnforcementMode = enforcementMode
-	return r.db.WithContext(ctx).Model(&model.AIUsagePeriod{}).Where("id = ? AND status = ?", period.ID, model.AIUsagePeriodOpen).Updates(updates).Error
+	return nil
 }
 
 // ProcessStripeLifecycleEvent atomically deduplicates a Stripe webhook, applies
