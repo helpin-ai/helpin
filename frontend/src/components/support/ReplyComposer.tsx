@@ -19,7 +19,6 @@ import {
   InformationCircleIcon, StickyNote01Icon, PencilEdit01Icon, Delete01Icon, ArrowLeft02Icon,
   ZapIcon,
 } from '@/lib/icons';
-import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import {
   Command,
@@ -50,9 +49,6 @@ import { useSupportTags, useCannedResponses, useConversation, useCreateCannedRes
 import { useSupportComposerAttachments } from './useSupportComposerAttachments';
 import { SupportAttachmentPicker, SupportAttachmentPreviews } from './SupportComposerAttachments';
 import { useComposerRewrite } from '@/hooks/useComposerRewrite';
-import { queryKeys } from '@/lib/queryKeys';
-import { workspacesService } from '@/lib/services/workspacesService';
-import { unwrap } from '@/lib/queryUtils';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { useDockStore } from '@/stores/dockStore';
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore';
@@ -64,7 +60,7 @@ import { toast } from 'sonner';
 import type { AssignableMember } from '@/lib/types';
 import type { SupportMessage, SupportAIRewriteOperation, SupportAttachmentPayload, SupportCannedResponse, SupportConversationActions, SupportReplyDeliveryMode } from '@/lib/pmTypes';
 import { useApplyMacro } from '@/hooks/queries/useSupportOperations';
-import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
+import { useAssignableMembers, useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
 import { compactMacroActions, describeMacroActions, hasMacroActions, macroTextMarker, macroTextPresent } from '@/lib/supportMacros';
 import { MacroActionsEditor } from './MacroActionsEditor';
 import { EmojiPicker } from './EmojiPicker';
@@ -925,12 +921,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const ccRecipients = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
 
 
-  const { data: members = [] } = useQuery({
-    queryKey: [...queryKeys.workspaces.members(workspaceId), 'assignable'],
-    queryFn: async () => unwrap(await workspacesService.listAssignableMembers(workspaceId)),
-    enabled: !!workspaceId,
-    staleTime: 60_000,
-  });
+  const { data: members = [] } = useAssignableMembers(workspaceId);
   const { data: shortcuts = [] } = useCannedResponses(workspaceId);
   const createShortcutMutation = useCreateCannedResponse(workspaceId);
   const { mutateAsync: applyMacroAsync } = useApplyMacro(workspaceId);

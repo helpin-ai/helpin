@@ -28,7 +28,7 @@ export function useUpdateUserNotificationSettings() {
 }
 
 // Workspace-scoped notification hooks
-export function useNotifications(wsId: string, filter: NotificationFilter = 'all') {
+export function useNotifications(wsId: string, filter: NotificationFilter = 'all', enabled = true) {
   return useInfiniteQuery({
     queryKey: queryKeys.notifications.list(wsId, filter),
     queryFn: async ({ pageParam }) =>
@@ -38,7 +38,7 @@ export function useNotifications(wsId: string, filter: NotificationFilter = 'all
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: nextCursor,
-    enabled: !!wsId,
+    enabled: !!wsId && enabled,
     staleTime: 30_000,
   })
 }

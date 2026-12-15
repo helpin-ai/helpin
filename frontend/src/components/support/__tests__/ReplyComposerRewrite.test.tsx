@@ -33,6 +33,7 @@ vi.mock('@/hooks/queries/useSupportOperations', () => ({
   useApplyMacro: () => mocks.mutation,
 }));
 vi.mock('@/hooks/queries/useWorkspaces', () => ({
+  useAssignableMembers: () => ({ data: mocks.empty }),
   useWorkspaceMembers: () => ({ data: mocks.empty }),
 }));
 vi.mock('@/hooks/queries/useSupportTranslation', () => ({
