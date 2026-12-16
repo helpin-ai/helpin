@@ -3,9 +3,16 @@ import { unwrapRequired } from '../queryUtils'
 
 export type ReplayQuery = {
   source_id: string
+  origin_id?: string
   fingerprint: string
   candidates?:
-    | { id: string; same_thread?: boolean; shared_source?: boolean; score: number }[]
+    | {
+        id: string
+        origin_id?: string
+        same_thread?: boolean
+        shared_source?: boolean
+        score: number
+      }[]
     | null
 }
 
@@ -22,12 +29,14 @@ type Source = {
 
 export type PreviewItem = {
   id: string
+  origin_id?: string
   title: string
   version: string
   proposal_version?: string
   following: boolean
   facts: {
     request: string
+    missing?: string
     ai_failure?: string
     observed_response?: string
     proposed_change?: string
@@ -43,7 +52,13 @@ export type PreviewItem = {
   decisions?: number
   hold?: string
   exclusion?: string
-  issues?: { request: string; change: string; conditions: string; messages: string[] }[]
+  issues?: {
+    request: string
+    change: string
+    conditions: string
+    messages: string[]
+    source_quote?: string
+  }[]
 }
 
 export type ReplayKind = 'analyze' | 'compare' | 'attach' | 'baseline' | 'propose'
@@ -55,6 +70,8 @@ export type CheckResult = {
   error?: string
   cached?: boolean
   escalated?: boolean
+  escalation_reason?: string
+  extraction?: { status: string; reason: string }
   decisions?: {
     id: string
     verdict: string
@@ -79,6 +96,7 @@ export type CheckResult = {
 export type ReplayMapping = {
   id: string
   target: string
+  review_target?: string
   outcome: 'unchanged' | 'combine' | 'attach' | 'review' | 'pending' | 'excluded' | 'split'
   change?: string
   reason?: string
@@ -113,6 +131,7 @@ export type ReplaySnapshot = {
     }
   }
   items: PreviewItem[]
+  changes?: PreviewItem[]
   analyses: ReplayQuery[]
   comparisons: ReplayQuery[] | null
   results: CheckResult[]
@@ -122,6 +141,7 @@ export type ReplaySnapshot = {
     pending: number
     unresolved?: number
     mapping: ReplayMapping[] | null
+    changes?: ReplayMapping[]
   }
   report: {
     remaining: number
@@ -132,6 +152,7 @@ export type ReplaySnapshot = {
     unresolved: number
     excluded: number
     mapping: ReplayMapping[] | null
+    changes?: ReplayMapping[]
   }
 }
 
@@ -167,9 +188,13 @@ export function previewJobs(snapshot: ReplaySnapshot, kind: ReplayKind) {
     kind === 'analyze'
       ? snapshot.analyses
       : kind === 'propose'
-        ? snapshot.items
+        ? [...snapshot.items, ...(snapshot.changes ?? [])]
             .filter((i) => !i.hold && !i.exclusion && i.proposal_version)
-            .map((i) => ({ source_id: i.id, fingerprint: i.proposal_version! }))
+            .map((i) => ({
+              source_id: i.id,
+              ...(i.origin_id ? { origin_id: i.origin_id } : {}),
+              fingerprint: i.proposal_version!,
+            }))
         : kind === 'attach'
           ? (snapshot.arrivals ?? [])
           : (snapshot.comparisons ?? [])

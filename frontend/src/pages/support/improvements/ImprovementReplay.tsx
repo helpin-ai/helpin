@@ -252,9 +252,14 @@ export default function ImprovementReplay({
                   <div className="flex items-center gap-2 text-sm">
                     <span className="min-w-0 truncate">
                       Selected item ·{' '}
-                      {data.items.find((i) => i.id === focused)?.title ?? 'Unavailable'}
+                      {[...data.items, ...(data.changes ?? [])].find((i) => i.id === focused)
+                        ?.title ?? 'Unavailable'}
                     </span>
-                    <button className={action} disabled={running} onClick={() => setFocused('')}>
+                    <button
+                      className={action}
+                      disabled={running}
+                      onClick={() => setFocused('')}
+                    >
                       Clear selection
                     </button>
                   </div>
@@ -285,7 +290,9 @@ export default function ImprovementReplay({
                   ? (id) => {
                       setFocused(id)
                       controlsRef.current?.scrollIntoView({ block: 'nearest' })
-                      controlsRef.current?.querySelector('select')?.focus({ preventScroll: true })
+                      controlsRef.current
+                        ?.querySelector('select')
+                        ?.focus({ preventScroll: true })
                       setMessage('')
                     }
                   : undefined
@@ -394,29 +401,42 @@ function Comparison({
   const [filter, setFilter] = useState('all')
   const [text, setText] = useState('')
   const [selected, setSelected] = useState('')
-  const items = new Map(data.items.map((item) => [item.id, item]))
-  const matches = (
-    (arrivals ? data.attachment_report?.mapping : data.report.mapping) ?? []
-  ).filter((row) => {
-    if (filter !== 'all' && row.outcome !== filter) return false
-    const item = items.get(row.id)
-    return (
-      item &&
-      [item.title, item.facts.request, item.id, item.facts.proposed_change].some((t) =>
-        t?.toLowerCase().includes(text.trim().toLowerCase()),
+  const items = new Map([...data.items, ...(data.changes ?? [])].map((item) => [item.id, item]))
+  const report = arrivals ? data.attachment_report : data.report
+  const parts = new Map<string, ReplayMapping[]>()
+  for (const change of report?.changes ?? []) {
+    const origin = items.get(change.id)?.origin_id
+    if (origin) parts.set(origin, [...(parts.get(origin) ?? []), change])
+  }
+  const matches = (report?.mapping ?? [])
+    .flatMap((row) => [row, ...(parts.get(row.id) ?? [])])
+    .filter((row) => {
+      if (filter !== 'all' && row.outcome !== filter) return false
+      const item = items.get(row.id)
+      return (
+        item &&
+        [item.title, item.facts.request, item.id, item.facts.proposed_change].some((t) =>
+          t?.toLowerCase().includes(text.trim().toLowerCase()),
+        )
       )
-    )
-  })
+    })
   const active = matches.find((m) => m.id === selected) ?? matches[0]
   const current = items.get(active?.id)
-  const target = active && active.target !== active.id ? items.get(active.target) : undefined
+  const targetID = active?.review_target ?? active?.target
+  const target = active && targetID !== active.id ? items.get(targetID) : undefined
+  const original = items.get(current?.origin_id ?? '')
+  const analysis = data.results.find(
+    (r) => r.kind === 'analyze' && r.id === (current?.origin_id ?? current?.id),
+  )
   const query = (arrivals ? data.arrivals : data.comparisons)?.find(
     (q) => q.source_id === active?.id,
   )
   const assessment = data.results.find(
     (r) => r.kind === (arrivals ? 'attach' : 'compare') && r.id === active?.id,
   )
-  const proposal = data.results.find((r) => r.kind === 'propose' && r.id === active?.id)?.proposal
+  const proposal = data.results.find(
+    (r) => r.kind === 'propose' && r.id === active?.id,
+  )?.proposal
   return (
     <section aria-label="Inspect evidence">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -442,7 +462,7 @@ function Comparison({
           ))}
         </select>
         <span className="text-sm text-muted-foreground">
-          {matches.length} {matches.length === 1 ? 'item' : 'items'}
+          {matches.length} {matches.length === 1 ? 'result' : 'results'}
         </span>
       </div>
       {!active || !current ? (
@@ -458,6 +478,9 @@ function Comparison({
                 aria-pressed={row.id === active.id}
                 onClick={() => setSelected(row.id)}
               >
+                {items.get(row.id)?.origin_id && (
+                  <span className="block text-xs text-muted-foreground">Proposed part</span>
+                )}
                 <span className="line-clamp-2 text-sm font-medium">
                   {items.get(row.id)?.title}
                 </span>
@@ -471,6 +494,19 @@ function Comparison({
             key={current.id}
             className="min-w-0 space-y-5 overflow-y-auto p-5 text-sm leading-6 [overflow-wrap:anywhere] lg:max-h-[65vh]"
           >
+            {original && (
+              <button
+                type="button"
+                className="text-left text-muted-foreground hover:underline"
+                onClick={() => {
+                  setFilter('all')
+                  setText('')
+                  setSelected(original.id)
+                }}
+              >
+                Part of {original.title}
+              </button>
+            )}
             {active.reason && (
               <div className="rounded-lg bg-muted p-3">
                 <p className="font-medium">
@@ -488,10 +524,16 @@ function Comparison({
               </button>
             )}
             <Evidence item={current} slug={slug} />
+            {analysis?.extraction?.reason && !original && (
+              <p className="text-muted-foreground">{analysis.extraction.reason}</p>
+            )}
+            {analysis?.error && (
+              <p>Analysis deferred ({analysis.error}). Check the original evidence.</p>
+            )}
             {target && (
               <div className="border-t pt-4">
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  Proposed destination
+                  {active.review_target ? 'Compare before combining' : 'Proposed destination'}
                 </h3>
                 <Evidence item={target} slug={slug} />
               </div>
@@ -499,11 +541,31 @@ function Comparison({
             {current.issues && current.issues.length > 1 && (
               <div className="space-y-2 border-t pt-4">
                 <h3 className="font-semibold">Independent changes</h3>
-                {current.issues.map((issue, i) => (
-                  <p key={i}>
-                    {issue.change} {issue.conditions}
-                  </p>
-                ))}
+                {parts.has(current.id)
+                  ? parts.get(current.id)?.map((part) => (
+                      <button
+                        type="button"
+                        className="block w-full rounded-md border p-3 text-left hover:bg-muted"
+                        key={part.id}
+                        onClick={() => {
+                          setFilter('all')
+                          setText('')
+                          setSelected(part.id)
+                        }}
+                      >
+                        <span className="block">
+                          {items.get(part.id)?.facts.proposed_change}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {labels[part.outcome]}
+                        </span>
+                      </button>
+                    ))
+                  : current.issues.map((issue, i) => (
+                      <p key={i}>
+                        {issue.change} {issue.conditions}
+                      </p>
+                    ))}
               </div>
             )}
             {proposal && (
@@ -530,7 +592,8 @@ function Comparison({
                         <summary className="cursor-pointer">
                           {other.title}{' '}
                           <span className="text-muted-foreground">
-                            · {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
+                            ·{' '}
+                            {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
                           </span>
                         </summary>
                         {decision && <p className="my-2">{decision.reason}</p>}
@@ -554,7 +617,7 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
     <div className="space-y-2">
       <h2 className="text-base font-semibold">
         <RecordLink
-          href={`/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.id)}`}
+          href={`/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.origin_id ?? item.id)}`}
         >
           {item.title}
         </RecordLink>
@@ -565,7 +628,7 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
           {item.decisions ? 'Prior review' : 'No prior decision'}
         </p>
       )}
-      <p>{f.request}</p>
+      {f.request !== item.title && <p>{f.request}</p>}
       {f.ai_failure && <p>{f.ai_failure}</p>}
       {f.conditions && (
         <p>
@@ -580,12 +643,19 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
       {f.proposed_change && <p className="font-medium">{f.proposed_change}</p>}
       {item.documents?.[0] && f.source && (
         <p>
+          {item.issues?.[0]?.source_quote && item.issues.length === 1
+            ? 'Published passage in '
+            : 'Article to verify · '}
           <RecordLink href={`/w/${slug}/docs/documents/${item.documents[0]}`}>
             {f.source}
           </RecordLink>
         </p>
       )}
-      {f.unknowns && <p>{f.unknowns}</p>}
+      {item.issues?.[0]?.source_quote && item.issues.length === 1 && (
+        <blockquote className="border-l-2 pl-3 text-muted-foreground">
+          {item.issues[0].source_quote}
+        </blockquote>
+      )}
       {item.sources?.map((s) => (
         <details key={s.conversation_id} className="text-muted-foreground">
           <summary className="cursor-pointer">

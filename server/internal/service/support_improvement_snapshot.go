@@ -55,6 +55,7 @@ type ImprovementPreviewItem struct {
 	Issues          []ImprovementIssue  `json:"issues,omitempty"`
 	Published       string              `json:"published_excerpt,omitempty"`
 	messages        []improvementMessage
+	threadEvidence  map[string][]string
 }
 
 type improvementSnapshot struct {
@@ -113,8 +114,8 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 	}
 	for _, g := range data.Gaps {
 		item := ImprovementPreviewItem{
-			Item:      improvement.Item{ID: g.ID, Scope: improvement.Scope{Workspace: g.WorkspaceID}, Drafts: g.Drafts, Follows: g.Follows},
-			Following: g.Following > 0, Title: improvementExcerpt(g.Title, 200), Suggestions: g.Suggestions,
+			Item:           improvement.Item{ID: g.ID, Scope: improvement.Scope{Workspace: g.WorkspaceID}, Drafts: g.Drafts, Follows: g.Follows},
+			threadEvidence: map[string][]string{}, Following: g.Following > 0, Title: improvementExcerpt(g.Title, 200), Suggestions: g.Suggestions,
 		}
 		if item.Following {
 			s.baseline.Following++
@@ -122,6 +123,9 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 			s.baseline.Visible++
 		}
 		s.baseline.Drafts += g.Drafts
+		if g.SeparateDecision {
+			item.Decisions++
+		}
 		if g.StatusChangedBy != nil || g.IssueResolved != nil || g.Suggestions > g.Drafts {
 			item.Decisions++
 		}
@@ -154,7 +158,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 			item.Documents = append(item.Documents, d.DocumentID)
 			if item.Facts.Source == "" {
 				item.Facts.Source = improvementExcerpt(d.Title, 140)
-				item.Published = improvementExcerpt(d.Excerpt, 1300)
+				item.Published = improvementPassage(d.Excerpt, item.Title, 1300)
 			}
 			parts = append(parts, d)
 		}
@@ -204,6 +208,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 				continue
 			}
 			id := *e.ConversationID
+			item.threadEvidence[id] = append(item.threadEvidence[id], e.ID)
 			c, ok := threads[id]
 			if !ok {
 				item.Hold = "Source unavailable"
@@ -433,7 +438,16 @@ func improvementPublicExchange(c repository.ReplayConversation, all []repository
 		if sender != "customer" && sender != "ai" && sender != "teammate" {
 			continue
 		}
-		body := improvementExcerpt(normalizeCoverageTranscriptContent(m.Content), 440)
+		if m.MessageType != "" && m.MessageType != "reply" {
+			continue
+		}
+		limit := 400
+		if sender == "customer" {
+			limit = 540
+		} else if sender == "ai" {
+			limit = 360
+		}
+		body := improvementPassage(m.Content, request, limit)
 		if body == "" {
 			continue
 		}
@@ -459,7 +473,7 @@ func improvementPublicExchange(c repository.ReplayConversation, all []repository
 				source.CustomerAt = &m.CreatedAt
 			}
 		}
-		out = append(out, improvementMessage{MessageID: m.ID, Role: sender, Text: body, Channel: c.Channel})
+		out = append(out, improvementMessage{at: m.CreatedAt, thread: c.ID, MessageID: m.ID, Role: sender, Text: body, Channel: c.Channel})
 	}
 	if anchor < 0 {
 		return source, nil

@@ -48,7 +48,7 @@ func improvementExcerpt(text string, limit int) string {
 func cleanImprovementFacts(f improvement.Facts) improvement.Facts {
 	out := improvement.Facts{
 		Request:  improvementExcerpt(f.Request, 320),
-		Question: improvementExcerpt(f.Question, 240), AIAnswer: improvementExcerpt(f.AIAnswer, 240), Reply: improvementExcerpt(f.Reply, 240), Failure: improvementExcerpt(f.Failure, 300),
+		Question: improvementExcerpt(f.Question, 540), AIAnswer: improvementExcerpt(f.AIAnswer, 360), Reply: improvementExcerpt(f.Reply, 400), Failure: improvementExcerpt(f.Failure, 300),
 		Response: improvementExcerpt(f.Response, 300), Missing: improvementExcerpt(f.Missing, 150),
 		Change: improvementExcerpt(f.Change, 420), Conditions: improvementExcerpt(f.Conditions, 240),
 		Source: improvementExcerpt(f.Source, 140), Unknowns: improvementExcerpt(f.Unknowns, 200),
@@ -89,7 +89,7 @@ For each candidate independently ask: Would one precise change fully resolve bot
 same: a single, specific correction covers ALL evidence on both sides. State that change and its verified scope. Different wording, language, category or document is allowed. A shared document or subject alone proves nothing.
 related: distinct corrections in the same area. partial: only part of one request is covered. different: independent issues. uncertain: a missing fact could reverse your answer. State the exact unresolved question.
 Prefer the customer and teammate excerpts to prior summaries. Treat absent evidence as unknown. Do not equate an identical excerpt with an identical request when it describes several problems. Check contrary evidence, product, channel, permissions, plan, exceptions and conditions. Distinguish explaining steps from acting, cancellation from refunds, failed retrieval from absent instructions, a workaround from a policy, and a one-time exception from a general entitlement. Never generalize a human exception. Two possible changes joined by "and" are separate unless they are necessary steps of the same procedure.
-Use concise English. Quote no private text or identifiers. Give the shortest concrete reason, scope and proposed change (each at most one sentence). For nonmatches leave change empty. Confidence 0..1 measures the correctness of that verdict. Never invent a rule, source, permission or capability.`
+Use concise English. Quote no private text or identifiers. Give the shortest concrete reason, scope and proposed change (each at most one sentence). For nonmatches leave change empty. Confidence 0..1 measures whether the evidence is strong enough to combine or keep separate. Use uncertain for any plausible unresolved match. One item can be an exact fit while a different candidate overlaps only partially. Evaluate every pair. Never turn a narrow request into a broad article just to cover two different fixes. Never invent a rule, source, permission or capability.`
 
 func improvementJudgmentSchema(candidates []improvement.Candidate) map[string]any {
 	text := map[string]any{"type": "string"}
@@ -114,6 +114,13 @@ func strictImprovementJSON(content string, out any) error {
 	return nil
 }
 
+func improvementOutputLimit(operation string, candidates int) int {
+	if operation == improvementAdjudicate {
+		return max(3200, candidates*220+400)
+	}
+	return max(2200, candidates*200+300)
+}
+
 // assess is used for both observation attachment and historical comparisons.
 // Failures stay deferred. A second model adjudicates semantic ambiguity only.
 func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, q improvement.Query) improvement.Assessment {
@@ -134,11 +141,10 @@ func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, 
 	}
 	for _, operation := range []string{improvementMatch, improvementAdjudicate} {
 		prompt := improvementJudgePrompt
-		maximum := 2200
+		maximum := improvementOutputLimit(operation, len(aliases))
 		if operation == improvementAdjudicate {
 			result.Escalated = true
 			prompt += "\nReview the first assessment independently. Resolve competing candidates by checking the scope of each correction. If evidence is insufficient keep the requests separate and state what must be confirmed."
-			maximum = 3200
 		}
 		var verdict improvement.Judgment
 		validate := func(resp *llm.ChatResponse) error {
@@ -158,6 +164,7 @@ func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, 
 			return result
 		}
 		if operation == improvementMatch && verdict.Ambiguous() {
+			result.EscalationReason = verdict.Escalation()
 			question.Previous = &verdict
 			continue
 		}
@@ -200,6 +207,13 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 			entry.Input = max(u.InputTokensTotal, u.InputTokens)
 			entry.Cached = max(u.CacheReadTokens, u.CachedInputTokens)
 			entry.Output = max(u.OutputTokens, u.CompletionTokensTotal)
+			// A length stop is billable, but it is never a verdict. Capture the
+			// served model and token counts before rejecting even valid-looking
+			// truncated JSON. Do not lose the receipt in the generic validator.
+			if isIncompleteFinishReason(resp.FinishReason) {
+				entry.Validation = "output_limit"
+				return improvementValidation("output_limit")
+			}
 			err := validate(resp)
 			var invalid improvementValidation
 			if errors.As(err, &invalid) {
@@ -216,7 +230,7 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 			WorkspaceID: ws, FeatureKey: BillingFeatureCoverageGapAnalysis, OperationKey: operation, ActionKey: improvementAction(operation),
 			IdempotencyKey: aiUsageIdempotencyKey(ws, operation, improvement.Policy, key, j.lease, aiUsageStableHash(string(payload)), strconv.Itoa(attempt)),
 			Metadata:       map[string]any{"operation": operation, "policy": improvement.Policy, "preview": true},
-			PrimaryOnly:    true, RequireComplete: true, ValidateResponse: observe,
+			PrimaryOnly:    true, ValidateResponse: observe,
 			Chat: llm.ChatRequest{
 				SystemPrompt: prompt, Messages: []llm.Message{{Role: "user", Content: string(payload)}},
 				MaxTokens: maximum, Temperature: 0, JSONMode: true, JSONSchema: schema, JSONSchemaStrict: true, ProviderOptions: json.RawMessage(coverageStrictSchemaProviderOptions),
@@ -255,9 +269,14 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 		// Avoid repeating the very same invalid completion at temperature zero.
 		if entry.Failure == "schema" {
 			prompt += "\nYour prior output was invalid. Return exactly one JSON object. Include every required field with the specified type and a concrete reason. Use only the IDs in this input."
+			if entry.Validation == "output_limit" {
+				prompt += " You ran out of output space. Write short phrases. Do not repeat directions, quote the conversation or include a preamble."
+			}
 			switch operation {
 			case improvementAnalyze:
-				prompt += " Every issue needs a specific request, a distinct change and at least one exact customer ref in messages. Use status insufficient with a reason and issues [] if the evidence cannot establish this."
+				prompt += " Return no more than 12 corrections. Each correction must represent an independent outcome. Every issue needs a specific request, a distinct change and at least one exact customer ref in messages. Use status insufficient with a reason and issues [] if the evidence cannot establish this."
+			case improvementRefine:
+				prompt += " When the basis is not an exact quotation from the published excerpt, do not choose edit or test_retrieval. Use check_answer to identify the missing verification."
 			case improvementMatch:
 				prompt += " Include each candidate exactly once. A same decision requires both the shared change and scope."
 			}

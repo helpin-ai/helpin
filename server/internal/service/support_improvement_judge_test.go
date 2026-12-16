@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/improvement"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 )
@@ -16,6 +17,7 @@ type scriptedImprovementJudge struct {
 	requests   []llm.ChatRequest
 	operations []string
 	answers    []string
+	finishes   []string
 	failure    error
 }
 
@@ -31,7 +33,12 @@ func (s *scriptedImprovementJudge) ChatCompletion(ctx context.Context, r llm.Cha
 	}
 	answer := s.answers[0]
 	s.answers = s.answers[1:]
-	return &llm.ChatResponse{Content: answer, ServedModel: r.Model + "-served", TokensUsed: llm.TokenUsage{InputTokensTotal: 39, CompletionTokensTotal: 21}}, nil
+	finish := "stop"
+	if len(s.finishes) > 0 {
+		finish = s.finishes[0]
+		s.finishes = s.finishes[1:]
+	}
+	return &llm.ChatResponse{FinishReason: finish, Content: answer, ServedModel: r.Model + "-served", TokensUsed: llm.TokenUsage{InputTokensTotal: 39, CompletionTokensTotal: 21}}, nil
 }
 
 func TestImprovementMatchingRoutesOnlyUncertainJudgmentsToSol(t *testing.T) {
@@ -134,5 +141,24 @@ func TestImprovementProviderErrorExposesOnlyStatus(t *testing.T) {
 	encoded, _ := json.Marshal(usage)
 	if failure != "provider_404" || len(usage) != 1 || strings.Contains(string(encoded), "private text") {
 		t.Fatalf("%v %q", usage, failure)
+	}
+}
+
+func TestImprovementOutputLimitsFitLongThreads(t *testing.T) {
+	action, ok := aipolicy.DefaultRegistry().Lookup(improvementAction(improvementMatch))
+	if !ok {
+		t.Fatal("missing comparison action")
+	}
+	for _, op := range []string{improvementMatch, improvementAdjudicate} {
+		route, ok := DefaultAICompletionRouteRegistry().Policy(BillingFeatureCoverageGapAnalysis, op)
+		if !ok {
+			t.Fatal(op)
+		}
+		for n := 1; n <= improvement.Limit; n++ {
+			maximum := improvementOutputLimit(op, n)
+			if maximum > route.MaximumOutputTokens || maximum > action.MaxOutputTokens {
+				t.Fatalf("%d options exceed the configured completion ceiling for %s", n, op)
+			}
+		}
 	}
 }

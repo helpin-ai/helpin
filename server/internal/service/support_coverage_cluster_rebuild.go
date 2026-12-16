@@ -194,7 +194,7 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 	pairs := []coverageClusterScoredPair{}
 	for i := 0; i < len(candidates); i++ {
 		for j := i + 1; j < len(candidates); j++ {
-			if !coverageClusterCompatible(candidates[i].Gap, candidates[j].Gap) {
+			if candidates[i].Gap.PairAudience != candidates[j].Gap.PairAudience || !coverageClusterCompatible(candidates[i].Gap, candidates[j].Gap) {
 				continue
 			}
 			pairKey := repository.CoverageGapPairKey(candidates[i].Gap.ID, candidates[j].Gap.ID)
@@ -366,7 +366,7 @@ func (s *SupportCoverageClusterRebuildService) ProcessPendingPairs(ctx context.C
 
 func (s *SupportCoverageClusterRebuildService) judgePair(ctx context.Context, workspaceID string, pair *model.SupportCoverageGapMergeSuggestion) (coverageNeedVerdict, error) {
 	items, err := s.coverageRepo.OpenGapsForPairs(ctx, workspaceID, []string{pair.SourceGapID, pair.TargetGapID})
-	if err != nil || len(items) != 2 {
+	if err != nil || len(items) != 2 || items[0].PairAudience != items[1].PairAudience {
 		return coverageNeedVerdict{}, err
 	}
 	src, dst := items[0], items[1]

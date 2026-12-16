@@ -14,18 +14,53 @@ import (
 
 const maxCoveragePairAttempts = 4
 
+// Only compare items with a single, matching inbox. A missing, merged,
+// spam or foreign conversation invalidates the whole item. An unassigned
+// inbox is a real scope, distinct from a non-conversation signal.
+func (r *SupportCoverageRepository) pairScopes(ctx context.Context, ws string, ids []string) *gorm.DB {
+	q := r.db.WithContext(ctx).Table("support_coverage_gaps AS g").
+		Where("g.workspace_id = ? AND g.status = ?", ws, model.SupportCoverageGapStatusOpen)
+	q = applyHideRawEventDetectionGaps(q, "g")
+	if len(ids) != 0 {
+		q = q.Where("g.id IN ?", ids)
+	}
+	if r.db.Dialector.Name() == "sqlite" && !r.db.Migrator().HasColumn("support_conversations", "mailbox_id") {
+		// In-memory fixtures without an inbox schema.
+		return q.Select("g.id, 'signal' AS audience")
+	}
+	// Keep one row per gap in the aggregate. A HAVING filter makes the
+	// planner estimate one *total* row and cross-join large inboxes.
+	// Null scopes cannot satisfy the equality join, even with one another.
+	return q.Select(`g.id, CASE
+			WHEN COUNT(e.id) <> COUNT(c.id) THEN NULL
+			WHEN COUNT(e.id) = 0 AND g.source_signal = ? THEN NULL
+			WHEN COUNT(e.id) = 0 THEN 'signal'
+			WHEN MIN(COALESCE(CAST(c.mailbox_id AS TEXT), '')) = MAX(COALESCE(CAST(c.mailbox_id AS TEXT), ''))
+				THEN 'inbox:' || MIN(COALESCE(CAST(c.mailbox_id AS TEXT), ''))
+			END AS audience`, model.SupportCoverageGapSourceDailyConversationAnalysis).
+		Joins(`LEFT JOIN support_gap_evidence e ON e.workspace_id=g.workspace_id AND e.gap_id=g.id
+			AND (e.conversation_id IS NOT NULL OR e.evidence_type=?)`, model.SupportCoverageGapSourceDailyConversationAnalysis).
+		Joins(`LEFT JOIN support_conversations c ON c.workspace_id=g.workspace_id AND c.id=e.conversation_id
+			AND c.merged_into_id IS NULL AND c.status <> ?`, model.SupportConversationStatusSpam).
+		Group("g.id, g.source_signal")
+}
+
 // Share the exact eligibility predicate across the list, count, filter and
 // claim paths. Invalid pairs must not consume any of the worker's budget.
 func (r *SupportCoverageRepository) livePairIDs(ctx context.Context, ws string) *gorm.DB {
-	q := r.db.WithContext(ctx).Table("support_coverage_gap_merge_suggestions ms").Select("ms.id").
-		Joins("JOIN support_coverage_gaps src ON src.id = ms.source_gap_id AND src.workspace_id = ms.workspace_id").
-		Joins("JOIN support_coverage_gaps dst ON dst.id = ms.target_gap_id AND dst.workspace_id = ms.workspace_id").
-		Where("ms.workspace_id = ? AND ms.status = ? AND src.status = ? AND dst.status = ? AND src.id <> dst.id",
-			ws, model.SupportCoverageMergeSuggestionStatusPending, model.SupportCoverageGapStatusOpen, model.SupportCoverageGapStatusOpen).
-		Where(`NOT EXISTS (SELECT 1 FROM support_coverage_gap_pair_decisions sep
-          WHERE sep.workspace_id = ms.workspace_id AND sep.pair_key = ms.pair_key
-            AND sep.decision = 'keep_separate' AND sep.decided_by IS NOT NULL)`)
-	return applyHideRawEventDetectionGaps(applyHideRawEventDetectionGaps(q, "src"), "dst")
+	// Calculate scope once per gap, regardless of how many pairs include
+	// it. Materialize eligible IDs too so a cold plan cannot re-run both
+	// inbox joins for every row of the surrounding list or count.
+	return r.db.WithContext(ctx).Raw(`WITH scopes AS MATERIALIZED (?), valid_pairs AS MATERIALIZED (
+		SELECT ms.id FROM support_coverage_gap_merge_suggestions ms
+		JOIN scopes src ON src.id = ms.source_gap_id
+		JOIN scopes dst ON dst.id = ms.target_gap_id AND dst.audience = src.audience
+		WHERE ms.workspace_id = ? AND ms.status = ? AND ms.source_gap_id <> ms.target_gap_id
+		AND NOT EXISTS (SELECT 1 FROM support_coverage_gap_pair_decisions sep
+			WHERE sep.workspace_id = ms.workspace_id AND sep.pair_key = ms.pair_key
+				AND sep.decision = 'keep_separate' AND sep.decided_by IS NOT NULL))
+		SELECT id FROM valid_pairs`,
+		r.pairScopes(ctx, ws, nil), ws, model.SupportCoverageMergeSuggestionStatusPending)
 }
 
 func (r *SupportCoverageRepository) pendingPairs(ctx context.Context, ws string) *gorm.DB {
@@ -33,8 +68,10 @@ func (r *SupportCoverageRepository) pendingPairs(ctx context.Context, ws string)
 		Where("workspace_id = ? AND status = ? AND id IN (?)", ws, model.SupportCoverageMergeSuggestionStatusPending, r.livePairIDs(ctx, ws))
 }
 
+const coveragePairReady = `NOT review_required AND (available_at IS NULL OR available_at <= ?) AND (lease_until IS NULL OR lease_until <= ?)`
+
 func (r *SupportCoverageRepository) readyPairs(ctx context.Context, ws string, now time.Time) *gorm.DB {
-	return r.pendingPairs(ctx, ws).Where(`NOT review_required AND (available_at IS NULL OR available_at <= ?) AND (lease_until IS NULL OR lease_until <= ?)`, now, now)
+	return r.pendingPairs(ctx, ws).Where(coveragePairReady, now, now)
 }
 
 func (r *SupportCoverageRepository) CountReadyPairs(ctx context.Context, ws string) (int64, error) {

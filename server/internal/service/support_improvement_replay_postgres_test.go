@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/improvement"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
@@ -48,6 +49,32 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Preserve public boundary IDs from the daily analysis without
+	// disclosing the survey, a private event or quoted email history.
+	for _, thread := range threads {
+		if err := db.Exec(`UPDATE support_messages SET content='private quoted history',metadata=? WHERE conversation_id=? AND sender_type='customer'`, `{"merge_public_text":"My Instagram account keeps disconnecting. How do I reconnect it?"}`, thread).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at,is_internal) VALUES (?,?,?,'agent','csat_survey','private survey text',?,FALSE)`, uuid.NewString(), ws, thread, now).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := repo.ReadImprovementReplay(ctx, a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	surveys := 0
+	for _, m := range raw.Messages {
+		if m.MessageType == "csat_survey" {
+			surveys++
+		}
+		if strings.Contains(m.Content, "private") {
+			t.Fatal("unprojected history in public evidence")
+		}
+	}
+	if surveys != len(threads) {
+		t.Fatal("public lifecycle boundary was lost")
+	}
 	preview := func() *ImprovementPreview {
 		t.Helper()
 		p, err := replay.Preview(ctx, a)
@@ -61,7 +88,7 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 		t.Fatalf("invalid baseline: %+v", first)
 	}
 	data, _ := json.Marshal(first)
-	if strings.Contains(string(data), "private note never expose") {
+	if strings.Contains(string(data), "private") || !strings.Contains(string(data), "How do I reconnect it?") {
 		t.Fatal("internal note exposed")
 	}
 	q := first.Comparisons[0]
@@ -126,9 +153,32 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 			t.Fatalf("%s changed %d %v", test.table, n, err)
 		}
 	}
+	// A queued pair may predate a move to a restricted inbox. Do not
+	// expose or judge it, and reject a stale manual submission.
+	pair := &model.SupportCoverageGapMergeSuggestion{WorkspaceID: ws, SourceGapID: first.Items[0].ID, TargetGapID: first.Items[1].ID}
+	if ok, err := repo.UpsertMergeSuggestion(ctx, pair); err != nil || !ok {
+		t.Fatalf("seed duplicate pair: %v", err)
+	}
+	checkPairs := func(want int64) {
+		t.Helper()
+		if got, err := repo.CountReadyPairs(ctx, ws); err != nil || got != want {
+			t.Fatalf("eligible pairs: %d / %v, want %d", got, err, want)
+		}
+	}
+	checkPairs(1)
+	if queue := preview().Baseline.Queue; queue.Pending != 1 || queue.Eligible != 1 || queue.Oldest == nil || queue.Retried != 0 {
+		t.Fatalf("incorrect queue counts: %+v", queue)
+	}
 	inbox := uuid.NewString()
 	if err := db.Exec("UPDATE support_conversations SET mailbox_id=? WHERE workspace_id=? AND id=?", inbox, ws, threads[0]).Error; err != nil {
 		t.Fatal(err)
+	}
+	checkPairs(0)
+	if leased, err := repo.ClaimCoveragePair(ctx, ws, time.Now()); err != nil || leased != nil {
+		t.Fatalf("claimed a pair across inboxes: %v / %v", leased, err)
+	}
+	if err := repo.MergeGaps(ctx, ws, pair.SourceGapID, pair.TargetGapID); err == nil || !strings.Contains(err.Error(), "same inbox") {
+		t.Fatalf("manual merge across inboxes: %v", err)
 	}
 	moved := preview()
 	if len(moved.Comparisons) != 0 || moved.Report.Combined != 0 {
@@ -137,6 +187,9 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	candidates, err := repo.ListOpenGapsForClusterRebuild(ctx, ws, 10)
 	if err != nil || len(candidates) != 2 {
 		t.Fatalf("inbox candidates: %v %d", err, len(candidates))
+	}
+	if candidates[0].PairAudience == candidates[1].PairAudience {
+		t.Fatal("cluster rebuild lost the audience boundary")
 	}
 	for _, thread := range threads {
 		permitted, err := repo.CompatibleObservationGaps(ctx, ws, thread, candidates)
@@ -155,6 +208,7 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	if err := db.Exec("UPDATE support_conversations SET mailbox_id=NULL WHERE workspace_id=? AND id=?", ws, threads[0]).Error; err != nil {
 		t.Fatal(err)
 	}
+	checkPairs(1)
 	if err := db.Exec("UPDATE support_coverage_gaps SET title='New scope',updated_at=now() WHERE workspace_id=? AND id=?", ws, q.ID).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -167,6 +221,7 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	if err := db.Exec("UPDATE support_conversations SET status='spam' WHERE workspace_id=? AND id=?", ws, threads[0]).Error; err != nil {
 		t.Fatal(err)
 	}
+	checkPairs(0)
 	_, total, err = repo.ListGaps(scope, ws, model.SupportCoverageGapFilter{ImprovementView: "review", ReviewerID: reviewer})
 	if err != nil || total != 1 {
 		t.Fatalf("inaccessible source included: %d / %v", total, err)
@@ -190,5 +245,95 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	}
 	if len(fake.requests) != 2 {
 		t.Fatal("stale comparisons triggered completion")
+	}
+}
+
+func TestImprovementReplayPostgresSplitScopeAndIndividualChecks(t *testing.T) {
+	db := openCoverageRunPostgres(t)
+	a := authorization.Actor{WorkspaceID: uuid.NewString(), UserID: uuid.NewString(), WorkspaceMemberID: uuid.NewString(), Role: model.RoleOwner}
+	seedCoverageRunWorkspace(t, db, a.WorkspaceID)
+	if err := db.Exec("INSERT INTO users (id,email,full_name,password_hash) VALUES (?,?,'Reviewer','fixture')", a.UserID, a.UserID+"@example.invalid").Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	ctx := context.Background()
+	repo := repository.NewSupportCoverageRepository(db)
+	fake := &scriptedImprovementJudge{answers: []string{
+		`{"status":"issues","reason":"Two separate procedures","issues":[{"request":"Reconnect an expired account","failure":"No reconnect steps","response":"","diagnosis":"missing_guidance","change":"Explain reconnect steps","conditions":"Account owner","unknowns":"","source_quote":"","messages":["m1"]},{"request":"Confirm current subscription price","failure":"No price","response":"","diagnosis":"policy","change":"Confirm subscription price","conditions":"Trial account","unknowns":"Which plan?","source_quote":"","messages":["m1"]}]}`,
+		`{"decisions":[{"id":"c1","verdict":"same","confidence":0.99,"scope":"Account owners","change":"Show reconnect steps","reason":"Same procedure"}]}`,
+		`{"action":"confirm_policy","change":"Ask the plan owner which price applies","basis":"Plan not known","test":"Ask as a trial owner","unknowns":"Current plan"}`,
+	}}
+	replay := NewImprovementReplay(repo, fake)
+	load := func() *ImprovementPreview {
+		t.Helper()
+		s, err := replay.Preview(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for i := range 2 {
+		thread, gap := uuid.NewString(), uuid.NewString()
+		seedCoverageRunConversation(t, db, a.WorkspaceID, thread, i+1, now)
+		if err := db.Exec("UPDATE support_messages SET content=? WHERE workspace_id=? AND conversation_id=? AND sender_type='customer'", "How do I reconnect an expired account? What is my current subscription price?", a.WorkspaceID, thread).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := repo.UpsertOpenGapByDedupeKeyNoBump(ctx, &model.SupportCoverageGap{ID: gap, WorkspaceID: a.WorkspaceID, DedupeKey: gap, Title: "Reconnect an expired account", FirstSeenAt: now, LastSeenAt: now, Metadata: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.CreateEvidence(ctx, &model.SupportGapEvidence{ID: uuid.NewString(), GapID: gap, WorkspaceID: a.WorkspaceID, CreatedAt: now, ConversationID: &thread, Excerpt: "Reconnect", EvidenceType: model.SupportCoverageGapSourceDailyConversationAnalysis}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := load()
+	q := first.Analyses[0]
+	if res, err := replay.Check(ctx, a, ImprovementCheck{Kind: "analyze", Query: q, Budget: 200000}); err != nil || res.Error != "" {
+		t.Fatal(res, err)
+	}
+	second := load()
+	if second.Report.Splits != 1 || second.Report.Items != 2 || second.Report.Remaining != 3 || len(second.Changes) != 2 || len(second.Report.Changes) != 2 || len(second.Report.Mapping) != 2 {
+		t.Fatal(second.Report)
+	}
+	var reconnect, billing ImprovementPreviewItem
+	for _, part := range second.Changes {
+		if part.Origin != q.ID || part.ProposalVersion == "" || len(part.Sources) != 1 {
+			t.Fatal("untraceable split")
+		}
+		if strings.Contains(part.Facts.Request, "Reconnect") {
+			reconnect = part
+		} else {
+			billing = part
+		}
+	}
+	var compare improvement.Query
+	for _, c := range second.Comparisons {
+		if c.ID == reconnect.ID {
+			compare = c
+		}
+	}
+	if len(compare.Candidates) != 1 || compare.Candidates[0].ID == q.ID || compare.Origin != q.ID {
+		t.Fatalf("bad query %+v", compare)
+	}
+	wrong := compare
+	wrong.Origin = compare.Candidates[0].ID
+	if _, err := replay.Check(ctx, a, ImprovementCheck{Kind: "compare", Query: wrong, Budget: 200000}); !errors.Is(err, ErrImprovementChanged) {
+		t.Fatalf("forged parent: %v", err)
+	}
+	if res, err := replay.Check(ctx, a, ImprovementCheck{Kind: "compare", Query: compare, Budget: 200000}); err != nil || res.Error != "" {
+		t.Fatal(res, err)
+	}
+	proposal := improvement.Query{ID: billing.ID, Origin: billing.Origin, Fingerprint: billing.ProposalVersion}
+	if res, err := replay.Check(ctx, a, ImprovementCheck{Kind: "propose", Query: proposal, Budget: 200000}); err != nil || res.Error != "" {
+		t.Fatal(res, err)
+	}
+	last := load()
+	if last.Report.Combined != 1 || last.Report.Remaining != 2 || last.Revision != first.Revision || len(last.Results) != 3 || len(fake.requests) != 3 {
+		t.Fatal(last.Report)
+	}
+	for _, table := range []string{"support_coverage_gaps", "support_gap_evidence"} {
+		var count int64
+		if err := db.Table(table).Where("workspace_id=?", a.WorkspaceID).Count(&count).Error; err != nil || count != 2 {
+			t.Fatalf("%s changed %d %v", table, count, err)
+		}
 	}
 }
