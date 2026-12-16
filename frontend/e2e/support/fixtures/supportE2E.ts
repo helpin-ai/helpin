@@ -254,6 +254,7 @@ export const SUPPORT_MESSAGES = [
 type MockOptions = {
   improvementsReviewer?: boolean
   pmAccess?: boolean
+  pmTeams?: { id: string; name: string; workspace_id: string }[]
   unreadCount?: number
 }
 
@@ -376,7 +377,7 @@ export async function installSupportAppMocks(page: Page, options: MockOptions = 
       return fulfillJSON(route, { ...access, ...(options.improvementsReviewer && { can_review_support_improvements: true, can_use_ask_agents: true }) })
     }
     if (method === 'GET' && path === '/api/settings' && url.searchParams.get('workspace_id') === WORKSPACE_ID) {
-      return fulfillJSON(route, WORKSPACE_SETTINGS)
+      return fulfillJSON(route, { ...WORKSPACE_SETTINGS, teams: options.pmTeams ?? WORKSPACE_SETTINGS.teams })
     }
     if (method === 'GET' && ['/api/automation/agents', '/api/docs/spaces', '/api/docs/collections', '/api/automation/runs'].includes(path)) {
       return fulfillJSON(route, [])

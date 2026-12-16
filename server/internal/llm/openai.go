@@ -39,6 +39,7 @@ type openAIUsage struct {
 }
 
 type openAIChatCompletionResponse struct {
+	Model   string `json:"model"`
 	Choices []struct {
 		FinishReason string `json:"finish_reason"`
 		Message      struct {
@@ -167,7 +168,7 @@ func (p *OpenAIProvider) ChatCompletion(ctx context.Context, req ChatRequest) (*
 	}
 
 	return &ChatResponse{
-		Content:    content,
+		Content: content, ServedModel: result.Model,
 		TokensUsed: tokenUsageFromOpenAI(result.Usage),
 		Provider:   req.Provider, Model: modelName, Route: modelName, ServiceTier: "standard",
 		FinishReason: finishReason,

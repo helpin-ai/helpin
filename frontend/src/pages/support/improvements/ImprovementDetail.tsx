@@ -29,12 +29,8 @@ import type {
 import type { WorkspaceAccess } from '@/lib/types'
 import { truncateText, cn } from '@/lib/utils'
 import { ImprovementDraft } from './ImprovementDraft'
-import {
-  ImprovementEvidence,
-  RecordLink,
-  recordDate,
-} from './ImprovementEvidence'
-import { followUpdate, nextStep } from './improvementCopy'
+import { ImprovementEvidence, RecordLink } from './ImprovementEvidence'
+import { followUpdate, nextStep, recordDate } from './improvementCopy'
 
 function SavedDraft({
   suggestion,
@@ -96,6 +92,7 @@ export function ImprovementDetail({
   access,
   moving,
   onMove,
+  onResolved,
   onChanged,
 }: {
   gap: SupportCoverageGapDetail
@@ -106,6 +103,7 @@ export function ImprovementDetail({
   access: WorkspaceAccess
   moving: boolean
   onMove: (decision?: FollowDecision) => void
+  onResolved?: () => void
   onChanged: () => Promise<void>
 }) {
   const [agentOpen, setAgentOpen] = useState(false)
@@ -129,6 +127,7 @@ export function ImprovementDetail({
   const closeItem = useMutation({
     mutationFn: () => supportImprovementsService.resolve(wsId, gap.id),
     onSuccess: async () => {
+      if (!following) onResolved?.()
       await onChanged()
       toast.success('Marked resolved')
     },

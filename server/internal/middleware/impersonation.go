@@ -47,6 +47,7 @@ var impersonationBlockedGETs = []*regexp.Regexp{
 	regexp.MustCompile(`^/api/crm/meetings/[^/]+/recording/?$`),
 	regexp.MustCompile(`^/api/agent-artifacts/[^/]+/content-url/?$`),
 	// Bulk exports.
+	regexp.MustCompile(`^/api/support/improvements/replay/?$`),
 	regexp.MustCompile(`^/api/support/reports/[^/]+\.csv$`),
 	regexp.MustCompile(`^/api/docs/import/[^/]+/redirect-map/?$`),
 	// Paid AI calls, outside fetches, or writes the user would notice.

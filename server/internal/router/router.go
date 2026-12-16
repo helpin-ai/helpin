@@ -1524,12 +1524,14 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				if h.SupportCoverage != nil {
 					r.Route("/improvements", func(r chi.Router) {
 						r.Use(h.SupportCoverage.ImprovementsPreview.Require)
+						r.With(requirePerm(authorization.PermSupportRead)).Get("/replay", h.SupportCoverage.PreviewImprovements)
+						r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit)).Post("/replay/check", h.SupportCoverage.CheckImprovement)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
-						r.With(requirePerm(authorization.PermSupportRead)).Get("/{gapId}", h.SupportCoverage.GetGap)
-						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit)).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
-						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
-						r.With(requirePerm(authorization.PermSupportEdit)).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
-						r.With(requirePerm(authorization.PermSupportEdit)).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
+						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit), h.SupportCoverage.RequireImprovementSource).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
 					})
 					r.Route("/coverage", func(r chi.Router) {
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/v2/topics", h.SupportCoverage.ListTopicsV2)

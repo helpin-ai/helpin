@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+
 	"github.com/helpin-ai/helpin/server/ee/pricing"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
-	"testing"
 )
 
 func TestAICompletionServiceGovernanceRequiresAndAuditsCoverageAction(t *testing.T) {
@@ -233,4 +234,39 @@ func (s *cancelAwareRewriteStore) Release(ctx context.Context, id, reason string
 		return err
 	}
 	return s.fakeAIUsageStore.Release(ctx, id, reason)
+}
+
+func TestImprovementBudgetStopsBeforeProviderAndMetersActualUsage(t *testing.T) {
+	for _, op := range []string{improvementAnalyze, improvementRefine, improvementMatch, improvementAdjudicate, improvementPropose, improvementEnrich} {
+		t.Run(op, func(t *testing.T) {
+			store := &fakeAIUsageStore{}
+			provider := &scriptedAICompletionProvider{}
+			completer := newTestAICompletionService(t, provider, store).SetGovernance(aipolicy.DefaultRegistry(), &gatewayFakeAudit{})
+			request := AICompletionRequest{WorkspaceID: "ws-1", ActionKey: improvementAction(op), FeatureKey: BillingFeatureCoverageGapAnalysis, OperationKey: op, IdempotencyKey: "preview-test", PrimaryOnly: true, Budget: &CompletionBudget{RemainingMicrousd: 1}, Chat: llm.ChatRequest{MaxTokens: 100, Messages: []llm.Message{{Role: "user", Content: "How can I cancel?"}}}}
+			if op == improvementPropose || op == improvementEnrich {
+				request.FeatureKey = BillingFeatureDocsArticleGeneration
+				request.ActionKey = ""
+			}
+			ctx := context.Background()
+			if _, err := completer.Complete(ctx, request); !errors.Is(err, errCompletionBudget) || len(provider.requests) != 0 || store.releasedID == "" {
+				t.Fatalf("over budget request reached provider or did not release: %v calls=%d released=%q", err, len(provider.requests), store.releasedID)
+			}
+			request.Budget.RemainingMicrousd = 100000
+			if _, err := completer.Complete(ctx, request); err != nil {
+				t.Fatal(err)
+			}
+			if len(provider.requests) != 1 || len(store.reconciles) != 1 || request.Budget.Unknown || request.Budget.ChargedMicrousd <= 0 || request.Budget.RemainingMicrousd+request.Budget.ChargedMicrousd != 100000 {
+				t.Fatalf("invalid usage: %+v / %d calls", request.Budget, len(provider.requests))
+			}
+			store.reconcileErr = errors.New("settlement unavailable")
+			request.IdempotencyKey = "settlement-test"
+			_, _ = completer.Complete(ctx, request)
+			if !request.Budget.Unknown {
+				t.Fatal("uncertain charge must pause evaluation")
+			}
+			if _, err := completer.Complete(ctx, request); !errors.Is(err, errCompletionBudget) || len(provider.requests) != 2 {
+				t.Fatalf("unsettled budget continued: %v", err)
+			}
+		})
+	}
 }

@@ -73,6 +73,7 @@ type CoverageConversationMessage struct {
 }
 
 type CoverageConversationAnalysisInput struct {
+	Channel               string                        `json:"channel,omitempty"`
 	WorkspaceID           string                        `json:"workspace_id"`
 	ConversationID        string                        `json:"conversation_id"`
 	Subject               string                        `json:"subject"`
@@ -740,7 +741,19 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	}
 	materializationMetadata := json.RawMessage(`{}`)
 	if result.HasGap {
+		var customerAt *time.Time
+		var messageIDs []string
+		for _, message := range input.Messages {
+			if message.SenderType == "customer" && message.ID != "" {
+				messageIDs = append(messageIDs, message.ID)
+				if !message.CreatedAt.IsZero() && (customerAt == nil || message.CreatedAt.After(*customerAt)) {
+					customerAt = &message.CreatedAt
+				}
+			}
+		}
 		payload, err := json.Marshal(map[string]any{
+			"customer_message_ids":           messageIDs,
+			"customer_at":                    customerAt,
 			"matched_knowledge_candidates":   matchedKnowledge,
 			"recommendation_decision_reason": recommendationDecisionReason,
 			"segment_id":                     input.SegmentID,
@@ -877,6 +890,7 @@ func BuildCoverageConversationAnalysisInputForSegment(conversation model.Support
 
 	return CoverageConversationAnalysisInput{
 		WorkspaceID:           conversation.WorkspaceID,
+		Channel:               conversation.Channel,
 		ConversationID:        conversation.ID,
 		Subject:               strings.TrimSpace(conversation.Subject),
 		Status:                strings.TrimSpace(conversation.Status),
@@ -1020,77 +1034,28 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 		}, true
 	}
 
-	// Gather subject (lowercased) and first customer message for pattern matching.
-	subjectLower := strings.ToLower(strings.TrimSpace(input.Subject))
-	var firstCustomerContent string
-	for _, m := range input.Messages {
-		if m.SenderType == "customer" {
-			firstCustomerContent = strings.ToLower(m.Content)
-			break
-		}
+	// A subject is not proof of automation. A customer can paste an error,
+	// reply to a newsletter or ask for help with a delivery failure.
+	if input.Channel != "email" || len(input.Messages) != 1 || input.HasHumanReply {
+		return CoverageLocalClassification{}, false
 	}
-
-	// Rule 2: Auto-reply / bounce patterns in subject.
-	autoReplyPrefixes := []string{
-		"out of office",
-		"automatic reply",
-		"auto-reply",
-		"auto reply",
-		"delivery status notification",
-		"undeliverable",
-		"mail delivery failed",
-		"returned mail",
+	subject := strings.ToLower(strings.TrimSpace(input.Subject))
+	body := strings.ToLower(strings.TrimSpace(input.Messages[0].Content))
+	if strings.ContainsAny(body+subject, "?？") {
+		return CoverageLocalClassification{}, false
 	}
-	for _, prefix := range autoReplyPrefixes {
-		if strings.HasPrefix(subjectLower, prefix) || strings.Contains(subjectLower, prefix) {
-			return CoverageLocalClassification{
-				ConversationType:     "auto_reply",
-				ClassificationReason: fmt.Sprintf("subject matches auto-reply pattern: %s", prefix),
-			}, true
-		}
+	if obviousAutomatedMail(subject, body) ||
+		(strings.HasPrefix(subject, "out of office") && strings.Contains(body, "out of the office")) ||
+		((strings.HasPrefix(subject, "automatic reply:") || strings.HasPrefix(subject, "auto-reply:")) &&
+			(strings.Contains(body, "will respond") || strings.Contains(body, "out of the office"))) {
+		return CoverageLocalClassification{ConversationType: "auto_reply", ClassificationReason: "Email subject and single message indicate an automated response"}, true
 	}
-
-	// Rule 3: Newsletter / promotional patterns — only if no question mark in content.
-	hasQuestion := strings.Contains(firstCustomerContent, "?")
-	newsletterSignals := []string{
-		"view this email in your browser",
-		"manage your preferences",
-		"unsubscribe from this list",
-		"you are receiving this email because",
+	if strings.Contains(body, "unsubscribe from this list") &&
+		(strings.Contains(body, "click here to unsubscribe") || strings.Contains(body, "view this email in your browser")) {
+		return CoverageLocalClassification{ConversationType: "newsletter", ClassificationReason: "Email contains a mailing list footer and unsubscribe link"}, true
 	}
-	if !hasQuestion {
-		for _, signal := range newsletterSignals {
-			if strings.Contains(firstCustomerContent, signal) {
-				return CoverageLocalClassification{
-					ConversationType:     "newsletter",
-					ClassificationReason: fmt.Sprintf("content matches newsletter pattern: %s", signal),
-				}, true
-			}
-		}
-	}
-
-	// Rule 4: Cold outreach patterns — only if no question mark in content.
-	if !hasQuestion {
-		coldOutreachSignals := []string{
-			"book a call",
-			"book a demo",
-			"schedule a call",
-			"increase your leads",
-			"guest post",
-			"backlinks",
-			"seo services",
-			"partnership opportunity",
-			"link building",
-			"we help companies like yours",
-		}
-		for _, signal := range coldOutreachSignals {
-			if strings.Contains(firstCustomerContent, signal) || strings.Contains(subjectLower, signal) {
-				return CoverageLocalClassification{
-					ConversationType:     "cold_outreach",
-					ClassificationReason: fmt.Sprintf("content matches cold outreach pattern: %s", signal),
-				}, true
-			}
-		}
+	if strings.Contains(body, "we help companies like yours") && (strings.Contains(body, "book a call") || strings.Contains(body, "schedule a call")) {
+		return CoverageLocalClassification{ConversationType: "cold_outreach", ClassificationReason: "Single email with a sales pitch and meeting invitation"}, true
 	}
 
 	// No confident local classification — let the LLM decide.

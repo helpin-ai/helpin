@@ -43,6 +43,14 @@ export const AI_MODELS = {
     },
     {
       "provider": "openrouter",
+      "canonical_model": "deepseek-v4.1-flash-1214",
+      "selection_model": "deepseek/deepseek-v4.1-flash-1214",
+      "label": "DeepSeek V4.1 Flash 1214",
+      "tier": "small",
+      "enabled": true
+    },
+    {
+      "provider": "openrouter",
       "canonical_model": "deepseek-v4.1-flash-1017",
       "selection_model": "deepseek/deepseek-v4.1-flash-1017",
       "label": "DeepSeek V4.1 Flash 1017",

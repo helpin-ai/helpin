@@ -167,11 +167,15 @@ func (s *JevDecisionService) Decide(ctx context.Context, req JevDecisionRequest)
 		output.Status = "input_limit"
 		return output, nil
 	}
+	version := decision.Model
+	if req.Feature == JevCoverageClassification {
+		version = decision.CoverageModel
+	}
 	identity, err := json.Marshal(struct {
 		Request JevDecisionRequest
 		Policy  decision.Policy
 		Model   string
-	}{Request: req, Policy: policy, Model: decision.Model})
+	}{Request: req, Policy: policy, Model: version})
 	if err != nil {
 		return nil, err
 	}
@@ -199,17 +203,25 @@ func (s *JevDecisionService) Decide(ctx context.Context, req JevDecisionRequest)
 		if err := json.Unmarshal(data, &output.Result); err != nil {
 			return nil, err
 		}
-		if err := decision.ValidateResult(output.Result, req.Questions); err != nil {
+		if err := decision.ValidateResultVersion(version, output.Result, req.Questions); err != nil {
 			return nil, err
 		}
 		cached = true
 		return output, nil
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	result, callErr := s.provider.DecideMany(callCtx, req.State, req.Questions)
+	var result *decision.Result
+	var callErr error
+	if versioned, ok := s.provider.(interface {
+		DecideManyVersion(context.Context, string, string, map[string]decision.Question) (*decision.Result, error)
+	}); ok && version != decision.Model {
+		result, callErr = versioned.DecideManyVersion(callCtx, version, req.State, req.Questions)
+	} else {
+		result, callErr = s.provider.DecideMany(callCtx, req.State, req.Questions)
+	}
 	cancel()
 	if callErr == nil {
-		callErr = decision.ValidateResult(result, req.Questions)
+		callErr = decision.ValidateResultVersion(version, result, req.Questions)
 	}
 	settle, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer done()

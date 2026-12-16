@@ -307,6 +307,11 @@ func (SupportCoverageClusterRebuildRun) TableName() string {
 
 // SupportCoverageGapMergeSuggestion records a reviewed or pending duplicate-gap merge.
 type SupportCoverageGapMergeSuggestion struct {
+	AttemptCount          int             `gorm:"type:integer;not null;default:0" json:"-"`
+	AvailableAt           *time.Time      `json:"-"`
+	LeaseID               *string         `json:"-" gorm:"type:uuid"`
+	LeaseUntil            *time.Time      `json:"-"`
+	ReviewRequired        bool            `gorm:"not null;default:false" json:"-"`
 	ID                    string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID           string          `json:"workspace_id" gorm:"type:uuid;not null;index"`
 	RunID                 *string         `json:"run_id" gorm:"type:uuid"`
@@ -366,6 +371,7 @@ type SupportImprovementFollow struct {
 
 // SupportCoverageGapFilter controls gap list queries.
 type SupportCoverageGapFilter struct {
+	ImprovementID       string `json:"-"`
 	ImprovementView     string `json:"-"`
 	ReviewerID          string `json:"-"`
 	Status              string `json:"status"`

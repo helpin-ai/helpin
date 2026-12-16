@@ -233,7 +233,7 @@ func TestSupportCoverageClusterRebuildSuggestsSharedAllWeakNoSearchResultObjects
 	}
 }
 
-func TestSupportCoverageClusterRebuildAutoMergesCompatibleSemanticClusterWithoutRelatedArticle(t *testing.T) {
+func TestSupportCoverageClusterRebuildIdenticalNeedsStillRequireReview(t *testing.T) {
 	_, _, db := setupCoverageTestEnv(t)
 	repo := repository.NewSupportCoverageRepository(db)
 	svc := NewSupportCoverageClusterRebuildService(repo, &fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}, {0.99, 0.01, 0}}}, "")
@@ -293,23 +293,23 @@ func TestSupportCoverageClusterRebuildAutoMergesCompatibleSemanticClusterWithout
 	if err != nil {
 		t.Fatalf("RebuildWorkspace: %v", err)
 	}
-	if result.AutoMerged != 1 {
-		t.Fatalf("AutoMerged=%d, want 1", result.AutoMerged)
+	if result.AutoMerged != 0 || result.SuggestionsCreated != 1 {
+		t.Fatalf("identical wording should create one suggestion without merging: %+v", result)
 	}
 
 	var source model.SupportCoverageGap
 	if err := db.First(&source, "id = ?", "gap-cancel-workflow").Error; err != nil {
 		t.Fatalf("load source gap: %v", err)
 	}
-	if source.Status != model.SupportCoverageGapStatusMerged {
-		t.Fatalf("source status=%q, want merged", source.Status)
+	if source.Status != model.SupportCoverageGapStatusOpen {
+		t.Fatalf("source status=%q, want open", source.Status)
 	}
 	var target model.SupportCoverageGap
 	if err := db.First(&target, "id = ?", "gap-cancel-action").Error; err != nil {
 		t.Fatalf("load target gap: %v", err)
 	}
-	if target.EvidenceCount != 7 {
-		t.Fatalf("target EvidenceCount=%d, want 7", target.EvidenceCount)
+	if target.EvidenceCount != 4 {
+		t.Fatalf("target EvidenceCount=%d, want 4", target.EvidenceCount)
 	}
 }
 

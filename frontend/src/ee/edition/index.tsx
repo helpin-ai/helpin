@@ -23,11 +23,9 @@ export {
   canRemoveHelpinBranding,
   brandingDescription,
 } from "@/ee/lib/branding";
-export const BillingSettingsPage = lazy(() =>
-  import("@/ee/pages/settings/BillingSettingsPage").then((m) => ({
-    default: m.BillingSettingsPage,
-  })),
-);
+// The router already splits the Billing route. A second lazy boundary here
+// would suspend again after the locked workspace has finished redirecting.
+export { BillingSettingsPage } from "@/ee/pages/settings/BillingSettingsPage";
 export const BillingPreviewRoute = lazy(() =>
   import("@/ee/pages/BillingPreviewRoute").then((m) => ({
     default: m.BillingPreviewRoute,

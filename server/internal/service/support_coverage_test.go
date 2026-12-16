@@ -156,6 +156,8 @@ func setupCoverageTestEnv(t *testing.T) (*SupportEventService, *SupportCoverageS
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE support_coverage_gap_merge_suggestions (
+			attempt_count INTEGER NOT NULL DEFAULT 0, available_at DATETIME, lease_id TEXT,
+			lease_until DATETIME, review_required BOOLEAN NOT NULL DEFAULT FALSE,
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,
 			run_id TEXT,

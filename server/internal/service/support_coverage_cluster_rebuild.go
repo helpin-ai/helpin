@@ -20,7 +20,7 @@ const (
 	coverageClusterRebuildLimit           = 1000
 	coverageMergeSettleLimit              = 300
 	coverageClusterEmbeddingSuggest       = 0.72
-	coverageClusterEmbeddingAutoMerge     = 0.88
+	coverageClusterEmbeddingResurface     = 0.88
 	coverageClusterCreationDedupeLimit    = 200
 	coverageClusterDecisionResurfaceDelta = 0.05
 )
@@ -32,21 +32,30 @@ type SupportCoverageClusterRebuildService struct {
 	judge          *coverageNeedJudge
 }
 
+type CoveragePairProgress struct {
+	Attempted int `json:"attempted"`
+	Decided   int `json:"decided"`
+	Deferred  int `json:"deferred"`
+	Stale     int `json:"stale"`
+	Failed    int `json:"failed"`
+	Eligible  int `json:"eligible"`
+}
 type SupportCoverageClusterRebuildResult struct {
-	RunID              string     `json:"run_id"`
-	Status             string     `json:"status"`
-	GapsScanned        int        `json:"gaps_scanned"`
-	ClustersFound      int        `json:"clusters_found"`
-	AutoMerged         int        `json:"auto_merged"`
-	KeptSeparate       int        `json:"kept_separate"`
-	SuggestionsCreated int        `json:"suggestions_created"`
-	Skipped            int        `json:"skipped"`
-	EmbeddingStatus    string     `json:"embedding_status"`
-	EmbeddingError     string     `json:"embedding_error,omitempty"`
-	EmbeddingsCreated  int        `json:"embeddings_created"`
-	MissingEmbeddings  int        `json:"missing_embeddings"`
-	StartedAt          time.Time  `json:"started_at"`
-	CompletedAt        *time.Time `json:"completed_at,omitempty"`
+	Queue              CoveragePairProgress `json:"queue"`
+	RunID              string               `json:"run_id"`
+	Status             string               `json:"status"`
+	GapsScanned        int                  `json:"gaps_scanned"`
+	ClustersFound      int                  `json:"clusters_found"`
+	AutoMerged         int                  `json:"auto_merged"`
+	KeptSeparate       int                  `json:"kept_separate"`
+	SuggestionsCreated int                  `json:"suggestions_created"`
+	Skipped            int                  `json:"skipped"`
+	EmbeddingStatus    string               `json:"embedding_status"`
+	EmbeddingError     string               `json:"embedding_error,omitempty"`
+	EmbeddingsCreated  int                  `json:"embeddings_created"`
+	MissingEmbeddings  int                  `json:"missing_embeddings"`
+	StartedAt          time.Time            `json:"started_at"`
+	CompletedAt        *time.Time           `json:"completed_at,omitempty"`
 }
 
 type coverageClusterCandidate struct {
@@ -111,12 +120,11 @@ func NewSupportCoverageClusterRebuildService(coverageRepo *repository.SupportCov
 	}
 }
 
-// SetNeedJudge lets the duplicate check settle merge suggestions itself: a pair
-// judged the same need is merged and a pair judged different is kept separate.
-// Only pairs the judge is unsure about stay for a person.
-func (s *SupportCoverageClusterRebuildService) SetNeedJudge(llmProvider llm.Provider, jev *JevDecisionService) *SupportCoverageClusterRebuildService {
-	if s != nil && (llmProvider != nil || jev != nil) {
-		s.judge = &coverageNeedJudge{llmProvider: llmProvider, jev: jev}
+// SetNeedJudge enables a bounded pass over pending suggestions. A positive
+// model verdict always requires review before any existing records are moved.
+func (s *SupportCoverageClusterRebuildService) SetNeedJudge(llmProvider llm.Provider) *SupportCoverageClusterRebuildService {
+	if s != nil && llmProvider != nil {
+		s.judge = &coverageNeedJudge{llmProvider: llmProvider}
 	}
 	return s
 }
@@ -191,7 +199,7 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 			}
 			pairKey := repository.CoverageGapPairKey(candidates[i].Gap.ID, candidates[j].Gap.ID)
 			score := coverageClusterSimilarity(candidates[i], candidates[j])
-			if decision, ok := decisionByPair[pairKey]; ok && !coverageClusterDecisionIsStale(decision, candidates[i], candidates[j], score) {
+			if decision, ok := decisionByPair[pairKey]; ok && (decision.DecidedBy != nil || !coverageClusterDecisionIsStale(decision, candidates[i], candidates[j], score)) {
 				coverageClusterAddCannotLink(cannotLink, candidates[i].Gap.ID, candidates[j].Gap.ID)
 				continue
 			}
@@ -225,7 +233,7 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 		if !coverageClusterCanUnion(members[leftRoot], members[rightRoot], candidates, cannotLink) {
 			continue
 		}
-		uf.parent[rightRoot] = leftRoot
+		uf.union(leftRoot, rightRoot)
 		members[leftRoot] = append(members[leftRoot], members[rightRoot]...)
 		delete(members, rightRoot)
 		acceptedPairs = append(acceptedPairs, coverageClusterAcceptedPair{
@@ -234,32 +242,11 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 			score: pair.score,
 		})
 	}
-	groups := map[int][]int{}
-	for i := range candidates {
-		groups[uf.find(i)] = append(groups[uf.find(i)], i)
-	}
-	merged := map[string]bool{}
-	for _, group := range groups {
-		if len(group) < 2 {
-			continue
-		}
-		result.ClustersFound++
-		primaryIndex := coverageClusterPrimaryIndex(group, candidates)
-		primary := candidates[primaryIndex].Gap
-		for _, idx := range group {
-			if idx == primaryIndex || merged[candidates[idx].Gap.ID] {
-				continue
-			}
-			duplicate := candidates[idx].Gap
-			directScore := coverageClusterBestPairScore(primaryIndex, idx, pairs)
-			if directScore >= coverageClusterAutoMergeThresholdFor(candidates[primaryIndex], candidates[idx]) && coverageClusterAutoMergeAllowed(primary, duplicate) {
-				if err := s.coverageRepo.MergeGaps(ctx, workspaceID, duplicate.ID, primary.ID); err != nil {
-					result.Skipped++
-					continue
-				}
-				merged[duplicate.ID] = true
-				result.AutoMerged++
-			}
+	// A shared article, an identical need and a high score are retrieval
+	// signals. None of these authorizes a merge of existing improvements.
+	for _, group := range members {
+		if len(group) > 1 {
+			result.ClustersFound++
 		}
 	}
 
@@ -270,9 +257,6 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 	for _, pair := range acceptedPairs {
 		left := candidates[pair.left].Gap
 		right := candidates[pair.right].Gap
-		if merged[left.ID] || merged[right.ID] {
-			continue
-		}
 		target, source := chooseCoverageClusterPrimary(left, right)
 		reason := coverageClusterReason(pair.score, target, source)
 		metadata, _ := json.Marshal(map[string]any{
@@ -299,7 +283,14 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 			result.SuggestionsCreated++
 		}
 	}
-	s.settleMergeSuggestions(ctx, workspaceID, candidates, merged, result)
+	processed, queueErr := s.ProcessPendingPairs(ctx, workspaceID)
+	result.Queue = processed.Queue
+	result.AutoMerged += processed.AutoMerged
+	result.KeptSeparate += processed.KeptSeparate
+	if queueErr != nil {
+		_ = s.coverageRepo.FailClusterRebuildRunWithMetadata(ctx, run.ID, queueErr, coverageClusterRunMetadata(embeddingSummary, result.Queue))
+		return nil, queueErr
+	}
 	// Report what is still waiting for a person, not what this run proposed.
 	if pending, err := s.coverageRepo.CountPendingMergeSuggestions(ctx, workspaceID); err == nil {
 		result.SuggestionsCreated = int(pending)
@@ -309,58 +300,81 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 	completedAt := time.Now().UTC()
 	result.CompletedAt = &completedAt
 	result.Status = model.SupportCoverageClusterRebuildStatusCompleted
-	metadata := coverageClusterRunMetadata(embeddingSummary)
+	metadata := coverageClusterRunMetadata(embeddingSummary, result.Queue)
 	if err := s.coverageRepo.CompleteClusterRebuildRun(ctx, run.ID, result.GapsScanned, result.ClustersFound, result.AutoMerged, result.SuggestionsCreated, result.Skipped, metadata); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
-// settleMergeSuggestions asks the need judge about every pending suggestion
-// between open gaps. Judge failures leave the suggestion pending.
-func (s *SupportCoverageClusterRebuildService) settleMergeSuggestions(ctx context.Context, workspaceID string, candidates []coverageClusterCandidate, merged map[string]bool, result *SupportCoverageClusterRebuildResult) {
-	if !s.judge.available() {
-		return
+// ProcessPendingPairs runs independently of extraction and embedding success.
+// A slow provider cannot turn a daily run into an unbounded queue drain.
+func (s *SupportCoverageClusterRebuildService) ProcessPendingPairs(ctx context.Context, workspaceID string) (*SupportCoverageClusterRebuildResult, error) {
+	result := &SupportCoverageClusterRebuildResult{}
+	if s == nil || s.coverageRepo == nil || workspaceID == "" {
+		return result, fmt.Errorf("coverage queue is not configured")
 	}
-	needs := make(map[string]string, len(candidates))
-	for _, candidate := range candidates {
-		needs[candidate.Gap.ID] = coverageGapNeedText(candidate.Gap)
-	}
-	suggestions, err := s.coverageRepo.ListPendingMergeSuggestions(ctx, workspaceID, coverageMergeSettleLimit)
+	stale, err := s.coverageRepo.RetireStalePairs(ctx, workspaceID)
 	if err != nil {
-		slog.WarnContext(ctx, "coverage merge suggestions not settled", "workspace_id", workspaceID, "error", err)
-		return
+		return result, err
 	}
-	for _, suggestion := range suggestions {
-		sourceNeed, sourceOpen := needs[suggestion.SourceGapID]
-		targetNeed, targetOpen := needs[suggestion.TargetGapID]
-		if !sourceOpen || !targetOpen || merged[suggestion.SourceGapID] || merged[suggestion.TargetGapID] {
-			continue
-		}
-		verdict, err := s.judge.Match(ctx, workspaceID, suggestion.ID, sourceNeed, []coverageNeedCandidate{{ID: suggestion.TargetGapID, Need: targetNeed}})
+	result.Queue.Stale = int(stale)
+	budget, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	for s.judge.available() && result.Queue.Attempted < coverageMergeSettleLimit && budget.Err() == nil {
+		pair, err := s.coverageRepo.ClaimCoveragePair(budget, workspaceID, time.Now().UTC())
 		if err != nil {
-			slog.WarnContext(ctx, "coverage merge suggestion left for review", "workspace_id", workspaceID, "suggestion_id", suggestion.ID, "error", err)
+			return result, err
+		}
+		if pair == nil {
+			break
+		}
+		result.Queue.Attempted++
+		verdict, err := s.judgePair(budget, workspaceID, pair)
+		if err != nil || !verdict.Decided || verdict.MatchID != "" {
+			technical := err != nil
+			if technical {
+				result.Queue.Failed++
+			} else {
+				result.Queue.Deferred++
+			}
+			if err := s.coverageRepo.DeferCoveragePair(ctx, *pair, technical); err != nil && !errors.Is(err, repository.ErrCoveragePairLeaseLost) {
+				return result, err
+			}
+			if technical && result.Queue.Failed >= 3 {
+				break
+			}
 			continue
 		}
-		switch {
-		case verdict.MatchID == suggestion.TargetGapID:
-			if err := s.coverageRepo.MergeGaps(ctx, workspaceID, suggestion.SourceGapID, suggestion.TargetGapID); err != nil {
-				slog.WarnContext(ctx, "coverage automatic merge failed", "workspace_id", workspaceID, "suggestion_id", suggestion.ID, "error", err)
+		if err := s.coverageRepo.ResolveCoveragePair(ctx, workspaceID, pair.ID, "", pair, false); err != nil {
+			if errors.Is(err, repository.ErrCoveragePairLeaseLost) {
+				result.Queue.Stale++
 				continue
 			}
-			if err := s.coverageRepo.MarkMergeSuggestionReviewed(ctx, workspaceID, suggestion.ID, model.SupportCoverageMergeSuggestionStatusApplied, ""); err != nil {
-				slog.WarnContext(ctx, "coverage merge suggestion not marked applied", "workspace_id", workspaceID, "suggestion_id", suggestion.ID, "error", err)
-			}
-			merged[suggestion.SourceGapID] = true
-			result.AutoMerged++
-		case verdict.Decided:
-			if err := s.coverageRepo.KeepSeparateMergeSuggestion(ctx, workspaceID, suggestion.ID, ""); err != nil {
-				slog.WarnContext(ctx, "coverage merge suggestion not dismissed", "workspace_id", workspaceID, "suggestion_id", suggestion.ID, "error", err)
-				continue
-			}
-			result.KeptSeparate++
+			return result, err
 		}
+		result.Queue.Decided++
+		result.KeptSeparate++
 	}
+	remaining, err := s.coverageRepo.CountReadyPairs(ctx, workspaceID)
+	if err != nil {
+		return result, err
+	}
+	result.Queue.Eligible = int(remaining)
+	return result, nil
+}
+
+func (s *SupportCoverageClusterRebuildService) judgePair(ctx context.Context, workspaceID string, pair *model.SupportCoverageGapMergeSuggestion) (coverageNeedVerdict, error) {
+	items, err := s.coverageRepo.OpenGapsForPairs(ctx, workspaceID, []string{pair.SourceGapID, pair.TargetGapID})
+	if err != nil || len(items) != 2 {
+		return coverageNeedVerdict{}, err
+	}
+	src, dst := items[0], items[1]
+	if src.ID != pair.SourceGapID {
+		src, dst = dst, src
+	}
+	pair.SourceGap, pair.TargetGap = &src.SupportCoverageGap, &dst.SupportCoverageGap
+	return s.judge.Match(ctx, workspaceID, pair.ID, coverageGapNeedText(src), []coverageNeedCandidate{{ID: dst.ID, Need: coverageGapNeedText(dst)}})
 }
 
 func (s *SupportCoverageClusterRebuildService) LatestRun(ctx context.Context, workspaceID string) (*model.SupportCoverageClusterRebuildRun, error) {
@@ -381,24 +395,14 @@ func (s *SupportCoverageClusterRebuildService) ApplyMergeSuggestion(ctx context.
 	if s == nil || s.coverageRepo == nil {
 		return fmt.Errorf("coverage cluster rebuild service is not configured")
 	}
-	suggestion, err := s.coverageRepo.GetMergeSuggestion(ctx, workspaceID, suggestionID)
-	if err != nil {
-		return err
-	}
-	if suggestion.Status != model.SupportCoverageMergeSuggestionStatusPending {
-		return fmt.Errorf("merge suggestion is no longer pending")
-	}
-	if err := s.coverageRepo.MergeGaps(ctx, workspaceID, suggestion.SourceGapID, suggestion.TargetGapID); err != nil {
-		return err
-	}
-	return s.coverageRepo.MarkMergeSuggestionReviewed(ctx, workspaceID, suggestionID, model.SupportCoverageMergeSuggestionStatusApplied, userID)
+	return s.coverageRepo.ResolveCoveragePair(ctx, workspaceID, suggestionID, userID, nil, true)
 }
 
 func (s *SupportCoverageClusterRebuildService) DismissMergeSuggestion(ctx context.Context, workspaceID, suggestionID, userID string) error {
 	if s == nil || s.coverageRepo == nil {
 		return fmt.Errorf("coverage cluster rebuild service is not configured")
 	}
-	return s.coverageRepo.KeepSeparateMergeSuggestion(ctx, workspaceID, suggestionID, userID)
+	return s.coverageRepo.ResolveCoveragePair(ctx, workspaceID, suggestionID, userID, nil, false)
 }
 
 func (s *SupportCoverageClusterRebuildService) ensureGapEmbeddings(ctx context.Context, candidates []coverageClusterCandidate) (coverageClusterEmbeddingSummary, error) {
@@ -512,8 +516,8 @@ func coverageClusterDecisionIsStale(decision model.SupportCoverageGapPairDecisio
 	if score >= decision.SimilarityAtDecision+coverageClusterDecisionResurfaceDelta {
 		return true
 	}
-	autoThreshold := coverageClusterAutoMergeThresholdFor(a, b)
-	return score >= autoThreshold && decision.SimilarityAtDecision < autoThreshold
+	resurfaceThreshold := coverageClusterResurfaceThresholdFor(a, b)
+	return score >= resurfaceThreshold && decision.SimilarityAtDecision < resurfaceThreshold
 }
 
 func coverageClusterAddCannotLink(cannotLink map[string]map[string]bool, leftID, rightID string) {
@@ -551,19 +555,6 @@ func coverageClusterCanUnion(leftMembers, rightMembers []int, candidates []cover
 	return true
 }
 
-func coverageClusterStrongTargetMatch(a, b model.SupportCoverageGapListItem) bool {
-	return a.RelatedArticleID != nil && b.RelatedArticleID != nil && *a.RelatedArticleID == *b.RelatedArticleID
-}
-
-func coverageClusterAutoMergeAllowed(a, b model.SupportCoverageGapListItem) bool {
-	if coverageClusterStrongTargetMatch(a, b) {
-		return true
-	}
-	aNeed := normalizeForCluster(a.CustomerNeedText)
-	bNeed := normalizeForCluster(b.CustomerNeedText)
-	return aNeed != "" && aNeed == bNeed
-}
-
 func coverageDisplayGapKind(kind string) string {
 	if kind == "policy" {
 		return "action"
@@ -593,9 +584,9 @@ func coverageClusterSuggestThresholdFor(a, b coverageClusterCandidate) float64 {
 	return 1.01
 }
 
-func coverageClusterAutoMergeThresholdFor(a, b coverageClusterCandidate) float64 {
+func coverageClusterResurfaceThresholdFor(a, b coverageClusterCandidate) float64 {
 	if coverageClusterUsesEmbeddings(a, b) {
-		return coverageClusterEmbeddingAutoMerge
+		return coverageClusterEmbeddingResurface
 	}
 	return 1.01
 }
@@ -604,7 +595,7 @@ func coverageClusterUsesEmbeddings(a, b coverageClusterCandidate) bool {
 	return len(a.Embedding) > 0 && len(a.Embedding) == len(b.Embedding)
 }
 
-func coverageClusterRunMetadata(summary coverageClusterEmbeddingSummary) json.RawMessage {
+func coverageClusterRunMetadata(summary coverageClusterEmbeddingSummary, progress ...CoveragePairProgress) json.RawMessage {
 	if summary.status == "" {
 		summary.status = "complete"
 	}
@@ -613,7 +604,10 @@ func coverageClusterRunMetadata(summary coverageClusterEmbeddingSummary) json.Ra
 		"embeddings_created":        summary.created,
 		"missing_embeddings":        summary.missing,
 		"vector_candidates_scanned": summary.candidatesUsed,
-		"auto_merge_policy":         "strict-v1",
+		"auto_merge_policy":         "review-required",
+	}
+	if len(progress) > 0 {
+		payload["queue"] = progress[0]
 	}
 	if summary.errMessage != "" {
 		payload["embedding_error"] = summary.errMessage
@@ -633,31 +627,6 @@ func chooseCoverageClusterPrimary(a, b model.SupportCoverageGapListItem) (model.
 		return b, a
 	}
 	return a, b
-}
-
-func coverageClusterPrimaryIndex(group []int, candidates []coverageClusterCandidate) int {
-	primaryIndex := group[0]
-	for _, idx := range group[1:] {
-		current := candidates[primaryIndex].Gap
-		next := candidates[idx].Gap
-		primary, _ := chooseCoverageClusterPrimary(current, next)
-		if primary.ID == next.ID {
-			primaryIndex = idx
-		}
-	}
-	return primaryIndex
-}
-
-func coverageClusterBestPairScore(a, b int, pairs []coverageClusterScoredPair) float64 {
-	best := 0.0
-	for _, pair := range pairs {
-		if (pair.left == a && pair.right == b) || (pair.left == b && pair.right == a) {
-			if pair.score > best {
-				best = pair.score
-			}
-		}
-	}
-	return best
 }
 
 func coverageClusterReason(score float64, a, b model.SupportCoverageGapListItem) string {

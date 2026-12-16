@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Navigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -22,6 +22,8 @@ import {
 import type { WorkspaceAccess } from '@/lib/types'
 import { conversationCount, reviewAction } from './improvementCopy'
 import { ImprovementDetail } from './ImprovementDetail'
+
+const ImprovementReplay = lazy(() => import('./ImprovementReplay'))
 
 type PageNavigation = {
   search: ImprovementLocation
@@ -48,6 +50,19 @@ export function SupportImprovementsPage({
         params={{ slug: workspace.slug }}
         replace
       />
+    )
+  }
+  if (search.replay) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <ImprovementReplay
+          key={`${workspace.id}:${userId}`}
+          wsId={workspace.id}
+          slug={workspace.slug}
+          canRun={access.data.permissions.includes('support.edit')}
+          onClose={() => onNavigate({})}
+        />
+      </Suspense>
     )
   }
   return (
@@ -108,19 +123,38 @@ function ImprovementWorkspace({
   })
   const list = view === 'review' ? review : following
   const rows = list.data?.items ?? []
-  const active =
-    rows.find((row) => row.id === selectedId) ??
-    (mobile && view === 'review' ? undefined : rows[0])
+  // A shared link can refer to an item on any page. Recheck membership in
+  // this view before displaying the item or enabling its actions.
+  const selected = rows.find((row) => row.id === selectedId)
+  const offPage = useQuery({
+    queryKey: [...lists, view, 'selected', selectedId],
+    queryFn: () => service.list(wsId, view, 1, selectedId),
+    enabled: list.isSuccess && !!selectedId && !selected,
+    retry: false,
+  })
+  const active = selectedId
+    ? (selected ?? offPage.data?.items.find((row) => row.id === selectedId))
+    : mobile && view === 'review'
+      ? undefined
+      : rows[0]
+  const location = useRef(search)
+  useEffect(() => {
+    location.current = search
+  }, [search])
+  function clearMoved(id: string) {
+    if (location.current.item === id)
+      onNavigate({ ...location.current, item: undefined }, true)
+  }
   const total = list.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / improvementPageSize))
   // A move or a concurrent change can remove the last item on this page.
   useEffect(() => {
-    if (list.isSuccess && page > pageCount)
+    if (!selectedId && list.isSuccess && page > pageCount)
       onNavigate(
         { view: search.view, page: pageCount === 1 ? undefined : pageCount },
         true,
       )
-  }, [list.isSuccess, page, pageCount, search.view, onNavigate])
+  }, [list.isSuccess, page, pageCount, search.view, selectedId, onNavigate])
   const detail = useQuery({
     queryKey: [...prefix, 'item', active?.id],
     queryFn: () => service.detail(wsId, active!.id),
@@ -137,7 +171,8 @@ function ImprovementWorkspace({
       follow: boolean
       decision?: FollowDecision
     }) => service.follow(wsId, id, follow, decision),
-    onSuccess: async (_, { follow }) => {
+    onSuccess: async (_, { follow, id }) => {
+      clearMoved(id)
       await client.invalidateQueries({ queryKey: lists })
       toast.success(
         follow ? 'Added to Following' : 'Stopped following this item',
@@ -187,7 +222,18 @@ function ImprovementWorkspace({
         <Loading />
       ) : list.isError ? (
         <LoadError onRetry={() => void list.refetch()} />
-      ) : !rows.length ? (
+      ) : selectedId && !selected && offPage.isPending ? (
+        <Loading />
+      ) : selectedId && !selected && offPage.isError ? (
+        <LoadError onRetry={() => void offPage.refetch()} />
+      ) : selectedId && !active ? (
+        <p role="status" className="px-6 py-10 text-sm text-muted-foreground">
+          This item is no longer available in this view.{' '}
+          <QuietTextAction onClick={() => onNavigate({})}>
+            Back to Needs review
+          </QuietTextAction>
+        </p>
+      ) : !rows.length && !active ? (
         <p className="px-6 py-10 text-sm text-muted-foreground">
           {view === 'review'
             ? 'No items need review.'
@@ -210,6 +256,9 @@ function ImprovementWorkspace({
                   value={active?.id ?? ''}
                   onChange={(event) => setSelectedId(event.target.value)}
                 >
+                  {active && !selected && selectedId && (
+                    <option value={active.id}>{active.title}</option>
+                  )}
                   {rows.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.title}
@@ -325,6 +374,7 @@ function ImprovementWorkspace({
                       follow: view !== 'following',
                     })
                   }
+                  onResolved={() => clearMoved(active.id)}
                   onChanged={refresh}
                 />
               )}

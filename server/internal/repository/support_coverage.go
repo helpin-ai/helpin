@@ -56,6 +56,24 @@ func (r *SupportCoverageRepository) ListGapsByIDs(ctx context.Context, workspace
 }
 
 func (r *SupportCoverageRepository) ListOpenGapsForClusterRebuild(ctx context.Context, workspaceID string, limit int) ([]model.SupportCoverageGapListItem, error) {
+	return r.openGapCandidates(ctx, workspaceID, "", nil, limit)
+}
+
+func (r *SupportCoverageRepository) OpenGapsForConversation(ctx context.Context, workspaceID, conversationID string) ([]model.SupportCoverageGapListItem, error) {
+	if conversationID == "" {
+		return nil, nil
+	}
+	return r.openGapCandidates(ctx, workspaceID, conversationID, nil, 30)
+}
+
+func (r *SupportCoverageRepository) OpenGapsForPairs(ctx context.Context, workspaceID string, ids []string) ([]model.SupportCoverageGapListItem, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return r.openGapCandidates(ctx, workspaceID, "", ids, len(ids))
+}
+
+func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, workspaceID, conversationID string, ids []string, limit int) ([]model.SupportCoverageGapListItem, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
@@ -75,13 +93,19 @@ func (r *SupportCoverageRepository) ListOpenGapsForClusterRebuild(ctx context.Co
 			COALESCE(latest_evidence.excerpt, '') AS evidence_text,
 			`+customerNeedExpr+` AS customer_need_text,
 			(SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id) AS suggestion_count,
-			(SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id LIMIT 1) AS related_article_id,
+			(SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id AND ga.workspace_id = g.workspace_id ORDER BY ga.document_id LIMIT 1) AS related_article_id,
 			(SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.created_at > ?) AS evidence_30d`, evidenceCutoff).
 		Joins("LEFT JOIN support_coverage_topics t ON t.id = g.topic_id").
-		Joins("LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id ORDER BY e2.created_at DESC LIMIT 1)").
+		Joins("LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id AND e2.workspace_id = g.workspace_id ORDER BY e2.created_at DESC, e2.id ASC LIMIT 1)").
 		Where("g.workspace_id = ? AND g.status = ?", workspaceID, model.SupportCoverageGapStatusOpen)
+	if conversationID != "" {
+		q = applyCoverageConversationFilter(q, "g", conversationID)
+	}
+	if len(ids) > 0 {
+		q = q.Where("g.id IN ?", ids)
+	}
 	err := applyHideRawEventDetectionGaps(q, "g").
-		Order("g.evidence_count DESC, g.last_seen_at DESC").
+		Order("g.evidence_count DESC, g.last_seen_at DESC, g.id ASC").
 		Limit(limit).
 		Find(&items).Error
 	if err != nil {
@@ -154,12 +178,12 @@ func (r *SupportCoverageRepository) findNearestGapsByEmbedding(ctx context.Conte
 		       COALESCE(latest_evidence.excerpt, '') AS evidence_text,
 		       ` + customerNeedExpr + ` AS customer_need_text,
 		       (SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id) AS suggestion_count,
-		       (SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id LIMIT 1) AS related_article_id,
+		       (SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id AND ga.workspace_id = g.workspace_id ORDER BY ga.document_id LIMIT 1) AS related_article_id,
 		       (SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.created_at > ?) AS evidence_30d
 		FROM support_coverage_gaps g
 		LEFT JOIN support_coverage_topics t ON t.id = g.topic_id
 		LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (
-			SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id ORDER BY e2.created_at DESC LIMIT 1
+			SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id AND e2.workspace_id = g.workspace_id ORDER BY e2.created_at DESC, e2.id ASC LIMIT 1
 		)
 		WHERE g.workspace_id = ?
 		  AND g.status = ?
@@ -549,7 +573,7 @@ func (r *SupportCoverageRepository) IncrementGapEvidenceAfterInsert(ctx context.
 		Where("id = ? AND workspace_id = ?", gapID, workspaceID).
 		Updates(map[string]interface{}{
 			"evidence_count": gorm.Expr("evidence_count + 1"),
-			"last_seen_at":   lastSeenAt,
+			"last_seen_at":   gorm.Expr("CASE WHEN last_seen_at > ? THEN last_seen_at ELSE ? END", lastSeenAt, lastSeenAt),
 			"updated_at":     time.Now(),
 		})
 	if result.Error != nil {
@@ -775,9 +799,9 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 			SELECT 1
 			FROM support_coverage_gap_merge_suggestions ms
 			WHERE ms.workspace_id = g.workspace_id
-			  AND ms.status = ?
+			  AND ms.id IN (?)
 			  AND (ms.source_gap_id = g.id OR ms.target_gap_id = g.id)
-		)`, model.SupportCoverageMergeSuggestionStatusPending)
+        )`, r.livePairIDs(ctx, workspaceID))
 	}
 
 	var total int64
@@ -820,9 +844,9 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 			SELECT 1
 			FROM support_coverage_gap_merge_suggestions ms
 			WHERE ms.workspace_id = support_coverage_gaps.workspace_id
-			  AND ms.status = ?
+			  AND ms.id IN (?)
 			  AND (ms.source_gap_id = support_coverage_gaps.id OR ms.target_gap_id = support_coverage_gaps.id)
-		)`, model.SupportCoverageMergeSuggestionStatusPending)
+        )`, r.livePairIDs(ctx, workspaceID))
 	}
 	if err := countQ.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count gaps: %w", err)
@@ -1357,35 +1381,91 @@ func (r *SupportCoverageRepository) ReclassifyGap(ctx context.Context, workspace
 // suggestions, and article links to the target gap.
 func (r *SupportCoverageRepository) MergeGaps(ctx context.Context, workspaceID, sourceGapID, targetGapID string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Verify both gaps exist in the workspace.
-		var source, target model.SupportCoverageGap
-		if err := tx.Where("id = ? AND workspace_id = ?", sourceGapID, workspaceID).First(&source).Error; err != nil {
-			return fmt.Errorf("source gap not found: %w", err)
+		// Lock in ID order so opposite requests cannot deadlock. A review
+		// performed on an old page cannot resurrect an obsolete pair.
+		if sourceGapID == targetGapID || workspaceID == "" {
+			return fmt.Errorf("invalid coverage pair")
 		}
-		if err := tx.Where("id = ? AND workspace_id = ?", targetGapID, workspaceID).First(&target).Error; err != nil {
-			return fmt.Errorf("target gap not found: %w", err)
+		var locked []model.SupportCoverageGap
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("workspace_id = ? AND id IN ? AND status = ?", workspaceID, []string{sourceGapID, targetGapID}, model.SupportCoverageGapStatusOpen).
+			Order("id ASC").Find(&locked).Error; err != nil {
+			return err
+		}
+		if len(locked) != 2 {
+			return fmt.Errorf("both gaps must be open in the workspace")
+		}
+		source, target := locked[0], locked[1]
+		if source.ID != sourceGapID {
+			source, target = target, source
+		}
+		var exclusions int64
+		if err := tx.Model(&model.SupportCoverageGapPairDecision{}).Where("workspace_id = ? AND (gap_a_id = ? OR gap_b_id = ?) AND decision = ? AND decided_by IS NOT NULL", workspaceID, sourceGapID, sourceGapID, "keep_separate").Count(&exclusions).Error; err != nil {
+			return err
+		}
+		if exclusions != 0 {
+			return fmt.Errorf("this item has a decision to keep it separate")
+		}
+		if source.StatusChangedBy != nil || source.IssueResolved != nil {
+			return fmt.Errorf("preserve the reviewed item as the destination")
+		}
+		var activeDrafts int64
+		if err := tx.Model(&model.SupportGapSuggestion{}).Where("workspace_id=? AND gap_id IN ? AND is_active AND status=?", workspaceID, []string{sourceGapID, targetGapID}, model.SupportCoverageSuggestionStatusDraft).Count(&activeDrafts).Error; err != nil {
+			return err
+		}
+		if activeDrafts > 1 {
+			return fmt.Errorf("review the two active drafts before merging")
+		}
+		// Copy a personal follow only if it does not conflict with an existing
+		// decision. Keep the earliest observation window on a duplicate follow.
+		var conflicts int64
+		if err := tx.Table("support_improvement_follows a").Joins("JOIN support_improvement_follows b ON b.workspace_id=a.workspace_id AND b.user_id=a.user_id").
+			Where("a.workspace_id=? AND a.gap_id=? AND b.gap_id=? AND a.decision<>b.decision", workspaceID, sourceGapID, targetGapID).Count(&conflicts).Error; err != nil {
+			return err
+		}
+		if conflicts > 0 {
+			return fmt.Errorf("resolve conflicting follow decisions before merging")
+		}
+		if err := tx.Exec(`INSERT INTO support_improvement_follows(workspace_id,user_id,gap_id,decision,followed_at)
+			SELECT workspace_id,user_id,?,decision,followed_at FROM support_improvement_follows WHERE workspace_id=? AND gap_id=?
+			ON CONFLICT(workspace_id,user_id,gap_id) DO UPDATE SET followed_at=excluded.followed_at
+			WHERE excluded.followed_at < support_improvement_follows.followed_at`, targetGapID, workspaceID, sourceGapID).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("workspace_id=? AND gap_id=?", workspaceID, sourceGapID).Delete(&model.SupportImprovementFollow{}).Error; err != nil {
+			return err
+		}
+		for _, table := range []string{"support_coverage_conversation_analyses", "support_coverage_recommendations"} {
+			if err := tx.Table(table).Where("workspace_id=? AND gap_id=?", workspaceID, sourceGapID).Update("gap_id", targetGapID).Error; err != nil {
+				return fmt.Errorf("move linked improvement records: %w", err)
+			}
 		}
 
 		// Move evidence.
 		if err := tx.Model(&model.SupportGapEvidence{}).
-			Where("gap_id = ?", sourceGapID).
+			Where("workspace_id = ? AND gap_id = ?", workspaceID, sourceGapID).
 			Update("gap_id", targetGapID).Error; err != nil {
 			return fmt.Errorf("move evidence: %w", err)
 		}
 
 		// Move suggestions.
 		if err := tx.Model(&model.SupportGapSuggestion{}).
-			Where("gap_id = ?", sourceGapID).
+			Where("workspace_id = ? AND gap_id = ?", workspaceID, sourceGapID).
 			Update("gap_id", targetGapID).Error; err != nil {
 			return fmt.Errorf("move suggestions: %w", err)
 		}
 
-		// Move article links (ignore conflicts on unique index).
-		tx.Exec(
-			"UPDATE support_coverage_gap_articles SET gap_id = ? WHERE gap_id = ? AND document_id NOT IN (SELECT document_id FROM support_coverage_gap_articles WHERE gap_id = ?)",
-			targetGapID, sourceGapID, targetGapID,
-		)
-		tx.Where("gap_id = ?", sourceGapID).Delete(&model.SupportCoverageGapArticle{})
+		// Never move links across a tenant boundary. A duplicate target link
+		// can be discarded only once the remaining updates have succeeded.
+		if err := tx.Exec(
+			"UPDATE support_coverage_gap_articles SET gap_id = ? WHERE workspace_id = ? AND gap_id = ? AND document_id NOT IN (SELECT document_id FROM support_coverage_gap_articles WHERE workspace_id = ? AND gap_id = ?)",
+			targetGapID, workspaceID, sourceGapID, workspaceID, targetGapID,
+		).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("workspace_id = ? AND gap_id = ?", workspaceID, sourceGapID).Delete(&model.SupportCoverageGapArticle{}).Error; err != nil {
+			return err
+		}
 
 		// Mark source as merged.
 		if err := tx.Model(&source).Updates(map[string]interface{}{
@@ -1395,9 +1475,22 @@ func (r *SupportCoverageRepository) MergeGaps(ctx context.Context, workspaceID, 
 			return fmt.Errorf("mark source merged: %w", err)
 		}
 
-		// Update target evidence count.
+		// Older analyses can contribute more than one evidence record per
+		// conversation. Preserve the records while counting the thread once.
+		var impact int64
+		if err := tx.Model(&model.SupportGapEvidence{}).Select("COUNT(DISTINCT conversation_id) + COUNT(*) - COUNT(conversation_id)").Where("workspace_id=? AND gap_id=?", workspaceID, targetGapID).Scan(&impact).Error; err != nil {
+			return err
+		}
+		if source.FirstSeenAt.Before(target.FirstSeenAt) {
+			target.FirstSeenAt = source.FirstSeenAt
+		}
+		if source.LastSeenAt.After(target.LastSeenAt) {
+			target.LastSeenAt = source.LastSeenAt
+		}
 		if err := tx.Model(&target).Updates(map[string]interface{}{
-			"evidence_count": gorm.Expr("evidence_count + ?", source.EvidenceCount),
+			"first_seen_at":  target.FirstSeenAt,
+			"last_seen_at":   target.LastSeenAt,
+			"evidence_count": impact,
 			"updated_at":     time.Now(),
 		}).Error; err != nil {
 			return fmt.Errorf("update target evidence count: %w", err)
@@ -1585,37 +1678,19 @@ func (r *SupportCoverageRepository) UpsertMergeSuggestion(ctx context.Context, s
 	if len(suggestion.Metadata) == 0 {
 		suggestion.Metadata = []byte("{}")
 	}
-	var existing model.SupportCoverageGapMergeSuggestion
-	err := r.db.WithContext(ctx).
-		Where("workspace_id = ? AND status = ? AND pair_key = ?",
-			suggestion.WorkspaceID,
-			model.SupportCoverageMergeSuggestionStatusPending,
-			suggestion.PairKey,
-		).
-		First(&existing).Error
-	if err == nil {
-		return false, nil
+	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(suggestion)
+	if result.Error != nil {
+		return false, fmt.Errorf("create merge suggestion: %w", result.Error)
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, fmt.Errorf("lookup merge suggestion: %w", err)
-	}
-	if err := r.db.WithContext(ctx).Create(suggestion).Error; err != nil {
-		return false, fmt.Errorf("create merge suggestion: %w", err)
-	}
-	return true, nil
+	return result.RowsAffected > 0, nil
 }
 
 func (r *SupportCoverageRepository) ListMergeSuggestionsForGap(ctx context.Context, workspaceID, gapID string) ([]model.SupportCoverageGapMergeSuggestion, error) {
 	var suggestions []model.SupportCoverageGapMergeSuggestion
-	if err := r.db.WithContext(ctx).
-		Preload("SourceGap").
-		Preload("TargetGap").
-		Where("workspace_id = ? AND status = ? AND (source_gap_id = ? OR target_gap_id = ?)",
-			workspaceID,
-			model.SupportCoverageMergeSuggestionStatusPending,
-			gapID,
-			gapID,
-		).
+	if err := r.pendingPairs(ctx, workspaceID).
+		Preload("SourceGap", "workspace_id = ?", workspaceID).
+		Preload("TargetGap", "workspace_id = ?", workspaceID).
+		Where("source_gap_id = ? OR target_gap_id = ?", gapID, gapID).
 		Order("similarity_score DESC, created_at DESC").
 		Find(&suggestions).Error; err != nil {
 		return nil, fmt.Errorf("list merge suggestions for gap: %w", err)
@@ -1623,32 +1698,21 @@ func (r *SupportCoverageRepository) ListMergeSuggestionsForGap(ctx context.Conte
 	return suggestions, nil
 }
 
-// ListPendingMergeSuggestions lists a workspace's pending merge suggestions,
-// most similar first.
+// ListPendingMergeSuggestions returns the oldest work eligible for processing.
 func (r *SupportCoverageRepository) ListPendingMergeSuggestions(ctx context.Context, workspaceID string, limit int) ([]model.SupportCoverageGapMergeSuggestion, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 300
 	}
-	var suggestions []model.SupportCoverageGapMergeSuggestion
-	if err := r.db.WithContext(ctx).
-		Where("workspace_id = ? AND status = ?", workspaceID, model.SupportCoverageMergeSuggestionStatusPending).
-		Order("similarity_score DESC, created_at ASC").
-		Limit(limit).
-		Find(&suggestions).Error; err != nil {
-		return nil, fmt.Errorf("list pending merge suggestions: %w", err)
-	}
-	return suggestions, nil
+	var pairs []model.SupportCoverageGapMergeSuggestion
+	err := r.readyPairs(ctx, workspaceID, time.Now().UTC()).Order("created_at ASC, id ASC").Limit(limit).Find(&pairs).Error
+	return pairs, err
 }
 
-// CountPendingMergeSuggestions counts suggestions still waiting for a person.
+// CountPendingMergeSuggestions includes pairs waiting on a person or retry.
 func (r *SupportCoverageRepository) CountPendingMergeSuggestions(ctx context.Context, workspaceID string) (int64, error) {
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&model.SupportCoverageGapMergeSuggestion{}).
-		Where("workspace_id = ? AND status = ?", workspaceID, model.SupportCoverageMergeSuggestionStatusPending).
-		Count(&count).Error; err != nil {
-		return 0, fmt.Errorf("count pending merge suggestions: %w", err)
-	}
-	return count, nil
+	err := r.pendingPairs(ctx, workspaceID).Count(&count).Error
+	return count, err
 }
 
 func (r *SupportCoverageRepository) GetMergeSuggestion(ctx context.Context, workspaceID, suggestionID string) (*model.SupportCoverageGapMergeSuggestion, error) {
@@ -1665,14 +1729,14 @@ func (r *SupportCoverageRepository) MarkMergeSuggestionReviewed(ctx context.Cont
 	now := time.Now().UTC()
 	updates := map[string]any{
 		"status":      status,
-		"reviewed_at": &now,
+		"reviewed_at": &now, "lease_id": nil, "lease_until": nil,
 	}
 	if userID != "" {
 		updates["reviewed_by"] = userID
 	}
 	result := r.db.WithContext(ctx).
 		Model(&model.SupportCoverageGapMergeSuggestion{}).
-		Where("id = ? AND workspace_id = ?", suggestionID, workspaceID).
+		Where("id = ? AND workspace_id = ? AND status = ?", suggestionID, workspaceID, model.SupportCoverageMergeSuggestionStatusPending).
 		Updates(updates)
 	if result.Error != nil {
 		return fmt.Errorf("mark merge suggestion reviewed: %w", result.Error)

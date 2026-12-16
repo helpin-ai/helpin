@@ -17,6 +17,7 @@ export const Route = createFileRoute(
   '/_authenticated/w/$slug/support/improvements',
 )({
   validateSearch: (input: Record<string, unknown>): ImprovementLocation => ({
+    replay: input.replay === 1 || input.replay === '1' ? 1 : undefined,
     view: input.view === 'following' ? 'following' : undefined,
     page:
       typeof input.page === 'number' &&

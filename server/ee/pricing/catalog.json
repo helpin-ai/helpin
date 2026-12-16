@@ -3,6 +3,7 @@
   "effective_date": "2026-11-20",
   "reviewed_date": "2026-11-20",
   "source_urls": [
+    "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints",
     "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints",
     "https://openrouter.ai/api/v1/models/qwen/qwen3.8-omni-flash/endpoints",
     "https://openrouter.ai/api/v1/models/openai/gpt-oss-120b/endpoints",
@@ -69,6 +70,7 @@
     {"provider": "openrouter", "canonical_model": "gpt-6-luna", "route": "openai/gpt-6-luna", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 100000, "cache_read_microusd_per_million": 10000, "cache_write_microusd_per_million": 125000, "output_microusd_per_million": 500000}, "enabled": true},
     {"provider": "openrouter", "canonical_model": "glm-5.3-flash", "route": "z-ai/glm-5.3-flash:exacto", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 150000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 500000}, "enabled": true},
     {"provider": "openrouter", "canonical_model": "glm-5.3-flash", "route": "z-ai/glm-5.3-flash:nitro", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 150000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 500000}, "enabled": true},
+    {"provider": "openrouter", "canonical_model": "deepseek-v4.1-flash-1214", "route": "deepseek/deepseek-v4.1-flash-1214", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 300000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 1200000}, "enabled": true},
     {"provider": "openrouter", "canonical_model": "deepseek-v4.1-flash-1017", "route": "deepseek/deepseek-v4.1-flash-1017", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 300000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 1200000}, "enabled": true},
     {"provider": "openrouter", "canonical_model": "deepseek-v4.1-flash", "route": "deepseek/deepseek-v4.1-flash", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 300000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 1200000}, "enabled": true},
     {"provider": "openrouter", "canonical_model": "deepseek-v4.1-flash-1017", "route": "deepseek/deepseek-v4.1-flash-1017:nitro", "service_tier": "standard", "tier": "small", "maximum_cost_rates": {"input_microusd_per_million": 300000, "cache_read_microusd_per_million": 30000, "cache_write_microusd_per_million": 0, "output_microusd_per_million": 1200000}, "enabled": true},

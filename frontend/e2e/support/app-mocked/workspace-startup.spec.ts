@@ -5,6 +5,27 @@ const conversation = `/w/${WORKSPACE_SLUG}/support/${CONVERSATION_ID}`
 const accessPath = `/api/workspaces/${WORKSPACE_ID}/me`
 const membershipPath = `/api/workspaces/${WORKSPACE_ID}/my-membership`
 
+test('a locked workspace reaches Billing without mounting the conversation', async ({ page }) => {
+  test.skip(process.env.VITE_EDITION !== 'ee', 'Billing is available in Enterprise')
+  await installSupportAppMocks(page)
+  await page.route(url => url.pathname === `/api/workspaces/${WORKSPACE_ID}/billing`, route =>
+    route.fulfill({ json: { workspace_id: WORKSPACE_ID, locked: true, status: 'canceled', plan: 'starter' } }),
+  )
+  const inboxRequests: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/support/inbox/conversations')) inboxRequests.push(path)
+  })
+
+  await page.goto(conversation, { waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL(/\/settings\/billing$/)
+  const heading = page.getByRole('heading', { name: 'Billing', exact: true })
+  await expect(heading).toBeVisible()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(heading).toBeVisible()
+  expect(inboxRequests).toEqual([])
+})
+
 test('a direct conversation link shares the workspace list and access request', async ({ page }) => {
   await installSupportAppMocks(page)
   const reads: URL[] = []

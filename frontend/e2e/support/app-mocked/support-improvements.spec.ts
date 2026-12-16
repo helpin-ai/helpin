@@ -220,3 +220,193 @@ test('Following links the saved wording to the actual document and remembers the
     0,
   )
 })
+
+test('a shared link selects the specified improvement outside the first page', async ({
+  page,
+}) => {
+  await installSupportAppMocks(page, { improvementsReviewer: true })
+  const other = {
+    ...item,
+    id: 'gap-61',
+    title: 'Help customers find an invoice',
+  }
+  await page.route(
+    (url) => url.pathname.startsWith('/api/support/improvements'),
+    (route) => {
+      const url = new URL(route.request().url())
+      if (url.pathname.endsWith(other.id)) return route.fulfill({ json: other })
+      if (url.pathname.endsWith(item.id)) return route.fulfill({ json: item })
+      const requested = url.searchParams.get('item')
+      if (requested)
+        return route.fulfill({
+          json:
+            requested === other.id
+              ? { items: [other], total: 1 }
+              : { items: [], total: 0 },
+        })
+      return route.fulfill({ json: { items: [item], total: 61 } })
+    },
+  )
+  await page.goto(path + '?item=gap-61')
+  await expect(page.getByRole('heading', { name: other.title })).toBeVisible()
+  await page.goto(path + '?item=gap-moved')
+  await expect(
+    page.getByText('This item is no longer available', { exact: false }),
+  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: item.title })).toHaveCount(0)
+})
+
+test('replay preview requires reviewer access even with a direct URL', async ({
+  page,
+}) => {
+  await installSupportAppMocks(page)
+  const reads: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('/api/support/improvements')) reads.push(req.url())
+  })
+  await page.goto(path + '?replay=1')
+  await expect(
+    page.getByRole('button', { name: 'Coverage Gaps', exact: true }),
+  ).toBeVisible()
+  await expect(page).not.toHaveURL(/improvements/)
+  expect(reads).toEqual([])
+})
+
+test('replay reads are free, budgeted checks are explicit and a reload does not resubmit', async ({
+  page,
+}) => {
+  await installSupportAppMocks(page, { improvementsReviewer: true })
+  const q = {
+    source_id: item.id,
+    fingerprint: 'a'.repeat(64),
+    candidates: [{ id: 'gap-2', score: 0.83 }],
+  }
+  const posts: unknown[] = []
+  let reads = 0
+  await page.route(
+    (url) => url.pathname.startsWith('/api/support/improvements'),
+    (route) => {
+      const req = route.request()
+      const url = new URL(req.url())
+      if (req.method() !== 'GET') {
+        posts.push(req.postDataJSON())
+        expect(url.pathname).toBe('/api/support/improvements/replay/check')
+        return route.fulfill({
+          json: {
+            kind: 'compare',
+            id: item.id,
+            usage: [{ charged_microusd: 567, model: 'fake' }],
+          },
+        })
+      }
+      reads++
+      expect(url.pathname).toBe('/api/support/improvements/replay')
+      return route.fulfill({
+        json: {
+          policy: 'test-policy',
+          revision: 'r1',
+          captured_at: item.first_seen_at,
+          baseline: {
+            open: 2,
+            visible: 2,
+            following: 0,
+            drafts: 0,
+            evidence: 2,
+            conversations: 2,
+            known_customers: 1,
+            queue: { pending: 1, stale: 0, retried: 0, eligible: 1 },
+          },
+          items: [
+            {
+              id: item.id,
+              title: item.title,
+              facts: { request: 'Seat unavailable' },
+              sources: [
+                {
+                  conversation_id: 'conv-1',
+                  display_id: 15,
+                  question: 'Could you check my invitation?',
+                },
+              ],
+            },
+            {
+              id: 'gap-2',
+              title: 'Invite another teammate',
+              facts: { request: 'How to invite?' },
+            },
+          ],
+          comparisons: [q],
+          analyses: [],
+          results: posts.length
+            ? [
+                {
+                  id: item.id,
+                  kind: 'compare',
+                  decisions: [
+                    {
+                      id: 'gap-2',
+                      verdict: 'different',
+                      reason: 'The invite failed.',
+                    },
+                  ],
+                },
+              ]
+            : [],
+          report: {
+            remaining: 2,
+            combined: 0,
+            excluded: 0,
+            pending: posts.length ? 0 : 1,
+            unresolved: 0,
+            mapping: [
+              {
+                id: item.id,
+                target: item.id,
+                outcome: posts.length ? 'unchanged' : 'pending',
+                conversations: 1,
+              },
+              {
+                id: 'gap-2',
+                target: 'gap-2',
+                outcome: 'unchanged',
+                conversations: 1,
+              },
+            ],
+          },
+        },
+      })
+    },
+  )
+  await page.goto(path + '?replay=1')
+  const run = page.getByRole('button', { name: 'Run 1 check' })
+  await expect(run).toBeEnabled()
+  const before = reads
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect.poll(() => reads).toBeGreaterThan(before)
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download private report' }).click()
+  expect((await download).suggestedFilename()).toBe(
+    'improvement-review-' + WORKSPACE_SLUG + '-r1.json',
+  )
+  expect(posts).toEqual([])
+  await page.getByLabel('Usage limit (USD)').fill('0')
+  await expect(run).toBeDisabled()
+  await page.getByLabel('Usage limit (USD)').fill('0.02')
+  await run.click()
+  await expect(
+    page.getByText('1 checked · $0.0006 used.', { exact: false }),
+  ).toBeVisible()
+  expect(posts).toEqual([{ kind: 'compare', query: q, budget_microusd: 20000 }])
+  await page.reload()
+  await expect(page.getByText('0 available')).toBeVisible({ timeout: 20000 })
+  await page.getByRole('searchbox').fill('Seat unavailable')
+  await expect(page.getByText('1 item', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(
+    page.getByRole('heading', { name: 'Improvement comparison' }),
+  ).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390)
+  expect(posts).toHaveLength(1)
+})

@@ -68,3 +68,11 @@ export function nextStep(gap: SupportCoverageGapDetail) {
         : 'Check for an existing answer before drafting guidance for the next customer.'
   }
 }
+
+export function recordDate(date: string) {
+  return new Date(date).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}

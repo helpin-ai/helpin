@@ -102,7 +102,7 @@ func defaultActions() []Action {
 }
 
 func coverageChatAction(key, label string) Action {
-	return Action{
+	action := Action{
 		Key: key, PolicyVersion: "v1", FeatureKey: "coverage_gap_analysis", Label: label,
 		Category: CategorySupportAI, Origin: "coverage", Modality: ModalityChat,
 		DefaultProvider: "anthropic", DefaultModel: "claude-sonnet-4-6",
@@ -112,6 +112,8 @@ func coverageChatAction(key, label string) Action {
 		MaxReasoningTokens: 0, RetryClass: RetryTransient, Autonomy: AutonomyAnalyze,
 		DataClass: DataClassCustomerContent, Chargeable: true,
 	}
+	action.AllowedModels["openrouter"] = append(action.AllowedModels["openrouter"], "deepseek/deepseek-v4.1-flash-1214")
+	return action
 }
 
 func coverageEmbeddingAction() Action {
@@ -136,6 +138,9 @@ func embeddingAction(key, label string, category Category, origin string) Action
 func seededAction(seed featureSeed) Action {
 	provider, model := "anthropic", "claude-sonnet-4-6"
 	allowed := defaultChatModels()
+	if seed.key == "docs_article_generation" {
+		allowed["openrouter"] = append(allowed["openrouter"], "deepseek/deepseek-v4.1-flash-1214")
+	}
 	maxOutput := 4096
 	if seed.modality == ModalityExternalAgent {
 		provider, model = "helpin-runtime", "policy-selected"

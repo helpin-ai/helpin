@@ -17,6 +17,9 @@ import (
 
 // Model pins the evaluated TypeSafe model rather than a moving alias.
 const Model = "jev-1.13.0"
+
+// CoverageModel is isolated from routing, tagging and other decisions.
+const CoverageModel = "jev-1.14.0"
 const endpoint = "https://api.typesafe.ai/v1/systemone"
 
 // Question defines dynamic choices. IDs are mapped to opaque provider names.
@@ -63,6 +66,14 @@ func NewJev(key string, timeout time.Duration) (*Jev, error) {
 
 // DecideMany returns a validated probability distribution for every question.
 func (c *Jev) DecideMany(ctx context.Context, state string, questions map[string]Question) (*Result, error) {
+	return c.DecideManyVersion(ctx, Model, state, questions)
+}
+
+// DecideManyVersion selects a reviewed version without mutating the shared client.
+func (c *Jev) DecideManyVersion(ctx context.Context, version, state string, questions map[string]Question) (*Result, error) {
+	if version != Model && version != CoverageModel {
+		return nil, errors.New("unsupported decision version")
+	}
 	start := time.Now()
 	if len(state) == 0 || len(state) > 16000 || len(questions) == 0 || len(questions) > 64 {
 		return nil, errors.New("decision input limits exceeded")
@@ -100,7 +111,7 @@ func (c *Jev) DecideMany(ctx context.Context, state string, questions map[string
 		Model     string                  `json:"model"`
 		State     string                  `json:"state"`
 		Questions map[string]wireQuestion `json:"questions"`
-	}{Model: Model, State: state, Questions: wire})
+	}{Model: version, State: state, Questions: wire})
 	if err != nil {
 		return nil, errors.New("encode decision request")
 	}
@@ -140,7 +151,7 @@ func (c *Jev) DecideMany(ctx context.Context, state string, questions map[string
 			Output *int64 `json:"output_tokens"`
 		} `json:"usage"`
 	}
-	if json.Unmarshal(data, &body) != nil || body.Model != Model || len(body.Answers) != len(questions) || body.Usage.Input == nil || body.Usage.Output == nil || *body.Usage.Input < 0 || *body.Usage.Output < 0 {
+	if json.Unmarshal(data, &body) != nil || body.Model != version || len(body.Answers) != len(questions) || body.Usage.Input == nil || body.Usage.Output == nil || *body.Usage.Input < 0 || *body.Usage.Output < 0 {
 		return nil, errors.New("invalid decision response contract")
 	}
 	result := &Result{Model: body.Model, Answers: map[string]Answer{}, InputTokens: *body.Usage.Input, OutputTokens: *body.Usage.Output, LatencyMS: time.Since(start).Milliseconds()}

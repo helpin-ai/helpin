@@ -37,7 +37,7 @@ func TestCoverageMaterializerClustersSameRunFindingsIntoOneGap(t *testing.T) {
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}, {0.99, 0.01, 0}}}, "")
 	ctx := context.Background()
@@ -116,7 +116,7 @@ func TestCoverageMaterializerAttachesHighConfidenceFindingToExistingGap(t *testi
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}}}, "")
 	ctx := context.Background()
@@ -176,7 +176,7 @@ func TestCoverageMaterializerSkipsIncompatibleNearestGap(t *testing.T) {
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}}}, "")
 	ctx := context.Background()
@@ -325,7 +325,7 @@ func TestCoverageMaterializerCompleteLinkPreventsTransitiveCluster(t *testing.T)
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{
 			{1, 0, 0},
@@ -454,7 +454,7 @@ func TestCoverageMaterializerFlagsRecurrenceAfterDoneGap(t *testing.T) {
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}}}, "")
 	ctx := context.Background()
@@ -519,7 +519,7 @@ func TestCoverageMaterializerFlagsPotentialOverAttachment(t *testing.T) {
 	db := setupCoverageFindingUpsertTestDB(t)
 	analysisRepo := repository.NewSupportCoverageAnalysisRepository(db)
 	coverageRepo := repository.NewSupportCoverageRepository(db)
-	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+	analyzer := NewSupportCoverageDailyAnalyzer(&needMatchLLM{match: true}, "", "").
 		SetCoverageRepositories(coverageRepo, analysisRepo).
 		SetEmbeddingProvider(&fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}}}, "")
 	ctx := context.Background()

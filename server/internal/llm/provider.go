@@ -149,6 +149,9 @@ type ImageURLPart struct {
 
 // ChatResponse is a model-agnostic chat response.
 type ChatResponse struct {
+	// ServedModel is reported on the wire. Model and Route retain the
+	// requested pricing identity even when a provider returns a dated alias.
+	ServedModel            string
 	Content                string
 	TokensUsed             TokenUsage
 	Provider, Model, Route string

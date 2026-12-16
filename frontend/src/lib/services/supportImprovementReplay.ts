@@ -1,0 +1,179 @@
+import { api } from '../api'
+import { unwrapRequired } from '../queryUtils'
+
+export type ReplayQuery = {
+  source_id: string
+  fingerprint: string
+  candidates?:
+    | { id: string; same_thread?: boolean; shared_source?: boolean; score: number }[]
+    | null
+}
+
+type Source = {
+  conversation_id: string
+  display_id: number
+  message_id?: string
+  customer_at?: string
+  channel: string
+  question?: string
+  ai_answer?: string
+  answer?: string
+}
+
+export type PreviewItem = {
+  id: string
+  title: string
+  version: string
+  proposal_version?: string
+  following: boolean
+  facts: {
+    request: string
+    ai_failure?: string
+    observed_response?: string
+    proposed_change?: string
+    conditions?: string
+    source?: string
+    unknowns?: string
+  }
+  sources?: Source[]
+  documents?: string[]
+  evidence?: string[]
+  drafts?: number
+  follows?: number
+  decisions?: number
+  hold?: string
+  exclusion?: string
+  issues?: { request: string; change: string; conditions: string; messages: string[] }[]
+}
+
+export type ReplayKind = 'analyze' | 'compare' | 'attach' | 'baseline' | 'propose'
+
+export type CheckResult = {
+  kind: ReplayKind
+  id: string
+  fingerprint: string
+  error?: string
+  cached?: boolean
+  escalated?: boolean
+  decisions?: {
+    id: string
+    verdict: string
+    confidence: number
+    reason: string
+    change: string
+    scope: string
+  }[]
+  proposal?: { action: string; change: string; basis: string; test: string; unknowns: string }
+  baseline?: { match_id: string; confidence: number }
+  usage?: {
+    operation: string
+    model: string
+    input_tokens: number
+    output_tokens: number
+    charged_microusd: number
+    latency_ms: number
+    unsettled?: boolean
+  }[]
+}
+
+export type ReplayMapping = {
+  id: string
+  target: string
+  outcome: 'unchanged' | 'combine' | 'attach' | 'review' | 'pending' | 'excluded' | 'split'
+  change?: string
+  reason?: string
+  scope?: string
+  conversations: number
+}
+
+export type ReplaySnapshot = {
+  policy: string
+  revision: string
+  captured_at: string
+  baseline: {
+    open: number
+    visible: number
+    evidence: number
+    conversations: number
+    known_customers: number
+    repeat_analyses: number
+    other_signals: number
+    singletons: number
+    drafts: number
+    following: number
+    missing_vectors: number
+    explicit_exclusions: number
+    queue: {
+      pending: number
+      stale: number
+      eligible: number
+      retried: number
+      oldest?: string
+    }
+  }
+  items: PreviewItem[]
+  analyses: ReplayQuery[]
+  comparisons: ReplayQuery[] | null
+  results: CheckResult[]
+  arrivals: ReplayQuery[] | null
+  attachment_report: { attached: number; pending: number; mapping: ReplayMapping[] | null }
+  report: {
+    remaining: number
+    combined: number
+    splits: number
+    additional_items: number
+    pending: number
+    unresolved: number
+    excluded: number
+    mapping: ReplayMapping[] | null
+  }
+}
+
+export function previewJobs(snapshot: ReplaySnapshot, kind: ReplayKind) {
+  const done = new Set(snapshot.results.filter((r) => r.kind === kind).map((r) => r.id))
+  const queries =
+    kind === 'analyze'
+      ? snapshot.analyses
+      : kind === 'propose'
+        ? snapshot.items
+            .filter((i) => !i.hold && !i.exclusion && i.proposal_version)
+            .map((i) => ({ source_id: i.id, fingerprint: i.proposal_version! }))
+        : kind === 'attach'
+          ? (snapshot.arrivals ?? [])
+          : (snapshot.comparisons ?? [])
+  return queries.filter((q) => !done.has(q.source_id))
+}
+
+export async function getImprovementReplay(workspace: string) {
+  return unwrapRequired(
+    await api.get<ReplaySnapshot>(
+      `/support/improvements/replay?workspace_id=${encodeURIComponent(workspace)}`,
+    ),
+    'Improvement snapshot',
+  )
+}
+
+export async function checkImprovement(
+  workspace: string,
+  kind: ReplayKind,
+  query: ReplayQuery,
+  budget: number,
+) {
+  return unwrapRequired(
+    await api.post<CheckResult>(
+      `/support/improvements/replay/check?workspace_id=${encodeURIComponent(workspace)}`,
+      { kind, query, budget_microusd: Math.min(budget, 1_000_000) },
+    ),
+    'Improvement check',
+  )
+}
+
+export function exportImprovementReplay(snapshot: ReplaySnapshot, slug: string) {
+  const file = new Blob([JSON.stringify(snapshot)], { type: 'application/json' })
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.download = `improvement-review-${slug}-${snapshot.revision.slice(0, 10)}.json`
+  link.href = url
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}

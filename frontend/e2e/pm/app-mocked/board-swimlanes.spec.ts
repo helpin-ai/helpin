@@ -12,6 +12,7 @@ const task = (displayId: number, stateId: string, owners: string[]) => ({
   workspace_id: WORKSPACE_ID,
   display_id: displayId,
   task_key: `TSK-${displayId}`,
+  team_id: 'team-a',
   name: `Task ${displayId}`,
   task_type: 'feature',
   workflow_id: 'wf-1',
@@ -32,19 +33,33 @@ const TASK_1 = task(1, 'st-todo', ['wm-1', 'wm-3']);
 const TASK_2 = task(2, 'st-doing', ['wm-2']);
 const TASK_3 = { ...task(3, 'st-review', []), name: 'Task 3 ' + 'long_identifier_'.repeat(10) };
 
-async function installBoardMocks(page: Page) {
-  await installSupportAppMocks(page, { pmAccess: true });
+const TEAM_A = { id: 'team-a', name: 'Engineering', workspace_id: WORKSPACE_ID };
+const TEAM_B = { id: 'team-b', name: 'Design', workspace_id: WORKSPACE_ID };
+
+async function installBoardMocks(page: Page, teams = [TEAM_A]) {
+  await installSupportAppMocks(page, { pmAccess: true, pmTeams: teams });
+  const boardRequests: URLSearchParams[] = [];
   const gridRequests: URLSearchParams[] = [];
   const updates: Array<{ id: string; body: Record<string, unknown> }> = [];
   await page.route('**/api/pm/**', async (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/api/pm/workflows') {
-      return json([{ workflow: { id: 'wf-1', workspace_id: WORKSPACE_ID, name: 'Default', team_id: null, default_state_id: 'st-todo' }, states: STATES }]);
+      return json(teams.map((team, index) => ({
+        workflow: { id: `wf-${index + 1}`, workspace_id: WORKSPACE_ID, name: team.name, team_id: team.id, default_state_id: 'st-todo' },
+        states: STATES,
+      })));
     }
-    if (url.pathname === '/api/pm/tasks/board') {
+    if (url.pathname === '/api/pm/tasks/board' || url.pathname === '/api/pm/tasks') {
+      boardRequests.push(url.searchParams);
+      const team = url.searchParams.get('team_id');
+      const all = [TASK_1, TASK_2, TASK_3, { ...task(4, 'st-todo', []), team_id: 'team-b', workflow_id: 'wf-2' }];
+      const visible = all.filter(t => !team || t.team_id === team);
+      if (url.pathname === '/api/pm/tasks') {
+        return json({ data: visible, total_pages: 1, total: visible.length, page: 1 });
+      }
       return json(STATES.map((state) => {
-        const tasks = [TASK_1, TASK_2, TASK_3].filter((t) => t.workflow_state_id === state.id);
+        const tasks = visible.filter(t => t.workflow_state_id === state.id);
         return { state, tasks, task_count: tasks.length, point_total: 0, has_more: false };
       }));
     }
@@ -66,7 +81,7 @@ async function installBoardMocks(page: Page) {
     }
     return json([]);
   });
-  return { gridRequests, updates };
+  return { boardRequests, gridRequests, updates };
 }
 
 async function dragTo(page: Page, from: { x: number; y: number }, to: () => Promise<{ x: number; y: number }>) {
@@ -86,6 +101,96 @@ const center = async (locator: ReturnType<Page['locator']>) => {
 test.beforeEach(async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
+});
+
+test('Tasks restores one team, preserves the URL and switches without mixing cards', async ({ page }) => {
+  const { boardRequests } = await installBoardMocks(page, [TEAM_A, TEAM_B]);
+  const memberRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === `/api/workspaces/${WORKSPACE_ID}/assignable-members`) {
+      memberRequests.push(request.url());
+    }
+  });
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('pm_workflow_ws-1')) localStorage.setItem('pm_workflow_ws-1', 'wf-2');
+  });
+  await page.goto('/w/workspace/pm/tasks', { waitUntil: 'domcontentloaded' });
+  const cards = page.locator('[data-pm-task-card]');
+  await expect(page).toHaveURL(/team=team-b/);
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute('data-pm-task-card-id', 'task-4');
+  expect(memberRequests).toHaveLength(1);
+  await page.getByLabel('Task team').click();
+  await expect(page.getByRole('option', { name: 'All teams' })).toHaveCount(0);
+  await page.getByRole('option', { name: 'Engineering' }).click();
+  await expect(page).toHaveURL(/team=team-a/);
+  await expect(cards).toHaveCount(3);
+  await expect(page.locator('[data-pm-task-card-id="task-4"]')).toHaveCount(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(cards).toHaveCount(3);
+  await page.goto('/w/workspace/pm/tasks?team=removed&epic=test-epic', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/team=team-a/);
+  expect(new URL(page.url()).searchParams.get('epic')).toBe('test-epic');
+  await expect(cards).toHaveCount(3);
+  expect(boardRequests.at(-1)?.get('epic_id')).toBe('test-epic');
+  for (const request of boardRequests) {
+    expect(request.get('team_id')).toBe(request.get('workflow_id') === 'wf-1' ? 'team-a' : 'team-b');
+  }
+});
+
+test('List view follows the selected team', async ({ page }) => {
+  const { boardRequests } = await installBoardMocks(page, [TEAM_A, TEAM_B]);
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/w/workspace/pm/tasks?team=team-a', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'List view' }).click();
+  await expect(page.getByText('Task 1', { exact: true }).first()).toBeVisible();
+  await page.getByLabel('Task team').press('ArrowDown');
+  await expect(page.getByRole('option', { name: 'Design' })).toBeVisible();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Task 4', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Task 1', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+  expect(boardRequests.every(params => params.has('team_id'))).toBe(true);
+});
+
+test('Tasks ignores inaccessible teams in the link and in saved preferences', async ({ page }) => {
+  const { boardRequests } = await installBoardMocks(page, [TEAM_A, TEAM_B]);
+  await page.route(url => url.pathname === `/api/workspaces/${WORKSPACE_ID}/me`, route => route.fulfill({
+    json: {
+      workspace_id: WORKSPACE_ID,
+      membership: { id: 'wm-2', role: 'member', status: 'active' },
+      permissions: ['workspace.read', 'workspace.members.read', 'pm.read'],
+      modules: ['pm'],
+      team_memberships: [{ team_id: TEAM_B.id, role: 'member' }],
+    },
+  }));
+  await page.addInitScript(() => localStorage.setItem('pm_workflow_ws-1', 'wf-1'));
+  await page.goto('/w/workspace/pm/tasks?team=team-a', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/team=team-b/);
+  await expect(page.locator('[data-pm-task-card]')).toHaveCount(1);
+  await expect(page.getByLabel('Task team')).toHaveCount(0);
+  expect(boardRequests.map(params => params.get('team_id'))).toEqual(['team-b']);
+});
+
+test('Tasks without an accessible team never requests a board', async ({ page }) => {
+  const { boardRequests } = await installBoardMocks(page, []);
+  await page.goto('/w/workspace/pm/tasks?team=removed', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('You need access to a team to view tasks.')).toBeVisible();
+  expect(boardRequests).toHaveLength(0);
+});
+
+test('Tasks does not fall back to another team when its workflow fails to load', async ({ page }) => {
+  const { boardRequests } = await installBoardMocks(page, [TEAM_A, TEAM_B]);
+  await page.route(url => url.pathname === '/api/pm/workflows', route => route.fulfill({ json: [] }));
+  await page.route(url => url.pathname === '/api/pm/workflows/resolve', route => route.fulfill({
+    json: { workflow: { id: 'wf-1', team_id: 'team-a' }, states: STATES },
+  }));
+  await page.goto('/w/workspace/pm/tasks?team=team-b', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Failed to resolve team workflow')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add task' })).toBeDisabled();
+  expect(boardRequests).toHaveLength(0);
 });
 
 test('long task titles do not expand board columns', async ({ page }) => {
@@ -120,6 +225,7 @@ test('category columns and member swimlanes move only the dragged member', async
   await page.getByRole('option', { name: 'Members' }).click();
   await expect(page.locator('[data-swimlane]')).toHaveCount(4);
   expect(gridRequests.at(-1)?.get('columns')).toBe('state_type');
+  expect(gridRequests.at(-1)?.get('team_id')).toBe('team-a');
   expect(gridRequests.at(-1)?.get('group_by')).toBe('owner');
   await expect(page.locator('[data-swimlane]').last()).toHaveAttribute('aria-label', 'Unassigned');
   await page.screenshot({ path: testInfo.outputPath('board-member-swimlanes.png'), animations: 'disabled' });

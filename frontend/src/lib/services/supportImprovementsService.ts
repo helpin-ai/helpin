@@ -8,6 +8,7 @@ import type {
 
 export type ImprovementView = 'review' | 'following'
 export type ImprovementLocation = {
+  replay?: 1
   view?: 'following'
   item?: string
   page?: number
@@ -16,12 +17,18 @@ export type FollowDecision = 'watch' | 'kept_answer'
 export const improvementPageSize = 20
 
 export const supportImprovementsService = {
-  async list(workspaceId: string, view: ImprovementView, page: number) {
+  async list(
+    workspaceId: string,
+    view: ImprovementView,
+    page: number,
+    item?: string,
+  ) {
     const query = new URLSearchParams({
       workspace_id: workspaceId,
       view,
       page: String(page),
     })
+    if (item) query.set('item', item)
     return unwrapRequired(
       await api.get<SupportCoverageGapListResponse>(
         `/support/improvements?${query}`,

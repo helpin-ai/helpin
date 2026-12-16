@@ -28,12 +28,15 @@ type jevProductTestProvider struct {
 }
 
 func (p *jevProductTestProvider) DecideMany(_ context.Context, state string, questions map[string]decision.Question) (*decision.Result, error) {
+	return p.DecideManyVersion(context.Background(), decision.Model, state, questions)
+}
+func (p *jevProductTestProvider) DecideManyVersion(_ context.Context, version, state string, questions map[string]decision.Question) (*decision.Result, error) {
 	p.calls++
 	p.states = append(p.states, state)
 	if p.err != nil {
 		return nil, p.err
 	}
-	result := &decision.Result{Model: decision.Model, InputTokens: 12, Answers: map[string]decision.Answer{}}
+	result := &decision.Result{Model: version, InputTokens: 12, Answers: map[string]decision.Answer{}}
 	for key, q := range questions {
 		choice := p.choices[key]
 		if choice == "" {

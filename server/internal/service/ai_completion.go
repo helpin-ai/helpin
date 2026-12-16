@@ -24,6 +24,9 @@ type AICompleter interface {
 
 // AICompletionRequest carries product, pricing, routing, and prompt identity explicitly.
 type AICompletionRequest struct {
+	// Budget is optional and request-local. It caps the sum of sequential
+	// calls without changing admission, rates, audit or settlement policy.
+	Budget             *CompletionBudget
 	WorkspaceID        string
 	ActionKey          string
 	FeatureKey         string
@@ -37,6 +40,14 @@ type AICompletionRequest struct {
 	ValidateResponse   func(*llm.ChatResponse) error
 	Chat               llm.ChatRequest
 }
+
+type CompletionBudget struct {
+	RemainingMicrousd int64
+	ChargedMicrousd   int64
+	Unknown           bool
+}
+
+var errCompletionBudget = errors.New("insufficient remaining evaluation budget")
 
 // AICompletionService routes, meters, executes, and reconciles direct completions.
 type AICompletionService struct {
@@ -261,6 +272,15 @@ func (s *AICompletionService) runMeteredAttempt(ctx context.Context, input AICom
 		return nil, retry, err
 	}
 
+	if budget := input.Budget; budget != nil && (budget.Unknown || preflight.MaxBillableMicrousd > budget.RemainingMicrousd) {
+		if preflight.ReservationID != "" {
+			if err := s.usage.Release(ctx, preflight.ReservationID, "operation budget exceeded"); err != nil {
+				slog.ErrorContext(ctx, "release evaluation reservation", "error", err)
+			}
+		}
+		s.finishCompletionAudit(ctx, auditExecution, nil, "llm_preflight", errCompletionBudget)
+		return nil, false, errCompletionBudget
+	}
 	attemptStart := time.Now()
 	attemptCtx, cancelAttempt := completionAttemptContext(ctx, input.FeatureKey, route)
 	response, providerErr := a.client.ChatCompletion(attemptCtx, chat)
@@ -302,7 +322,7 @@ func (s *AICompletionService) runMeteredAttempt(ctx context.Context, input AICom
 		return nil, llm.IsRetryableProviderError(providerErr) || (errors.Is(providerErr, context.DeadlineExceeded) && ctx.Err() == nil), providerErr
 	}
 
-	_, reconcileErr := s.usage.Reconcile(settlementCtx, CompletionUsage{
+	settled, reconcileErr := s.usage.Reconcile(settlementCtx, CompletionUsage{
 		Context: *preflight,
 		Telemetry: aiusage.TokenTelemetry{
 			InputTokensTotal:            int64(response.TokensUsed.InputTokensTotal),
@@ -315,6 +335,14 @@ func (s *AICompletionService) runMeteredAttempt(ctx context.Context, input AICom
 		},
 		MeasurementStatus: measurementStatus(response.TokensUsed),
 	})
+	if budget := input.Budget; budget != nil {
+		if reconcileErr != nil || settled == nil {
+			budget.Unknown = true
+		} else {
+			budget.ChargedMicrousd += settled.ChargedMicrousd
+			budget.RemainingMicrousd -= settled.ChargedMicrousd
+		}
+	}
 	if reconcileErr != nil {
 		slog.ErrorContext(ctx, "AI completion usage reconciliation failed",
 			"workspace_id", input.WorkspaceID, "feature_key", input.FeatureKey, "error", reconcileErr)
