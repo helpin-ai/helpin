@@ -237,7 +237,7 @@ func TestStandardProfilesFollowConfiguredProviders(t *testing.T) {
 			"large": fixedLarge, "flagship": {"openai", "gpt-6.2-astra"},
 		}},
 		{name: "only openrouter", credentials: map[string]string{"openrouter": "openrouter-key"}, want: map[string]standardRouteWant{
-			"small": {"openrouter", "deepseek/deepseek-v4.1-flash-1017:nitro"}, "medium": {"openrouter", "openai/gpt-6.1-terra"},
+			"small": {"openrouter", "deepseek/deepseek-v4.1-flash-1214:nitro"}, "medium": {"openrouter", "openai/gpt-6.1-terra"},
 			"large": {"openrouter", "openai/gpt-6.2-sol"}, "flagship": {"openrouter", "openai/gpt-6.2-astra"},
 		}},
 		{name: "openai and anthropic", credentials: map[string]string{"openai": "openai-key", "anthropic": "anthropic-key"}, want: map[string]standardRouteWant{
@@ -274,7 +274,7 @@ func TestStandardProfilesRemapWhenSharedConnectionsChange(t *testing.T) {
 	if err := s.EnsureWorkspace(ctx, "workspace"); err != nil {
 		t.Fatal(err)
 	}
-	fixedSmall := standardRouteWant{"openrouter", "deepseek/deepseek-v4.1-flash-1017:nitro"}
+	fixedSmall := standardRouteWant{"openrouter", "deepseek/deepseek-v4.1-flash-1214:nitro"}
 	assertStandardProfile(t, db, "small", fixedSmall, model.StandardAIConnectionID("workspace", "openrouter"))
 
 	login, err := connections.Create(ctx, "workspace", "owner", model.CreateAIConnectionRequest{Name: "Team OpenAI", Scope: "workspace", Provider: "openai", APIKey: "team-key"})

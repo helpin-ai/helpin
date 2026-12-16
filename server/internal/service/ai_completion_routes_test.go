@@ -1,9 +1,12 @@
 package service
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
+	sdk "github.com/helpin-ai/agent-runtime-go"
 	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 )
@@ -189,15 +192,15 @@ func TestLiveTranslatePinsPrimaryAndIndependentFallback(t *testing.T) {
 	if !ok || p.Primary.Model != "openai/gpt-oss-120b" || p.Primary.OpenRouterProvider != "cerebras/fp16" || p.PreferRequestRoute {
 		t.Fatalf("unsafe translation primary: %+v", p)
 	}
-	if len(p.Fallbacks) != 1 || p.Fallbacks[0].Model != "deepseek/deepseek-v4.1-flash-1017:nitro" || p.Fallbacks[0].OpenRouterProvider != "" || !p.Fallbacks[0].DisableReasoning {
+	if len(p.Fallbacks) != 1 || p.Fallbacks[0].Model != "deepseek/deepseek-v4.1-flash-1214:nitro" || p.Fallbacks[0].OpenRouterProvider != "" || !p.Fallbacks[0].DisableReasoning {
 		t.Fatalf("fallback: %+v", p.Fallbacks)
 	}
 }
 
-func TestDeepSeek1017CompletionRoutes(t *testing.T) {
+func TestDeepSeek1214CompletionRoutes(t *testing.T) {
 	registry := DefaultAICompletionRouteRegistry()
 	rewrite, _ := registry.Policy(BillingFeatureSupportReplyRewrite, "")
-	if rewrite.Primary.Model != "deepseek/deepseek-v4.1-flash-1017:nitro" {
+	if rewrite.Primary.Model != "deepseek/deepseek-v4.1-flash-1214:nitro" {
 		t.Fatalf("rewrite route: %+v", rewrite.Primary)
 	}
 	translation, _ := registry.Policy(BillingFeatureSupportTranslation, "")
@@ -207,12 +210,60 @@ func TestDeepSeek1017CompletionRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if req.Model != "deepseek/deepseek-v4.1-flash-1017:nitro" || req.Reasoning == nil || req.Reasoning.Enabled == nil || *req.Reasoning.Enabled {
+		if req.Model != "deepseek/deepseek-v4.1-flash-1214:nitro" || req.Reasoning == nil || req.Reasoning.Enabled == nil || *req.Reasoning.Enabled {
 			t.Fatalf("translation request: %+v", req)
 		}
-		if strings.Contains(string(req.ProviderOptions), "coreweave") || !strings.Contains(string(req.ProviderOptions), "require_parameters") {
-			t.Fatalf("translation provider compatibility: %s", req.ProviderOptions)
+		assertFlashProviderOptions(t, req.ProviderOptions)
+	}
+	slack, _ := registry.Policy(BillingFeatureAskChat, "slack_question")
+	for _, route := range []AICompletionRoute{rewrite.Primary, slack.Primary} {
+		req, err := completionChatRequest(llm.ChatRequest{}, route)
+		if err != nil || req.Model != aimodel.DeepSeekFlash1214Nitro || req.Reasoning != nil {
+			t.Fatalf("unexpected Flash request: %+v, %v", req, err)
 		}
+		assertFlashProviderOptions(t, req.ProviderOptions)
+	}
+}
+
+func assertFlashProviderOptions(t *testing.T, raw json.RawMessage) {
+	t.Helper()
+	var opts struct {
+		Quantizations     []string           `json:"quantizations"`
+		RequireParameters bool               `json:"require_parameters"`
+		MaxPrice          map[string]float64 `json:"max_price"`
+		Order             []string           `json:"order"`
+	}
+	if err := json.Unmarshal(raw, &opts); err != nil || !opts.RequireParameters || len(opts.Order) > 0 ||
+		!slices.Equal(opts.Quantizations, []string{"fp8", "fp16", "bf16", "fp32"}) ||
+		opts.MaxPrice["prompt"] != 0.30 || opts.MaxPrice["completion"] != 1.20 {
+		t.Fatalf("unexpected Flash provider options %s: %v", raw, err)
+	}
+}
+
+func TestDeepSeek1214ExplicitRoutingPreservesOptions(t *testing.T) {
+	chat := llm.ChatRequest{ProviderOptions: json.RawMessage(`{"require_parameters":true,"max_price":{"prompt":9,"completion":9}}`)}
+	pinned, err := completionChatRequest(chat, AICompletionRoute{Provider: "openrouter", Model: aimodel.DeepSeekFlash1214Nitro, OpenRouterProvider: "test/fp8"})
+	if err != nil || !strings.Contains(string(pinned.ProviderOptions), `"allow_fallbacks":false`) || !strings.Contains(string(pinned.ProviderOptions), `"order":["test/fp8"]`) {
+		t.Fatalf("pin lost: %s, %v", pinned.ProviderOptions, err)
+	}
+	for _, req := range []llm.ChatRequest{pinned, chat} {
+		profile, err := profileChatRequest(req, sdk.RunModel{Provider: "openrouter_responses", Model: aimodel.DeepSeekFlash1214Nitro})
+		if err != nil || !strings.Contains(string(profile.ProviderOptions), `"prompt":0.3`) || !strings.Contains(string(profile.ProviderOptions), `"completion":1.2`) || !strings.Contains(string(profile.ProviderOptions), `"require_parameters":true`) {
+			t.Fatalf("profile limits: %s, %v", profile.ProviderOptions, err)
+		}
+	}
+	profile, err := standardModelForTier("small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := profileChatRequest(chat, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFlashProviderOptions(t, req.ProviderOptions)
+	other, err := profileChatRequest(llm.ChatRequest{}, sdk.RunModel{Provider: "openrouter", Model: "deepseek/deepseek-v4.1-flash-1017:nitro"})
+	if err != nil || len(other.ProviderOptions) != 0 {
+		t.Fatalf("explicit old model changed: %+v, %v", other, err)
 	}
 }
 

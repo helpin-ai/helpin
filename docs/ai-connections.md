@@ -70,7 +70,9 @@ Migration `202609140012` updates unchanged standard Small profiles to
 `bf16`, and `fp32`, and Medium to `google/gemini-3.8-flash`. Ask Agent defaults
 to Small; agents and saved versions using its former standard Medium default
 move to Small. Custom profile routes and other explicit profile selections are
-preserved, as are accepted run inputs. New installations use these same defaults.
+preserved, as are accepted run inputs. Migration `202610190002` then moved
+unchanged Small profiles on the generated OpenRouter connection to Flash 1017
+Nitro.
 
 Migration `202611200001` moves unchanged standard profiles to the 2026-11
 lineup: Medium to `openai/gpt-6.1-terra` on OpenRouter, Large to `gpt-6.2-sol`
@@ -81,6 +83,20 @@ provider follow the same lineup on that provider. Because OpenAI retires
 profiles, agents, and preset versions, moves to `gpt-6.1-terra`. Superseded
 models are marked `legacy` in the model catalog: saved routes keep resolving and
 billing, but pickers and tier fallback no longer offer them.
+
+Migration `202612160003` and new installations use
+`deepseek/deepseek-v4.1-flash-1214:nitro` for standard Small profiles on
+OpenRouter. The migration updates unchanged shipped routes and matching agent
+and version records, including the previous default on consolidated managed
+connections. It preserves custom models, controls, fallbacks and accepted runs.
+Support Improvements uses the same OpenRouter provider limits as other Flash
+requests. Adjudication keeps its separate Sol route.
+
+Upgrade the Agent Runtime API and all workers before enabling Flash 1214 Nitro
+in Helpin. Verify that `GET /v1/capabilities` lists `openrouter_max_price` in
+the OpenRouter provider's `controls`. Helpin rejects new agent runs on this
+route if the runtime cannot enforce the prompt and completion price limits.
+Direct completions and CLI requests send the limits to OpenRouter themselves.
 
 API and worker startup provision standard profiles for existing workspaces; new
 workspaces are provisioned automatically. Enterprise fills untouched standard connection

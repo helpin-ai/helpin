@@ -884,15 +884,39 @@ func TestEnsureBuiltInAgent_UpgradesLegacyScribeDefaultRouting(t *testing.T) {
 	}
 }
 
+func TestEnsureBuiltInAgent_PreservesExplicitFlashProfile(t *testing.T) {
+	ctx := context.Background()
+	repo := repository.NewAgentRepository(newAgentServiceTestDB(t))
+	svc := (&AgentService{agentRepo: repo}).SetModelProviderConfig("", "test-openai-key", "test-openrouter-key")
+	agent, err := svc.ensureBuiltInAgent(ctx, "ws-test", "user-1", model.AgentPresetSupportAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom, previous := "custom-profile", "deepseek/deepseek-v4.1-flash-1017:nitro"
+	agent.AIProfileID, agent.Model = &custom, &previous
+	if err := repo.Update(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.ensureBuiltInAgent(ctx, "ws-test", "user-1", model.AgentPresetSupportAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if derefString(after.Model) != previous || derefString(after.AIProfileID) != custom {
+		t.Fatalf("explicit route changed to %s on profile %s", derefString(after.Model), derefString(after.AIProfileID))
+	}
+}
+
 func TestEnsureBuiltInAgent_UpgradesManagedFlashDefaultsToCurrentRoutes(t *testing.T) {
 	presetKeys := []string{
 		model.AgentPresetEpicPlanner,
 		model.AgentPresetDocumentationAgent,
 		model.AgentPresetAskAgent,
 		model.AgentPresetSupportAgent,
+		model.AgentPresetHelpAssistant,
 		model.AgentPresetCommandAgent,
 	}
 	legacyModels := []string{
+		"deepseek/deepseek-v4.1-flash-1017:nitro",
 		"deepseek/deepseek-v4-flash",
 		"deepseek/deepseek-v4-flash-0731",
 		"deepseek/deepseek-v4-flash-0731:nitro",

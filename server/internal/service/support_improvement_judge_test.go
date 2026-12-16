@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/improvement"
 	"github.com/helpin-ai/helpin/server/internal/llm"
@@ -111,16 +112,30 @@ func TestImprovementRoutesAreIsolated(t *testing.T) {
 		if operation == improvementAdjudicate {
 			expected = improvementSol
 		}
-		if !ok || policy.Primary.Model != expected || policy.Primary.Provider != "openrouter" || len(policy.Fallbacks) > 0 {
+		if !ok || policy.Primary.Model != expected || policy.Primary.Provider != "openrouter" || len(policy.Fallbacks) > 0 ||
+			policy.OperationKey != operation || policy.Primary.AttemptTimeout != 40*time.Second {
 			t.Fatal(operation, policy)
 		}
+		if operation == improvementAdjudicate {
+			if policy.Primary.DisableReasoning || policy.Primary.ProviderOptions != coverageStrictSchemaProviderOptions {
+				t.Fatal("adjudication must keep its own schema policy", policy)
+			}
+			continue
+		}
+		if !policy.Primary.DisableReasoning || policy.Primary.ProviderOptions != openRouterDeepSeekFlashRoute.ProviderOptions {
+			t.Fatal("expected shared Flash provider limits with reasoning disabled", policy)
+		}
+		assertFlashProviderOptions(t, json.RawMessage(policy.Primary.ProviderOptions))
 	}
 	for _, feature := range []string{BillingFeatureCoverageGapAnalysis, BillingFeatureDocsArticleGeneration, BillingFeatureSupportAIReply, BillingFeatureSupportTranslation, BillingFeatureCRMSummary, BillingFeatureAskChat} {
-		operation := ""
 		if feature == BillingFeatureAskChat {
-			operation = "slack_question"
+			slack, ok := registry.Policy(feature, "slack_question")
+			if !ok || slack.Primary.Model != improvementFlash || slack.Primary.DisableReasoning || len(slack.Fallbacks) != 1 {
+				t.Fatal("Slack must retain its independent reasoning and fallback policy", slack)
+			}
+			continue
 		}
-		policy, ok := registry.Policy(feature, operation)
+		policy, ok := registry.Policy(feature, "")
 		if !ok || policy.Primary.Model == improvementFlash || policy.Primary.Model == improvementSol {
 			t.Fatal(feature, policy)
 		}

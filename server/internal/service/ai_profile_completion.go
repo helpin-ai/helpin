@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -177,22 +176,10 @@ func (s *AICompletionService) FeatureAvailable(feature, operation string) bool {
 // quantization controls, to a feature chat request.
 func profileChatRequest(input llm.ChatRequest, route sdk.RunModel) (llm.ChatRequest, error) {
 	input.Provider, input.Model = route.Provider, route.Model
-	if normalizeCompletionRouteProvider(route.Provider) != "openrouter" ||
-		route.Controls == nil || route.Controls.OpenRouter == nil || route.Controls.OpenRouter.Provider == nil ||
-		len(route.Controls.OpenRouter.Provider.Quantizations) == 0 {
-		return input, nil
+	var quantizations []string
+	if normalizeCompletionRouteProvider(route.Provider) == "openrouter" &&
+		route.Controls != nil && route.Controls.OpenRouter != nil && route.Controls.OpenRouter.Provider != nil {
+		quantizations = route.Controls.OpenRouter.Provider.Quantizations
 	}
-	options := map[string]any{}
-	if len(input.ProviderOptions) > 0 {
-		if err := json.Unmarshal(input.ProviderOptions, &options); err != nil || options == nil {
-			return llm.ChatRequest{}, fmt.Errorf("completion provider options must be a JSON object")
-		}
-	}
-	options["quantizations"] = route.Controls.OpenRouter.Provider.Quantizations
-	raw, err := json.Marshal(options)
-	if err != nil {
-		return llm.ChatRequest{}, fmt.Errorf("encode completion provider options: %w", err)
-	}
-	input.ProviderOptions = raw
-	return input, nil
+	return applyOpenRouterOptions(input, "", quantizations)
 }
