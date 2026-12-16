@@ -28,6 +28,12 @@ func (s *SupportInboxService) CreateConversationWithMessage(ctx context.Context,
 		return nil, fmt.Errorf("customer_email is required for email delivery")
 	}
 
+	if supportChannelsIncludeEmail(channels) {
+		addresses := append([]string{derefString(req.CustomerEmail)}, req.CCEmails...)
+		if err := checkDeliveryAddresses(s.messageRepo.DB().WithContext(ctx), req.WorkspaceID, append(addresses, req.BCCEmails...)); err != nil {
+			return nil, err
+		}
+	}
 	conversation, err := s.CreateConversation(ctx, model.CreateConversationRequest{
 		WorkspaceID:   req.WorkspaceID,
 		MailboxID:     req.MailboxID,

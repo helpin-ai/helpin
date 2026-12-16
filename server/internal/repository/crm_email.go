@@ -322,6 +322,9 @@ func (r *CRMEmailRepository) CreateThread(ctx context.Context, thread *model.CRM
 // ListThreads returns email threads with optional filters.
 func (r *CRMEmailRepository) ListThreads(ctx context.Context, workspaceID string, filters model.CRMEmailThreadListFilters, pagination model.PMPagination) ([]model.CRMEmailThread, int64, error) {
 	query := r.db.WithContext(ctx).Model(&model.CRMEmailThread{}).Where("workspace_id = ?", workspaceID)
+	if len(filters.ExcludeThreadIDs) > 0 {
+		query = query.Where("crm_email_threads.id NOT IN ?", filters.ExcludeThreadIDs)
+	}
 	var scopedContactIDs *gorm.DB
 
 	if filters.EmailAccountID != nil && *filters.EmailAccountID != "" {
@@ -405,6 +408,9 @@ func (r *CRMEmailRepository) ListThreads(ctx context.Context, workspaceID string
 
 	var threads []model.CRMEmailThread
 	offset := (pagination.Page - 1) * pagination.PerPage
+	if filters.WindowOffset != nil {
+		offset = *filters.WindowOffset
+	}
 	order := "last_message_at DESC, id DESC"
 	if filters.Sort != nil && *filters.Sort == "oldest" {
 		order = "last_message_at ASC, id ASC"

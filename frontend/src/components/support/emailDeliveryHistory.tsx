@@ -1,0 +1,321 @@
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { api } from '@/lib/api';
+import { unwrap } from '@/lib/queryUtils';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AlertCircleIcon, CheckmarkCircle02Icon, Tick01Icon, TickDouble01Icon } from '@/lib/icons';
+import { formatTimestamp } from './helpers';
+
+import {
+  Context,
+  deliveryKey,
+  deliveryReason,
+  lookupAddress,
+  path,
+  query,
+  useEmailDelivery,
+  useThreadDelivery,
+  type DeliveryScope,
+  type EmailAddressState,
+  type EmailRecipient,
+  type MessageActivity,
+} from './emailDeliveryState';
+export function DeliveryProvider({ workspaceId, id, children }: DeliveryScope & { children: ReactNode }) {
+  const delivery = useEmailDelivery({ workspaceId, id });
+  return <Context.Provider value={delivery}>{children}</Context.Provider>;
+}
+const actionClass =
+  'shrink-0 text-xs font-medium text-blue-700 underline-offset-2 hover:underline focus-visible:underline dark:text-blue-300';
+function Hint({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex shrink-0 items-center text-xs underline-offset-2 focus-visible:underline"
+          aria-label={label}
+          onClick={() => setOpen(true)}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+export function EmailWarning({ state }: { state?: EmailAddressState }) {
+  if (!state?.blocked) return null;
+  const label = [
+    'Email blocked',
+    state.reason && deliveryReason(state.reason),
+    state.at && formatTimestamp(state.at),
+    state.admin_only && 'Admin only',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Hint label={label}>
+      <AlertCircleIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
+    </Hint>
+  );
+}
+
+type RecoveryProps = {
+  scope: DeliveryScope;
+  state?: EmailAddressState;
+  messageId?: string;
+  recipient?: EmailRecipient;
+  origin?: 'pending' | 'draft' | 'activity' | 'crm' | 'unsent';
+};
+export function EmailRecovery({ scope, state, recipient, messageId, origin = 'activity' }: RecoveryProps) {
+  const [open, setOpen] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [key, setKey] = useState('');
+  const client = useQueryClient();
+  const address = recipient?.address ?? state?.address;
+  const unblock = !!state?.blocked;
+  const unsent = origin === 'unsent';
+  const view = useThreadDelivery();
+  const original = unsent && messageId ? view?.unsent?.[messageId] : undefined;
+  const action = unblock ? 'Unblock email' : unsent ? 'Send' : 'Resend';
+  const token = [
+    action,
+    address,
+    state?.version,
+    recipient?.attempt,
+    messageId,
+    original?.recipients?.join(','),
+  ].join('|');
+  const [expected, setExpected] = useState('');
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (expected !== token) throw new Error('Delivery changed. Check the recipients.');
+      const url = unblock
+        ? '/email-blocks/' + state?.version + '/unblock'
+        : '/messages/' + messageId + '/email-attempts';
+      return unwrap(
+        await api.post(path(scope) + url + query(scope.workspaceId), {
+          idempotency_key: key,
+          ...(unblock
+            ? { address, verified }
+            : { address: unsent ? '' : address, attempt: unsent ? messageId : recipient?.attempt }),
+        }),
+      );
+    },
+    onSuccess: () => {
+      setOpen(false);
+      if (!unblock) toast.success('Email queued');
+    },
+    onError: (err) => toast.error(err.message),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: deliveryKey(scope.workspaceId) });
+      if (!unblock) await client.invalidateQueries({ queryKey: ['support', scope.workspaceId] });
+    },
+  });
+  if (unblock && !state.can_unblock)
+    return (
+      <Hint
+        label={
+          state.admin_only
+            ? `Admin only · ${state.bounce_count} hard bounces. Ask a workspace admin to check delivery.`
+            : ['manual', 'complaint'].includes(state.reason ?? '')
+              ? 'This restriction cannot be lifted here.'
+              : 'Provider verification or additional permission is required.'
+        }
+      >
+        <span className="cursor-help text-muted-foreground">Unblock email</span>
+      </Hint>
+    );
+  if (!unblock && (!messageId || (unsent ? !original?.can_send : !recipient?.can_resend))) return null;
+  const note = scope.crm
+    ? 'Unblocking won’t send any emails.'
+    : origin === 'draft'
+      ? 'Unblocking won’t send your draft.'
+      : origin === 'pending' || unsent
+        ? 'After unblocking, select Send below the message.'
+        : 'After unblocking, select Resend. Only this recipient will get a copy.';
+  return (
+    <>
+      <button
+        type="button"
+        className={actionClass}
+        onClick={() => {
+          setExpected(token);
+          setKey(crypto.randomUUID());
+          setVerified(false);
+          setOpen(true);
+        }}
+      >
+        {action}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{action}?</DialogTitle>
+            <DialogDescription className="break-words">
+              {unblock
+                ? note
+                : unsent
+                  ? 'Send this email to the original recipients.'
+                  : 'Only this recipient will get a copy.'}
+            </DialogDescription>
+          </DialogHeader>
+          {address && <div className="break-all text-sm font-medium">{address}</div>}
+          {!unblock &&
+            original?.recipients?.map((a) => (
+              <div key={a} className="break-all text-sm font-medium">
+                {a}
+              </div>
+            ))}
+          {unblock && state.bounce_count > 1 && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {state.bounce_count} hard bounces · Admin only
+            </p>
+          )}
+          {unblock && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={verified}
+                onChange={(e) => setVerified(e.target.checked)}
+              />
+              I’ve verified that this address can receive email.
+            </label>
+          )}
+          {expected !== token && <p role="alert">Delivery changed. Close and review the recipients.</p>}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={mutation.isPending || (unblock && !verified) || expected !== token}
+              onClick={() => mutation.mutate()}
+            >
+              {action}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+const statuses: Record<string, string> = {
+  sent: 'Sent',
+  resent: 'Resent',
+  delivered: 'Delivered',
+  opened: 'Opened',
+  bounced: 'Bounced',
+  spam_complaint: 'Complaint',
+  checking: 'Checking delivery',
+  unknown: 'Unknown',
+};
+export function DeliveryActivity({
+  activity,
+  scope,
+  messageId,
+  chat,
+}: {
+  activity: MessageActivity;
+  scope: DeliveryScope;
+  messageId: string;
+  chat?: string;
+}) {
+  const view = useThreadDelivery();
+  return (
+    <div className="text-sm">
+      {activity.recipients?.map((r) => {
+        const state = lookupAddress(view, r.address);
+        if (!['bounced', 'spam_complaint'].includes(r.status) || (!state?.blocked && !r.can_resend))
+          return null;
+        return (
+          <div key={r.address} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b pb-3 text-xs">
+            {state?.blocked ? (
+              <AlertCircleIcon className="size-4 text-amber-600" />
+            ) : (
+              <CheckmarkCircle02Icon className="size-4 text-teal-600" />
+            )}
+            <span className="break-all">
+              {r.address} is{' '}
+              {state?.blocked
+                ? 'blocked'
+                : state?.history?.at(-1)?.kind === 'unblocked'
+                  ? 'unblocked'
+                  : 'eligible for resend'}
+              .
+            </span>
+            <EmailRecovery scope={scope} state={state} recipient={r} messageId={messageId} />
+          </div>
+        );
+      })}
+      {activity.recipients?.map((r) => (
+        <div key={r.address} className="flex items-center gap-2 border-b py-2.5 text-xs">
+          <span className="w-6 shrink-0 text-muted-foreground">{r.role}</span>
+          <span className="min-w-0 flex-1 break-all">{r.address}</span>
+          <span
+            className={
+              ['bounced', 'spam_complaint'].includes(r.status) ? 'text-destructive' : 'text-muted-foreground'
+            }
+          >
+            {statuses[r.status] ?? 'Unknown'}
+          </span>
+        </div>
+      ))}
+      {chat && <div className="border-b py-2.5 text-xs">{chat}</div>}
+      <h4 className="my-3 text-xs font-medium text-muted-foreground">Activity</h4>
+      <ol className="space-y-3">
+        {activity.history?.map((e) => {
+          const label =
+            e.kind === 'unblocked'
+              ? `${e.actor || 'A teammate'} unblocked email delivery`
+              : e.kind === 'bounce' || e.kind === 'spam_complaint'
+                ? deliveryReason(e.reason)
+                : (
+                    { open: 'Opened', delivery: 'Delivered', sent: 'Sent', resent: 'Resent' } as Record<
+                      string,
+                      string
+                    >
+                  )[e.kind];
+          const Icon =
+            e.kind === 'bounce' || e.kind === 'spam_complaint'
+              ? AlertCircleIcon
+              : e.kind === 'open' || e.kind === 'delivery'
+                ? TickDouble01Icon
+                : e.kind === 'unblocked'
+                  ? CheckmarkCircle02Icon
+                  : Tick01Icon;
+          const state = lookupAddress(view, e.address);
+          return (
+            <li key={e.id} className="flex items-start gap-2 text-xs">
+              <Icon className="size-3.5 shrink-0" />
+              <div className="min-w-0 flex-1 break-words">
+                {label}
+                {e.address ? ' · ' + e.address : ''}
+                {e.kind === 'bounce' && e.reason === 'hard_bounce' && state && state.bounce_count > 1 && (
+                  <div className="mt-1 text-amber-700 dark:text-amber-400">
+                    {state.bounce_count} hard bounces · Admin only
+                  </div>
+                )}
+              </div>
+              <time dateTime={e.at} className="text-muted-foreground">
+                {formatTimestamp(e.at)}
+              </time>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

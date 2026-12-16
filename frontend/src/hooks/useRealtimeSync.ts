@@ -737,6 +737,8 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
       queryClient.invalidateQueries({ queryKey: ['support',workspaceId,'pending-sends',event.parent_id] })
       queryClient.invalidateQueries({ queryKey: queryKeys.support.messages(workspaceId,event.parent_id!) })
     } else if (event.entity === 'support_conversation_message') {
+      void queryClient.invalidateQueries({ queryKey: ['email-delivery', workspaceId] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.crm.emailThreads(workspaceId) })
       if (event.parent_id) {
         queryClient.invalidateQueries({ queryKey: queryKeys.support.visitorContext(workspaceId, event.parent_id) })
       }

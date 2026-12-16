@@ -1,5 +1,7 @@
 package model
 
+import "encoding/json"
+
 // PostmarkAddress captures an email/name pair from the inbound webhook payload.
 type PostmarkAddress struct {
 	Email string `json:"Email"`
@@ -67,26 +69,36 @@ type PostmarkDeliveryPayload struct {
 
 // PostmarkBouncePayload is the payload sent by Postmark bounce webhooks.
 type PostmarkBouncePayload struct {
-	RecordType    string `json:"RecordType"`
-	MessageID     string `json:"MessageID"`
-	MessageStream string `json:"MessageStream"`
-	Recipient     string `json:"Recipient"`
-	BouncedAt     string `json:"BouncedAt"`
-	Type          string `json:"Type"`
-	TypeCode      int    `json:"TypeCode"`
-	Description   string `json:"Description"`
-	Details       string `json:"Details"`
+	RecordType    string      `json:"RecordType"`
+	MessageID     string      `json:"MessageID"`
+	MessageStream string      `json:"MessageStream"`
+	Recipient     string      `json:"Recipient"`
+	Email         string      `json:"Email"`
+	ID            json.Number `json:"ID"`
+	ServerID      json.Number `json:"ServerID"`
+	Inactive      bool        `json:"Inactive"`
+	CanActivate   bool        `json:"CanActivate"`
+	BouncedAt     string      `json:"BouncedAt"`
+	Type          string      `json:"Type"`
+	TypeCode      int         `json:"TypeCode"`
+	Description   string      `json:"Description"`
+	Details       string      `json:"Details"`
 }
 
 // PostmarkSpamComplaintPayload is the payload sent by Postmark spam complaint webhooks.
 type PostmarkSpamComplaintPayload struct {
-	RecordType    string `json:"RecordType"`
-	MessageID     string `json:"MessageID"`
-	MessageStream string `json:"MessageStream"`
-	Recipient     string `json:"Recipient"`
-	BouncedAt     string `json:"BouncedAt"`
-	Type          string `json:"Type"`
-	TypeCode      int    `json:"TypeCode"`
-	Description   string `json:"Description"`
-	Details       string `json:"Details"`
+	RecordType    string      `json:"RecordType"`
+	MessageID     string      `json:"MessageID"`
+	MessageStream string      `json:"MessageStream"`
+	Recipient     string      `json:"Recipient"`
+	Email         string      `json:"Email"`
+	ID            json.Number `json:"ID"`
+	ServerID      json.Number `json:"ServerID"`
+	Inactive      bool        `json:"Inactive"`
+	CanActivate   bool        `json:"CanActivate"`
+	BouncedAt     string      `json:"BouncedAt"`
+	Type          string      `json:"Type"`
+	TypeCode      int         `json:"TypeCode"`
+	Description   string      `json:"Description"`
+	Details       string      `json:"Details"`
 }

@@ -1,6 +1,6 @@
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { SequenceEnrollmentDialog } from '@/components/crm/outreach/SequenceEnrollmentDialog';
-import { memo, useEffect, useMemo, useState, type JSX, type SVGProps } from 'react';
+import { memo, useRef, useEffect, useMemo, useState, type JSX, type SVGProps } from 'react';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { format, formatDistanceToNow } from 'date-fns';
 import * as Flags from 'country-flag-icons/react/3x2';
@@ -65,6 +65,9 @@ import { EntitySignals } from '@/components/crm/EntitySignals';
 import { EntitySummaryCard } from '@/components/crm/EntitySummaryCard';
 import { EnrichmentRailCard } from '@/components/crm/contact-detail/EnrichmentRailCard';
 import { CustomFieldRailRows } from '@/components/crm/CustomFieldRailRows';
+import { EmailRecovery } from '@/components/support/emailDeliveryHistory';
+import { deliveryReason, lookupAddress, useEmailDelivery } from '@/components/support/emailDeliveryState';
+import { formatTimestamp } from '@/components/support/helpers';
 import { ActivityTimeline } from '@/components/crm/ActivityTimeline';
 import { CreateDealDialog } from '@/components/crm/CreateDealDialog';
 import { LinkedTasksPanel } from '@/components/crm/LinkedTasksPanel';
@@ -589,7 +592,22 @@ export function ContactDetailPage({
   const { data: activitiesData, refetch: refetchActivities } = useContactActivities(wsId, contactId);
   const [activityFilter, setActivityFilter] = useState<CRMTimelineFilter>('all');
   const { data: assignableMembers } = useAssignableMembers(wsId);
-  const timeline = useContactTimeline(wsId, contactId, activityFilter);
+  const deliveryScope = { workspaceId: wsId, id: contactId, crm: true };
+  const delivery = useEmailDelivery(deliveryScope);
+  const addressState = lookupAddress(delivery, contact?.email);
+  const latestEvent = addressState?.history?.at(-1);
+  const timeline = useContactTimeline(
+    wsId,
+    contactId,
+    activityFilter === 'delivery' ? 'all' : activityFilter,
+  );
+  const jumpToActivity = useRef(false);
+  useEffect(() => {
+    if (jumpToActivity.current && activeTab === 'overview') {
+      document.getElementById('contact-delivery-activity')?.scrollIntoView({ block: 'start' });
+      jumpToActivity.current = false;
+    }
+  }, [activeTab]);
   const notesTimeline = useContactTimeline(wsId, contactId, 'note', activeTab === 'notes');
   const callsTimeline = useContactTimeline(wsId, contactId, 'call', activeTab === 'calls');
   const { data: associations, refetch: refetchAssociations } = useContactAssociations(wsId, contactId);
@@ -680,7 +698,7 @@ export function ContactDetailPage({
   );
   const interactionSummary = useMemo(
     () => deriveCRMContactInteractionSummary({
-      emails: emailsData?.data,
+      emails: emailsData?.email_dates?.map(sent_at => ({sent_at})) ?? emailsData?.data,
       meetings: meetingsData?.data,
       activities: activitiesData?.data,
       supportConversations: supportConversationsData?.data,
@@ -1049,6 +1067,14 @@ export function ContactDetailPage({
         }}
       />
 
+      {addressState&&(addressState.blocked||latestEvent?.kind==='unblocked')&&
+        <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs lg:px-8">
+          {addressState.blocked ? <>
+            <span className="text-amber-700 dark:text-amber-400">Email blocked · {deliveryReason(addressState.reason)}</span>
+            <EmailRecovery scope={deliveryScope} state={addressState} origin="crm"/>
+          </> : latestEvent&&<span className="text-muted-foreground">Email unblocked by {latestEvent.actor} · {formatTimestamp(latestEvent.at)}</span>}
+          {!!addressState.history?.length&&<button className="text-muted-foreground hover:underline focus-visible:underline" type="button" onClick={()=>{setActivityFilter('delivery');if(activeTab==='overview')document.getElementById('contact-delivery-activity')?.scrollIntoView({block:'start'});else{jumpToActivity.current=true;onTabChange?.('overview')}}}>View activity</button>}
+        </div>}
       <div className={cn(
         'grid min-h-0 flex-1',
         desktopDetailsCollapsed ? contactDetailCollapsedGridClassName : contactDetailOverviewGridClassName,
@@ -1111,14 +1137,17 @@ export function ContactDetailPage({
                   }}
                 />
               </section>
+              <div id="contact-delivery-activity" className="scroll-mt-2"/>
               <ActivityTimeline
+                deliveryState={addressState}
+                workspaceSlug={wsSlug}
                 members={assignableMembers}
                 timelineItems={timeline.data?.pages.flatMap((page) => page?.data ?? []) ?? []}
                 timelineFilter={activityFilter}
                 onTimelineFilterChange={setActivityFilter}
                 onTimelineItemOpen={openTimelineSource}
                 isTimelineLoading={timeline.isLoading}
-                hasNextPage={timeline.hasNextPage}
+                hasNextPage={activityFilter!=='delivery'&&timeline.hasNextPage}
                 isFetchingNextPage={timeline.isFetchingNextPage}
                 onLoadMore={() => void timeline.fetchNextPage()}
                 workspaceId={wsId}

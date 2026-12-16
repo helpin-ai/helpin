@@ -1206,6 +1206,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			postmark_message_id TEXT,
 			message_stream TEXT,
 			raw_payload TEXT NOT NULL,
+			projection_state TEXT NOT NULL DEFAULT '',
 			received_at DATETIME,
 			created_at DATETIME
 		)`,
@@ -1339,6 +1340,9 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 		t.Fatal(err)
 	}
 
+	if err := db.AutoMigrate(&model.SupportDeliveryEvent{}, &model.SupportEmailOperation{}); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 

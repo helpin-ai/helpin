@@ -22,7 +22,12 @@ import { cn } from '@/lib/utils';
 import { crmTimelinePresentation, dedupeCRMTimelineItems, type CRMTimelinePresentation } from './companyTimelinePresentation';
 import { CRMEmailComposerDialog } from './CRMEmailComposerDialog';
 
+import { deliveryReason, type EmailAddressState } from '@/components/support/emailDeliveryState';
+import { formatTimestamp } from '@/components/support/helpers';
+
 interface ActivityTimelineProps {
+  deliveryState?: EmailAddressState;
+  workspaceSlug?: string;
   activities?: CRMActivity[];
   timelineItems?: CRMTimelineItem[];
   members?: AssignableMember[];
@@ -234,6 +239,8 @@ function ContentTimelineEntry({
 export function ActivityTimeline({
   activities = [],
   timelineItems,
+  deliveryState,
+  workspaceSlug,
   members,
   timelineFilter,
   onTimelineFilterChange,
@@ -290,8 +297,32 @@ export function ActivityTimeline({
 
   const selectedFilter = timelineItems ? (timelineFilter ?? filterType) : filterType;
   const filtered = filterType === 'all' ? activities : filterType === 'task' || filterType === 'deal' || filterType === 'support' ? [] : activities.filter((a) => a.activity_type === filterType);
-  const displayedTimelineItems = timelineItems ? dedupeCRMTimelineItems(timelineItems) : undefined;
-  const timelineFilterOptions = dealId ? dealFilterOptions : companyFilterOptions;
+  const displayedTimelineItems = timelineItems
+    ? selectedFilter === 'delivery'
+      ? []
+      : dedupeCRMTimelineItems(timelineItems)
+    : undefined;
+  const events = new Map(deliveryState?.history?.map((e) => ['delivery:' + e.id, e]));
+  if (displayedTimelineItems && events.size && (selectedFilter === 'delivery' || selectedFilter === 'all')) {
+    for (const [id, event] of events)
+      displayedTimelineItems.push({
+        id,
+        source_id: event.id,
+        kind: 'support',
+        source_type: 'delivery',
+        event_type: event.kind,
+        title: deliveryReason(event.reason),
+        occurred_at: event.at,
+        can_edit: false,
+        can_delete: false,
+      });
+    displayedTimelineItems.sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+  }
+  const timelineFilterOptions = dealId
+    ? dealFilterOptions
+    : contactId && workspaceSlug
+      ? [...companyFilterOptions, { value: 'delivery' as const, label: 'Email delivery' }]
+      : companyFilterOptions;
 
   const handleCreate = async () => {
     if (!workspaceId || !newSubject.trim()) return;
@@ -458,6 +489,44 @@ export function ActivityTimeline({
         <div className={cn(borderless ? 'divide-y divide-border/50' : 'space-y-4')}>
           {displayedTimelineItems
             ? displayedTimelineItems.map((item) => {
+                const event = events.get(item.id);
+                if (event && deliveryState) {
+                  const unblock = event.kind === 'unblocked';
+                  return (
+                    <details key={item.id} className="group py-3 text-xs">
+                      <summary className="cursor-pointer marker:text-muted-foreground hover:underline focus-visible:underline">
+                        <time className="float-right ml-2 text-muted-foreground" dateTime={event.at}>
+                          {formatTimestamp(event.at)}
+                        </time>
+                        {unblock
+                          ? 'Email unblocked by ' + (event.actor || 'a teammate')
+                          : 'Email blocked · ' + deliveryReason(event.reason)}
+                      </summary>
+                      <div className="ml-4 mt-2 space-y-1 text-muted-foreground">
+                        <p className="break-all">
+                          {deliveryState.address} · {deliveryReason(event.reason)}
+                        </p>
+                        {event.reason === 'hard_bounce' && (
+                          <p>
+                            {deliveryState.bounce_count === 1
+                              ? '1 hard bounce'
+                              : deliveryState.bounce_count + ' hard bounces · Admin only'}
+                          </p>
+                        )}
+                        {event.conversation_id && workspaceSlug && (
+                          <a
+                            className="inline-block text-foreground hover:underline"
+                            href={
+                              '/w/' + encodeURIComponent(workspaceSlug) + '/support/' + event.conversation_id
+                            }
+                          >
+                            Open in Support ↗
+                          </a>
+                        )}
+                      </div>
+                    </details>
+                  );
+                }
                 const Icon = timelineIcons[item.kind] ?? Message01Icon;
                 const member = item.actor?.id ? memberById.get(item.actor.id) : undefined;
                 const actorName = member?.display_name || member?.email;

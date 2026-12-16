@@ -130,6 +130,7 @@ func (r *temporalEmailSyncWorkflowRunner) RequestAccountSync(ctx context.Context
 
 // CRMEmailService contains CRM email business logic.
 type CRMEmailService struct {
+	support          *SupportInboxService
 	emailRepo        *repository.CRMEmailRepository
 	contactRepo      *repository.CRMContactRepository
 	workspaceRepo    *repository.WorkspaceRepository
@@ -850,11 +851,14 @@ func (s *CRMEmailService) ListThreads(ctx context.Context, workspaceID, userID s
 		return nil, 0, fmt.Errorf("workspace_id is required")
 	}
 	filters.UserID = &userID
-	threads, total, err := s.emailRepo.ListThreads(ctx, workspaceID, filters, pagination)
+	threads, total, err := s.contactThreads(ctx, workspaceID, userID, filters, pagination)
 	if err != nil {
 		return nil, 0, err
 	}
 	for i := range threads {
+		if threads[i].SupportConversationID != "" {
+			continue
+		}
 		account, accountErr := s.emailRepo.GetAccountByIDForWorkspace(ctx, workspaceID, threads[i].EmailAccountID)
 		if accountErr != nil {
 			return nil, 0, accountErr
@@ -884,6 +888,17 @@ func (s *CRMEmailService) ListThreads(ctx context.Context, workspaceID, userID s
 }
 
 func (s *CRMEmailService) GetThreadDetail(ctx context.Context, workspaceID, threadID, userID string) (*model.CRMEmailThreadDetail, error) {
+	if strings.HasPrefix(threadID, "support:") {
+		parts := strings.Split(threadID, ":")
+		if len(parts) != 3 || parts[1] == "" || parts[2] == "" {
+			return nil, ErrDeliveryUnavailable
+		}
+		rows, err := s.supportContactThreads(ctx, workspaceID, userID, parts[1], parts[2])
+		if err != nil || len(rows) != 1 {
+			return nil, ErrDeliveryUnavailable
+		}
+		return &rows[0], nil
+	}
 	thread, err := s.emailRepo.GetThreadByID(ctx, threadID)
 	if err != nil || thread == nil || thread.WorkspaceID != workspaceID {
 		return nil, fmt.Errorf("email thread not found")

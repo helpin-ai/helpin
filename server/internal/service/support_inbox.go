@@ -377,6 +377,9 @@ func (s *SupportInboxService) GetMessageEmailDetail(ctx context.Context, workspa
 		_ = json.Unmarshal([]byte(msg.Metadata), &metadata)
 	}
 
+	if actor := supportActorFromContext(ctx, workspaceID); actor != nil && actor.UserID != derefString(msg.SenderUserID) {
+		log.BCCEmails = nil
+	}
 	return &model.SupportMessageEmailDetail{
 		ID:                   log.ID,
 		MessageID:            messageID,
@@ -396,7 +399,7 @@ func (s *SupportInboxService) GetMessageEmailDetail(ctx context.Context, workspa
 		DeliveredAt:          log.DeliveredAt,
 		OpenedAt:             log.OpenedAt,
 		BouncedAt:            log.BouncedAt,
-		ErrorMessage:         log.ErrorMessage,
+		ErrorMessage:         safeDeliveryError(log.Status, log.ErrorMessage),
 		CreatedAt:            log.CreatedAt,
 		ForwardedAttribution: forwardedAttributionFromMetadata(metadata),
 	}, nil
@@ -2035,6 +2038,25 @@ func (s *SupportInboxService) listConversationMessagesWith(ctx context.Context, 
 			hydrateEmailBodies(ctx, s.emailLogRepo, workspaceID, ticketID, messages)
 		}
 	}
+	// An authenticated viewer may only see the blind copies they sent.
+	if actor := supportActorFromContext(ctx, workspaceID); actor != nil {
+		for i := range messages {
+			msg := &messages[i]
+			if actor.UserID != "" && actor.UserID == derefString(msg.SenderUserID) {
+				continue
+			}
+			msg.EmailBCC = nil
+			if strings.Contains(msg.Metadata, "email_bcc") {
+				var meta map[string]any
+				if json.Unmarshal([]byte(msg.Metadata), &meta) == nil {
+					delete(meta, "email_bcc")
+					if encoded, err := json.Marshal(meta); err == nil {
+						msg.Metadata = string(encoded)
+					}
+				}
+			}
+		}
+	}
 	s.hydrateChannelDelivery(ctx, workspaceID, conv, messages)
 
 	return messages, nil
@@ -2077,9 +2099,8 @@ func hydrateEmailBodiesFromLogs(messages []model.SupportMessage, logs []model.Su
 			if mid == "" {
 				continue
 			}
-			// Prefer the first log encountered per message_id. Messages are
-			// usually 1:1 with logs, but MessageIDs can list several.
-			if _, exists := byMessageID[mid]; !exists {
+			// The latest delivery attempt agrees with the message-info query.
+			if prev := byMessageID[mid]; prev == nil || logs[i].CreatedAt.After(prev.CreatedAt) {
 				byMessageID[mid] = &logs[i]
 			}
 		}
@@ -2094,7 +2115,7 @@ func hydrateEmailBodiesFromLogs(messages []model.SupportMessage, logs []model.Su
 		// The thread already has the authored Content; the full email stays in its log.
 		if log.Direction == "outbound" {
 			messages[i].EmailDeliveryStatus = log.Status
-			messages[i].EmailDeliveryError = log.ErrorMessage
+			messages[i].EmailDeliveryError = safeDeliveryError(log.Status, log.ErrorMessage)
 			messages[i].EmailFrom = log.FromEmail
 			messages[i].EmailTo = log.ToEmail
 			messages[i].EmailReplyTo = log.ReplyTo
@@ -2293,6 +2314,15 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 
 	explicitEmail := req.DeliveryMode == model.SupportDeliveryEmailOnly || req.DeliveryMode == model.SupportDeliveryChatAndEmail
+	if !req.IsInternal && messageType == "reply" && (explicitEmail || slices.Contains(req.Channels, "email")) {
+		if err := checkReplyPolicy(ctx, s.messageRepo.DB(), deliveryConversation, req); err != nil {
+			return nil, err
+		}
+		req.CCEmails, req.BCCEmails, err = replyEnvelope(deliveryConversation, req)
+		if err != nil {
+			return nil, err
+		}
+	}
 	explicitDelay := 0
 	if explicitEmail {
 		explicitDelay, err = s.emailFallbackService.validateExplicitEmail(ctx, workspaceID, deliveryConversation)
@@ -2449,6 +2479,9 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 	msg.Metadata = mergeSupportMessageMetadata(msg.Metadata, req.Channels, req.CCEmails, req.BCCEmails)
 	msg.Metadata = withSupportDeliveryMode(msg.Metadata, req.DeliveryMode)
+	if explicitEmail || slices.Contains(req.Channels, "email") {
+		msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "email_audience", audienceVersion(deliveryConversation))
+	}
 	if source, ok := model.SlackSource(ctx); ok && senderType == "user" {
 		msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "via", "slack")
 		if source != "" {

@@ -9,6 +9,8 @@ export interface FailedSend {
   attachmentIds?: string[]
   /** Preserves the web-compatible AI assistance audit flag across retries. */
   aiAssisted?: boolean
+  emailAudience?: string
+  emailBlocked?: boolean
 }
 
 export type FailedSendsAction =

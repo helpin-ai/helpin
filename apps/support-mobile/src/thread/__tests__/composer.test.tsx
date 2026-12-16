@@ -431,3 +431,16 @@ test('keeps attachment IDs on a failed message and reuses them on retry', async 
   })
   expect(screen.queryByText('retry-send.pdf')).toBeNull()
 })
+
+test('never retries a failed email against a replacement recipient', async () => {
+  const mutateAsync = setupMutate(async () => { throw Object.assign(new Error('Email blocked'), { code: 'email_recipient_blocked' }) })
+  const composer = (customer_email: string) => <Composer workspaceId="ws-1" conversationId="conv-1" conversation={{ id: 'conv-1', customer_email }} />
+  const { rerender } = render(composer('old@example.com'))
+  fireEvent.change(screen.getByPlaceholderText('Reply…'), { target: { value: 'private' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+  await waitFor(() => expect(screen.getByText('Email blocked · private')).toBeDefined())
+  rerender(composer('new@example.com'))
+  expect(screen.getByText('Review recipients')).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(mutateAsync).toHaveBeenCalledTimes(1)
+})

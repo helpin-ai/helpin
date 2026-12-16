@@ -1,0 +1,76 @@
+import { createContext, useContext } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import { unwrap } from '@/lib/queryUtils';
+import { useAuthStore } from '@/stores/authStore';
+
+export type DeliveryEvent = {
+  id: string;
+  kind: string;
+  at: string;
+  reason?: string;
+  actor?: string;
+  address?: string;
+  conversation_id?: string;
+  source?: string;
+};
+export type EmailAddressState = {
+  address: string;
+  version: string;
+  blocked: boolean;
+  at?: string;
+  reason?: string;
+  bounce_count: number;
+  history?: DeliveryEvent[];
+  admin_only: boolean;
+  can_unblock: boolean;
+};
+export type EmailRecipient = {
+  address: string;
+  role: string;
+  status: string;
+  attempt: string;
+  can_resend: boolean;
+};
+export type MessageActivity = { recipients: EmailRecipient[]; history: DeliveryEvent[] };
+export type DeliveryView = {
+  addresses: Record<string, EmailAddressState>;
+  audience?: string;
+  unsent?: Record<
+    string,
+    { can_send: boolean; checking: boolean; blocked?: string[]; recipients?: string[] }
+  >;
+  messages?: Record<string, MessageActivity>;
+};
+export type DeliveryScope = { workspaceId: string; id: string; crm?: boolean };
+export const path = ({ id, crm }: DeliveryScope) =>
+  crm ? `/crm/contacts/${id}` : `/support/inbox/conversations/${id}`;
+export const query = (ws: string) => '?workspace_id=' + encodeURIComponent(ws);
+export const deliveryKey = (ws: string) => ['email-delivery', ws] as const;
+export function useEmailDelivery(scope: DeliveryScope) {
+  const user = useAuthStore((s) => s.user?.id);
+  const result = useQuery({
+    queryKey: [...deliveryKey(scope.workspaceId), user, path(scope)],
+    queryFn: async () =>
+      unwrap(await api.get<DeliveryView>(path(scope) + '/email-delivery' + query(scope.workspaceId))),
+    enabled: !!scope.id && !!scope.workspaceId && !!user,
+    staleTime: 5000,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 30000,
+  });
+  return result.isError ? undefined : result.data;
+}
+export const Context = createContext<DeliveryView | undefined>(undefined);
+export const useThreadDelivery = () => useContext(Context);
+export const lookupAddress = (view: DeliveryView | undefined, address?: string | null) =>
+  view?.addresses?.[address?.trim().toLowerCase() ?? ''];
+const reasons: Record<string, string> = {
+  hard_bounce: 'Hard bounce',
+  soft_bounce: 'Temporary bounce',
+  complaint: 'Spam complaint',
+  inactive: 'Provider block',
+  manual: 'Manual block',
+  legacy: 'Delivery blocked',
+};
+export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Email blocked';

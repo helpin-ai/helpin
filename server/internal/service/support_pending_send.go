@@ -74,6 +74,27 @@ func (s *SupportInboxService) QueueSupportSend(ctx context.Context, ws, conv, us
 	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte(ws+":"+conv+":"+user+":"+req.ClientMessageID)).String()
 	candidate := model.SupportPendingSend{ID: id, WorkspaceID: ws, ConversationID: conv, UserID: user, Request: string(raw), RequestHash: translationHash(string(raw)), RecipientEmail: recipient, TargetLanguage: target, Revision: options.Conversation.Revision, Status: "queued"}
 	db := s.messageRepo.DB().WithContext(ctx)
+	var existing int64
+	if err := db.Model(&model.SupportPendingSend{}).Where("id=? AND user_id=?", id, user).Count(&existing).Error; err != nil {
+		return nil, err
+	}
+	if existing == 0 {
+		expanded, e := mergedDeliveryConversation(ctx, s.conversationRepo, conversation)
+		if e != nil {
+			return nil, e
+		}
+		if e = checkReplyPolicy(ctx, db, expanded, req); e != nil {
+			return nil, e
+		}
+		if req.DeliveryMode == model.SupportDeliveryEmailOnly || req.DeliveryMode == model.SupportDeliveryChatAndEmail || (len(req.Channels) > 0 && supportChannelsIncludeEmail(req.Channels)) {
+			req.ExpectedAudience = audienceVersion(expanded)
+			frozen, e := json.Marshal(req)
+			if e != nil {
+				return nil, e
+			}
+			candidate.Request = string(frozen)
+		}
+	}
 	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&candidate).Error; err != nil {
 		return nil, err
 	}
@@ -158,6 +179,18 @@ func (s *SupportInboxService) RetrySupportSend(ctx context.Context, ws, conv, us
 		var req model.CreateMessageRequest
 		if err := json.Unmarshal([]byte(job.Request), &req); err != nil {
 			return err
+		}
+		if action != "dismiss" {
+			if job.RecipientEmail != strings.ToLower(strings.TrimSpace(derefString(conversation.CustomerEmail))) {
+				return ErrEmailAudienceChanged
+			}
+			expanded, e := mergedDeliveryConversation(ctx, s.conversationRepo.WithTx(tx), conversation)
+			if e != nil {
+				return e
+			}
+			if e = checkReplyPolicy(ctx, tx, expanded, req); e != nil {
+				return e
+			}
 		}
 		switch action {
 		case "original":
@@ -324,7 +357,7 @@ func (s *SupportInboxService) executePendingSupportSend(ctx context.Context, job
 	}
 	conversation, err := s.loadConversationAccessible(work, job.WorkspaceID, job.ConversationID)
 	if err != nil || conversation == nil || strings.ToLower(strings.TrimSpace(derefString(conversation.CustomerEmail))) != job.RecipientEmail {
-		fail("delivery")
+		fail("audience_changed")
 		return
 	}
 	var req model.CreateMessageRequest
@@ -338,7 +371,13 @@ func (s *SupportInboxService) executePendingSupportSend(ctx context.Context, job
 	msg, err := s.CreateConversationMessage(work, job.WorkspaceID, job.ConversationID, req, "user", &job.UserID, nil, nil)
 	if err != nil {
 		slog.WarnContext(ctx, "support pending reply could not be delivered", "send_id", job.ID, "conversation_id", job.ConversationID, "error", err)
-		if errors.Is(err, ErrSupportTranslation) || errors.Is(err, repository.ErrTranslationUnavailable) {
+		if errors.Is(err, ErrEmailRecipientBlocked) {
+			fail("recipient_blocked")
+		} else if errors.Is(err, ErrEmailAudienceChanged) {
+			fail("audience_changed")
+		} else if errors.Is(err, ErrDeliveryUnavailable) {
+			fail("configuration")
+		} else if errors.Is(err, ErrSupportTranslation) || errors.Is(err, repository.ErrTranslationUnavailable) {
 			fail("translation")
 		} else {
 			fail("delivery")

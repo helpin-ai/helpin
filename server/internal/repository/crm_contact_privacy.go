@@ -63,6 +63,11 @@ func (r *CRMContactRepository) DeleteAnonymizingSupport(ctx context.Context, wor
 			// when another contact shares that address.
 			if others == 0 {
 				linked = linked.Or("crm_contact_id IS NULL AND LOWER(TRIM(customer_email)) = ?", normalizedEmail)
+				for _, record := range []any{&model.SupportDeliveryEvent{}, &model.SupportEmailOperation{}} {
+					if err := tx.Where("workspace_id=? AND address=?", workspaceID, normalizedEmail).Delete(record).Error; err != nil {
+						return err
+					}
+				}
 			}
 		}
 		// The contact's provider identities (Telegram) bring all their conversations.

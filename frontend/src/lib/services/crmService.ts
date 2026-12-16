@@ -261,7 +261,7 @@ export const crmEmailService = {
       company_id?: string;
       deal_id?: string;
       search?: string;
-      scope?: 'all' | 'direct' | 'needs_reply';
+      scope?: 'all' | 'direct' | 'needs_reply' | 'support';
       sort?: 'newest' | 'oldest';
       page?: number;
       per_page?: number;
@@ -295,7 +295,7 @@ export const crmEmailService = {
   ) => api.get<CRMPaginatedResponse<CRMEmailMessage[]>>(`/crm/email/messages${qs(workspaceId)}${filterQuery(filters ?? {})}`),
   createMessage: (payload: CreateCRMEmailMessageRequest) => api.post<CRMEmailMessage>(`/crm/email/messages${qs(payload.workspace_id)}`, payload),
   listByContact: (workspaceId: string, contactId: string, page?: number) =>
-    api.get<CRMPaginatedResponse<CRMEmailMessage[]>>(`/crm/contacts/${contactId}/emails${qs(workspaceId)}&per_page=50${page ? `&page=${page}` : ''}`),
+    api.get<CRMPaginatedResponse<CRMEmailMessage[]> & { email_dates?: string[] }>(`/crm/contacts/${contactId}/emails${qs(workspaceId)}&per_page=50${page ? `&page=${page}` : ''}`),
   listByCompany: (workspaceId: string, companyId: string, page?: number) =>
     api.get<CRMPaginatedResponse<CRMEmailMessage[]>>(`/crm/companies/${companyId}/emails${qs(workspaceId)}&per_page=50${page ? `&page=${page}` : ''}`),
   listByDeal: (workspaceId: string, dealId: string, page?: number) =>
