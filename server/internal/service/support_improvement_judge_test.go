@@ -69,6 +69,8 @@ func TestImprovementMatchingRoutesOnlyUncertainJudgmentsToSol(t *testing.T) {
 		{"adjudicated", []string{vote("uncertain"), vote("different")}, []string{improvementFlash, improvementSol}, "unchanged", false},
 		{"insufficient", []string{vote("uncertain"), vote("uncertain")}, []string{improvementFlash, improvementSol}, "review", false},
 		{"bad alias", []string{strings.Replace(vote("same"), "c1", "another", 1), "{}"}, []string{improvementFlash, improvementFlash}, "review", true},
+		{"missing confidence", []string{strings.Replace(vote("same"), `"confidence":0.99,`, "", 1), vote("different")}, []string{improvementFlash, improvementFlash}, "unchanged", false},
+		{"null numeric field", []string{strings.Replace(vote("same"), "0.99", "null", 1), vote("different")}, []string{improvementFlash, improvementFlash}, "unchanged", false},
 		{"technical failure", nil, []string{improvementFlash}, "review", true},
 		{"malformed escalation", []string{vote("uncertain"), "null"}, []string{improvementFlash, improvementSol}, "review", true},
 	} {

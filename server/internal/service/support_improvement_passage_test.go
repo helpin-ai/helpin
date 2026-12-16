@@ -41,6 +41,13 @@ func TestImprovementClaimsRequireActualEvidence(t *testing.T) {
 		Published: "Owners can change the invoice address from billing settings.",
 		messages:  []improvementMessage{{Role: "customer", MessageID: "customer", Text: "How do I change the address?"}, {Role: "teammate", MessageID: "team", Text: "I did this for you once."}}}
 	run := func(result ImprovementExtraction) ImprovementExtraction {
+		for i := range result.Issues {
+			if result.Issues[i].SourceQuote == "" {
+				// The provider must send this field even when the persisted
+				// result can omit an empty quote.
+				result.Issues[i].SourceQuote = " "
+			}
+		}
 		raw, _ := json.Marshal(result)
 		p := &scriptedImprovementJudge{answers: []string{string(raw)}}
 		got, _, err := (improvementJudge{provider: p}).extract(context.Background(), row)

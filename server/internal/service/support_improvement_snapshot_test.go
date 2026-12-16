@@ -38,14 +38,36 @@ func TestImprovementSnapshotPinsAnalysisSegmentAndCitations(t *testing.T) {
 	if item.Hold != "" || len(item.messages) != 3 || len(item.Sources) != 1 || item.Sources[0].Question != "Where is my refund?" || item.Sources[0].Answer != "Please confirm the payment method." {
 		t.Fatal(item)
 	}
+	item.Issues = []ImprovementIssue{{MessageIDs: []string{"later", "start"}}, {MessageIDs: []string{"later", "reply", "old", "reopen"}}}
+	item.messages = append(item.messages, improvementMessage{thread: "other", MessageID: "old", Role: "customer", at: now})
+	observed, refs := arrivalEvidence(&item)
+	if len(refs) != 2 || refs[0].MessageID != "start" || refs[1].MessageID != "later" ||
+		refs[1].ConversationID != thread || !refs[1].CustomerAt.Equal(raw.Messages[2].CreatedAt) ||
+		observed != raw.Messages[2].CreatedAt.UnixMicro() || observed <= item.Sources[0].CustomerAt.UnixMicro() {
+		t.Fatalf("incorrect availability or citations: %v %v", observed, refs)
+	}
+	item.Issues = nil
+	if at, refs := arrivalEvidence(&item); at != item.Sources[0].CustomerAt.UnixMicro() || len(refs) > 0 {
+		t.Fatal("an unanalyzed request must retain its source time without synthetic citations")
+	}
 	raw.Messages[2].ID = "replaced"
 	next := buildImprovementSnapshot(raw).items[0]
 	if next.Version == item.Version {
 		t.Fatal("replacement with same wording retained stale citations")
 	}
 	raw.Messages[1].ID = "deleted"
-	if buildImprovementSnapshot(raw).items[0].Hold == "" {
-		t.Fatal("deleted anchor selected a different exchange")
+	missing := buildImprovementSnapshot(raw).items[0]
+	if missing.Hold == "" || len(missing.Sources) != 1 || missing.Sources[0].ConversationID != thread ||
+		!strings.Contains(missing.Sources[0].Warning, "first message") || missing.Sources[0].Question != "" || len(missing.messages) != 0 {
+		t.Fatal("deleted anchor lost the authorized link or selected a different exchange")
+	}
+	raw.Messages[1].ID = "start"
+	raw.Messages[4].CreatedAt = now.Add(time.Hour)
+	// Keep the fixture in the repository's chronological order.
+	raw.Messages[4], raw.Messages[5] = raw.Messages[5], raw.Messages[4]
+	unavailable := buildImprovementSnapshot(raw).items[0]
+	if unavailable.Hold == "" || len(unavailable.Sources) != 1 || !strings.Contains(unavailable.Sources[0].Warning, "last message") || len(unavailable.messages) != 0 {
+		t.Fatal("a later turn entered the earlier request")
 	}
 }
 
@@ -54,7 +76,7 @@ func TestImprovementExtractionRequiresActualCustomerEvidence(t *testing.T) {
 		{MessageID: "private-customer-id", Role: "customer", Channel: "web", Text: "Stop renewal and request a refund."},
 		{MessageID: "private-team-id", Role: "teammate", Text: "Confirm who purchased it."},
 	}}
-	result := `{"status":"issues","reason":"Two decisions","issues":[{"request":"Stop renewal","failure":"Missing instructions","response":"","diagnosis":"missing_guidance","change":"Explain the renewal setting","conditions":"","unknowns":"","messages":["m1"]},{"request":"Return payment","failure":"Unknown eligibility","response":"","diagnosis":"policy","change":"Confirm eligibility","conditions":"","unknowns":"Purchase channel","messages":["m1"]}]}`
+	result := `{"status":"issues","reason":"Two decisions","issues":[{"request":"Stop renewal","failure":"Missing instructions","response":"","diagnosis":"missing_guidance","change":"Explain the renewal setting","conditions":"","unknowns":"","source_quote":"","messages":["m1"]},{"request":"Return payment","failure":"Unknown eligibility","response":"","diagnosis":"policy","change":"Confirm eligibility","conditions":"","unknowns":"Purchase channel","source_quote":"","messages":["m1"]}]}`
 	for _, ref := range []string{"m1", "m2", "m9"} {
 		response := strings.ReplaceAll(result, "m1", ref)
 		provider := &scriptedImprovementJudge{answers: []string{response, response}}

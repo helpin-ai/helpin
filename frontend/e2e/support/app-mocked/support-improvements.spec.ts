@@ -295,6 +295,7 @@ test('replay reads are free, budgeted checks are explicit and a reload does not 
           json: {
             kind: 'compare',
             id: item.id,
+            fingerprint: q.fingerprint,
             usage: [{ charged_microusd: 567, model: 'fake' }],
           },
         })
@@ -321,6 +322,18 @@ test('replay reads are free, budgeted checks are explicit and a reload does not 
               id: item.id,
               title: item.title,
               facts: { request: 'Seat unavailable' },
+              citations: [
+                {
+                  conversation_id: 'conv-1',
+                  message_id: 'one',
+                  customer_at: '2026-10-10T12:00:00Z',
+                },
+                {
+                  conversation_id: 'conv-1',
+                  message_id: 'two',
+                  customer_at: '2026-10-11T12:00:00Z',
+                },
+              ],
               sources: [
                 {
                   conversation_id: 'conv-1',
@@ -380,6 +393,13 @@ test('replay reads are free, budgeted checks are explicit and a reload does not 
   await page.goto(path + '?replay=1')
   const run = page.getByRole('button', { name: 'Run 1 check' })
   await expect(run).toBeEnabled()
+  await page
+    .locator('summary')
+    .filter({ hasText: 'Conversation #15' })
+    .click({ position: { x: 5, y: 8 } })
+  await expect(
+    page.getByText('Based on 2 customer messages', { exact: false }),
+  ).toBeVisible()
   const before = reads
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect.poll(() => reads).toBeGreaterThan(before)
@@ -547,4 +567,110 @@ test('reviewing a split keeps the original link and separate permissions for eac
       budget_microusd: 100000,
     },
   ])
+})
+
+test('an interrupted batch keeps the receipt visible and refresh only reads saved work', async ({
+  page,
+}) => {
+  await installSupportAppMocks(page, { improvementsReviewer: true })
+  let posted = 0
+  let offline = false
+  const analyses = ['first', 'second'].map((source_id) => ({
+    source_id,
+    fingerprint: 'v-' + source_id,
+  }))
+  await page.route(
+    (url) => url.pathname.startsWith('/api/support/improvements'),
+    (route) => {
+      if (route.request().method() === 'POST') {
+        posted++
+        if (posted === 2) {
+          offline = true
+          return route.abort('failed')
+        }
+        return route.fulfill({
+          json: {
+            kind: 'analyze',
+            id: 'first',
+            fingerprint: 'v-first',
+            usage: [{ charged_microusd: 230 }],
+          },
+        })
+      }
+      if (offline)
+        return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      return route.fulfill({
+        json: {
+          revision: 'v1',
+          policy: 'private',
+          captured_at: item.first_seen_at,
+          baseline: {
+            open: 2,
+            visible: 2,
+            following: 0,
+            drafts: 0,
+            evidence: 2,
+            conversations: 2,
+            known_customers: 2,
+            queue: { pending: 0, eligible: 0, stale: 0, retried: 0 },
+          },
+          items: analyses.map((q) => ({
+            id: q.source_id,
+            title: 'Review ' + q.source_id,
+            facts: { request: 'Test ' + q.source_id },
+          })),
+          analyses,
+          comparisons: [],
+          arrivals: [],
+          attachment_report: { attached: 0, pending: 0, mapping: [] },
+          results: posted
+            ? [
+                {
+                  kind: 'analyze',
+                  id: 'first',
+                  fingerprint: 'v-first',
+                  cached: true,
+                },
+              ]
+            : [],
+          report: {
+            remaining: 2,
+            combined: 0,
+            excluded: 0,
+            pending: 0,
+            unresolved: 0,
+            mapping: analyses.map((q) => ({
+              id: q.source_id,
+              target: q.source_id,
+              outcome: 'unchanged',
+              conversations: 1,
+            })),
+          },
+        },
+      })
+    },
+  )
+  await page.goto(path + '?replay=1')
+  await page
+    .getByRole('combobox', { name: 'Check', exact: true })
+    .selectOption('analyze')
+  await page.getByLabel('Number of checks').fill('2')
+  await page.getByRole('button', { name: 'Run 2 checks' }).click()
+  await expect(
+    page.getByText('Refresh to see saved checks.', { exact: false }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/1 checked · \$0.0002 used.*interrupted/),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Download private report' }),
+  ).toBeDisabled()
+  await expect(page.getByText('Review first', { exact: true })).toHaveCount(0)
+  expect(posted).toBe(2)
+  offline = false
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(page.getByText('1 available', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Usage limit (USD)')).toHaveValue('')
+  await expect(page.getByRole('button', { name: 'Run 1 check' })).toBeDisabled()
+  expect(posted).toBe(2)
 })

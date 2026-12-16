@@ -158,20 +158,7 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 	for i := range items {
 		it := &items[i]
 		row := run.byID[it.ID]
-		for _, source := range row.Sources {
-			if source.CustomerAt != nil {
-				it.Observed = max(it.Observed, source.CustomerAt.UnixMicro())
-			}
-		}
-		// A correction can rely on several turns of a single conversation.
-		// It is unavailable to other requests until the last cited turn.
-		for _, issue := range row.Issues {
-			for _, m := range row.messages {
-				if m.Role == "customer" && !m.at.IsZero() && slices.Contains(issue.MessageIDs, m.MessageID) {
-					it.Observed = max(it.Observed, m.at.UnixMicro())
-				}
-			}
-		}
+		it.Observed, row.Citations = arrivalEvidence(row)
 		if it.Observed == 0 {
 			it.Hold = "No customer message time"
 		}
@@ -179,6 +166,37 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 	}
 	run.arrivals, err = improvement.NewIndex(items, snap.blocked)
 	return run, err
+}
+
+// Include the timestamps that actually determine availability in the private
+// report. An observation can depend on a later clarification even when the
+// representative question came first. Never return the raw transcript.
+func arrivalEvidence(row *ImprovementPreviewItem) (int64, []ImprovementCitation) {
+	var observed int64
+	for _, source := range row.Sources {
+		if source.CustomerAt != nil {
+			observed = max(observed, source.CustomerAt.UnixMicro())
+		}
+	}
+	var citations []ImprovementCitation
+	if len(row.Issues) == 0 {
+		return observed, nil
+	}
+	cited := make(map[string]bool)
+	for _, issue := range row.Issues {
+		for _, id := range issue.MessageIDs {
+			cited[id] = true
+		}
+	}
+	for _, m := range row.messages {
+		if m.Role != "customer" || m.at.IsZero() || !cited[m.MessageID] || !slices.Contains(row.Conversations, m.thread) {
+			continue
+		}
+		delete(cited, m.MessageID)
+		observed = max(observed, m.at.UnixMicro())
+		citations = append(citations, ImprovementCitation{ConversationID: m.thread, MessageID: m.MessageID, CustomerAt: m.at})
+	}
+	return observed, citations
 }
 
 // Preview never starts a model, creates a draft or touches shared evidence.

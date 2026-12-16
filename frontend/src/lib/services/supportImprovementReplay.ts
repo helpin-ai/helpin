@@ -22,6 +22,7 @@ type Source = {
   message_id?: string
   customer_at?: string
   channel: string
+  warning?: string
   question?: string
   ai_answer?: string
   answer?: string
@@ -45,6 +46,7 @@ export type PreviewItem = {
     unknowns?: string
   }
   sources?: Source[]
+  citations?: { conversation_id: string; message_id: string; customer_at: string }[]
   documents?: string[]
   evidence?: string[]
   drafts?: number

@@ -43,6 +43,9 @@ export default function ImprovementReplay({
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    // Surface a failed refresh promptly, including an offline refetch after
+    // a paid check. Reconnecting must never resume a paid loop on its own.
+    networkMode: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
@@ -65,15 +68,17 @@ export default function ImprovementReplay({
   const data = snapshot.data
   const allJobs = data ? previewJobs(data, kind) : []
   const jobs = focused ? allJobs.filter((q) => q.source_id === focused) : allJobs
-  const count = Math.min(jobs.length, Math.floor(Number(limit)))
+  const requested = focused ? 1 : Number(limit)
+  const count = Math.min(jobs.length, Math.floor(requested))
   const ceiling = Math.floor(Number(budget) * 1_000_000)
   const allowed =
     canRun &&
     !running &&
     !snapshot.isFetching &&
     !snapshot.isError &&
+    Number.isInteger(requested) &&
+    requested <= 2500 &&
     count > 0 &&
-    count <= 2500 &&
     ceiling >= 10000 &&
     ceiling <= 100_000_000
   async function run() {
@@ -104,7 +109,12 @@ export default function ImprovementReplay({
         }
         const result = await checkImprovement(wsId, kind, q, ceiling - spent)
         if (!mounted.current) return
-        if (result.kind !== kind || result.id !== q.source_id) {
+        if (
+          result.kind !== kind ||
+          result.id !== q.source_id ||
+          !result.fingerprint ||
+          (kind !== 'baseline' && result.fingerprint !== q.fingerprint)
+        ) {
           problem = 'Unexpected receipt. Checks paused. Only confirmed usage is shown.'
           break
         }
@@ -119,16 +129,25 @@ export default function ImprovementReplay({
         }
         setMessage(status(false))
       }
-    } catch (error) {
-      problem = error instanceof Error ? error.message : 'Could not finish the check.'
-      problem += ' Only confirmed usage is shown.'
+    } catch {
+      problem = 'The check was interrupted. Only confirmed usage is shown.'
     } finally {
       if (mounted.current) {
+        const confirmed = `${status(true)}.`
+        setMessage(`${confirmed} ${problem}`)
         const current = await snapshot.refetch()
-        if (current.data && current.data.revision !== data.revision)
-          problem += ' The source data changed. Review the refreshed snapshot.'
-        setMessage(`${status(true)}. ${problem}`)
-        setRunning(false)
+        if (mounted.current) {
+          if (current.isSuccess && current.data.revision !== data.revision)
+            problem += ' The source data changed. Review the refreshed snapshot.'
+          if (current.isError || problem) {
+            // The final receipt can have been saved after a disconnect.
+            // Never leave the original batch allowance armed on a retry.
+            setBudget('')
+            problem += ' Enter a new usage limit to run more checks.'
+          }
+          setMessage(`${confirmed} ${problem.trim()}`)
+          setRunning(false)
+        }
       }
     }
   }
@@ -170,7 +189,13 @@ export default function ImprovementReplay({
         </header>
         {snapshot.isLoading && <p role="status">Reading accessible conversations…</p>}
         {snapshot.isError && (
-          <p role="alert">Couldn’t load the latest snapshot. Refresh to try again.</p>
+          <div className="space-y-2">
+            {message && <p role="status">{message}</p>}
+            <p role="alert">
+              Couldn’t load the latest snapshot. Refresh to see saved checks. Refreshing won’t
+              run any checks.
+            </p>
+          </div>
         )}
         {data && !snapshot.isError && (
           <>
@@ -271,8 +296,8 @@ export default function ImprovementReplay({
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Checks use the workspace’s AI allowance. Results are reused for 48 hours while
-                  the evidence stays the same.
+                  The usage limit applies to this run. Checks use the workspace’s AI allowance.
+                  Successful results are reused for 48 hours while the evidence stays the same.
                 </p>
                 {message && (
                   <p role="status" className="text-sm">
@@ -656,33 +681,45 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
           {item.issues[0].source_quote}
         </blockquote>
       )}
-      {item.sources?.map((s) => (
-        <details key={s.conversation_id} className="text-muted-foreground">
-          <summary className="cursor-pointer">
-            <RecordLink href={`/w/${slug}/support/${s.conversation_id}`}>
-              Conversation #{s.display_id}
-            </RecordLink>
-            {s.customer_at && <> · {new Date(s.customer_at).toLocaleDateString()}</>}
-          </summary>
-          <div className="my-2 space-y-2 border-l-2 pl-3">
-            {s.question && (
-              <p>
-                <strong>Customer</strong> {s.question}
-              </p>
-            )}
-            {s.ai_answer && (
-              <p>
-                <strong>AI</strong> {s.ai_answer}
-              </p>
-            )}
-            {s.answer && (
-              <p>
-                <strong>Teammate</strong> {s.answer}
-              </p>
-            )}
-          </div>
-        </details>
-      ))}
+      {item.sources?.map((s) => {
+        const cited =
+          item.citations?.filter((c) => c.conversation_id === s.conversation_id) ?? []
+        const last = Math.max(...cited.map((c) => Date.parse(c.customer_at)))
+        return (
+          <details key={s.conversation_id} className="text-muted-foreground">
+            <summary className="cursor-pointer">
+              <RecordLink href={`/w/${slug}/support/${s.conversation_id}`}>
+                Conversation #{s.display_id}
+              </RecordLink>
+              {s.customer_at && <> · {new Date(s.customer_at).toLocaleDateString()}</>}
+            </summary>
+            <div className="my-2 space-y-2 border-l-2 pl-3">
+              {s.warning && <p>{s.warning}</p>}
+              {cited.length > 1 && Number.isFinite(last) && (
+                <p className="text-xs">
+                  Based on {cited.length} customer messages through{' '}
+                  {new Date(last).toLocaleString()}.
+                </p>
+              )}
+              {s.question && (
+                <p>
+                  <strong>Customer</strong> {s.question}
+                </p>
+              )}
+              {s.ai_answer && (
+                <p>
+                  <strong>AI</strong> {s.ai_answer}
+                </p>
+              )}
+              {s.answer && (
+                <p>
+                  <strong>Teammate</strong> {s.answer}
+                </p>
+              )}
+            </div>
+          </details>
+        )
+      })}
     </div>
   )
 }
