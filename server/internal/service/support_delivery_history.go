@@ -316,6 +316,15 @@ type UnblockEmailRequest struct {
 	Key      string `json:"idempotency_key"`
 }
 
+// Refresh the lease even on a retry. GORM's UpdateAll omits columns with
+// database defaults, including updated_at on a previously failed operation.
+func claimDeliveryRecovery(tx *gorm.DB, op *model.SupportEmailOperation) error {
+	return tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"actor_id", "request_id", "conversation_id", "state", "updated_at"}),
+	}).Create(op).Error
+}
+
 // Workspace and platform actions may target the same hard bounce. Both claim
 // under the routing lock, then release it before any provider I/O.
 func rejectPendingRecovery(db *gorm.DB, kind, ws, version string) error {
@@ -402,7 +411,7 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		}
 		b = st.block
 		op.ProviderID = b.ProviderID
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&op).Error
+		return claimDeliveryRecovery(tx, &op)
 	})
 	if err != nil || complete {
 		return err
@@ -499,7 +508,13 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		if res.Error != nil || res.RowsAffected != 1 {
 			return ErrDeliveryUnavailable
 		}
-		return tx.Create(&model.SupportDeliveryEvent{ID: op.ID, WorkspaceID: ws, Address: b.Address, ConversationID: b.ConversationID, LogID: b.LogID, Kind: "unblocked", Reason: b.Reason, ActorID: actor.UserID, ActorName: user.FullName, Source: source, OccurredAt: time.Now().UTC()}).Error
+		// Compare the override with CRM timestamps using the same clock and precision.
+		unblockedAt := time.Now().UTC()
+		return tx.Create(&model.SupportDeliveryEvent{
+			ID: op.ID, WorkspaceID: ws, Address: b.Address, ConversationID: b.ConversationID, LogID: b.LogID,
+			Kind: "unblocked", Reason: b.Reason, ActorID: actor.UserID, ActorName: user.FullName, Source: source,
+			OccurredAt: unblockedAt, CreatedAt: unblockedAt,
+		}).Error
 	})
 	finalized = err == nil
 	if finalized && b.LogID != "" {

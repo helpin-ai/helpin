@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { unwrap } from '@/lib/queryUtils';
 import { useAuthStore } from '@/stores/authStore';
 
-export type DeliveryEvent = {
+type DeliveryEvent = {
   id: string;
   kind: string;
   at: string;

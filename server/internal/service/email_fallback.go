@@ -4419,13 +4419,6 @@ func (s *EmailFallbackService) publishMessageUpdated(workspaceID, conversationID
 	})
 }
 
-func lastString(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-	return strings.TrimSpace(values[len(values)-1])
-}
-
 func uniqueEmailFallbackStrings(values []string) []string {
 	if len(values) == 0 {
 		return nil

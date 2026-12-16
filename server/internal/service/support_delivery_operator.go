@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/helpin-ai/helpin/server/internal/email"
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -168,7 +167,7 @@ func (s *EmailFallbackService) ReactivateAdminBounce(ctx context.Context, eventI
 		if err := checkAdminBounce(tx, target, &op); err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&op).Error
+		return claimDeliveryRecovery(tx, &op)
 	})
 	if err != nil {
 		return err

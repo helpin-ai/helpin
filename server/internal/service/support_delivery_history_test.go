@@ -181,7 +181,7 @@ func (deliveryTestMember) GetTeamMemberships(context.Context, string) ([]authori
 }
 
 func TestSupportDeliveryRecoveryTargetAndCRM(t *testing.T) {
-	for _, scenario := range []string{"workspace unblock", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
+	for _, scenario := range []string{"workspace unblock", "retry expired claim", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
 		t.Run(scenario, func(t *testing.T) { testSupportDeliveryRecovery(t, scenario) })
 	}
 }
@@ -302,6 +302,15 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 	}
 	if env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, *c.CustomerEmail) == nil || checks != 0 {
 		t.Fatal("accepted mismatched operator confirmation")
+	}
+	if scenario == "retry expired claim" {
+		prior := model.SupportEmailOperation{
+			ID: deliveryID("unblock", ws, blocked.Version), WorkspaceID: ws, Address: cc, ParentID: blocked.Version,
+			Kind: "unblock", State: "checking", RequestID: uuid.NewString(), UpdatedAt: time.Now().UTC().Add(-time.Hour),
+		}
+		if err := db.Create(&prior).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	if scenario == "unlinked receipt" {
 		if err := db.Model(&rows[0]).Update("email_log_id", nil).Error; err != nil {

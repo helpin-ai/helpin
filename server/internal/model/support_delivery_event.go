@@ -19,8 +19,8 @@ type SupportDeliveryEvent struct {
 	ActorID        string
 	ActorName      string
 	Source         string
-	OccurredAt     time.Time `gorm:"index:idx_delivery_address,priority:3"`
-	CreatedAt      time.Time
+	OccurredAt     time.Time `gorm:"not null;index:idx_delivery_address,priority:3"`
+	CreatedAt      time.Time `gorm:"not null;default:now();autoCreateTime"`
 }
 
 // SupportEmailOperation also serves as the durable claim. An uncertain provider
@@ -37,6 +37,6 @@ type SupportEmailOperation struct {
 	Kind           string
 	State          string `gorm:"index"`
 	ProviderID     string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	CreatedAt      time.Time `gorm:"not null;default:now();autoCreateTime"`
+	UpdatedAt      time.Time `gorm:"not null;default:now();autoUpdateTime"`
 }
