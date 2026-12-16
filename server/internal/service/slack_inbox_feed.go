@@ -369,9 +369,7 @@ func feedOpenButton(threadID, link string) map[string]any {
 
 func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (string, []any, error) {
 	c, t := f.conv, f.thread
-	title, header := f.ticketHeader(s.channels.now())
 	var owner string
-	assignment := "Unassigned"
 	if c.AssignedUserID != nil {
 		u, err := s.channels.inbox.userRepo.GetByID(ctx, *c.AssignedUserID)
 		if err != nil {
@@ -381,32 +379,13 @@ func (s *SlackService) renderFeedCard(ctx context.Context, f *feedContext) (stri
 			owner = feedOneLine(u.FullName)
 		}
 	}
-	if owner != "" {
-		assignment = "Assigned to " + truncate(owner, 80)
+	title, header := f.ticketHeader(s.channels.now(), owner)
+	details, sender, err := s.ticketDetails(ctx, f)
+	if err != nil {
+		return "", nil, err
 	}
-	mailbox := firstNonEmptyString(feedOneLine(derefString(c.MailboxName)), "Shared Inbox")
-	routing := assignment + " - " + truncate(mailbox, 80)
-	var labels []string
-	switch c.Priority {
-	case "urgent":
-		labels = append(labels, "🔴 Urgent")
-	case "high":
-		labels = append(labels, "🟠 High")
-	}
-	metadata := []any{slackText(routing)}
-	fallback := title + "\n" + routing
-	if len(labels) > 0 {
-		metadata = append(metadata, map[string]any{"type": "mrkdwn", "text": "*" + strings.Join(labels, "* · *") + "*", "verbatim": true})
-		fallback += " · " + strings.Join(labels, " · ")
-	}
-	blocks := []any{header, map[string]any{"type": "context", "elements": metadata}}
-	if subject := truncate(feedOneLine(c.Subject), 80); subject != "" {
-		blocks = append(blocks, feedRichText("rich_text_section",
-			map[string]any{"type": "text", "text": "Subject: ", "style": map[string]bool{"bold": true}},
-			map[string]string{"type": "text", "text": subject},
-		))
-		fallback += "\nSubject: " + subject
-	}
+	fallback := title + "\n" + details
+	blocks := []any{header, sender}
 	original, excerpt, err := s.feedOriginalMessage(ctx, f)
 	if err != nil {
 		return "", nil, err

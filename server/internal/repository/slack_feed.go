@@ -128,6 +128,13 @@ func (r *SlackRepository) FeedReplyOrigin(ctx context.Context, workspace, conver
 	return origin.Channel, origin.ID, err
 }
 
+func (r *SlackRepository) FeedCompanyName(ctx context.Context, workspace, id string) (string, error) {
+	var company model.CRMCompany
+	err := r.db.WithContext(ctx).Select("name").Where("workspace_id = ? AND id = ?", workspace, id).
+		Limit(1).Find(&company).Error
+	return company.Name, err
+}
+
 func (r *SlackRepository) FeedPreview(ctx context.Context, workspace, conv string) (*model.SupportMessage, string, error) {
 	var first struct {
 		model.SupportMessage

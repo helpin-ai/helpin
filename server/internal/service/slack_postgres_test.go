@@ -955,15 +955,16 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	resolvedUpdate := updates[len(updates)-1]
 	resolvedBlocks := resolvedUpdate["blocks"].([]any)
 	link := "https://helpin.example/w/ops-" + f.workspace[:8] + "/support/" + conv
-	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) != 6 || !strings.HasPrefix(resolvedUpdate["text"].(string), "✅ Resolved · #88 · Visitor\n") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
+	if resolvedUpdate["ts"] != trow.RootTS || len(resolvedBlocks) != 5 || !strings.HasPrefix(resolvedUpdate["text"].(string), "🟢 Resolved · #88 · Billing · ") || !strings.Contains(fmt.Sprint(resolvedBlocks), "Checkout failed.") || !strings.HasSuffix(resolvedUpdate["text"].(string), link) {
 		t.Fatalf("expected compact summary on original thread: %+v", resolvedUpdate)
 	}
 	header := resolvedBlocks[0].(map[string]any)
-	if header["type"] != "context" || header["elements"].([]any)[0].(map[string]any)["text"] != "*✅ Resolved* · <"+link+"|#88> ·" {
+	ticket := header["elements"].([]any)[0].(map[string]any)["elements"].([]any)[2].(map[string]any)
+	if header["type"] != "rich_text" || ticket["url"] != link || ticket["text"] != "#88" || ticket["style"].(map[string]any)["bold"] != true {
 		t.Fatalf("incorrect resolved card title: %+v", header)
 	}
-	if !strings.Contains(fmt.Sprint(resolvedBlocks[1]), " - Billing") || !strings.Contains(fmt.Sprint(resolvedBlocks[2]), "Checkout issue") {
-		t.Fatalf("expected the assignment and inbox before the subject: %+v", resolvedBlocks)
+	if !strings.Contains(resolvedUpdate["text"].(string), "\nFrom: Visitor\nSubject: Checkout issue") || !strings.Contains(fmt.Sprint(resolvedBlocks[1]), "Checkout issue") {
+		t.Fatalf("expected sender above the subject: %+v", resolvedBlocks)
 	}
 	actions := resolvedBlocks[len(resolvedBlocks)-1].(map[string]any)
 	controls := actions["elements"].([]any)
@@ -980,7 +981,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 		}
 	}
 	deliver(nil)
-	if len(reactionCalls) != 0 || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "✅ Resolved") {
+	if len(reactionCalls) != 0 || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "🟢 Resolved") {
 		t.Fatalf("resolve or replay: calls=%v, card=%v", reactionCalls, updates[len(updates)-1]["blocks"])
 	}
 	setStatus("open")
@@ -989,7 +990,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 		t.Fatalf("expected full card on the reopened thread: %+v", reopened)
 	}
 	deliver(nil)
-	if len(reactionCalls) != 0 || strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "✅ Resolved") {
+	if len(reactionCalls) != 0 || strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "🟢 Resolved") {
 		t.Fatalf("reopen or replay: calls=%v, card=%v", reactionCalls, updates[len(updates)-1]["blocks"])
 	}
 	// Older releases recorded the root timestamp when Helpin added a check mark.
@@ -998,7 +999,7 @@ func TestSlackInboxFeedPostgres(t *testing.T) {
 	}
 	setStatus("resolved")
 	deliver(nil)
-	if !slices.Equal(reactionCalls, []string{"/reactions.remove"}) || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "✅ Resolved") {
+	if !slices.Equal(reactionCalls, []string{"/reactions.remove"}) || !strings.Contains(fmt.Sprint(updates[len(updates)-1]["blocks"]), "🟢 Resolved") {
 		t.Fatalf("legacy check mark: calls=%v, card=%v", reactionCalls, updates[len(updates)-1]["blocks"])
 	}
 	// "adding" means Slack may have applied the reaction before the worker stopped.
@@ -1294,7 +1295,7 @@ func testSlackFeedTriage(t *testing.T, f *outboxFixture, conv, box string, threa
 	submit("feed_status", "waiting_on_customer")
 	click("feed_resolve", thread.ID+":waiting_on_customer")
 	deliver(nil)
-	if !strings.Contains(fmt.Sprint(lastUpdate()["blocks"]), "✅ Resolved") {
+	if !strings.Contains(fmt.Sprint(lastUpdate()["blocks"]), "🟢 Resolved") {
 		t.Fatalf("resolve failed: %+v", lastView())
 	}
 	click("feed_more", "feed_status")
