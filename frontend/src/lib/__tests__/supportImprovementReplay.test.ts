@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { previewJobs, type ReplaySnapshot } from '../services/supportImprovementReplay'
+import {
+  previewJobs,
+  previewStep,
+  type CheckResult,
+  type ReplaySnapshot,
+} from '../services/supportImprovementReplay'
 
 vi.mock('../api', () => ({ api: {} }))
 
@@ -77,5 +82,42 @@ describe('private improvement checks', () => {
       results: [{ kind: 'attach', id: 'b', fingerprint: 'hash-b', error: 'schema' }],
     }
     expect(previewJobs(deferred, 'attach')).toEqual([])
+  })
+})
+
+describe('bounded private checks', () => {
+  const receipt = {
+    operation: 'analysis',
+    model: 'example',
+    input_tokens: 17,
+    output_tokens: 7,
+    latency_ms: 10,
+    charged_microusd: 420,
+  }
+  const check: CheckResult = { kind: 'analyze', id: 'a', fingerprint: 'hash', usage: [receipt] }
+  it('counts both attempts and keeps going after isolated validation failures', () => {
+    const bad = { ...check, error: 'schema', usage: [receipt, receipt] }
+    expect(previewStep(bad)).toEqual({ spent: 840, consecutive: 1, problem: '' })
+    expect(previewStep(bad, 2).problem).toContain('paused')
+    expect(previewStep(check, 2).consecutive).toBe(0)
+    expect(previewStep({ ...check, cached: true }).spent).toBe(0)
+  })
+  it('pauses immediately on billing or provider errors and missing receipts', () => {
+    for (const error of [
+      'budget',
+      'provider_404',
+      'interrupted',
+      'provider_credits',
+      'timeout',
+    ]) {
+      expect(previewStep({ ...check, error }).problem).not.toBe('')
+    }
+    for (const usage of [
+      [],
+      [{ ...receipt, unsettled: true }],
+      [{ ...receipt, charged_microusd: -1 }],
+    ]) {
+      expect(previewStep({ ...check, usage }).problem).toContain('verified')
+    }
   })
 })

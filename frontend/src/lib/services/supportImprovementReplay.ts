@@ -97,6 +97,7 @@ export type ReplaySnapshot = {
     conversations: number
     known_customers: number
     repeat_analyses: number
+    withheld?: { spam: number; merged: number; missing: number }
     other_signals: number
     singletons: number
     drafts: number
@@ -116,7 +117,12 @@ export type ReplaySnapshot = {
   comparisons: ReplayQuery[] | null
   results: CheckResult[]
   arrivals: ReplayQuery[] | null
-  attachment_report: { attached: number; pending: number; mapping: ReplayMapping[] | null }
+  attachment_report: {
+    attached: number
+    pending: number
+    unresolved?: number
+    mapping: ReplayMapping[] | null
+  }
   report: {
     remaining: number
     combined: number
@@ -126,6 +132,32 @@ export type ReplaySnapshot = {
     unresolved: number
     excluded: number
     mapping: ReplayMapping[] | null
+  }
+}
+
+// Keep isolated evidence failures in the report. Pause on recurring invalid
+// answers or any error that could affect the next request or its cost.
+export function previewStep(result: CheckResult, consecutive = 0) {
+  const calls = result.usage ?? []
+  const spent = result.cached ? 0 : calls.reduce((sum, u) => sum + u.charged_microusd, 0)
+  const uncertain =
+    (!result.cached && !result.error && !calls.length) ||
+    calls.some(
+      (u) => u.unsettled || !Number.isSafeInteger(u.charged_microusd) || u.charged_microusd < 0,
+    )
+  let problem = ''
+  if (uncertain) problem = 'Usage could not be verified. Checks paused.'
+  else if (result.error === 'budget') problem = 'The next call would exceed this limit.'
+  else if (
+    result.error &&
+    (!['schema', 'input_limit', 'missing_source'].includes(result.error) || consecutive >= 2)
+  ) {
+    problem = `Checks paused after a deferred check (${result.error}).`
+  }
+  return {
+    spent: Number.isSafeInteger(spent) && spent >= 0 ? spent : 0,
+    consecutive: result.error ? consecutive + 1 : 0,
+    problem,
   }
 }
 

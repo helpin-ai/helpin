@@ -174,6 +174,20 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	if after := preview(); after.Baseline.Open != 1 || after.Report.Combined != 0 {
 		t.Fatalf("unavailable source leaked: %+v", after.Baseline)
 	}
+	if counts := preview().Baseline.Withheld; counts == nil || counts.Spam != 1 || counts.Merged != 0 || counts.Missing != 0 {
+		t.Fatalf("withheld rows must be accounted for once: %+v", counts)
+	}
+	member := a
+	member.Role = model.RoleMember
+	if memberReport, err := replay.Preview(ctx, member); err != nil || memberReport.Baseline.Withheld != nil {
+		t.Fatalf("restricted reviewer must not learn hidden counts: %v", err)
+	}
+	if err := db.Exec("UPDATE support_conversations SET merged_into_id=? WHERE workspace_id=? AND id=?", threads[1], ws, threads[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	if counts := preview().Baseline.Withheld; counts == nil || counts.Spam != 0 || counts.Merged != 1 {
+		t.Fatalf("merged and spam counted twice: %+v", counts)
+	}
 	if len(fake.requests) != 2 {
 		t.Fatal("stale comparisons triggered completion")
 	}

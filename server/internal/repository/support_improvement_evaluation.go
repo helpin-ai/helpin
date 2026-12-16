@@ -64,7 +64,10 @@ func (r *SupportCoverageRepository) SaveEvaluation(ctx context.Context, a author
 		// A reviewer can retry immediately with a larger ceiling. This check
 		// made no decision, so it must not suppress the job on the next read.
 		change["expires_at"] = now
-	} else if failure != "" {
+	} else if failure != "" && failure != "schema" && failure != "input_limit" && failure != "missing_source" {
+		// Keep deterministic contract failures visible for the snapshot's
+		// full lifetime. Never let a held record become eligible mid-replay
+		// solely because a short transport retry interval elapsed.
 		change["expires_at"] = now.Add(15 * time.Minute)
 	}
 	saved := r.db.WithContext(ctx).Table(evaluationTable).

@@ -5,6 +5,7 @@ import {
   exportImprovementReplay,
   getImprovementReplay,
   previewJobs,
+  previewStep,
   type PreviewItem,
   type ReplayMapping,
   type ReplayKind,
@@ -81,37 +82,52 @@ export default function ImprovementReplay({
     setRunning(true)
     let spent = 0
     let completed = 0
+    let deferred = 0
+    let consecutive = 0
+    const status = (done: boolean) => {
+      const progress = done
+        ? `${completed} checked`
+        : `${completed + deferred} of ${count} checked`
+      return `${progress}${deferred ? ` · ${deferred} deferred` : ''} · $${(spent / 1e6).toFixed(4)} used`
+    }
     let problem = ''
     setMessage('Checking evidence…')
     try {
       for (const q of jobs.slice(0, count)) {
-        if (stop.current || spent >= ceiling) break
+        if (stop.current) {
+          problem = 'Stopped at your request.'
+          break
+        }
+        if (spent >= ceiling) {
+          problem = 'Usage limit reached.'
+          break
+        }
         const result = await checkImprovement(wsId, kind, q, ceiling - spent)
         if (!mounted.current) return
-        if (!result.cached)
-          spent += (result.usage ?? []).reduce((sum, u) => sum + u.charged_microusd, 0)
-        if (result.usage?.some((u) => u.unsettled)) {
-          problem = 'Usage could not be verified. Checks paused.'
+        if (result.kind !== kind || result.id !== q.source_id) {
+          problem = 'Unexpected receipt. Checks paused. Only confirmed usage is shown.'
           break
         }
-        if (result.error) {
-          problem =
-            result.error === 'budget'
-              ? 'The next call would exceed this limit.'
-              : `The check was deferred (${result.error}).`
+        const step = previewStep(result, consecutive)
+        spent += step.spent
+        consecutive = step.consecutive
+        if (!result.error) completed++
+        else if (result.error !== 'budget') deferred++
+        if (step.problem) {
+          problem = step.problem
           break
         }
-        completed++
-        setMessage(`${completed} of ${count} checked · $${(spent / 1e6).toFixed(4)} used`)
+        setMessage(status(false))
       }
     } catch (error) {
       problem = error instanceof Error ? error.message : 'Could not finish the check.'
+      problem += ' Only confirmed usage is shown.'
     } finally {
       if (mounted.current) {
         const current = await snapshot.refetch()
         if (current.data && current.data.revision !== data.revision)
           problem += ' The source data changed. Review the refreshed snapshot.'
-        setMessage(`${completed} checked · $${(spent / 1e6).toFixed(4)} used. ${problem}`)
+        setMessage(`${status(true)}. ${problem}`)
         setRunning(false)
       }
     }
@@ -158,7 +174,7 @@ export default function ImprovementReplay({
         )}
         {data && !snapshot.isError && (
           <>
-            <Summary data={data} />
+            <Summary data={data} arrivals={kind === 'attach'} />
             {canRun && (
               <section
                 ref={controlsRef}
@@ -238,11 +254,7 @@ export default function ImprovementReplay({
                       Selected item ·{' '}
                       {data.items.find((i) => i.id === focused)?.title ?? 'Unavailable'}
                     </span>
-                    <button
-                      className={action}
-                      disabled={running}
-                      onClick={() => setFocused('')}
-                    >
+                    <button className={action} disabled={running} onClick={() => setFocused('')}>
                       Clear selection
                     </button>
                   </div>
@@ -254,8 +266,8 @@ export default function ImprovementReplay({
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Checks use the workspace’s AI allowance. Results are reused for 48 hours
-                  while the evidence stays the same.
+                  Checks use the workspace’s AI allowance. Results are reused for 48 hours while
+                  the evidence stays the same.
                 </p>
                 {message && (
                   <p role="status" className="text-sm">
@@ -273,9 +285,7 @@ export default function ImprovementReplay({
                   ? (id) => {
                       setFocused(id)
                       controlsRef.current?.scrollIntoView({ block: 'nearest' })
-                      controlsRef.current
-                        ?.querySelector('select')
-                        ?.focus({ preventScroll: true })
+                      controlsRef.current?.querySelector('select')?.focus({ preventScroll: true })
                       setMessage('')
                     }
                   : undefined
@@ -288,18 +298,28 @@ export default function ImprovementReplay({
   )
 }
 
-function Summary({ data }: { data: ReplaySnapshot }) {
+function Summary({ data, arrivals }: { data: ReplaySnapshot; arrivals: boolean }) {
   const { baseline: b, report: r } = data
   const calls = data.results.flatMap((r) => r.usage ?? [])
   const models = [...new Set(calls.map((c) => c.model).filter(Boolean))]
-  const summary = [
-    ['Open items', b.open],
-    ['Proposed combinations', r.combined],
-    ['Awaiting comparison', r.pending],
-    ['Need a decision', r.unresolved],
-    ['Set aside', r.excluded],
-    ['Items after preview', r.remaining],
-  ]
+  const a = data.attachment_report
+  const summary = arrivals
+    ? [
+        ['Open items', b.open],
+        ['Cases with candidates', data.arrivals?.length ?? 0],
+        ['Simulated attachments', a.attached],
+        ['Awaiting comparison', a.pending],
+        ['Need a decision', a.unresolved ?? 0],
+        ['Separate changes', r.splits ?? 0],
+      ]
+    : [
+        ['Open items', b.open],
+        ['Proposed combinations', r.combined],
+        ['Awaiting comparison', r.pending],
+        ['Need a decision', r.unresolved],
+        ['Set aside', r.excluded],
+        ['Items after preview', r.remaining],
+      ]
   return (
     <section aria-label="Snapshot summary">
       <dl className="grid grid-cols-2 gap-4 rounded-xl border px-5 py-4 sm:grid-cols-3 xl:grid-cols-6">
@@ -320,9 +340,15 @@ function Summary({ data }: { data: ReplaySnapshot }) {
             {b.visible} in Needs review, {b.following} followed, {b.drafts} active drafts,{' '}
             {b.explicit_exclusions} decisions to keep separate.
           </p>
+          {b.withheld && b.withheld.spam + b.withheld.merged + b.withheld.missing > 0 && (
+            <p>
+              Items omitted because a linked conversation is spam ({b.withheld.spam}), merged (
+              {b.withheld.merged}) or unavailable ({b.withheld.missing}). No items were deleted.
+            </p>
+          )}
           <p>
-            {b.evidence} evidence records, {b.other_signals} other signals, {b.singletons}{' '}
-            items with one conversation and {b.missing_vectors} without usable embeddings.
+            {b.evidence} evidence records, {b.other_signals} other signals, {b.singletons} items
+            with one conversation and {b.missing_vectors} without usable embeddings.
           </p>
           <p>
             {b.queue.pending} open pairs, {b.queue.stale} stale, {b.queue.eligible} ready and{' '}
@@ -390,9 +416,7 @@ function Comparison({
   const assessment = data.results.find(
     (r) => r.kind === (arrivals ? 'attach' : 'compare') && r.id === active?.id,
   )
-  const proposal = data.results.find(
-    (r) => r.kind === 'propose' && r.id === active?.id,
-  )?.proposal
+  const proposal = data.results.find((r) => r.kind === 'propose' && r.id === active?.id)?.proposal
   return (
     <section aria-label="Inspect evidence">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -491,6 +515,9 @@ function Comparison({
                 <p>{proposal.test}</p>
               </div>
             )}
+            {assessment?.error && (
+              <p>Comparison deferred ({assessment.error}). No match was accepted.</p>
+            )}
             {query?.candidates?.length ? (
               <div className="space-y-3 border-t pt-4">
                 <h3 className="font-semibold">Candidates</h3>
@@ -503,7 +530,7 @@ function Comparison({
                         <summary className="cursor-pointer">
                           {other.title}{' '}
                           <span className="text-muted-foreground">
-                            · {decision?.verdict ?? 'Pending'}
+                            · {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
                           </span>
                         </summary>
                         {decision && <p className="my-2">{decision.reason}</p>}
