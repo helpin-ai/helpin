@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/improvement"
 	"github.com/helpin-ai/helpin/server/internal/llm"
@@ -192,6 +193,18 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 	if err != nil || len(payload) > 48000 {
 		return nil, "input_limit"
 	}
+	// A provider can return syntactically valid JSON with missing or null
+	// fields even in strict mode. Unmarshalling into a struct would turn a
+	// missing confidence into zero and spend an adjudication on bad output.
+	var contract jsonschema.Schema
+	rawSchema, err := json.Marshal(schema)
+	if err != nil || schema == nil || json.Unmarshal(rawSchema, &contract) != nil {
+		return nil, "schema"
+	}
+	resolved, err := contract.Resolve(nil)
+	if err != nil {
+		return nil, "schema"
+	}
 	var usage []improvement.Usage
 	for attempt := 0; attempt < 2; attempt++ {
 		entry := improvement.Usage{Operation: operation}
@@ -214,7 +227,15 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 				entry.Validation = "output_limit"
 				return improvementValidation("output_limit")
 			}
+			// Keep domain-specific retry guidance (such as an invalid
+			// citation), then check the complete wire contract on success.
 			err := validate(resp)
+			if err == nil {
+				var document any
+				if json.Unmarshal([]byte(resp.Content), &document) != nil || resolved.Validate(document) != nil {
+					err = improvementValidation("schema")
+				}
+			}
 			var invalid improvementValidation
 			if errors.As(err, &invalid) {
 				entry.Validation = string(invalid)

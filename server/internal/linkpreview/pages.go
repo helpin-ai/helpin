@@ -85,6 +85,7 @@ var workspacePages = map[string]pageContent{
 	"/sprints":                              {title: "Sprints in Helpin", description: "Plan and review your team’s sprints."},
 	"/support":                              {title: "Support inbox in Helpin", description: "Review and respond to customer conversations."},
 	"/support/coverage":                     {title: "Support coverage in Helpin", description: "Review knowledge coverage and improvement opportunities."},
+	"/support/improvements":                 {title: "Support Improvements in Helpin", description: "Review ways to improve AI answers and handoffs."},
 	"/support/reports":                      {title: "Support reports in Helpin", description: "Review your support team’s performance."},
 	"/support/search":                       {title: "Support search in Helpin", description: "Find customer conversations in Helpin."},
 	"/tasks":                                {title: "Tasks in Helpin", description: "Open to view details."},
