@@ -24,6 +24,7 @@ type AdminSharedRoutes struct {
 	// and diagnostics routes.
 	EmailOpsRead func(chi.Router)
 	Playground   func(chi.Router)
-	// RecoverInbound handles POST /inbound-emails/{id}/recover, the one write.
-	RecoverInbound http.HandlerFunc
+	// Email operations with write access require a platform operator.
+	RecoverInbound   http.HandlerFunc
+	ReactivateBounce http.HandlerFunc
 }

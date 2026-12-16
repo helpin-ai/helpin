@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { format, isThisMonth } from 'date-fns';
 import { toast } from 'sonner';
 import {
-  ArrowDown02Icon, ArrowLeft02Icon, AttachmentIcon, CheckListIcon,
+  ArrowUpRight01Icon, ArrowDown02Icon, ArrowLeft02Icon, AttachmentIcon, CheckListIcon,
   DollarCircleIcon, Forward01Icon, Link01Icon, Loading01Icon, Mail01Icon,
   MailReply01Icon, PlusSignIcon, SentIcon, Setting07Icon, Tick01Icon,
 } from '@/lib/icons';
@@ -44,7 +44,7 @@ interface EmailTimelineProps {
   focusThreadOnly?: boolean;
 }
 
-type Scope = 'all' | 'direct' | 'needs_reply';
+type Scope = 'all' | 'direct' | 'needs_reply' | 'support';
 type Sort = 'newest' | 'oldest';
 
 function messageText(message?: CRMEmailMessage) {
@@ -81,6 +81,29 @@ function participantLabel(participant: CRMEmailParticipant) {
   return participant.contact_name || participant.name || addressName(participant.email);
 }
 
+function SupportLink({
+  thread,
+  message,
+  reply = false,
+}: {
+  thread: CRMEmailThread;
+  message?: CRMEmailMessage;
+  reply?: boolean;
+}) {
+  const { currentWorkspace } = useWorkspaceStore();
+  if (!currentWorkspace?.slug || !thread.support_conversation_id) return null;
+  const anchor = message?.support_message_id ? `#message-${message.support_message_id}` : '';
+  return (
+    <a
+      className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:underline"
+      href={`/w/${encodeURIComponent(currentWorkspace.slug)}/support/${thread.support_conversation_id}${anchor}`}
+    >
+      {reply && thread.support_reply ? 'Reply in Support' : 'Open in Support'}{' '}
+      <ArrowUpRight01Icon className="size-3.5" />
+    </a>
+  );
+}
+
 function ThreadRow({ thread, selected, disabled, onSelect }: { thread: CRMEmailThread; selected: boolean; disabled?: boolean; onSelect: () => void }) {
   const latest = thread.latest_message;
   const sender = latest?.from_name || addressName(latest?.from_address);
@@ -102,16 +125,16 @@ function ThreadRow({ thread, selected, disabled, onSelect }: { thread: CRMEmailT
         <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">{messageText(latest) || 'No message preview'}</span>
         <span className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
           {latest?.direction === 'inbound' ? <ArrowDown02Icon className="h-3 w-3 text-teal-700 dark:text-teal-400" /> : <SentIcon className="h-3 w-3" />}
-          <span>{latest?.direction === 'inbound' ? 'Received' : 'Sent'}</span>
+          <span>{latest?.support_status ? <span className={cn('capitalize', ['bounced','spam_complaint'].includes(latest.support_status) && 'text-destructive')}>{latest.support_status.replaceAll('_',' ')}</span> : latest?.direction === 'inbound' ? 'Received' : 'Sent'}</span>
           <span className="h-2.5 w-px bg-border" /><Mail01Icon className="h-3 w-3" />
-          <span className="capitalize">{thread.mailbox_provider || 'mail'}</span>
+          <span className="capitalize">{thread.support_conversation_id ? `Support · #${thread.support_display_id}` : thread.mailbox_provider || 'mail'}</span>
         </span>
       </span>
     </button>
   );
 }
 
-function MessageBlock({ message, workspaceId }: { message: CRMEmailMessage; workspaceId: string }) {
+function MessageBlock({ message, workspaceId, thread }: { message: CRMEmailMessage; workspaceId: string; thread: CRMEmailThread }) {
   const sender = message.from_name || addressName(message.from_address);
   const recipients = [...message.to_addresses, ...message.cc_addresses].map(addressName).join(', ');
   return (
@@ -126,6 +149,11 @@ function MessageBlock({ message, workspaceId }: { message: CRMEmailMessage; work
         <div className="pm-rich-text mt-2 max-w-[680px]">
           {message.body_html ? <EmailBodyRenderer themeAware html={message.body_html} collapsedByDefault constrainHeight={false} /> : <p className="whitespace-pre-wrap break-words">{message.body_text || 'No message body'}</p>}
         </div>
+        {message.support_files?.map(file => <a key={file.url} href={file.url} className="block text-xs underline" target="_blank" rel="noopener noreferrer">{file.name}</a>)}
+        {thread.support_conversation_id && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <span className="capitalize">{message.support_status?.replaceAll('_',' ')}</span>
+          {thread.message_count > 1 && <SupportLink thread={thread} message={message} />}
+        </div>}
         {message.attachments?.length ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {message.attachments.map((attachment) => (
@@ -185,8 +213,13 @@ export function EmailTimeline({
 
   const filters = useMemo(() => ({ contact_id: contactId, company_id: companyId, deal_id: dealId, search, scope, sort }), [companyId, contactId, dealId, scope, search, sort]);
   const threadsQuery = useInfiniteEmailThreads(workspaceId, filters);
-  const threads = useMemo(() => threadsQuery.data?.pages.flatMap((page) => page?.data ?? []) ?? [], [threadsQuery.data]);
-  const selectedThreadId = controlledThreadId ?? internalThreadId ?? threads[0]?.id;
+  const threads = useMemo(
+    () => (threadsQuery.isError ? [] : (threadsQuery.data?.pages.flatMap((page) => page?.data ?? []) ?? [])),
+    [threadsQuery.data, threadsQuery.isError],
+  );
+  const selectedThreadId =
+    controlledThreadId ??
+    (threads.some((row) => row.id === internalThreadId) ? internalThreadId : threads[0]?.id);
   const selectedThread = useEmailThread(workspaceId, selectedThreadId);
   const draftKey = `${workspaceId}:${selectedThreadId}`;
   const replyHTML = replyDrafts[draftKey] ?? '';
@@ -232,7 +265,10 @@ export function EmailTimeline({
     return result.task ? { id: result.task.id, task: result.task } : undefined;
   };
 
-  const detail = selectedThread.data;
+  const detail =
+    selectedThread.isError || (threadsQuery.isError && selectedThreadId?.startsWith('support:'))
+      ? undefined
+      : selectedThread.data;
   const selected = detail?.thread;
   const visibleDealResults = dealQuery.trim().length >= 2 ? dealResults : [];
   const messageGroups = useMemo(() => {
@@ -257,13 +293,13 @@ export function EmailTimeline({
           {showComposeAction ? <Button size="sm" className="h-7 gap-1.5 px-2.5 text-xs" onClick={() => setComposeDraft({ to: defaultRecipient ? [defaultRecipient] : [], dealId })}><PlusSignIcon className="h-3.5 w-3.5" /> Compose</Button> : null}
         </div>
         <div className="flex items-center gap-4 border-b border-border/60 px-5 py-2.5 text-xs">
-          {(['all', 'direct', 'needs_reply'] as Scope[]).map((value) => <button key={value} type="button" onClick={() => setScope(value)} className={cn('capitalize text-muted-foreground transition-colors hover:text-foreground', scope === value && 'font-semibold text-foreground')}>{value === 'needs_reply' ? 'Needs reply' : value}</button>)}
+          {(['all', 'direct', 'needs_reply', ...(contactId ? ['support'] : [])] as Scope[]).map((value) => <button key={value} type="button" onClick={() => setScope(value)} className={cn('capitalize text-muted-foreground transition-colors hover:text-foreground', scope === value && 'font-semibold text-foreground')}>{value === 'needs_reply' ? 'Needs reply' : value}</button>)}
           <button type="button" className="ml-auto flex items-center gap-1 text-muted-foreground hover:text-foreground" onClick={() => setSort((current) => current === 'newest' ? 'oldest' : 'newest')}>{sort === 'newest' ? 'Newest' : 'Oldest'} <ArrowDown02Icon className={cn('h-3 w-3 transition-transform', sort === 'oldest' && 'rotate-180')} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {threadsQuery.isLoading ? <div className="space-y-px p-4">{Array.from({ length: 6 }).map((_, index) => <div key={index} className="h-[92px] animate-pulse rounded bg-muted/45" />)}</div>
             : threadsQuery.isError ? <div className="flex h-full flex-col items-center justify-center px-6 text-center"><Mail01Icon className="h-5 w-5 text-muted-foreground" /><p className="mt-3 text-sm font-medium">Unable to load emails</p><Button variant="ghost" size="sm" className="mt-2" onClick={() => void threadsQuery.refetch()}>Try again</Button></div>
-              : threads.length === 0 ? <div className="flex h-full flex-col items-center justify-center px-6 text-center"><Mail01Icon className="h-5 w-5 text-muted-foreground/60" /><p className="mt-3 text-sm font-medium">No conversations found</p><p className="mt-1 max-w-xs text-xs text-muted-foreground">Synced conversations for this record will appear here.</p></div>
+              : threads.length === 0 ? <div className="flex h-full flex-col items-center justify-center px-6 text-center"><Mail01Icon className="h-5 w-5 text-muted-foreground/60" /><p className="mt-3 text-sm font-medium">No conversations found</p><p className="mt-1 max-w-xs text-xs text-muted-foreground">{contactId ? 'Mailbox and Support emails for this contact will appear here.' : 'Synced conversations for this record will appear here.'}</p></div>
                 : <>{messageGroups.map((group) => <div key={group.label}><div className="px-5 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{group.label}</div>{group.items.map((thread) => <ThreadRow key={thread.id} disabled={replyBusy} thread={thread} selected={thread.id === selectedThreadId} onSelect={() => selectThread(thread.id)} />)}</div>)}{threadsQuery.hasNextPage ? <div className="flex justify-center border-t border-border/50 p-3"><Button variant="ghost" size="sm" disabled={threadsQuery.isFetchingNextPage} onClick={() => void threadsQuery.fetchNextPage()}>{threadsQuery.isFetchingNextPage ? <Loading01Icon className="h-3.5 w-3.5 animate-spin" /> : null}Load more</Button></div> : null}</>}
         </div>
         <div className="flex items-center gap-2 border-t border-border/60 px-5 py-3 text-xs text-muted-foreground"><Mail01Icon className="h-3.5 w-3.5" /><span>{selected?.mailbox_last_synced_at ? `Synced ${format(new Date(selected.mailbox_last_synced_at), 'MMM d, h:mm a')}` : 'Mailbox sync status'}</span><button type="button" onClick={openSettings} className="ml-auto inline-flex items-center gap-1 hover:text-foreground"><Setting07Icon className="h-3.5 w-3.5" /> Settings</button></div>
@@ -280,15 +316,20 @@ export function EmailTimeline({
                 <header className="border-b border-border/50 px-5 py-2.5 sm:px-7 @[820px]/email:py-4">
                   {!focusThreadOnly ? <button type="button" onClick={() => setMobileReading(false)} className="mb-1 inline-flex items-center gap-1 text-xs text-muted-foreground @[820px]/email:hidden"><ArrowLeft02Icon className="h-3.5 w-3.5" /> Conversations</button> : null}
                   <div className="flex flex-wrap items-start gap-2 @[820px]/email:gap-3"><div className="min-w-0 flex-1"><h2 className="text-base font-semibold tracking-tight text-foreground @[820px]/email:text-lg">{detail.thread.subject || '(no subject)'}</h2><div className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground @[820px]/email:mt-1.5"><span className="shrink-0">{detail.thread.message_count} messages</span><span className="h-2.5 w-px shrink-0 bg-border" /><span className="shrink-0">{dateRange(detail.messages)}</span><span className="h-2.5 w-px shrink-0 bg-border" /><Mail01Icon className="h-3 w-3 shrink-0" /><span className="shrink-0 capitalize">{detail.thread.mailbox_provider}</span><span className="truncate">{detail.thread.mailbox_email}</span></div></div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs">{detail.thread.can_reply ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => document.getElementById('crm-thread-reply')?.scrollIntoView({ behavior: 'smooth' })}><MailReply01Icon className="h-3.5 w-3.5" /> Reply</button> : null}<button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => void openCreateTask()}><CheckListIcon className="h-3.5 w-3.5" /> Create task</button>{!dealId ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setDealOpen(true)}><DollarCircleIcon className="h-3.5 w-3.5" /> Link deal</button> : null}{detail.thread.needs_reply ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => void dismiss.mutateAsync({ threadId: detail.thread.id, dismissed: true })}><Tick01Icon className="h-3.5 w-3.5" /> Dismiss</button> : null}</div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs">{detail.thread.can_reply ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => document.getElementById('crm-thread-reply')?.scrollIntoView({ behavior: 'smooth' })}><MailReply01Icon className="h-3.5 w-3.5" /> Reply</button> : null}<button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => void openCreateTask()}><CheckListIcon className="h-3.5 w-3.5" /> Create task</button>{!dealId && !detail.thread.support_conversation_id ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setDealOpen(true)}><DollarCircleIcon className="h-3.5 w-3.5" /> Link deal</button> : null}{detail.thread.needs_reply ? <button type="button" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => void dismiss.mutateAsync({ threadId: detail.thread.id, dismissed: true })}><Tick01Icon className="h-3.5 w-3.5" /> Dismiss</button> : null}</div>
                   </div>
                 </header>
                 <div className="flex flex-wrap items-start gap-x-5 gap-y-1.5 border-b border-border/50 px-5 py-2 sm:px-7 @[820px]/email:py-3"><span className="w-14 shrink-0 pt-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">People</span><div className="flex min-w-0 flex-1 flex-wrap gap-x-5 gap-y-1.5">{detail.participants.map((participant) => <div key={participant.email} className="flex min-w-0 items-center gap-2"><UserAvatar name={participantLabel(participant)} className="h-5 w-5" fallbackClassName="text-[8px]" /><span className="text-xs font-medium">{participantLabel(participant)}</span><span className="text-[10px] uppercase tracking-wide text-muted-foreground">{participant.role}</span>{participant.contact_id ? <Link01Icon className="h-3 w-3 text-teal-700 dark:text-teal-400" /> : <span className="max-w-44 truncate text-[11px] text-muted-foreground">{participant.email}</span>}</div>)}</div></div>
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  {detail.messages.map((message) => <MessageBlock key={message.id} message={message} workspaceId={workspaceId} />)}
+                  {detail.messages.map((message) => <MessageBlock thread={detail.thread} key={message.id} message={message} workspaceId={workspaceId} />)}
                 </div>
                 <div id="crm-thread-reply" className="z-10 max-h-[48%] shrink-0 overflow-y-auto border-t border-border/60 bg-transparent px-5 py-2.5 sm:px-7 @[820px]/email:py-4">
-                  {detail.thread.can_reply ? (
+                  {detail.thread.support_conversation_id ? (
+                    <div className="flex items-center gap-3 py-2 text-xs text-muted-foreground">
+                      Support · #{detail.thread.support_display_id}
+                      <SupportLink thread={detail.thread} message={detail.thread.latest_message} reply />
+                    </div>
+                  ) : detail.thread.can_reply ? (
                     <div className="flex gap-3">
                       <UserAvatar name={detail.thread.mailbox_email} className="h-7 w-7 shrink-0" fallbackClassName="text-[9px]" />
                       <div className="min-w-0 flex-1">

@@ -1,3 +1,5 @@
+import { EmailRecovery } from './emailDeliveryHistory';
+import { lookupAddress, useThreadDelivery } from './emailDeliveryState';
 import { useDraftMergeRevision } from './useDraftMergeRevision';
 import { useAppRefreshGuard } from '@/hooks/useAppRefreshGuard';
 import { flushSupportDrafts } from '@/stores/supportInboxStore';
@@ -918,7 +920,23 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const widgetTyping = hasChatSession && selectedTransport === 'widget' && deliveryMode !== 'email_only';
   const sendsEmail = deliveryMode !== 'chat_only';
   const deliveryRecipientEmails = normalizeRecipientEmails([primaryRecipientEmail, ...(conversation?.merge_email_recipients ?? [])]);
-  const ccRecipients = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
+  const emailDelivery = useThreadDelivery();
+  const recipientsKey = JSON.stringify([
+    conversationId,
+    emailDelivery?.audience,
+    deliveryRecipientEmails,
+    conversation?.email_cc,
+  ]);
+  const [omitted, setOmitted] = useState<{ key: string; values: string[] }>({ key: '', values: [] });
+  const excluded = omitted.key === recipientsKey ? omitted.values : [];
+  const allCC = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
+  const ccRecipients = allCC.filter((address) => !excluded.includes(address));
+  const blockedAddresses = sendsEmail
+    ? [...deliveryRecipientEmails, ...ccRecipients].filter(
+        (email) => lookupAddress(emailDelivery, email)?.blocked,
+      )
+    : [];
+  const emailBlocked = blockedAddresses.length > 0;
 
 
   const { data: members = [] } = useAssignableMembers(workspaceId);
@@ -1668,7 +1686,10 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     const isInternal = useSupportInboxStore.getState().replyMode === 'note';
 
     const primaryEmail = conversation?.customer_email?.trim() || '';
-    const normalizedCC = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail]);
+    if (!isInternal && emailBlocked) return;
+    const normalizedCC = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail]).filter(
+      (address) => !excluded.includes(address),
+    );
 
     // Freeze the submitted intent in the shared draft so a presence update in
     // either mounted composer cannot change the destination of a failed retry.
@@ -1680,7 +1701,18 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       saveReplyDestination(workspaceId, conversationId, destination);
       restoreReplyDelivery(workspaceId, conversationId, deliveryMode);
     }
-    const fingerprint = JSON.stringify([conversationId, markdown, outgoingTranslation.language, attachmentIds, deliveryMode, selectedTransport, origin?.id, normalizedCC]);
+    const fingerprint = JSON.stringify([
+      conversationId,
+      markdown,
+      outgoingTranslation.language,
+      attachmentIds,
+      deliveryMode,
+      selectedTransport,
+      origin?.id,
+      normalizedCC,
+      excluded,
+      emailDelivery?.audience,
+    ]);
     if (translatedSendRef.current?.fingerprint !== fingerprint) translatedSendRef.current = { fingerprint, id: crypto.randomUUID() };
     const translating = !sendOriginal && !isInternal && outgoingTranslation.enabled && !!markdown;
     if (translating) editor.setEditable(false);
@@ -1696,6 +1728,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         is_internal: isInternal,
         ...(!isInternal && aiAssistedRef.current ? { ai_assisted: true } : {}),
         ...(!isInternal ? { delivery_mode: deliveryMode, ...destination, channels: replyDeliveryChannels(deliveryMode) } : {}),
+        ...(!isInternal && sendsEmail ? {expected_audience:emailDelivery?.audience,...(excluded.length?{excluded_emails:excluded}:{})} : {}),
         ...(!isInternal && deliveryMode !== 'chat_only' && normalizedCC.length > 0 ? { cc_emails: normalizedCC } : {}),
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
       });
@@ -1714,6 +1747,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 		aiAssistedRef.current = false;
     editor.commands.clearContent();
     translatedSendRef.current = null;
+    if (!isInternal) setOmitted({ key: '', values: [] });
     clearDraft(conversationId);
     clearSupportRecoveryDraft(workspaceId, conversationId);
     if (!isInternal) {
@@ -1726,7 +1760,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       setPendingMacro(null);
       if (macroTextPresent(sentText, macro.marker)) void runMacro(macro.shortcut);
     }
-  }, [runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, conversation?.customer_email, conversation?.email_cc, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
+  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, conversation?.customer_email, conversation?.email_cc, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
 
   const handleSend = useCallback(async (sendOriginal = false) => {
     if (inactive || !editor || !editor.isEditable || attachmentsPending || updateNoteMutation.isPending) return;
@@ -1980,6 +2014,13 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
                   {ccRecipients.length > 0 && <>{' '}<span className="shrink-0">· Cc</span>{' '}<EmailRecipientList emails={ccRecipients} label="Cc" className="shrink-[3]" /></>}
                 </p>
               )}
+              {blockedAddresses.map(address=><div key={address} className="flex flex-wrap items-center gap-x-3 gap-y-1" role="status">
+                <span className="break-all text-amber-700 dark:text-amber-400">{address} is blocked.</span>
+                <EmailRecovery state={lookupAddress(emailDelivery,address)} scope={{workspaceId,id:conversationId}} origin="draft" />
+                {allCC.includes(address)&&<button type="button" className="text-foreground hover:underline" onClick={()=>setOmitted({key:recipientsKey,values:[...excluded,address]})}>Exclude for this reply</button>}
+              </div>)}
+              {sendsEmail && excluded.map(address=><div key={address} className="flex gap-2"><span className="break-all">{address} excluded</span>
+                <button type="button" className="text-foreground hover:underline" onClick={()=>setOmitted({key:recipientsKey,values:excluded.filter(a=>a!==address)})}>Undo</button></div>)}
               {deliveryNoticeError && <p role="status" className="text-quiet-accent">{deliveryNoticeError}</p>}
             </div>
           </div>
@@ -2466,7 +2507,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
             />}
             <Button
               size="sm"
-              disabled={isRewriting || attachmentsPending || updateNoteMutation.isPending || !noteChanged || sendMutation.isPending || (!isNote && (primaryRecipientUnconfirmed || !!deliveryUnavailableReason)) || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
+              disabled={isRewriting || attachmentsPending || updateNoteMutation.isPending || !noteChanged || sendMutation.isPending || (!isNote && (emailBlocked || primaryRecipientUnconfirmed || !!deliveryUnavailableReason)) || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
               onClick={() => void handleSend()}
               className={cn(
                 'h-7 gap-1.5 rounded-full px-3 text-xs',
@@ -2488,7 +2529,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
               else void handleSend();
             }}>Retry translation</Button>
             <Button type="button" variant="secondary" size="xs"
-              disabled={isRewriting || attachmentsPending || sendMutation.isPending || primaryRecipientUnconfirmed || !!deliveryUnavailableReason || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
+              disabled={isRewriting || attachmentsPending || sendMutation.isPending || emailBlocked || primaryRecipientUnconfirmed || !!deliveryUnavailableReason || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
               onClick={() => void handleSend(true)}>Send original</Button>
           </div>
         </div>

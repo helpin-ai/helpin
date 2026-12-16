@@ -428,6 +428,15 @@ export function Composer({
   const buttonState: SendButtonState =
     phase === 'sending' ? 'sending' : phase === 'sent' ? 'sent' : canSend ? 'active' : 'disabled'
 
+  const primaryEmail = conversation?.customer_email?.trim() ?? ''
+  const ccEmails = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail])
+  const emailAudience = JSON.stringify([primaryEmail.toLowerCase(), ...ccEmails])
+  const audienceChanged = (failed: FailedSend) => failed.mode === 'reply' && (
+    primaryRecipientUnconfirmed || (failed.emailAudience !== undefined
+      ? failed.emailAudience !== emailAudience
+      : !!primaryEmail || ccEmails.length > 0)
+  )
+
   async function attemptSend(
     content: string,
     mode: ComposerMode,
@@ -441,8 +450,6 @@ export function Composer({
     // state back to 'idle' while the request is still outstanding.
     if (sentTimeoutRef.current) clearTimeout(sentTimeoutRef.current)
     setPhase('sending')
-    const primaryEmail = conversation?.customer_email?.trim() ?? ''
-    const ccEmails = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail])
     try {
       await sendMessage.mutateAsync({
         content,
@@ -457,7 +464,9 @@ export function Composer({
       clearSentAttachments(attachmentIds)
       setPhase('sent')
       sentTimeoutRef.current = setTimeout(() => setPhase('idle'), SENT_STATE_MS)
-    } catch {
+    } catch (error) {
+      const emailBlocked = error instanceof Error && 'code' in error && error.code === 'email_recipient_blocked'
+      if (emailBlocked) toast.error('Email blocked. Review the recipients in Support.')
       haptic('notificationError')
       setPhase('idle')
       // A fresh send (no retryId) needs a new chip; a retry's chip is already
@@ -465,6 +474,7 @@ export function Composer({
       if (!options.retryId) {
         addFailedSend(conversationId, {
           id: crypto.randomUUID(), content, mode,
+          ...(mode === 'reply' ? { emailAudience, emailBlocked } : {}),
           ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
           ...(options.aiAssisted ? { aiAssisted: true } : {}),
         })
@@ -522,6 +532,7 @@ export function Composer({
   }
 
   function handleRetry(failedSend: FailedSend) {
+    if (audienceChanged(failedSend)) return
     void attemptSend(failedSend.content, failedSend.mode, failedSend.attachmentIds ?? [], {
       retryId: failedSend.id,
       aiAssisted: failedSend.aiAssisted,
@@ -576,15 +587,16 @@ export function Composer({
               className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-footnote text-destructive"
             >
               <span className="min-w-0 flex-1 truncate">
+                {failedSend.emailBlocked && 'Email blocked · '}
                 {failedSend.content || attachmentLabel(failedSend.attachmentIds?.length ?? 0)}
               </span>
-              <button
+              {audienceChanged(failedSend) ? <span>Review recipients</span> : <button
                 type="button"
                 onClick={() => handleRetry(failedSend)}
                 className="shrink-0 font-medium underline underline-offset-2"
               >
-                Retry
-              </button>
+                {failedSend.emailBlocked ? 'Send' : 'Retry'}
+              </button>}
               <button
                 type="button"
                 aria-label="Dismiss failed message"

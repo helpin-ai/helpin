@@ -13,6 +13,7 @@ type SupportEmailWebhookEvent struct {
 	PostmarkMessageID *string    `json:"postmark_message_id,omitempty" gorm:"size:255;index"`
 	MessageStream     *string    `json:"message_stream,omitempty" gorm:"size:50"`
 	RawPayload        string     `json:"raw_payload" gorm:"type:jsonb;not null"`
+	ProjectionState   string     `json:"-" gorm:"not null;default:''"`
 	ReceivedAt        *time.Time `json:"received_at,omitempty"`
 	CreatedAt         time.Time  `json:"created_at" gorm:"autoCreateTime"`
 }

@@ -18,7 +18,7 @@ const (
 	PermAdminOrgsRead           AdminPermission = "admin.orgs.read" // organizations + workspaces
 	PermAdminAuditRead          AdminPermission = "admin.audit.read"
 	PermAdminEmailOpsRead       AdminPermission = "admin.email_ops.read"
-	PermAdminEmailOpsWrite      AdminPermission = "admin.email_ops.write" // recover inbound email
+	PermAdminEmailOpsWrite      AdminPermission = "admin.email_ops.write" // recover inbound email or reactivate a verified hard bounce
 	PermAdminBillingRead        AdminPermission = "admin.billing.read"    // billing + AI usage
 	PermAdminDemosRead          AdminPermission = "admin.demos.read"
 	PermAdminDemosWrite         AdminPermission = "admin.demos.write"

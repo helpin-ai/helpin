@@ -1284,6 +1284,8 @@ export type SupportReplyTransport = 'widget' | 'portal' | 'slack' | 'telegram';
 export type SupportReplyDeliveryMode = 'chat_only' | 'chat_and_email' | 'email_only';
 
 export interface CreateMessageRequest {
+  expected_audience?: string;
+  excluded_emails?: string[];
   expected_merge_revision?: number;
   send_original?: boolean;
  auto_translate?: boolean;

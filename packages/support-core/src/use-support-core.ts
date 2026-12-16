@@ -546,7 +546,13 @@ export function useSendMessage(workspaceId: string, conversationId: string) {
   const messagesKey = supportQueryKeys.messages(workspaceId, conversationId)
 
   return useMutation<SupportMessage, Error, SendMessagePayload, SendMessageMutationContext>({
-    mutationFn: async (payload) => unwrapOrThrow(await supportService.sendMessage(workspaceId, conversationId, payload)),
+    mutationFn: async (payload) => {
+      const result = await supportService.sendMessage(workspaceId, conversationId, payload)
+      if (result.code === 'email_recipient_blocked') {
+        throw Object.assign(new Error('Email blocked'), { code: result.code })
+      }
+      return unwrapOrThrow(result)
+    },
     onMutate: async (payload) => {
       await queryClient.cancelQueries({ queryKey: messagesKey })
       const previousMessages = queryClient.getQueryData<SupportMessagePages>(messagesKey)

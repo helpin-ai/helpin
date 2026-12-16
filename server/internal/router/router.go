@@ -708,7 +708,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
 					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
 				},
-				RecoverInbound: h.AdminEmailQueue.RecoverInbound,
+				RecoverInbound:   h.AdminEmailQueue.RecoverInbound,
+				ReactivateBounce: h.AdminWebhookEvent.ReactivateBounce,
 				Playground: func(r chi.Router) {
 					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
 						if guard != nil {
@@ -743,6 +744,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Use(authorization.RequirePlatformAdmin)
 				shared.EmailOpsRead(r)
 				r.Post("/inbound-emails/{id}/recover", shared.RecoverInbound)
+				r.Post("/webhook-events/{id}/reactivate", shared.ReactivateBounce)
 			})
 		})
 
@@ -1338,6 +1340,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation", h.SupportInbox.TranslationOptions)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Put("/inbox/conversations/{id}/translation", h.SupportInbox.SetLiveTranslate)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation/messages", h.SupportInbox.CachedLiveTranslations)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/email-delivery", h.SupportInbox.EmailDelivery(false))
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/email-blocks/{version}/unblock", h.SupportInbox.UnblockDelivery(false))
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/messages/{msg_id}/email-attempts", h.SupportInbox.QueueEmailAttempt)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/translation/sends", h.SupportInbox.QueueSupportSend)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation/sends", h.SupportInbox.PendingSupportSends)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/translation/sends/{send_id}", h.SupportInbox.RetrySupportSend)
@@ -2094,6 +2099,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/activities", h.CRMActivity.ListByContact)
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/timeline", h.CRMContact.ListTimeline)
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/associations", h.CRMAssociation.ListContactAssociations)
+				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/email-delivery", h.SupportInbox.EmailDelivery(true))
+				r.With(requirePerm(authorization.PermCRMEdit)).Post("/contacts/{id}/email-blocks/{version}/unblock", h.SupportInbox.UnblockDelivery(true))
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/support-conversations", h.SupportInbox.ListContactConversations)
 
 				// Companies — crm.read / crm.edit

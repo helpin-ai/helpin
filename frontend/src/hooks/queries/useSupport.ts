@@ -1,3 +1,4 @@
+import { BlockedConversationRecipients } from '@/lib/blockedConversationRecipients'
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
 import { isConversationUnavailableError, SupportConversationLoadError } from '@/lib/supportConversationError';
 import type { CreateTaskFromConversationRequest, UpdateSupportNoteRequest } from '@/lib/pmTypes';
@@ -1203,8 +1204,9 @@ export function useSendMessage(workspaceId: string, conversationId: string | nul
       queryClient.invalidateQueries({ queryKey: queryKeys.support.conversations(workspaceId) });
       invalidateSupportInboxViewCounts(queryClient, workspaceId);
     },
-    onError: (error: Error, payload, context) => {
-      if (conversationId && payload.provider_origin_id) {
+    onError: (error: Error, _payload, context) => {
+      if (conversationId) {
+        void queryClient.invalidateQueries({queryKey:["email-delivery",workspaceId]});
         void queryClient.invalidateQueries({ queryKey: queryKeys.support.conversation(workspaceId, conversationId), exact: true });
       }
       if (conversationId && context?.optimisticId) {
@@ -1466,7 +1468,11 @@ export function useCreateConversationWithMessage(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CreateConversationWithMessageRequest) => {
-      const data = unwrap(await supportService.createConversationWithMessage(workspaceId, payload));
+      const response = await supportService.createConversationWithMessage(workspaceId, payload)
+      if (response.code === 'email_recipient_blocked' && response.blockedRecipients?.length) {
+        throw new BlockedConversationRecipients(response.blockedRecipients)
+      }
+      const data = unwrap(response)
       if (!data?.conversation?.id || !data?.message?.id) {
         throw new Error('Conversation send returned an invalid response');
       }

@@ -1536,7 +1536,7 @@ Can I export my data?`,
     ['opened', undefined, 'read'],
     ['queued', '2026-09-03T07:36:00Z', 'read'],
     ['delivered', '2026-09-03T07:36:00Z', 'read'],
-  ] as const)('uses one shared receipt for chat plus email (%s, %s)', (emailStatus, seen, expected) => {
+  ] as const)('shows independent email and chat receipts, email first (%s, %s)', (emailStatus, seen, expected) => {
     const rendered = renderBubble({
       ...explicitReply, metadata: JSON.stringify({ delivery_mode: 'chat_and_email' }),
       email_delivery_status: emailStatus,
@@ -1546,7 +1546,8 @@ Can I export my data?`,
       expect(button?.getAttribute('data-delivery-state')).toBe(expected)
       expect(button?.querySelectorAll('[data-channel]')).toHaveLength(2)
       expect(button?.textContent).toBe('')
-      expect(button?.querySelectorAll('[data-slot="delivery-receipt"]')).toHaveLength(1)
+      expect(button?.querySelectorAll('[data-slot="delivery-receipt"]')).toHaveLength(2)
+      expect(button?.querySelector('[data-channel]')?.getAttribute('data-channel')).toBe('email')
     } finally { rendered.cleanup() }
   })
 

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- Existing shared recipient parser API is used by mail composers. */
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Cancel01Icon } from '@/lib/icons';
 
 import { Badge } from '@/components/ui/badge';
@@ -61,6 +61,7 @@ type EmailChipInputProps = {
   autoComplete?: string;
   autoFocus?: boolean;
   ariaLabel?: string;
+  renderStatus?: (email: string) => ReactNode;
 };
 
 export function EmailChipInput({
@@ -74,6 +75,7 @@ export function EmailChipInput({
   autoComplete = 'off',
   autoFocus = false,
   ariaLabel,
+  renderStatus,
 }: EmailChipInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [invalidEntries, setInvalidEntries] = useState<string[]>([]);
@@ -138,6 +140,7 @@ export function EmailChipInput({
       {value.map((email) => (
         <Badge key={email} variant="secondary" className="h-7 max-w-full gap-1 rounded-full pl-2.5 pr-1 text-xs font-medium">
           <span className="min-w-0 max-w-[20rem] truncate">{email}</span>
+          {renderStatus?.(email)}
           <button
             type="button"
             className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground disabled:pointer-events-none"

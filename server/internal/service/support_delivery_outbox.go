@@ -96,10 +96,11 @@ return 1`
 }
 
 type supportExplicitDeliveryMetadata struct {
-	Status  string `json:"email_delivery_status"`
-	Error   string `json:"email_delivery_error"`
-	To      string `json:"delivery_to_email"`
-	Subject string `json:"email_subject"`
+	Status   string `json:"email_delivery_status"`
+	Audience string `json:"email_audience"`
+	Error    string `json:"email_delivery_error"`
+	To       string `json:"delivery_to_email"`
+	Subject  string `json:"email_subject"`
 }
 
 func explicitDeliveryMetadata(msg model.SupportMessage) supportExplicitDeliveryMetadata {
@@ -111,10 +112,14 @@ func explicitDeliveryMetadata(msg model.SupportMessage) supportExplicitDeliveryM
 }
 
 func explicitEmailBlocked(msg model.SupportMessage) bool {
-	return explicitDeliveryMetadata(msg).Status == "blocked"
+	status := explicitDeliveryMetadata(msg).Status
+	return status == "blocked" || status == "checking"
 }
 
 func explicitRecipientChanged(msg model.SupportMessage, conv *model.SupportConversation) string {
+	if stamp := explicitDeliveryMetadata(msg).Audience; stamp != "" && stamp != audienceVersion(conv) {
+		return "An email recipient changed. Review the addresses and send a new reply."
+	}
 	to := explicitDeliveryMetadata(msg).To
 	if to != "" && !strings.EqualFold(strings.TrimSpace(to), strings.TrimSpace(derefString(conv.CustomerEmail))) {
 		return "The primary recipient changed after this reply was queued. Send a new reply to the intended recipient."

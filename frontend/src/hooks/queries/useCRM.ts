@@ -595,12 +595,13 @@ export function useInfiniteEmailThreads(
     company_id?: string
     deal_id?: string
     search?: string
-    scope?: 'all' | 'direct' | 'needs_reply'
+    scope?: 'all' | 'direct' | 'needs_reply' | 'support'
     sort?: 'newest' | 'oldest'
   },
 ) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.crm.emailThreads(wsId), filters, 'infinite'],
+    ...(filters.contact_id ? { gcTime: 0, refetchOnMount: 'always' as const, refetchInterval: 30000, retry: false } : {}),
     queryFn: async ({ pageParam }) => unwrap(await crmEmailService.listThreads(wsId, { ...filters, page: pageParam, per_page: 40 })),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.page * 40 < lastPage.total ? lastPage.page + 1 : undefined),
@@ -611,6 +612,9 @@ export function useInfiniteEmailThreads(
 export function useEmailThread(wsId: string, threadId?: string) {
   return useQuery({
     queryKey: [...queryKeys.crm.emailThreads(wsId), threadId],
+    ...(threadId?.startsWith('support:')
+      ? { gcTime: 0, refetchOnMount: 'always' as const, refetchInterval: 30000, retry: false }
+      : {}),
     queryFn: async () => unwrap(await crmEmailService.getThread(wsId, threadId!)),
     enabled: !!wsId && !!threadId,
   })
@@ -704,6 +708,9 @@ export function useSyncEmailAccount(wsId: string) {
 export function useContactEmails(wsId: string, contactId: string) {
   return useQuery({
     queryKey: queryKeys.crm.contactEmails(wsId, contactId),
+    ...(contactId
+      ? { gcTime: 0, refetchOnMount: 'always' as const, refetchInterval: 30000, retry: false }
+      : {}),
     queryFn: async () => unwrap(await crmEmailService.listByContact(wsId, contactId)),
     enabled: !!wsId && !!contactId,
   })

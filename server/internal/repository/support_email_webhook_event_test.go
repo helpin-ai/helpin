@@ -31,6 +31,7 @@ func setupWebhookEventTestDB(t *testing.T) *gorm.DB {
 		postmark_message_id TEXT,
 		message_stream TEXT,
 		raw_payload TEXT NOT NULL,
+        projection_state TEXT NOT NULL DEFAULT '',
 		received_at DATETIME,
 		created_at DATETIME
 	)`).Error; err != nil {

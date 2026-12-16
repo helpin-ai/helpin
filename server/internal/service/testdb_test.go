@@ -1196,6 +1196,18 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			error_message TEXT,
 			created_at DATETIME
 		)`,
+		`CREATE TABLE support_delivery_events (
+			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, conversation_id TEXT, log_id TEXT,
+			address TEXT NOT NULL, kind TEXT, reason TEXT, provider_id TEXT, server_id INTEGER,
+			bounce_id INTEGER, stream TEXT, actor_id TEXT, actor_name TEXT, source TEXT,
+			occurred_at DATETIME NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE support_email_operations (
+			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, conversation_id TEXT,
+			actor_id TEXT, address TEXT, message_id TEXT, parent_id TEXT, request_id TEXT,
+			kind TEXT, state TEXT, provider_id TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
 		`CREATE TABLE support_email_webhook_events (
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT,
@@ -1206,6 +1218,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			postmark_message_id TEXT,
 			message_stream TEXT,
 			raw_payload TEXT NOT NULL,
+			projection_state TEXT NOT NULL DEFAULT '',
 			received_at DATETIME,
 			created_at DATETIME
 		)`,
@@ -1338,7 +1351,6 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 	if err := db.AutoMigrate(&model.SupportConversationMerge{}, &model.SupportMergeMessage{}, &model.SupportMergeJob{}); err != nil {
 		t.Fatal(err)
 	}
-
 	return db
 }
 

@@ -17,7 +17,7 @@ describe('Telegram reply delivery', () => {
 
   it('shows both receipts for a combined reply', () => {
     const message = { ...reply({ provider: 'slack', status: 'sent', retryable: false }), metadata: '{"delivery_mode":"chat_and_email","email_delivery_status":"failed"}' }
-    expect(getMessageDelivery(message)?.channels.map(c => [c.channel, c.state])).toEqual([['slack', 'sent'], ['email', 'failed']])
+    expect(getMessageDelivery(message)?.channels.map(c => [c.channel, c.state])).toEqual([['email', 'failed'], ['slack', 'sent']])
   })
 
   it('explains failures in plain words', () => {

@@ -8,6 +8,8 @@ import { SupportAIActivity } from './SupportAIActivity';
 import { getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
 import { getSupportInvestigationReport } from './supportInvestigationReport';
+import { EmailRecovery } from './emailDeliveryHistory';
+import { useThreadDelivery, lookupAddress } from './emailDeliveryState';
 import { PendingSendStatus } from './PendingSendStatus';
 import { SlackMessageSource, SlackSourceLabel, slackMessageOrigin } from './SlackMessageSource';
 import { MessageDeliveryStatus } from './MessageDeliveryStatus';
@@ -452,7 +454,30 @@ export const MessageBubble = memo(function MessageBubble({
   }, [isAI, isInternal, message.metadata]);
   const feedbackLabel = visitorFeedback ? 'Visitor marked helpful' : 'Visitor marked unhelpful';
   const deliveryMode = !isCustomer && !isInternal ? getReplyDeliveryMode(message.metadata) : undefined;
-  const delivery = getMessageDelivery(message, { source, contactLastSeenAt, receiptStatus });
+  const deliveryView = useThreadDelivery();
+  const activity = deliveryView?.messages?.[message.id];
+  const delivery = getMessageDelivery(message, {
+    source,
+    contactLastSeenAt,
+    receiptStatus,
+    activity,
+    checking: deliveryView?.unsent?.[message.id]?.checking,
+  });
+  const emailChannel = delivery?.channels.find((c) => c.channel === 'email');
+  const chatChannel = delivery?.channels.find((c) => c.channel !== 'email');
+  const failedEmail = emailChannel?.state === 'failed';
+  const partialFailure =
+    failedEmail &&
+    (emailChannel?.partial || (!!chatChannel && ['sent', 'read', 'delivered'].includes(chatChannel.state)));
+  const pendingFailed = message.pending_send === 'failed';
+  const needsResend = activity?.recipients?.some((r) => r.can_resend);
+  const blockedStates = Object.values(deliveryView?.addresses ?? {}).filter((a) => a.blocked);
+  const sendState = deliveryView?.unsent?.[message.id];
+  const unsent = failedEmail && (sendState?.can_send || !!sendState?.blocked?.length);
+  const firstBounced = activity?.recipients?.find((r) => r.status === 'bounced');
+  const stateForAction = firstBounced
+    ? lookupAddress(deliveryView, firstBounced.address)
+    : lookupAddress(deliveryView, sendState?.blocked?.[0]);
   const isOwnMessage = !!message.sender_user_id && message.sender_user_id === currentUser?.id;
   const senderName = message.sender_display_name
     ?? (isCustomer ? (customerDisplayName || 'Customer') : isAI ? HELPIN_AI_DISPLAY_NAME : isAgent ? 'Agent' : isOwnMessage ? currentUser?.full_name ?? 'You' : 'Teammate');
@@ -531,15 +556,46 @@ export const MessageBubble = memo(function MessageBubble({
   const hasEmailBody = translatedContent === undefined && message.via_channel === 'email' && !!message.html_body;
   const renderEmailBodyAsForwardedText = hasEmailBody && !!forwardedDisplayContent;
 
-  const verb = isCustomer ? 'Received' : 'Sent';
-  const relativeTime = timeAgo(message.created_at);
+  const verb = isCustomer
+    ? 'Received'
+    : pendingFailed
+      ? 'Not sent'
+      : message.pending_send
+        ? message.pending_send === 'queued'
+          ? 'Queued'
+          : 'Sending'
+        : failedEmail
+          ? (emailChannel?.label ?? 'Email failed')
+          : emailChannel?.state === 'queued'
+            ? 'Email queued'
+            : emailChannel?.state === 'sending'
+              ? emailChannel.label || 'Sending'
+              : delivery?.state === 'failed'
+                ? 'Not sent'
+                : 'Sent';
+  const eventTime = activity?.history?.find((event) =>
+    failedEmail
+      ? event.kind === 'bounce' || event.kind === 'spam_complaint'
+      : event.kind === 'sent' || event.kind === 'resent',
+  )?.at;
+  const statusTime = eventTime ?? (pendingFailed ? message.updated_at : undefined) ?? message.created_at;
+  const relativeTime = timeAgo(statusTime);
   const isRelativeFormat = relativeTime.endsWith(' ago') || relativeTime === 'Just now';
   const timeLine = isRelativeFormat
-    ? `${verb}, ${relativeTime} (${formatMessageTime(message.created_at)})`
+    ? `${verb}, ${relativeTime} (${formatMessageTime(statusTime)})`
     : `${verb}, ${relativeTime}`;
   const tooltipContent = (
     <div className="space-y-0.5 text-center text-xs">
       <div>{timeLine}</div>
+      {needsResend &&
+        activity?.history
+          ?.filter((e) => e.kind === 'unblocked')
+          .slice(0, 1)
+          .map((e) => (
+            <div key={e.id}>
+              Unblocked by {e.actor} · {formatTimestamp(e.at)}
+            </div>
+          ))}
       {sourceLabel && <div className="text-background/70">via {sourceLabel}</div>}
     </div>
   );
@@ -1042,7 +1098,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div
-                      className={`rich-text-soft text-body flow-root rounded-2xl border border-border/40 px-3.5 py-2 [overflow-wrap:anywhere] ${
+                      className={`rich-text-soft text-body flow-root rounded-2xl border ${partialFailure?'!border-amber-500/60':failedEmail||pendingFailed?'!border-destructive/55':'border-border/40'} ${!partialFailure&&(needsResend||(sendState?.can_send||(message.pending_failure==='recipient_blocked'&&deliveryView&&!blockedStates.length)))?'opacity-70':''} px-3.5 py-2 [overflow-wrap:anywhere] ${
                         isCustomer
                           ? `bg-muted dark:border-white/[0.07] dark:bg-secondary ${isLastInGroup ? 'rounded-bl-sm' : ''}`
                           : `bg-blue-50 dark:border-[#638cff]/25 dark:bg-[#233258] ${isLastInGroup ? 'rounded-br-sm' : ''}`
@@ -1186,6 +1242,9 @@ export const MessageBubble = memo(function MessageBubble({
                   </div>
                 )}
                 {delivery && <MessageDeliveryStatus delivery={delivery} onClick={() => setInfoOpen(true)} />}
+                {!readOnly && (unsent || firstBounced && activity?.recipients?.length===1) && deliveryView && (
+                  <EmailRecovery scope={{workspaceId:message.workspace_id,id:message.conversation_id}} state={stateForAction} messageId={message.id} recipient={firstBounced} origin={unsent?'unsent':'activity'} />
+                )}
                 {message.channel_delivery?.retryable && (
                   <button
                     type="button"
@@ -1232,6 +1291,8 @@ export const MessageBubble = memo(function MessageBubble({
         messageId={message.id}
         open={infoOpen}
         onOpenChange={setInfoOpen}
+        activity={activity}
+        chat={chatChannel?.description}
         onViewEmail={() => { setInfoOpen(false); setEmailDetailOpen(true); }}
       />
       <MessageDeleteDialog

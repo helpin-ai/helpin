@@ -520,10 +520,16 @@ func (h *CRMEmailHandler) ListByContact(w http.ResponseWriter, r *http.Request) 
 	if messages == nil {
 		messages = []model.CRMEmailMessage{}
 	}
+	dates, err := h.emailService.ContactEmailDates(r.Context(), workspaceID, middleware.GetUserID(r.Context()), contactID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load contact email dates.")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"data":  messages,
-		"total": total,
-		"page":  pagination.Page,
+		"data":        messages,
+		"email_dates": dates,
+		"total":       total,
+		"page":        pagination.Page,
 	})
 }
 

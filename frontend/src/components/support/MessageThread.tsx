@@ -1,3 +1,4 @@
+import { DeliveryProvider } from './emailDeliveryHistory';
 import { AppLoadBoundary } from '@/components/layout/AppLoadError';
 import { ConversationSnoozeControl } from './ConversationSnoozeControl';
 import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
@@ -893,6 +894,7 @@ export function MessageThread({
   }
 
   return (
+    <DeliveryProvider workspaceId={workspaceId} id={conversationId}>
     <div
       data-support-message-thread
       data-transitioning={isThreadTransitioning ? 'true' : undefined}
@@ -1258,5 +1260,6 @@ export function MessageThread({
         reason={upgradeDialogReason}
       />
     </div>
+    </DeliveryProvider>
   );
 }

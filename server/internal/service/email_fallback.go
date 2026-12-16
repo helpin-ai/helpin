@@ -667,6 +667,8 @@ func (s *EmailFallbackService) StartPoller(ctx context.Context) {
 			if !leaseHeld {
 				continue
 			}
+			s.reconcileDeliveryReceipts(ctx)
+			s.processRecoveryQueue(ctx)
 			if err := s.processDueEntries(ctx); err != nil {
 				s.logger.ErrorContext(ctx, "email fallback poll failed", "error", err)
 			}
@@ -2031,6 +2033,7 @@ func (s *EmailFallbackService) fireEmailForBackfill(ctx context.Context, convers
 }
 
 type emailFallbackFireOptions struct {
+	recovery         *model.SupportEmailOperation
 	cleanupRedis     bool
 	enforceFreshness bool
 	checkOnline      bool
@@ -2081,10 +2084,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		return err
 	}
 	if opts.explicitEmail {
+		if opts.recovery != nil && (len(messages) != 1 || messages[0].ConversationID != conv.ID || messages[0].WorkspaceID != conv.WorkspaceID || messages[0].IsInternal || explicitRecipientChanged(messages[0], conv) != "") {
+			return ErrEmailAudienceChanged
+		}
 		if reason := explicitRecipientChanged(messages[0], conv); reason != "" {
 			return s.blockExplicitEmail(ctx, conv, messageIDs, reason, opts.cleanupRedis)
 		}
-		if _, err := s.validateExplicitEmail(ctx, conv.WorkspaceID, conv); err != nil {
+		validationAudience := conv
+		if op := opts.recovery; op != nil && op.Kind == "resend" {
+			copy := *conv
+			copy.CustomerEmail = &op.Address
+			copy.MergeEmailRecipients = nil
+			validationAudience = &copy
+		}
+		if _, err := s.validateExplicitEmail(ctx, conv.WorkspaceID, validationAudience); err != nil {
+			if opts.recovery != nil {
+				return err
+			}
 			// Infrastructure failures remain retryable. Recipient/configuration
 			// changes are visible to the teammate as blocked delivery.
 			if strings.Contains(err.Error(), "try again") {
@@ -2132,24 +2148,10 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
 	}
 
-	if s.contactRepo != nil {
-		if contact, err := s.contactRepo.GetByEmail(ctx, conv.WorkspaceID, strings.TrimSpace(*conv.CustomerEmail)); err == nil && contact != nil && contact.EmailStatus == model.CRMContactEmailStatusInvalid {
-			s.logger.InfoContext(ctx, "email fallback skipped — recipient marked invalid",
-				"workspace_id", conv.WorkspaceID,
-				"conversation_id", conversationID,
-				"reason", derefString(contact.EmailStatusReason),
-			)
-			return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
-		} else if err != nil {
-			s.logger.WarnContext(ctx, "email fallback contact status lookup failed",
-				"error", err,
-				"workspace_id", conv.WorkspaceID,
-				"conversation_id", conversationID,
-			)
-		}
-	}
-
 	pending := unreadFallbackMessages(conv, messages)
+	if opts.recovery != nil {
+		pending = messages
+	}
 	if len(pending) == 0 {
 		s.logger.InfoContext(ctx, "email fallback cleaned up — no unread outbound replies remain",
 			"workspace_id", conv.WorkspaceID,
@@ -2161,6 +2163,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	}
 	if s.attachmentService != nil {
 		if err := s.attachmentService.HydrateMessages(ctx, pending); err != nil {
+			if opts.recovery != nil {
+				return err
+			}
 			s.logger.ErrorContext(ctx, "hydrate fallback email attachments",
 				"error", err,
 				"workspace_id", conv.WorkspaceID,
@@ -2259,7 +2264,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if err := json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &mergeAudience); err == nil && mergeAudience.Shared {
 		emailRecipients.CC = normalizeSupportEmailListExcluding(append(emailRecipients.CC, mergeAudience.Emails...), derefString(conv.CustomerEmail))
 	}
-	if !opts.explicitEmail && len(emailRecipients.CC) == 0 && len(conv.EmailCC) > 0 {
+	if explicitDeliveryMetadata(pending[len(pending)-1]).Audience == "" && !opts.explicitEmail && len(emailRecipients.CC) == 0 && len(conv.EmailCC) > 0 {
 		emailRecipients.CC = normalizeSupportEmailListExcluding([]string(conv.EmailCC), strings.TrimSpace(derefString(conv.CustomerEmail)))
 	}
 	chatLink, _ := s.buildChatLink(ctx, conv)
@@ -2267,6 +2272,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		chatLink = ""
 	}
 	preparedPending, emailAttachments := s.prepareEmailAttachments(ctx, pending)
+	if opts.recovery != nil && len(emailAttachments) != len(pending[0].Attachments) {
+		return ErrDeliveryUnavailable
+	}
 	teamReplyURL := ""
 	if s.teamReplyLinks != nil && aiOnly && settings.ShowTalkToHuman && !model.SupportAIConversationBlocked(conv) {
 		teamReplyURL = s.teamReplyLinks.TeamReplyURL(conv.WorkspaceID, conv.ID)
@@ -2304,6 +2312,26 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		}
 	}
 
+	deliveryTo := derefString(conv.CustomerEmail)
+	if op := opts.recovery; op != nil && op.Kind == "resend" {
+		var original model.SupportEmailLog
+		if err := s.convRepo.DB().WithContext(ctx).Where("workspace_id=? AND conversation_id=? AND id=?", conv.WorkspaceID, conv.ID, op.ParentID).First(&original).Error; err != nil {
+			return err
+		}
+		if !slices.Contains(logAudience(&original), op.Address) || original.ReplyTo != replyTo {
+			return ErrEmailAudienceChanged
+		}
+		deliveryTo = op.Address
+		emailRecipients.CC = nil
+		emailRecipients.BCC = nil
+		subject = original.Subject
+		if original.StrippedText != "" {
+			textBody = original.StrippedText
+		}
+		if original.HTMLBody != "" {
+			htmlBody = original.HTMLBody
+		}
+	}
 	var postmarkMessageID, sentFromAddress, fromFallbackReason, fromSource string
 	var sendErr error
 	skipped := false
@@ -2312,6 +2340,19 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	messageIDValues := make([]string, 0, len(pending))
 	for _, msg := range pending {
 		messageIDValues = append(messageIDValues, msg.ID)
+	}
+	db := s.convRepo.DB().WithContext(ctx)
+	var claims []string
+	if opts.recovery != nil {
+		claims = []string{opts.recovery.ID}
+	} else {
+		claims, err = reserveDelivery(db, conv.WorkspaceID, conv.ID, messageIDValues)
+		if err != nil {
+			if errors.Is(err, ErrDeliveryUnavailable) {
+				return s.postpone(ctx, conversationID, emailFallbackOnlineRetry)
+			}
+			return err
+		}
 	}
 	// Hold the same row lock as deletion through the external send and its receipt.
 	// Attachment fetching/rendering above remains outside this critical section.
@@ -2358,7 +2399,16 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return err
 		}
 		excluded = append(excluded, fromAddress, s.emailClient.FromEmail(), replyTo)
-		deliveryTo := derefString(conv.CustomerEmail)
+		if current.Status == "spam" || current.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed || !slices.Equal(normalizeSupportEmailList(current.EmailCC), normalizeSupportEmailList(conv.EmailCC)) {
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", "Review the recipients before sending.")
+		}
+		if opts.recovery != nil {
+			var n int64
+			if err := tx.Model(&model.SupportMessage{}).Where("workspace_id=? AND conversation_id=? AND id=? AND is_internal=false", conv.WorkspaceID, conv.ID, opts.recovery.MessageID).Count(&n).Error; err != nil || n != 1 {
+				return ErrDeliveryUnavailable
+			}
+		}
 		if len(normalizeSupportEmailListExcluding([]string{deliveryTo}, excluded...)) == 0 {
 			routingChanged = true
 			return s.messageRepo.WithTx(tx).UpdateExplicitEmailStatus(ctx, messageIDValues, "blocked", "Choose a customer email address before sending.")
@@ -2368,6 +2418,14 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		emailRecipients.BCC = normalizeSupportEmailListExcluding(emailRecipients.BCC, append(excluded, emailRecipients.CC...)...)
 		if 1+len(emailRecipients.CC)+len(emailRecipients.BCC) > 50 {
 			return fmt.Errorf("email recipient count exceeds provider limit")
+		}
+		all := append([]string{deliveryTo}, emailRecipients.CC...)
+		if err := checkDeliveryAddresses(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...)); err != nil {
+			if !errors.Is(err, ErrEmailRecipientBlocked) {
+				return err
+			}
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", ErrEmailRecipientBlocked.Error())
 		}
 		s.logger.InfoContext(ctx, "email fallback sending via postmark",
 			"workspace_id", conv.WorkspaceID,
@@ -2384,7 +2442,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			from,
 			fromAddress,
 			fromDisplayName,
-			strings.TrimSpace(*conv.CustomerEmail),
+			deliveryTo,
 			subject,
 			htmlBody,
 			textBody,
@@ -2393,6 +2451,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			emailAttachments,
 			emailRecipients,
 		)
+		if sendErr == nil && strings.TrimSpace(postmarkMessageID) == "" {
+			sendErr = email.ErrAcceptanceUnknown
+		}
 		if sendErr != nil {
 			return nil // Handle retry status after releasing the conversation lock.
 		}
@@ -2414,7 +2475,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			FromDisplayName:    fromDisplayName,
 			FromSource:         fromSource,
 			FromFallbackReason: fromFallbackReason,
-			ToEmail:            strings.TrimSpace(*conv.CustomerEmail),
+			ToEmail:            deliveryTo,
 			CCEmails:           model.DocsStringArray(emailRecipients.CC),
 			BCCEmails:          model.DocsStringArray(emailRecipients.BCC),
 			ReplyTo:            replyTo,
@@ -2423,13 +2484,20 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			InReplyTo:          inReplyTo,
 			PostmarkMessageID:  strPtr(strings.TrimSpace(postmarkMessageID)),
 			StrippedText:       textBody,
+			HTMLBody:           htmlBody,
 			Status:             "sent",
 		}
 
 		if err := s.emailLogRepo.WithTx(tx).Create(ctx, logRow); err != nil {
 			return err
 		}
+		if err := tx.Model(&model.SupportEmailOperation{}).Where("id IN ?", claims).Updates(map[string]any{"state": "sent", "provider_id": postmarkMessageID}).Error; err != nil {
+			return err
+		}
 		repo := s.messageRepo.WithTx(tx)
+		if opts.recovery != nil && opts.recovery.Kind == "resend" {
+			return nil
+		}
 		if err := repo.UpdateEmailNotifiedAt(ctx, messageIDValues, notifiedAt); err != nil {
 			return err
 		}
@@ -2438,6 +2506,25 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		}
 		return nil
 	})
+	if errors.Is(sendErr, email.ErrAcceptanceUnknown) || (txErr != nil && postmarkMessageID != "") {
+		ctx = context.WithoutCancel(ctx)
+		fallbackDB := db.WithContext(ctx)
+		if err := fallbackDB.Model(&model.SupportEmailOperation{}).Where("id IN ?", claims).Updates(map[string]any{"state": "uncertain", "provider_id": postmarkMessageID}).Error; err != nil {
+			s.logger.ErrorContext(ctx, "persist uncertain email acceptance", "error", err, "message_count", len(messageIDValues))
+		}
+		if err := s.messageRepo.StopEmailBatch(ctx, messageIDValues, "checking", "Checking delivery"); err != nil {
+			return err
+		}
+		for _, id := range messageIDValues {
+			s.publishMessageUpdated(conv.WorkspaceID, conversationID, id, "email:checking")
+		}
+		return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
+	}
+	if opts.recovery == nil && (txErr != nil || sendErr != nil || routingChanged || skipped) {
+		if err := db.WithContext(context.WithoutCancel(ctx)).Where("id IN ? AND state='sending'", claims).Delete(&model.SupportEmailOperation{}).Error; err != nil {
+			return err
+		}
+	}
 	if txErr != nil {
 		if postmarkMessageID != "" && sendErr == nil {
 			s.logger.ErrorContext(ctx, "email fallback sent but failed to persist email log",
@@ -2457,6 +2544,25 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	}
 
 	if sendErr != nil {
+		var provider *email.PostmarkAPIError
+		if errors.As(sendErr, &provider) && provider.ErrorCode == 406 {
+			if len(emailRecipients.CC)+len(emailRecipients.BCC) == 0 {
+				e := model.SupportDeliveryEvent{ID: deliveryID(logID, "inactive"), WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, Address: strings.ToLower(strings.TrimSpace(deliveryTo)), Kind: "inactive", Reason: "inactive", Source: "postmark", OccurredAt: s.now()}
+				if err := db.Create(&e).Error; err != nil {
+					return err
+				}
+			}
+			if err := s.messageRepo.StopEmailBatch(ctx, messageIDValues, "blocked", "The provider blocked email delivery. Review the recipients."); err != nil {
+				return err
+			}
+			for _, id := range messageIDValues {
+				s.publishMessageUpdated(conv.WorkspaceID, conversationID, id, "email:blocked")
+			}
+			return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
+		}
+		if opts.recovery != nil {
+			return sendErr
+		}
 		s.logger.ErrorContext(ctx, "email fallback send failed",
 			"error", sendErr,
 			"workspace_id", conv.WorkspaceID,
@@ -2466,7 +2572,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			"message_count", len(pending),
 		)
 		if opts.explicitEmail {
-			if statusErr := s.setExplicitEmailStatus(ctx, conv, messageIDs, "failed", "Email delivery failed; we will retry."); statusErr != nil {
+			if statusErr := s.setExplicitEmailStatus(ctx, conv, messageIDs, "failed", "Email delivery failed. Retrying."); statusErr != nil {
 				return statusErr
 			}
 		}
@@ -2483,7 +2589,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		"to_email", strings.TrimSpace(*conv.CustomerEmail),
 		"message_count", len(messageIDValues),
 	)
-	s.publishMessageUpdated(conv.WorkspaceID, conversationID, lastString(messageIDValues), "postmark:sent")
+	for _, id := range messageIDValues {
+		s.publishMessageUpdated(conv.WorkspaceID, conversationID, id, "postmark:sent")
+	}
 
 	return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
 }
@@ -2554,357 +2662,12 @@ func countMessagesWithEmailNotifiedAt(ctx context.Context, repo *repository.Supp
 	return count
 }
 
-// ProcessOpenEvent records an outbound email open and mirrors it onto the related support messages.
-func (s *EmailFallbackService) ProcessOpenEvent(ctx context.Context, payload model.PostmarkOpenPayload, rawPayload string) error {
-	if s == nil || s.emailLogRepo == nil || s.messageRepo == nil {
-		return nil
-	}
-	if strings.TrimSpace(rawPayload) == "" {
-		rawPayloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("marshal open payload: %w", err)
-		}
-		rawPayload = string(rawPayloadBytes)
-	}
-
-	postmarkMessageID := strings.TrimSpace(payload.MessageID)
-	if postmarkMessageID == "" {
-		s.recordWebhookEvent(ctx, "open", "", strings.TrimSpace(payload.MessageStream), rawPayload, nil, nil, parsePostmarkTimestamp(payload.ReceivedAt))
-		s.logger.InfoContext(ctx, "postmark open ignored without message id")
-		return nil
-	}
-
-	logRow, err := s.emailLogRepo.GetByPostmarkMessageID(ctx, postmarkMessageID)
-	if err != nil {
-		return err
-	}
-	var conv *model.SupportConversation
-	if logRow != nil && strings.TrimSpace(logRow.ConversationID) != "" {
-		conv, err = s.findConversationByID(ctx, logRow.ConversationID)
-		if err != nil {
-			return err
-		}
-		if conv != nil && conv.AnonymizedAt != nil {
-			return nil
-		}
-	}
-	s.recordWebhookEvent(ctx, "open", postmarkMessageID, strings.TrimSpace(payload.MessageStream), rawPayload, conv, logRow, parsePostmarkTimestamp(payload.ReceivedAt))
-	if logRow == nil || logRow.Direction != "outbound" || len(logRow.MessageIDs) == 0 {
-		s.logger.InfoContext(ctx, "postmark open ignored without matching outbound email",
-			"message_id", postmarkMessageID,
-		)
-		return nil
-	}
-	if logRow.OpenedAt != nil && !payload.FirstOpen {
-		s.logger.InfoContext(ctx, "postmark open duplicate ignored",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-
-	readAt := s.now()
-	if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(payload.ReceivedAt)); err == nil {
-		readAt = parsed.UTC()
-	}
-
-	txErr := s.messageRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.emailLogRepo.WithTx(tx).MarkOpened(ctx, logRow.ID, readAt); err != nil {
-			return err
-		}
-		return s.messageRepo.WithTx(tx).UpdateEmailReadAt(ctx, []string(logRow.MessageIDs), readAt)
-	})
-	if txErr != nil {
-		return txErr
-	}
-
-	s.logger.InfoContext(ctx, "postmark open marked support message read",
-		"message_id", postmarkMessageID,
-		"workspace_id", logRow.WorkspaceID,
-		"conversation_id", logRow.ConversationID,
-		"from_email", logRow.FromEmail,
-		"to_email", logRow.ToEmail,
-		"message_count", len(logRow.MessageIDs),
-	)
-	s.publishMessageUpdated(logRow.WorkspaceID, logRow.ConversationID, lastString([]string(logRow.MessageIDs)), "postmark:open")
-	return nil
-}
-
-// ProcessDeliveryEvent records an outbound email delivery and mirrors it onto the related support conversation.
-func (s *EmailFallbackService) ProcessDeliveryEvent(ctx context.Context, payload model.PostmarkDeliveryPayload, rawPayload string) error {
-	if s == nil || s.emailLogRepo == nil {
-		return nil
-	}
-	if strings.TrimSpace(rawPayload) == "" {
-		rawPayloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("marshal delivery payload: %w", err)
-		}
-		rawPayload = string(rawPayloadBytes)
-	}
-
-	postmarkMessageID := strings.TrimSpace(payload.MessageID)
-	receivedAt := parsePostmarkTimestamp(payload.DeliveredAt)
-	if postmarkMessageID == "" {
-		s.recordWebhookEvent(ctx, "delivery", "", strings.TrimSpace(payload.MessageStream), rawPayload, nil, nil, receivedAt)
-		s.logger.InfoContext(ctx, "postmark delivery ignored without message id")
-		return nil
-	}
-
-	logRow, err := s.emailLogRepo.GetByPostmarkMessageID(ctx, postmarkMessageID)
-	if err != nil {
-		return err
-	}
-	var conv *model.SupportConversation
-	if logRow != nil && strings.TrimSpace(logRow.ConversationID) != "" {
-		conv, err = s.findConversationByID(ctx, logRow.ConversationID)
-		if err != nil {
-			return err
-		}
-		if conv != nil && conv.AnonymizedAt != nil {
-			return nil
-		}
-	}
-	s.recordWebhookEvent(ctx, "delivery", postmarkMessageID, strings.TrimSpace(payload.MessageStream), rawPayload, conv, logRow, receivedAt)
-	if logRow == nil || logRow.Direction != "outbound" || len(logRow.MessageIDs) == 0 {
-		s.logger.InfoContext(ctx, "postmark delivery ignored without matching outbound email",
-			"message_id", postmarkMessageID,
-		)
-		return nil
-	}
-	if logRow.DeliveredAt != nil {
-		s.logger.InfoContext(ctx, "postmark delivery duplicate ignored",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-	if logRow.Status == "bounced" || logRow.Status == "spam_complaint" {
-		s.logger.InfoContext(ctx, "postmark delivery ignored after terminal delivery failure",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-			"status", logRow.Status,
-		)
-		return nil
-	}
-
-	deliveredAt := s.now()
-	if receivedAt != nil {
-		deliveredAt = *receivedAt
-	}
-	if err := s.emailLogRepo.MarkDelivered(ctx, logRow.ID, deliveredAt); err != nil {
-		return err
-	}
-
-	s.logger.InfoContext(ctx, "postmark delivery marked support email delivered",
-		"message_id", postmarkMessageID,
-		"workspace_id", logRow.WorkspaceID,
-		"conversation_id", logRow.ConversationID,
-		"from_email", logRow.FromEmail,
-		"to_email", logRow.ToEmail,
-	)
-	s.publishMessageUpdated(logRow.WorkspaceID, logRow.ConversationID, lastString([]string(logRow.MessageIDs)), "postmark:delivery")
-	return nil
-}
-
-// ProcessBounceEvent records an outbound email bounce and mirrors it onto the related support conversation.
-func (s *EmailFallbackService) ProcessBounceEvent(ctx context.Context, payload model.PostmarkBouncePayload, rawPayload string) error {
-	if s == nil || s.emailLogRepo == nil {
-		return nil
-	}
-	if strings.TrimSpace(rawPayload) == "" {
-		rawPayloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("marshal bounce payload: %w", err)
-		}
-		rawPayload = string(rawPayloadBytes)
-	}
-
-	postmarkMessageID := strings.TrimSpace(payload.MessageID)
-	receivedAt := parsePostmarkTimestamp(payload.BouncedAt)
-	if postmarkMessageID == "" {
-		s.recordWebhookEvent(ctx, "bounce", "", strings.TrimSpace(payload.MessageStream), rawPayload, nil, nil, receivedAt)
-		s.logger.InfoContext(ctx, "postmark bounce ignored without message id")
-		return nil
-	}
-
-	logRow, err := s.emailLogRepo.GetByPostmarkMessageID(ctx, postmarkMessageID)
-	if err != nil {
-		return err
-	}
-	var conv *model.SupportConversation
-	if logRow != nil && strings.TrimSpace(logRow.ConversationID) != "" {
-		conv, err = s.findConversationByID(ctx, logRow.ConversationID)
-		if err != nil {
-			return err
-		}
-		if conv != nil && conv.AnonymizedAt != nil {
-			return nil
-		}
-	}
-	s.recordWebhookEvent(ctx, "bounce", postmarkMessageID, strings.TrimSpace(payload.MessageStream), rawPayload, conv, logRow, receivedAt)
-	if logRow == nil || logRow.Direction != "outbound" || len(logRow.MessageIDs) == 0 {
-		s.logger.InfoContext(ctx, "postmark bounce ignored without matching outbound email",
-			"message_id", postmarkMessageID,
-		)
-		return nil
-	}
-	if logRow.Status == "spam_complaint" {
-		s.logger.InfoContext(ctx, "postmark bounce ignored after spam complaint",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-	if logRow.BouncedAt != nil && logRow.Status == "bounced" {
-		s.logger.InfoContext(ctx, "postmark bounce duplicate ignored",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-	if logRow.Status == "opened" {
-		s.logger.InfoContext(ctx, "postmark bounce ignored after open",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-
-	bouncedAt := s.now()
-	if receivedAt != nil {
-		bouncedAt = *receivedAt
-	}
-	description := strings.TrimSpace(payload.Description)
-	if description == "" {
-		description = strings.TrimSpace(payload.Details)
-	}
-	if err := s.emailLogRepo.MarkBounced(ctx, logRow.ID, "bounced", bouncedAt, description); err != nil {
-		return err
-	}
-
-	s.logger.InfoContext(ctx, "postmark bounce marked support email bounced",
-		"message_id", postmarkMessageID,
-		"workspace_id", logRow.WorkspaceID,
-		"conversation_id", logRow.ConversationID,
-		"from_email", logRow.FromEmail,
-		"to_email", logRow.ToEmail,
-		"bounce_type", strings.TrimSpace(payload.Type),
-	)
-	if bounceTypeIsPermanent(payload.Type) {
-		recipient := strings.TrimSpace(payload.Recipient)
-		if recipient == "" {
-			recipient = strings.TrimSpace(logRow.ToEmail)
-		}
-		s.invalidateContactEmail(ctx, logRow.WorkspaceID, recipient, fmt.Sprintf("hard bounce: %s", strings.TrimSpace(payload.Type)))
-	}
-	s.publishMessageUpdated(logRow.WorkspaceID, logRow.ConversationID, lastString([]string(logRow.MessageIDs)), "postmark:bounce")
-	return nil
-}
-
-// bounceTypeIsPermanent returns true for Postmark bounce types that indicate
-// the recipient's address is permanently undeliverable. Transient bounces
-// (SoftBounce, Transient, DnsError) are not permanent.
 func bounceTypeIsPermanent(bounceType string) bool {
 	switch strings.TrimSpace(bounceType) {
 	case "HardBounce", "BadEmailAddress", "Blocked", "ManuallyDeactivated", "Unconfirmed":
 		return true
 	}
 	return false
-}
-
-// invalidateContactEmail flags any CRM contact in the workspace whose email
-// matches the bounced recipient as undeliverable. Logs and swallows errors —
-// the webhook still succeeds if the CRM update fails.
-func (s *EmailFallbackService) invalidateContactEmail(ctx context.Context, workspaceID, email, reason string) {
-	if s.contactRepo == nil || strings.TrimSpace(email) == "" {
-		return
-	}
-	if err := s.contactRepo.MarkEmailInvalid(ctx, workspaceID, email, reason); err != nil {
-		s.logger.ErrorContext(ctx, "mark crm contact email invalid",
-			"error", err, "workspace_id", workspaceID, "email", email)
-		return
-	}
-	s.logger.InfoContext(ctx, "crm contact email marked invalid",
-		"workspace_id", workspaceID, "email", email, "reason", reason)
-}
-
-// ProcessSpamComplaintEvent records an outbound email spam complaint and mirrors it onto the related support conversation.
-func (s *EmailFallbackService) ProcessSpamComplaintEvent(ctx context.Context, payload model.PostmarkSpamComplaintPayload, rawPayload string) error {
-	if s == nil || s.emailLogRepo == nil {
-		return nil
-	}
-	if strings.TrimSpace(rawPayload) == "" {
-		rawPayloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("marshal spam complaint payload: %w", err)
-		}
-		rawPayload = string(rawPayloadBytes)
-	}
-
-	postmarkMessageID := strings.TrimSpace(payload.MessageID)
-	receivedAt := parsePostmarkTimestamp(payload.BouncedAt)
-	if postmarkMessageID == "" {
-		s.recordWebhookEvent(ctx, "spam_complaint", "", strings.TrimSpace(payload.MessageStream), rawPayload, nil, nil, receivedAt)
-		s.logger.InfoContext(ctx, "postmark spam complaint ignored without message id")
-		return nil
-	}
-
-	logRow, err := s.emailLogRepo.GetByPostmarkMessageID(ctx, postmarkMessageID)
-	if err != nil {
-		return err
-	}
-	var conv *model.SupportConversation
-	if logRow != nil && strings.TrimSpace(logRow.ConversationID) != "" {
-		conv, err = s.findConversationByID(ctx, logRow.ConversationID)
-		if err != nil {
-			return err
-		}
-		if conv != nil && conv.AnonymizedAt != nil {
-			return nil
-		}
-	}
-	s.recordWebhookEvent(ctx, "spam_complaint", postmarkMessageID, strings.TrimSpace(payload.MessageStream), rawPayload, conv, logRow, receivedAt)
-	if logRow == nil || logRow.Direction != "outbound" || len(logRow.MessageIDs) == 0 {
-		s.logger.InfoContext(ctx, "postmark spam complaint ignored without matching outbound email",
-			"message_id", postmarkMessageID,
-		)
-		return nil
-	}
-	if logRow.BouncedAt != nil && logRow.Status == "spam_complaint" {
-		s.logger.InfoContext(ctx, "postmark spam complaint duplicate ignored",
-			"message_id", postmarkMessageID,
-			"conversation_id", logRow.ConversationID,
-		)
-		return nil
-	}
-
-	complaintAt := s.now()
-	if receivedAt != nil {
-		complaintAt = *receivedAt
-	}
-	description := strings.TrimSpace(payload.Description)
-	if description == "" {
-		description = strings.TrimSpace(payload.Details)
-	}
-	if err := s.emailLogRepo.MarkBounced(ctx, logRow.ID, "spam_complaint", complaintAt, description); err != nil {
-		return err
-	}
-
-	s.logger.InfoContext(ctx, "postmark spam complaint marked support email complained",
-		"message_id", postmarkMessageID,
-		"workspace_id", logRow.WorkspaceID,
-		"conversation_id", logRow.ConversationID,
-		"from_email", logRow.FromEmail,
-		"to_email", logRow.ToEmail,
-	)
-	recipient := strings.TrimSpace(payload.Recipient)
-	if recipient == "" {
-		recipient = strings.TrimSpace(logRow.ToEmail)
-	}
-	s.invalidateContactEmail(ctx, logRow.WorkspaceID, recipient, "spam complaint")
-	s.publishMessageUpdated(logRow.WorkspaceID, logRow.ConversationID, lastString([]string(logRow.MessageIDs)), "postmark:spam_complaint")
-	return nil
 }
 
 func (s *EmailFallbackService) loadSettings(ctx context.Context, workspaceID string) (model.SupportInboxSettings, error) {
@@ -4600,9 +4363,9 @@ func (s *EmailFallbackService) recordWebhookEvent(
 	conv *model.SupportConversation,
 	emailLog *model.SupportEmailLog,
 	receivedAt *time.Time,
-) {
+) error {
 	if s == nil || s.webhookRepo == nil || strings.TrimSpace(rawPayload) == "" {
-		return
+		return nil
 	}
 	event := &model.SupportEmailWebhookEvent{
 		Provider:          "postmark",
@@ -4611,6 +4374,9 @@ func (s *EmailFallbackService) recordWebhookEvent(
 		MessageStream:     strPtr(strings.TrimSpace(messageStream)),
 		RawPayload:        rawPayload,
 		ReceivedAt:        receivedAt,
+	}
+	if eventType != "inbound" {
+		event.ProjectionState = "pending"
 	}
 	if event.PostmarkMessageID != nil && *event.PostmarkMessageID == "" {
 		event.PostmarkMessageID = nil
@@ -4633,7 +4399,9 @@ func (s *EmailFallbackService) recordWebhookEvent(
 	}
 	if err := s.webhookRepo.Create(ctx, event); err != nil {
 		s.logger.WarnContext(ctx, "store support email webhook event failed", "event_type", eventType, "error", err)
+		return err
 	}
+	return nil
 }
 
 func (s *EmailFallbackService) publishMessageUpdated(workspaceID, conversationID, messageID, actorID string) {
@@ -4649,13 +4417,6 @@ func (s *EmailFallbackService) publishMessageUpdated(workspaceID, conversationID
 		ParentType:  "support_conversation",
 		ParentID:    conversationID,
 	})
-}
-
-func lastString(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-	return strings.TrimSpace(values[len(values)-1])
 }
 
 func uniqueEmailFallbackStrings(values []string) []string {

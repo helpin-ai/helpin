@@ -75,6 +75,7 @@
 /api/crm/contacts/{id}/activities
 /api/crm/contacts/{id}/associations
 /api/crm/contacts/{id}/calendar
+/api/crm/contacts/{id}/email-delivery
 /api/crm/contacts/{id}/emails
 /api/crm/contacts/{id}/signals
 /api/crm/contacts/{id}/summary
@@ -436,6 +437,7 @@
 /api/support/inbox/conversations/{id}/ai-run/interactions
 /api/support/inbox/conversations/{id}/assignees
 /api/support/inbox/conversations/{id}/associations
+/api/support/inbox/conversations/{id}/email-delivery
 /api/support/inbox/conversations/{id}/history
 /api/support/inbox/conversations/{id}/merge-candidates
 /api/support/inbox/conversations/{id}/merges

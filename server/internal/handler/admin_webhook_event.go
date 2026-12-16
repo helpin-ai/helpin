@@ -3,20 +3,26 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
+	"github.com/helpin-ai/helpin/server/internal/middleware"
+	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
+	"github.com/helpin-ai/helpin/server/internal/service"
 )
 
 // AdminWebhookEventHandler serves admin endpoints for webhook event inspection.
 type AdminWebhookEventHandler struct {
-	webhookRepo *repository.SupportEmailWebhookEventRepository
+	webhookRepo          *repository.SupportEmailWebhookEventRepository
+	emailFallbackService *service.EmailFallbackService
 }
 
 // NewAdminWebhookEventHandler creates a new AdminWebhookEventHandler.
-func NewAdminWebhookEventHandler(webhookRepo *repository.SupportEmailWebhookEventRepository) *AdminWebhookEventHandler {
-	return &AdminWebhookEventHandler{webhookRepo: webhookRepo}
+func NewAdminWebhookEventHandler(webhookRepo *repository.SupportEmailWebhookEventRepository, emailFallbackService *service.EmailFallbackService) *AdminWebhookEventHandler {
+	return &AdminWebhookEventHandler{webhookRepo: webhookRepo, emailFallbackService: emailFallbackService}
 }
 
 // List handles GET /api/admin/webhook-events.
@@ -60,5 +66,26 @@ func (h *AdminWebhookEventHandler) GetByID(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	writeJSON(w, http.StatusOK, event)
+	writeJSON(w, http.StatusOK, struct {
+		*model.SupportEmailWebhookEvent
+		ReactivationAddress string `json:"reactivation_address,omitempty"`
+	}{event, h.emailFallbackService.AdminBounceAddress(r.Context(), event)})
+}
+
+// ReactivateBounce acts on the shared stream, never on a workspace override.
+func (h *AdminWebhookEventHandler) ReactivateBounce(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Reason  string `json:"reason"`
+		Address string `json:"address"`
+	}
+	id := chi.URLParam(r, "id")
+	if _, err := uuid.Parse(id); err != nil || decodeJSON(r, &req) != nil || strings.TrimSpace(req.Reason) == "" || strings.TrimSpace(req.Address) == "" {
+		writeError(w, http.StatusBadRequest, "A bounce event, address and reason are required.")
+		return
+	}
+	if err := h.emailFallbackService.ReactivateAdminBounce(r.Context(), id, middleware.GetUserID(r.Context()), req.Address); err != nil {
+		writeError(w, http.StatusConflict, "Couldn’t confirm reactivation. Check the latest bounce and suppression in Postmark.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "active"})
 }

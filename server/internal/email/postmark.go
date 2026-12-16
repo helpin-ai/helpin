@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -213,6 +215,9 @@ func (c *Client) send(payload postmarkRequest) (string, error) {
 	return c.sendContext(context.Background(), payload)
 }
 
+// ErrAcceptanceUnknown prevents automatic replay after a lost response.
+var ErrAcceptanceUnknown = errors.New("email acceptance unknown")
+
 func (c *Client) sendContext(ctx context.Context, payload postmarkRequest) (string, error) {
 	if c == nil {
 		return "", fmt.Errorf("postmark client not configured")
@@ -231,18 +236,26 @@ func (c *Client) sendContext(ctx context.Context, payload postmarkRequest) (stri
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Postmark-Server-Token", c.serverToken)
 
+	var wrote atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) }}))
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		if wrote.Load() {
+			return "", fmt.Errorf("%w: %w", ErrAcceptanceUnknown, err)
+		}
 		return "", fmt.Errorf("send email: %w", err)
 	}
 	defer resp.Body.Close()
 
 	var decoded postmarkResponse
 	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return "", fmt.Errorf("decode postmark response: %w", err)
+		return "", fmt.Errorf("%w: decode postmark response: %w", ErrAcceptanceUnknown, err)
 	}
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 500 {
+		return "", ErrAcceptanceUnknown
+	}
+	if resp.StatusCode >= 400 || decoded.ErrorCode != 0 {
 		return "", &PostmarkAPIError{
 			StatusCode: resp.StatusCode,
 			ErrorCode:  decoded.ErrorCode,
