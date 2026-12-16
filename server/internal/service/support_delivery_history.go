@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/email"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
@@ -74,11 +75,9 @@ func (s *SupportInboxService) deliveryScope(ctx context.Context, ws, id string, 
 	return emailAddresses(c), c, nil
 }
 func (s *SupportInboxService) eligibleBlock(st *EmailEligibility) bool {
-	if st == nil || !st.Blocked || st.Reason != "hard_bounce" || s.emailFallbackService == nil {
-		return false
-	}
-	b := st.block
-	return b.BounceID > 0 && b.ProviderID != "" && s.emailFallbackService.emailClient.DedicatedRecovery(b.WorkspaceID, b.ServerID, b.Stream)
+	return st != nil && st.Blocked && st.Reason == "hard_bounce" && st.block.Address == st.Address &&
+		(st.block.Stream == "" || st.block.Stream == email.ReplyStream) &&
+		s.emailFallbackService != nil && s.emailFallbackService.emailClient != nil
 }
 
 func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string, crm bool) (*EmailDeliveryView, error) {
@@ -372,9 +371,14 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 	if err != nil || complete {
 		return err
 	}
-	if err = s.emailFallbackService.emailClient.RecoverHardBounce(ctx, ws, b.Address, b.ProviderID, b.Stream, b.ServerID, b.BounceID); err != nil {
-		db.Model(&op).Where("request_id=?", req.Key).Update("state", "review")
-		return ErrDeliveryUnavailable
+	if err = s.emailFallbackService.emailClient.VerifyReplyAddress(ctx, b.Address); err != nil {
+		if saveErr := db.Model(&op).Where("request_id=? AND state='checking'", req.Key).Update("state", "review").Error; saveErr != nil {
+			return saveErr
+		}
+		if errors.Is(err, email.ErrReplySuppressed) {
+			return ErrProviderSuppression
+		}
+		return ErrProviderCheck
 	}
 	// No DB lock is held during provider I/O. A new complaint or block wins.
 	fresh, err := s.authzService.ResolveActor(ctx, ws, actor.UserID)
@@ -407,7 +411,7 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 			return e
 		}
 		st := states[b.Address]
-		if st == nil || st.Version != version || st.AdminOnly && !admin {
+		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !admin {
 			return ErrDeliveryUnavailable
 		}
 		res := tx.Model(&op).Where("request_id=? AND state='checking'", req.Key).Update("state", "done")
@@ -416,7 +420,7 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		}
 		return tx.Create(&model.SupportDeliveryEvent{ID: op.ID, WorkspaceID: ws, Address: b.Address, ConversationID: b.ConversationID, LogID: b.LogID, Kind: "unblocked", Reason: b.Reason, ActorID: actor.UserID, ActorName: user.FullName, Source: source, OccurredAt: time.Now().UTC()}).Error
 	})
-	if err == nil {
+	if err == nil && b.LogID != "" {
 		var log model.SupportEmailLog
 		if db.Where("id=? AND workspace_id=?", b.LogID, ws).First(&log).Error == nil {
 			for _, mid := range log.MessageIDs {

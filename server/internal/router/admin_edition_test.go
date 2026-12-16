@@ -28,7 +28,7 @@ func (e *adminEdition) RegisterAdmin(r chi.Router, shared AdminSharedRoutes) boo
 		return false
 	}
 	r.Route("/playground", shared.Playground)
-	e.sawEmailOps = shared.EmailOpsRead != nil && shared.RecoverInbound != nil
+	e.sawEmailOps = shared.EmailOpsRead != nil && shared.RecoverInbound != nil && shared.ReactivateBounce != nil
 	r.Get("/probe", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return true
 }

@@ -504,6 +504,10 @@ export function WebhookEventsPage() {
 
 export function WebhookEventDetailPage({ eventId }: { eventId: string }) {
   const { data: event, isLoading, error } = useWebhookEvent(eventId)
+  const can = useAdminCan()
+  const client = useQueryClient()
+  const [confirming, setConfirming] = useState<string>()
+  const address = can('admin.email_ops.write') ? event?.reactivation_address : undefined
   return (
     <Status loading={isLoading} error={error}>
       {event ? (
@@ -512,7 +516,30 @@ export function WebhookEventDetailPage({ eventId }: { eventId: string }) {
             navigation={<AdminLink to="/email/webhooks" className="text-[12.5px] text-quiet-text-tertiary hover:text-quiet-text-primary">← Email webhooks</AdminLink>}
             title={event.event_type}
             description={event.provider}
+            actions={address ? (
+              <AdminAction onClick={() => setConfirming(event.id)}>Reactivate in Postmark</AdminAction>
+            ) : null}
           />
+          {address && (
+            <AdminActionDialog<{ status: string }>
+              key={event.id}
+              open={confirming === event.id}
+              onOpenChange={(open) => setConfirming(open ? event.id : undefined)}
+              title="Reactivate in Postmark?"
+              description={
+                <>
+                  Allow delivery to <strong className="break-all">{address}</strong> across all workspaces sharing this stream.
+                  Workspace blocks stay in place. No email will be sent.
+                </>
+              }
+              confirmLabel="Reactivate"
+              onSubmit={(reason) => adminApi.reactivateBounce(event.id, reason, address)}
+              onSuccess={() => {
+                toast.success('Postmark allows delivery. Unblock the address in Support or CRM.')
+                void client.invalidateQueries({ queryKey: adminKeys.webhookEvent(event.id) })
+              }}
+            />
+          )}
           <SectionTitle>Details</SectionTitle>
           <Facts
             items={[

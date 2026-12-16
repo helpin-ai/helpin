@@ -71,6 +71,10 @@ export function EmailWarning({ state }: { state?: EmailAddressState }) {
   );
 }
 
+function repeatedBounceLabel(state: EmailAddressState) {
+  return state.bounce_count > 1 ? `${state.bounce_count} hard bounces` : 'Repeated hard bounce';
+}
+
 type RecoveryProps = {
   scope: DeliveryScope;
   state?: EmailAddressState;
@@ -117,7 +121,6 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
       setOpen(false);
       if (!unblock) toast.success('Email queued');
     },
-    onError: (err) => toast.error(err.message),
     onSettled: async () => {
       await client.invalidateQueries({ queryKey: deliveryKey(scope.workspaceId) });
       if (!unblock) await client.invalidateQueries({ queryKey: ['support', scope.workspaceId] });
@@ -128,7 +131,7 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
       <Hint
         label={
           state.admin_only
-            ? `Admin only · ${state.bounce_count} hard bounces. Ask a workspace admin to check delivery.`
+            ? `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`
             : ['manual', 'complaint'].includes(state.reason ?? '')
               ? 'This restriction cannot be lifted here.'
               : 'Provider verification or additional permission is required.'
@@ -151,6 +154,7 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
         type="button"
         className={actionClass}
         onClick={() => {
+          mutation.reset();
           setExpected(token);
           setKey(crypto.randomUUID());
           setVerified(false);
@@ -178,9 +182,9 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
                 {a}
               </div>
             ))}
-          {unblock && state.bounce_count > 1 && (
+          {unblock && state.admin_only && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
-              {state.bounce_count} hard bounces · Admin only
+              {repeatedBounceLabel(state)} · Admin only
             </p>
           )}
           {unblock && (
@@ -195,6 +199,11 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
             </label>
           )}
           {expected !== token && <p role="alert">Delivery changed. Close and review the recipients.</p>}
+          {expected === token && mutation.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {mutation.error.message}
+            </p>
+          )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Cancel
@@ -203,7 +212,7 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
               disabled={mutation.isPending || (unblock && !verified) || expected !== token}
               onClick={() => mutation.mutate()}
             >
-              {action}
+              {unblock && mutation.isError ? 'Check again' : action}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -303,11 +312,14 @@ export function DeliveryActivity({
               <div className="min-w-0 flex-1 break-words">
                 {label}
                 {e.address ? ' · ' + e.address : ''}
-                {e.kind === 'bounce' && e.reason === 'hard_bounce' && state && state.bounce_count > 1 && (
-                  <div className="mt-1 text-amber-700 dark:text-amber-400">
-                    {state.bounce_count} hard bounces · Admin only
-                  </div>
-                )}
+                {e.kind === 'bounce' &&
+                  e.reason === 'hard_bounce' &&
+                  state &&
+                  (state.admin_only || state.bounce_count > 1) && (
+                    <div className="mt-1 text-amber-700 dark:text-amber-400">
+                      {repeatedBounceLabel(state)} · Admin only
+                    </div>
+                  )}
               </div>
               <time dateTime={e.at} className="text-muted-foreground">
                 {formatTimestamp(e.at)}

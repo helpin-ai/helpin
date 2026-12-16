@@ -309,6 +309,7 @@ export interface EmailQueue {
 }
 
 export interface EmailWebhookEvent {
+  reactivation_address?: string
   id: string
   workspace_id?: string
   conversation_id?: string
@@ -439,6 +440,8 @@ export const adminApi = {
   inboundEmail: (id: string) => adminRequest<InboundEmailDetail>('GET', `/inbound-emails/${enc(id)}`),
   inboundConversations: (id: string, q: string) =>
     adminRequest<InboundConversation[]>('GET', `/inbound-emails/${enc(id)}/conversations${query({ q })}`),
+  reactivateBounce: (id: string, reason: string, address: string) =>
+    adminRequest<{ status: string }>('POST', `/webhook-events/${enc(id)}/reactivate`, { reason, address }),
   recoverInbound: (id: string, reason: string, conversationId?: string) =>
     adminRequest<{ status: string }>('POST', `/inbound-emails/${enc(id)}/recover`, { reason, conversation_id: conversationId || '' }),
   inboundAttachmentUrl: (id: string, attachmentId: string) => `${ADMIN_API_BASE}/inbound-emails/${enc(id)}/attachments/${enc(attachmentId)}`,

@@ -32,9 +32,16 @@ func NewAdminOpsHandler(directory *eeservice.AdminDirectoryService, billing *ees
 	return &AdminOpsHandler{directory: directory, billing: billing, demos: demos, impersonation: impersonation}
 }
 
-// RecoverInbound wraps the shared recover handler: it requires a reason and
-// records the audit event before the recovery runs.
 func (h *AdminOpsHandler) RecoverInbound(shared http.HandlerFunc) http.HandlerFunc {
+	return h.auditedEmailAction(shared, eeservice.AdminActionInboundRecover)
+}
+
+func (h *AdminOpsHandler) ReactivateBounce(shared http.HandlerFunc) http.HandlerFunc {
+	return h.auditedEmailAction(shared, eeservice.AdminActionBounceReactivate)
+}
+
+// Record the operator and reason before invoking a shared write handler.
+func (h *AdminOpsHandler) auditedEmailAction(shared http.HandlerFunc, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxAdminBody))
 		if err != nil {
@@ -49,7 +56,13 @@ func (h *AdminOpsHandler) RecoverInbound(shared http.HandlerFunc) http.HandlerFu
 			writeErrorCode(w, http.StatusBadRequest, "invalid request body", "bad_request")
 			return
 		}
-		if err := h.directory.RecordInboundRecovery(r.Context(), actorFrom(r), chi.URLParam(r, "id"), req.ConversationID, req.Reason); err != nil {
+		id := chi.URLParam(r, "id")
+		if action == eeservice.AdminActionBounceReactivate {
+			err = h.directory.RecordAction(r.Context(), actorFrom(r), action, "email_webhook", id, req.Reason, nil)
+		} else {
+			err = h.directory.RecordInboundRecovery(r.Context(), actorFrom(r), id, req.ConversationID, req.Reason)
+		}
+		if err != nil {
 			respond(w, r, http.StatusOK, nil, err)
 			return
 		}

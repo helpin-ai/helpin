@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/google/uuid"
-	"github.com/helpin-ai/helpin/server/internal/authorization"
-	"github.com/helpin-ai/helpin/server/internal/model"
-	"github.com/helpin-ai/helpin/server/internal/repository"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
 func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
@@ -227,24 +228,28 @@ func TestSupportDeliveryRecoveryTargetAndCRM(t *testing.T) {
 	}
 	view := snapshot()
 	blocked := view.Addresses[cc]
-	if blocked == nil || !blocked.Blocked || blocked.CanUnblock {
-		t.Fatalf("shared stream: %+v", blocked)
-	}
-	t.Setenv("SUPPORT_POSTMARK_RECOVERY_WORKSPACE_ID", ws)
-	t.Setenv("SUPPORT_POSTMARK_RECOVERY_SERVER_ID", "42")
-	if !snapshot().Addresses[cc].CanUnblock {
-		t.Fatal("verified stream binding unavailable")
+	if blocked == nil || !blocked.Blocked || !blocked.CanUnblock {
+		t.Fatalf("cannot check current suppression: %+v", blocked)
 	}
 	attempt := view.Messages[msg.ID].Recipients[1].Attempt
 	action := EmailAttemptRequest{Address: cc, Attempt: attempt, Key: uuid.NewString()}
 	if inbox.QueueEmailAttempt(ctx, ws, c.ID, msg.ID, action) == nil {
 		t.Fatal("allowed blocked resend")
 	}
-	calls := 0
+	puts, checks := 0, 0
 	env.service.emailClient.SetHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		calls++
 		response := `{"ID":91,"ServerID":42,"Email":"billing@example.com","MessageID":"explicit-1","MessageStream":"outbound","Type":"HardBounce","Inactive":true,"CanActivate":true}`
-		if r.Method == "PUT" && r.URL.Path == "/bounces/91/activate" {
+		if r.Method == "GET" && r.URL.Path == "/message-streams/outbound/suppressions/dump" {
+			checks++
+			if r.URL.Query().Get("EmailAddress") != cc {
+				t.Fatalf("wrong address: %s", r.URL)
+			}
+			response = `{"Suppressions":[]}`
+			if puts == 0 {
+				response = `{"Suppressions":[{"EmailAddress":"billing@example.com","SuppressionReason":"HardBounce"}]}`
+			}
+		} else if r.Method == "PUT" && r.URL.Path == "/bounces/91/activate" {
+			puts++
 			response = `{"Bounce":` + strings.Replace(response, `"Inactive":true`, `"Inactive":false`, 1) + "}"
 		} else if r.Method != "GET" || r.URL.Path != "/bounces/91" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -255,13 +260,35 @@ func TestSupportDeliveryRecoveryTargetAndCRM(t *testing.T) {
 	if inbox.UnblockDelivery(ctx, ws, contact, "stale", true, u) == nil {
 		t.Fatal("accepted stale block")
 	}
+	if err = inbox.UnblockDelivery(ctx, ws, contact, blocked.Version, true, u); !errors.Is(err, ErrProviderSuppression) || puts != 0 || checks != 1 || !snapshot().Addresses[cc].Blocked {
+		t.Fatalf("workspace changed shared stream: %v puts=%d checks=%d", err, puts, checks)
+	}
+	rows, err := env.service.webhookRepo.ListByConversation(ctx, ws, c.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("webhooks: %+v %v", rows, err)
+	}
+	if got := env.service.AdminBounceAddress(ctx, &rows[0]); got != cc {
+		t.Fatalf("missing operator action: %q", got)
+	}
+	if env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, *c.CustomerEmail) == nil || checks != 1 {
+		t.Fatal("accepted mismatched operator confirmation")
+	}
+	if err = env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, cc); err != nil || !snapshot().Addresses[cc].Blocked {
+		t.Fatalf("operator activation changed workspace or failed: %v checks=%d, event=%+v", err, checks, rows[0])
+	}
+	if got := env.service.AdminBounceAddress(ctx, &rows[0]); got != "" {
+		t.Fatalf("still showing operator action: %q", got)
+	}
+	if env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, cc) == nil || puts != 1 {
+		t.Fatal("accepted duplicate provider activation")
+	}
 	for i := 0; i < 2; i++ {
 		if err = inbox.UnblockDelivery(ctx, ws, contact, blocked.Version, true, u); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("expected one activation, calls=%d", calls)
+	if puts != 1 || checks != 4 {
+		t.Fatalf("expected one activation, puts=%d checks=%d", puts, checks)
 	}
 	view = snapshot()
 	if st := view.Addresses[cc]; st.Blocked || len(st.History) != 2 || st.History[1].Actor != "Owner" || !view.Messages[msg.ID].Recipients[1].CanResend {
@@ -374,5 +401,70 @@ func TestSupportDeliveryComplaintSurvivesLaterBounce(t *testing.T) {
 	states, err := deliveryPolicy(db, c.WorkspaceID, []string{address})
 	if err != nil || states[address].Reason != "complaint" || !states[address].Blocked {
 		t.Fatalf("complaint lost: %+v %v", states[address], err)
+	}
+}
+
+func TestSupportDeliveryLegacyHardBounce(t *testing.T) {
+	env, c := deliveryModeFixture(t)
+	ws, addr := c.WorkspaceID, *c.CustomerEmail
+	db := env.messageRepo.DB()
+	owner := "22222222-2222-2222-2222-222222222222"
+	inbox := env.service.supportInboxService
+	authz := authorization.NewAuthzService(db, deliveryTestMember{}, nil)
+	inbox.SetAuthzService(authz)
+	actor, err := authz.ResolveActor(context.Background(), ws, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := authorization.WithActor(context.Background(), actor)
+	contact := uuid.NewString()
+	old := time.Now().UTC().AddDate(0, -6, 0)
+	if err = db.Exec("INSERT INTO crm_contacts(id,workspace_id,first_name,display_id,email,email_status,email_status_reason,email_status_updated_at) VALUES(?,?,?,?,?,?,?,?)", contact, ws, "Legacy", "CON-17", addr, "invalid", "hard bounce: HardBounce", old).Error; err != nil {
+		t.Fatal(err)
+	}
+	state := func() *EmailEligibility {
+		view, err := inbox.DeliveryHistory(ctx, ws, contact, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view.Addresses[addr]
+	}
+	calls, status := 0, 503
+	env.service.emailClient.SetHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != "GET" || r.URL.Path != "/message-streams/outbound/suppressions/dump" || r.URL.Query().Get("EmailAddress") != addr {
+			t.Fatalf("unexpected provider request: %s %s", r.Method, r.URL)
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"Suppressions":[]}`))}, nil
+	})})
+	before := state()
+	if !before.Blocked || !before.CanUnblock || before.BounceCount != 0 || len(before.History) != 0 || calls != 0 {
+		t.Fatalf("unexpected legacy state: %+v", before)
+	}
+	u := UnblockEmailRequest{Key: uuid.NewString(), Address: addr, Verified: true}
+	if err = inbox.UnblockDelivery(ctx, ws, contact, before.Version, true, u); !errors.Is(err, ErrProviderCheck) || !state().Blocked {
+		t.Fatalf("provider unavailable: %v", err)
+	}
+	status = 200
+	if err = inbox.UnblockDelivery(ctx, ws, contact, before.Version, true, u); err != nil {
+		t.Fatal(err)
+	}
+	if st := state(); st.Blocked || len(st.History) != 1 || st.History[0].Actor != "Owner" || calls != 2 {
+		t.Fatalf("legacy reconciliation: %+v calls=%d", st, calls)
+	}
+	later := time.Now().UTC().Add(time.Minute)
+	if err = db.Exec("UPDATE crm_contacts SET email_status_updated_at=? WHERE id=?", later, contact).Error; err != nil {
+		t.Fatal(err)
+	}
+	if st := state(); !st.Blocked || !st.AdminOnly || st.Version == before.Version {
+		t.Fatalf("repeat legacy block: %+v", st)
+	}
+	for _, reason := range []string{"hard bounce: ManuallyDeactivated", "hard bounce: BadEmailAddress", "spam complaint", "unknown"} {
+		if err = db.Exec("UPDATE crm_contacts SET email_status_reason=? WHERE id=?", reason, contact).Error; err != nil {
+			t.Fatal(err)
+		}
+		if st := state(); !st.Blocked || st.CanUnblock {
+			t.Fatalf("unexpected recovery for %s: %+v", reason, st)
+		}
 	}
 }

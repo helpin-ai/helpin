@@ -708,7 +708,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
 					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
 				},
-				RecoverInbound: h.AdminEmailQueue.RecoverInbound,
+				RecoverInbound:   h.AdminEmailQueue.RecoverInbound,
+				ReactivateBounce: h.AdminWebhookEvent.ReactivateBounce,
 				Playground: func(r chi.Router) {
 					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
 						if guard != nil {
@@ -743,6 +744,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Use(authorization.RequirePlatformAdmin)
 				shared.EmailOpsRead(r)
 				r.Post("/inbound-emails/{id}/recover", shared.RecoverInbound)
+				r.Post("/webhook-events/{id}/reactivate", shared.ReactivateBounce)
 			})
 		})
 

@@ -88,6 +88,7 @@ func (h *Routes) RegisterAdmin(r chi.Router, shared router.AdminSharedRoutes) bo
 				shared.EmailOpsRead(r)
 			})
 			r.With(perm(PermAdminEmailOpsWrite)).Post("/inbound-emails/{id}/recover", ops.RecoverInbound(shared.RecoverInbound))
+			r.With(perm(PermAdminEmailOpsWrite), RequireRecentAuth).Post("/webhook-events/{id}/reactivate", ops.ReactivateBounce(shared.ReactivateBounce))
 		})
 	})
 	return true

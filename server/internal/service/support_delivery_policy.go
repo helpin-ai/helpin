@@ -17,6 +17,8 @@ import (
 
 var ErrEmailRecipientBlocked = errors.New("a recipient email address is marked invalid or blocked")
 var ErrEmailAudienceChanged = errors.New("the email recipients changed")
+var ErrProviderSuppression = errors.New("the email provider still blocks this address")
+var ErrProviderCheck = errors.New("could not check provider status")
 var ErrDeliveryUnavailable = errors.New("email recovery unavailable")
 
 type BlockedRecipientsError struct{ Addresses []string }
@@ -85,8 +87,11 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		st.Blocked = e.Kind != "unblocked"
 		st.block = e
 	}
+	// Older releases recorded several permanent errors as "hard bounce".
+	// Only the exact HardBounce subtype can be reconciled by a live, read-only
+	// check. An old flag alone is not evidence for a provider write or a count.
 	var legacy []model.CRMContact
-	if err := db.Select("email,email_status_reason,email_status_updated_at").Where("workspace_id=? AND lower(trim(email)) IN ? AND email_status=?", ws, addresses, model.CRMContactEmailStatusInvalid).Find(&legacy).Error; err != nil {
+	if err := db.Select("email,email_status_reason,email_status_updated_at").Where("workspace_id=? AND lower(trim(email)) IN ? AND email_status=?", ws, addresses, model.CRMContactEmailStatusInvalid).Order("email_status_updated_at DESC NULLS LAST, id").Find(&legacy).Error; err != nil {
 		return nil, err
 	}
 	for _, c := range legacy {
@@ -95,7 +100,7 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		if st == nil {
 			continue
 		}
-		reason := strings.ToLower(derefString(c.EmailStatusReason))
+		reason := strings.ToLower(strings.TrimSpace(derefString(c.EmailStatusReason)))
 		if reason == "hard bounce: hardbounce" && st.Version != "" && (st.Blocked || c.EmailStatusUpdatedAt == nil || !c.EmailStatusUpdatedAt.After(st.block.CreatedAt)) {
 			continue
 		}
@@ -103,6 +108,14 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 			continue
 		}
 		st.Blocked = true
+		if reason == "hard bounce: hardbounce" && c.EmailStatusUpdatedAt != nil {
+			at := c.EmailStatusUpdatedAt.UTC()
+			st.At = &at
+			st.Reason = "hard_bounce"
+			st.Version = deliveryID(ws, address, "legacy", reason, at.Format(time.RFC3339Nano))
+			st.block = model.SupportDeliveryEvent{ID: st.Version, WorkspaceID: ws, Address: address, Reason: st.Reason, Source: "legacy", OccurredAt: at}
+			continue
+		}
 		st.Reason = "legacy"
 		if reason == "spam complaint" {
 			st.Reason = "complaint"
@@ -111,7 +124,7 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		st.Version = deliveryID(ws, address, "legacy", reason)
 	}
 	for _, st := range states {
-		st.AdminOnly = st.Blocked && st.BounceCount > 1 && st.Reason == "hard_bounce"
+		st.AdminOnly = st.Blocked && st.Reason == "hard_bounce" && (st.BounceCount > 1 || slices.ContainsFunc(st.History, func(item EmailHistoryItem) bool { return item.Kind == "unblocked" }))
 	}
 	return states, nil
 }
