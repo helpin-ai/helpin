@@ -400,7 +400,7 @@ test('replay reads are free, budgeted checks are explicit and a reload does not 
   await page.reload()
   await expect(page.getByText('0 available')).toBeVisible({ timeout: 20000 })
   await page.getByRole('searchbox').fill('Seat unavailable')
-  await expect(page.getByText('1 item', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 result', { exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(
     page.getByRole('heading', { name: 'Improvement comparison' }),
@@ -409,4 +409,142 @@ test('replay reads are free, budgeted checks are explicit and a reload does not 
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390)
   expect(posts).toHaveLength(1)
+})
+
+test('reviewing a split keeps the original link and separate permissions for each change', async ({
+  page,
+}) => {
+  await installSupportAppMocks(page, { improvementsReviewer: true })
+  const synthetic = [
+    {
+      id: 'renew',
+      origin_id: item.id,
+      title: 'Stop renewal',
+      facts: {
+        request: 'Stop renewal',
+        proposed_change: 'Show the renewal controls',
+      },
+      proposal_version: 'renew-version',
+    },
+    {
+      id: 'refund',
+      origin_id: item.id,
+      title: 'Check refund eligibility',
+      facts: {
+        request: 'Check refund eligibility',
+        proposed_change: 'Confirm refund terms',
+      },
+      proposal_version: 'refund-version',
+    },
+  ]
+  const bodies: unknown[] = []
+  await page.route(
+    (url) => url.pathname.startsWith('/api/support/improvements'),
+    (route) => {
+      const request = route.request()
+      if (request.method() === 'POST') {
+        bodies.push(request.postDataJSON())
+        return route.fulfill({
+          json: {
+            id: 'refund',
+            kind: 'propose',
+            fingerprint: 'refund-version',
+            usage: [{ charged_microusd: 180 }],
+          },
+        })
+      }
+      return route.fulfill({
+        json: {
+          revision: 'r2',
+          captured_at: item.first_seen_at,
+          policy: 'private',
+          baseline: {
+            open: 1,
+            visible: 1,
+            following: 0,
+            drafts: 0,
+            evidence: 1,
+            conversations: 1,
+            known_customers: 1,
+            repeat_analyses: 0,
+            queue: { pending: 0, eligible: 0, retried: 0, stale: 0 },
+          },
+          items: [
+            {
+              id: item.id,
+              title: 'Billing requests',
+              facts: { request: 'Stop renewal and ask for a refund' },
+              hold: 'Separate changes',
+              issues: synthetic.map((x) => ({
+                change: x.facts.proposed_change,
+              })),
+            },
+          ],
+          changes: synthetic,
+          analyses: [],
+          comparisons: [],
+          arrivals: [],
+          results: [],
+          report: {
+            remaining: 2,
+            combined: 0,
+            excluded: 0,
+            splits: 1,
+            additional_items: 1,
+            pending: 0,
+            unresolved: 0,
+            mapping: [
+              {
+                id: item.id,
+                target: item.id,
+                outcome: 'split',
+                conversations: 1,
+              },
+            ],
+            changes: synthetic.map((x) => ({
+              id: x.id,
+              target: x.id,
+              outcome: 'unchanged',
+              conversations: 1,
+            })),
+          },
+        },
+      })
+    },
+  )
+  await page.goto(path + '?replay=1')
+  await page
+    .getByRole('button', { name: 'Confirm refund terms Unchanged' })
+    .click()
+  await expect(
+    page.getByRole('link', { name: /Check refund eligibility/ }),
+  ).toHaveAttribute('href', path + '?item=' + item.id)
+  await expect(
+    page.getByText('Show the renewal controls', { exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Part of Billing requests' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Independent changes' }),
+  ).toBeVisible()
+  expect(bodies).toEqual([])
+  await page
+    .getByRole('combobox', { name: 'Check', exact: true })
+    .selectOption('propose')
+  await page
+    .getByRole('button', { name: 'Confirm refund terms Unchanged' })
+    .click()
+  await page.getByRole('button', { name: 'Select for one check' }).click()
+  await page.getByRole('button', { name: 'Run 1 check' }).click()
+  await expect(page.getByText(/1 checked · \$0.0002 used/)).toBeVisible()
+  expect(bodies).toEqual([
+    {
+      kind: 'propose',
+      query: {
+        source_id: 'refund',
+        origin_id: item.id,
+        fingerprint: 'refund-version',
+      },
+      budget_microusd: 100000,
+    },
+  ])
 })

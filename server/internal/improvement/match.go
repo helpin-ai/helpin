@@ -16,8 +16,12 @@ import (
 )
 
 const (
-	Policy            = "same-fix-v3"
-	Limit             = 5
+	Policy = "same-fix-v4"
+	// Keep the normal shortlist small. Allow additional strong or
+	// same-conversation evidence so a long thread is not arbitrarily
+	// partitioned into groups of six.
+	regularLimit      = 5
+	Limit             = 16
 	MinimumConfidence = .92
 )
 
@@ -50,7 +54,10 @@ type Scope struct {
 }
 
 type Item struct {
-	ID            string    `json:"id"`
+	ID string `json:"id"`
+	// Origin is set only for a proposed part of a multi-request item.
+	// Siblings must not be joined back together by a similarity score.
+	Origin        string    `json:"origin_id,omitempty"`
 	Version       string    `json:"version"`
 	Facts         Facts     `json:"facts"`
 	Scope         Scope     `json:"-"`
@@ -71,6 +78,13 @@ type Item struct {
 	Incoming bool  `json:"incoming,omitempty"`
 }
 
+func (item Item) OriginalID() string {
+	if item.Origin != "" {
+		return item.Origin
+	}
+	return item.ID
+}
+
 type Pair struct{ A, B string }
 
 func Key(a, b string) Pair {
@@ -84,8 +98,8 @@ type Boundaries map[Pair]bool
 
 func (b Boundaries) Allowed(a, c Item) bool {
 	x, y := a.Scope, c.Scope
-	if a.ID == "" || c.ID == "" || a.ID == c.ID || x.Workspace == "" || x.Workspace != y.Workspace ||
-		x.Audience != y.Audience || a.Hold != "" || c.Hold != "" || a.Parts > 1 || c.Parts > 1 || a.Exclusion != "" || c.Exclusion != "" || b[Key(a.ID, c.ID)] {
+	if a.ID == "" || c.ID == "" || a.ID == c.ID || a.OriginalID() == c.OriginalID() || x.Workspace == "" || x.Workspace != y.Workspace ||
+		x.Audience != y.Audience || a.Hold != "" || c.Hold != "" || a.Parts > 1 || c.Parts > 1 || a.Exclusion != "" || c.Exclusion != "" || b[Key(a.ID, c.ID)] || b[Key(a.OriginalID(), c.OriginalID())] {
 		return false
 	}
 	for _, pair := range [][2]string{{x.Product, y.Product}, {x.Entitlement, y.Entitlement}, {x.Policy, y.Policy}, {x.Permission, y.Permission}} {
@@ -115,6 +129,7 @@ func (item Item) fingerprint() string {
 
 type Candidate struct {
 	ID       string  `json:"id"`
+	Origin   string  `json:"origin_id,omitempty"`
 	Score    float64 `json:"score"`
 	Thread   bool    `json:"same_thread,omitempty"`
 	Document bool    `json:"shared_source,omitempty"`
@@ -122,6 +137,7 @@ type Candidate struct {
 
 type Query struct {
 	ID          string      `json:"source_id"`
+	Origin      string      `json:"origin_id,omitempty"`
 	Candidates  []Candidate `json:"candidates"`
 	Fingerprint string      `json:"fingerprint"`
 }
@@ -134,12 +150,14 @@ type Index struct {
 }
 
 type entry struct {
-	item        Item
-	terms       map[string]bool
-	ordered     []string
-	volume      float64
-	norm        float64
-	fingerprint string
+	item          Item
+	terms         map[string]bool
+	request       map[string]bool
+	requestVolume float64
+	ordered       []string
+	volume        float64
+	norm          float64
+	fingerprint   string
 }
 
 // NewIndex is immutable for a replay. Feed it a per-workspace snapshot, with
@@ -154,7 +172,7 @@ func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
 		if workspace == "" || item.Scope.Workspace != workspace || item.ID == "" || idx.entries[item.ID] != nil {
 			return nil, errors.New("invalid or duplicate item in improvement snapshot")
 		}
-		e := &entry{item: item, terms: terms(item.Facts), fingerprint: item.fingerprint()}
+		e := &entry{item: item, terms: terms(item.Facts), request: terms(Facts{Request: item.Facts.Request}), fingerprint: item.fingerprint()}
 		for _, v := range item.Vector {
 			e.norm += float64(v) * float64(v)
 		}
@@ -179,6 +197,9 @@ func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
 		e.ordered = ordered
 		for _, t := range ordered {
 			e.volume += idx.weights[t]
+			if e.request[t] {
+				e.requestVolume += idx.weights[t]
+			}
 		}
 	}
 	sort.Slice(idx.order, func(i, j int) bool {
@@ -188,6 +209,9 @@ func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
 		}
 		if a.Incoming && a.Observed != b.Observed {
 			return a.Observed < b.Observed
+		}
+		if (a.Origin == "") != (b.Origin == "") {
+			return a.Origin == ""
 		}
 		if protected(a) != protected(b) {
 			return protected(a)
@@ -243,23 +267,34 @@ func (idx *Index) rank(a, b *entry) (Candidate, bool) {
 		cosine = math.Min(1, math.Max(0, cosine/(a.norm*b.norm)))
 	}
 	common, weight := 0, 0.0
+	requestHits, requestWeight := 0, 0.0
 	for _, t := range a.ordered {
 		if b.terms[t] {
 			common++
 			weight += idx.weights[t]
+			if a.request[t] && b.request[t] {
+				requestHits++
+				requestWeight += idx.weights[t]
+			}
 		}
 	}
 	overlap := 0.0
 	if common > 0 {
 		overlap = weight / math.Sqrt(a.volume*b.volume)
 	}
+	// A long proposed fix can dilute an otherwise strong overlap in
+	// the customer requests. Give that signal its own normalization.
+	requestOverlap := 0.0
+	if requestHits >= 2 {
+		requestOverlap = requestWeight / math.Sqrt(a.requestVolume*b.requestVolume)
+	}
 	exact := strings.TrimSpace(a.item.Facts.Request) != "" && strings.EqualFold(strings.TrimSpace(a.item.Facts.Request), strings.TrimSpace(b.item.Facts.Request))
-	if !sameThread && !exact && cosine < .64 && overlap < .34 && !(sharedSource && (overlap >= .09 || cosine >= .45)) {
+	if !sameThread && !exact && cosine < .64 && overlap < .34 && requestOverlap < .42 && !(sharedSource && (overlap >= .09 || cosine >= .45)) {
 		return Candidate{}, false
 	}
-	score := .65*cosine + .35*overlap
+	score := .60*cosine + .23*overlap + .17*requestOverlap
 	if sharedSource {
-		score += .08
+		score += .05
 	}
 	if exact {
 		score += .36
@@ -267,7 +302,7 @@ func (idx *Index) rank(a, b *entry) (Candidate, bool) {
 	if sameThread {
 		score += 2
 	}
-	return Candidate{ID: b.item.ID, Score: math.Round(score*1e6) / 1e6, Thread: sameThread, Document: sharedSource}, true
+	return Candidate{ID: b.item.ID, Origin: b.item.Origin, Score: math.Round(score*1e6) / 1e6, Thread: sameThread, Document: sharedSource}, true
 }
 
 // Queries considers each unordered pair at most once. Processing priority is
@@ -302,10 +337,14 @@ func (idx *Index) queries(onlyIncoming bool) []Query {
 			}
 			return candidates[i].Score > candidates[j].Score
 		})
-		if len(candidates) > Limit {
-			candidates = candidates[:Limit]
+		// One ordered query includes all close predecessors up to a hard
+		// limit. Additional weak topic neighbours cannot fill those slots.
+		keep := min(regularLimit, len(candidates))
+		for keep < min(len(candidates), Limit) && (candidates[keep].Thread || candidates[keep].Score >= .72) {
+			keep++
 		}
-		q := Query{ID: id, Candidates: candidates}
+		candidates = candidates[:keep]
+		q := Query{ID: id, Origin: source.item.Origin, Candidates: candidates}
 		q.Fingerprint = idx.queryHash(q)
 		queries = append(queries, q)
 	}
@@ -314,14 +353,14 @@ func (idx *Index) queries(onlyIncoming bool) []Query {
 
 func (idx *Index) queryHash(q Query) string {
 	a := idx.entries[q.ID]
-	if a == nil || len(q.Candidates) == 0 || len(q.Candidates) > Limit {
+	if a == nil || a.item.Origin != q.Origin || len(q.Candidates) == 0 || len(q.Candidates) > Limit {
 		return ""
 	}
 	hashes := []string{Policy, a.fingerprint}
 	seen := map[string]bool{}
 	for _, c := range q.Candidates {
 		b := idx.entries[c.ID]
-		if b == nil || seen[c.ID] || !idx.blocked.Allowed(a.item, b.item) || a.item.Incoming && b.item.Observed > a.item.Observed {
+		if b == nil || b.item.Origin != c.Origin || seen[c.ID] || !idx.blocked.Allowed(a.item, b.item) || a.item.Incoming && b.item.Observed > a.item.Observed {
 			return ""
 		}
 		seen[c.ID] = true

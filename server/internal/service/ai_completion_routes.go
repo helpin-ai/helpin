@@ -9,6 +9,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/aiusage"
+	"github.com/helpin-ai/helpin/server/internal/improvement"
 )
 
 const defaultAICompletionServiceTier = "standard"
@@ -120,8 +121,8 @@ func NewAICompletionRouteRegistry(crmConfig CRMCompletionRouteConfig) AICompleti
 		common(BillingFeatureCoverageGapAnalysis, 4000),
 		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAnalyze, improvementFlash, 4000),
 		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementRefine, improvementFlash, 3000),
-		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementMatch, improvementFlash, 2200),
-		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAdjudicate, improvementSol, 3200),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementMatch, improvementFlash, improvementOutputLimit(improvementMatch, improvement.Limit)),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAdjudicate, improvementSol, improvementOutputLimit(improvementAdjudicate, improvement.Limit)),
 		improvementPolicy(BillingFeatureDocsArticleGeneration, improvementPropose, improvementFlash, 2000),
 		improvementPolicy(BillingFeatureDocsArticleGeneration, improvementEnrich, improvementFlash, 2000),
 		crm(BillingFeatureCRMSignalDetection, 4096),

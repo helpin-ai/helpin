@@ -87,14 +87,15 @@ func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, works
 	var items []model.SupportCoverageGapListItem
 	q := r.db.WithContext(ctx).
 		Table("support_coverage_gaps g").
-		Select(`g.*,
+		Joins("JOIN (?) sc ON sc.id=g.id AND sc.audience IS NOT NULL", r.pairScopes(ctx, workspaceID, ids)).
+		Select(`g.*, sc.audience AS pair_audience,
 			COALESCE(t.title, '') AS topic_title,
 			COALESCE(t.canonical_title, t.title, '') AS canonical_title,
 			COALESCE(latest_evidence.excerpt, '') AS evidence_text,
 			`+customerNeedExpr+` AS customer_need_text,
-			(SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id) AS suggestion_count,
+			(SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id AND s.workspace_id=g.workspace_id) AS suggestion_count,
 			(SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id AND ga.workspace_id = g.workspace_id ORDER BY ga.document_id LIMIT 1) AS related_article_id,
-			(SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.created_at > ?) AS evidence_30d`, evidenceCutoff).
+			(SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.workspace_id=g.workspace_id AND e.created_at > ?) AS evidence_30d`, evidenceCutoff).
 		Joins("LEFT JOIN support_coverage_topics t ON t.id = g.topic_id").
 		Joins("LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id AND e2.workspace_id = g.workspace_id ORDER BY e2.created_at DESC, e2.id ASC LIMIT 1)").
 		Where("g.workspace_id = ? AND g.status = ?", workspaceID, model.SupportCoverageGapStatusOpen)
@@ -104,7 +105,7 @@ func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, works
 	if len(ids) > 0 {
 		q = q.Where("g.id IN ?", ids)
 	}
-	err := applyHideRawEventDetectionGaps(q, "g").
+	err := q.
 		Order("g.evidence_count DESC, g.last_seen_at DESC, g.id ASC").
 		Limit(limit).
 		Find(&items).Error
@@ -1394,6 +1395,15 @@ func (r *SupportCoverageRepository) MergeGaps(ctx context.Context, workspaceID, 
 		}
 		if len(locked) != 2 {
 			return fmt.Errorf("both gaps must be open in the workspace")
+		}
+		// Recheck under the gap locks, even for direct manual requests.
+		var compatible int64
+		scopes := r.WithTx(tx).pairScopes(ctx, workspaceID, []string{sourceGapID, targetGapID})
+		if err := tx.Table("(?) sc", scopes).Select("COUNT(*)").Where("sc.audience IS NOT NULL").Group("sc.audience").Having("COUNT(*) = 2").Scan(&compatible).Error; err != nil {
+			return err
+		}
+		if compatible != 2 {
+			return fmt.Errorf("both gaps must have available evidence in the same inbox")
 		}
 		source, target := locked[0], locked[1]
 		if source.ID != sourceGapID {

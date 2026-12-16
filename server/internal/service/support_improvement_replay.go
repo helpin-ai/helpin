@@ -57,6 +57,7 @@ type ImprovementPreview struct {
 	CapturedAt       time.Time                `json:"captured_at"`
 	Baseline         ImprovementBaseline      `json:"baseline"`
 	Items            []ImprovementPreviewItem `json:"items"`
+	Changes          []ImprovementPreviewItem `json:"changes,omitempty"`
 	Analyses         []improvement.Query      `json:"analyses"`
 	Arrivals         []improvement.Query      `json:"arrivals"`
 	AttachmentReport improvement.Report       `json:"attachment_report"`
@@ -133,6 +134,12 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 			row.ProposalVersion = proposalKey(*row)
 		}
 		items = append(items, row.Item)
+		run.Changes = append(run.Changes, improvementParts(*row)...)
+	}
+	for i := range run.Changes {
+		child := &run.Changes[i]
+		run.byID[child.ID] = child
+		items = append(items, child.Item)
 	}
 	// A reviewer decision changes the snapshot even if no text was edited.
 	for _, p := range data.Exclusions {
@@ -148,11 +155,21 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 	// The separate arrival simulation treats each unreviewed singleton as
 	// an incoming observation. Only evidence already seen at that time may
 	// be its destination. This never contributes to the backlog reduction.
-	for i, row := range run.Items {
+	for i := range items {
 		it := &items[i]
+		row := run.byID[it.ID]
 		for _, source := range row.Sources {
 			if source.CustomerAt != nil {
 				it.Observed = max(it.Observed, source.CustomerAt.UnixMicro())
+			}
+		}
+		// A correction can rely on several turns of a single conversation.
+		// It is unavailable to other requests until the last cited turn.
+		for _, issue := range row.Issues {
+			for _, m := range row.messages {
+				if m.Role == "customer" && !m.at.IsZero() && slices.Contains(issue.MessageIDs, m.MessageID) {
+					it.Observed = max(it.Observed, m.at.UnixMicro())
+				}
 			}
 		}
 		if it.Observed == 0 {
@@ -180,8 +197,12 @@ func (s *ImprovementReplay) Preview(ctx context.Context, a authorization.Actor) 
 	for _, q := range run.Arrivals {
 		keys = append(keys, q.Fingerprint)
 	}
-	for _, item := range run.Items {
-		keys = append(keys, proposalKey(item))
+	for _, rows := range [][]ImprovementPreviewItem{run.Items, run.Changes} {
+		for _, item := range rows {
+			if item.ProposalVersion != "" {
+				keys = append(keys, item.ProposalVersion)
+			}
+		}
 	}
 	cached, err := s.read(ctx, a, keys)
 	if err != nil {
@@ -198,8 +219,10 @@ func (s *ImprovementReplay) Preview(ctx context.Context, a authorization.Actor) 
 	}
 	run.Report = run.index.Reconcile(run.Comparisons, evaluated)
 	run.AttachmentReport = run.arrivals.Reconcile(run.Arrivals, evaluated)
-	if len(run.Report.Mapping) != len(run.Items) || run.Report.Remaining+run.Report.Combined+run.Report.Attached+run.Report.Excluded != len(run.Items)+run.Report.Additional {
-		return nil, errors.New("unreconciled improvement snapshot")
+	for _, report := range []improvement.Report{run.Report, run.AttachmentReport} {
+		if len(report.Mapping) != len(run.Items) || len(report.Changes) != len(run.Changes) || report.Items != len(run.Items) || report.Remaining+report.Combined+report.Attached+report.Excluded != len(run.Items)+report.Additional {
+			return nil, errors.New("unreconciled improvement snapshot")
+		}
 	}
 	return run.ImprovementPreview, nil
 }
@@ -212,24 +235,31 @@ func (s *ImprovementReplay) Check(ctx context.Context, a authorization.Actor, re
 	if q.ID == "" || len(q.Fingerprint) != 64 || len(q.Candidates) > improvement.Limit || request.Budget <= 0 || request.Budget > 1000000 {
 		return result, ErrImprovementInvalid
 	}
-	ids := []string{q.ID}
+	// Virtual IDs never go to SQL. Resolve every candidate from its
+	// authorized original, then verify both IDs against the rebuilt index.
+	ids := []string{firstNonEmptyCoverageString(q.Origin, q.ID)}
+	seen := map[string]bool{q.ID: true}
 	for _, c := range q.Candidates {
-		if c.ID == "" || slices.Contains(ids, c.ID) {
+		if c.ID == "" || seen[c.ID] {
 			return result, ErrImprovementInvalid
 		}
-		ids = append(ids, c.ID)
+		seen[c.ID] = true
+		id := firstNonEmptyCoverageString(c.Origin, c.ID)
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
 	}
 	run, err := s.prepare(ctx, a, ids)
 	if err != nil {
 		return result, err
 	}
 	source := run.byID[q.ID]
-	if source == nil {
+	if source == nil || source.Origin != q.Origin {
 		return result, ErrImprovementChanged
 	}
 	switch request.Kind {
 	case "analyze":
-		if len(ids) != 1 || q.Fingerprint != extractionKey(*source) {
+		if len(q.Candidates) != 0 || q.Origin != "" || q.Fingerprint != extractionKey(*source) {
 			return result, ErrImprovementChanged
 		}
 		result.Fingerprint = q.Fingerprint
@@ -248,7 +278,7 @@ func (s *ImprovementReplay) Check(ctx context.Context, a authorization.Actor, re
 			result.Fingerprint = baselineKey(q)
 		}
 	case "propose":
-		if len(ids) != 1 || source.Hold != "" || source.Exclusion != "" || q.Fingerprint != source.ProposalVersion {
+		if len(q.Candidates) != 0 || source.Hold != "" || source.Exclusion != "" || q.Fingerprint != source.ProposalVersion {
 			return result, ErrImprovementChanged
 		}
 		result.Fingerprint = proposalKey(*source)

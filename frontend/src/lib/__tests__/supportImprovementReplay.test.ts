@@ -76,6 +76,29 @@ describe('private improvement checks', () => {
     expect(previewJobs(snapshot, 'propose')).toEqual([{ source_id: 'a', fingerprint: 'v1' }])
     expect(previewJobs({ ...snapshot, comparisons: null }, 'baseline')).toEqual([])
   })
+  it('keeps proposals scoped to the original item and each independent change', () => {
+    const [existing] = snapshot.items
+    const part = {
+      ...existing,
+      id: 'virtual',
+      origin_id: existing.id,
+      proposal_version: 'different',
+    }
+    const split = {
+      ...snapshot,
+      items: [{ ...existing, hold: 'Separate changes' }],
+      changes: [part],
+    }
+    expect(previewJobs(split, 'propose')).toEqual([
+      { source_id: 'virtual', origin_id: 'a', fingerprint: 'different' },
+    ])
+    expect(
+      previewJobs(
+        { ...split, results: [{ kind: 'propose', id: 'virtual', fingerprint: 'different' }] },
+        'propose',
+      ),
+    ).toEqual([])
+  })
   it('does not resubmit a deferred check on page refresh', () => {
     const deferred: ReplaySnapshot = {
       ...snapshot,
@@ -94,7 +117,12 @@ describe('bounded private checks', () => {
     latency_ms: 10,
     charged_microusd: 420,
   }
-  const check: CheckResult = { kind: 'analyze', id: 'a', fingerprint: 'hash', usage: [receipt] }
+  const check: CheckResult = {
+    kind: 'analyze',
+    id: 'a',
+    fingerprint: 'hash',
+    usage: [receipt],
+  }
   it('counts both attempts and keeps going after isolated validation failures', () => {
     const bad = { ...check, error: 'schema', usage: [receipt, receipt] }
     expect(previewStep(bad)).toEqual({ spent: 840, consecutive: 1, problem: '' })
