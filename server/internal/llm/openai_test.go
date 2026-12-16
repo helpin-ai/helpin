@@ -10,6 +10,18 @@ import (
 	"testing"
 )
 
+func TestOpenRouterSolKeepsStrictOutputWithoutTemperature(t *testing.T) {
+	provider := NewOpenAIProvider("test-key", "https://example.invalid", "")
+	for _, name := range []string{"openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6-luna"} {
+		body := provider.buildChatCompletionBody(name, nil, 3200, 0, true,
+			map[string]any{"type": "object"}, true, nil, json.RawMessage(`{"require_parameters":true}`))
+		_, temperature := body["temperature"]
+		if temperature != (name != "openai/gpt-6.2-sol") || body["max_tokens"] != 3200 || body["response_format"] == nil || body["provider"] == nil {
+			t.Fatalf("unexpected request controls for %s: %v", name, body)
+		}
+	}
+}
+
 func TestOpenAIProviderBuildChatCompletionBodyOmitsTemperatureForGPT5(t *testing.T) {
 	models := []string{"gpt-5.6-luna", "gpt-5.6-terra"}
 	schema := map[string]any{

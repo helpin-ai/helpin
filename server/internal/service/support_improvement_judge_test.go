@@ -130,7 +130,7 @@ func TestImprovementRoutesAreIsolated(t *testing.T) {
 func TestImprovementProviderErrorExposesOnlyStatus(t *testing.T) {
 	provider := &scriptedImprovementJudge{failure: &llm.ProviderError{StatusCode: 404, Message: "private text in provider response"}}
 	j := improvementJudge{provider: provider}
-	usage, failure := j.complete(context.Background(), "workspace", improvementMatch, "key", "prompt", struct{}{}, improvementJudgmentSchema(), 200, func(*llm.ChatResponse) error { return nil })
+	usage, failure := j.complete(context.Background(), "workspace", improvementMatch, "key", "prompt", struct{}{}, improvementJudgmentSchema([]improvement.Candidate{{ID: "c1"}}), 200, func(*llm.ChatResponse) error { return nil })
 	encoded, _ := json.Marshal(usage)
 	if failure != "provider_404" || len(usage) != 1 || strings.Contains(string(encoded), "private text") {
 		t.Fatalf("%v %q", usage, failure)

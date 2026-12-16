@@ -80,6 +80,7 @@ type Usage struct {
 	Output          int    `json:"output_tokens"`
 	Latency         int64  `json:"latency_ms"`
 	Failure         string `json:"failure,omitempty"`
+	Validation      string `json:"validation,omitempty"`
 }
 
 type Assessment struct {

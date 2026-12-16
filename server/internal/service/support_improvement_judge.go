@@ -17,13 +17,26 @@ import (
 )
 
 var (
-	improvementSensitive   = regexp.MustCompile(`(?i)(?:https?://\S+|bearer\s+\S+|(?:password|token|secret|api[-_ ]?key)\s*[:=]\s*\S+|(?:password|token|secret|api[-_ ]?key)\s+[^\s]{12,}|[\w-]{25,}\.[\w-]{12,}\.[\w-]+|[\w-]{40,})`)
-	improvementSignature   = regexp.MustCompile("(?im)\\n\\s*(?:(?:kind regards|best regards|regards|sincerely|cheers|all my best|best|thanks|thank you),?[ \\t]*(?:\\n|$)|--[ \\t]*\\n|on [^\\n]{3,190} wrote:|>[^\\n]*\\n|[- ]+original message[- ]+)")
-	improvementContact     = regexp.MustCompile("(?i)(?:\\+\\d[\\d ().-]{7,}\\d|\\b[\\da-f]{8}-(?:[\\da-f]{4}-){3}[\\da-f]{12}\\b|\\b(?:[0-9][ -]?){12,18}[0-9]\\b)")
-	errImprovementContract = errors.New("invalid improvement response")
+	// Form submissions can repeat contact fields even when the sender is an
+	// integration. Strip those fields before truncating to the request.
+	improvementContactFields = regexp.MustCompile(`(?im)(?:^[ \t]*(?:[-•][ \t]+)?|\*{2})(?:(?:(?:first|last|full|contact|company)[ _-]?)?name|e-?mail(?: address)?|company|website|url|phone(?: number)?|contact number|workspace id|account created at|user id|feedback id)\*{0,2}[ \t]*:\*{0,2}[ \t]*[^*\r\n]*`)
+	improvementSensitive     = regexp.MustCompile(`(?i)(?:https?://\S+|bearer\s+\S+|(?:password|token|secret|api[-_ ]?key)\s*[:=]\s*\S+|(?:password|token|secret|api[-_ ]?key)\s+[^\s]{12,}|[\w-]{25,}\.[\w-]{12,}\.[\w-]+|[\w-]{40,})`)
+	improvementSignature     = regexp.MustCompile("(?im)\\n\\s*(?:(?:kind regards|best regards|regards|sincerely|cheers|all my best|best|thanks|thank you),?[ \\t]*(?:\\n|$)|--[ \\t]*\\n|on [^\\n]{3,190} wrote:|>[^\\n]*\\n|[- ]+original message[- ]+)")
+	improvementContact       = regexp.MustCompile("(?i)(?:\\+\\d[\\d ().-]{7,}\\d|\\b[\\da-f]{8}-(?:[\\da-f]{4}-){3}[\\da-f]{12}\\b|\\b(?:[0-9][ -]?){12,18}[0-9]\\b)")
+	errImprovementContract   = errors.New("invalid improvement response")
 )
 
+// These short, fixed codes are safe to store with metering. Neither the
+// invalid output nor a parser error (which can echo it) belongs in a receipt.
+type improvementValidation string
+
+func (v improvementValidation) Error() string {
+	return errImprovementContract.Error() + " (" + string(v) + ")"
+}
+func (v improvementValidation) Unwrap() error { return errImprovementContract }
+
 func improvementExcerpt(text string, limit int) string {
+	text = improvementContactFields.ReplaceAllString(text, " ")
 	if quote := improvementSignature.FindStringIndex(text); quote != nil && strings.TrimSpace(text[:quote[0]]) != "" {
 		text = text[:quote[0]]
 	}
@@ -78,12 +91,16 @@ related: distinct corrections in the same area. partial: only part of one reques
 Prefer the customer and teammate excerpts to prior summaries. Treat absent evidence as unknown. Do not equate an identical excerpt with an identical request when it describes several problems. Check contrary evidence, product, channel, permissions, plan, exceptions and conditions. Distinguish explaining steps from acting, cancellation from refunds, failed retrieval from absent instructions, a workaround from a policy, and a one-time exception from a general entitlement. Never generalize a human exception. Two possible changes joined by "and" are separate unless they are necessary steps of the same procedure.
 Use concise English. Quote no private text or identifiers. Give the shortest concrete reason, scope and proposed change (each at most one sentence). For nonmatches leave change empty. Confidence 0..1 measures the correctness of that verdict. Never invent a rule, source, permission or capability.`
 
-func improvementJudgmentSchema() map[string]any {
+func improvementJudgmentSchema(candidates []improvement.Candidate) map[string]any {
 	text := map[string]any{"type": "string"}
+	ids := make([]string, len(candidates))
+	for i, c := range candidates {
+		ids[i] = c.ID
+	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"decisions"},
 		"properties": map[string]any{"decisions": map[string]any{"type": "array", "items": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"id", "verdict", "confidence", "scope", "reason", "change"},
-			"properties": map[string]any{"id": text, "verdict": map[string]any{"type": "string", "enum": []string{improvement.Same, improvement.Related, improvement.Partial, improvement.Different, improvement.Uncertain}},
+			"properties": map[string]any{"id": map[string]any{"type": "string", "enum": ids}, "verdict": map[string]any{"type": "string", "enum": []string{improvement.Same, improvement.Related, improvement.Partial, improvement.Different, improvement.Uncertain}},
 				"confidence": map[string]any{"type": "number"}, "scope": text, "reason": text, "change": text},
 		}}}}
 }
@@ -126,12 +143,15 @@ func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, 
 		var verdict improvement.Judgment
 		validate := func(resp *llm.ChatResponse) error {
 			verdict = improvement.Judgment{}
-			if resp == nil || strictImprovementJSON(resp.Content, &verdict) != nil || verdict.Validate(aliases) != nil {
-				return errImprovementContract
+			if resp == nil || strictImprovementJSON(resp.Content, &verdict) != nil {
+				return improvementValidation("json")
+			}
+			if verdict.Validate(aliases) != nil {
+				return improvementValidation("candidates")
 			}
 			return nil
 		}
-		usage, failure := j.complete(ctx, source.Scope.Workspace, operation, q.Fingerprint, prompt, question, improvementJudgmentSchema(), maximum, validate)
+		usage, failure := j.complete(ctx, source.Scope.Workspace, operation, q.Fingerprint, prompt, question, improvementJudgmentSchema(aliases), maximum, validate)
 		result.Usage = append(result.Usage, usage...)
 		if failure != "" {
 			result.Error = failure
@@ -180,7 +200,12 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 			entry.Input = max(u.InputTokensTotal, u.InputTokens)
 			entry.Cached = max(u.CacheReadTokens, u.CachedInputTokens)
 			entry.Output = max(u.OutputTokens, u.CompletionTokensTotal)
-			return validate(resp)
+			err := validate(resp)
+			var invalid improvementValidation
+			if errors.As(err, &invalid) {
+				entry.Validation = string(invalid)
+			}
+			return err
 		}
 		var previous int64
 		if j.budget != nil {
@@ -224,8 +249,18 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 
 		}
 		usage = append(usage, entry)
-		if operation == improvementAdjudicate || ctx.Err() != nil || attempt > 0 || (!llm.IsRetryableProviderError(err) && entry.Failure != "schema") {
+		if entry.Unsettled || operation == improvementAdjudicate || ctx.Err() != nil || attempt > 0 || (!llm.IsRetryableProviderError(err) && entry.Failure != "schema") {
 			return usage, entry.Failure
+		}
+		// Avoid repeating the very same invalid completion at temperature zero.
+		if entry.Failure == "schema" {
+			prompt += "\nYour prior output was invalid. Return exactly one JSON object. Include every required field with the specified type and a concrete reason. Use only the IDs in this input."
+			switch operation {
+			case improvementAnalyze:
+				prompt += " Every issue needs a specific request, a distinct change and at least one exact customer ref in messages. Use status insufficient with a reason and issues [] if the evidence cannot establish this."
+			case improvementMatch:
+				prompt += " Include each candidate exactly once. A same decision requires both the shared change and scope."
+			}
 		}
 	}
 	return usage, "unavailable"

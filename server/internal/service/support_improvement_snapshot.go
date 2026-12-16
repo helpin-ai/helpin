@@ -14,22 +14,23 @@ import (
 )
 
 type ImprovementBaseline struct {
-	Open               int                    `json:"open"`
-	Visible            int                    `json:"visible"`
-	Evidence           int                    `json:"evidence"`
-	Signals            int                    `json:"other_signals"`
-	Conversations      int                    `json:"conversations"`
-	Customers          int                    `json:"known_customers"`
-	Analyses           int                    `json:"analyses"`
-	RepeatAnalyses     int                    `json:"repeat_analyses"`
-	RepeatedEvidence   int                    `json:"repeated_evidence"`
-	ExplicitExclusions int                    `json:"explicit_exclusions"`
-	Drafts             int                    `json:"drafts"`
-	Following          int                    `json:"following"`
-	Singletons         int                    `json:"singletons"`
-	MissingVectors     int                    `json:"missing_vectors"`
-	SplitReviews       int                    `json:"split_reviews"`
-	Queue              repository.ReplayQueue `json:"queue"`
+	Open               int                        `json:"open"`
+	Visible            int                        `json:"visible"`
+	Evidence           int                        `json:"evidence"`
+	Signals            int                        `json:"other_signals"`
+	Conversations      int                        `json:"conversations"`
+	Customers          int                        `json:"known_customers"`
+	Analyses           int                        `json:"analyses"`
+	RepeatAnalyses     int                        `json:"repeat_analyses"`
+	RepeatedEvidence   int                        `json:"repeated_evidence"`
+	ExplicitExclusions int                        `json:"explicit_exclusions"`
+	Drafts             int                        `json:"drafts"`
+	Following          int                        `json:"following"`
+	Singletons         int                        `json:"singletons"`
+	MissingVectors     int                        `json:"missing_vectors"`
+	SplitReviews       int                        `json:"split_reviews"`
+	Withheld           *repository.ReplayWithheld `json:"withheld,omitempty"`
+	Queue              repository.ReplayQueue     `json:"queue"`
 }
 
 type ImprovementSource struct {
@@ -66,7 +67,7 @@ type improvementSnapshot struct {
 // shortlist. Ordering and hashes never depend on database scan order.
 func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 	s := improvementSnapshot{blocked: improvement.Boundaries{}, items: make([]ImprovementPreviewItem, 0, len(data.Gaps))}
-	s.baseline = ImprovementBaseline{Open: len(data.Gaps), Evidence: len(data.Evidence), Conversations: len(data.Conversations), Analyses: len(data.Analyses), Queue: data.Queue}
+	s.baseline = ImprovementBaseline{Open: len(data.Gaps), Evidence: len(data.Evidence), Conversations: len(data.Conversations), Analyses: len(data.Analyses), Queue: data.Queue, Withheld: data.Withheld}
 	evidence := map[string][]model.SupportGapEvidence{}
 	analyses := map[string][]model.SupportCoverageConversationAnalysis{}
 	threads := map[string]repository.ReplayConversation{}
@@ -240,7 +241,9 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 				item.Facts.Reply = source.Answer
 			}
 			if item.Facts.Request == "" {
-				item.Facts.Request = firstNonEmptyCoverageString(e.Excerpt, source.Question)
+				// Legacy evidence can be a teammate's answer, email signature
+				// or closing acknowledgement. It is not a customer need.
+				item.Facts.Request = firstNonEmptyCoverageString(item.Title, source.Question)
 			}
 			if item.Facts.Response == "" {
 				item.Facts.Response = source.Answer

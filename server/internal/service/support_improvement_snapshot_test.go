@@ -58,7 +58,12 @@ func TestImprovementExtractionRequiresActualCustomerEvidence(t *testing.T) {
 	for _, ref := range []string{"m1", "m2", "m9"} {
 		response := strings.ReplaceAll(result, "m1", ref)
 		provider := &scriptedImprovementJudge{answers: []string{response, response}}
-		extracted, _, failure := (improvementJudge{provider: provider}).extract(context.Background(), row)
+		extracted, calls, failure := (improvementJudge{provider: provider}).extract(context.Background(), row)
+		schema, _ := json.Marshal(provider.requests[0].JSONSchema)
+		payload := provider.requests[0].Messages[0].Content
+		if !strings.Contains(string(schema), `"enum":["m1"]`) || strings.Contains(payload, `"ref":"m2"`) || !strings.Contains(payload, "Confirm who purchased it") {
+			t.Fatal("only customer references may be cited, with teammate evidence still available")
+		}
 		if strings.Contains(provider.requests[0].Messages[0].Content, "private-") || provider.operations[0] != improvementAnalyze || provider.requests[0].Model != improvementFlash {
 			t.Fatal("unscoped analysis")
 		}
@@ -73,6 +78,8 @@ func TestImprovementExtractionRequiresActualCustomerEvidence(t *testing.T) {
 			}
 		} else if failure != "schema" {
 			t.Fatalf("invalid anchor %s was accepted", ref)
+		} else if len(calls) != 2 || calls[0].Validation != "customer_refs" || calls[1].Validation != "customer_refs" || provider.requests[0].SystemPrompt == provider.requests[1].SystemPrompt {
+			t.Fatal("invalid citation was not diagnosed and retried with corrective guidance")
 		}
 	}
 }
@@ -174,5 +181,28 @@ func TestImprovementSnapshotLimitsPersonalDetailsAndQuotedReplies(t *testing.T) 
 	}
 	if improvementExcerpt("界面测试", 3) != "界面测" {
 		t.Fatal("invalid Unicode excerpt")
+	}
+}
+
+func TestImprovementLegacyExchangePrioritizesQuestionOverCopiedReply(t *testing.T) {
+	now := time.Now().UTC()
+	thread := "thread"
+	form := "- **First name:** Sample - **Last name:** Tester - **Email:** example@example.invalid - **Company name:** Sample Company - **Message:** How can I set a tracking domain?"
+	if got := improvementExcerpt(form, 440); strings.Contains(got, "Sample") || strings.Contains(got, "Tester") || strings.Contains(got, "example.invalid") || !strings.Contains(got, "tracking domain?") {
+		t.Fatalf("contact fields included or the request was lost: %q", got)
+	}
+	if got := improvementExcerpt("I need to change the workspace name: where can I do that?", 440); !strings.Contains(got, "where can I do that?") {
+		t.Fatal("a product question was mistaken for a form")
+	}
+	gap := model.SupportCoverageGap{ID: "gap", WorkspaceID: "workspace", Title: "Configure a tracking domain"}
+	data := repository.ReplayInput{
+		Gaps:          []repository.ReplayGap{{SupportCoverageGap: gap}},
+		Evidence:      []model.SupportGapEvidence{{ID: "e", GapID: "gap", ConversationID: &thread, CreatedAt: now, Excerpt: "Thanks for getting back to us."}},
+		Conversations: []repository.ReplayConversation{{ID: thread, Channel: "email"}},
+		Messages:      []repository.ReplayMessage{{ID: "m", ConversationID: thread, SenderType: "customer", MessageType: "reply", CreatedAt: now, Content: form}},
+	}
+	item := buildImprovementSnapshot(data).items[0]
+	if item.Facts.Request != gap.Title || !strings.Contains(item.Facts.Question, "tracking domain?") || strings.Contains(item.messages[0].Text, "Tester") {
+		t.Fatal("legacy evidence displaced the actual request")
 	}
 }

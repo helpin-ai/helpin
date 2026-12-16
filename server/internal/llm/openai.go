@@ -234,7 +234,11 @@ func (p *OpenAIProvider) buildChatCompletionBody(
 		body["max_completion_tokens"] = maxTokens
 	} else {
 		body["max_tokens"] = maxTokens
-		body["temperature"] = temperature
+		// With require_parameters, OpenRouter rejects every Sol endpoint
+		// when temperature is present, even when its value is zero.
+		if modelName != "openai/gpt-6.2-sol" {
+			body["temperature"] = temperature
+		}
 	}
 	if jsonMode && jsonSchemaStrict && len(jsonSchema) > 0 {
 		body["response_format"] = map[string]any{

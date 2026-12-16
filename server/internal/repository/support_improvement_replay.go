@@ -24,6 +24,7 @@ type ReplayInput struct {
 	Articles        []ReplayArticle
 	Exclusions      []model.SupportCoverageGapPairDecision
 	Queue           ReplayQueue
+	Withheld        *ReplayWithheld
 }
 
 type ReplayGap struct {
@@ -59,6 +60,14 @@ type ReplayArticle struct {
 	DocumentID string
 	Title      string
 	UpdatedAt  time.Time
+}
+
+// ReplayWithheld reconciles the older unfiltered totals for workspace
+// administrators. Count a row once, without returning its identity or text.
+type ReplayWithheld struct {
+	Missing int64 `json:"missing"`
+	Merged  int64 `json:"merged"`
+	Spam    int64 `json:"spam"`
 }
 
 type ReplayQueue struct {
@@ -140,6 +149,22 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 	}
 	if err := applyHideRawEventDetectionGaps(gaps, "g").Order("g.id ASC").Find(&out.Gaps).Error; err != nil {
 		return err
+	}
+	if len(ids) == 0 && isElevatedSupportRole(actor.Role) && authorization.GetSupportAgentScope(ctx) == nil {
+		out.Withheld = &ReplayWithheld{}
+		unavailable := db.Table("support_coverage_gaps g").
+			Select(`g.id, MAX(CASE WHEN c.id IS NULL THEN 3 WHEN c.merged_into_id IS NOT NULL THEN 2 ELSE 1 END) AS reason`).
+			Joins("JOIN support_gap_evidence e ON e.workspace_id=g.workspace_id AND e.gap_id=g.id AND e.conversation_id IS NOT NULL").
+			Joins("LEFT JOIN support_conversations c ON c.workspace_id=g.workspace_id AND c.id=e.conversation_id").
+			Where("g.workspace_id=? AND g.status=?", ws, model.SupportCoverageGapStatusOpen).
+			Where("(c.id IS NULL OR c.merged_into_id IS NOT NULL OR c.status=?)", model.SupportConversationStatusSpam).
+			Group("g.id")
+		if err := db.Table("(?) AS unavailable", applyHideRawEventDetectionGaps(unavailable, "g")).
+			Select(`COUNT(CASE WHEN reason=1 THEN 1 END) AS spam,
+				COUNT(CASE WHEN reason=2 THEN 1 END) AS merged,
+				COUNT(CASE WHEN reason=3 THEN 1 END) AS missing`).Scan(out.Withheld).Error; err != nil {
+			return err
+		}
 	}
 	if len(out.Gaps) == 0 {
 		return nil
@@ -232,7 +257,7 @@ func (r *SupportCoverageRepository) readReplayQueue(ctx context.Context, actor a
 	if err := within(r.pendingPairs(ctx, ws)).Where("attempt_count>0").Count(&queue.Retried).Error; err != nil {
 		return err
 	}
-	if !isElevatedSupportRole(actor.Role) {
+	if !isElevatedSupportRole(actor.Role) || authorization.GetSupportAgentScope(ctx) != nil {
 		return nil
 	}
 	return r.db.WithContext(ctx).Model(&model.SupportCoverageGapMergeSuggestion{}).

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	Policy            = "same-fix-v2"
+	Policy            = "same-fix-v3"
 	Limit             = 5
 	MinimumConfidence = .92
 )
