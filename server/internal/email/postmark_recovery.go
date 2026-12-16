@@ -1,6 +1,7 @@
 package email
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,24 +12,27 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ReplyStream is the default selected by Support sends, which omit MessageStream.
 // Never use a stream supplied by a workspace client.
 const ReplyStream = "outbound"
+const replySuppressions = "/message-streams/" + ReplyStream + "/suppressions"
 
 var (
 	ErrReplySuppressed = errors.New("reply address is suppressed")
+	errBounceNotFound  = errors.New("bounce record unavailable")
 	errVerifyBounce    = errors.New("could not verify delivery for this recipient")
 )
 
 // Recovery queries include addresses and a server credential. Reject redirects
 // and unexpected responses, and never surface the request URL or raw payload.
-func (c *Client) recoveryRequest(ctx context.Context, method, path string, target any) error {
+func (c *Client) recoveryRequest(ctx context.Context, method, path string, body []byte, target any) error {
 	if c == nil || c.httpClient == nil || c.serverToken == "" {
 		return errVerifyBounce
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "https://api.postmarkapp.com"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, "https://api.postmarkapp.com"+path, bytes.NewReader(body))
 	if err != nil {
 		return errVerifyBounce
 	}
@@ -42,56 +46,71 @@ func (c *Client) recoveryRequest(ctx context.Context, method, path string, targe
 		return errVerifyBounce
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errVerifyBounce
-	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(data) > limit || json.Unmarshal(data, target) != nil {
+	if err != nil || len(data) > limit {
+		return errVerifyBounce
+	}
+	if resp.StatusCode == http.StatusUnprocessableEntity && method == http.MethodGet && strings.HasPrefix(path, "/bounces/") {
+		var failure struct{ ErrorCode int }
+		if json.Unmarshal(data, &failure) == nil && failure.ErrorCode == 1001 {
+			return errBounceNotFound
+		}
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, target) != nil {
 		return errVerifyBounce
 	}
 	return nil
 }
 
-// Suppression checks outlive individual bounce records. Only an explicit empty
-// result proves delivery is currently allowed on the configured reply stream.
-func (c *Client) replySuppression(ctx context.Context, address string) (string, error) {
+type replySuppression struct {
+	EmailAddress, SuppressionReason, Origin, CreatedAt string
+}
+
+// Only an explicit empty result proves that the configured stream is clear.
+func (c *Client) replySuppression(ctx context.Context, address string) (*replySuppression, error) {
 	parsed, err := mail.ParseAddress(address)
 	if err != nil || parsed.Address != address || address == "" {
-		return "", errVerifyBounce
+		return nil, errVerifyBounce
 	}
 	var response struct {
-		Suppressions []struct{ EmailAddress, SuppressionReason string }
+		Suppressions []replySuppression
 		ErrorCode    int
 	}
-	path := "/message-streams/" + ReplyStream + "/suppressions/dump?EmailAddress=" + url.QueryEscape(address)
-	if err := c.recoveryRequest(ctx, http.MethodGet, path, &response); err != nil || response.ErrorCode != 0 || response.Suppressions == nil {
-		return "", errVerifyBounce
+	path := replySuppressions + "/dump?EmailAddress=" + url.QueryEscape(address)
+	if err := c.recoveryRequest(ctx, http.MethodGet, path, nil, &response); err != nil || response.ErrorCode != 0 || response.Suppressions == nil {
+		return nil, errVerifyBounce
 	}
 	if len(response.Suppressions) == 0 {
-		return "", nil
+		return nil, nil
 	}
 	if len(response.Suppressions) != 1 {
-		return "", errVerifyBounce
+		return nil, errVerifyBounce
 	}
 	match := response.Suppressions[0]
 	if !strings.EqualFold(match.EmailAddress, address) || match.SuppressionReason == "" {
-		return "", errVerifyBounce
+		return nil, errVerifyBounce
 	}
-	return match.SuppressionReason, nil
+	return &match, nil
 }
 
-// VerifyReplyAddress is the only provider operation used by workspace users.
-// A shared stream's suppression must never be edited through a workspace action.
 func (c *Client) VerifyReplyAddress(ctx context.Context, address string) error {
-	reason, err := c.replySuppression(ctx, address)
+	suppression, err := c.replySuppression(ctx, address)
 	if err != nil {
 		return err
 	}
-	if reason != "" {
+	if suppression != nil {
 		return ErrReplySuppressed
 	}
 	return nil
+}
+
+// ReplyBounce identifies a hard bounce tied to an outbound envelope. ArchivedAt
+// is set only for a retained receipt explicitly marked inactive and activatable.
+type ReplyBounce struct {
+	MessageID, Stream string
+	ServerID, ID      int64
+	ArchivedAt        time.Time
 }
 
 type postmarkBounce struct {
@@ -101,42 +120,102 @@ type postmarkBounce struct {
 	CanActivate                           bool
 }
 
-// ActivateOperatorBounce is reserved for the platform email operator route.
-// Activate by exact bounce ID, never by deleting a suppression by address.
-func (c *Client) ActivateOperatorBounce(ctx context.Context, address, providerID, stream string, server, id int64) error {
-	if id <= 0 || server <= 0 || providerID == "" || stream != ReplyStream {
-		return errVerifyBounce
-	}
-	reason, err := c.replySuppression(ctx, address)
-	if err != nil {
+func (b postmarkBounce) matches(target ReplyBounce, address string) bool {
+	return b.ID.String() == strconv.FormatInt(target.ID, 10) && b.ServerID.String() == strconv.FormatInt(target.ServerID, 10) &&
+		b.MessageStream == target.Stream && b.MessageID == target.MessageID && strings.EqualFold(b.Email, address) &&
+		b.Type == "HardBounce" && b.Inactive != nil
+}
+
+// RecoverReplyAddress reconciles an already-active recipient without a write.
+// A provider change also requires a trusted receipt and a fresh local guard.
+func (c *Client) RecoverReplyAddress(ctx context.Context, address string, target *ReplyBounce, beforeWrite func() error) error {
+	// Bound the entire provider sequence below the two-minute recovery claim.
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	suppression, err := c.replySuppression(ctx, address)
+	if err != nil || suppression == nil {
 		return err
 	}
-	if reason == "" {
-		return nil
-	}
-	if reason != "HardBounce" {
+	if suppression.SuppressionReason != "HardBounce" || (suppression.Origin != "" && suppression.Origin != "Recipient") ||
+		target == nil || beforeWrite == nil ||
+		target.ID <= 0 || target.ServerID <= 0 || target.MessageID == "" || target.Stream != ReplyStream {
 		return ErrReplySuppressed
 	}
-	path := fmt.Sprintf("/bounces/%d", id)
+	path := fmt.Sprintf("/bounces/%d", target.ID)
 	var b postmarkBounce
-	if err = c.recoveryRequest(ctx, http.MethodGet, path, &b); err != nil {
+	err = c.recoveryRequest(ctx, http.MethodGet, path, nil, &b)
+	switch {
+	case errors.Is(err, errBounceNotFound):
+		if err = c.recoverArchivedBounce(ctx, address, *target, *suppression, beforeWrite); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	default:
+		if !b.matches(*target, address) || !*b.Inactive || !b.CanActivate {
+			return ErrReplySuppressed
+		}
+		if err = beforeWrite(); err != nil {
+			return err
+		}
+		var result struct {
+			Bounce    postmarkBounce
+			ErrorCode int
+		}
+		if err = c.recoveryRequest(ctx, http.MethodPut, path+"/activate", nil, &result); err != nil {
+			return err
+		}
+		if result.ErrorCode != 0 || !result.Bounce.matches(*target, address) || *result.Bounce.Inactive {
+			return errVerifyBounce
+		}
+	}
+	return c.VerifyReplyAddress(ctx, address)
+}
+
+// Postmark's suppression endpoint only accepts an address. Restrict its use to
+// a missing bounce record with a matching server, recipient, reason and
+// timestamp. Suppression timestamps can have only whole-second precision.
+// Re-read immediately before removal to catch replacements during verification.
+func (c *Client) recoverArchivedBounce(ctx context.Context, address string, target ReplyBounce, original replySuppression, beforeWrite func() error) error {
+	created, err := time.Parse(time.RFC3339Nano, original.CreatedAt)
+	if err != nil || target.ArchivedAt.IsZero() || original.Origin != "Recipient" || original.SuppressionReason != "HardBounce" ||
+		created.Unix() != target.ArchivedAt.Unix() {
+		return ErrReplySuppressed
+	}
+	var server struct {
+		ID        int64
+		ErrorCode int
+	}
+	if err = c.recoveryRequest(ctx, http.MethodGet, "/server", nil, &server); err != nil {
 		return err
 	}
-	if b.ID.String() != strconv.FormatInt(id, 10) || b.ServerID.String() != strconv.FormatInt(server, 10) ||
-		b.MessageStream != stream || b.MessageID != providerID || !strings.EqualFold(b.Email, address) ||
-		b.Type != "HardBounce" || b.Inactive == nil || !*b.Inactive || !b.CanActivate {
+	if server.ErrorCode != 0 || server.ID != target.ServerID {
+		return ErrReplySuppressed
+	}
+	if err = beforeWrite(); err != nil {
+		return err
+	}
+	current, err := c.replySuppression(ctx, address)
+	if err != nil || current == nil {
+		return err
+	}
+	if *current != original {
+		return ErrReplySuppressed
+	}
+	body, err := json.Marshal(map[string][]map[string]string{"Suppressions": {{"EmailAddress": address}}})
+	if err != nil {
 		return errVerifyBounce
 	}
 	var result struct {
-		Bounce    postmarkBounce
-		ErrorCode int
+		Suppressions []struct{ EmailAddress, Status string }
+		ErrorCode    int
 	}
-	if err = c.recoveryRequest(ctx, http.MethodPut, path+"/activate", &result); err != nil {
+	if err = c.recoveryRequest(ctx, http.MethodPost, replySuppressions+"/delete", body, &result); err != nil {
 		return err
 	}
-	if result.ErrorCode != 0 || result.Bounce.Inactive == nil || *result.Bounce.Inactive || result.Bounce.ID != b.ID || result.Bounce.ServerID != b.ServerID || result.Bounce.MessageID != providerID ||
-		result.Bounce.MessageStream != stream || !strings.EqualFold(result.Bounce.Email, address) || result.Bounce.Type != "HardBounce" {
+	if result.ErrorCode != 0 || len(result.Suppressions) != 1 || !strings.EqualFold(result.Suppressions[0].EmailAddress, address) ||
+		result.Suppressions[0].Status != "Deleted" {
 		return errVerifyBounce
 	}
-	return c.VerifyReplyAddress(ctx, address)
+	return nil
 }

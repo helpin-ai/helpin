@@ -16,21 +16,56 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
+type linkedBounce struct {
+	model.SupportDeliveryEvent
+	archivedAt time.Time
+}
+
+func (b *linkedBounce) providerTarget() *email.ReplyBounce {
+	return &email.ReplyBounce{MessageID: b.ProviderID, Stream: b.Stream, ServerID: b.ServerID, ID: b.BounceID, ArchivedAt: b.archivedAt}
+}
+
+func (b *linkedBounce) matches(e model.SupportDeliveryEvent) bool {
+	return e.Kind == "bounce" && e.Source == "postmark" && e.Reason == "hard_bounce" &&
+		e.WorkspaceID == b.WorkspaceID && e.ConversationID == b.ConversationID && e.LogID == b.LogID &&
+		e.ProviderID == b.ProviderID && e.ServerID == b.ServerID && e.BounceID == b.BounceID &&
+		e.Stream == b.Stream && e.Address == b.Address
+}
+
+// A legacy CRM flag can reconcile an already-clear address, but cannot by
+// itself authorize a provider write. Require the exact linked Support receipt.
+func (s *EmailFallbackService) workspaceBounce(ctx context.Context, b model.SupportDeliveryEvent) (*email.ReplyBounce, error) {
+	if b.Source != "postmark" || b.LogID == "" || b.ProviderID == "" || s.webhookRepo == nil {
+		return nil, nil
+	}
+	rows, err := s.webhookRepo.LinkedBounces(ctx, b.WorkspaceID, b.LogID, b.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		target := s.linkedHardBounce(ctx, &rows[i], b.Address)
+		if target != nil && target.matches(b) {
+			return target.providerTarget(), nil
+		}
+	}
+	return nil, nil
+}
+
 // Only offer an operator action for a linked, current hard bounce. This is a
 // local lookup. Opening a webhook must never make a Postmark request.
 func (s *EmailFallbackService) AdminBounceAddress(ctx context.Context, r *model.SupportEmailWebhookEvent) string {
-	target := s.adminBounceTarget(ctx, r)
+	target := s.linkedHardBounce(ctx, r, "")
 	if target == nil || checkAdminBounce(s.convRepo.DB().WithContext(ctx), target, &model.SupportEmailOperation{}) != nil {
 		return ""
 	}
 	return target.Address
 }
 
-func (s *EmailFallbackService) adminBounceTarget(ctx context.Context, r *model.SupportEmailWebhookEvent) *model.SupportDeliveryEvent {
+func (s *EmailFallbackService) linkedHardBounce(ctx context.Context, r *model.SupportEmailWebhookEvent, expected string) *linkedBounce {
 	if s == nil || s.emailLogRepo == nil || s.convRepo == nil || s.emailClient == nil {
 		return nil
 	}
-	if r == nil || r.Provider != "postmark" || r.EventType != "bounce" ||
+	if r == nil || r.Provider != "postmark" || r.EventType != "bounce" || r.ProjectionState == "quarantined" ||
 		derefString(r.WorkspaceID) == "" || derefString(r.EmailLogID) == "" ||
 		derefString(r.ConversationID) == "" || derefString(r.PostmarkMessageID) == "" {
 		return nil
@@ -39,6 +74,9 @@ func (s *EmailFallbackService) adminBounceTarget(ctx context.Context, r *model.S
 	if json.Unmarshal([]byte(r.RawPayload), &p) != nil || p.Type != "HardBounce" ||
 		p.MessageID != *r.PostmarkMessageID || p.MessageStream != email.ReplyStream ||
 		p.MessageStream != derefString(r.MessageStream) || (strings.TrimSpace(p.Email) == "" && strings.TrimSpace(p.Recipient) == "") {
+		return nil
+	}
+	if expected != "" && !strings.EqualFold(strings.TrimSpace(p.Email), expected) && !strings.EqualFold(strings.TrimSpace(p.Recipient), expected) {
 		return nil
 	}
 	server, e1 := p.ServerID.Int64()
@@ -61,13 +99,17 @@ func (s *EmailFallbackService) adminBounceTarget(ctx context.Context, r *model.S
 		return nil
 	}
 
-	return &model.SupportDeliveryEvent{
+	target := &linkedBounce{SupportDeliveryEvent: model.SupportDeliveryEvent{
 		WorkspaceID: log.WorkspaceID, ConversationID: log.ConversationID, Address: address, LogID: log.ID,
 		ProviderID: p.MessageID, Stream: p.MessageStream, ServerID: server, BounceID: bounce,
+	}}
+	if at := parsePostmarkTimestamp(p.BouncedAt); at != nil && p.Inactive && p.CanActivate {
+		target.archivedAt = *at
 	}
+	return target
 }
 
-func checkAdminBounce(db *gorm.DB, target *model.SupportDeliveryEvent, op *model.SupportEmailOperation) error {
+func checkAdminBounce(db *gorm.DB, target *linkedBounce, op *model.SupportEmailOperation) error {
 	states, err := deliveryPolicy(db, target.WorkspaceID, []string{target.Address})
 	if err != nil {
 		return err
@@ -76,13 +118,14 @@ func checkAdminBounce(db *gorm.DB, target *model.SupportDeliveryEvent, op *model
 	if st == nil || !st.Blocked || st.Reason != "hard_bounce" {
 		return ErrDeliveryUnavailable
 	}
-	b := st.block
-	if b.Source != "postmark" || b.LogID != target.LogID || b.ProviderID != target.ProviderID ||
-		b.ServerID != target.ServerID || b.BounceID != target.BounceID || b.Stream != target.Stream || b.Address != target.Address {
+	if !target.matches(st.block) {
 		return ErrDeliveryUnavailable
 	}
 	op.ParentID = st.Version
 	op.ID = deliveryID("activate", target.WorkspaceID, st.Version)
+	if err := rejectPendingRecovery(db, "unblock", target.WorkspaceID, st.Version); err != nil {
+		return err
+	}
 	var prior model.SupportEmailOperation
 	err = db.Where("id=?", op.ID).First(&prior).Error
 	if err == nil {
@@ -106,7 +149,7 @@ func (s *EmailFallbackService) ReactivateAdminBounce(ctx context.Context, eventI
 	if err != nil {
 		return err
 	}
-	target := s.adminBounceTarget(ctx, r)
+	target := s.linkedHardBounce(ctx, r, "")
 	if target == nil || !strings.EqualFold(target.Address, expectedAddress) {
 		return ErrDeliveryUnavailable
 	}
@@ -130,7 +173,21 @@ func (s *EmailFallbackService) ReactivateAdminBounce(ctx context.Context, eventI
 	if err != nil {
 		return err
 	}
-	err = s.emailClient.ActivateOperatorBounce(ctx, target.Address, target.ProviderID, target.Stream, target.ServerID, target.BounceID)
+	err = s.emailClient.RecoverReplyAddress(ctx, target.Address, target.providerTarget(), func() error {
+		latest := s.linkedHardBounce(ctx, r, expectedAddress)
+		if latest == nil || *latest.providerTarget() != *target.providerTarget() {
+			return ErrDeliveryUnavailable
+		}
+		states, e := deliveryPolicy(db, target.WorkspaceID, []string{target.Address})
+		if e != nil {
+			return e
+		}
+		st := states[target.Address]
+		if st == nil || !st.Blocked || st.Version != op.ParentID || !target.matches(st.block) {
+			return ErrDeliveryUnavailable
+		}
+		return verifyRecoveryClaim(db, op)
+	})
 	state := "done"
 	if err != nil {
 		state = "review"

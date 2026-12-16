@@ -131,7 +131,7 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
               {blocked.map((st) => (
                 <div key={st.address} className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="break-all">{st.address} is blocked.</span>
-                  <EmailRecovery scope={scope} state={st} origin="pending" />
+                  <EmailRecovery scope={scope} state={st} origin="pending" onContactSupport={() => setOpen(false)} />
                   <p className="w-full text-xs text-muted-foreground">
                     {deliveryReason(st.reason)}
                     {st.at && ' · ' + formatTimestamp(st.at)}

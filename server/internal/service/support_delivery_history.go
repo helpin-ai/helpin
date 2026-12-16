@@ -316,6 +316,43 @@ type UnblockEmailRequest struct {
 	Key      string `json:"idempotency_key"`
 }
 
+// Workspace and platform actions may target the same hard bounce. Both claim
+// under the routing lock, then release it before any provider I/O.
+func rejectPendingRecovery(db *gorm.DB, kind, ws, version string) error {
+	var count int64
+	if err := db.Model(&model.SupportEmailOperation{}).Where("id=? AND state='checking' AND updated_at>?", deliveryID(kind, ws, version), time.Now().UTC().Add(-2*time.Minute)).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrDeliveryUnavailable
+	}
+	return nil
+}
+
+func verifyRecoveryClaim(db *gorm.DB, op model.SupportEmailOperation) error {
+	var count int64
+	if err := db.Model(&model.SupportEmailOperation{}).Where("id=? AND request_id=? AND state='checking' AND updated_at>?", op.ID, op.RequestID, time.Now().UTC().Add(-2*time.Minute)).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrDeliveryUnavailable
+	}
+	return nil
+}
+
+func (s *SupportInboxService) unblockScope(ctx context.Context, ws, id, address string, crm bool) ([]string, error) {
+	if !crm {
+		if err := s.RequireWritableSupportConversation(ctx, ws, id); err != nil {
+			return nil, err
+		}
+	}
+	scope, c, err := s.deliveryScope(ctx, ws, id, crm)
+	if err != nil || !slices.Contains(scope, address) || c != nil && (c.EmailUnsubscribed || c.Status == "spam" || c.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed) {
+		return nil, ErrDeliveryUnavailable
+	}
+	return scope, nil
+}
+
 func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, version string, crm bool, req UnblockEmailRequest) error {
 	actor, edit, admin, err := s.deliveryAccess(ctx, ws, crm)
 	if err != nil || !edit || !req.Verified {
@@ -324,14 +361,9 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 	if _, err = uuid.Parse(req.Key); err != nil {
 		return ErrDeliveryUnavailable
 	}
-	if !crm {
-		if err = s.RequireWritableSupportConversation(ctx, ws, id); err != nil {
-			return err
-		}
-	}
-	addresses, c, err := s.deliveryScope(ctx, ws, id, crm)
-	if err != nil || !slices.Contains(addresses, req.Address) || c != nil && (c.EmailUnsubscribed || c.Status == "spam" || c.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed) {
-		return ErrDeliveryUnavailable
+	addresses, err := s.unblockScope(ctx, ws, id, req.Address, crm)
+	if err != nil {
+		return err
 	}
 	db := s.conversationRepo.DB().WithContext(ctx)
 	op := model.SupportEmailOperation{ID: deliveryID("unblock", ws, version), WorkspaceID: ws, ActorID: actor.UserID, Address: req.Address, ParentID: version, RequestID: req.Key, Kind: "unblock", State: "checking"}
@@ -365,34 +397,88 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !admin {
 			return ErrDeliveryUnavailable
 		}
+		if e = rejectPendingRecovery(tx, "activate", ws, version); e != nil {
+			return e
+		}
 		b = st.block
+		op.ProviderID = b.ProviderID
 		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&op).Error
 	})
 	if err != nil || complete {
 		return err
 	}
-	if err = s.emailFallbackService.emailClient.VerifyReplyAddress(ctx, b.Address); err != nil {
-		if saveErr := db.Model(&op).Where("request_id=? AND state='checking'", req.Key).Update("state", "review").Error; saveErr != nil {
-			return saveErr
+	// Release failed claims promptly, including when a later local check fails
+	// after provider success. A retry will see an already-active recipient.
+	finalized := false
+	defer func() {
+		if !finalized {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			db.WithContext(cleanup).Model(&op).Where("request_id=? AND state='checking'", req.Key).Update("state", "review")
+		}
+	}()
+	// Refresh permissions and recipient scope before a shared provider write
+	// and again before committing the workspace override. Never hold the
+	// workspace routing lock across provider calls.
+	refresh := func() ([]string, bool, error) {
+		fresh, e := s.authzService.ResolveActor(ctx, ws, actor.UserID)
+		if e != nil || fresh == nil {
+			return nil, false, ErrDeliveryUnavailable
+		}
+		freshCtx := authorization.WithActor(ctx, fresh)
+		_, canEdit, isAdmin, e := s.deliveryAccess(freshCtx, ws, crm)
+		if e != nil || !canEdit {
+			return nil, false, ErrDeliveryUnavailable
+		}
+		scope, e := s.unblockScope(freshCtx, ws, id, b.Address, crm)
+		if e != nil {
+			return nil, false, ErrDeliveryUnavailable
+		}
+		return scope, isAdmin, nil
+	}
+	currentBlock := func(tx *gorm.DB, scope []string, isAdmin bool) error {
+		states, e := deliveryPolicy(tx, ws, scope)
+		if e != nil {
+			return e
+		}
+		st := states[b.Address]
+		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !isAdmin {
+			return ErrDeliveryUnavailable
+		}
+		return nil
+	}
+	target, err := s.emailFallbackService.workspaceBounce(ctx, b)
+	guard := func() error {
+		scope, isAdmin, e := refresh()
+		if e != nil {
+			return e
+		}
+		if e = currentBlock(db, scope, isAdmin); e != nil {
+			return e
+		}
+		// The source conversation can be different from the CRM contact or
+		// thread where the agent opened recovery. Recheck its current restrictions.
+		latest, e := s.emailFallbackService.workspaceBounce(ctx, b)
+		if e != nil || latest == nil || target == nil || *latest != *target {
+			return ErrDeliveryUnavailable
+		}
+		return verifyRecoveryClaim(db, op)
+	}
+	if err == nil {
+		err = s.emailFallbackService.emailClient.RecoverReplyAddress(ctx, b.Address, target, guard)
+	}
+	if err != nil {
+		if errors.Is(err, ErrDeliveryUnavailable) {
+			return err
 		}
 		if errors.Is(err, email.ErrReplySuppressed) {
 			return ErrProviderSuppression
 		}
 		return ErrProviderCheck
 	}
-	// No DB lock is held during provider I/O. A new complaint or block wins.
-	fresh, err := s.authzService.ResolveActor(ctx, ws, actor.UserID)
-	if err != nil || fresh == nil {
-		return ErrDeliveryUnavailable
-	}
-	ctx = authorization.WithActor(ctx, fresh)
-	_, edit, admin, err = s.deliveryAccess(ctx, ws, crm)
-	if err != nil || !edit {
-		return ErrDeliveryUnavailable
-	}
-	scope, current, err := s.deliveryScope(ctx, ws, id, crm)
-	if err != nil || !slices.Contains(scope, b.Address) || current != nil && (current.EmailUnsubscribed || current.Status == "spam" || current.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed) {
-		return ErrDeliveryUnavailable
+	scope, isAdmin, err := refresh()
+	if err != nil {
+		return err
 	}
 	var user model.User
 	if err = db.Select("full_name").Where("id=?", actor.UserID).First(&user).Error; err != nil {
@@ -406,13 +492,8 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		if err := repository.LockSupportRouting(tx, ws); err != nil {
 			return err
 		}
-		states, e := deliveryPolicy(tx, ws, scope)
-		if e != nil {
+		if e := currentBlock(tx, scope, isAdmin); e != nil {
 			return e
-		}
-		st := states[b.Address]
-		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !admin {
-			return ErrDeliveryUnavailable
 		}
 		res := tx.Model(&op).Where("request_id=? AND state='checking'", req.Key).Update("state", "done")
 		if res.Error != nil || res.RowsAffected != 1 {
@@ -420,7 +501,8 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 		}
 		return tx.Create(&model.SupportDeliveryEvent{ID: op.ID, WorkspaceID: ws, Address: b.Address, ConversationID: b.ConversationID, LogID: b.LogID, Kind: "unblocked", Reason: b.Reason, ActorID: actor.UserID, ActorName: user.FullName, Source: source, OccurredAt: time.Now().UTC()}).Error
 	})
-	if err == nil && b.LogID != "" {
+	finalized = err == nil
+	if finalized && b.LogID != "" {
 		var log model.SupportEmailLog
 		if db.Where("id=? AND workspace_id=?", b.LogID, ws).First(&log).Error == nil {
 			for _, mid := range log.MessageIDs {

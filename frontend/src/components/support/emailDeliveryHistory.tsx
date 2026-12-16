@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { helpinClient } from '@/lib/helpin';
+import { defaultSupportWidgetKey } from '@edition/config';
 import { unwrap } from '@/lib/queryUtils';
 import { Button } from '@/components/ui/button';
 import {
@@ -75,14 +77,43 @@ function repeatedBounceLabel(state: EmailAddressState) {
   return state.bounce_count > 1 ? `${state.bounce_count} hard bounces` : 'Repeated hard bounce';
 }
 
+class DeliveryCheckError extends Error {}
+
+function RecoveryHelp({ onClose }: { onClose: () => void }) {
+  if (!defaultSupportWidgetKey) return <span>Contact your server administrator.</span>;
+  const client = helpinClient;
+  if (!client) return <span>Contact Helpin Support.</span>;
+  return (
+    <button
+      type="button"
+      className="font-medium text-foreground underline underline-offset-2"
+      onClick={() => {
+        onClose();
+        client.show();
+        client.open();
+      }}
+    >
+      Contact Helpin Support
+    </button>
+  );
+}
+
 type RecoveryProps = {
   scope: DeliveryScope;
   state?: EmailAddressState;
   messageId?: string;
   recipient?: EmailRecipient;
+  onContactSupport?: () => void;
   origin?: 'pending' | 'draft' | 'activity' | 'crm' | 'unsent';
 };
-export function EmailRecovery({ scope, state, recipient, messageId, origin = 'activity' }: RecoveryProps) {
+export function EmailRecovery({
+  scope,
+  state,
+  recipient,
+  messageId,
+  origin = 'activity',
+  onContactSupport,
+}: RecoveryProps) {
   const [open, setOpen] = useState(false);
   const [verified, setVerified] = useState(false);
   const [key, setKey] = useState('');
@@ -108,14 +139,20 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
       const url = unblock
         ? '/email-blocks/' + state?.version + '/unblock'
         : '/messages/' + messageId + '/email-attempts';
-      return unwrap(
-        await api.post(path(scope) + url + query(scope.workspaceId), {
-          idempotency_key: key,
-          ...(unblock
-            ? { address, verified }
-            : { address: unsent ? '' : address, attempt: unsent ? messageId : recipient?.attempt }),
-        }),
-      );
+      const result = await api.post(path(scope) + url + query(scope.workspaceId), {
+        idempotency_key: key,
+        ...(unblock
+          ? { address, verified }
+          : { address: unsent ? '' : address, attempt: unsent ? messageId : recipient?.attempt }),
+      });
+      if (
+        unblock &&
+        result.error &&
+        (result.code === 'email_provider_suppressed' || result.code === 'email_provider_check_failed')
+      ) {
+        throw new DeliveryCheckError(result.error);
+      }
+      return unwrap(result);
     },
     onSuccess: () => {
       setOpen(false);
@@ -134,7 +171,7 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
             ? `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`
             : ['manual', 'complaint'].includes(state.reason ?? '')
               ? 'This restriction cannot be lifted here.'
-              : 'Provider verification or additional permission is required.'
+              : 'Delivery verification or additional permission is required.'
         }
       >
         <span className="cursor-help text-muted-foreground">Unblock email</span>
@@ -201,7 +238,15 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
           {expected !== token && <p role="alert">Delivery changed. Close and review the recipients.</p>}
           {expected === token && mutation.isError && (
             <p role="alert" className="text-sm text-destructive">
-              {mutation.error.message}
+              {mutation.error.message}{' '}
+              {unblock && mutation.error instanceof DeliveryCheckError && (
+                <RecoveryHelp
+                  onClose={() => {
+                    setOpen(false);
+                    onContactSupport?.();
+                  }}
+                />
+              )}
             </p>
           )}
           <DialogFooter>
@@ -212,7 +257,11 @@ export function EmailRecovery({ scope, state, recipient, messageId, origin = 'ac
               disabled={mutation.isPending || (unblock && !verified) || expected !== token}
               onClick={() => mutation.mutate()}
             >
-              {unblock && mutation.isError ? 'Check again' : action}
+              {unblock && mutation.isPending
+                ? 'Unblocking…'
+                : unblock && mutation.isError
+                  ? 'Try again'
+                  : action}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -236,7 +285,9 @@ export function DeliveryActivity({
   scope,
   messageId,
   chat,
+  onContactSupport,
 }: {
+  onContactSupport?: () => void;
   activity: MessageActivity;
   scope: DeliveryScope;
   messageId: string;
@@ -265,7 +316,13 @@ export function DeliveryActivity({
                   : 'eligible for resend'}
               .
             </span>
-            <EmailRecovery scope={scope} state={state} recipient={r} messageId={messageId} />
+            <EmailRecovery
+              scope={scope}
+              state={state}
+              recipient={r}
+              messageId={messageId}
+              onContactSupport={onContactSupport}
+            />
           </div>
         );
       })}

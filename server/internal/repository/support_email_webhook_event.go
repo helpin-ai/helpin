@@ -39,6 +39,17 @@ func (r *SupportEmailWebhookEventRepository) ListByConversation(ctx context.Cont
 	return events, nil
 }
 
+// LinkedBounces returns only receipts linked to the exact outbound message in
+// this workspace. The service validates the provider fields and recipient.
+func (r *SupportEmailWebhookEventRepository) LinkedBounces(ctx context.Context, workspaceID, logID, messageID string) ([]model.SupportEmailWebhookEvent, error) {
+	var rows []model.SupportEmailWebhookEvent
+	err := r.db.WithContext(ctx).Where("workspace_id=? AND email_log_id=? AND postmark_message_id=? AND provider='postmark' AND event_type='bounce' AND projection_state <> 'quarantined'", workspaceID, logID, messageID).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("load linked bounce receipts: %w", err)
+	}
+	return rows, nil
+}
+
 // ListPaginated returns a paginated list of webhook events ordered newest-first.
 func (r *SupportEmailWebhookEventRepository) ListPaginated(ctx context.Context, page, perPage int, eventType, provider string) (*model.WebhookEventListResponse, error) {
 	q := r.db.WithContext(ctx).Model(&model.SupportEmailWebhookEvent{})

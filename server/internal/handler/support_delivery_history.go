@@ -29,9 +29,9 @@ func (h *SupportInboxHandler) UnblockDelivery(crm bool) http.HandlerFunc {
 		if err := h.supportService.UnblockDelivery(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"), chi.URLParam(r, "version"), crm, req); err != nil {
 			switch {
 			case errors.Is(err, service.ErrProviderSuppression):
-				writeJSON(w, http.StatusConflict, map[string]string{"code": "email_provider_suppressed", "error": "Postmark still blocks this address. Ask your Helpin operator to review it, then check again."})
+				writeJSON(w, http.StatusConflict, map[string]string{"code": "email_provider_suppressed", "error": "We couldn’t verify this hard bounce. The address is still blocked."})
 			case errors.Is(err, service.ErrProviderCheck):
-				writeError(w, http.StatusServiceUnavailable, "Couldn’t verify delivery with Postmark. The address is still blocked.")
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "email_provider_check_failed", "error": "We couldn’t check delivery. Try again in a moment."})
 			default:
 				writeError(w, http.StatusConflict, "Could not verify the current block. Refresh and check email activity.")
 			}

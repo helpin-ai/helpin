@@ -7,6 +7,9 @@ import { expect, it, vi } from 'vitest'
 import { EmailRecovery } from '../emailDeliveryHistory'
 
 const post = vi.hoisted(() => vi.fn())
+const widget = vi.hoisted(() => ({ show: vi.fn(), open: vi.fn() }))
+vi.mock('@/lib/helpin', () => ({ helpinClient: widget }))
+vi.mock('@edition/config', () => ({ defaultSupportWidgetKey: 'cloud' }))
 vi.mock('@/lib/api', () => ({ api: { post } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -15,6 +18,7 @@ it('keeps the provider error in the dialog and rechecks the same block without s
   document.body.appendChild(host)
   const root = createRoot(host)
   const client = new QueryClient()
+  const closeActivity = vi.fn()
   const scope = { workspaceId: 'ws', id: 'contact', crm: true }
   const state = {
     address: 'billing@example.com',
@@ -25,9 +29,10 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     admin_only: true,
     can_unblock: true,
   }
-  const error = 'Postmark still blocks this address.'
+  const error = 'We couldn’t verify this hard bounce. The address is still blocked.'
   post
-    .mockResolvedValueOnce({ error, data: null })
+    .mockResolvedValueOnce({ error, code: 'email_provider_suppressed', data: null })
+    .mockResolvedValueOnce({ error, code: 'email_provider_check_failed', data: null })
     .mockResolvedValueOnce({ error: null, data: { unblocked: true } })
   const click = async (target: HTMLElement | null | undefined) => {
     expect(target).toBeTruthy()
@@ -45,7 +50,7 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <EmailRecovery scope={scope} state={state} origin="crm" />
+          <EmailRecovery scope={scope} state={state} origin="crm" onContactSupport={closeActivity} />
         </QueryClientProvider>,
       ),
     )
@@ -54,12 +59,24 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     expect(button('Unblock email')?.disabled).toBe(true)
     await click(dialog()!.querySelector('input'))
     await click(button('Unblock email'))
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(error)
-    await click(button('Check again'))
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(error)
+    expect(dialog()?.textContent).not.toContain('Postmark')
+    expect(widget.open).not.toHaveBeenCalled()
+    await click(button('Contact Helpin Support'))
+    expect(closeActivity).toHaveBeenCalledOnce()
+    expect(widget.show).toHaveBeenCalledOnce()
+    expect(widget.open).toHaveBeenCalledOnce()
     expect(dialog()).toBeNull()
-    expect(post).toHaveBeenCalledTimes(2)
+    expect(post).toHaveBeenCalledTimes(1)
+    await click(host.querySelector('button'))
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull()
+    await click(dialog()!.querySelector('input'))
+    await click(button('Unblock email'))
+    await click(button('Try again'))
+    expect(dialog()).toBeNull()
+    expect(post).toHaveBeenCalledTimes(3)
     expect(post.mock.calls[0][0]).toBe('/crm/contacts/contact/email-blocks/v1/unblock?workspace_id=ws')
-    expect(post.mock.calls[1]).toEqual(post.mock.calls[0])
+    expect(post.mock.calls[2]).toEqual(post.mock.calls[1])
   } finally {
     act(() => root.unmount())
     client.clear()
