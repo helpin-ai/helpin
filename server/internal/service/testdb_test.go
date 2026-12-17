@@ -1196,6 +1196,11 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			error_message TEXT,
 			created_at DATETIME
 		)`,
+		`CREATE TABLE support_email_health_changes (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, workspace_id TEXT NOT NULL,
+ status TEXT NOT NULL, reason TEXT, sent INTEGER, bounced INTEGER, burst INTEGER,
+ actor_id TEXT, review TEXT, reset_at DATETIME, created_at DATETIME NOT NULL, claim_until DATETIME, notified_at DATETIME
+ )`,
 		`CREATE TABLE support_delivery_events (
 			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, conversation_id TEXT, log_id TEXT,
 			address TEXT NOT NULL, kind TEXT, reason TEXT, provider_id TEXT, server_id INTEGER,

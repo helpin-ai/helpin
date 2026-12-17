@@ -13,6 +13,7 @@ import {
   useAdminCan,
   useConversationDiagnostics,
   useEmailDiagnostics,
+  useEmailPauses,
   useEmailQueue,
   useInboundEmail,
   useInboundEmails,
@@ -332,16 +333,64 @@ export function EmailQueuePage() {
   )
 }
 
+function EmailPauses({ query }: { query: ReturnType<typeof useEmailPauses> }) {
+  const can = useAdminCan()
+  const [selected, setSelected] = useState<string>()
+  const { data, error, refetch } = query
+  const incident = data?.find(item => item.id === selected)
+  const mayRestore = can('admin.email_ops.write')
+  if (error) return <p role="alert">Could not load paused senders. <AdminAction onClick={() => void refetch()}>Retry</AdminAction></p>
+  if (!data?.length) return null
+  return (
+    <>
+      <SectionTitle>Outgoing email paused</SectionTitle>
+      {data.map(pause => (
+        <div key={pause.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-3 text-sm">
+          <div className="min-w-0 break-words">
+            <p className="font-medium">{pause.workspace_name || pause.workspace_id} · {formatDateTime(pause.created_at)}</p>
+            <p>{pause.reason === 'burst' ? `${pause.burst} hard bounces in 10 minutes` : `${pause.bounced} hard bounces out of ${pause.sent} recipient deliveries`}</p>
+            <p className="text-xs text-quiet-text-secondary">Incident {pause.id}</p>
+          </div>
+          {mayRestore && <AdminAction onClick={() => setSelected(pause.id)}>Restore sending</AdminAction>}
+        </div>
+      ))}
+      {mayRestore && incident && (
+        <AdminActionDialog<{ status: string }>
+          key={incident.id}
+          open
+          onOpenChange={open => { if (!open) setSelected(undefined) }}
+          title="Restore outgoing email?"
+          description={
+            <>
+              Resume sending for <strong>{incident.workspace_name || incident.workspace_id}</strong> and any other
+              workspaces in its organization. Monitoring restarts now. Blocked addresses stay blocked. No messages will be resent.
+            </>
+          }
+          confirmLabel="Restore sending"
+          onSubmit={reason => adminApi.restoreEmail(incident.id, reason)}
+          onSuccess={() => {
+            setSelected(undefined)
+            toast.success('Email sending restored.')
+            void refetch()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
 export function EmailDiagnosticsPage() {
   const initial = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('conversation') ?? ''
   const { data, isLoading, error, refetch, isFetching } = useEmailDiagnostics()
+  const pauses = useEmailPauses()
   const [draft, setDraft] = useState(initial)
   const [conversationId, setConversationId] = useState(initial)
   const conversation = useConversationDiagnostics(conversationId)
 
   return (
     <div>
-      <QuietPageHeader title="Email diagnostics" actions={<AdminAction disabled={isFetching} onClick={() => void refetch()}>Refresh</AdminAction>} />
+      <QuietPageHeader title="Email diagnostics" actions={<AdminAction disabled={isFetching || pauses.isFetching} onClick={() => { void refetch(); void pauses.refetch() }}>Refresh</AdminAction>} />
+      <EmailPauses query={pauses} />
       <SectionTitle>Conversation</SectionTitle>
       <form
         role="search"

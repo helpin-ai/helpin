@@ -108,6 +108,8 @@ func (s *SupportInboxService) unblockRestriction(st *EmailEligibility, admin boo
 		return "unverified"
 	case s.emailFallbackService == nil || s.emailFallbackService.emailClient == nil:
 		return "not_configured"
+	case st.recentBounces >= emailAddressLimit:
+		return "repeat_limit"
 	case st.AdminOnly && !admin:
 		return "admin_required"
 	default:
@@ -200,7 +202,15 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 		owners[a.ID] = derefString(a.SenderUserID)
 	}
 	// Never infer recovery from a human-readable error on the client.
-	enabled := edit && conversationRestriction == "" && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
+	scope, err := repository.SupportEmailScope(db, ws, false)
+	if err != nil {
+		return nil, err
+	}
+	health, err := scope.Latest(db)
+	if err != nil {
+		return nil, err
+	}
+	enabled := health.Status != "paused" && edit && conversationRestriction == "" && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
 	active := map[string]string{}
 	for _, op := range attempts {
 		if op.Kind == "send" {

@@ -1,3 +1,4 @@
+import { useEmailPaused } from './emailHealth';
 import { EmailRecovery } from './emailDeliveryHistory';
 import { lookupAddress, useThreadDelivery } from './emailDeliveryState';
 import { useDraftMergeRevision } from './useDraftMergeRevision';
@@ -936,7 +937,8 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         (email) => lookupAddress(emailDelivery, email)?.blocked,
       )
     : [];
-  const emailBlocked = blockedAddresses.length > 0;
+  const emailPaused = useEmailPaused();
+  const emailBlocked = blockedAddresses.length > 0 || (sendsEmail && emailPaused);
 
 
   const { data: members = [] } = useAssignableMembers(workspaceId);
@@ -2014,6 +2016,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
                   {ccRecipients.length > 0 && <>{' '}<span className="shrink-0">· Cc</span>{' '}<EmailRecipientList emails={ccRecipients} label="Cc" className="shrink-[3]" /></>}
                 </p>
               )}
+              {sendsEmail && emailPaused && <p role="status" className="text-destructive">Email sending is paused.</p>}
               {blockedAddresses.map(address=><div key={address} className="flex flex-wrap items-center gap-x-3 gap-y-1" role="status">
                 <span className="break-all text-amber-700 dark:text-amber-400">{address} is blocked.</span>
                 <EmailRecovery state={lookupAddress(emailDelivery,address)} scope={{workspaceId,id:conversationId}} origin="draft" />

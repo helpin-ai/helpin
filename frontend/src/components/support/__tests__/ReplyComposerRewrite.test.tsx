@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
+import { EmailPauseContext } from '../emailHealth';
 import { ReplyComposer } from '../ReplyComposer';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -61,7 +62,7 @@ vi.mock('@/components/ui/dropdown-menu', () => {
 describe('ReplyComposer AI loading state', () => {
   let container: HTMLDivElement;
   let root: Root;
-  function setup(emailConversation = false, widgetConversation = false, portalVisible?: boolean, emailDeliveryEnabled = true) {
+  function setup(emailConversation = false, widgetConversation = false, portalVisible?: boolean, emailDeliveryEnabled = true, paused = false) {
     mocks.send.mockReset();
     mocks.conversation = portalVisible !== undefined ? { source: 'portal', channel: 'portal', portal_visible: portalVisible, customer_email: 'customer@example.com' }
       : emailConversation ? { source: 'email', customer_email: 'customer@example.com', subject: 'Invoice question' }
@@ -70,7 +71,7 @@ describe('ReplyComposer AI loading state', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    act(() => { root.render(<TooltipProvider><ReplyComposer workspaceId="ws-1" conversationId="conv-1" emailDeliveryEnabled={emailDeliveryEnabled} /></TooltipProvider>); });
+    act(() => { root.render(<EmailPauseContext.Provider value={paused}><TooltipProvider><ReplyComposer workspaceId="ws-1" conversationId="conv-1" emailDeliveryEnabled={emailDeliveryEnabled} /></TooltipProvider></EmailPauseContext.Provider>); });
   }
   function button(label: string) {
     const found = [...container.querySelectorAll('button')].find((element) => element.textContent === label);
@@ -104,6 +105,21 @@ describe('ReplyComposer AI loading state', () => {
     expect(send.disabled).toBe(false);
     await act(async () => { send.click(); });
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ delivery_mode: 'chat_only', channels: ['chat'] }));
+  });
+
+  it('blocks email during a pause and keeps the draft', () => {
+    setup(true, false, undefined, true, true);
+    expect(container.textContent).toContain('Email sending is paused.');
+    expect(button('Send').disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(container.querySelector('.tiptap')?.textContent).toContain('Original');
+  });
+
+  it('keeps chat available during a pause', async () => {
+    setup(false, false, true, false, true);
+    expect(container.textContent).not.toContain('Email sending is paused.');
+    await act(async () => { button('Send').click(); });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ delivery_mode: 'chat_only' }));
   });
 
   it('routes hidden portal intake replies through email', async () => {

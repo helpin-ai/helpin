@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/helpin-ai/helpin/server/internal/service"
@@ -55,4 +56,26 @@ func (h *SupportInboxHandler) QueueEmailAttempt(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+}
+
+// EmailHealth serves the inbox pause indicator or an admin-only review page.
+func (h *SupportInboxHandler) EmailHealth(details bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		if offset < 0 || offset > 1000000 {
+			writeError(w, http.StatusBadRequest, "Invalid offset.")
+			return
+		}
+		v, err := h.supportService.EmailHealth(r.Context(), getWorkspaceID(r), details, offset)
+		if err != nil {
+			if errors.Is(err, service.ErrDeliveryUnavailable) {
+				writeError(w, http.StatusForbidden, "Email delivery is unavailable.")
+				return
+			}
+			writeError(w, http.StatusServiceUnavailable, "Could not load email delivery.")
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	}
 }

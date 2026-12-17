@@ -140,6 +140,12 @@ func newAdminServer(t *testing.T) *adminServer {
 			EmailOpsRead: func(r chi.Router) {
 				r.Get("/email-queue", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 			},
+			RestoreEmailSending: func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				recoverCalls = append(recoverCalls, body)
+				w.WriteHeader(http.StatusOK)
+			},
 			ReactivateBounce: func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&body)
@@ -545,6 +551,27 @@ func TestAdminSuspendBlocksTheUserAndIsAudited(t *testing.T) {
 	s.db.Model(&eerepository.AdminAuditEvent{}).Where("target_id = ?", s.customer.ID).Order("created_at").Pluck("action", &actions)
 	if strings.Join(actions, ",") != "user.suspend,user.unsuspend" {
 		t.Fatalf("audit actions = %v", actions)
+	}
+}
+
+func TestAdminEmailRestoreIsPrivilegedAndAudited(t *testing.T) {
+	s := newAdminServer(t)
+	req := adminRequest{method: http.MethodPost, path: "/api/admin/email-pauses/p1/restore", cookies: []*http.Cookie{s.signInAs(s.operator, s.secret)}, body: "{}"}
+	if rec := s.do(req); rec.Code != http.StatusBadRequest || len(*s.recoverCalls) != 0 {
+		t.Fatalf("missing reason: %d", rec.Code)
+	}
+	req.body = `{"reason":"Verified sender protection"}`
+	if rec := s.do(req); rec.Code != http.StatusOK || len(*s.recoverCalls) != 1 {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	var event eerepository.AdminAuditEvent
+	if err := s.db.Where("action = ? AND target_id = ?", "email.sending.restore", "p1").First(&event).Error; err != nil || event.Reason != "Verified sender protection" {
+		t.Fatalf("audit: %+v %v", event, err)
+	}
+	limited, secret := s.createUser("limited@helpin.test", model.PlatformRoleSupport, true)
+	req.cookies = []*http.Cookie{s.signInAs(limited, secret)}
+	if rec := s.do(req); rec.Code != http.StatusForbidden || len(*s.recoverCalls) != 1 {
+		t.Fatalf("read-only access: %d", rec.Code)
 	}
 }
 

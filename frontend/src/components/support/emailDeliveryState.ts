@@ -25,6 +25,7 @@ export type EmailAddressState = {
   admin_only: boolean;
   can_unblock: boolean;
   unblock_disabled_reason?:
+    | 'repeat_limit'
     | 'admin_required'
     | 'edit_required'
     | 'unsubscribed'

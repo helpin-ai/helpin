@@ -108,6 +108,8 @@ function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
   // Older servers only return the block type and the repeated-bounce flag.
   const reason = state.unblock_disabled_reason ?? (state.admin_only ? 'admin_required' : state.reason);
   switch (reason) {
+    case 'repeat_limit':
+      return 'Three hard bounces in 30 days. Unblocking is temporarily disabled.';
     case 'admin_required':
       return `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`;
     case 'edit_required':

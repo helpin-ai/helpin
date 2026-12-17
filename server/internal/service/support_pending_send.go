@@ -373,6 +373,10 @@ func (s *SupportInboxService) executePendingSupportSend(ctx context.Context, job
 		slog.WarnContext(ctx, "support pending reply could not be delivered", "send_id", job.ID, "conversation_id", job.ConversationID, "error", err)
 		if errors.Is(err, ErrEmailRecipientBlocked) {
 			fail("recipient_blocked")
+		} else if errors.Is(err, ErrEmailSendingPaused) {
+			fail("email_sending_paused")
+		} else if errors.Is(err, ErrEmailThrottled) {
+			fail("email_throttled")
 		} else if errors.Is(err, ErrEmailAudienceChanged) {
 			fail("audience_changed")
 		} else if errors.Is(err, ErrDeliveryUnavailable) {

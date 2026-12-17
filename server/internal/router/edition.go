@@ -25,6 +25,7 @@ type AdminSharedRoutes struct {
 	EmailOpsRead func(chi.Router)
 	Playground   func(chi.Router)
 	// Email operations with write access require a platform operator.
-	RecoverInbound   http.HandlerFunc
-	ReactivateBounce http.HandlerFunc
+	RecoverInbound      http.HandlerFunc
+	ReactivateBounce    http.HandlerFunc
+	RestoreEmailSending http.HandlerFunc
 }

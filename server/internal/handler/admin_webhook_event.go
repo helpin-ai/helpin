@@ -89,3 +89,30 @@ func (h *AdminWebhookEventHandler) ReactivateBounce(w http.ResponseWriter, r *ht
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "active"})
 }
+
+// PausedEmails lists customer pauses for platform Email Ops.
+func (h *AdminWebhookEventHandler) PausedEmails(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	pauses, err := h.emailFallbackService.PausedEmails(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Unable to load email pauses.")
+		return
+	}
+	writeJSON(w, http.StatusOK, pauses)
+}
+
+// RestoreEmailSending lifts only the specific pause the operator reviewed.
+func (h *AdminWebhookEventHandler) RestoreEmailSending(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if decodeJSON(r, &req) != nil || strings.TrimSpace(req.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "Enter a review reason.")
+		return
+	}
+	if err := h.emailFallbackService.RestoreEmailSending(r.Context(), chi.URLParam(r, "id"), middleware.GetUserID(r.Context()), req.Reason); err != nil {
+		writeError(w, http.StatusConflict, "Could not restore email. Check the current pause and try again.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "restored"})
+}

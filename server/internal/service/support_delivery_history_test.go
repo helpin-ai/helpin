@@ -62,7 +62,9 @@ func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
 	if states[to].Blocked || !states[cc].Blocked || states[cc].BounceCount != 1 || states[cc].block.BounceID != 98765 || states[cc].AdminOnly {
 		t.Fatalf("states=%+v %+v", states[to], states[cc])
 	}
-	if err := checkDeliveryAddresses(db, uuid.NewString(), []string{cc}); err != nil {
+	otherWS := uuid.NewString()
+	seedWorkspace(t, db, otherWS, "Other", "other", uuid.NewString())
+	if err := checkDeliveryAddresses(db, otherWS, []string{cc}); err != nil {
 		t.Fatal(err)
 	}
 	var events []model.SupportDeliveryEvent

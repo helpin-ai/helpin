@@ -43,11 +43,12 @@ type EmailHistoryItem struct {
 	ConversationID string    `json:"conversation_id,omitempty"`
 }
 type EmailEligibility struct {
-	Address               string             `json:"address"`
-	Version               string             `json:"version"`
-	Blocked               bool               `json:"blocked"`
-	Reason                string             `json:"reason,omitempty"`
-	At                    *time.Time         `json:"at,omitempty"`
+	Address               string     `json:"address"`
+	Version               string     `json:"version"`
+	Blocked               bool       `json:"blocked"`
+	Reason                string     `json:"reason,omitempty"`
+	At                    *time.Time `json:"at,omitempty"`
+	recentBounces         int
 	BounceCount           int                `json:"bounce_count"`
 	CanUnblock            bool               `json:"can_unblock"`
 	UnblockDisabledReason string             `json:"unblock_disabled_reason,omitempty"`
@@ -97,6 +98,7 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 	if err := db.Where("workspace_id=? AND address IN ? AND (kind IN ? OR (kind='bounce' AND reason <> 'soft_bounce'))", ws, addresses, []string{"spam_complaint", "unblocked", "inactive"}).Order("occurred_at ASC,created_at ASC,id ASC").Find(&events).Error; err != nil {
 		return nil, err
 	}
+	recentCutoff := time.Now().Add(-30 * 24 * time.Hour)
 	for _, e := range events {
 		st := states[e.Address]
 		if st == nil {
@@ -104,6 +106,9 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		}
 		if e.Kind == "bounce" && e.Reason == "hard_bounce" {
 			st.BounceCount++
+			if e.OccurredAt.After(recentCutoff) {
+				st.recentBounces++
+			}
 		}
 		st.History = append(st.History, EmailHistoryItem{ID: e.ID, Kind: e.Kind, Reason: e.Reason, At: e.OccurredAt, Address: e.Address, Actor: e.ActorName, Source: e.Source, ConversationID: e.ConversationID})
 		if st.Blocked && st.Reason != "hard_bounce" && !postmarkInactive(st.block) && e.Reason != "complaint" {
@@ -175,6 +180,10 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 	return states, nil
 }
 func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
+	return checkSendEnvelope(db, ws, addresses, nil)
+}
+
+func checkSendEnvelope(db *gorm.DB, ws string, addresses []string, queuedAt *time.Time) error {
 	for _, a := range addresses {
 		if parsed, err := mail.ParseAddress(strings.TrimSpace(a)); err != nil || !strings.EqualFold(parsed.Address, strings.TrimSpace(a)) {
 			return errors.New("a recipient email address is invalid")
@@ -197,7 +206,7 @@ func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
 	if len(blocked) > 0 {
 		return &BlockedRecipientsError{Addresses: blocked}
 	}
-	return nil
+	return enforceEmailBudget(db, ws, addresses, queuedAt, time.Now().UTC())
 }
 
 func audienceVersion(c *model.SupportConversation) string {

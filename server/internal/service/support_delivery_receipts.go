@@ -209,6 +209,11 @@ func (s *EmailFallbackService) applyDeliveryReceipt(ctx context.Context, l *mode
 			return result.Error
 		}
 		changed = true
+		if !historical && event.Reason == "hard_bounce" && address != "" {
+			if err := evaluateEmailHealth(tx, l.WorkspaceID, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
 		// Backfilled evidence must not change outreach eligibility or reopen
 		// an old CRM restriction. Only live, previously unseen events update CRM.
 		if !historical && address != "" && event.Reason != "" && event.Reason != "soft_bounce" && s.contactRepo != nil {

@@ -28,6 +28,7 @@ const (
 	AdminActionUnsuspend        = "user.unsuspend"
 	AdminActionInboundRecover   = "email.inbound.recover"
 	AdminActionBounceReactivate = "email.bounce.reactivate"
+	AdminActionEmailRestore     = "email.sending.restore"
 	AdminActionDemoRefresh      = "demo.refresh"
 	AdminActionPasskeysRemove   = "user.passkeys.remove"
 

@@ -28,7 +28,7 @@ func recoverableUnsent(meta supportExplicitDeliveryMetadata, msg model.SupportMe
 		return false
 	}
 	switch meta.Error {
-	case ErrEmailRecipientBlocked.Error():
+	case ErrEmailRecipientBlocked.Error(), ErrEmailSendingPaused.Error(), ErrEmailThrottled.Error(), errEmailHeld.Error():
 		return true
 	case postmarkBlockedMessage:
 		r := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
@@ -152,14 +152,24 @@ func (s *EmailFallbackService) processRecoveryQueue(ctx context.Context) {
 		if err == nil && actor != nil {
 			work := authorization.WithActor(ctx, actor)
 			allowed, e := inbox.authzService.CanAccessModule(work, actor, model.ModuleSupport)
-			if e == nil && allowed && inbox.validateRecovery(work, op) == nil {
-				err = s.fireEmailBatch(work, op.ConversationID, []string{op.MessageID}, emailFallbackFireOptions{explicitEmail: true, recovery: &op})
+			if e == nil && allowed {
+				err = inbox.validateRecovery(work, op)
+				if err == nil {
+					err = s.fireEmailBatch(work, op.ConversationID, []string{op.MessageID}, emailFallbackFireOptions{explicitEmail: true, recovery: &op})
+				}
 				if err != nil {
 					s.logger.WarnContext(ctx, "email recovery stopped", "operation_id", op.ID, "error", err)
 				}
 			}
 		}
-		db.Model(&op).Where("state='sending'").Update("state", "review")
+		if emailBudgetHold(err) {
+			// An explicit retry is safe once the pause or throttle clears.
+			if releaseErr := db.Where("state='sending' AND request_id=?", op.RequestID).Delete(&op).Error; releaseErr != nil {
+				s.logger.ErrorContext(ctx, "release held email recovery", "operation_id", op.ID, "error", releaseErr)
+			}
+		} else if updateErr := db.Model(&op).Where("state='sending'").Update("state", "review").Error; updateErr != nil {
+			s.logger.ErrorContext(ctx, "record email recovery state", "operation_id", op.ID, "error", updateErr)
+		}
 		s.publishMessageUpdated(op.WorkspaceID, op.ConversationID, op.MessageID, op.ActorID)
 	}
 }

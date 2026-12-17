@@ -1,3 +1,4 @@
+import { useEmailPaused } from './emailHealth';
 import { BlockedConversationRecipients } from '@/lib/blockedConversationRecipients';
 import { EmailWarning } from './emailDeliveryHistory';
 import { useSupportComposerAttachments } from './useSupportComposerAttachments';
@@ -532,7 +533,8 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     ...(sendEmail ? ['email' as const] : []),
   ];
   const canSendChat = !!selectedContact;
-  const canSend = !!subject.trim()
+  const emailPaused = useEmailPaused();
+  const canSend = !(sendEmail && emailPaused) && !!subject.trim()
     && (!!message.trim() || pendingAttachments.length > 0)
     && !attachmentsPending
     && channels.length > 0
@@ -711,6 +713,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
             )}
             {sendEmail ? (
               <div className="space-y-2">
+                {emailPaused && <p role="status" className="text-sm text-destructive">Email sending is paused.</p>}
                 {(!ccVisible || !bccVisible) ? (
                   <div className="flex flex-wrap gap-1.5">
                     {!ccVisible ? (

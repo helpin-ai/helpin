@@ -2420,7 +2420,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return fmt.Errorf("email recipient count exceeds the Postmark limit")
 		}
 		all := append([]string{deliveryTo}, emailRecipients.CC...)
-		if err := checkDeliveryAddresses(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...)); err != nil {
+		queuedAt := pending[0].CreatedAt
+		for i := range pending {
+			if pending[i].CreatedAt.Before(queuedAt) {
+				queuedAt = pending[i].CreatedAt
+			}
+		}
+		if opts.recovery != nil {
+			queuedAt = opts.recovery.CreatedAt
+		}
+		if err := checkSendEnvelope(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...), &queuedAt); err != nil {
+			if emailBudgetHold(err) {
+				if opts.recovery != nil {
+					return err
+				}
+				routingChanged = true
+				return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", err.Error())
+			}
 			if !errors.Is(err, ErrEmailRecipientBlocked) {
 				return err
 			}
