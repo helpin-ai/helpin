@@ -17,9 +17,15 @@ import (
 
 var ErrEmailRecipientBlocked = errors.New("a recipient email address is marked invalid or blocked")
 var ErrEmailAudienceChanged = errors.New("the email recipients changed")
-var ErrProviderSuppression = errors.New("the email provider still blocks this address")
-var ErrProviderCheck = errors.New("could not check provider status")
+var ErrProviderSuppression = errors.New("Postmark still blocks this address")
+var ErrProviderCheck = errors.New("could not check Postmark status")
+var ErrPostmarkManual = errors.New("Postmark requires review of a manual block")
+var ErrPostmarkComplaint = errors.New("Postmark reports a spam complaint")
+
 var ErrDeliveryUnavailable = errors.New("email recovery unavailable")
+
+const postmarkBlockedMessage = "Postmark blocked email delivery. Review the recipients."
+const legacyPostmarkBlockedMessage = "The provider blocked email delivery. Review the recipients."
 
 type BlockedRecipientsError struct{ Addresses []string }
 
@@ -48,6 +54,9 @@ type EmailEligibility struct {
 	AdminOnly             bool               `json:"admin_only"`
 	History               []EmailHistoryItem `json:"history,omitempty"`
 	block                 model.SupportDeliveryEvent
+	// A send rejected with 406 has no message ID. Keep the last unresolved
+	// bounce to verify a matching receipt, including an archived bounce.
+	hardBounce *model.SupportDeliveryEvent
 }
 
 func emailAddresses(conv *model.SupportConversation) []string {
@@ -55,8 +64,26 @@ func emailAddresses(conv *model.SupportConversation) []string {
 	return normalizeSupportEmailListExcluding(append(a, conv.EmailCC...))
 }
 
-// Read once for the full envelope. A Support override is scoped to the exact
-// hard bounce. CRM outreach, unsubscribes and complaints remain independent.
+func postmarkInactive(e model.SupportDeliveryEvent) bool {
+	return e.Source == "postmark" && e.Reason == "inactive" && (e.Kind == "inactive" || e.Kind == "bounce")
+}
+
+// An older CRM invalid flag can mirror a Postmark bounce. Recognize only
+// delivery failures for which Support also has a matching block history.
+// Manual flags, complaints and unknown restrictions stay independent.
+func mirrorsInactiveBounce(reason string, st *EmailEligibility) bool {
+	switch reason {
+	case "hard bounce: blocked", "hard bounce: unconfirmed", "hard bounce: bademailaddress",
+		"hard bounce: softbounce", "hard bounce: transient":
+		return slices.ContainsFunc(st.History, func(e EmailHistoryItem) bool {
+			return e.Source == "postmark" && e.Kind == "bounce" && e.Reason == "inactive"
+		})
+	}
+	return false
+}
+
+// Read once for the full envelope. Support overrides are scoped to the exact
+// block. CRM outreach, unsubscribes and complaints remain independent.
 func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*EmailEligibility, error) {
 	states := map[string]*EmailEligibility{}
 	addresses = normalizeSupportEmailListExcluding(addresses)
@@ -79,8 +106,22 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 			st.BounceCount++
 		}
 		st.History = append(st.History, EmailHistoryItem{ID: e.ID, Kind: e.Kind, Reason: e.Reason, At: e.OccurredAt, Address: e.Address, Actor: e.ActorName, Source: e.Source, ConversationID: e.ConversationID})
-		if st.Blocked && st.Reason != "hard_bounce" && e.Reason != "complaint" {
+		if st.Blocked && st.Reason != "hard_bounce" && !postmarkInactive(st.block) && e.Reason != "complaint" {
 			continue
+		}
+		// Inactive-address overrides must refer to the exact rejection. A late
+		// receipt, new block or old hard-bounce override cannot clear it.
+		if e.Kind == "unblocked" {
+			if e.Reason == "inactive" {
+				if !postmarkInactive(st.block) || e.ID != deliveryID("unblock", ws, st.Version) {
+					continue
+				}
+			} else if postmarkInactive(st.block) {
+				continue
+			}
+			st.hardBounce = nil
+		} else if e.Kind == "bounce" && e.Reason == "hard_bounce" {
+			st.hardBounce = &e
 		}
 		st.Version = e.ID
 		st.At = &e.OccurredAt
@@ -105,7 +146,11 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		if reason == "hard bounce: hardbounce" && st.Version != "" && (st.Blocked || c.EmailStatusUpdatedAt == nil || !c.EmailStatusUpdatedAt.After(st.block.CreatedAt)) {
 			continue
 		}
-		if st.Blocked && st.Reason != "hard_bounce" {
+		if mirrorsInactiveBounce(reason, st) && c.EmailStatusUpdatedAt != nil &&
+			(st.Blocked || !c.EmailStatusUpdatedAt.After(st.block.CreatedAt)) {
+			continue
+		}
+		if st.Blocked && st.Reason != "hard_bounce" && st.Reason != "inactive" {
 			continue
 		}
 		st.Blocked = true
@@ -125,7 +170,7 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		st.Version = deliveryID(ws, address, "legacy", reason)
 	}
 	for _, st := range states {
-		st.AdminOnly = st.Blocked && st.Reason == "hard_bounce" && (st.BounceCount > 1 || slices.ContainsFunc(st.History, func(item EmailHistoryItem) bool { return item.Kind == "unblocked" }))
+		st.AdminOnly = st.Blocked && (st.Reason == "hard_bounce" || st.Reason == "inactive") && (st.BounceCount > 1 || slices.ContainsFunc(st.History, func(item EmailHistoryItem) bool { return item.Kind == "unblocked" }))
 	}
 	return states, nil
 }
@@ -137,7 +182,7 @@ func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
 	}
 	addresses = normalizeSupportEmailListExcluding(addresses)
 	if len(addresses) > 50 {
-		return errors.New("email recipient count exceeds provider limit")
+		return errors.New("email recipient count exceeds the Postmark limit")
 	}
 	states, err := deliveryPolicy(db, ws, addresses)
 	if err != nil {

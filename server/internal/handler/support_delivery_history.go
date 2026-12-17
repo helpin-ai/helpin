@@ -28,10 +28,14 @@ func (h *SupportInboxHandler) UnblockDelivery(crm bool) http.HandlerFunc {
 		}
 		if err := h.supportService.UnblockDelivery(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"), chi.URLParam(r, "version"), crm, req); err != nil {
 			switch {
+			case errors.Is(err, service.ErrPostmarkComplaint):
+				writeJSON(w, http.StatusConflict, map[string]string{"code": "postmark_spam_complaint", "error": "Postmark recorded a spam complaint. This address can’t be unblocked here."})
+			case errors.Is(err, service.ErrPostmarkManual):
+				writeJSON(w, http.StatusConflict, map[string]string{"code": "postmark_manual_block", "error": "A manual block in Postmark needs review."})
 			case errors.Is(err, service.ErrProviderSuppression):
-				writeJSON(w, http.StatusConflict, map[string]string{"code": "email_provider_suppressed", "error": "We couldn’t verify this hard bounce. The address is still blocked."})
+				writeJSON(w, http.StatusConflict, map[string]string{"code": "email_provider_suppressed", "error": "Postmark still blocks this address. We couldn’t verify a hard bounce for this workspace."})
 			case errors.Is(err, service.ErrProviderCheck):
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "email_provider_check_failed", "error": "We couldn’t check delivery. Try again in a moment."})
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "email_provider_check_failed", "error": "We couldn’t check delivery with Postmark. Try again in a moment."})
 			default:
 				writeError(w, http.StatusConflict, "Could not verify the current block. Refresh and check email activity.")
 			}

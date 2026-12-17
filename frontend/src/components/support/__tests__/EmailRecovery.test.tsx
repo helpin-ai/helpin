@@ -39,7 +39,9 @@ it('shows sidebar guidance for the current address, edition and bounce history o
     return host.querySelector('button')?.getAttribute('aria-label')
   }
   try {
-    expect(warning()).toContain('Our email service stopped sending to this address. Contact Helpin Support.')
+    expect(warning()).toContain('Postmark blocked delivery to this address. Contact Helpin Support.')
+    expect(warning({ can_unblock: true })).toContain('Select Unblock email to check again.')
+    expect(warning({ admin_only: true })).toContain('Repeated delivery block · Admin only')
     edition.defaultSupportWidgetKey = ''
     expect(warning()).toContain('Contact your server administrator.')
     expect(warning({ reason: 'hard_bounce', bounce_count: 2, admin_only: true })).toContain(
@@ -109,9 +111,9 @@ it('explains unavailable actions on focus and tap without making a delivery requ
       unconfirmed_recipient: 'Confirm the primary recipient',
       manual: 'blocked manually',
       complaint: 'spam complaint',
-      inactive: 'Our email service stopped sending to this address',
+      inactive: 'Postmark blocked delivery to this address',
       unverified: 'can’t verify this block',
-      not_configured: 'Email replies aren’t configured',
+      not_configured: 'Postmark isn’t configured for email replies',
     } as const
     for (const reason of Object.keys(reasons) as (keyof typeof reasons)[]) {
       render({ unblock_disabled_reason: reason })
@@ -140,11 +142,66 @@ it('explains unavailable actions on focus and tap without making a delivery requ
   }
 })
 
-it('keeps the provider error in the dialog and rechecks the same block without sending', async () => {
+it.each([
+  ['postmark_manual_block', 'A manual block in Postmark needs review.', true],
+  ['postmark_spam_complaint', 'Postmark recorded a spam complaint.', false],
+])('keeps %s blocked without inviting a retry', async (code, error, review) => {
+  post.mockReset().mockResolvedValueOnce({ code, error, data: null })
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   const client = new QueryClient()
+  const state = {
+    address: 'billing@example.com',
+    version: 'v1',
+    blocked: true,
+    reason: 'inactive',
+    admin_only: false,
+    bounce_count: 0,
+    can_unblock: true,
+  }
+  const dialog = () => document.querySelector('[role="dialog"]')!
+  try {
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <EmailRecovery scope={{ workspaceId: 'ws', id: 'thread' }} state={state} origin="draft" />
+        </QueryClientProvider>,
+      ),
+    )
+    act(() => host.querySelector('button')!.click())
+    expect(dialog().textContent).toContain('We’ll check with Postmark first.')
+    expect(dialog().textContent).toContain('Unblocking won’t send your draft.')
+    act(() => dialog().querySelector('input')!.click())
+    await act(async () => {
+      Array.from(dialog().querySelectorAll('button'))
+        .find((b) => b.textContent === 'Unblock email')!
+        .click()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain(error)
+    expect(dialog().textContent?.includes('Contact Helpin Support')).toBe(review)
+    expect(dialog().textContent).toContain('Email still blocked')
+    expect(dialog().textContent).not.toContain('We’ll check with Postmark first.')
+    expect(dialog().textContent).not.toContain('Try again')
+    expect(dialog().querySelector('input')).toBeNull()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0][0]).toBe(
+      '/support/inbox/conversations/thread/email-blocks/v1/unblock?workspace_id=ws',
+    )
+  } finally {
+    act(() => root.unmount())
+    client.clear()
+    host.remove()
+  }
+})
+
+it('rechecks a Postmark block after a temporary error without sending', async () => {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const client = new QueryClient()
+  post.mockReset()
   const closeActivity = vi.fn()
   const scope = { workspaceId: 'ws', id: 'contact', crm: true }
   const state = {
@@ -156,11 +213,11 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     admin_only: true,
     can_unblock: true,
   }
-  const error = 'We couldn’t verify this hard bounce. The address is still blocked.'
+  const error = 'Postmark still blocks this address. We couldn’t verify a hard bounce for this workspace.'
   post
     .mockResolvedValueOnce({ error, code: 'email_provider_suppressed', data: null })
     .mockResolvedValueOnce({
-      error: 'We couldn’t check delivery. Try again in a moment.',
+      error: 'We couldn’t check delivery with Postmark. Try again in a moment.',
       code: 'email_provider_check_failed',
       data: null,
     })
@@ -191,7 +248,7 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     await click(dialog()!.querySelector('input'))
     await click(button('Unblock email'))
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(error)
-    expect(dialog()?.textContent).not.toContain('Postmark')
+    expect(dialog()?.textContent).toContain('Postmark')
     expect(widget.open).not.toHaveBeenCalled()
     await click(button('Contact Helpin Support'))
     expect(closeActivity).toHaveBeenCalledOnce()
@@ -204,8 +261,9 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     await click(dialog()!.querySelector('input'))
     await click(button('Unblock email'))
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
-      'We couldn’t check delivery. Try again in a moment.',
+      'We couldn’t check delivery with Postmark. Try again in a moment.',
     )
+    expect(button('Contact Helpin Support')).toBeUndefined()
     await click(button('Try again'))
     expect(dialog()).toBeNull()
     expect(post).toHaveBeenCalledTimes(3)

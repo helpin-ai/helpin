@@ -181,7 +181,7 @@ func (deliveryTestMember) GetTeamMemberships(context.Context, string) ([]authori
 }
 
 func TestSupportDeliveryRecoveryTargetAndCRM(t *testing.T) {
-	for _, scenario := range []string{"workspace unblock", "retry expired claim", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
+	for _, scenario := range []string{"workspace unblock", "retry expired claim", "inactive after bounce", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
 		t.Run(scenario, func(t *testing.T) { testSupportDeliveryRecovery(t, scenario) })
 	}
 }
@@ -303,6 +303,26 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 	if env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, *c.CustomerEmail) == nil || checks != 0 {
 		t.Fatal("accepted mismatched operator confirmation")
 	}
+	historySize := 2
+	if scenario == "inactive after bounce" {
+		// A later 406 has no Postmark message ID of its own. It should retain
+		// the verified bounce but invalidate an old confirmation.
+		inactive := model.SupportDeliveryEvent{
+			ID: uuid.NewString(), WorkspaceID: ws, Address: cc, ConversationID: c.ID,
+			Kind: "inactive", Reason: "inactive", Source: "postmark", OccurredAt: time.Now().UTC(),
+		}
+		if err := db.Create(&inactive).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := inbox.UnblockDelivery(ctx, ws, contact, blocked.Version, true, u); !errors.Is(err, ErrDeliveryUnavailable) || checks != 0 {
+			t.Fatalf("accepted stale confirmation %v", err)
+		}
+		blocked = snapshot().Addresses[cc]
+		if !blocked.CanUnblock || blocked.Version != inactive.ID {
+			t.Fatalf("inactive address missing recovery %+v", blocked)
+		}
+		historySize++
+	}
 	if scenario == "retry expired claim" {
 		prior := model.SupportEmailOperation{
 			ID: deliveryID("unblock", ws, blocked.Version), WorkspaceID: ws, Address: cc, ParentID: blocked.Version,
@@ -356,7 +376,7 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 		t.Fatalf("expected one activation, puts=%d checks=%d", puts, checks)
 	}
 	view = snapshot()
-	if st := view.Addresses[cc]; st.Blocked || len(st.History) != 2 || st.History[1].Actor != "Owner" || !view.Messages[msg.ID].Recipients[1].CanResend {
+	if st := view.Addresses[cc]; st.Blocked || len(st.History) != historySize || st.History[historySize-1].Actor != "Owner" || !view.Messages[msg.ID].Recipients[1].CanResend {
 		t.Fatalf("after recovery: %+v %+v", st, view.Messages[msg.ID])
 	}
 	if got := env.service.AdminBounceAddress(ctx, &rows[0]); got != "" {
@@ -491,7 +511,7 @@ func TestSupportDeliveryUnblockDisabledReasons(t *testing.T) {
 		{addr, "bounce", "hard_bounce", "outbound", ""},
 		{"manual@example.com", "bounce", "manual", "", "manual"},
 		{"complaint@example.com", "spam_complaint", "complaint", "", "complaint"},
-		{"inactive@example.com", "bounce", "inactive", "", "inactive"},
+		{"inactive@example.com", "bounce", "inactive", "", ""},
 		{"other@example.com", "bounce", "hard_bounce", "other", "unverified"},
 	}
 	for _, r := range recipients {
@@ -500,7 +520,7 @@ func TestSupportDeliveryUnblockDisabledReasons(t *testing.T) {
 		}
 		event := model.SupportDeliveryEvent{
 			ID: uuid.NewString(), WorkspaceID: c.WorkspaceID, Address: r.address,
-			Kind: r.kind, Reason: r.reason, Stream: r.stream, OccurredAt: time.Now().UTC(),
+			Kind: r.kind, Reason: r.reason, Stream: r.stream, Source: "postmark", OccurredAt: time.Now().UTC(),
 		}
 		if err := db.Create(&event).Error; err != nil {
 			t.Fatal(err)

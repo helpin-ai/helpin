@@ -2417,7 +2417,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		emailRecipients.CC = normalizeSupportEmailListExcluding(emailRecipients.CC, excluded...)
 		emailRecipients.BCC = normalizeSupportEmailListExcluding(emailRecipients.BCC, append(excluded, emailRecipients.CC...)...)
 		if 1+len(emailRecipients.CC)+len(emailRecipients.BCC) > 50 {
-			return fmt.Errorf("email recipient count exceeds provider limit")
+			return fmt.Errorf("email recipient count exceeds the Postmark limit")
 		}
 		all := append([]string{deliveryTo}, emailRecipients.CC...)
 		if err := checkDeliveryAddresses(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...)); err != nil {
@@ -2455,6 +2455,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			sendErr = email.ErrAcceptanceUnknown
 		}
 		if sendErr != nil {
+			var rejection *email.PostmarkAPIError
+			if errors.As(sendErr, &rejection) && rejection.ErrorCode == 406 {
+				// Record the block and the unsent status under the same routing
+				// lock as unblocking. A multi-recipient rejection is ambiguous.
+				if len(emailRecipients.CC)+len(emailRecipients.BCC) == 0 {
+					event := model.SupportDeliveryEvent{
+						ID: deliveryID(logID, "inactive"), WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID,
+						Address: strings.ToLower(strings.TrimSpace(deliveryTo)), Kind: "inactive", Reason: "inactive",
+						Source: "postmark", Stream: email.ReplyStream, OccurredAt: time.Now().UTC(),
+					}
+					if err := tx.Create(&event).Error; err != nil {
+						return err
+					}
+				}
+				routingChanged = true
+				return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", postmarkBlockedMessage)
+			}
 			return nil // Handle retry status after releasing the conversation lock.
 		}
 
@@ -2544,22 +2561,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	}
 
 	if sendErr != nil {
-		var provider *email.PostmarkAPIError
-		if errors.As(sendErr, &provider) && provider.ErrorCode == 406 {
-			if len(emailRecipients.CC)+len(emailRecipients.BCC) == 0 {
-				e := model.SupportDeliveryEvent{ID: deliveryID(logID, "inactive"), WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, Address: strings.ToLower(strings.TrimSpace(deliveryTo)), Kind: "inactive", Reason: "inactive", Source: "postmark", OccurredAt: s.now()}
-				if err := db.Create(&e).Error; err != nil {
-					return err
-				}
-			}
-			if err := s.messageRepo.StopEmailBatch(ctx, messageIDValues, "blocked", "The provider blocked email delivery. Review the recipients."); err != nil {
-				return err
-			}
-			for _, id := range messageIDValues {
-				s.publishMessageUpdated(conv.WorkspaceID, conversationID, id, "email:blocked")
-			}
-			return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
-		}
 		if opts.recovery != nil {
 			return sendErr
 		}

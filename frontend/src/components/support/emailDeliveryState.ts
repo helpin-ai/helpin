@@ -80,7 +80,7 @@ const reasons: Record<string, string> = {
   hard_bounce: 'Hard bounce',
   soft_bounce: 'Temporary delivery failure',
   complaint: 'An email was reported as spam',
-  inactive: 'Our email service stopped sending to this address',
+  inactive: 'Postmark blocked delivery to this address',
   manual: 'Delivery was turned off manually',
   legacy: 'Reason unavailable',
 };
