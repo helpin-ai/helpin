@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { EmailRecovery } from '../emailDeliveryHistory'
+import { EmailRecovery, EmailWarning } from '../emailDeliveryHistory'
 import type { EmailAddressState } from '../emailDeliveryState'
 
 const post = vi.hoisted(() => vi.fn())
@@ -15,6 +15,43 @@ const edition = vi.hoisted(() => ({ defaultSupportWidgetKey: 'cloud' }))
 vi.mock('@edition/config', () => edition)
 vi.mock('@/lib/api', () => ({ api: { post } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+it('shows sidebar guidance for the current address, edition and bounce history only while blocked', () => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const state: EmailAddressState = {
+    address: 'billing@example.com',
+    version: 'v1',
+    blocked: true,
+    reason: 'inactive',
+    bounce_count: 0,
+    admin_only: false,
+    can_unblock: false,
+  }
+  const warning = (overrides: Partial<EmailAddressState> = {}) => {
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <EmailWarning state={{ ...state, ...overrides }} />
+        </TooltipProvider>,
+      ),
+    )
+    return host.querySelector('button')?.getAttribute('aria-label')
+  }
+  try {
+    expect(warning()).toContain('Our email service stopped sending to this address. Contact Helpin Support.')
+    edition.defaultSupportWidgetKey = ''
+    expect(warning()).toContain('Contact your server administrator.')
+    expect(warning({ reason: 'hard_bounce', bounce_count: 2, admin_only: true })).toContain(
+      '2 hard bounces · Admin only',
+    )
+    expect(warning({ reason: undefined })).toBe('Email blocked')
+    expect(warning({ blocked: false })).toBeUndefined()
+  } finally {
+    edition.defaultSupportWidgetKey = 'cloud'
+    act(() => root.unmount())
+  }
+})
 
 it('explains unavailable actions on focus and tap without making a delivery request', async () => {
   post.mockClear()
@@ -72,7 +109,7 @@ it('explains unavailable actions on focus and tap without making a delivery requ
       unconfirmed_recipient: 'Confirm the primary recipient',
       manual: 'blocked manually',
       complaint: 'spam complaint',
-      inactive: 'email provider blocked',
+      inactive: 'Our email service stopped sending to this address',
       unverified: 'can’t verify this block',
       not_configured: 'Email replies aren’t configured',
     } as const

@@ -78,10 +78,10 @@ export const lookupAddress = (view: DeliveryView | undefined, address?: string |
   view?.addresses?.[address?.trim().toLowerCase() ?? ''];
 const reasons: Record<string, string> = {
   hard_bounce: 'Hard bounce',
-  soft_bounce: 'Temporary bounce',
-  complaint: 'Spam complaint',
-  inactive: 'Provider block',
-  manual: 'Manual block',
-  legacy: 'Delivery blocked',
+  soft_bounce: 'Temporary delivery failure',
+  complaint: 'An email was reported as spam',
+  inactive: 'Our email service stopped sending to this address',
+  manual: 'Delivery was turned off manually',
+  legacy: 'Reason unavailable',
 };
-export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Email blocked';
+export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Reason unavailable';

@@ -56,20 +56,38 @@ function Hint({ label, name, children }: { label: string; name?: string; childre
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-64">{label}</TooltipContent>
+      <TooltipContent className="max-w-64 whitespace-pre-line">{label}</TooltipContent>
     </Tooltip>
   );
 }
+
+function deliveryContact() {
+  return defaultSupportWidgetKey ? 'Contact Helpin Support.' : 'Contact your server administrator.';
+}
+
+function inactiveAddressHint() {
+  return `${deliveryReason('inactive')}. ${deliveryContact()}`;
+}
+
+function blockExplanation(state: EmailAddressState) {
+  switch (state.reason) {
+    case 'hard_bounce':
+      return state.admin_only
+        ? `${repeatedBounceLabel(state)} · Admin only`
+        : 'An earlier email couldn’t be delivered (hard bounce).';
+    case 'inactive':
+      return inactiveAddressHint();
+    case 'legacy':
+      return `We can’t verify why delivery stopped. ${deliveryContact()}`;
+    default:
+      return state.reason ? deliveryReason(state.reason) + '.' : '';
+  }
+}
+
 export function EmailWarning({ state }: { state?: EmailAddressState }) {
   if (!state?.blocked) return null;
-  const label = [
-    'Email blocked',
-    state.reason && deliveryReason(state.reason),
-    state.at && formatTimestamp(state.at),
-    state.admin_only && 'Admin only',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const status = state.at ? 'Email blocked · ' + formatTimestamp(state.at) : 'Email blocked';
+  const label = [status, blockExplanation(state)].filter(Boolean).join('\n');
   return (
     <Hint label={label}>
       <AlertCircleIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
@@ -82,7 +100,7 @@ function repeatedBounceLabel(state: EmailAddressState) {
 }
 
 function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
-  const contact = defaultSupportWidgetKey ? 'Contact Helpin Support.' : 'Contact your server administrator.';
+  const contact = deliveryContact();
   // Older servers only return the block type and the repeated-bounce flag.
   const reason = state.unblock_disabled_reason ?? (state.admin_only ? 'admin_required' : state.reason);
   switch (reason) {
@@ -101,7 +119,7 @@ function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
     case 'complaint':
       return 'A spam complaint prevents unblocking this address.';
     case 'inactive':
-      return `The email provider blocked this address. ${contact}`;
+      return inactiveAddressHint();
     case 'not_configured':
       return `Email replies aren’t configured. ${contact}`;
     case 'legacy':
