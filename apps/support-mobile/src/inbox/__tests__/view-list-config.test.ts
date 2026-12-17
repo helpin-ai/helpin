@@ -19,7 +19,7 @@ function builtinView(navKey: string, id: string): SupportInboxView {
 const STATS: UnreadStats = {
   total: 0, my_inbox: 0, unassigned: 0,
   inbox: 3, mine: 1, waiting: 0, ai_active: 2,
-  inbox_total: 10, mine_total: 4, waiting_total: 5, ai_active_total: 6,
+  inbox_total: 10, mine_total: 4, waiting_total: 5, snoozed_total: 7, ai_active_total: 6,
 }
 
 describe('builtin order + grouping', () => {
@@ -40,6 +40,7 @@ describe('count resolution', () => {
     expect(builtinViewCount('inbox', STATS)).toEqual({ total: 10, unread: 3 })
     expect(builtinViewCount('mine', STATS)).toEqual({ total: 4, unread: 1 })
     expect(builtinViewCount('waiting', STATS)).toEqual({ total: 5, unread: 0 })
+    expect(builtinViewCount('snoozed', STATS)).toEqual({ total: 7, unread: 0 })
     expect(builtinViewCount('ai_active', STATS)).toEqual({ total: 6, unread: 2 })
   })
   test('resolved / spam / ai-resolved show no badge (zeros), matching web', () => {

@@ -918,6 +918,26 @@ describe('MessageBubble', () => {
     unlinked.cleanup()
   })
 
+  it.each([
+    ['Sarah woke this conversation.', 'Sarah ended the snooze.'],
+    ['Snooze ended.', 'Snooze ended.'],
+  ])('renders snooze history for "%s"', (content, expected) => {
+    const rendered = renderBubble({
+      id: 'msg-unsnoozed',
+      workspace_id: 'ws-1',
+      conversation_id: 'conv-1',
+      sender_type: 'user',
+      message_type: 'system',
+      system_event_type: 'unsnoozed',
+      is_internal: true,
+      content,
+      created_at: '2026-06-12T09:00:00.000Z',
+      updated_at: '2026-06-12T09:00:00.000Z',
+    })
+    expect(rendered.container.textContent).toContain(expected)
+    rendered.cleanup()
+  })
+
   it('uses canonical copy for historical AI escalation system events', () => {
     const message: SupportMessage = {
       id: 'msg-ai-escalated-legacy',

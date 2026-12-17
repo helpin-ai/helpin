@@ -25,6 +25,7 @@ Object.defineProperty(window, 'matchMedia', {
 })
 
 function renderSupportRail({
+  snoozedTotal = 0,
   customViews = [],
   customViewCounts = {},
   canManageSettings = false,
@@ -33,6 +34,7 @@ function renderSupportRail({
   pathname = '/w/test-docs/support',
   onNavigate = vi.fn(),
 }: {
+  snoozedTotal?: number
   customViews?: SupportInboxView[]
   customViewCounts?: Record<string, SupportInboxViewCount>
   canManageSettings?: boolean
@@ -88,6 +90,7 @@ function renderSupportRail({
               inbox_total: 5,
               mine_total: 2,
               waiting_total: 0,
+              snoozed_total: snoozedTotal,
               ai_active_total: 4,
               total: 3,
               my_inbox: 1,
@@ -169,6 +172,20 @@ describe('SupportRailNav', () => {
     expect(buttonByText(rendered.container, 'Mine')?.textContent).toContain('2')
     expect(buttonByText(rendered.container, 'Mine')?.textContent).not.toContain('8')
 
+    rendered.cleanup()
+  })
+
+  it('shows the global Snoozed total without an unread dot while in a team inbox', () => {
+    const rendered = renderSupportRail({ snoozedTotal: 7 })
+    const snoozed = buttonByText(rendered.container, 'Snoozed')
+    expect(snoozed?.querySelector('[data-slot="support-total-count"]')?.textContent).toBe('7')
+    expect(snoozed?.querySelector('[data-slot="support-unread-dot"]')).toBeNull()
+    rendered.cleanup()
+  })
+
+  it('hides the count when no conversations are snoozed', () => {
+    const rendered = renderSupportRail()
+    expect(buttonByText(rendered.container, 'Snoozed')?.querySelector('[data-slot="support-total-count"]')).toBeNull()
     rendered.cleanup()
   })
 

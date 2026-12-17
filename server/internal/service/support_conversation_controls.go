@@ -183,7 +183,7 @@ func (s *SupportInboxService) UnsnoozeConversation(ctx context.Context, workspac
 	}
 	conversation.SnoozedUntil, conversation.SnoozedByUserID = nil, nil
 	s.teammateSystemEvent(ctx, conversation, actorID, model.SystemEventUnsnoozed, func(actor string) string {
-		return fmt.Sprintf("%s woke this conversation.", actor)
+		return fmt.Sprintf("%s ended the snooze.", actor)
 	}, nil)
 	s.publishConversationUpdated(conversation, actorID)
 	return conversation, nil
@@ -212,7 +212,7 @@ func (s *SupportInboxService) WakeDueSnoozes(ctx context.Context, now time.Time,
 		conversation.SnoozedUntil, conversation.SnoozedByUserID = nil, nil
 		if conversation.Status != model.SupportConversationStatusResolved && conversation.Status != model.SupportConversationStatusSpam {
 			s.teammateSystemEvent(ctx, conversation, "", model.SystemEventUnsnoozed, func(string) string {
-				return "Snooze ended. This conversation is back in the inbox."
+				return "Snooze ended."
 			}, nil)
 		}
 		s.publishConversationUpdated(conversation, "")

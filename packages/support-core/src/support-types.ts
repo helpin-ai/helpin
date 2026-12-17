@@ -329,6 +329,7 @@ export interface UnreadStats {
   inbox_total: number
   mine_total: number
   waiting_total: number
+  snoozed_total?: number
   ai_active_total: number
 }
 

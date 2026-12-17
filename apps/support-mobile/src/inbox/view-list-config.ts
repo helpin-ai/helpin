@@ -40,7 +40,8 @@ function countFor(viewId: string | undefined, counts: SupportInboxViewCount[]): 
 /**
  * Count for a builtin view, sourced exactly like the web sidebar: Inbox / Mine /
  * Waiting / AI Handling come from the unread-stats endpoint (number = `*_total`
- * workload, dot = unread). Resolved / Spam / AI Resolved intentionally show NO
+ * workload, dot = unread). Snoozed shows only its total.
+ * Resolved / Spam / AI Resolved intentionally show NO
  * badge — web omits them too (their `total` is undefined there).
  */
 export function builtinViewCount(navFilter: NavFilter, stats?: UnreadStats): ViewCount {
@@ -52,6 +53,8 @@ export function builtinViewCount(navFilter: NavFilter, stats?: UnreadStats): Vie
       return { total: stats.mine_total, unread: stats.mine }
     case 'waiting':
       return { total: stats.waiting_total, unread: stats.waiting }
+    case 'snoozed':
+      return { total: stats.snoozed_total ?? 0, unread: 0 }
     case 'ai_active':
       return { total: stats.ai_active_total, unread: stats.ai_active }
     default:

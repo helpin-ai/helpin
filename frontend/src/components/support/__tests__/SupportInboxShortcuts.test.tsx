@@ -6,12 +6,14 @@ import type { SupportConversation } from '@/lib/pmTypes'
 import { dispatchSupportShortcut, onSupportShortcut } from '@/lib/supportShortcuts'
 import { useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts'
 import { useSupportInboxStore } from '@/stores/supportInboxStore'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConversationSnoozeControl } from '../ConversationSnoozeControl'
 
 const snoozeMutate = vi.fn()
+const unsnoozeMutate = vi.fn()
 vi.mock('@/hooks/queries/useSupportOperations', () => ({
   useSnoozeConversation: () => ({ mutate: snoozeMutate, isPending: false }),
-  useUnsnoozeConversation: () => ({ mutate: vi.fn(), isPending: false }),
+  useUnsnoozeConversation: () => ({ mutate: unsnoozeMutate, isPending: false }),
 }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -20,13 +22,14 @@ function mount(node: React.ReactNode) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  act(() => root.render(node))
+  act(() => root.render(<TooltipProvider>{node}</TooltipProvider>))
   return () => act(() => { root.unmount(); container.remove() })
 }
 
 afterEach(() => {
   document.body.innerHTML = ''
   snoozeMutate.mockReset()
+  unsnoozeMutate.mockReset()
 })
 
 describe('snooze shortcut', () => {
@@ -41,6 +44,30 @@ describe('snooze shortcut', () => {
     expect(handled).toBe(true)
     expect(document.body.textContent).toContain('Snooze until')
     expect(document.body.textContent).toContain('Tomorrow')
+    unmount()
+  })
+
+  it('opens the current snooze without ending it until Unsnooze is selected', () => {
+    const active = { ...conversation, snoozed_until: '2030-01-07T09:00:00Z' }
+    const unmount = mount(<ConversationSnoozeControl workspaceId="ws" conversation={active} />)
+    act(() => { dispatchSupportShortcut('snooze', 'c1') })
+    expect(document.querySelector('[role="menu"] time')?.getAttribute('datetime')).toBe(active.snoozed_until)
+    expect(unsnoozeMutate).not.toHaveBeenCalled()
+    const action = document.querySelector<HTMLElement>('[role="menuitem"]')
+    expect(action?.textContent).toBe('Unsnooze')
+    act(() => action?.click())
+    expect(unsnoozeMutate).toHaveBeenCalledWith({ conversationId: 'c1' })
+    unmount()
+  })
+
+  it('lets a viewer check the time without unsnoozing', () => {
+    const active = { ...conversation, snoozed_until: '2030-01-07T09:00:00Z' }
+    const unmount = mount(<ConversationSnoozeControl workspaceId="ws" conversation={active} disabled />)
+    expect(dispatchSupportShortcut('snooze', 'c1')).toBe(false)
+    const clock = document.querySelector('button[aria-label^="Snoozed until"]')
+    act(() => { clock?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(document.querySelector('[role="menu"] time')?.getAttribute('datetime')).toBe(active.snoozed_until)
+    expect(document.querySelector('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true')
     unmount()
   })
 

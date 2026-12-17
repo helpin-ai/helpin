@@ -2,6 +2,7 @@ import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { SupportCSATEvent } from './SupportCSATEvent';
 import { parseSupportCSATEvent } from './supportCSAT';
+import { supportSystemEventDisplayContent } from './supportSystemEvent';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
@@ -99,31 +100,11 @@ function containsMarkdownTable(content: string): boolean {
   return /\|(?:[^\n|]+\|){1,}[^\n]*\n\|(?:\s*[-:]+\s*\|){1,}/m.test(content) || /<table[\s>]/i.test(content);
 }
 
-function firstDisplayNamePart(name?: string | null): string {
-  return name?.trim().split(/\s+/)[0] ?? '';
-}
-
 function emailAddressFromHeader(value?: string | null): string {
   const trimmed = value?.trim() ?? '';
   if (!trimmed) return '';
   const match = trimmed.match(/<([^>]+)>/);
   return (match?.[1] ?? trimmed).trim();
-}
-
-function supportSystemEventDisplayContent(eventType: string | undefined, content: string, senderName: string): string {
-  const actor = firstDisplayNamePart(senderName);
-  switch (eventType) {
-    case 'assigned':
-      return content.trim() || (actor ? `${actor} assigned this conversation.` : 'Conversation assigned.');
-    case 'agent_assigned':
-      return actor ? `${actor} assigned this conversation to an AI agent.` : 'Assigned to an AI agent.';
-    case 'unassigned':
-      return actor ? `${actor} moved this conversation to unassigned.` : 'Moved to unassigned.';
-    case 'took':
-      return actor ? `${actor} took this conversation.` : 'A teammate took this conversation.';
-    default:
-      return content;
-  }
 }
 
 function renderAssignedSystemEventContent(content: string): ReactNode {

@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSnoozeConversation, useUnsnoozeConversation } from '@/hooks/queries/useSupportOperations'
 import { Clock01Icon } from '@/lib/icons'
 import type { SupportConversation } from '@/lib/pmTypes'
 import { isSnoozedConversation } from '@/lib/supportInboxFilters'
-import { formatSnoozeUntil } from '@/lib/supportSnooze'
 import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts'
 import { SnoozeMenu } from './SnoozeMenu'
 
-/** Snooze button, or the snooze time with a wake button when snoozed. */
+/** Keep the same space in the toolbar whether or not a snooze is active. */
 export function ConversationSnoozeControl({
   workspaceId,
   conversation,
@@ -27,33 +30,47 @@ export function ConversationSnoozeControl({
 
   // Z opens the snooze menu.
   useEffect(() => onSupportShortcut((detail) => {
-    if (detail.action !== 'snooze' || detail.conversationId !== conversation.id || closed || snoozed || disabled) return
+    if (detail.action !== 'snooze' || detail.conversationId !== conversation.id || closed || disabled) return
     detail.handled = true
     setMenuOpen(true)
-  }), [closed, conversation.id, disabled, snoozed])
+  }), [closed, conversation.id, disabled])
 
   if (closed) return null
 
   if (snoozed && conversation.snoozed_until) {
-    const until = new Date(conversation.snoozed_until)
+    const until = format(new Date(conversation.snoozed_until), "EEEE, MMM d 'at' HH:mm")
+    const label = `Snoozed until ${until}`
     return (
-      <div
-        className="flex shrink-0 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 pl-2 text-xs text-violet-800 dark:border-violet-900/60 dark:bg-violet-950/30 dark:text-violet-200"
-        data-testid="snoozed-indicator"
-        title={`Snoozed until ${format(until, 'EEEE, MMMM d, HH:mm')}`}
-      >
-        <Clock01Icon className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="whitespace-nowrap"><span className="sr-only">Snoozed until </span>{formatSnoozeUntil(until)}</span>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 px-2 text-xs text-violet-800 hover:bg-violet-100 dark:text-violet-200 dark:hover:bg-violet-900/40"
-          disabled={disabled || unsnooze.isPending}
-          onClick={() => unsnooze.mutate({ conversationId: conversation.id })}
-        >
-          Wake
-        </Button>
-      </div>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-7 border-quiet-lifecycle/40 p-0 text-quiet-lifecycle hover:text-quiet-lifecycle aria-expanded:text-quiet-lifecycle"
+                aria-label={label}
+                data-testid="snoozed-indicator"
+              >
+                <Clock01Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          {!menuOpen && <TooltipContent side="bottom">{label}</TooltipContent>}
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Snoozed until
+            <time className="block text-sm text-foreground" dateTime={conversation.snoozed_until}>{until}</time>
+          </DropdownMenuLabel>
+          <DropdownMenuItem
+            disabled={disabled || unsnooze.isPending}
+            onSelect={() => unsnooze.mutate({ conversationId: conversation.id })}
+          >
+            Unsnooze
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     )
   }
 

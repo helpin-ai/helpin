@@ -53,7 +53,7 @@ export function useUnsnoozeConversation(workspaceId: string) {
       supportService.unsnoozeConversation(workspaceId, conversationId).then(unwrap),
     onSuccess: (_data, variables) => refreshConversation(queryClient, workspaceId, variables.conversationId),
     onError: (error: Error) => {
-      toast.error('Failed to wake the conversation', { description: error.message })
+      toast.error('Could not unsnooze the conversation', { description: error.message })
     },
   })
 }

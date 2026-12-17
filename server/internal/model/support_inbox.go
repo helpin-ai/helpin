@@ -266,6 +266,7 @@ type UnreadStats struct {
 	InboxTotal              int `json:"inbox_total"`
 	MineTotal               int `json:"mine_total"`
 	WaitingTotal            int `json:"waiting_total"`
+	SnoozedTotal            int `json:"snoozed_total"`
 	AIActiveTotal           int `json:"ai_active_total"`
 	InboxNeedsHumanReply    int `json:"inbox_needs_human_reply"`
 	MineNeedsHumanReply     int `json:"mine_needs_human_reply"`

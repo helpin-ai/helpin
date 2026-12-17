@@ -91,6 +91,19 @@ func TestGetUnreadStatsExcludesMergedConversations(t *testing.T) {
 					if got != want {
 						t.Fatalf("counts after merge = %+v, want %+v", got, want)
 					}
+
+					// Only the four surviving conversations belong to Snoozed. None
+					// should still contribute to active totals, unread or reply counts.
+					if err := db.Exec("UPDATE support_conversations SET snoozed_until = ?", time.Now().Add(time.Hour)).Error; err != nil {
+						t.Fatal(err)
+					}
+					got, err = readStats(context.Background(), "w1", "u1", "", model.RoleOwner, mailboxID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got != (model.UnreadStats{SnoozedTotal: 4}) {
+						t.Fatalf("counts after snoozing = %+v, want only 4 snoozed", got)
+					}
 				})
 			}
 		})
