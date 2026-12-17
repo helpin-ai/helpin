@@ -38,7 +38,7 @@ export function DeliveryProvider({ workspaceId, id, children }: DeliveryScope & 
 }
 const actionClass =
   'shrink-0 text-xs font-medium text-blue-700 underline-offset-2 hover:underline focus-visible:underline dark:text-blue-300';
-function Hint({ label, children }: { label: string; children: ReactNode }) {
+function Hint({ label, name, children }: { label: string; name?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
@@ -46,8 +46,12 @@ function Hint({ label, children }: { label: string; children: ReactNode }) {
         <button
           type="button"
           className="inline-flex shrink-0 items-center text-xs underline-offset-2 focus-visible:underline"
-          aria-label={label}
-          onClick={() => setOpen(true)}
+          aria-label={name ?? label}
+          onClick={(event) => {
+            // Radix normally dismisses on click. Keep the explanation open on tap.
+            event.preventDefault();
+            setOpen(true);
+          }}
         >
           {children}
         </button>
@@ -75,6 +79,37 @@ export function EmailWarning({ state }: { state?: EmailAddressState }) {
 
 function repeatedBounceLabel(state: EmailAddressState) {
   return state.bounce_count > 1 ? `${state.bounce_count} hard bounces` : 'Repeated hard bounce';
+}
+
+function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
+  const contact = defaultSupportWidgetKey ? 'Contact Helpin Support.' : 'Contact your server administrator.';
+  // Older servers only return the block type and the repeated-bounce flag.
+  const reason = state.unblock_disabled_reason ?? (state.admin_only ? 'admin_required' : state.reason);
+  switch (reason) {
+    case 'admin_required':
+      return `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`;
+    case 'edit_required':
+      return `Ask a workspace admin for edit access in ${scope.crm ? 'CRM' : 'Support'}.`;
+    case 'unsubscribed':
+      return 'The customer opted out of email replies.';
+    case 'spam':
+      return 'You can’t unblock email while this conversation is marked as spam.';
+    case 'unconfirmed_recipient':
+      return 'Confirm the primary recipient before unblocking email.';
+    case 'manual':
+      return 'This address was blocked manually and can’t be unblocked here.';
+    case 'complaint':
+      return 'A spam complaint prevents unblocking this address.';
+    case 'inactive':
+      return `The email provider blocked this address. ${contact}`;
+    case 'not_configured':
+      return `Email replies aren’t configured. ${contact}`;
+    case 'legacy':
+    case 'unverified':
+      return `We can’t verify this block. ${contact}`;
+    default:
+      return `This email can’t be unblocked here. ${contact}`;
+  }
 }
 
 class DeliveryCheckError extends Error {}
@@ -165,15 +200,7 @@ export function EmailRecovery({
   });
   if (unblock && !state.can_unblock)
     return (
-      <Hint
-        label={
-          state.admin_only
-            ? `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`
-            : ['manual', 'complaint'].includes(state.reason ?? '')
-              ? 'This restriction cannot be lifted here.'
-              : 'Delivery verification or additional permission is required.'
-        }
-      >
+      <Hint name="Unblock email unavailable" label={unblockHint(state, scope)}>
         <span className="cursor-help text-muted-foreground">Unblock email</span>
       </Hint>
     );

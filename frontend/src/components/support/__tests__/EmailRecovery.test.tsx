@@ -4,14 +4,104 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { EmailRecovery } from '../emailDeliveryHistory'
+import type { EmailAddressState } from '../emailDeliveryState'
 
 const post = vi.hoisted(() => vi.fn())
 const widget = vi.hoisted(() => ({ show: vi.fn(), open: vi.fn() }))
 vi.mock('@/lib/helpin', () => ({ helpinClient: widget }))
-vi.mock('@edition/config', () => ({ defaultSupportWidgetKey: 'cloud' }))
+const edition = vi.hoisted(() => ({ defaultSupportWidgetKey: 'cloud' }))
+vi.mock('@edition/config', () => edition)
 vi.mock('@/lib/api', () => ({ api: { post } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+it('explains unavailable actions on focus and tap without making a delivery request', async () => {
+  post.mockClear()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const client = new QueryClient()
+  const state: EmailAddressState = {
+    address: 'billing@example.com',
+    version: 'v1',
+    blocked: true,
+    reason: 'hard_bounce',
+    bounce_count: 1,
+    admin_only: false,
+    can_unblock: false,
+  }
+  const render = (overrides: Partial<EmailAddressState>, crm = false) => {
+    act(() =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <TooltipProvider>
+            <EmailRecovery
+              scope={{ workspaceId: 'ws', id: 'target', crm }}
+              state={{ ...state, ...overrides }}
+            />
+          </TooltipProvider>
+        </QueryClientProvider>,
+      ),
+    )
+    return host.querySelector('button')!
+  }
+  try {
+    const trigger = render({ unblock_disabled_reason: 'edit_required' })
+    expect(trigger.textContent).toBe('Unblock email')
+    await act(async () => trigger.focus())
+    const hint = () => document.querySelector('[role="tooltip"]')?.textContent
+    expect(hint()).toContain('edit access in Support')
+    await act(async () => trigger.blur())
+    expect(hint()).toBeUndefined()
+    await act(async () => trigger.click())
+    expect(hint()).toContain('edit access in Support')
+    render({ unblock_disabled_reason: 'edit_required' }, true)
+    expect(hint()).toContain('edit access in CRM')
+    const reasons = {
+      unsubscribed: 'opted out',
+      spam: 'marked as spam',
+      unconfirmed_recipient: 'Confirm the primary recipient',
+      manual: 'blocked manually',
+      complaint: 'spam complaint',
+      inactive: 'email provider blocked',
+      unverified: 'can’t verify this block',
+      not_configured: 'Email replies aren’t configured',
+    } as const
+    for (const reason of Object.keys(reasons) as (keyof typeof reasons)[]) {
+      render({ unblock_disabled_reason: reason })
+      expect(hint()).toContain(reasons[reason])
+    }
+    const repeated = { admin_only: true, bounce_count: 2 }
+    render({ ...repeated, unblock_disabled_reason: 'admin_required' })
+    expect(hint()).toContain('Admin only · 2 hard bounces')
+    render({ ...repeated, unblock_disabled_reason: 'not_configured' })
+    expect(hint()).toContain('Contact Helpin Support.')
+    expect(hint()).not.toContain('Admin only')
+    edition.defaultSupportWidgetKey = ''
+    render({ unblock_disabled_reason: 'not_configured' })
+    expect(hint()).toContain('Contact your server administrator.')
+    expect(hint()).not.toContain('Helpin Support')
+    render({ reason: 'legacy' })
+    expect(hint()).toContain('can’t verify this block')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(post).not.toHaveBeenCalled()
+  } finally {
+    edition.defaultSupportWidgetKey = 'cloud'
+    act(() => root.unmount())
+    client.clear()
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('keeps the provider error in the dialog and rechecks the same block without sending', async () => {
   const host = document.createElement('div')
@@ -32,7 +122,11 @@ it('keeps the provider error in the dialog and rechecks the same block without s
   const error = 'We couldn’t verify this hard bounce. The address is still blocked.'
   post
     .mockResolvedValueOnce({ error, code: 'email_provider_suppressed', data: null })
-    .mockResolvedValueOnce({ error, code: 'email_provider_check_failed', data: null })
+    .mockResolvedValueOnce({
+      error: 'We couldn’t check delivery. Try again in a moment.',
+      code: 'email_provider_check_failed',
+      data: null,
+    })
     .mockResolvedValueOnce({ error: null, data: { unblocked: true } })
   const click = async (target: HTMLElement | null | undefined) => {
     expect(target).toBeTruthy()
@@ -72,6 +166,9 @@ it('keeps the provider error in the dialog and rechecks the same block without s
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull()
     await click(dialog()!.querySelector('input'))
     await click(button('Unblock email'))
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain(
+      'We couldn’t check delivery. Try again in a moment.',
+    )
     await click(button('Try again'))
     expect(dialog()).toBeNull()
     expect(post).toHaveBeenCalledTimes(3)

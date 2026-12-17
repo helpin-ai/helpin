@@ -24,6 +24,17 @@ export type EmailAddressState = {
   history?: DeliveryEvent[];
   admin_only: boolean;
   can_unblock: boolean;
+  unblock_disabled_reason?:
+    | 'admin_required'
+    | 'edit_required'
+    | 'unsubscribed'
+    | 'spam'
+    | 'unconfirmed_recipient'
+    | 'manual'
+    | 'complaint'
+    | 'inactive'
+    | 'unverified'
+    | 'not_configured';
 };
 export type EmailRecipient = {
   address: string;

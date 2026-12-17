@@ -74,10 +74,41 @@ func (s *SupportInboxService) deliveryScope(ctx context.Context, ws, id string, 
 	}
 	return emailAddresses(c), c, nil
 }
-func (s *SupportInboxService) eligibleBlock(st *EmailEligibility) bool {
-	return st != nil && st.Blocked && st.Reason == "hard_bounce" && st.block.Address == st.Address &&
-		(st.block.Stream == "" || st.block.Stream == email.ReplyStream) &&
-		s.emailFallbackService != nil && s.emailFallbackService.emailClient != nil
+
+// CRM has no conversation. Only Support replies inherit these restrictions.
+func conversationEmailRestriction(c *model.SupportConversation) string {
+	switch {
+	case c == nil:
+		return ""
+	case c.EmailUnsubscribed:
+		return "unsubscribed"
+	case c.Status == "spam":
+		return "spam"
+	case c.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed:
+		return "unconfirmed_recipient"
+	default:
+		return ""
+	}
+}
+
+// Use the same local checks for the action hint and the write. A live provider
+// check only happens after the user confirms an eligible unblock.
+func (s *SupportInboxService) unblockRestriction(st *EmailEligibility, admin bool) string {
+	switch {
+	case st == nil || !st.Blocked:
+		return "not_blocked"
+	case st.Reason == "manual" || st.Reason == "complaint" || st.Reason == "inactive":
+		return st.Reason
+	case st.Reason != "hard_bounce" || st.block.Address != st.Address ||
+		(st.block.Stream != "" && st.block.Stream != email.ReplyStream):
+		return "unverified"
+	case s.emailFallbackService == nil || s.emailFallbackService.emailClient == nil:
+		return "not_configured"
+	case st.AdminOnly && !admin:
+		return "admin_required"
+	default:
+		return ""
+	}
 }
 
 func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string, crm bool) (*EmailDeliveryView, error) {
@@ -96,10 +127,10 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 	}
 	view := &EmailDeliveryView{Addresses: states}
 	visible := map[string]bool{}
+	conversationRestriction := conversationEmailRestriction(c)
 	if c != nil {
 		view.Audience = audienceVersion(c)
 		visible[id] = true
-		edit = edit && !c.EmailUnsubscribed && c.Status != "spam" && c.PrimaryRecipientState != model.SupportPrimaryRecipientStateUnconfirmed
 	} else if s.authzService.Can(actor, authorization.PermSupportRead) {
 		if allowed, e := s.authzService.CanAccessModule(ctx, actor, model.ModuleSupport); e == nil && allowed {
 			var ids []string
@@ -124,7 +155,17 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 		}
 	}
 	for _, st := range states {
-		st.CanUnblock = edit && (!st.AdminOnly || admin) && s.eligibleBlock(st)
+		if st.Blocked {
+			reason := conversationRestriction
+			if reason == "" {
+				reason = s.unblockRestriction(st, admin)
+			}
+			if reason == "" && !edit {
+				reason = "edit_required"
+			}
+			st.UnblockDisabledReason = reason
+			st.CanUnblock = reason == ""
+		}
 		for i, event := range st.History {
 			if !visible[event.ConversationID] {
 				st.History[i].ConversationID = ""
@@ -155,7 +196,7 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 		owners[a.ID] = derefString(a.SenderUserID)
 	}
 	// Never infer recovery from a human-readable error on the client.
-	enabled := edit && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
+	enabled := edit && conversationRestriction == "" && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
 	active := map[string]string{}
 	for _, op := range attempts {
 		if op.Kind == "send" {
@@ -356,7 +397,7 @@ func (s *SupportInboxService) unblockScope(ctx context.Context, ws, id, address 
 		}
 	}
 	scope, c, err := s.deliveryScope(ctx, ws, id, crm)
-	if err != nil || !slices.Contains(scope, address) || c != nil && (c.EmailUnsubscribed || c.Status == "spam" || c.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed) {
+	if err != nil || !slices.Contains(scope, address) || conversationEmailRestriction(c) != "" {
 		return nil, ErrDeliveryUnavailable
 	}
 	return scope, nil
@@ -403,7 +444,7 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 			return e
 		}
 		st := states[req.Address]
-		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !admin {
+		if s.unblockRestriction(st, admin) != "" || st.Version != version {
 			return ErrDeliveryUnavailable
 		}
 		if e = rejectPendingRecovery(tx, "activate", ws, version); e != nil {
@@ -451,7 +492,7 @@ func (s *SupportInboxService) UnblockDelivery(ctx context.Context, ws, id, versi
 			return e
 		}
 		st := states[b.Address]
-		if !s.eligibleBlock(st) || st.Version != version || st.AdminOnly && !isAdmin {
+		if s.unblockRestriction(st, isAdmin) != "" || st.Version != version {
 			return ErrDeliveryUnavailable
 		}
 		return nil

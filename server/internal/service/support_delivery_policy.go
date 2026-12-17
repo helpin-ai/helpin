@@ -37,16 +37,17 @@ type EmailHistoryItem struct {
 	ConversationID string    `json:"conversation_id,omitempty"`
 }
 type EmailEligibility struct {
-	Address     string             `json:"address"`
-	Version     string             `json:"version"`
-	Blocked     bool               `json:"blocked"`
-	Reason      string             `json:"reason,omitempty"`
-	At          *time.Time         `json:"at,omitempty"`
-	BounceCount int                `json:"bounce_count"`
-	CanUnblock  bool               `json:"can_unblock"`
-	AdminOnly   bool               `json:"admin_only"`
-	History     []EmailHistoryItem `json:"history,omitempty"`
-	block       model.SupportDeliveryEvent
+	Address               string             `json:"address"`
+	Version               string             `json:"version"`
+	Blocked               bool               `json:"blocked"`
+	Reason                string             `json:"reason,omitempty"`
+	At                    *time.Time         `json:"at,omitempty"`
+	BounceCount           int                `json:"bounce_count"`
+	CanUnblock            bool               `json:"can_unblock"`
+	UnblockDisabledReason string             `json:"unblock_disabled_reason,omitempty"`
+	AdminOnly             bool               `json:"admin_only"`
+	History               []EmailHistoryItem `json:"history,omitempty"`
+	block                 model.SupportDeliveryEvent
 }
 
 func emailAddresses(conv *model.SupportConversation) []string {
