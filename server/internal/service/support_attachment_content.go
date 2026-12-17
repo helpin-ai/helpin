@@ -14,13 +14,22 @@ var ErrSupportAttachmentNotFound = errors.New("attachment not found")
 type SupportAttachmentContent struct {
 	Body        io.ReadCloser
 	Size        int64
+	FileSize    int64
 	ContentType string
 	FileName    string
+	MessageID   string
+	IsInternal  bool
 }
 
 // OpenAttachmentContent reads a saved attachment without exposing a storage URL.
 // Workspace, inbox access, and message ownership are checked on every request.
 func (s *SupportInboxService) OpenAttachmentContent(ctx context.Context, workspaceID, conversationID, attachmentID string) (*SupportAttachmentContent, error) {
+	return s.OpenAttachmentContentForCaller(ctx, workspaceID, conversationID, attachmentID, true)
+}
+
+// OpenAttachmentContentForCaller reads a saved attachment without exposing a storage URL,
+// hiding attachments from internal notes when allowInternal is false.
+func (s *SupportInboxService) OpenAttachmentContentForCaller(ctx context.Context, workspaceID, conversationID, attachmentID string, allowInternal bool) (*SupportAttachmentContent, error) {
 	actor := supportActorFromContext(ctx, workspaceID)
 	if actor == nil || actor.WorkspaceMemberID == "" {
 		return nil, ErrSupportAttachmentNotFound
@@ -51,9 +60,24 @@ func (s *SupportInboxService) OpenAttachmentContent(ctx context.Context, workspa
 	if message == nil || message.WorkspaceID != workspaceID || message.ConversationID != conversationID {
 		return nil, ErrSupportAttachmentNotFound
 	}
+	if message.IsInternal && !allowInternal {
+		return nil, ErrSupportAttachmentNotFound
+	}
 	body, size, err := s.attachmentService.s3Client.OpenObject(ctx, attachment.StorageKey)
 	if err != nil {
 		return nil, fmt.Errorf("read support attachment: %w", err)
 	}
-	return &SupportAttachmentContent{Body: body, Size: size, ContentType: attachment.ContentType, FileName: attachment.FileName}, nil
+	fileSize := attachment.FileSize
+	if fileSize <= 0 {
+		fileSize = size
+	}
+	return &SupportAttachmentContent{
+		Body:        body,
+		Size:        size,
+		FileSize:    fileSize,
+		ContentType: attachment.ContentType,
+		FileName:    attachment.FileName,
+		MessageID:   message.ID,
+		IsInternal:  message.IsInternal,
+	}, nil
 }

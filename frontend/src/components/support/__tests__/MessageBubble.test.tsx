@@ -1646,6 +1646,25 @@ Can I export my data?`,
     } finally { rendered.cleanup() }
   })
 
+  it('renders a Reply draft badge and one-click composer action for saved MCP reply drafts', async () => {
+    const restored = vi.fn()
+    window.addEventListener('support:restore-draft', restored)
+    const rendered = renderBubble({
+      id: 'reply-draft', workspace_id: 'ws-1', conversation_id: 'conv-1', sender_type: 'user',
+      sender_display_name: 'Alex', message_type: 'reply', is_internal: true,
+      content: 'Checked billing logs.\n\n---\n\n**Suggested reply draft:**\n\nWe refunded the duplicate charge.',
+      metadata: JSON.stringify({ reply_draft: true, suggested_reply: 'We refunded the duplicate charge.' }),
+      created_at: '2026-10-23T22:43:30Z', updated_at: '2026-10-23T22:43:30Z',
+    })
+    try {
+      expect(rendered.container.textContent).toContain('Reply draft')
+      await act(async () => findButtonByText(rendered.container, 'Use suggested reply')?.click())
+      expect(restored.mock.calls[0][0].detail).toMatchObject({ conversationId: 'conv-1', markdown: 'We refunded the duplicate charge.' })
+    } finally {
+      rendered.cleanup(); window.removeEventListener('support:restore-draft', restored)
+    }
+  })
+
   it('keeps Undo restoring the draft with delivery mode and subject', async () => {
     const remove = vi.spyOn(supportService, 'deleteConversationMessage').mockResolvedValue({ data: { markdown: 'Restored reply' }, error: null } as Awaited<ReturnType<typeof supportService.deleteConversationMessage>>)
     const restored = vi.fn()

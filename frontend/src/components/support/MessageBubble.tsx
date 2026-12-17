@@ -7,7 +7,7 @@ import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
 import { getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
-import { getSupportInvestigationReport } from './supportInvestigationReport';
+import { getSupportInvestigationReport, getSupportReplyDraft } from './supportInvestigationReport';
 import { EmailRecovery } from './emailDeliveryHistory';
 import { useThreadDelivery, lookupAddress } from './emailDeliveryState';
 import { PendingSendStatus } from './PendingSendStatus';
@@ -969,7 +969,8 @@ export const MessageBubble = memo(function MessageBubble({
   // ── Internal note: team bubble with the same author avatar as replies ──
   if (isInternal) {
     const investigationReport = getSupportInvestigationReport(message, visibleContent);
-    const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply ?? '';
+    const replyDraft = getSupportReplyDraft(message);
+    const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply || replyDraft;
     return (
       <>
         <div className={`flex min-w-0 max-w-full justify-end ${isConsecutive ? 'mt-1' : 'mt-5'}`}>
@@ -982,7 +983,7 @@ export const MessageBubble = memo(function MessageBubble({
                   <div className="mb-1.5 flex items-center gap-1.5">
                     <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                     <span className="text-[11px] text-amber-600 dark:text-amber-400">
-                      {inboundIdentity.email_unknown_sender ? 'Team only' : 'Internal note'}
+                      {inboundIdentity.email_unknown_sender ? 'Team only' : replyDraft ? 'Reply draft' : 'Internal note'}
                     </span>
                   </div>
                   {hasDisplayContent && (

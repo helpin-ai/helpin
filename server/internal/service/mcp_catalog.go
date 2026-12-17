@@ -157,6 +157,7 @@ func (s *MCPService) buildToolCatalog() []MCPToolDefinition {
 	defs = append(defs, docsProposalMCPToolDefinitions()...)
 	defs = append(defs, pmParityMCPToolDefinitions()...)
 	defs = append(defs, crmMCPToolDefinitions()...)
+	defs = append(defs, supportMCPToolDefinitions()...)
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Name < defs[j].Name })
 	return defs
 }

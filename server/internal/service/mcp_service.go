@@ -40,7 +40,7 @@ var (
 )
 
 // MCPServerVersion is the implementation version advertised during initialization and context reads.
-const MCPServerVersion = "1.3.0"
+const MCPServerVersion = "1.4.0"
 
 const (
 	_mcpRefreshTokenTTL = 30 * 24 * time.Hour
@@ -132,9 +132,12 @@ type MCPService struct {
 	crmCompanies   *CRMCompanyService
 	crmActivities  *CRMActivityService
 	crmUpserter    *CRMRecordUpsertService
-	supportSetup   mcpSupportSetupReader
-	workspaceSetup mcpWorkspaceSetupReader
-	support        *SupportInboxService
+	supportSetup    mcpSupportSetupReader
+	workspaceSetup  mcpWorkspaceSetupReader
+	support         *SupportInboxService
+	supportTags     *SupportTagService
+	supportReports  *SupportReportService
+	supportCoverage *SupportCoverageService
 	docsLifecycle  mcpDocsLifecycleService
 	helpcenter     mcpHelpcenterPublisher
 	docsEmbedding  mcpDocsEmbeddingQueue

@@ -280,8 +280,8 @@ func TestPublicMCPToolCatalogIsBoundedAndExcludesDeferredActions(t *testing.T) {
 	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	service := &MCPService{commands: commands}
 	catalog := service.buildToolCatalog()
-	if len(catalog) != 129 {
-		t.Fatalf("buildToolCatalog() returned %d tools, want 129", len(catalog))
+	if len(catalog) != 141 {
+		t.Fatalf("buildToolCatalog() returned %d tools, want 141", len(catalog))
 	}
 	expectedTools := map[string]struct {
 		toolset  string
@@ -330,6 +330,18 @@ func TestPublicMCPToolCatalogIsBoundedAndExcludesDeferredActions(t *testing.T) {
 		"list_document_change_proposals":     {MCPToolsetDocs, false},
 		"apply_document_change_proposal":     {MCPToolsetDocs, true},
 		"discard_document_change_proposal":   {MCPToolsetDocs, true},
+		"save_support_reply_draft":           {MCPToolsetSupport, true},
+		"list_support_attachments":           {MCPToolsetSupport, false},
+		"read_support_attachment":            {MCPToolsetSupport, false},
+		"list_support_conversation_notes":    {MCPToolsetSupport, false},
+		"set_support_conversation_ai_paused": {MCPToolsetSupport, true},
+		"batch_update_support_conversations": {MCPToolsetSupport, true},
+		"merge_support_conversations":        {MCPToolsetSupport, true},
+		"get_support_report":                 {MCPToolsetSupport, false},
+		"list_support_coverage_gaps":         {MCPToolsetSupport, false},
+		"unlink_support_conversation_task":   {MCPToolsetSupport, true},
+		"unlink_support_conversation_contact": {MCPToolsetSupport, true},
+		"ensure_support_tag":                 {MCPToolsetSupport, true},
 	}
 	for alias, requirement := range parityMCPCommandRequirements() {
 		expectedTools[alias] = struct {
