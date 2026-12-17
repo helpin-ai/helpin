@@ -2453,10 +2453,15 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 		metaJSON, _ := json.Marshal(map[string]any{"mentioned_user_ids": mentionedUserIDs})
 		msg.Metadata = string(metaJSON)
 	}
-	if req.AIAssisted || clientMessageID != "" || translation != nil || req.ProviderOriginID != "" || req.ReplyTransport != "" {
+	if req.AIAssisted || clientMessageID != "" || translation != nil || req.ProviderOriginID != "" || req.ReplyTransport != "" || (req.IsInternal && len(req.InternalMetadata) > 0) {
 		metadata := map[string]any{}
 		if strings.TrimSpace(msg.Metadata) != "" {
 			_ = json.Unmarshal([]byte(msg.Metadata), &metadata)
+		}
+		if req.IsInternal {
+			for k, v := range req.InternalMetadata {
+				metadata[k] = v
+			}
 		}
 		if req.ReplyTransport != "" {
 			metadata["reply_transport"] = req.ReplyTransport

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getSupportInvestigationReport } from '../supportInvestigationReport';
+import { getSupportInvestigationReport, getSupportReplyDraft } from '../supportInvestigationReport';
 
 const report = "## What's happening\n\nThe post was saved as a draft.\n\n## Suggested reply\n\nOpen the post and click Schedule.\n\n## For engineering\n\n`ApprovalBuilder.php:233` skips drafts.";
 
@@ -24,5 +24,21 @@ describe('getSupportInvestigationReport', () => {
     ['unreadable metadata', '{'],
   ])('ignores %s', (_label, metadata) => {
     expect(getSupportInvestigationReport({ metadata }, report)).toBeNull();
+  });
+});
+
+describe('getSupportReplyDraft', () => {
+  it('returns trimmed suggested_reply when reply_draft is true', () => {
+    const metadata = JSON.stringify({ reply_draft: true, suggested_reply: '  Thanks for reaching out!  ' });
+    expect(getSupportReplyDraft({ metadata })).toBe('Thanks for reaching out!');
+  });
+
+  it.each([
+    ['regular internal note', JSON.stringify({ ai_assisted: true })],
+    ['reply_draft false', JSON.stringify({ reply_draft: false, suggested_reply: 'Hello' })],
+    ['empty draft', JSON.stringify({ reply_draft: true, suggested_reply: '   ' })],
+    ['unreadable metadata', '{'],
+  ])('returns empty string for %s', (_label, metadata) => {
+    expect(getSupportReplyDraft({ metadata })).toBe('');
   });
 });

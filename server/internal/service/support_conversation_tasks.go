@@ -36,6 +36,58 @@ func (s *SupportInboxService) LinkConversationTask(ctx context.Context, workspac
 	return s.UpdateConversationLinkedTask(ctx, workspaceID, ticketID, &trimmed, actorID)
 }
 
+// UnlinkConversationTask removes a specific task link (primary or related) from a conversation,
+// or clears the primary linked task when taskID is empty.
+func (s *SupportInboxService) UnlinkConversationTask(ctx context.Context, workspaceID, conversationID, taskID, actorID string) (string, bool, error) {
+	if s.assocRepo == nil {
+		return "", false, fmt.Errorf("CRM association repository is unavailable")
+	}
+	ticket, err := s.loadConversationAccessible(ctx, workspaceID, conversationID)
+	if err != nil {
+		return "", false, err
+	}
+	if ticket == nil {
+		return "", false, fmt.Errorf("conversation not found")
+	}
+	primary := derefString(ticket.LinkedTaskID)
+	trimmed := strings.TrimSpace(taskID)
+	if trimmed == "" {
+		if primary == "" {
+			return "", false, nil
+		}
+		if err := s.UpdateConversationLinkedTask(ctx, workspaceID, conversationID, nil, actorID); err != nil {
+			return "", false, err
+		}
+		return primary, true, nil
+	}
+	if primary == trimmed {
+		if err := s.UpdateConversationLinkedTask(ctx, workspaceID, conversationID, nil, actorID); err != nil {
+			return "", false, err
+		}
+		return trimmed, true, nil
+	}
+	linkedTasks, err := s.conversationTaskAssociations(ctx, workspaceID, conversationID)
+	if err != nil {
+		return "", false, err
+	}
+	assocID, ok := linkedTasks[trimmed]
+	if !ok {
+		return trimmed, false, nil
+	}
+	if err := s.assocRepo.Delete(ctx, assocID); err != nil {
+		return "", false, err
+	}
+	s.emitTaskLinkSystemMessage(ctx, workspaceID, conversationID, actorID, model.SystemEventTaskUnlinked, trimmed)
+	if s.activitySvc != nil {
+		if err := s.activitySvc.Log(ctx, workspaceID, "support_conversation", conversationID, &actorID, "updated", strPtr("linked_task_id"), &trimmed, nil, nil); err != nil {
+			slog.ErrorContext(ctx, "record support conversation task unlink activity",
+				"workspace_id", workspaceID, "conversation_id", conversationID, "error", err)
+		}
+	}
+	publishWorkspaceEvent(s.wsPublisher, "updated", "support_conversation", conversationID, workspaceID, actorID)
+	return trimmed, true, nil
+}
+
 // UpdateConversationLinkedTask sets or clears the conversation's main task and
 // notes the change in the thread. Other tasks linked to the conversation stay.
 func (s *SupportInboxService) UpdateConversationLinkedTask(ctx context.Context, workspaceID, ticketID string, taskID *string, actorID string) error {

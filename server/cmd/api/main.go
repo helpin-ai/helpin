@@ -1880,9 +1880,11 @@ func main() {
 	mcpService.SetAttachments(pmAttachmentService)
 	mcpService.SetDocsContentReader(docsContentRepo)
 	mcpService.SetPMComments(pmCommentService)
+	supportReportService := service.NewSupportReportService(supportConversationRepo)
 	mcpService.SetCRMRecords(crmCompanyService, crmActivityService, service.NewCRMRecordUpsertService(
 		crmCompanyRepo, crmContactRepo, crmCompanyService, crmContactService, crmActivityService,
 	))
+	mcpService.SetSupportExtras(supportTagService, supportReportService, supportCoverageService)
 	supportInboxService.SetAuthzService(authzService)
 
 	// The edition may add features on top of the product services, such as
@@ -2178,7 +2180,7 @@ func main() {
 			pmCommentService,
 			jwtManager,
 		),
-		SupportReports:      handler.NewSupportReportsHandler(service.NewSupportReportService(supportConversationRepo)),
+		SupportReports:      handler.NewSupportReportsHandler(supportReportService),
 		SupportSLA:          handler.NewSupportSLAHandler(supportSLAService),
 		ConversationFields:  handler.NewConversationFieldHandler(customFieldService),
 		RequestTypes:        handler.NewSupportRequestTypeHandler(supportRequestTypeService),

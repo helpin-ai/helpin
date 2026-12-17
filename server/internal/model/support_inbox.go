@@ -1065,10 +1065,11 @@ type CreateMessageRequest struct {
 	// ClaimDraftAttachments is set by create-and-send for the first outbound reply.
 	ExcludedEmails            []string `json:"excluded_emails,omitempty"`
 	ExpectedAudience          string   `json:"expected_audience,omitempty"`
-	ClaimDraftAttachments     bool     `json:"-"`
-	SourceSlackThreadID       string   `json:"-"`
-	SlackMentionSource        *string  `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
-	ExpectedLatestPublicReply *string  `json:"-"`
+	ClaimDraftAttachments     bool           `json:"-"`
+	SourceSlackThreadID       string         `json:"-"`
+	SlackMentionSource        *string        `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
+	ExpectedLatestPublicReply *string        `json:"-"`
+	InternalMetadata          map[string]any `json:"-"`
 	ExpectedMergeRevision     *int64   `json:"expected_merge_revision,omitempty"`
 	SendOriginal              bool     `json:"send_original,omitempty"`
 	AutoTranslate             bool     `json:"auto_translate,omitempty"`

@@ -27,3 +27,15 @@ export function getSupportInvestigationReport(message: Pick<SupportMessage, 'met
     suggestedReply,
   };
 }
+
+/** Extracts a standalone teammate reply draft saved via MCP or automation. */
+export function getSupportReplyDraft(message: Pick<SupportMessage, 'metadata'>): string {
+  let metadata: { reply_draft?: unknown; suggested_reply?: unknown } | null;
+  try {
+    metadata = JSON.parse(message.metadata || '{}');
+  } catch {
+    return '';
+  }
+  if (metadata?.reply_draft !== true) return '';
+  return typeof metadata.suggested_reply === 'string' ? metadata.suggested_reply.trim() : '';
+}
