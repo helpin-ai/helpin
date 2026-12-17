@@ -131,6 +131,7 @@ func AutoMigrationModels() []any {
 		&model.SupportTranslationConversation{},
 		&model.SupportEmailLog{},
 		&model.SupportDeliveryEvent{},
+		&model.SupportEmailHealthChange{},
 		&model.SupportEmailOperation{},
 		&model.SupportEmailWebhookEvent{},
 		&model.SupportInboundJob{},

@@ -62,7 +62,9 @@ func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
 	if states[to].Blocked || !states[cc].Blocked || states[cc].BounceCount != 1 || states[cc].block.BounceID != 98765 || states[cc].AdminOnly {
 		t.Fatalf("states=%+v %+v", states[to], states[cc])
 	}
-	if err := checkDeliveryAddresses(db, uuid.NewString(), []string{cc}); err != nil {
+	otherWS := uuid.NewString()
+	seedWorkspace(t, db, otherWS, "Other", "other", uuid.NewString())
+	if err := checkDeliveryAddresses(db, otherWS, []string{cc}); err != nil {
 		t.Fatal(err)
 	}
 	var events []model.SupportDeliveryEvent
@@ -181,7 +183,7 @@ func (deliveryTestMember) GetTeamMemberships(context.Context, string) ([]authori
 }
 
 func TestSupportDeliveryRecoveryTargetAndCRM(t *testing.T) {
-	for _, scenario := range []string{"workspace unblock", "retry expired claim", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
+	for _, scenario := range []string{"workspace unblock", "retry expired claim", "inactive after bounce", "operator fallback", "source opted out while checking", "complaint during activation", "unlinked receipt"} {
 		t.Run(scenario, func(t *testing.T) { testSupportDeliveryRecovery(t, scenario) })
 	}
 }
@@ -303,6 +305,26 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 	if env.service.ReactivateAdminBounce(ctx, rows[0].ID, owner, *c.CustomerEmail) == nil || checks != 0 {
 		t.Fatal("accepted mismatched operator confirmation")
 	}
+	historySize := 2
+	if scenario == "inactive after bounce" {
+		// A later 406 has no Postmark message ID of its own. It should retain
+		// the verified bounce but invalidate an old confirmation.
+		inactive := model.SupportDeliveryEvent{
+			ID: uuid.NewString(), WorkspaceID: ws, Address: cc, ConversationID: c.ID,
+			Kind: "inactive", Reason: "inactive", Source: "postmark", OccurredAt: time.Now().UTC(),
+		}
+		if err := db.Create(&inactive).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := inbox.UnblockDelivery(ctx, ws, contact, blocked.Version, true, u); !errors.Is(err, ErrDeliveryUnavailable) || checks != 0 {
+			t.Fatalf("accepted stale confirmation %v", err)
+		}
+		blocked = snapshot().Addresses[cc]
+		if !blocked.CanUnblock || blocked.Version != inactive.ID {
+			t.Fatalf("inactive address missing recovery %+v", blocked)
+		}
+		historySize++
+	}
 	if scenario == "retry expired claim" {
 		prior := model.SupportEmailOperation{
 			ID: deliveryID("unblock", ws, blocked.Version), WorkspaceID: ws, Address: cc, ParentID: blocked.Version,
@@ -356,7 +378,7 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 		t.Fatalf("expected one activation, puts=%d checks=%d", puts, checks)
 	}
 	view = snapshot()
-	if st := view.Addresses[cc]; st.Blocked || len(st.History) != 2 || st.History[1].Actor != "Owner" || !view.Messages[msg.ID].Recipients[1].CanResend {
+	if st := view.Addresses[cc]; st.Blocked || len(st.History) != historySize || st.History[historySize-1].Actor != "Owner" || !view.Messages[msg.ID].Recipients[1].CanResend {
 		t.Fatalf("after recovery: %+v %+v", st, view.Messages[msg.ID])
 	}
 	if got := env.service.AdminBounceAddress(ctx, &rows[0]); got != "" {
@@ -481,6 +503,86 @@ func TestSupportDeliveryComplaintSurvivesLaterBounce(t *testing.T) {
 	}
 }
 
+func TestSupportDeliveryUnblockDisabledReasons(t *testing.T) {
+	env, c := deliveryModeFixture(t)
+	db, inbox := env.messageRepo.DB(), env.service.supportInboxService
+	ctx := context.Background()
+	addr := *c.CustomerEmail
+	c.EmailCC = model.DocsStringArray{"clear@example.com"}
+	recipients := []struct{ address, kind, reason, stream, want string }{
+		{addr, "bounce", "hard_bounce", "outbound", ""},
+		{"manual@example.com", "bounce", "manual", "", "manual"},
+		{"complaint@example.com", "spam_complaint", "complaint", "", "complaint"},
+		{"inactive@example.com", "bounce", "inactive", "", ""},
+		{"other@example.com", "bounce", "hard_bounce", "other", "unverified"},
+	}
+	for _, r := range recipients {
+		if r.address != addr {
+			c.EmailCC = append(c.EmailCC, r.address)
+		}
+		event := model.SupportDeliveryEvent{
+			ID: uuid.NewString(), WorkspaceID: c.WorkspaceID, Address: r.address,
+			Kind: r.kind, Reason: r.reason, Stream: r.stream, Source: "postmark", OccurredAt: time.Now().UTC(),
+		}
+		if err := db.Create(&event).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := env.convRepo.Update(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	read := func(role string) map[string]*EmailEligibility {
+		t.Helper()
+		authz := authorization.NewAuthzService(db, deliveryTestMember{role: role}, nil)
+		inbox.SetAuthzService(authz)
+		actor, err := authz.ResolveActor(ctx, c.WorkspaceID, "22222222-2222-2222-2222-222222222222")
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := inbox.DeliveryHistory(authorization.WithActor(ctx, actor), c.WorkspaceID, c.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view.Addresses
+	}
+	states := read(model.RoleMember)
+	for _, r := range recipients {
+		st := states[r.address]
+		if st == nil || !st.Blocked || st.CanUnblock != (r.want == "") || st.UnblockDisabledReason != r.want {
+			t.Errorf("%s: want disabled reason %q, got %+v", r.address, r.want, st)
+		}
+	}
+	if st := states["clear@example.com"]; st == nil || st.Blocked || st.CanUnblock || st.UnblockDisabledReason != "" {
+		t.Fatalf("unblocked address: %+v", st)
+	}
+	if st := read(model.RoleViewer)[addr]; st.CanUnblock || st.UnblockDisabledReason != "edit_required" {
+		t.Fatalf("read-only view: %+v", st)
+	}
+	client := env.service.emailClient
+	env.service.emailClient = nil
+	if st := read(model.RoleOwner)[addr]; st.CanUnblock || st.UnblockDisabledReason != "not_configured" {
+		t.Fatalf("missing reply client: %+v", st)
+	}
+	env.service.emailClient = client
+	for _, tc := range []struct {
+		status, primary string
+		optedOut        bool
+		want            string
+	}{
+		{"open", "confirmed", true, "unsubscribed"},
+		{"spam", "confirmed", false, "spam"},
+		{"open", model.SupportPrimaryRecipientStateUnconfirmed, false, "unconfirmed_recipient"},
+	} {
+		c.Status, c.PrimaryRecipientState, c.EmailUnsubscribed = tc.status, tc.primary, tc.optedOut
+		if err := env.convRepo.Update(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		if st := read(model.RoleOwner)[addr]; st.CanUnblock || st.UnblockDisabledReason != tc.want {
+			t.Errorf("want %s, got %+v", tc.want, st)
+		}
+	}
+}
+
 func TestSupportDeliveryLegacyHardBounce(t *testing.T) {
 	env, c := deliveryModeFixture(t)
 	ws, addr := c.WorkspaceID, *c.CustomerEmail
@@ -540,7 +642,11 @@ func TestSupportDeliveryLegacyHardBounce(t *testing.T) {
 		if err = db.Exec("UPDATE crm_contacts SET email_status_reason=? WHERE id=?", reason, contact).Error; err != nil {
 			t.Fatal(err)
 		}
-		if st := state(); !st.Blocked || st.CanUnblock {
+		want := "unverified"
+		if reason == "spam complaint" {
+			want = "complaint"
+		}
+		if st := state(); !st.Blocked || st.CanUnblock || st.UnblockDisabledReason != want {
 			t.Fatalf("unexpected recovery for %s: %+v", reason, st)
 		}
 	}
@@ -621,7 +727,7 @@ func TestSupportDeliveryArchivedBounceAndRepeatPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := state()
-	if !again.AdminOnly || again.CanUnblock || again.BounceCount != 2 {
+	if !again.AdminOnly || again.CanUnblock || again.UnblockDisabledReason != "admin_required" || again.BounceCount != 2 {
 		t.Fatalf("missing repeat guard: %+v", again)
 	}
 	u.Key = uuid.NewString()
@@ -629,7 +735,7 @@ func TestSupportDeliveryArchivedBounceAndRepeatPermissions(t *testing.T) {
 		t.Fatalf("member got past repeat guard: %v", err)
 	}
 	ctx = as(model.RoleAdmin)
-	if !state().CanUnblock {
+	if st := state(); !st.CanUnblock || st.UnblockDisabledReason != "" {
 		t.Fatal("admin cannot unblock repeat")
 	}
 	if err := inbox.UnblockDelivery(ctx, ws, c.ID, again.Version, false, u); err != nil || state().Blocked || writes != 1 || checks != 4 {

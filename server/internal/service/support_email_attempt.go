@@ -21,6 +21,23 @@ type EmailAttemptRequest struct {
 	Key     string `json:"idempotency_key"`
 }
 
+// A 406 rejects the submission before Postmark accepts it. Only a single
+// recipient can be identified reliably. Never replay a mixed audience.
+func recoverableUnsent(meta supportExplicitDeliveryMetadata, msg model.SupportMessage, c *model.SupportConversation) bool {
+	if msg.EmailNotifiedAt != nil || meta.Status != "blocked" {
+		return false
+	}
+	switch meta.Error {
+	case ErrEmailRecipientBlocked.Error(), ErrEmailSendingPaused.Error(), ErrEmailThrottled.Error(), errEmailHeld.Error():
+		return true
+	case postmarkBlockedMessage:
+		r := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
+		return len(r.CC)+len(r.BCC)+len(c.MergeEmailRecipients) == 0 && derefString(c.CustomerEmail) != ""
+	default:
+		return false
+	}
+}
+
 // Only the failed copy can be selected. A never-sent message has no provider
 // log and uses its original frozen envelope, including one-off exclusions.
 func (s *SupportInboxService) validateRecovery(ctx context.Context, op model.SupportEmailOperation) error {
@@ -46,7 +63,7 @@ func (s *SupportInboxService) validateRecovery(ctx context.Context, op model.Sup
 	}
 	db := s.messageRepo.DB().WithContext(ctx)
 	if op.Kind == "send" {
-		if msg.EmailNotifiedAt != nil || meta.Status != "blocked" || meta.Error != ErrEmailRecipientBlocked.Error() || op.ParentID != msg.ID || op.Address != "" {
+		if !recoverableUnsent(meta, *msg, c) || op.ParentID != msg.ID || op.Address != "" {
 			return ErrDeliveryUnavailable
 		}
 		r := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
@@ -135,14 +152,24 @@ func (s *EmailFallbackService) processRecoveryQueue(ctx context.Context) {
 		if err == nil && actor != nil {
 			work := authorization.WithActor(ctx, actor)
 			allowed, e := inbox.authzService.CanAccessModule(work, actor, model.ModuleSupport)
-			if e == nil && allowed && inbox.validateRecovery(work, op) == nil {
-				err = s.fireEmailBatch(work, op.ConversationID, []string{op.MessageID}, emailFallbackFireOptions{explicitEmail: true, recovery: &op})
+			if e == nil && allowed {
+				err = inbox.validateRecovery(work, op)
+				if err == nil {
+					err = s.fireEmailBatch(work, op.ConversationID, []string{op.MessageID}, emailFallbackFireOptions{explicitEmail: true, recovery: &op})
+				}
 				if err != nil {
 					s.logger.WarnContext(ctx, "email recovery stopped", "operation_id", op.ID, "error", err)
 				}
 			}
 		}
-		db.Model(&op).Where("state='sending'").Update("state", "review")
+		if emailBudgetHold(err) {
+			// An explicit retry is safe once the pause or throttle clears.
+			if releaseErr := db.Where("state='sending' AND request_id=?", op.RequestID).Delete(&op).Error; releaseErr != nil {
+				s.logger.ErrorContext(ctx, "release held email recovery", "operation_id", op.ID, "error", releaseErr)
+			}
+		} else if updateErr := db.Model(&op).Where("state='sending'").Update("state", "review").Error; updateErr != nil {
+			s.logger.ErrorContext(ctx, "record email recovery state", "operation_id", op.ID, "error", updateErr)
+		}
 		s.publishMessageUpdated(op.WorkspaceID, op.ConversationID, op.MessageID, op.ActorID)
 	}
 }

@@ -22,6 +22,8 @@ const replySuppressions = "/message-streams/" + ReplyStream + "/suppressions"
 
 var (
 	ErrReplySuppressed = errors.New("reply address is suppressed")
+	ErrReplyManual     = fmt.Errorf("%w: manual suppression", ErrReplySuppressed)
+	ErrReplyComplaint  = fmt.Errorf("%w: spam complaint", ErrReplySuppressed)
 	errBounceNotFound  = errors.New("bounce record unavailable")
 	errVerifyBounce    = errors.New("could not verify delivery for this recipient")
 )
@@ -94,13 +96,24 @@ func (c *Client) replySuppression(ctx context.Context, address string) (*replySu
 	return &match, nil
 }
 
+func (s *replySuppression) blockedError() error {
+	switch s.SuppressionReason {
+	case "SpamComplaint":
+		return ErrReplyComplaint
+	case "ManualSuppression":
+		return ErrReplyManual
+	default:
+		return ErrReplySuppressed
+	}
+}
+
 func (c *Client) VerifyReplyAddress(ctx context.Context, address string) error {
 	suppression, err := c.replySuppression(ctx, address)
 	if err != nil {
 		return err
 	}
 	if suppression != nil {
-		return ErrReplySuppressed
+		return suppression.blockedError()
 	}
 	return nil
 }
@@ -114,10 +127,10 @@ type ReplyBounce struct {
 }
 
 type postmarkBounce struct {
-	ID, ServerID                          json.Number
-	MessageID, Email, MessageStream, Type string
-	Inactive                              *bool
-	CanActivate                           bool
+	ID, ServerID                                     json.Number
+	MessageID, Email, MessageStream, Type, BouncedAt string
+	Inactive                                         *bool
+	CanActivate                                      bool
 }
 
 func (b postmarkBounce) matches(target ReplyBounce, address string) bool {
@@ -126,9 +139,52 @@ func (b postmarkBounce) matches(target ReplyBounce, address string) bool {
 		b.Type == "HardBounce" && b.Inactive != nil
 }
 
+// RecoverInactiveReplyAddress handles a Postmark rejection without a linked
+// webhook. An address alone never authorizes a write. Match the live bounce
+// to the suppression and require the caller to verify its outbound log.
+func (c *Client) RecoverInactiveReplyAddress(ctx context.Context, address string, beforeWrite func(ReplyBounce) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	suppression, err := c.replySuppression(ctx, address)
+	if err != nil || suppression == nil {
+		return err
+	}
+	created, err := time.Parse(time.RFC3339Nano, suppression.CreatedAt)
+	if suppression.SuppressionReason != "HardBounce" || suppression.Origin != "Recipient" || beforeWrite == nil || err != nil {
+		return suppression.blockedError()
+	}
+	var result struct {
+		TotalCount, ErrorCode int
+		Bounces               []postmarkBounce
+	}
+	path := "/bounces?type=HardBounce&inactive=true&count=2&offset=0&messagestream=" + ReplyStream + "&emailFilter=" + url.QueryEscape(address)
+	if err := c.recoveryRequest(ctx, http.MethodGet, path, nil, &result); err != nil || result.ErrorCode != 0 || result.Bounces == nil {
+		return errVerifyBounce
+	}
+	if result.TotalCount != 1 || len(result.Bounces) != 1 {
+		return ErrReplySuppressed
+	}
+	b := result.Bounces[0]
+	bounced, err := time.Parse(time.RFC3339Nano, b.BouncedAt)
+	id, idErr := b.ID.Int64()
+	server, serverErr := b.ServerID.Int64()
+	target := ReplyBounce{ID: id, ServerID: server, MessageID: b.MessageID, Stream: ReplyStream}
+	if err != nil || idErr != nil || serverErr != nil || created.Unix() != bounced.Unix() ||
+		!b.matches(target, address) || !*b.Inactive || !b.CanActivate {
+		return ErrReplySuppressed
+	}
+	// Recheck the suppression and the exact bounce by ID before activating.
+	// No archived fallback without a retained, linked receipt.
+	return c.recoverReplyAddress(ctx, address, &target, suppression, func() error { return beforeWrite(target) })
+}
+
 // RecoverReplyAddress reconciles an already-active recipient without a write.
 // A provider change also requires a trusted receipt and a fresh local guard.
 func (c *Client) RecoverReplyAddress(ctx context.Context, address string, target *ReplyBounce, beforeWrite func() error) error {
+	return c.recoverReplyAddress(ctx, address, target, nil, beforeWrite)
+}
+
+func (c *Client) recoverReplyAddress(ctx context.Context, address string, target *ReplyBounce, expected *replySuppression, beforeWrite func() error) error {
 	// Bound the entire provider sequence below the two-minute recovery claim.
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -136,10 +192,11 @@ func (c *Client) RecoverReplyAddress(ctx context.Context, address string, target
 	if err != nil || suppression == nil {
 		return err
 	}
-	if suppression.SuppressionReason != "HardBounce" || (suppression.Origin != "" && suppression.Origin != "Recipient") ||
+	if (expected != nil && *expected != *suppression) ||
+		suppression.SuppressionReason != "HardBounce" || (suppression.Origin != "" && suppression.Origin != "Recipient") ||
 		target == nil || beforeWrite == nil ||
 		target.ID <= 0 || target.ServerID <= 0 || target.MessageID == "" || target.Stream != ReplyStream {
-		return ErrReplySuppressed
+		return suppression.blockedError()
 	}
 	path := fmt.Sprintf("/bounces/%d", target.ID)
 	var b postmarkBounce

@@ -16,6 +16,7 @@ const harness = vi.hoisted(() => ({
   route: { search: {} } as ConversationRoute,
   lookups: new Map<string, { data?: unknown; error?: Error }>(),
   scopes: { data: undefined as unknown, isFetched: false },
+  health: { paused: false, can_review: false },
   navigate: vi.fn(),
   mailboxes: vi.fn(),
   newDialog: vi.fn(),
@@ -30,6 +31,11 @@ vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: '/w/acme/support', search: harness.route.search, hash: harness.route.hash }),
   useSearch: () => harness.route.search,
   useParams: () => ({ conversationId: harness.route.conversationId }),
+}))
+
+vi.mock('../emailHealth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../emailHealth')>(),
+  useEmailHealth: () => ({ data: harness.health }),
 }))
 
 vi.mock('@/hooks/queries/useSupport', () => ({
@@ -89,7 +95,18 @@ describe('SupportInboxLayout routed conversation context', () => {
     render()
   }
 
+  it('keeps the inbox open while email is paused and clears the banner on recovery', () => {
+    harness.health = { paused: true, can_review: false }
+    render()
+    expect(container.textContent).toContain('Outgoing email temporarily paused')
+    expect(container.querySelector('[data-testid="list"]')).toBeTruthy()
+    harness.health = { paused: false, can_review: false }
+    render()
+    expect(container.textContent).not.toContain('Outgoing email temporarily paused')
+  })
+
   beforeEach(() => {
+    harness.health = { paused: false, can_review: false }
     harness.route = { conversationId: undefined, search: {} }
     harness.lookups.clear()
     harness.scopes = selectable

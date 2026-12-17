@@ -38,7 +38,7 @@ export function DeliveryProvider({ workspaceId, id, children }: DeliveryScope & 
 }
 const actionClass =
   'shrink-0 text-xs font-medium text-blue-700 underline-offset-2 hover:underline focus-visible:underline dark:text-blue-300';
-function Hint({ label, children }: { label: string; children: ReactNode }) {
+function Hint({ label, name, children }: { label: string; name?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
@@ -46,26 +46,51 @@ function Hint({ label, children }: { label: string; children: ReactNode }) {
         <button
           type="button"
           className="inline-flex shrink-0 items-center text-xs underline-offset-2 focus-visible:underline"
-          aria-label={label}
-          onClick={() => setOpen(true)}
+          aria-label={name ?? label}
+          onClick={(event) => {
+            // Radix normally dismisses on click. Keep the explanation open on tap.
+            event.preventDefault();
+            setOpen(true);
+          }}
         >
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-64">{label}</TooltipContent>
+      <TooltipContent className="max-w-64 whitespace-pre-line">{label}</TooltipContent>
     </Tooltip>
   );
 }
+
+function deliveryContact() {
+  return defaultSupportWidgetKey ? 'Contact Helpin Support.' : 'Contact your server administrator.';
+}
+
+function inactiveAddressHint() {
+  return `${deliveryReason('inactive')}. ${deliveryContact()}`;
+}
+
+function blockExplanation(state: EmailAddressState) {
+  switch (state.reason) {
+    case 'hard_bounce':
+      return state.admin_only
+        ? `${repeatedBounceLabel(state)} · Admin only`
+        : 'An earlier email couldn’t be delivered (hard bounce).';
+    case 'inactive':
+      if (state.admin_only)
+        return `${deliveryReason('inactive')}. ${repeatedBounceLabel(state)} · Admin only`;
+      if (state.can_unblock) return `${deliveryReason('inactive')}. Select Unblock email to check again.`;
+      return state.unblock_disabled_reason ? deliveryReason('inactive') + '.' : inactiveAddressHint();
+    case 'legacy':
+      return `We can’t verify why delivery stopped. ${deliveryContact()}`;
+    default:
+      return state.reason ? deliveryReason(state.reason) + '.' : '';
+  }
+}
+
 export function EmailWarning({ state }: { state?: EmailAddressState }) {
   if (!state?.blocked) return null;
-  const label = [
-    'Email blocked',
-    state.reason && deliveryReason(state.reason),
-    state.at && formatTimestamp(state.at),
-    state.admin_only && 'Admin only',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const status = state.at ? 'Email blocked · ' + formatTimestamp(state.at) : 'Email blocked';
+  const label = [status, blockExplanation(state)].filter(Boolean).join('\n');
   return (
     <Hint label={label}>
       <AlertCircleIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
@@ -74,10 +99,51 @@ export function EmailWarning({ state }: { state?: EmailAddressState }) {
 }
 
 function repeatedBounceLabel(state: EmailAddressState) {
-  return state.bounce_count > 1 ? `${state.bounce_count} hard bounces` : 'Repeated hard bounce';
+  if (state.bounce_count > 1) return `${state.bounce_count} hard bounces`;
+  return state.reason === 'inactive' ? 'Repeated delivery block' : 'Repeated hard bounce';
 }
 
-class DeliveryCheckError extends Error {}
+function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
+  const contact = deliveryContact();
+  // Older servers only return the block type and the repeated-bounce flag.
+  const reason = state.unblock_disabled_reason ?? (state.admin_only ? 'admin_required' : state.reason);
+  switch (reason) {
+    case 'repeat_limit':
+      return 'Three hard bounces in 30 days. Unblocking is temporarily disabled.';
+    case 'admin_required':
+      return `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`;
+    case 'edit_required':
+      return `Ask a workspace admin for edit access in ${scope.crm ? 'CRM' : 'Support'}.`;
+    case 'unsubscribed':
+      return 'The customer opted out of email replies.';
+    case 'spam':
+      return 'You can’t unblock email while this conversation is marked as spam.';
+    case 'unconfirmed_recipient':
+      return 'Confirm the primary recipient before unblocking email.';
+    case 'manual':
+      return `This address was blocked manually in Postmark. ${contact}`;
+    case 'complaint':
+      return 'A spam complaint prevents unblocking this address.';
+    case 'inactive':
+      return inactiveAddressHint();
+    case 'not_configured':
+      return `Postmark isn’t configured for email replies. ${contact}`;
+    case 'legacy':
+    case 'unverified':
+      return `We can’t verify this block. ${contact}`;
+    default:
+      return `This email can’t be unblocked here. ${contact}`;
+  }
+}
+
+class DeliveryCheckError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 function RecoveryHelp({ onClose }: { onClose: () => void }) {
   if (!defaultSupportWidgetKey) return <span>Contact your server administrator.</span>;
@@ -148,9 +214,12 @@ export function EmailRecovery({
       if (
         unblock &&
         result.error &&
-        (result.code === 'email_provider_suppressed' || result.code === 'email_provider_check_failed')
+        (result.code === 'email_provider_suppressed' ||
+          result.code === 'email_provider_check_failed' ||
+          result.code === 'postmark_manual_block' ||
+          result.code === 'postmark_spam_complaint')
       ) {
-        throw new DeliveryCheckError(result.error);
+        throw new DeliveryCheckError(result.error, result.code);
       }
       return unwrap(result);
     },
@@ -165,19 +234,14 @@ export function EmailRecovery({
   });
   if (unblock && !state.can_unblock)
     return (
-      <Hint
-        label={
-          state.admin_only
-            ? `Admin only · ${repeatedBounceLabel(state)}. Ask a workspace admin to check delivery.`
-            : ['manual', 'complaint'].includes(state.reason ?? '')
-              ? 'This restriction cannot be lifted here.'
-              : 'Delivery verification or additional permission is required.'
-        }
-      >
+      <Hint name="Unblock email unavailable" label={unblockHint(state, scope)}>
         <span className="cursor-help text-muted-foreground">Unblock email</span>
       </Hint>
     );
   if (!unblock && (!messageId || (unsent ? !original?.can_send : !recipient?.can_resend))) return null;
+  const deliveryError = unblock && mutation.error instanceof DeliveryCheckError ? mutation.error : null;
+  const complaint = deliveryError?.code === 'postmark_spam_complaint';
+  const review = complaint || deliveryError?.code === 'postmark_manual_block';
   const note = scope.crm
     ? 'Unblocking won’t send any emails.'
     : origin === 'draft'
@@ -203,28 +267,30 @@ export function EmailRecovery({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{action}?</DialogTitle>
+            <DialogTitle>{review ? 'Email still blocked' : `${action}?`}</DialogTitle>
             <DialogDescription className="break-words">
-              {unblock
-                ? note
-                : unsent
-                  ? 'Send this email to the original recipients.'
-                  : 'Only this recipient will get a copy.'}
+              {review
+                ? address
+                : unblock
+                  ? `We’ll check with Postmark first. ${note}`
+                  : unsent
+                    ? 'Send this email to the original recipients.'
+                    : 'Only this recipient will get a copy.'}
             </DialogDescription>
           </DialogHeader>
-          {address && <div className="break-all text-sm font-medium">{address}</div>}
+          {address && !review && <div className="break-all text-sm font-medium">{address}</div>}
           {!unblock &&
             original?.recipients?.map((a) => (
               <div key={a} className="break-all text-sm font-medium">
                 {a}
               </div>
             ))}
-          {unblock && state.admin_only && (
+          {unblock && state.admin_only && !review && (
             <p className="text-xs text-amber-700 dark:text-amber-400">
               {repeatedBounceLabel(state)} · Admin only
             </p>
           )}
-          {unblock && (
+          {unblock && !review && (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -239,7 +305,7 @@ export function EmailRecovery({
           {expected === token && mutation.isError && (
             <p role="alert" className="text-sm text-destructive">
               {mutation.error.message}{' '}
-              {unblock && mutation.error instanceof DeliveryCheckError && (
+              {deliveryError && !complaint && deliveryError.code !== 'email_provider_check_failed' && (
                 <RecoveryHelp
                   onClose={() => {
                     setOpen(false);
@@ -251,18 +317,20 @@ export function EmailRecovery({
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setOpen(false)}>
-              Cancel
+              {review ? 'Close' : 'Cancel'}
             </Button>
-            <Button
-              disabled={mutation.isPending || (unblock && !verified) || expected !== token}
-              onClick={() => mutation.mutate()}
-            >
-              {unblock && mutation.isPending
-                ? 'Unblocking…'
-                : unblock && mutation.isError
-                  ? 'Try again'
-                  : action}
-            </Button>
+            {!review && (
+              <Button
+                disabled={mutation.isPending || (unblock && !verified) || expected !== token}
+                onClick={() => mutation.mutate()}
+              >
+                {unblock && mutation.isPending
+                  ? 'Unblocking…'
+                  : unblock && mutation.isError
+                    ? 'Try again'
+                    : action}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

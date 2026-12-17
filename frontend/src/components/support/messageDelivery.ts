@@ -34,7 +34,11 @@ function emailDelivery(message: SupportMessage, receipt?: SupportReceiptStatus):
     /* Legacy messages may not have valid metadata. */
   }
   const status = message.email_delivery_status || metadata.email_delivery_status;
-  const error = message.email_delivery_error || metadata.email_delivery_error;
+  const rawError = message.email_delivery_error || metadata.email_delivery_error;
+  const error =
+    rawError === 'The provider blocked email delivery. Review the recipients.'
+      ? 'Postmark blocked email delivery. Review the recipients.'
+      : rawError;
   const email = (state: DeliveryState, label: string): ChannelDelivery => ({
     channel: 'email',
     state,

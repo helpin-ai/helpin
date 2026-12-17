@@ -24,6 +24,18 @@ export type EmailAddressState = {
   history?: DeliveryEvent[];
   admin_only: boolean;
   can_unblock: boolean;
+  unblock_disabled_reason?:
+    | 'repeat_limit'
+    | 'admin_required'
+    | 'edit_required'
+    | 'unsubscribed'
+    | 'spam'
+    | 'unconfirmed_recipient'
+    | 'manual'
+    | 'complaint'
+    | 'inactive'
+    | 'unverified'
+    | 'not_configured';
 };
 export type EmailRecipient = {
   address: string;
@@ -67,10 +79,10 @@ export const lookupAddress = (view: DeliveryView | undefined, address?: string |
   view?.addresses?.[address?.trim().toLowerCase() ?? ''];
 const reasons: Record<string, string> = {
   hard_bounce: 'Hard bounce',
-  soft_bounce: 'Temporary bounce',
-  complaint: 'Spam complaint',
-  inactive: 'Provider block',
-  manual: 'Manual block',
-  legacy: 'Delivery blocked',
+  soft_bounce: 'Temporary delivery failure',
+  complaint: 'An email was reported as spam',
+  inactive: 'Postmark blocked delivery to this address',
+  manual: 'Delivery was turned off manually',
+  legacy: 'Reason unavailable',
 };
-export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Email blocked';
+export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Reason unavailable';

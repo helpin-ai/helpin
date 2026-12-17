@@ -109,6 +109,10 @@ func (h *SupportInboxHandler) RetrySupportSend(w http.ResponseWriter, r *http.Re
 func writeDeliveryConflict(w http.ResponseWriter, err error) bool {
 	code, reason := "", ""
 	switch {
+	case errors.Is(err, service.ErrEmailSendingPaused):
+		code, reason = "email_sending_paused", service.ErrEmailSendingPaused.Error()
+	case errors.Is(err, service.ErrEmailThrottled):
+		code, reason = "email_throttled", service.ErrEmailThrottled.Error()
 	case errors.Is(err, service.ErrEmailRecipientBlocked):
 		code, reason = "email_recipient_blocked", "A selected email address is blocked."
 	case errors.Is(err, service.ErrEmailAudienceChanged):

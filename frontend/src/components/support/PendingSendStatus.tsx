@@ -1,3 +1,4 @@
+import { useEmailPaused } from './emailHealth';
 import { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { EmailRecovery } from './emailDeliveryHistory';
@@ -16,6 +17,7 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
   const view = useThreadDelivery();
   const scope = { workspaceId: message.workspace_id, id: message.conversation_id };
   const reason = message.pending_failure;
+  const paused = useEmailPaused();
   const email =
     reason === 'recipient_blocked' ||
     ['email_only', 'chat_and_email'].includes(message.pending_request?.delivery_mode ?? '');
@@ -35,6 +37,8 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
   const description =
     (
       {
+        email_sending_paused: 'Email sending was paused when you tried to send.',
+        email_throttled: 'Too many new email recipients. Try again in a minute.',
         recipient_blocked: 'A recipient was blocked when you tried to send.',
         audience_changed: 'Recipients changed. Edit this message to review them.',
         translation: 'Translation failed.',
@@ -43,6 +47,7 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
       } as Record<string, string>
     )[reason ?? ''] ?? 'This message could not be sent.';
   const retry =
+    !(paused && email) &&
     !blocked.length &&
     !['audience_changed', 'access'].includes(reason ?? '') &&
     (!!view || reason !== 'recipient_blocked');

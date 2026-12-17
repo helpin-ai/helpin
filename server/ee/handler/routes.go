@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	eeservice "github.com/helpin-ai/helpin/server/ee/service"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/router"
 )
@@ -89,6 +90,7 @@ func (h *Routes) RegisterAdmin(r chi.Router, shared router.AdminSharedRoutes) bo
 			})
 			r.With(perm(PermAdminEmailOpsWrite)).Post("/inbound-emails/{id}/recover", ops.RecoverInbound(shared.RecoverInbound))
 			r.With(perm(PermAdminEmailOpsWrite), RequireRecentAuth).Post("/webhook-events/{id}/reactivate", ops.ReactivateBounce(shared.ReactivateBounce))
+			r.With(perm(PermAdminEmailOpsWrite), RequireRecentAuth).Post("/email-pauses/{id}/restore", ops.auditedEmailAction(shared.RestoreEmailSending, eeservice.AdminActionEmailRestore))
 		})
 	})
 	return true

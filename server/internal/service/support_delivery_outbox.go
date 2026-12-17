@@ -108,6 +108,9 @@ func explicitDeliveryMetadata(msg model.SupportMessage) supportExplicitDeliveryM
 	if err := json.Unmarshal([]byte(msg.Metadata), &meta); err != nil {
 		return supportExplicitDeliveryMetadata{}
 	}
+	if meta.Error == legacyPostmarkBlockedMessage {
+		meta.Error = postmarkBlockedMessage
+	}
 	return meta
 }
 

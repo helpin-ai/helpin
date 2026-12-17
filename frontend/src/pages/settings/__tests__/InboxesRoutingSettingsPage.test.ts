@@ -10,6 +10,7 @@ describe('InboxesRoutingSettingsPage tabs', () => {
       'Email Forwarding',
       'Sender Addresses',
       'Inbox aliases',
+      'Email delivery',
     ]);
   });
 
@@ -21,6 +22,7 @@ describe('InboxesRoutingSettingsPage tabs', () => {
     expect(normalizeInboxesRoutingTab('email')).toBe('email');
     expect(normalizeInboxesRoutingTab('senders')).toBe('senders');
     expect(normalizeInboxesRoutingTab('aliases')).toBe('aliases');
+    expect(normalizeInboxesRoutingTab('delivery')).toBe('delivery');
     expect(normalizeInboxesRoutingTab('unknown')).toBe('inboxes');
     expect(normalizeInboxesRoutingTab(undefined)).toBe('inboxes');
   });

@@ -3,7 +3,7 @@ import { act } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const api = vi.hoisted(() => ({ reactivateBounce: vi.fn(), webhookEvent: vi.fn() }))
+const api = vi.hoisted(() => ({ reactivateBounce: vi.fn(), webhookEvent: vi.fn(), emailPauses: vi.fn(), restoreEmail: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ history: { push: vi.fn() } }) }))
 vi.mock('../lib/adminApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/adminApi')>()
@@ -11,7 +11,7 @@ vi.mock('../lib/adminApi', async (importOriginal) => {
 })
 
 import { adminKeys } from '../hooks/useAdmin'
-import { WebhookEventDetailPage } from '../pages/EmailOpsPages'
+import { EmailDiagnosticsPage, WebhookEventDetailPage } from '../pages/EmailOpsPages'
 import { button, flush, render, typeInto } from './testUtils'
 
 const event = { id: 'b1', provider: 'postmark', event_type: 'bounce', raw_payload: '{}' }
@@ -66,4 +66,31 @@ describe('Postmark reactivation', () => {
     expect(api.webhookEvent).toHaveBeenCalledWith(event.id)
     view.unmount()
   })
+})
+
+it('requires email operations write access and a reason to restore a specific pause', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(adminKeys.me(), { permissions: ['admin.email_ops.read'] })
+  client.setQueryData(adminKeys.emailDiagnostics(), { config: {}, recent_emails: [], recent_webhooks: [] })
+  client.setQueryData(adminKeys.emailPauses(), [
+    { id: 'pause-1', workspace_name: 'Acme', created_at: '2026-12-17T10:00:00Z', reason: 'burst', burst: 5 },
+  ])
+  const view = render(<QueryClientProvider client={client}><EmailDiagnosticsPage /></QueryClientProvider>)
+  try {
+    expect(document.body.textContent).toContain('5 hard bounces in 10 minutes')
+    expect(button('Restore sending')).toBeUndefined()
+    act(() => { client.setQueryData(adminKeys.me(), { permissions: ['admin.email_ops.write'] }) })
+    await flush()
+    act(() => button('Restore sending')!.click())
+    expect(document.body.textContent).toContain('Blocked addresses stay blocked')
+    const confirm = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')
+    expect(confirm()?.disabled).toBe(true)
+    api.restoreEmail.mockResolvedValue({ status: 'restored' })
+    api.emailPauses.mockResolvedValue([])
+    typeInto(document.body.querySelector('textarea'), 'Checked sender history')
+    await act(async () => { confirm()!.click() })
+    await flush()
+    expect(api.restoreEmail).toHaveBeenCalledWith('pause-1', 'Checked sender history')
+    expect(api.emailPauses).toHaveBeenCalledOnce()
+  } finally { view.unmount() }
 })

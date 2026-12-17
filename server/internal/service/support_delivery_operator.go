@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,21 @@ func (s *EmailFallbackService) workspaceBounce(ctx context.Context, b model.Supp
 		}
 	}
 	return nil, nil
+}
+
+// A live Postmark record can fill a missing webhook only for a message
+// actually sent to this address by the same workspace.
+func (s *EmailFallbackService) matchesInactiveBounce(ctx context.Context, block model.SupportDeliveryEvent, bounce email.ReplyBounce) bool {
+	if s.emailLogRepo == nil || s.convRepo == nil || !postmarkInactive(block) {
+		return false
+	}
+	log, err := s.emailLogRepo.GetByPostmarkMessageID(ctx, bounce.MessageID)
+	if err != nil || log == nil || log.WorkspaceID != block.WorkspaceID || log.Direction != "outbound" ||
+		len(log.MessageIDs) == 0 || !slices.Contains(logAudience(log), block.Address) {
+		return false
+	}
+	conv, err := s.findConversationByID(ctx, log.ConversationID)
+	return err == nil && conv != nil && conv.WorkspaceID == block.WorkspaceID && conv.AnonymizedAt == nil && conversationEmailRestriction(conv) == ""
 }
 
 // Only offer an operator action for a linked, current hard bounce. This is a

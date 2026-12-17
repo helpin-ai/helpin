@@ -51,6 +51,12 @@ func (p *NotificationAccessPolicy) CanReceive(ctx context.Context, userID string
 		module = model.ModuleCRM
 	case "doc", "document":
 		module = model.ModuleDocs
+	case emailHealthEntity:
+		module = model.ModuleSupport
+		if (actor.Role != model.RoleAdmin && actor.Role != model.RoleOwner) || !p.authz.Can(actor, authorization.PermSupportAdmin) {
+			return false, nil
+		}
+		return p.authz.CanAccessModule(ctx, actor, module)
 	case "helpcenter_config":
 		// Custom domain alerts go to people who manage the help center.
 		module = model.ModuleDocs

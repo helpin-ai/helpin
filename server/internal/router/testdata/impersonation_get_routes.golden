@@ -5,6 +5,7 @@
 /agent-runtime/cli.json
 /api/admin/email-diagnostics
 /api/admin/email-diagnostics/conversations/{conversationID}
+/api/admin/email-pauses
 /api/admin/email-queue
 /api/admin/inbound-emails
 /api/admin/inbound-emails/{id}
@@ -452,6 +453,8 @@
 /api/support/inbox/conversations/{id}/translation/sends
 /api/support/inbox/conversations/{id}/visitor-context
 /api/support/inbox/email-aliases
+/api/support/inbox/email-health
+/api/support/inbox/email-health/details
 /api/support/inbox/email-routes
 /api/support/inbox/email-sender-domains
 /api/support/inbox/email-senders

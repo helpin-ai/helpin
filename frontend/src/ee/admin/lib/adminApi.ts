@@ -393,7 +393,21 @@ function query(params: Record<string, string | undefined>): string {
 
 const enc = encodeURIComponent
 
+export type EmailPause = {
+  id: string
+  workspace_id: string
+  workspace_name: string
+  reason: 'burst' | 'rate'
+  created_at: string
+  burst: number
+  sent: number
+  bounced: number
+}
+
 export const adminApi = {
+  emailPauses: () => adminRequest<EmailPause[]>('GET', '/email-pauses'),
+  restoreEmail: (id: string, reason: string) =>
+    adminRequest<{ status: string }>('POST', `/email-pauses/${enc(id)}/restore`, { reason }),
   me: () => adminRequest<AdminMe>('GET', '/me'),
   signIn: (email: string, password: string, totpCode: string) =>
     adminRequest<AdminMe>('POST', '/auth/signin', { email, password, totp_code: totpCode }),

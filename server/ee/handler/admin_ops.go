@@ -57,7 +57,9 @@ func (h *AdminOpsHandler) auditedEmailAction(shared http.HandlerFunc, action str
 			return
 		}
 		id := chi.URLParam(r, "id")
-		if action == eeservice.AdminActionBounceReactivate {
+		if action == eeservice.AdminActionEmailRestore {
+			err = h.directory.RecordAction(r.Context(), actorFrom(r), action, "email_pause", id, req.Reason, nil)
+		} else if action == eeservice.AdminActionBounceReactivate {
 			err = h.directory.RecordAction(r.Context(), actorFrom(r), action, "email_webhook", id, req.Reason, nil)
 		} else {
 			err = h.directory.RecordInboundRecovery(r.Context(), actorFrom(r), id, req.ConversationID, req.Reason)

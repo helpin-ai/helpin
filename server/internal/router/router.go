@@ -698,6 +698,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 			r.Use(middleware.AdminAuditLogger(jwtManager))
 			shared := AdminSharedRoutes{
 				EmailOpsRead: func(r chi.Router) {
+					r.Get("/email-pauses", h.AdminWebhookEvent.PausedEmails)
 					r.Get("/webhook-events", h.AdminWebhookEvent.List)
 					r.Get("/webhook-events/{id}", h.AdminWebhookEvent.GetByID)
 					r.Get("/email-queue", h.AdminEmailQueue.List)
@@ -708,8 +709,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
 					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
 				},
-				RecoverInbound:   h.AdminEmailQueue.RecoverInbound,
-				ReactivateBounce: h.AdminWebhookEvent.ReactivateBounce,
+				RecoverInbound:      h.AdminEmailQueue.RecoverInbound,
+				ReactivateBounce:    h.AdminWebhookEvent.ReactivateBounce,
+				RestoreEmailSending: h.AdminWebhookEvent.RestoreEmailSending,
 				Playground: func(r chi.Router) {
 					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
 						if guard != nil {
@@ -745,6 +747,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				shared.EmailOpsRead(r)
 				r.Post("/inbound-emails/{id}/recover", shared.RecoverInbound)
 				r.Post("/webhook-events/{id}/reactivate", shared.ReactivateBounce)
+				r.Post("/email-pauses/{id}/restore", shared.RestoreEmailSending)
 			})
 		})
 
@@ -1298,6 +1301,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-aliases", h.SupportInbox.SaveInboxAlias)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Put("/inbox/email-aliases/{aliasId}", h.SupportInbox.SaveInboxAlias)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Delete("/inbox/email-aliases/{aliasId}", h.SupportInbox.DeleteInboxAlias)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/email-health", h.SupportInbox.EmailHealth(false))
+				r.With(requirePerm(authorization.PermSupportAdmin)).Get("/inbox/email-health/details", h.SupportInbox.EmailHealth(true))
 				r.With(requirePerm(authorization.PermSupportAdmin)).Get("/inbox/email-routes", h.SupportInbox.ListEmailRoutes)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-routes", h.SupportInbox.CreateEmailRoute)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-routes/{routeId}/send-test", h.SupportInbox.SendEmailRouteTest)
