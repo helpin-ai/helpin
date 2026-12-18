@@ -167,7 +167,7 @@ export function ReplyTableMenu({ editor }: { editor: Editor }) {
 }
 
 /** A plain tool button that keeps the editor selection while clicked. */
-export function ReplyToolButton({ label, active = false, onClick, children }: {
+function ReplyToolButton({ label, active = false, onClick, children }: {
   label: string;
   active?: boolean;
   onClick: () => void;
