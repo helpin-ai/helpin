@@ -72,18 +72,21 @@ func supportSLACompanyKey(company *repository.SupportSLACompany) string {
 	return "company:" + company.ID + "|tier:" + supportSLACompanyTier(company)
 }
 
-// supportSLAWaitingOnCustomer mirrors the inbox's Waiting rule: the status
-// says so, or a teammate replied last and the customer has not answered.
-func supportSLAWaitingOnCustomer(conversation model.SupportConversation) bool {
-	if conversation.SnoozedUntil != nil {
-		return true
+// An automatic reminder neither answers the customer nor undoes a teammate's
+// answer. Examine the most recent human exchange in the public timeline.
+func supportSLAWaitingOnCustomer(conversation model.SupportConversation, replies []supportSLAReply) bool {
+	if conversation.Status != model.SupportConversationStatusWaitingOnCustomer || conversation.CustomerAwaitingResponse {
+		return false
 	}
-	if conversation.Status == model.SupportConversationStatusWaitingOnCustomer {
-		return true
+	for i := len(replies) - 1; i >= 0; i-- {
+		switch replies[i].SenderType {
+		case "user":
+			return true
+		case "customer":
+			return false
+		}
 	}
-	return conversation.Status == model.SupportConversationStatusOpen &&
-		conversation.LastPublicSenderType != nil && *conversation.LastPublicSenderType == "user" &&
-		!conversation.CustomerAwaitingResponse
+	return false
 }
 
 func minutesDuration(minutes *int) time.Duration {
@@ -229,7 +232,8 @@ func evaluateSupportSLA(in supportSLAInput) supportSLAEvaluation {
 		keepSupportSLANextResponse(&record, previous)
 	}
 	if targets.ResolutionMinutes != nil {
-		state.resolution(&record, previous, conversation, targets, minutesDuration(targets.ResolutionMinutes))
+		pauseForCustomer := targets.PauseWhileWaiting && supportSLAWaitingOnCustomer(conversation, sorted)
+		state.resolution(&record, previous, conversation, pauseForCustomer, minutesDuration(targets.ResolutionMinutes))
 	} else {
 		keepSupportSLAResolution(&record, previous)
 	}
@@ -532,9 +536,9 @@ func (st *supportSLAEvalState) breachedNowFor(due time.Time, alreadyMissed bool)
 }
 
 // resolution: from creation (or the handoff) to the first resolution,
-// optionally excluding time spent waiting on the customer or snoozed. The
+// optionally excluding explicit waits for a customer response. The
 // first resolution is final; reopening keeps its result.
-func (st *supportSLAEvalState) resolution(record, previous *model.SupportConversationSLARecord, conversation model.SupportConversation, targets supportSLATargets, target time.Duration) {
+func (st *supportSLAEvalState) resolution(record, previous *model.SupportConversationSLARecord, conversation model.SupportConversation, pauseForCustomer bool, target time.Duration) {
 	if previous.ResolutionAchievedAt != nil {
 		record.ResolutionState = previous.ResolutionState
 		record.ResolutionDueAt = previous.ResolutionDueAt
@@ -551,7 +555,7 @@ func (st *supportSLAEvalState) resolution(record, previous *model.SupportConvers
 		return
 	}
 	pausedSeconds, pausedSince := previous.PausedSeconds, previous.PausedSince
-	pausedNow := !st.closed && ((targets.PauseWhileWaiting && supportSLAWaitingOnCustomer(conversation)) || st.aiHolding)
+	pausedNow := !st.closed && (pauseForCustomer || st.aiHolding)
 	if pausedSince != nil && !pausedNow {
 		end := st.now
 		if st.closed && st.closeTime.Before(st.now) {

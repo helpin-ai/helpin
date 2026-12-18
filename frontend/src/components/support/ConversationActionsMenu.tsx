@@ -71,6 +71,8 @@ interface ConversationActionsMenuProps {
   workspaceId: string;
   conversation: SupportConversation;
   moveOptions?: ConversationActionMoveOption[];
+  /** List rows have no dedicated snooze button. */
+  showSnooze?: boolean;
   trigger: ReactNode;
   align?: 'start' | 'center' | 'end';
   open?: boolean;
@@ -92,6 +94,7 @@ export function ConversationActionsMenu({
   workspaceId,
   conversation,
   moveOptions = [],
+  showSnooze = false,
   trigger,
   align = 'end',
   open,
@@ -108,7 +111,7 @@ export function ConversationActionsMenu({
     enabled: open ?? menuOpen,
   });
   const [mergeOpen, setMergeOpen] = useState(false);
-  const { data: mergeAccess } = useWorkspaceAccess(workspaceId);
+  const { data: access } = useWorkspaceAccess(workspaceId);
   const [translationOpen, setTranslationOpen] = useState(false);
   const aiControl = useSupportAIControl(conversation);
   const markConversationRead = useMarkConversationRead(workspaceId);
@@ -120,7 +123,7 @@ export function ConversationActionsMenu({
   const updatePriority = useUpdateConversationPriority(workspaceId);
   const snooze = useSnoozeConversation(workspaceId);
   const unsnooze = useUnsnoozeConversation(workspaceId);
-  const canSnooze = !conversation.merged_into_id && conversation.status !== 'resolved' && conversation.status !== 'spam';
+  const canSnooze = showSnooze && access?.permissions.includes('support.edit') && !conversation.merged_into_id && conversation.status !== 'resolved' && conversation.status !== 'spam';
   const aiHandling = !['resolved', 'spam'].includes(conversation.status) && isAIActiveConversation(conversation);
   const availableMoveOptions = moveOptions.filter((option) =>
     option.id !== (conversation.mailbox_id ?? 'shared') || (option.id === 'shared' && aiHandling),
@@ -313,7 +316,7 @@ export function ConversationActionsMenu({
             {canSnooze && (conversation.snoozed_until ? (
               <DropdownMenuItem className={itemClassName} disabled={unsnooze.isPending} onClick={() => unsnooze.mutate({ conversationId: conversation.id })}>
                 <Clock01Icon className={iconClassName} />
-                Wake from snooze
+                Unsnooze
               </DropdownMenuItem>
             ) : (
               <SnoozeSubmenu
@@ -321,7 +324,7 @@ export function ConversationActionsMenu({
                 onSnooze={(until) => snooze.mutate({ conversationId: conversation.id, until })}
               />
             ))}
-            {mergeAccess?.permissions.includes('support.merge') && !conversation.merged_into_id && !conversation.anonymized_at && (
+            {access?.permissions.includes('support.merge') && !conversation.merged_into_id && !conversation.anonymized_at && (
               <DropdownMenuItem onSelect={() => setMergeOpen(true)} className={itemClassName}>
                 <Link01Icon className={iconClassName} />
                 Merge into…

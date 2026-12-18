@@ -1,4 +1,4 @@
-import { isMacPlatform } from '@/lib/keyboardShortcuts'
+import { isMacPlatform, isShortcutBlockedTarget } from '@/lib/keyboardShortcuts'
 
 /** Inbox keyboard shortcuts, dispatched to the components that own each action. */
 export type SupportShortcutAction =
@@ -11,7 +11,7 @@ export type SupportShortcutAction =
   | 'tags'
   | 'reply'
   | 'note'
-  | 'cheatsheet'
+  | 'waiting'
 
 export const SUPPORT_SHORTCUT_EVENT = 'support:shortcut'
 
@@ -33,11 +33,11 @@ export const SUPPORT_SHORTCUTS: { key: string; withCommand?: boolean; action: Su
   { key: 'r', action: 'reply', label: 'Reply' },
   { key: 'n', action: 'note', label: 'Write an internal note' },
   { key: 'e', withCommand: true, action: 'resolve', label: 'Resolve' },
-  { key: 'z', action: 'snooze', label: 'Snooze' },
+  { key: 'z', action: 'snooze', label: 'Open snooze options' },
+  { key: 'w', action: 'waiting', label: 'Open waiting options' },
   { key: 'a', action: 'assign', label: 'Assign' },
   { key: 'p', action: 'priority', label: 'Set priority' },
   { key: 't', action: 'tags', label: 'Add or remove tags' },
-  { key: '?', action: 'cheatsheet', label: 'Show keyboard shortcuts' },
 ]
 
 const ACTIONS_BY_KEY = new Map(SUPPORT_SHORTCUTS.filter((shortcut) => !shortcut.withCommand).map((shortcut) => [shortcut.key, shortcut.action]))
@@ -50,14 +50,6 @@ export function supportShortcutLabel(action: SupportShortcutAction, isMac = isMa
   const key = shortcut.key.toUpperCase()
   if (!shortcut.withCommand) return key
   return isMac ? `⌘${key}` : `Ctrl+${key}`
-}
-
-/** Whether focus is somewhere keys type text or drive a widget. */
-export function isShortcutBlockedTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  return !!target.closest(
-    'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [data-slot="popover-content"]',
-  )
 }
 
 /** The shortcut a key press triggers, or null when it should type or do nothing. */

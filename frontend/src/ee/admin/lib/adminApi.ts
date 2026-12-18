@@ -309,6 +309,7 @@ export interface EmailQueue {
 }
 
 export interface EmailWebhookEvent {
+  reactivation_address?: string
   id: string
   workspace_id?: string
   conversation_id?: string
@@ -392,7 +393,21 @@ function query(params: Record<string, string | undefined>): string {
 
 const enc = encodeURIComponent
 
+export type EmailPause = {
+  id: string
+  workspace_id: string
+  workspace_name: string
+  reason: 'burst' | 'rate'
+  created_at: string
+  burst: number
+  sent: number
+  bounced: number
+}
+
 export const adminApi = {
+  emailPauses: () => adminRequest<EmailPause[]>('GET', '/email-pauses'),
+  restoreEmail: (id: string, reason: string) =>
+    adminRequest<{ status: string }>('POST', `/email-pauses/${enc(id)}/restore`, { reason }),
   me: () => adminRequest<AdminMe>('GET', '/me'),
   signIn: (email: string, password: string, totpCode: string) =>
     adminRequest<AdminMe>('POST', '/auth/signin', { email, password, totp_code: totpCode }),
@@ -439,6 +454,8 @@ export const adminApi = {
   inboundEmail: (id: string) => adminRequest<InboundEmailDetail>('GET', `/inbound-emails/${enc(id)}`),
   inboundConversations: (id: string, q: string) =>
     adminRequest<InboundConversation[]>('GET', `/inbound-emails/${enc(id)}/conversations${query({ q })}`),
+  reactivateBounce: (id: string, reason: string, address: string) =>
+    adminRequest<{ status: string }>('POST', `/webhook-events/${enc(id)}/reactivate`, { reason, address }),
   recoverInbound: (id: string, reason: string, conversationId?: string) =>
     adminRequest<{ status: string }>('POST', `/inbound-emails/${enc(id)}/recover`, { reason, conversation_id: conversationId || '' }),
   inboundAttachmentUrl: (id: string, attachmentId: string) => `${ADMIN_API_BASE}/inbound-emails/${enc(id)}/attachments/${enc(attachmentId)}`,

@@ -81,12 +81,12 @@ func (h *SupportCoverageHandler) CheckImprovement(w http.ResponseWriter, r *http
 	var request service.ImprovementCheck
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&request); err != nil || dec.Decode(new(any)) != io.EOF || uuid.Validate(request.Query.ID) != nil {
+	if err := dec.Decode(&request); err != nil || dec.Decode(new(any)) != io.EOF || uuid.Validate(request.Query.ID) != nil || (request.Query.Origin != "" && uuid.Validate(request.Query.Origin) != nil) {
 		writeError(w, 400, "Invalid improvement check")
 		return
 	}
 	for _, c := range request.Query.Candidates {
-		if uuid.Validate(c.ID) != nil {
+		if uuid.Validate(c.ID) != nil || (c.Origin != "" && uuid.Validate(c.Origin) != nil) {
 			writeError(w, 400, "Invalid comparison")
 			return
 		}

@@ -5,6 +5,7 @@
 /agent-runtime/cli.json
 /api/admin/email-diagnostics
 /api/admin/email-diagnostics/conversations/{conversationID}
+/api/admin/email-pauses
 /api/admin/email-queue
 /api/admin/inbound-emails
 /api/admin/inbound-emails/{id}
@@ -75,6 +76,7 @@
 /api/crm/contacts/{id}/activities
 /api/crm/contacts/{id}/associations
 /api/crm/contacts/{id}/calendar
+/api/crm/contacts/{id}/email-delivery
 /api/crm/contacts/{id}/emails
 /api/crm/contacts/{id}/signals
 /api/crm/contacts/{id}/summary
@@ -436,6 +438,7 @@
 /api/support/inbox/conversations/{id}/ai-run/interactions
 /api/support/inbox/conversations/{id}/assignees
 /api/support/inbox/conversations/{id}/associations
+/api/support/inbox/conversations/{id}/email-delivery
 /api/support/inbox/conversations/{id}/history
 /api/support/inbox/conversations/{id}/merge-candidates
 /api/support/inbox/conversations/{id}/merges
@@ -450,6 +453,8 @@
 /api/support/inbox/conversations/{id}/translation/sends
 /api/support/inbox/conversations/{id}/visitor-context
 /api/support/inbox/email-aliases
+/api/support/inbox/email-health
+/api/support/inbox/email-health/details
 /api/support/inbox/email-routes
 /api/support/inbox/email-sender-domains
 /api/support/inbox/email-senders

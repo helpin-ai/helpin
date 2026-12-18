@@ -127,19 +127,8 @@ func (s *EmailFallbackService) validateExplicitEmail(ctx context.Context, worksp
 	if len(normalizeSupportEmailListExcluding([]string{*conv.CustomerEmail}, excluded...)) == 0 {
 		return 0, fmt.Errorf("choose a customer email address before sending")
 	}
-	for _, address := range append([]string{strings.TrimSpace(*conv.CustomerEmail)}, conv.MergeEmailRecipients...) {
-		if _, err := mail.ParseAddress(address); err != nil {
-			return 0, fmt.Errorf("a recipient email address is invalid; update it before sending")
-		}
-		if s.contactRepo != nil {
-			contact, err := s.contactRepo.GetByEmail(ctx, workspaceID, address)
-			if err != nil {
-				return 0, fmt.Errorf("unable to verify the recipient email address; try again")
-			}
-			if contact != nil && contact.EmailStatus == model.CRMContactEmailStatusInvalid {
-				return 0, fmt.Errorf("the recipient email address is marked invalid; update it before sending")
-			}
-		}
+	if err := checkDeliveryAddresses(s.convRepo.DB().WithContext(ctx), workspaceID, append([]string{*conv.CustomerEmail}, conv.MergeEmailRecipients...)); err != nil {
+		return 0, err
 	}
 	if err := s.redis.Ping(ctx).Err(); err != nil {
 		return 0, fmt.Errorf("the email delivery queue is unavailable; try again")
@@ -183,7 +172,7 @@ func (s *SupportInboxService) createExplicitEmailMessage(ctx context.Context, ms
 	}
 	values["email_subject"] = subject
 	recipients := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
-	if len(recipients.CC) == 0 {
+	if len(recipients.CC) == 0 && values["email_audience"] == nil {
 		recipients.CC = normalizeSupportEmailListExcluding(conv.EmailCC, derefString(conv.CustomerEmail))
 	}
 	values["email_cc"] = recipients.CC

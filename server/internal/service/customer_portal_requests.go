@@ -295,7 +295,7 @@ func (s *CustomerPortalService) RequestDetail(ctx context.Context, access *Porta
 		return nil, err
 	}
 	assistant := s.assistantName(ctx, &access.Workspace)
-	status := model.PortalRequestStatus(conv.Status, derefString(conv.LastPublicSenderType), conv.CustomerAwaitingResponse)
+	status := model.PortalRequestStatus(conv.Status)
 	detail := &PortalRequestDetail{ReplyExpectedBy: s.replyExpectedBy(ctx, &access.Workspace, conv.ID, status), Reference: reference, Number: conv.DisplayID, Subject: conv.Subject, Status: status, LastActivityAt: conv.CreatedAt, CanReply: conv.AnonymizedAt == nil, Messages: []PortalMessage{}, Own: request.Own}
 	if !request.Own {
 		detail.RequesterName = s.portalRequesterName(ctx, conv)

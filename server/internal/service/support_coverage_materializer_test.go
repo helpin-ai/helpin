@@ -18,17 +18,25 @@ type fakeCoverageEmbeddingProvider struct {
 	vectors [][]float32
 }
 
-func (f *fakeCoverageEmbeddingProvider) CreateEmbeddings(ctx context.Context, req llm.EmbeddingRequest) (*llm.EmbeddingResponse, error) {
-	if len(f.vectors) >= len(req.Inputs) {
-		return &llm.EmbeddingResponse{Vectors: f.vectors[:len(req.Inputs)]}, nil
+// Pad compact test coordinates to the real database dimensions without
+// changing their cosine similarity. Preserve a missing provider result.
+func coverageTestVector(values ...float32) []float32 {
+	if len(values) == 0 {
+		return nil
 	}
+	vector := make([]float32, coverageEmbeddingDimensions)
+	copy(vector, values)
+	return vector
+}
+
+func (f *fakeCoverageEmbeddingProvider) CreateEmbeddings(ctx context.Context, req llm.EmbeddingRequest) (*llm.EmbeddingResponse, error) {
 	vectors := make([][]float32, 0, len(req.Inputs))
 	for idx := range req.Inputs {
 		if idx < len(f.vectors) {
-			vectors = append(vectors, f.vectors[idx])
+			vectors = append(vectors, coverageTestVector(f.vectors[idx]...))
 			continue
 		}
-		vectors = append(vectors, []float32{1, 0, 0})
+		vectors = append(vectors, coverageTestVector(1))
 	}
 	return &llm.EmbeddingResponse{Vectors: vectors}, nil
 }
@@ -132,11 +140,11 @@ func TestCoverageMaterializerAttachesHighConfidenceFindingToExistingGap(t *testi
 		GapCategory:         model.SupportCoverageGapCategoryKnowledge,
 		FirstSeenAt:         now.Add(-time.Hour),
 		LastSeenAt:          now.Add(-time.Hour),
-		Embedding:           "[1,0,0]",
+		Embedding:           coverageVectorLiteral(coverageTestVector(1)),
 		EmbeddingProvider:   coverageEmbeddingProviderName,
 		EmbeddingModel:      coverageDefaultEmbeddingModel,
 		EmbeddingVersion:    coverageGapEmbeddingVersion,
-		EmbeddingDimensions: 3,
+		EmbeddingDimensions: coverageEmbeddingDimensions,
 		EmbeddingTextHash:   "existing-hash",
 		EmbeddingUpdatedAt:  &now,
 	})
@@ -194,11 +202,11 @@ func TestCoverageMaterializerSkipsIncompatibleNearestGap(t *testing.T) {
 			EvidenceCount:       10,
 			FirstSeenAt:         now.Add(-2 * time.Hour),
 			LastSeenAt:          now.Add(-2 * time.Hour),
-			Embedding:           "[1,0,0]",
+			Embedding:           coverageVectorLiteral(coverageTestVector(1)),
 			EmbeddingProvider:   coverageEmbeddingProviderName,
 			EmbeddingModel:      coverageDefaultEmbeddingModel,
 			EmbeddingVersion:    coverageGapEmbeddingVersion,
-			EmbeddingDimensions: 3,
+			EmbeddingDimensions: coverageEmbeddingDimensions,
 			EmbeddingTextHash:   "action-hash",
 			EmbeddingUpdatedAt:  &now,
 		},
@@ -213,11 +221,11 @@ func TestCoverageMaterializerSkipsIncompatibleNearestGap(t *testing.T) {
 			EvidenceCount:       5,
 			FirstSeenAt:         now.Add(-time.Hour),
 			LastSeenAt:          now.Add(-time.Hour),
-			Embedding:           "[0.95,0.3122499,0]",
+			Embedding:           coverageVectorLiteral(coverageTestVector(.95, .3122499)),
 			EmbeddingProvider:   coverageEmbeddingProviderName,
 			EmbeddingModel:      coverageDefaultEmbeddingModel,
 			EmbeddingVersion:    coverageGapEmbeddingVersion,
-			EmbeddingDimensions: 3,
+			EmbeddingDimensions: coverageEmbeddingDimensions,
 			EmbeddingTextHash:   "content-hash",
 			EmbeddingUpdatedAt:  &now,
 		},
@@ -265,11 +273,11 @@ func TestCoverageMaterializerDoesNotAttachAcrossConflictingTargetDocuments(t *te
 		EvidenceCount:       3,
 		FirstSeenAt:         now.Add(-time.Hour),
 		LastSeenAt:          now.Add(-time.Hour),
-		Embedding:           "[1,0,0]",
+		Embedding:           coverageVectorLiteral(coverageTestVector(1)),
 		EmbeddingProvider:   coverageEmbeddingProviderName,
 		EmbeddingModel:      coverageDefaultEmbeddingModel,
 		EmbeddingVersion:    coverageGapEmbeddingVersion,
-		EmbeddingDimensions: 3,
+		EmbeddingDimensions: coverageEmbeddingDimensions,
 		EmbeddingTextHash:   "existing-doc-hash",
 		EmbeddingUpdatedAt:  &now,
 	})
@@ -475,43 +483,165 @@ func TestCoverageMaterializerFlagsRecurrenceAfterDoneGap(t *testing.T) {
 		Metadata:            json.RawMessage(`{}`),
 		FirstSeenAt:         now.Add(-48 * time.Hour),
 		LastSeenAt:          closedAt,
-		Embedding:           "[1,0,0]",
+		Embedding:           coverageVectorLiteral(coverageTestVector(1)),
 		EmbeddingProvider:   coverageEmbeddingProviderName,
 		EmbeddingModel:      coverageDefaultEmbeddingModel,
 		EmbeddingVersion:    coverageGapEmbeddingVersion,
-		EmbeddingDimensions: 3,
+		EmbeddingDimensions: coverageEmbeddingDimensions,
 		EmbeddingTextHash:   "done-hash",
 		EmbeddingUpdatedAt:  &closedAt,
 	})
-	seedMaterializerAnalysis(t, analysisRepo, "analysis-1", "run-1", "conversation-1", "Customers need password reset emails that arrive.", "Password reset email troubleshooting", now)
-
-	result, err := analyzer.materializePendingFindings(ctx, "ws-1")
-	if err != nil {
-		t.Fatalf("materializePendingFindings: %v", err)
-	}
-	if result.NewGapsCreated != 0 || result.ExistingGapAttached != 1 {
-		t.Fatalf("result=%+v, want recurrence evidence attached without new gap", result)
+	// Pass the former three-report reopening threshold on a legacy row
+	// without an issue_resolved flag, across separate analysis runs.
+	const reports = 5
+	for i := range reports {
+		seedMaterializerAnalysis(t, analysisRepo, fmt.Sprintf("analysis-%d", i), fmt.Sprintf("run-%d", i),
+			fmt.Sprintf("conversation-%d", i), "Customers need password reset emails that arrive.",
+			"Password reset email troubleshooting", now.Add(time.Duration(i)*time.Minute))
+		result, err := analyzer.materializePendingFindings(ctx, "ws-1")
+		if err != nil {
+			t.Fatalf("materializePendingFindings: %v", err)
+		}
+		if result.NewGapsCreated != 0 || result.ExistingGapAttached != 1 {
+			t.Fatalf("report %d: result=%+v, want recurrence evidence attached without new gap", i, result)
+		}
 	}
 	var gap model.SupportCoverageGap
 	if err := db.First(&gap, "id = ?", "gap-done").Error; err != nil {
 		t.Fatalf("load done gap: %v", err)
 	}
-	if gap.Status != model.SupportCoverageGapStatusDone {
-		t.Fatalf("status=%q, want done until recurrence threshold", gap.Status)
+	if gap.Status != model.SupportCoverageGapStatusDone || gap.IssueResolved == nil || !*gap.IssueResolved || gap.ClosedAt == nil || !gap.ClosedAt.Equal(closedAt) {
+		t.Fatalf("repeated reports changed the decision: status=%q resolved=%v closed_at=%v", gap.Status, gap.IssueResolved, gap.ClosedAt)
 	}
 	var metadata map[string]any
 	if err := json.Unmarshal(gap.Metadata, &metadata); err != nil {
 		t.Fatalf("unmarshal gap metadata: %v", err)
 	}
-	if metadata["recurrence_watch"] != true || metadata["post_close_evidence_count"] != float64(1) {
+	if metadata["recurrence_watch"] != true || metadata["post_close_evidence_count"] != float64(reports) || metadata["recurrence_reopened"] != nil {
 		t.Fatalf("recurrence metadata missing: %+v", metadata)
 	}
 	var evidenceCount int64
 	if err := db.Model(&model.SupportGapEvidence{}).Where("gap_id = ?", "gap-done").Count(&evidenceCount).Error; err != nil {
 		t.Fatalf("count evidence: %v", err)
 	}
-	if evidenceCount != 1 {
-		t.Fatalf("evidenceCount=%d, want 1", evidenceCount)
+	if evidenceCount != reports {
+		t.Fatalf("evidenceCount=%d, want %d", evidenceCount, reports)
+	}
+}
+
+func TestCoverageMaterializerRanksAcrossPagesBeforeAskingOnce(t *testing.T) {
+	db := setupCoverageFindingUpsertTestDB(t)
+	ctx := context.Background()
+	// A long tail of popular, weaker matches used to hide a rare exact
+	// need outside the rebuild window. IDs break ties across pages.
+	if err := db.Exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<1001)
+		INSERT INTO support_coverage_gaps (id,workspace_id,dedupe_key,title,evidence_count,metadata,
+			embedding,embedding_provider,embedding_model,embedding_version,embedding_dimensions)
+		SELECT printf('gap-%04d',i),'ws-1',i,'Account help',50,CAST('{}' AS BLOB),
+			CASE WHEN i IN (1,65,129) THEN '[0.96,0.28]' ELSE '[0.8,0.6]' END,?,?,?,2 FROM seq`,
+		coverageEmbeddingProviderName, coverageDefaultEmbeddingModel, coverageGapEmbeddingVersion).Error; err != nil {
+		t.Fatal(err)
+	}
+	seedCoverageGapForRebuild(t, db, model.SupportCoverageGap{
+		ID: "rare", WorkspaceID: "ws-1", DedupeKey: "rare", Title: "Membership",
+	})
+	seedCoverageEvidenceForRebuild(t, db, model.SupportGapEvidence{
+		ID: "e", WorkspaceID: "ws-1", GapID: "rare", EvidenceType: model.SupportCoverageGapSourceDailyConversationAnalysis,
+		Metadata: json.RawMessage(`{"customer_need":"Cambiar   mi dirección"}`),
+	})
+	finding := coverageMaterializedFinding{Analysis: model.SupportCoverageConversationAnalysis{
+		ID: "new", WorkspaceID: "ws-1", ConversationID: "new-thread", GapKind: "content", CustomerNeed: "CAMBIAR mi DIRECCIÓN",
+	}, Vector: []float32{1, 0}}
+	for _, tt := range []struct{ name, reply, want string }{
+		{"confirmed", `{"match_id":"rare","confidence":0.95}`, "rare"},
+		{"below confidence", `{"match_id":"rare","confidence":0.69}`, ""},
+		{"outside shortlist", `{"match_id":"gap-0129","confidence":1}`, ""},
+		{"unknown ID", `{"match_id":"other","confidence":0.99}`, ""},
+		{"invalid confidence", `{"match_id":"rare","confidence":1.1}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			judge := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{{Content: tt.reply}}}
+			analyzer := NewSupportCoverageDailyAnalyzer(judge, "", "").
+				SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repository.NewSupportCoverageAnalysisRepository(db))
+			got, err := analyzer.matchExistingMaterializedGap(ctx, "ws-1", finding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			if got != nil {
+				id = got.ID
+			}
+			if id != tt.want || len(judge.requests) != 1 {
+				t.Fatalf("matched %q after %d requests, want %q after one request", id, len(judge.requests), tt.want)
+			}
+			var input struct {
+				Candidates []struct {
+					ID string `json:"id"`
+				} `json:"candidates"`
+			}
+			if err := json.Unmarshal([]byte(judge.requests[0].Messages[0].Content), &input); err != nil {
+				t.Fatal(err)
+			}
+			if len(input.Candidates) != 3 || input.Candidates[0].ID != "rare" || input.Candidates[1].ID != "gap-0001" || input.Candidates[2].ID != "gap-0065" {
+				t.Fatalf("unexpected shortlist: %+v", input.Candidates)
+			}
+		})
+	}
+}
+
+func TestCoverageMaterializerRecurrenceWithoutVectors(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		match           bool
+		age             time.Duration
+		calls, attached int
+	}{
+		{"confirmed", true, time.Hour, 1, 1},
+		{"rejected", false, time.Hour, 1, 0},
+		{"outside recurrence window", true, 91 * 24 * time.Hour, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			db := setupCoverageFindingUpsertTestDB(t)
+			analyses := repository.NewSupportCoverageAnalysisRepository(db)
+			judge := &needMatchLLM{match: tt.match}
+			analyzer := NewSupportCoverageDailyAnalyzer(judge, "", "").
+				SetCoverageRepositories(repository.NewSupportCoverageRepository(db), analyses)
+			now := time.Now()
+			closed := now.Add(-tt.age)
+			seedMaterializerAnalysis(t, analyses, "original", "first", "a", "Reprogramar mi cita", "Opciones de reserva", closed.Add(-time.Hour))
+			if _, err := analyzer.materializePendingFindings(ctx, "ws-1"); err != nil {
+				t.Fatal(err)
+			}
+			var gap model.SupportCoverageGap
+			if err := db.First(&gap).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Model(&gap).Updates(map[string]any{"status": model.SupportCoverageGapStatusDone, "closed_at": closed}).Error; err != nil {
+				t.Fatal(err)
+			}
+			seedMaterializerAnalysis(t, analyses, "another", "second", "b", "REPROGRAMAR   mi cita", "Cambiar la fecha", now)
+			result, err := analyzer.materializePendingFindings(ctx, "ws-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.ExistingGapAttached != tt.attached || result.NewGapsCreated != 1-tt.attached || judge.calls != tt.calls {
+				t.Fatalf("got %+v and %d judge calls, want %d attached and %d calls", result, judge.calls, tt.attached, tt.calls)
+			}
+			if _, err := analyzer.materializePendingFindings(ctx, "ws-1"); err != nil {
+				t.Fatal(err)
+			}
+			var count int64
+			if err := db.Model(&model.SupportGapEvidence{}).Where("gap_id = ?", gap.ID).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.First(&gap, "id = ?", gap.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if count != int64(1+tt.attached) || gap.Status != model.SupportCoverageGapStatusDone || judge.calls != tt.calls {
+				t.Fatalf("after retry evidence=%d status=%q calls=%d", count, gap.Status, judge.calls)
+			}
+		})
 	}
 }
 
@@ -536,18 +666,18 @@ func TestCoverageMaterializerFlagsPotentialOverAttachment(t *testing.T) {
 		Metadata:            json.RawMessage(`{}`),
 		FirstSeenAt:         now.Add(-time.Hour),
 		LastSeenAt:          now.Add(-time.Hour),
-		Embedding:           "[1,0,0]",
+		Embedding:           coverageVectorLiteral(coverageTestVector(1)),
 		EmbeddingProvider:   coverageEmbeddingProviderName,
 		EmbeddingModel:      coverageDefaultEmbeddingModel,
 		EmbeddingVersion:    coverageGapEmbeddingVersion,
-		EmbeddingDimensions: 3,
+		EmbeddingDimensions: coverageEmbeddingDimensions,
 		EmbeddingTextHash:   "existing-hash",
 		EmbeddingUpdatedAt:  &now,
 	})
 	if err != nil {
 		t.Fatalf("seed existing gap: %v", err)
 	}
-	for i, vector := range []string{"[1,0,0]", "[0.99,0.01,0]", "[0.98,0.02,0]", "[0,1,0]", "[0.01,0.99,0]", "[0.02,0.98,0]"} {
+	for i, vector := range [][]float32{{1, 0}, {.99, .01}, {.98, .02}, {0, 1}, {.01, .99}, {.02, .98}} {
 		gapID := existing.ID
 		analysis := model.SupportCoverageConversationAnalysis{
 			ID:                      fmt.Sprintf("seed-analysis-%d", i),
@@ -564,11 +694,11 @@ func TestCoverageMaterializerFlagsPotentialOverAttachment(t *testing.T) {
 			Confidence:              0.9,
 			RawOutput:               json.RawMessage(`{}`),
 			MaterializationMetadata: json.RawMessage(`{}`),
-			Embedding:               vector,
+			Embedding:               coverageVectorLiteral(coverageTestVector(vector...)),
 			EmbeddingProvider:       coverageEmbeddingProviderName,
 			EmbeddingModel:          coverageDefaultEmbeddingModel,
 			EmbeddingVersion:        coverageFindingEmbeddingVersion,
-			EmbeddingDimensions:     3,
+			EmbeddingDimensions:     coverageEmbeddingDimensions,
 			EmbeddingTextHash:       fmt.Sprintf("hash-%d", i),
 			EmbeddingUpdatedAt:      &now,
 		}

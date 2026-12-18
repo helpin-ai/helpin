@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SupportMessageInfo } from '@/lib/pmTypes'
-import { buildMessageInfoRows } from '../MessageInfoDialog'
+import { buildMessageInfoRows } from '../messageInfoRows'
 
 const baseInfo: SupportMessageInfo = {
   id: 'msg-1',

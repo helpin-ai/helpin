@@ -84,7 +84,7 @@ profiles, agents, and preset versions, moves to `gpt-6.1-terra`. Superseded
 models are marked `legacy` in the model catalog: saved routes keep resolving and
 billing, but pickers and tier fallback no longer offer them.
 
-Migration `202612160003` and new installations use
+Migration `20261218183003812320` and new installations use
 `deepseek/deepseek-v4.1-flash-1214:nitro` for standard Small profiles on
 OpenRouter. The migration updates unchanged shipped routes and matching agent
 and version records, including the previous default on consolidated managed

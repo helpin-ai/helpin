@@ -76,6 +76,35 @@ func (s *SupportTagService) Create(ctx context.Context, workspaceID string, req 
 	return tag, nil
 }
 
+// EnsureTag returns an existing workspace tag matching name (case-insensitive)
+// or creates it if none exists.
+func (s *SupportTagService) EnsureTag(ctx context.Context, workspaceID, name string, color *string) (*model.SupportTag, bool, error) {
+	workspaceID = strings.TrimSpace(workspaceID)
+	name = strings.TrimSpace(name)
+	if workspaceID == "" || name == "" {
+		return nil, false, fmt.Errorf("workspace_id and name are required")
+	}
+	if len(name) > 100 {
+		return nil, false, fmt.Errorf("name must be 100 characters or fewer")
+	}
+	existing, err := s.tagRepo.GetByName(ctx, workspaceID, name)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		return existing, false, nil
+	}
+	tag, err := s.Create(ctx, workspaceID, model.CreateSupportTagRequest{Name: name, Color: color})
+	if err != nil {
+		// Handle concurrent creation races idempotently.
+		if retry, lookupErr := s.tagRepo.GetByName(ctx, workspaceID, name); lookupErr == nil && retry != nil {
+			return retry, false, nil
+		}
+		return nil, false, err
+	}
+	return tag, true, nil
+}
+
 func (s *SupportTagService) Update(ctx context.Context, workspaceID, id string, req model.UpdateSupportTagRequest) (*model.SupportTag, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	if workspaceID == "" || strings.TrimSpace(id) == "" {

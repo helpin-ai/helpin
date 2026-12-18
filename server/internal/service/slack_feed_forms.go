@@ -122,7 +122,7 @@ func (s *SlackService) feedForm(ctx context.Context, f *feedContext, p *feedActi
 				options = append(options, feedOption(firstNonEmptyString(m.DisplayName, m.Email), *m.UserID))
 			}
 		}
-		blocks = append(blocks, feedSelectBlock("owner", "Assignee", options, firstNonEmptyString(derefString(c.AssignedUserID), "unassigned"), false), selectBlock("status", "Status", []map[string]any{feedOption("Open", "open"), feedOption("Waiting on customer", "waiting_on_customer"), feedOption("Resolved", "resolved"), feedOption("Spam", "spam")}, c.Status, false))
+		blocks = append(blocks, feedSelectBlock("owner", "Assignee", options, firstNonEmptyString(derefString(c.AssignedUserID), "unassigned"), false), selectBlock("status", "Status", []map[string]any{feedOption("Open", "open"), feedOption("Waiting on customer", "waiting_on_customer"), feedOption("Waiting on team", "waiting_on_team"), feedOption("Resolved", "resolved"), feedOption("Spam", "spam")}, c.Status, false))
 	} else {
 		options := feedOptions(c)
 		if len(options) == 0 {

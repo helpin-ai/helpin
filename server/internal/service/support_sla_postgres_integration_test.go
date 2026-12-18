@@ -26,14 +26,20 @@ func seedSupportOpsWorkspace(t *testing.T, db *gorm.DB) (workspaceID, userID str
 	return workspaceID, userID
 }
 
-func sharedInboxCount(t *testing.T, db *gorm.DB, workspaceID string) int {
+func assertSupportSnoozeCounts(t *testing.T, db *gorm.DB, workspaceID, userID, memberID, role string, inbox, snoozed int) {
 	t.Helper()
-	var total int
-	if err := db.Raw(`SELECT COALESCE(SUM(total_count), 0) FROM support_inbox_counter_buckets
-		WHERE workspace_id = ? AND audience_type = 'shared' AND bucket_id = 'inbox'`, workspaceID).Scan(&total).Error; err != nil {
-		t.Fatal(err)
+	for _, mode := range []string{"legacy", "v2"} {
+		mustExec(t, db, "UPDATE support_inbox_state_rollouts SET mode = ? WHERE workspace_id = ?", mode, workspaceID)
+		// Each repository caches the workspace's rollout mode.
+		repo := repository.NewSupportConversationRepository(db)
+		stats, err := repo.GetUnreadStats(context.Background(), workspaceID, userID, memberID, role, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.InboxTotal != inbox || stats.SnoozedTotal != snoozed {
+			t.Fatalf("%s stats = %+v, want inbox %d snoozed %d", mode, stats, inbox, snoozed)
+		}
 	}
-	return total
 }
 
 func TestSupportSnoozePostgres(t *testing.T) {
@@ -50,9 +56,11 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if err := db.Create(conversation).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got := sharedInboxCount(t, db, workspaceID); got != 1 {
-		t.Fatalf("inbox count before snooze = %d", got)
+	checkCounts := func(inbox, snoozed int) {
+		t.Helper()
+		assertSupportSnoozeCounts(t, db, workspaceID, userID, "", model.RoleOwner, inbox, snoozed)
 	}
+	checkCounts(1, 0)
 	if _, err := svc.SnoozeConversation(ctx, workspaceID, conversation.ID, time.Now().Add(-time.Hour), userID); err == nil {
 		t.Fatal("snooze in the past accepted")
 	}
@@ -60,9 +68,7 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if _, err := svc.SnoozeConversation(ctx, workspaceID, conversation.ID, until, userID); err != nil {
 		t.Fatal(err)
 	}
-	if got := sharedInboxCount(t, db, workspaceID); got != 0 {
-		t.Fatalf("snoozed conversation still counted in the inbox: %d", got)
-	}
+	checkCounts(0, 1)
 	list := func(filter string) int {
 		items, _, err := conversations.List(ctx, repository.ConversationRepositoryListParams{ConversationListParams: repository.ConversationListParams{WorkspaceID: workspaceID, Filter: filter}, Role: model.RoleOwner})
 		if err != nil {
@@ -86,9 +92,7 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if err := db.Raw(`SELECT snoozed_until FROM support_conversations WHERE id = ?`, conversation.ID).Row().Scan(&snoozed); err != nil || snoozed.Valid {
 		t.Fatalf("customer reply did not wake the conversation: %v %v", snoozed, err)
 	}
-	if got := sharedInboxCount(t, db, workspaceID); got != 1 {
-		t.Fatalf("woken conversation not counted: %d", got)
-	}
+	checkCounts(1, 0)
 
 	// The waker ends due snoozes once, even when run twice.
 	if _, err := svc.SnoozeConversation(ctx, workspaceID, conversation.ID, time.Now().Add(time.Hour), userID); err != nil {
@@ -103,10 +107,26 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if err != nil || second != 0 {
 		t.Fatalf("second wake: %d %v", second, err)
 	}
-	var unsnoozeEvents int64
-	db.Model(&model.SupportMessage{}).Where("conversation_id = ? AND system_event_type = ?", conversation.ID, model.SystemEventUnsnoozed).Count(&unsnoozeEvents)
-	if unsnoozeEvents != 1 {
-		t.Fatalf("unsnooze events = %d", unsnoozeEvents)
+	checkCounts(1, 0)
+
+	// Rescheduling counts the same conversation once until a teammate unsnoozes it.
+	for _, delay := range []time.Duration{time.Hour, 2 * time.Hour} {
+		if _, err := svc.SnoozeConversation(ctx, workspaceID, conversation.ID, time.Now().Add(delay), userID); err != nil {
+			t.Fatal(err)
+		}
+		checkCounts(0, 1)
+	}
+	if _, err := svc.UnsnoozeConversation(ctx, workspaceID, conversation.ID, userID); err != nil {
+		t.Fatal(err)
+	}
+	checkCounts(1, 0)
+	var events []string
+	if err := db.Model(&model.SupportMessage{}).Where("conversation_id = ? AND system_event_type = ?", conversation.ID, model.SystemEventUnsnoozed).
+		Order("content").Pluck("content", &events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0] != "Ada ended the snooze." || events[1] != "Snooze ended." {
+		t.Fatalf("expected one manual and one automatic unsnooze event, got %q", events)
 	}
 
 	// Resolving clears a snooze.
@@ -119,6 +139,7 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if err := db.Raw(`SELECT snoozed_until FROM support_conversations WHERE id = ?`, conversation.ID).Row().Scan(&snoozed); err != nil || snoozed.Valid {
 		t.Fatalf("resolve kept the snooze: %v %v", snoozed, err)
 	}
+	checkCounts(0, 0)
 	if _, err := svc.SnoozeConversation(ctx, workspaceID, conversation.ID, time.Now().Add(time.Hour), userID); err == nil {
 		t.Fatal("snoozing a resolved conversation was accepted")
 	}
@@ -135,6 +156,29 @@ func TestSupportSnoozePostgres(t *testing.T) {
 	if priority != "urgent" {
 		t.Fatalf("priority = %s", priority)
 	}
+}
+
+func TestSupportSnoozedMailboxCountsPostgres(t *testing.T) {
+	db := openSupportOpsPostgres(t)
+	workspaceID, userID := seedSupportOpsWorkspace(t, db)
+	memberID, mailboxID, id := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	seedWorkspaceMember(t, db, memberID, workspaceID, userID, "agent@example.com", "Ada", model.RoleMember)
+	mustExec(t, db, `INSERT INTO support_mailboxes (id, workspace_id, name, handle, created_by_id)
+		VALUES (?, ?, 'Billing', 'billing', ?)`, mailboxID, workspaceID, userID)
+	mustExec(t, db, `INSERT INTO support_conversations (id, workspace_id, display_id, subject, status, snoozed_until)
+		VALUES (?, ?, 1, 'Follow up', 'open', now() + interval '1 day')`, id, workspaceID)
+
+	check := func(want int) {
+		t.Helper()
+		assertSupportSnoozeCounts(t, db, workspaceID, userID, memberID, model.RoleMember, 0, want)
+	}
+	check(1)
+	mustExec(t, db, "UPDATE support_conversations SET mailbox_id = ? WHERE id = ?", mailboxID, id)
+	check(0)
+	mustExec(t, db, "INSERT INTO support_mailbox_memberships (mailbox_id, workspace_member_id) VALUES (?, ?)", mailboxID, memberID)
+	check(1)
+	mustExec(t, db, "DELETE FROM support_conversations WHERE id = ?", id)
+	check(0)
 }
 
 func TestSupportSLAQueuePostgres(t *testing.T) {

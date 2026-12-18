@@ -7,6 +7,7 @@ import {
   type UpgradeRequiredReason,
 } from '@edition/errors'
 import { GapProposalReview } from '@/components/support/coverage/GapProposalReview'
+import { hasSavedCoverageDraft } from '@/components/support/coverage/coverageUi'
 import { QuietPrimaryAction } from '@/components/design-system/quiet'
 import { useDocsCollections, useDocsSpaces } from '@/hooks/queries/useDocs'
 import { supportCoverageService as coverage } from '@/lib/services/supportCoverageService'
@@ -79,7 +80,7 @@ export function ImprovementDraft({
       review?: CoverageSuggestionReview
     }) => {
       await supportImprovementsService.saveDraft(wsId, id, review)
-      toast.success('Draft saved. Track the item in Following.')
+      toast.success('Draft saved. The improvement is still open.')
       await onChanged()
       const refreshed = await supportImprovementsService.detail(wsId, gap.id)
       return (
@@ -100,11 +101,7 @@ export function ImprovementDraft({
     (!canEdit ||
       gap.gap_kind !== 'content' ||
       gap.status !== 'open' ||
-      ((gap.result_document_id ||
-        gap.suggestions?.some(
-          (s) => s.status === 'applied' && s.result_document_id,
-        )) &&
-        !gap.recurrence_reopened))
+      hasSavedCoverageDraft(gap))
   )
     return null
   return (

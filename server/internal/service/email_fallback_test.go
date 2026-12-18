@@ -4104,8 +4104,8 @@ func TestProcessInboundRouteThreadsActiveTeammatePersonalInboxReply(t *testing.T
 	if err != nil {
 		t.Fatalf("reload conversation: %v", err)
 	}
-	if updated.Status != model.SupportConversationStatusWaitingOnCustomer {
-		t.Fatalf("expected resolved conversation to wait on customer, got %q", updated.Status)
+	if updated.Status != model.SupportConversationStatusOpen {
+		t.Fatalf("expected resolved conversation to reopen, got %q", updated.Status)
 	}
 	if updated.OpenedByUserID == nil || *updated.OpenedByUserID != ownerID || updated.HumanTakeover == nil || !*updated.HumanTakeover {
 		t.Fatalf("expected teammate ownership and human takeover, got opened_by=%v human_takeover=%v", updated.OpenedByUserID, updated.HumanTakeover)

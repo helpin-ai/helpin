@@ -918,6 +918,26 @@ describe('MessageBubble', () => {
     unlinked.cleanup()
   })
 
+  it.each([
+    ['Sarah woke this conversation.', 'Sarah ended the snooze.'],
+    ['Snooze ended.', 'Snooze ended.'],
+  ])('renders snooze history for "%s"', (content, expected) => {
+    const rendered = renderBubble({
+      id: 'msg-unsnoozed',
+      workspace_id: 'ws-1',
+      conversation_id: 'conv-1',
+      sender_type: 'user',
+      message_type: 'system',
+      system_event_type: 'unsnoozed',
+      is_internal: true,
+      content,
+      created_at: '2026-06-12T09:00:00.000Z',
+      updated_at: '2026-06-12T09:00:00.000Z',
+    })
+    expect(rendered.container.textContent).toContain(expected)
+    rendered.cleanup()
+  })
+
   it('uses canonical copy for historical AI escalation system events', () => {
     const message: SupportMessage = {
       id: 'msg-ai-escalated-legacy',
@@ -1536,7 +1556,7 @@ Can I export my data?`,
     ['opened', undefined, 'read'],
     ['queued', '2026-09-03T07:36:00Z', 'read'],
     ['delivered', '2026-09-03T07:36:00Z', 'read'],
-  ] as const)('uses one shared receipt for chat plus email (%s, %s)', (emailStatus, seen, expected) => {
+  ] as const)('shows independent email and chat receipts, email first (%s, %s)', (emailStatus, seen, expected) => {
     const rendered = renderBubble({
       ...explicitReply, metadata: JSON.stringify({ delivery_mode: 'chat_and_email' }),
       email_delivery_status: emailStatus,
@@ -1546,7 +1566,8 @@ Can I export my data?`,
       expect(button?.getAttribute('data-delivery-state')).toBe(expected)
       expect(button?.querySelectorAll('[data-channel]')).toHaveLength(2)
       expect(button?.textContent).toBe('')
-      expect(button?.querySelectorAll('[data-slot="delivery-receipt"]')).toHaveLength(1)
+      expect(button?.querySelectorAll('[data-slot="delivery-receipt"]')).toHaveLength(2)
+      expect(button?.querySelector('[data-channel]')?.getAttribute('data-channel')).toBe('email')
     } finally { rendered.cleanup() }
   })
 
@@ -1643,6 +1664,25 @@ Can I export my data?`,
     try {
       expect(findButtonByText(rendered.container, 'Use suggested reply')).toBeNull()
     } finally { rendered.cleanup() }
+  })
+
+  it('renders a Reply draft badge and one-click composer action for saved MCP reply drafts', async () => {
+    const restored = vi.fn()
+    window.addEventListener('support:restore-draft', restored)
+    const rendered = renderBubble({
+      id: 'reply-draft', workspace_id: 'ws-1', conversation_id: 'conv-1', sender_type: 'user',
+      sender_display_name: 'Alex', message_type: 'reply', is_internal: true,
+      content: 'Checked billing logs.\n\n---\n\n**Suggested reply draft:**\n\nWe refunded the duplicate charge.',
+      metadata: JSON.stringify({ reply_draft: true, suggested_reply: 'We refunded the duplicate charge.' }),
+      created_at: '2026-10-23T22:43:30Z', updated_at: '2026-10-23T22:43:30Z',
+    })
+    try {
+      expect(rendered.container.textContent).toContain('Reply draft')
+      await act(async () => findButtonByText(rendered.container, 'Use suggested reply')?.click())
+      expect(restored.mock.calls[0][0].detail).toMatchObject({ conversationId: 'conv-1', markdown: 'We refunded the duplicate charge.' })
+    } finally {
+      rendered.cleanup(); window.removeEventListener('support:restore-draft', restored)
+    }
   })
 
   it('keeps Undo restoring the draft with delivery mode and subject', async () => {
@@ -1942,6 +1982,24 @@ it.each(['tag_added', 'tag_removed', 'ai_escalated', 'resolved'] as const)('uses
  try { expect(rendered.container.querySelector('[data-support-system-callout] .ask-agent-avatar')).not.toBeNull(); }
  finally { rendered.cleanup(); }
 });
+
+it.each(['waiting_marked', 'waiting_stopped'] as const)('emphasizes only the reason for %s', (system_event_type) => {
+  const stopped = system_event_type === 'waiting_stopped'
+  const content = `Alex Morgan ${stopped ? 'stopped' : 'marked'} ‘Waiting on team’.`
+  const rendered = renderBubble({
+    id: 'wait', workspace_id: 'ws-1', conversation_id: 'conv-1',
+    sender_type: 'user', sender_display_name: 'Alex Morgan', message_type: 'system',
+    system_event_type, content, is_internal: true,
+    created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-18T10:00:00Z',
+  })
+  try {
+    const callout = rendered.container.querySelector('[data-support-system-callout]')
+    expect(callout?.textContent).toContain(content)
+    const reason = callout?.querySelector('strong')
+    expect(reason?.textContent).toBe('Waiting on team')
+    expect(reason?.classList.contains('line-through')).toBe(stopped)
+  } finally { rendered.cleanup() }
+})
 
 it('shows a priority raised by Helpin AI with the Ask Agent avatar', () => {
  const rendered = renderBubble({

@@ -2,12 +2,15 @@ import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { SupportCSATEvent } from './SupportCSATEvent';
 import { parseSupportCSATEvent } from './supportCSAT';
+import { supportSystemEventDisplayContent } from './supportSystemEvent';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
 import { getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
-import { getSupportInvestigationReport } from './supportInvestigationReport';
+import { getSupportInvestigationReport, getSupportReplyDraft } from './supportInvestigationReport';
+import { EmailRecovery } from './emailDeliveryHistory';
+import { useThreadDelivery, lookupAddress } from './emailDeliveryState';
 import { PendingSendStatus } from './PendingSendStatus';
 import { SlackMessageSource, SlackSourceLabel, slackMessageOrigin } from './SlackMessageSource';
 import { MessageDeliveryStatus } from './MessageDeliveryStatus';
@@ -97,31 +100,11 @@ function containsMarkdownTable(content: string): boolean {
   return /\|(?:[^\n|]+\|){1,}[^\n]*\n\|(?:\s*[-:]+\s*\|){1,}/m.test(content) || /<table[\s>]/i.test(content);
 }
 
-function firstDisplayNamePart(name?: string | null): string {
-  return name?.trim().split(/\s+/)[0] ?? '';
-}
-
 function emailAddressFromHeader(value?: string | null): string {
   const trimmed = value?.trim() ?? '';
   if (!trimmed) return '';
   const match = trimmed.match(/<([^>]+)>/);
   return (match?.[1] ?? trimmed).trim();
-}
-
-function supportSystemEventDisplayContent(eventType: string | undefined, content: string, senderName: string): string {
-  const actor = firstDisplayNamePart(senderName);
-  switch (eventType) {
-    case 'assigned':
-      return content.trim() || (actor ? `${actor} assigned this conversation.` : 'Conversation assigned.');
-    case 'agent_assigned':
-      return actor ? `${actor} assigned this conversation to an AI agent.` : 'Assigned to an AI agent.';
-    case 'unassigned':
-      return actor ? `${actor} moved this conversation to unassigned.` : 'Moved to unassigned.';
-    case 'took':
-      return actor ? `${actor} took this conversation.` : 'A teammate took this conversation.';
-    default:
-      return content;
-  }
 }
 
 function renderAssignedSystemEventContent(content: string): ReactNode {
@@ -186,6 +169,10 @@ function renderSupportAuditSystemEventContent(
   taskHref?: string | null,
   taskId?: string | null,
 ): ReactNode {
+  if (eventType === 'waiting_marked' || eventType === 'waiting_stopped') {
+    const match = /^(.*‘)(Waiting on (?:customer|team))(’[.]?)$/.exec(content);
+    if (match) return <>{match[1]}<strong className={eventType === 'waiting_stopped' ? 'line-through' : undefined}>{match[2]}</strong>{match[3]}</>;
+  }
   if (eventType === 'assigned') {
     return renderAssignedSystemEventContent(content);
   }
@@ -452,7 +439,30 @@ export const MessageBubble = memo(function MessageBubble({
   }, [isAI, isInternal, message.metadata]);
   const feedbackLabel = visitorFeedback ? 'Visitor marked helpful' : 'Visitor marked unhelpful';
   const deliveryMode = !isCustomer && !isInternal ? getReplyDeliveryMode(message.metadata) : undefined;
-  const delivery = getMessageDelivery(message, { source, contactLastSeenAt, receiptStatus });
+  const deliveryView = useThreadDelivery();
+  const activity = deliveryView?.messages?.[message.id];
+  const delivery = getMessageDelivery(message, {
+    source,
+    contactLastSeenAt,
+    receiptStatus,
+    activity,
+    checking: deliveryView?.unsent?.[message.id]?.checking,
+  });
+  const emailChannel = delivery?.channels.find((c) => c.channel === 'email');
+  const chatChannel = delivery?.channels.find((c) => c.channel !== 'email');
+  const failedEmail = emailChannel?.state === 'failed';
+  const partialFailure =
+    failedEmail &&
+    (emailChannel?.partial || (!!chatChannel && ['sent', 'read', 'delivered'].includes(chatChannel.state)));
+  const pendingFailed = message.pending_send === 'failed';
+  const needsResend = activity?.recipients?.some((r) => r.can_resend);
+  const blockedStates = Object.values(deliveryView?.addresses ?? {}).filter((a) => a.blocked);
+  const sendState = deliveryView?.unsent?.[message.id];
+  const unsent = failedEmail && (sendState?.can_send || !!sendState?.blocked?.length);
+  const firstBounced = activity?.recipients?.find((r) => r.status === 'bounced');
+  const stateForAction = firstBounced
+    ? lookupAddress(deliveryView, firstBounced.address)
+    : lookupAddress(deliveryView, sendState?.blocked?.[0]);
   const isOwnMessage = !!message.sender_user_id && message.sender_user_id === currentUser?.id;
   const senderName = message.sender_display_name
     ?? (isCustomer ? (customerDisplayName || 'Customer') : isAI ? HELPIN_AI_DISPLAY_NAME : isAgent ? 'Agent' : isOwnMessage ? currentUser?.full_name ?? 'You' : 'Teammate');
@@ -531,15 +541,46 @@ export const MessageBubble = memo(function MessageBubble({
   const hasEmailBody = translatedContent === undefined && message.via_channel === 'email' && !!message.html_body;
   const renderEmailBodyAsForwardedText = hasEmailBody && !!forwardedDisplayContent;
 
-  const verb = isCustomer ? 'Received' : 'Sent';
-  const relativeTime = timeAgo(message.created_at);
+  const verb = isCustomer
+    ? 'Received'
+    : pendingFailed
+      ? 'Not sent'
+      : message.pending_send
+        ? message.pending_send === 'queued'
+          ? 'Queued'
+          : 'Sending'
+        : failedEmail
+          ? (emailChannel?.label ?? 'Email failed')
+          : emailChannel?.state === 'queued'
+            ? 'Email queued'
+            : emailChannel?.state === 'sending'
+              ? emailChannel.label || 'Sending'
+              : delivery?.state === 'failed'
+                ? 'Not sent'
+                : 'Sent';
+  const eventTime = activity?.history?.find((event) =>
+    failedEmail
+      ? event.kind === 'bounce' || event.kind === 'spam_complaint'
+      : event.kind === 'sent' || event.kind === 'resent',
+  )?.at;
+  const statusTime = eventTime ?? (pendingFailed ? message.updated_at : undefined) ?? message.created_at;
+  const relativeTime = timeAgo(statusTime);
   const isRelativeFormat = relativeTime.endsWith(' ago') || relativeTime === 'Just now';
   const timeLine = isRelativeFormat
-    ? `${verb}, ${relativeTime} (${formatMessageTime(message.created_at)})`
+    ? `${verb}, ${relativeTime} (${formatMessageTime(statusTime)})`
     : `${verb}, ${relativeTime}`;
   const tooltipContent = (
     <div className="space-y-0.5 text-center text-xs">
       <div>{timeLine}</div>
+      {needsResend &&
+        activity?.history
+          ?.filter((e) => e.kind === 'unblocked')
+          .slice(0, 1)
+          .map((e) => (
+            <div key={e.id}>
+              Unblocked by {e.actor} · {formatTimestamp(e.at)}
+            </div>
+          ))}
       {sourceLabel && <div className="text-background/70">via {sourceLabel}</div>}
     </div>
   );
@@ -693,6 +734,8 @@ export const MessageBubble = memo(function MessageBubble({
       'field_changed',
       'snoozed',
       'unsnoozed',
+      'waiting_marked',
+      'waiting_stopped',
       'sla_breached',
     ];
 
@@ -913,7 +956,8 @@ export const MessageBubble = memo(function MessageBubble({
   // ── Internal note: team bubble with the same author avatar as replies ──
   if (isInternal) {
     const investigationReport = getSupportInvestigationReport(message, visibleContent);
-    const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply ?? '';
+    const replyDraft = getSupportReplyDraft(message);
+    const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply || replyDraft;
     return (
       <>
         <div className={`flex min-w-0 max-w-full justify-end ${isConsecutive ? 'mt-1' : 'mt-5'}`}>
@@ -926,7 +970,7 @@ export const MessageBubble = memo(function MessageBubble({
                   <div className="mb-1.5 flex items-center gap-1.5">
                     <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                     <span className="text-[11px] text-amber-600 dark:text-amber-400">
-                      {inboundIdentity.email_unknown_sender ? 'Team only' : 'Internal note'}
+                      {inboundIdentity.email_unknown_sender ? 'Team only' : replyDraft ? 'Reply draft' : 'Internal note'}
                     </span>
                   </div>
                   {hasDisplayContent && (
@@ -1042,7 +1086,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <div
-                      className={`rich-text-soft text-body flow-root rounded-2xl border border-border/40 px-3.5 py-2 [overflow-wrap:anywhere] ${
+                      className={`rich-text-soft text-body flow-root rounded-2xl border ${partialFailure?'!border-amber-500/60':failedEmail||pendingFailed?'!border-destructive/55':'border-border/40'} ${!partialFailure&&(needsResend||(sendState?.can_send||(message.pending_failure==='recipient_blocked'&&deliveryView&&!blockedStates.length)))?'opacity-70':''} px-3.5 py-2 [overflow-wrap:anywhere] ${
                         isCustomer
                           ? `bg-muted dark:border-white/[0.07] dark:bg-secondary ${isLastInGroup ? 'rounded-bl-sm' : ''}`
                           : `bg-blue-50 dark:border-[#638cff]/25 dark:bg-[#233258] ${isLastInGroup ? 'rounded-br-sm' : ''}`
@@ -1186,6 +1230,9 @@ export const MessageBubble = memo(function MessageBubble({
                   </div>
                 )}
                 {delivery && <MessageDeliveryStatus delivery={delivery} onClick={() => setInfoOpen(true)} />}
+                {!readOnly && (unsent || firstBounced && activity?.recipients?.length===1) && deliveryView && (
+                  <EmailRecovery scope={{workspaceId:message.workspace_id,id:message.conversation_id}} state={stateForAction} messageId={message.id} recipient={firstBounced} origin={unsent?'unsent':'activity'} />
+                )}
                 {message.channel_delivery?.retryable && (
                   <button
                     type="button"
@@ -1232,6 +1279,8 @@ export const MessageBubble = memo(function MessageBubble({
         messageId={message.id}
         open={infoOpen}
         onOpenChange={setInfoOpen}
+        activity={activity}
+        chat={chatChannel?.description}
         onViewEmail={() => { setInfoOpen(false); setEmailDetailOpen(true); }}
       />
       <MessageDeleteDialog

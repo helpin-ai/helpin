@@ -12,6 +12,15 @@ import { filterSupportConversations } from '@/lib/supportInboxFilters';
 import type { ConversationListResponse, SupportConversation } from '@/lib/pmTypes';
 
 describe('supportQueryCache', () => {
+  it('keeps the active wait across partial events and clears it when the reason changes', () => {
+    const since = '2026-12-18T07:00:00Z';
+    const current = { data: [{ id: 'thread', status: 'waiting_on_team', waiting_since: since }], total: 1 } as ConversationListResponse;
+    for (const status of ['waiting_on_team', 'waiting_on_customer', 'open', 'resolved'] as const) {
+      const updated = patchConversationStatusInCache(current, { conversationId: 'thread', status }) as ConversationListResponse;
+      expect(updated.data[0]?.waiting_since).toBe(status === 'waiting_on_team' ? since : null);
+    }
+  });
+
   it('keeps joined activity quiet and does not replace a newer reply with a late one', () => {
     const current = { data: [{ id: 'thread', status: 'open', last_message: 'Latest reply', list_last_message_id: 'a', list_last_message_at: '2026-10-13T12:00:00.123457Z', list_last_activity_at: '2026-10-13T12:00:00.123457Z' }], total: 1 } as ConversationListResponse;
     expect(moveConversationToTopForMessageActivity(current, {
@@ -39,12 +48,12 @@ describe('supportQueryCache', () => {
     expect(updated.data[0].last_message_sender_type).toBe('customer');
   });
 
-  it('moves an Open thread in and out of Waiting for public replies, ignoring notes and activity', () => {
+  it('does not infer Waiting from a teammate reply, note or activity', () => {
     let current = { data: [{ id: 'thread', workspace_id: 'ws-1', display_id: 1, subject: 'Thread', status: 'open', priority: 'medium', source: 'widget', created_at: '2026-09-11T09:00:00Z', updated_at: '2026-09-11T09:00:00Z' }], total: 1, page: 1, per_page: 50, total_pages: 1 } as ConversationListResponse;
     const waiting = () => filterSupportConversations(current.data, { navFilter: 'waiting', mailboxScope: 'all', searchQuery: '' }).length;
     for (const [index, [sender, internal, expected]] of ([
-      ['customer', false, 0], ['user', false, 1], ['user', true, 1],
-      ['customer', false, 0], ['user', true, 0], ['ai', false, 0], ['user', false, 1],
+      ['customer', false, 0], ['user', false, 0], ['user', true, 0],
+      ['customer', false, 0], ['user', true, 0], ['ai', false, 0], ['user', false, 0],
     ] as const).entries()) {
       current = moveConversationToTopForMessageActivity(current, {
         conversationId: 'thread', messageId: `message-${index}`, timestamp: `2026-09-11T09:0${index + 1}:00Z`,
@@ -54,7 +63,7 @@ describe('supportQueryCache', () => {
       expect(current.data[0].status).toBe('open');
     }
     current = moveConversationToTopForMessageActivity(current, { conversationId: 'thread', timestamp: '2026-09-11T09:08:00Z', message: { sender_type: 'user', message_type: 'activity', system_event_type: 'assignment_changed' } }) as ConversationListResponse;
-    expect(waiting()).toBe(1);
+    expect(waiting()).toBe(0);
   });
 
   it('applies delayed public replies independently of newer internal notes', () => {

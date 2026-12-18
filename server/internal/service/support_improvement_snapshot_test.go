@@ -38,14 +38,36 @@ func TestImprovementSnapshotPinsAnalysisSegmentAndCitations(t *testing.T) {
 	if item.Hold != "" || len(item.messages) != 3 || len(item.Sources) != 1 || item.Sources[0].Question != "Where is my refund?" || item.Sources[0].Answer != "Please confirm the payment method." {
 		t.Fatal(item)
 	}
+	item.Issues = []ImprovementIssue{{MessageIDs: []string{"later", "start"}}, {MessageIDs: []string{"later", "reply", "old", "reopen"}}}
+	item.messages = append(item.messages, improvementMessage{thread: "other", MessageID: "old", Role: "customer", at: now})
+	observed, refs := arrivalEvidence(&item)
+	if len(refs) != 2 || refs[0].MessageID != "start" || refs[1].MessageID != "later" ||
+		refs[1].ConversationID != thread || !refs[1].CustomerAt.Equal(raw.Messages[2].CreatedAt) ||
+		observed != raw.Messages[2].CreatedAt.UnixMicro() || observed <= item.Sources[0].CustomerAt.UnixMicro() {
+		t.Fatalf("incorrect availability or citations: %v %v", observed, refs)
+	}
+	item.Issues = nil
+	if at, refs := arrivalEvidence(&item); at != item.Sources[0].CustomerAt.UnixMicro() || len(refs) > 0 {
+		t.Fatal("an unanalyzed request must retain its source time without synthetic citations")
+	}
 	raw.Messages[2].ID = "replaced"
 	next := buildImprovementSnapshot(raw).items[0]
 	if next.Version == item.Version {
 		t.Fatal("replacement with same wording retained stale citations")
 	}
 	raw.Messages[1].ID = "deleted"
-	if buildImprovementSnapshot(raw).items[0].Hold == "" {
-		t.Fatal("deleted anchor selected a different exchange")
+	missing := buildImprovementSnapshot(raw).items[0]
+	if missing.Hold == "" || len(missing.Sources) != 1 || missing.Sources[0].ConversationID != thread ||
+		!strings.Contains(missing.Sources[0].Warning, "first message") || missing.Sources[0].Question != "" || len(missing.messages) != 0 {
+		t.Fatal("deleted anchor lost the authorized link or selected a different exchange")
+	}
+	raw.Messages[1].ID = "start"
+	raw.Messages[4].CreatedAt = now.Add(time.Hour)
+	// Keep the fixture in the repository's chronological order.
+	raw.Messages[4], raw.Messages[5] = raw.Messages[5], raw.Messages[4]
+	unavailable := buildImprovementSnapshot(raw).items[0]
+	if unavailable.Hold == "" || len(unavailable.Sources) != 1 || !strings.Contains(unavailable.Sources[0].Warning, "last message") || len(unavailable.messages) != 0 {
+		t.Fatal("a later turn entered the earlier request")
 	}
 }
 
@@ -54,7 +76,7 @@ func TestImprovementExtractionRequiresActualCustomerEvidence(t *testing.T) {
 		{MessageID: "private-customer-id", Role: "customer", Channel: "web", Text: "Stop renewal and request a refund."},
 		{MessageID: "private-team-id", Role: "teammate", Text: "Confirm who purchased it."},
 	}}
-	result := `{"status":"issues","reason":"Two decisions","issues":[{"request":"Stop renewal","failure":"Missing instructions","response":"","diagnosis":"missing_guidance","change":"Explain the renewal setting","conditions":"","unknowns":"","messages":["m1"]},{"request":"Return payment","failure":"Unknown eligibility","response":"","diagnosis":"policy","change":"Confirm eligibility","conditions":"","unknowns":"Purchase channel","messages":["m1"]}]}`
+	result := `{"status":"issues","reason":"Two decisions","issues":[{"request":"Stop renewal","failure":"Missing instructions","response":"","diagnosis":"missing_guidance","change":"Explain the renewal setting","conditions":"","unknowns":"","source_quote":"","messages":["m1"]},{"request":"Return payment","failure":"Unknown eligibility","response":"","diagnosis":"policy","change":"Confirm eligibility","conditions":"","unknowns":"Purchase channel","source_quote":"","messages":["m1"]}]}`
 	for _, ref := range []string{"m1", "m2", "m9"} {
 		response := strings.ReplaceAll(result, "m1", ref)
 		provider := &scriptedImprovementJudge{answers: []string{response, response}}
@@ -204,5 +226,105 @@ func TestImprovementLegacyExchangePrioritizesQuestionOverCopiedReply(t *testing.
 	item := buildImprovementSnapshot(data).items[0]
 	if item.Facts.Request != gap.Title || !strings.Contains(item.Facts.Question, "tracking domain?") || strings.Contains(item.messages[0].Text, "Tester") {
 		t.Fatal("legacy evidence displaced the actual request")
+	}
+}
+
+func TestImprovementSnapshotPinsAnalysisBeforeLaterEvents(t *testing.T) {
+	now := time.Now().UTC()
+	thread, gap, question, later := "thread", "gap", "question", "later"
+	analysis := model.SupportCoverageConversationAnalysis{ID: "first", ConversationID: thread, GapID: &gap, CreatedAt: now, CustomerNeed: "Change the shipping address"}
+	raw := repository.ReplayInput{
+		Gaps:          []repository.ReplayGap{{SupportCoverageGap: model.SupportCoverageGap{ID: gap, WorkspaceID: "ws", Title: analysis.CustomerNeed}}},
+		Conversations: []repository.ReplayConversation{{ID: thread, Channel: "email"}},
+		Analyses:      []model.SupportCoverageConversationAnalysis{analysis},
+		Evidence: []model.SupportGapEvidence{
+			{ID: "later-event", EvidenceType: model.SupportEventHumanReplyAfterAI, GapID: gap, ConversationID: &thread, MessageID: &later, CreatedAt: now.Add(2 * time.Hour)},
+			{ID: "analysis-event", EvidenceType: model.SupportCoverageGapSourceDailyConversationAnalysis, SourceKey: coverageEvidenceSourceKey(analysis.ID), GapID: gap, ConversationID: &thread, MessageID: &question, CreatedAt: now},
+		},
+		Messages: []repository.ReplayMessage{
+			{ConversationID: thread, ID: question, SenderType: "customer", MessageType: "reply", Content: "How do I change my shipping address?", CreatedAt: now.Add(-time.Hour)},
+			{ConversationID: thread, ID: "reply", SenderType: "user", MessageType: "reply", Content: "Open shipping settings.", CreatedAt: now.Add(-time.Minute)},
+			{ConversationID: thread, ID: "resolved", MessageType: "system", CreatedAt: now.Add(time.Minute)},
+			{ConversationID: thread, ID: "other", SenderType: "customer", MessageType: "reply", Content: "Cancel my order.", CreatedAt: now.Add(time.Hour)},
+			{ConversationID: thread, ID: later, SenderType: "user", MessageType: "reply", Content: "A different response.", CreatedAt: now.Add(2 * time.Hour)},
+		},
+	}
+	for _, event := range []string{model.SupportEventHumanReplyAfterAI, model.SupportEventConversationResolved} {
+		raw.Evidence[0].EvidenceType = event
+		for i := 0; i < 2; i++ {
+			snap := buildImprovementSnapshot(raw)
+			it := snap.items[0]
+			if it.Hold != "" || len(it.Sources) != 1 || it.Sources[0].MessageID != question || it.Sources[0].Answer != "Open shipping settings." || len(it.messages) != 2 ||
+				len(it.Evidence) != 2 || len(it.threadEvidence[thread]) != 2 || snap.baseline.RepeatedEvidence != 1 || !strings.Contains(it.Sources[0].Warning, "later") {
+				t.Fatalf("later activity displaced the original exchange or its supporting IDs: %+v", it)
+			}
+			raw.Evidence[0], raw.Evidence[1] = raw.Evidence[1], raw.Evidence[0]
+		}
+	}
+	raw.Evidence[1].SourceKey = coverageEvidenceSourceKey("different")
+	if got := buildImprovementSnapshot(raw).items[0]; got.Hold == "" || len(got.messages) != 0 {
+		t.Fatal("a different analysis supplied the anchor")
+	}
+	raw.Evidence[1].SourceKey = coverageEvidenceSourceKey(analysis.ID)
+	raw.Evidence[1].MessageID = &later
+	if got := buildImprovementSnapshot(raw).items[0]; got.Hold == "" || len(got.messages) != 0 {
+		t.Fatal("a broken analysis was replaced with a later exchange")
+	}
+	raw.Evidence[1].MessageID = &question
+	raw.Messages = raw.Messages[:4]
+	if got := buildImprovementSnapshot(raw).items[0]; got.Hold == "" {
+		t.Fatal("a missing reference was ignored")
+	}
+}
+
+func TestImprovementSnapshotRequiresCorroborationForAutomatedMail(t *testing.T) {
+	const notice = "El inventario se ha actualizado. Resumen del almacén disponible."
+	thread := "one"
+	for _, test := range []struct {
+		name, body, channel      string
+		machine, reply, eligible bool
+	}{
+		{"inventory", notice, "email", true, false, true},
+		{"transport", "本日の運行が終了しました。", "email", true, false, true},
+		{"sign in", "A new sign-in on your device. Check activity.", "email", true, false, true},
+		{"no delivery evidence", notice, "email", false, false, false},
+		{"chat", notice, "web", true, false, false},
+		{"later reply", notice, "email", true, true, false},
+		{"question", notice + " ¿Qué ha cambiado?", "email", true, false, false},
+		{"form", "Email: test@example.invalid\nPlease fix my inventory.", "email", true, false, false},
+		{"forwarded", "Please investigate.\n> " + notice + "\n", "email", true, false, false},
+		{"excerpt", notice + strings.Repeat("x", 650), "email", true, false, false},
+		{"truncated", notice + strings.Repeat("x", 4800), "email", true, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			now := time.Now().UTC()
+			data := repository.ReplayInput{
+				Gaps:          []repository.ReplayGap{{SupportCoverageGap: model.SupportCoverageGap{ID: "gap", WorkspaceID: "ws", Title: "How to review suspicious sign-ins"}}},
+				Conversations: []repository.ReplayConversation{{ID: thread, Channel: test.channel}},
+				Evidence:      []model.SupportGapEvidence{{ID: "e", GapID: "gap", ConversationID: &thread, CreatedAt: now}},
+				Messages:      []repository.ReplayMessage{{ID: "m", ConversationID: thread, SenderType: "customer", MessageType: "reply", CreatedAt: now.Add(-time.Hour), Content: test.body, AutomatedEmail: test.machine}},
+			}
+			if test.reply {
+				data.Messages = append(data.Messages, repository.ReplayMessage{ID: "second", ConversationID: thread, SenderType: "customer", MessageType: "reply", Content: "I need help", CreatedAt: now.Add(time.Hour)})
+			}
+			row := buildImprovementSnapshot(data).items[0]
+			if row.Hold != "" || row.Exclusion != "" || len(row.Evidence) != 1 || len(row.Sources) != 1 {
+				t.Fatalf("mail suppressed before analysis: %+v", row)
+			}
+			for _, status := range []string{"automated", "irrelevant", "insufficient"} {
+				got := row
+				applyImprovementExtraction(&got, ImprovementExtraction{Status: status, Reason: "Check email"})
+				want := test.eligible && status == "automated"
+				if (got.Exclusion != "") != want || (got.Hold == "") != want {
+					t.Fatalf("status %s, eligible %v: %+v", status, test.eligible, got)
+				}
+			}
+			if test.eligible {
+				data.Messages[0].AutomatedEmail = false
+				if other := buildImprovementSnapshot(data).items[0]; other.Version == row.Version {
+					t.Fatal("delivery evidence did not invalidate the earlier decision")
+				}
+			}
+		})
 	}
 }

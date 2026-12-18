@@ -490,7 +490,7 @@ func normalizeCommandBarTargetTypes(targetTypes []string) []string {
 
 func validateCommandBarSupportedTarget(targetType string) error {
 	switch normalizeCommandBarTargetType(targetType) {
-	case "task", "epic", "workspace", "document", "crm_contact", "crm_deal", "repository":
+	case "task", "epic", "workspace", "document", "crm_contact", "crm_deal", "repository", "support_coverage_gap":
 		return nil
 	default:
 		return fmt.Errorf("command bar v1 does not support %s targets yet", targetType)

@@ -52,7 +52,7 @@ const TYPING_TIMEOUT_MS = 10_000
 const AI_THINKING_TIMEOUT_MS = 3 * 60_000
 const DOC_EDITING_TIMEOUT_MS = 20_000
 const AGENT_RUN_PAUSE_REASONS = new Set(['none', 'human_input', 'human_approval', 'authentication', 'awaiting_user_message'])
-const SUPPORT_CONVERSATION_STATUSES = new Set(['open', 'waiting_on_customer', 'resolved', 'spam'])
+const SUPPORT_CONVERSATION_STATUSES = new Set(['open', 'waiting_on_customer', 'waiting_on_team', 'resolved', 'spam'])
 
 function supportConversationStatusPatchFromEvent(event: WSEvent): SupportConversationStatusPatch | null {
   const status = event.data?.status
@@ -74,6 +74,7 @@ function supportConversationStatusPatchFromEvent(event: WSEvent): SupportConvers
     conversationId: event.entity_id,
     oldStatus,
     status: status as ConversationStatus,
+    waitingSince: typeof event.data?.waiting_since === 'string' ? event.data.waiting_since : undefined,
     flowState,
     updatedAt,
     mailboxId,
@@ -737,6 +738,8 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
       queryClient.invalidateQueries({ queryKey: ['support',workspaceId,'pending-sends',event.parent_id] })
       queryClient.invalidateQueries({ queryKey: queryKeys.support.messages(workspaceId,event.parent_id!) })
     } else if (event.entity === 'support_conversation_message') {
+      void queryClient.invalidateQueries({ queryKey: ['email-delivery', workspaceId] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.crm.emailThreads(workspaceId) })
       if (event.parent_id) {
         queryClient.invalidateQueries({ queryKey: queryKeys.support.visitorContext(workspaceId, event.parent_id) })
       }

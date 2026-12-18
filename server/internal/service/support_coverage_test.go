@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -21,6 +22,14 @@ func setupCoverageTestEnv(t *testing.T) (*SupportEventService, *SupportCoverageS
 	}
 
 	tables := []string{
+		coverageRebuildJobsDDL,
+		`CREATE TABLE support_coverage_rebuild_items (
+			workspace_id TEXT NOT NULL, gap_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+			attempts INTEGER NOT NULL DEFAULT 0, retry_at DATETIME,
+			baseline BOOLEAN NOT NULL DEFAULT false, input_hash TEXT NOT NULL DEFAULT '',
+			need_hash TEXT NOT NULL DEFAULT '', scope_hash TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (workspace_id, gap_id)
+		)`,
 		`CREATE TABLE support_events (
 			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, event_type TEXT NOT NULL,
 			conversation_id TEXT, message_id TEXT, widget_session_id TEXT, anonymous_id TEXT,
@@ -82,7 +91,7 @@ func setupCoverageTestEnv(t *testing.T) (*SupportEventService, *SupportCoverageS
 			content TEXT NOT NULL DEFAULT '', is_internal BOOLEAN NOT NULL DEFAULT 0,
 			deleted_at DATETIME, created_at DATETIME, updated_at DATETIME
 		)`,
-		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, snoozed_until DATETIME, snoozed_by_user_id TEXT, 
+		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, waiting_since DATETIME, snoozed_until DATETIME, snoozed_by_user_id TEXT,
             merged_into_id TEXT, merge_revision INTEGER NOT NULL DEFAULT 0,
 			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, customer_name TEXT,
 			customer_email TEXT NOT NULL DEFAULT '', crm_contact_id TEXT, anonymous_id TEXT,
@@ -226,8 +235,12 @@ func TestSupportCoverageImpactTier(t *testing.T) {
 	}
 }
 
-func TestSupportCoverage_AddDocumentToGapClosesWithResultDocument(t *testing.T) {
+func TestSupportCoverageEditorHandoffLinksWithoutResolving(t *testing.T) {
 	_, coverageSvc, db := setupCoverageTestEnv(t)
+	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, workspace_id TEXT, deleted_at DATETIME);
+		INSERT INTO docs_documents (id, workspace_id) VALUES ('doc-editor', 'ws-1');`).Error; err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	now := time.Now()
 	repo := repository.NewSupportCoverageRepository(db)
@@ -251,25 +264,26 @@ func TestSupportCoverage_AddDocumentToGapClosesWithResultDocument(t *testing.T) 
 		t.Fatalf("seed evidence: %v", err)
 	}
 
-	if err := coverageSvc.AddDocumentToGap(ctx, "ws-1", "gap-editor", "doc-editor"); err != nil {
-		t.Fatalf("AddDocumentToGap: %v", err)
+	if err := coverageSvc.LinkGapDraft(ctx, "ws-1", "gap-editor", "doc-editor"); err != nil {
+		t.Fatalf("LinkGapDraft: %v", err)
 	}
 
 	var gap model.SupportCoverageGap
 	if err := db.Where("id = ?", "gap-editor").First(&gap).Error; err != nil {
 		t.Fatalf("load gap: %v", err)
 	}
-	if gap.Status != model.SupportCoverageGapStatusDone {
-		t.Fatalf("status=%q, want done", gap.Status)
+	if gap.Status != model.SupportCoverageGapStatusOpen || gap.IssueResolved != nil || gap.ResultDocumentID != nil || gap.ClosedAt != nil {
+		t.Fatalf("saving a draft changed the decision: %+v", gap)
 	}
-	if gap.ResultDocumentID == nil || *gap.ResultDocumentID != "doc-editor" {
-		t.Fatalf("result_document_id=%v, want doc-editor", gap.ResultDocumentID)
+	var links int64
+	if err := db.Table("support_coverage_gap_articles").Where("gap_id = 'gap-editor' AND document_id = 'doc-editor'").Count(&links).Error; err != nil || links != 1 {
+		t.Fatalf("draft links=%d err=%v", links, err)
 	}
 }
 
 func TestSupportCoverageRecordAgentOutcomeIsIdempotent(t *testing.T) {
 	_, coverageSvc, db := setupCoverageTestEnv(t)
-	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '')`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', workspace_id TEXT NOT NULL DEFAULT 'ws-1', deleted_at DATETIME)`).Error; err != nil {
 		t.Fatalf("create docs table: %v", err)
 	}
 	if err := db.Exec(`INSERT INTO docs_documents (id, title) VALUES ('doc-1', 'Reset passwords')`).Error; err != nil {
@@ -285,8 +299,9 @@ func TestSupportCoverageRecordAgentOutcomeIsIdempotent(t *testing.T) {
 		t.Fatalf("seed gap: %v", err)
 	}
 
+	run := &model.AgentRun{ID: "agent-run", WorkspaceID: "ws-1", TargetType: "support_coverage_gap", TargetID: "gap-agent", CreatedAt: now}
 	for attempt := 0; attempt < 2; attempt++ {
-		if err := coverageSvc.RecordAgentOutcome(ctx, "ws-1", "gap-agent", SupportCoverageAgentOutcomeResolved, "doc-1"); err != nil {
+		if err := coverageSvc.RecordAgentOutcome(ctx, run, SupportCoverageAgentOutcomeResolved, "doc-1"); err != nil {
 			t.Fatalf("RecordAgentOutcome attempt %d: %v", attempt+1, err)
 		}
 	}
@@ -294,7 +309,7 @@ func TestSupportCoverageRecordAgentOutcomeIsIdempotent(t *testing.T) {
 	if err := db.Where("id = ?", "gap-agent").First(&gap).Error; err != nil {
 		t.Fatalf("load gap: %v", err)
 	}
-	if gap.Status != model.SupportCoverageGapStatusDone || gap.ResultDocumentID == nil || *gap.ResultDocumentID != "doc-1" {
+	if gap.Status != model.SupportCoverageGapStatusDone || gap.IssueResolved == nil || !*gap.IssueResolved || gap.ResultDocumentID == nil || *gap.ResultDocumentID != "doc-1" {
 		t.Fatalf("unexpected resolved gap: %#v", gap)
 	}
 	var links int64
@@ -304,11 +319,36 @@ func TestSupportCoverageRecordAgentOutcomeIsIdempotent(t *testing.T) {
 	if links != 1 {
 		t.Fatalf("gap article links = %d, want 1", links)
 	}
+
+	if err := coverageSvc.RestoreImprovement(ctx, "ws-1", "reviewer", run.TargetID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	// The tool already recorded the result. A delayed terminal event must
+	// respect the more recent decision, even if its marker was never saved.
+	run.OutputSummary = json.RawMessage(`{"support_coverage_gap_outcome":{"outcome":"resolved","document_id":"doc-1"}}`)
+	runRepo := &fakeAgentRuntimeProjectionRunRepo{byID: map[string]*model.AgentRun{run.ID: run}}
+	finalizers := (&AgentRunFinalizerService{runRepo: runRepo}).SetSupportCoverageService(coverageSvc)
+	if err := finalizers.finalizeSupportCoverageGap(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	var reopened model.SupportCoverageGap
+	if err := db.Where("id = ?", run.TargetID).Take(&reopened).Error; err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Status != "open" || reopened.ResultDocumentID != nil || reopened.ClosedAt != nil ||
+		!runOutputSummaryFlag(run.OutputSummary, agentRuntimeFinalizerSupportCoverageGapSummaryKey) {
+		t.Fatal("late terminal event undid the manual reopen or was left pending")
+	}
+	// An explicit resolution from a new, non-delegated run is still valid.
+	next := &model.AgentRun{WorkspaceID: run.WorkspaceID, TargetType: run.TargetType, TargetID: run.TargetID, CreatedAt: time.Now().Add(time.Second)}
+	if err := coverageSvc.RecordAgentOutcome(ctx, next, SupportCoverageAgentOutcomeResolved, "doc-1"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSupportCoverageReviewReadyOutcomeKeepsGapOpenAndLinksDocument(t *testing.T) {
 	_, coverageSvc, db := setupCoverageTestEnv(t)
-	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '')`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', workspace_id TEXT NOT NULL DEFAULT 'ws-1', deleted_at DATETIME)`).Error; err != nil {
 		t.Fatalf("create docs table: %v", err)
 	}
 	if err := db.Exec(`INSERT INTO docs_documents (id, title) VALUES ('doc-draft', 'Command bar draft')`).Error; err != nil {
@@ -324,8 +364,13 @@ func TestSupportCoverageReviewReadyOutcomeKeepsGapOpenAndLinksDocument(t *testin
 		t.Fatalf("seed gap: %v", err)
 	}
 
-	if err := coverageSvc.RecordAgentOutcome(ctx, "ws-1", "gap-review", SupportCoverageAgentOutcomeReviewReady, "doc-draft"); err != nil {
+	run := &model.AgentRun{WorkspaceID: "ws-1", TargetType: "support_coverage_gap", TargetID: "gap-review", CreatedAt: now}
+	if err := coverageSvc.RecordAgentOutcome(ctx, run, SupportCoverageAgentOutcomeReviewReady, "doc-draft"); err != nil {
 		t.Fatalf("RecordAgentOutcome: %v", err)
+	}
+	run.Input = commandBarDelegatedRunInput(t, "plan", 0)
+	if err := coverageSvc.RecordAgentOutcome(ctx, run, SupportCoverageAgentOutcomeResolved, "doc-draft"); err != nil {
+		t.Fatalf("legacy Ask Agent summary: %v", err)
 	}
 	var gap model.SupportCoverageGap
 	if err := db.Where("id = ?", "gap-review").First(&gap).Error; err != nil {

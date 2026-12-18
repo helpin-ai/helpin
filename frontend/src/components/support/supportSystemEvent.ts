@@ -41,6 +41,9 @@ export function supportSystemEventDisplayContent(
       return actor ? `${actor} moved this conversation to unassigned.` : 'Moved to unassigned.';
     case 'took':
       return actor ? `${actor} took this conversation.` : 'A teammate took this conversation.';
+    case 'unsnoozed':
+      // Older manual events stored the previous wording with the actor's name.
+      return content.replace(/ woke this conversation\.$/, ' ended the snooze.');
     default:
       return content;
   }

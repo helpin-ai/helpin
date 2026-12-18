@@ -65,6 +65,12 @@ func TestJevCoverageClassificationRequiresConsistentCorrectiveSurface(t *testing
 	}{
 		{"missing knowledge", "knowledge", "content", true},
 		{"missing account data", "context", "data", true},
+		{"confirmed bug", "bug", "action", true},
+		{"bug misrouted to docs", "bug", "content", false},
+		{"wrong guidance", "incorrect_knowledge", "content", true},
+		{"obsolete guidance", "outdated_knowledge", "content", true},
+		{"wrong use of data", "incorrect_data", "data", true},
+		{"failed operation", "action_failed", "action", true},
 		{"missing action", "action", "action", true},
 		{"missing policy", "policy", "policy", true},
 		{"knowledge misrouted to action", "knowledge", "action", false},

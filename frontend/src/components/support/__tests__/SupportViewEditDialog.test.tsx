@@ -41,7 +41,7 @@ it('creates a shared view from shared inbox defaults without inheriting current 
   const onSave = vi.fn(); const root = createRoot(document.body.appendChild(document.createElement('div')));
   act(() => root.render(<SupportViewEditDialog canManageSettings tags={[]} mailboxes={[]} slaEnabled isPending={false} onSave={onSave} onClose={vi.fn()} />));
   const button = (label: string) => [...document.body.querySelectorAll('button')].find(b => b.textContent === label)!;
-  for (const label of ['Open', 'Waiting', 'AI handoff', 'Assigned to me', 'Mentioned me', 'Opened by me', 'Unassigned', 'Assigned to others', 'Main inbox', 'Newest']) {
+  for (const label of ['Open', 'AI handoff', 'Assigned to me', 'Mentioned me', 'Opened by me', 'Unassigned', 'Assigned to others', 'Main inbox', 'Newest']) {
     expect(button(label).getAttribute('aria-pressed')).toBe('true');
   }
   for (const label of ['High', 'Urgent', 'Breached', 'Due within an hour']) expect(button(label).getAttribute('aria-pressed')).toBe('false');
@@ -52,7 +52,7 @@ it('creates a shared view from shared inbox defaults without inheriting current 
     name.dispatchEvent(new Event('input', { bubbles: true }));
   });
   act(() => button('Create view').click());
-  expect(onSave).toHaveBeenCalledWith({ name: 'New queue', is_shared: true, filters: { nav_filter: 'inbox', states: 'open,waiting_on_customer' } });
+  expect(onSave).toHaveBeenCalledWith({ name: 'New queue', is_shared: true, filters: { nav_filter: 'inbox', states: 'open' } });
   expect(useSupportInboxStore.getState()).toMatchObject({ navFilter: 'resolved', searchQuery: 'old search', selectedMailboxId: 'another-inbox', conversationListFilters: currentFilters });
   useSupportInboxStore.setState(original);
   act(() => root.unmount());

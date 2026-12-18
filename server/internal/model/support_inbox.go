@@ -42,7 +42,7 @@ type SupportConversation struct {
 	MailboxID                      *string         `json:"mailbox_id" gorm:"type:uuid;index"`
 	DisplayID                      int             `json:"display_id" gorm:"not null;index"`
 	Subject                        string          `json:"subject" gorm:"not null"`
-	Status                         string          `json:"status" gorm:"not null;default:'open'"`     // open, waiting_on_customer, resolved, spam
+	Status                         string          `json:"status" gorm:"not null;default:'open'"`     // open, waiting_on_customer, waiting_on_team, resolved, spam
 	FlowState                      *string         `json:"flow_state" gorm:"index"`                   // ai_handling, waiting_for_human, queued_for_human, after_hours_queue, assigned_to_human, resolved_by_ai, resolved_by_human
 	HandoffState                   *string         `json:"handoff_state" gorm:"column:handoff_state"` // live, busy, after_hours — customer-facing availability at handoff time
 	Priority                       string          `json:"priority" gorm:"not null;default:'medium'"` // low, medium, high, urgent
@@ -90,6 +90,8 @@ type SupportConversation struct {
 	// or a second thread.
 	PortalVisible             bool       `json:"portal_visible" gorm:"not null;default:false;index"`
 	PortalVisibilityChangedAt *time.Time `json:"portal_visibility_changed_at,omitempty" gorm:"type:timestamptz"`
+	// WaitingSince records when the current customer or team wait began.
+	WaitingSince *time.Time `json:"waiting_since,omitempty" gorm:"type:timestamptz"`
 	// SnoozedUntil hides the conversation from the team's queues until this
 	// time, a customer reply, or a teammate wakes it. Customers still see
 	// an open conversation.
@@ -149,6 +151,7 @@ func (SupportConversation) TableName() string { return "support_conversations" }
 const (
 	SupportConversationStatusOpen              = "open"
 	SupportConversationStatusWaitingOnCustomer = "waiting_on_customer"
+	SupportConversationStatusWaitingOnTeam     = "waiting_on_team"
 	SupportConversationStatusResolved          = "resolved"
 	SupportConversationStatusSpam              = "spam"
 
@@ -202,9 +205,14 @@ func NormalizeSupportConversationStatus(status string) string {
 	}
 }
 
+// IsSupportWaitingStatus reports whether a canonical status is an explicit wait.
+func IsSupportWaitingStatus(status string) bool {
+	return status == SupportConversationStatusWaitingOnCustomer || status == SupportConversationStatusWaitingOnTeam
+}
+
 func IsValidSupportConversationStatus(status string) bool {
 	switch NormalizeSupportConversationStatus(status) {
-	case SupportConversationStatusOpen, SupportConversationStatusWaitingOnCustomer, SupportConversationStatusResolved, SupportConversationStatusSpam:
+	case SupportConversationStatusOpen, SupportConversationStatusWaitingOnCustomer, SupportConversationStatusWaitingOnTeam, SupportConversationStatusResolved, SupportConversationStatusSpam:
 		return true
 	default:
 		return false
@@ -266,6 +274,7 @@ type UnreadStats struct {
 	InboxTotal              int `json:"inbox_total"`
 	MineTotal               int `json:"mine_total"`
 	WaitingTotal            int `json:"waiting_total"`
+	SnoozedTotal            int `json:"snoozed_total"`
 	AIActiveTotal           int `json:"ai_active_total"`
 	InboxNeedsHumanReply    int `json:"inbox_needs_human_reply"`
 	MineNeedsHumanReply     int `json:"mine_needs_human_reply"`
@@ -1063,27 +1072,30 @@ type SupportProviderDestination struct {
 // CreateMessageRequest is the payload for creating a support message.
 type CreateMessageRequest struct {
 	// ClaimDraftAttachments is set by create-and-send for the first outbound reply.
-	ClaimDraftAttachments     bool     `json:"-"`
-	SourceSlackThreadID       string   `json:"-"`
-	SlackMentionSource        *string  `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
-	ExpectedLatestPublicReply *string  `json:"-"`
-	ExpectedMergeRevision     *int64   `json:"expected_merge_revision,omitempty"`
-	SendOriginal              bool     `json:"send_original,omitempty"`
-	AutoTranslate             bool     `json:"auto_translate,omitempty"`
-	TranslationTargetLanguage string   `json:"translation_target_language,omitempty"`
-	Content                   string   `json:"content"`
-	ClientMessageID           string   `json:"client_message_id,omitempty"`
-	IsInternal                bool     `json:"is_internal"`
-	AIAssisted                bool     `json:"ai_assisted,omitempty"`
-	MessageType               string   `json:"message_type"` // reply, csat_survey, system, email_notice
-	AttachmentIDs             []string `json:"attachment_ids,omitempty"`
-	Channels                  []string `json:"channels,omitempty"`
-	ProviderOriginID          string   `json:"provider_origin_id,omitempty"`
-	ReplyTransport            string   `json:"reply_transport,omitempty"`
-	DeliveryMode              string   `json:"delivery_mode,omitempty"`
-	EmailSubject              *string  `json:"email_subject,omitempty"`
-	CCEmails                  []string `json:"cc_emails,omitempty"`
-	BCCEmails                 []string `json:"bcc_emails,omitempty"`
+	ExcludedEmails            []string       `json:"excluded_emails,omitempty"`
+	ExpectedAudience          string         `json:"expected_audience,omitempty"`
+	ClaimDraftAttachments     bool           `json:"-"`
+	SourceSlackThreadID       string         `json:"-"`
+	SlackMentionSource        *string        `json:"-"` // Preserve native mention notification behavior when displaying Slack names.
+	ExpectedLatestPublicReply *string        `json:"-"`
+	InternalMetadata          map[string]any `json:"-"`
+	ExpectedMergeRevision     *int64         `json:"expected_merge_revision,omitempty"`
+	SendOriginal              bool           `json:"send_original,omitempty"`
+	AutoTranslate             bool           `json:"auto_translate,omitempty"`
+	TranslationTargetLanguage string         `json:"translation_target_language,omitempty"`
+	Content                   string         `json:"content"`
+	ClientMessageID           string         `json:"client_message_id,omitempty"`
+	IsInternal                bool           `json:"is_internal"`
+	AIAssisted                bool           `json:"ai_assisted,omitempty"`
+	MessageType               string         `json:"message_type"` // reply, csat_survey, system, email_notice
+	AttachmentIDs             []string       `json:"attachment_ids,omitempty"`
+	Channels                  []string       `json:"channels,omitempty"`
+	ProviderOriginID          string         `json:"provider_origin_id,omitempty"`
+	ReplyTransport            string         `json:"reply_transport,omitempty"`
+	DeliveryMode              string         `json:"delivery_mode,omitempty"`
+	EmailSubject              *string        `json:"email_subject,omitempty"`
+	CCEmails                  []string       `json:"cc_emails,omitempty"`
+	BCCEmails                 []string       `json:"bcc_emails,omitempty"`
 }
 
 // LinkTaskRequest links a conversation to a task.

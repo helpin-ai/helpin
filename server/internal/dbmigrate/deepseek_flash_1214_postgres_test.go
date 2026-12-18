@@ -77,7 +77,7 @@ func TestDeepSeekFlash1214Postgres(t *testing.T) {
 					return value
 				}
 				before := snapshot()
-				exec("DELETE FROM schema_migrations WHERE version='202612160003'")
+				exec("DELETE FROM schema_migrations WHERE version='20261218183003812320'")
 				if err := Up(ctx, db); err != nil {
 					t.Fatal(err)
 				}
@@ -119,7 +119,7 @@ func TestDeepSeekFlash1214Postgres(t *testing.T) {
 				} else if before != after {
 					t.Fatal("customized profile or related rows changed")
 				}
-				data, err := migrationFiles.ReadFile("sql/202612160003_deepseek_flash_1214.sql")
+				data, err := migrationFiles.ReadFile("sql/20261218183003812320_deepseek_flash_1214.sql")
 				if err != nil {
 					t.Fatal(err)
 				}

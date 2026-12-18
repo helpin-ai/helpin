@@ -68,31 +68,38 @@ func (CRMEmailAccount) TableName() string { return "crm_email_accounts" }
 
 // CRMEmailThread represents an email thread linked to CRM objects.
 type CRMEmailThread struct {
-	ID                  string           `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	WorkspaceID         string           `json:"workspace_id" gorm:"type:uuid;not null;index"`
-	EmailAccountID      string           `json:"email_account_id" gorm:"type:uuid;not null;index"`
-	ThreadExternalID    string           `json:"thread_external_id" gorm:"not null"`
-	Subject             string           `json:"subject" gorm:"not null"`
-	LastMessageAt       time.Time        `json:"last_message_at" gorm:"not null"`
-	MessageCount        int              `json:"message_count" gorm:"not null;default:0"`
-	ContactIDs          json.RawMessage  `json:"contact_ids" gorm:"type:jsonb;default:'[]'"`
-	DealID              *string          `json:"deal_id" gorm:"type:uuid;index"`
-	CreatedAt           time.Time        `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt           time.Time        `json:"updated_at" gorm:"autoUpdateTime"`
-	LatestMessage       *CRMEmailMessage `json:"latest_message,omitempty" gorm:"-"`
-	MailboxEmail        string           `json:"mailbox_email,omitempty" gorm:"-"`
-	MailboxProvider     string           `json:"mailbox_provider,omitempty" gorm:"-"`
-	MailboxStatus       string           `json:"mailbox_status,omitempty" gorm:"-"`
-	MailboxLastSync     *time.Time       `json:"mailbox_last_synced_at,omitempty" gorm:"-"`
-	CanReply            bool             `json:"can_reply" gorm:"-"`
-	NeedsReply          bool             `json:"needs_reply" gorm:"-"`
-	NeedsReplyDismissed bool             `json:"needs_reply_dismissed" gorm:"-"`
+	SupportConversationID string           `json:"support_conversation_id,omitempty" gorm:"-"`
+	SupportDisplayID      int              `json:"support_display_id,omitempty" gorm:"-"`
+	SupportReply          bool             `json:"support_reply,omitempty" gorm:"-"`
+	ID                    string           `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	WorkspaceID           string           `json:"workspace_id" gorm:"type:uuid;not null;index"`
+	EmailAccountID        string           `json:"email_account_id" gorm:"type:uuid;not null;index"`
+	ThreadExternalID      string           `json:"thread_external_id" gorm:"not null"`
+	Subject               string           `json:"subject" gorm:"not null"`
+	LastMessageAt         time.Time        `json:"last_message_at" gorm:"not null"`
+	MessageCount          int              `json:"message_count" gorm:"not null;default:0"`
+	ContactIDs            json.RawMessage  `json:"contact_ids" gorm:"type:jsonb;default:'[]'"`
+	DealID                *string          `json:"deal_id" gorm:"type:uuid;index"`
+	CreatedAt             time.Time        `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt             time.Time        `json:"updated_at" gorm:"autoUpdateTime"`
+	LatestMessage         *CRMEmailMessage `json:"latest_message,omitempty" gorm:"-"`
+	MailboxEmail          string           `json:"mailbox_email,omitempty" gorm:"-"`
+	MailboxProvider       string           `json:"mailbox_provider,omitempty" gorm:"-"`
+	MailboxStatus         string           `json:"mailbox_status,omitempty" gorm:"-"`
+	MailboxLastSync       *time.Time       `json:"mailbox_last_synced_at,omitempty" gorm:"-"`
+	CanReply              bool             `json:"can_reply" gorm:"-"`
+	NeedsReply            bool             `json:"needs_reply" gorm:"-"`
+	NeedsReplyDismissed   bool             `json:"needs_reply_dismissed" gorm:"-"`
 }
 
 func (CRMEmailThread) TableName() string { return "crm_email_threads" }
 
 // CRMEmailMessage represents a single email message in CRM.
 type CRMEmailMessage struct {
+	SupportDirect      bool                 `json:"-" gorm:"-"`
+	SupportMessageID   string               `json:"support_message_id,omitempty" gorm:"-"`
+	SupportStatus      string               `json:"support_status,omitempty" gorm:"-"`
+	SupportFiles       []SupportEmailFile   `json:"support_files,omitempty" gorm:"-"`
 	AssociationWarning string               `json:"association_warning,omitempty" gorm:"-"`
 	ID                 string               `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID        string               `json:"workspace_id" gorm:"type:uuid;not null;index"`
@@ -193,15 +200,21 @@ type CRMEmailAccountListFilters struct {
 }
 
 // CRMEmailThreadListFilters applies filters when listing email threads.
+type SupportEmailFile struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
 type CRMEmailThreadListFilters struct {
-	EmailAccountID *string
-	ContactID      *string
-	CompanyID      *string
-	DealID         *string
-	Search         *string
-	Scope          *string
-	Sort           *string
-	UserID         *string
+	ExcludeThreadIDs []string
+	WindowOffset     *int
+	EmailAccountID   *string
+	ContactID        *string
+	CompanyID        *string
+	DealID           *string
+	Search           *string
+	Scope            *string
+	Sort             *string
+	UserID           *string
 }
 
 // CRMEmailMessageListFilters applies filters when listing email messages.

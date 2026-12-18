@@ -3,8 +3,8 @@ package service
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -67,9 +67,11 @@ func coverageGapKindFamily(kind string) string {
 
 func coverageGapCategoryFamily(category string) string {
 	switch strings.TrimSpace(category) {
-	case model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryWorkflow:
+	case model.SupportCoverageGapCategoryBug:
+		return "bug"
+	case model.SupportCoverageGapCategoryActionFailed, model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryWorkflow:
 		return "action"
-	case model.SupportCoverageGapCategoryContext:
+	case model.SupportCoverageGapCategoryContext, model.SupportCoverageGapCategoryIncorrectData:
 		return "data"
 	case "", model.SupportCoverageGapCategoryUnknown:
 		return ""
@@ -293,41 +295,52 @@ func coverageLimitRunes(value string, maxRunes int) string {
 	return value
 }
 
+// Both coverage embedding columns are vector(1536). Invalid provider
+// output must never reach pgvector, and a zero vector has no cosine.
+func validCoverageEmbedding(vector []float32) bool {
+	if len(vector) != coverageEmbeddingDimensions {
+		return false
+	}
+	nonzero := false
+	for _, v := range vector {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return false
+		}
+		nonzero = nonzero || v != 0
+	}
+	return nonzero
+}
+
 func coverageVectorLiteral(vector []float32) string {
 	if len(vector) == 0 {
-		return "[]"
+		// Repositories use an empty string to skip vector searches and
+		// omit NULL embeddings on insert. pgvector rejects '[]'.
+		return ""
 	}
-	var b strings.Builder
-	b.Grow(len(vector) * 8)
-	b.WriteByte('[')
+	b := make([]byte, 0, len(vector)*12+2)
+	b = append(b, '[')
 	for idx, value := range vector {
 		if idx > 0 {
-			b.WriteByte(',')
+			b = append(b, ',')
 		}
-		b.WriteString(fmt.Sprintf("%g", value))
+		b = strconv.AppendFloat(b, float64(value), 'g', -1, 32)
 	}
-	b.WriteByte(']')
-	return b.String()
+	return string(append(b, ']'))
 }
 
 func coverageParseVectorLiteral(value string) []float32 {
 	value = strings.TrimSpace(value)
-	if value == "" || value == "[]" {
+	if len(value) < 3 || value[0] != '[' || value[len(value)-1] != ']' {
 		return nil
 	}
-	value = strings.TrimPrefix(strings.TrimSuffix(value, "]"), "[")
-	parts := strings.Split(value, ",")
-	vector := make([]float32, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		var parsed float32
-		if _, err := fmt.Sscanf(part, "%f", &parsed); err != nil {
+	value = value[1 : len(value)-1]
+	vector := make([]float32, 0, strings.Count(value, ",")+1)
+	for part := range strings.SplitSeq(value, ",") {
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(part), 32)
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
 			return nil
 		}
-		vector = append(vector, parsed)
+		vector = append(vector, float32(parsed))
 	}
 	return vector
 }

@@ -19,6 +19,8 @@ type CoverageSuggestionReview struct {
 	FollowAfterSave    bool            `json:"-"`
 	Route              string          `json:"route"`
 	TargetDocumentID   string          `json:"target_document_id"`
+	BlockID            string          `json:"block_id"`
+	Revision           int             `json:"revision"`
 	TargetSpaceID      string          `json:"target_space_id"`
 	TargetCollectionID *string         `json:"target_collection_id"`
 	Title              *string         `json:"title"`
@@ -27,7 +29,7 @@ type CoverageSuggestionReview struct {
 
 func (s *SupportCoverageDraftService) ApplyReviewedSuggestion(ctx context.Context, workspaceID, suggestionID, userID string, review CoverageSuggestionReview) error {
 	effects := &coverageReviewEffects{}
-	err := s.coverageRepo.WithCoverageProposal(ctx, workspaceID, suggestionID, func(tx *gorm.DB, suggestion *model.SupportGapSuggestion) error {
+	err := s.coverageRepo.WithCoverageProposal(ctx, workspaceID, suggestionID, func(tx *gorm.DB, gap *model.SupportCoverageGap, suggestion *model.SupportGapSuggestion) error {
 		if review.Title != nil {
 			suggestion.Title = strings.TrimSpace(*review.Title)
 		}
@@ -55,8 +57,17 @@ func (s *SupportCoverageDraftService) ApplyReviewedSuggestion(ctx context.Contex
 		if review.Route != "" {
 			suggestion.SuggestionType = review.Route
 		}
-		if suggestion.SuggestionType != model.SupportCoverageSuggestionCreateArticle && suggestion.SuggestionType != model.SupportCoverageSuggestionUpdateArticle {
+		switch suggestion.SuggestionType {
+		case model.SupportCoverageSuggestionCreateArticle, model.SupportCoverageSuggestionReplaceBlock:
+		case model.SupportCoverageSuggestionUpdateArticle:
+			if gap.V1GapType == model.SupportCoverageV1GapOutdatedOrConflictingArticle {
+				return fmt.Errorf("%w: choose the paragraph to correct before saving", ErrCoverageDraftReview)
+			}
+		default:
 			return fmt.Errorf("%w: unsupported save route", ErrCoverageDraftReview)
+		}
+		if suggestion.SuggestionType != model.SupportCoverageSuggestionReplaceBlock && (review.BlockID != "" || review.Revision != 0) {
+			return fmt.Errorf("%w: only a correction can target a paragraph", ErrCoverageDraftReview)
 		}
 		bound := s.bindReviewTransaction(tx, effects)
 		if review.FollowAfterSave {
@@ -75,7 +86,7 @@ func (s *SupportCoverageDraftService) ApplyReviewedSuggestion(ctx context.Contex
 			return bound.applyCreateArticle(ctx, suggestion, userID)
 		}
 		suggestion.TargetSpaceID, suggestion.TargetCollectionID = nil, nil
-		return bound.applyUpdateArticle(ctx, suggestion, userID)
+		return bound.applyUpdateArticle(ctx, suggestion, userID, review)
 	})
 	if err == nil {
 		effects.publish(ctx, s, userID)
@@ -90,7 +101,8 @@ func (s *SupportCoverageDraftService) bindReviewTransaction(tx *gorm.DB, effects
 	useSortKey := s.documentSvc != nil && s.documentSvc.useSortKey
 	docRepo := repository.NewDocsDocumentRepository(tx, useSortKey)
 	contentRepo := repository.NewDocsContentRepository(tx)
-	contentRepo.SetBlockRepository(repository.NewDocsBlockRepository(tx))
+	blocks := repository.NewDocsBlockRepository(tx)
+	contentRepo.SetBlockRepository(blocks)
 	if s.documentSvc != nil {
 		documents := *s.documentSvc
 		documents.wsPublisher = nil
@@ -103,6 +115,7 @@ func (s *SupportCoverageDraftService) bindReviewTransaction(tx *gorm.DB, effects
 		content.wsPublisher, content.translationSvc, content.notificationService, content.agentService = nil, nil, nil, nil
 		content.contentRepo, content.docRepo = contentRepo, docRepo
 		bound.contentSvc = &content
+		bound.reviewBlocks = NewDocsBlockService(blocks, &content, docRepo)
 	}
 	if s.versionSvc != nil {
 		versions := *s.versionSvc
@@ -114,7 +127,7 @@ func (s *SupportCoverageDraftService) bindReviewTransaction(tx *gorm.DB, effects
 }
 
 func coverageReviewSnapshotLabel() *string {
-	label := "Before coverage additions"
+	label := "Before support improvement"
 	return &label
 }
 

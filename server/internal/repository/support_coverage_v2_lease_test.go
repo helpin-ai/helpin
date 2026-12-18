@@ -89,13 +89,13 @@ func TestCoverageV2StartAttemptReplacesAnExpiredLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v4", "v1", "stopped-worker", time.Nanosecond)
+	first, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v4", "v1", "stopped-worker", time.Now().UTC(), time.Nanosecond)
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Millisecond)
 
-	second, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v4", "v1", "worker", time.Minute)
+	second, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v4", "v1", "worker", time.Now().UTC(), time.Minute)
 	if err != nil {
 		t.Fatalf("StartAnalysisAttempt after expired lease: %v", err)
 	}
@@ -108,5 +108,57 @@ func TestCoverageV2StartAttemptReplacesAnExpiredLease(t *testing.T) {
 	}
 	if released.Status != model.CoverageAttemptRetryable {
 		t.Fatalf("expired attempt status = %s, want retryable", released.Status)
+	}
+}
+
+func TestCoverageDiscoveryRecoversOnlyCurrentExpiredLeases(t *testing.T) {
+	db := setupCoverageLeaseTestDB(t, "discover_expired")
+	repo := NewCoverageV2Repository(db)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, ws := range []string{"a", "b", "live", "recovered"} {
+		row := coverageAttemptFixture(1, model.CoverageAttemptLeased)
+		at := now.Add(-time.Minute)
+		if ws == "live" {
+			at = now.Add(time.Minute)
+		}
+		row.WorkspaceID, row.LeaseOwner, row.LeaseExpiresAt = ws, "previous", &at
+		row.CreatedAt = now.Add(-time.Hour)
+		enqueueCoverageAttempts(t, repo, row)
+		if ws == "recovered" {
+			row.LogicalWorkKey, row.Status, row.CreatedAt = "new", model.CoverageAttemptSucceeded, now
+			enqueueCoverageAttempts(t, repo, row)
+		}
+	}
+	got, err := repo.ListQueuedWorkspacesAfter(ctx, "a", now, 10)
+	if err != nil || len(got) != 1 || got[0] != "b" {
+		t.Fatalf("runnable after a = %v, %v, want only b", got, err)
+	}
+	claimed, err := repo.ClaimAttemptsForWorkspace(ctx, "b", "new", now, time.Minute, 10)
+	if err != nil || len(claimed) != 1 || claimed[0].LeaseOwner != "new" {
+		t.Fatalf("claim = %+v, %v", claimed, err)
+	}
+	got, err = repo.ListQueuedWorkspacesAfter(ctx, "a", now, 10)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("claimed work rediscovered: %v, %v", got, err)
+	}
+}
+
+func TestCoverageOverlappingScanRespectsAttemptState(t *testing.T) {
+	db := setupCoverageLeaseTestDB(t, "overlap_state")
+	repo := NewCoverageV2Repository(db)
+	ctx := context.Background()
+	for _, status := range []string{model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration, model.CoverageAttemptQueued, model.CoverageAttemptRetryable} {
+		row := coverageAttemptFixture(1, status)
+		row.LogicalWorkKey, row.SourceID, row.RetryBudgetUsed = status, status, 2
+		later := time.Now().Add(time.Hour)
+		row.RetryAt = &later
+		if err := repo.EnqueueAttempt(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.StartAnalysisAttempt(ctx, "overlap", "ws-1", status, "conversation", status, "", "hash", "v4", "v1", "worker", time.Now().UTC(), time.Minute)
+		if err != nil || got.ID != row.ID || got.Status != status || got.RetryBudgetUsed != 2 {
+			t.Errorf("%s was restarted by a window scan: %+v, %v", status, got, err)
+		}
 	}
 }

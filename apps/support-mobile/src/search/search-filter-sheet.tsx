@@ -26,7 +26,8 @@ interface Option {
 
 const STATUS_OPTIONS: Option[] = [
   { value: 'open', label: 'Open' },
-  { value: 'waiting_on_customer', label: 'Waiting' },
+  { value: 'waiting_on_customer', label: 'Waiting on customer' },
+  { value: 'waiting_on_team', label: 'Waiting on team' },
   { value: 'resolved', label: 'Resolved' },
   { value: 'spam', label: 'Spam' },
 ]

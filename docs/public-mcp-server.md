@@ -223,6 +223,8 @@ The [catalog](../server/internal/service/mcp_catalog.go) defines the available t
 
 ### MCP release notes
 
+**1.4.0** expands the Support toolset with 12 new tools for human-in-the-loop drafting, attachment inspection, internal notes, AI control, batch triage, safe duplicate merges, analytics, coverage gaps, link cleanup, and idempotent tagging: `save_support_reply_draft`, `list_support_attachments`, `read_support_attachment`, `list_support_conversation_notes`, `set_support_conversation_ai_paused`, `batch_update_support_conversations`, `merge_support_conversations`, `get_support_report`, `list_support_coverage_gaps`, `unlink_support_conversation_task`, `unlink_support_conversation_contact`, and `ensure_support_tag`. Saved reply drafts appear as private teammate notes with a one-click **Use suggested reply** action in the web inbox and never send messages to customers. Cross-customer merges remain blocked through MCP.
+
 **1.3.0** adds update detection to `get_current_context`. When calling it,
 an AI assistant can pass the `known_catalog_revision` from its cached tool
 description. If the deployed catalog differs, the response sets `refresh_tools`
@@ -423,9 +425,35 @@ URL-encoded JSON value.
 | Tool | Mode | What it does | Helpin check |
 | --- | --- | --- | --- |
 | `get_support_setup` | Read | Inspects current support setup, browser handoffs, and verification instructions without changing settings | `PermSupportAdmin` + Support module + `helpin.support.read` |
-| `list_support_conversations` | Read | Filters accessible conversations by `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), status, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
+| `list_support_conversations` | Read | Filters accessible conversations by queue (`filter`), `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), `status`, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
 | `get_support_conversation` | Read | Loads one conversation inside the connected workspace | `PermSupportRead` + Support module |
 | `list_conversation_messages` | Read | Lists public conversation messages; internal notes are excluded | `PermSupportRead` + Support module |
+| `list_support_conversation_notes` | Read (`helpin.support.write`) | Lists internal teammate notes on an accessible conversation; requires `helpin.support.write` so default `helpin.support.read` connections never see private notes | `PermSupportRead` + Support module + `helpin.support.write` |
+| `list_support_attachments` | Read | Lists uploaded attachments on an accessible conversation without exposing storage keys or URLs; internal-note attachments require `helpin.support.write` | `PermSupportRead` + Support module |
+| `read_support_attachment` | Read | Reads chunked UTF-8/base64 attachment content or extracted text from PDF/DOCX files up to 8 MiB; internal-note attachments require `helpin.support.write` | `PermSupportRead` + Support module |
+| `save_support_reply_draft` | Write | Saves a private reply draft as an internal note with `reply_draft` metadata so teammates can load it into the reply composer with one click; never sends to customers | `PermSupportEdit` + Support module + `helpin.support.write` |
+| `set_support_conversation_ai_paused` | Write | Pauses Helpin AI auto-responses on a conversation or returns human-handled ownership to AI | `PermSupportEdit` + Support module + `helpin.support.write` |
+| `batch_update_support_conversations` | Write | Applies bounded triage updates (status, priority, inbox, assignee, tags) to up to 50 conversations per call; weighted in rate limits and never sends customer replies | `PermSupportEdit` + Support module + `helpin.support.write` |
+| `merge_support_conversations` | Write | Merges duplicate same-customer conversations into a primary target conversation; cross-customer merges are blocked through MCP | `PermSupportMerge` + Support module + `helpin.support.write` |
+| `get_support_report` | Read | Returns support volume, response time, resolution, AI deflection, SLA, CSAT, and topic analytics for a date range (up to 366 days) across accessible inboxes | `PermSupportRead` + Support module |
+| `list_support_coverage_gaps` | Read | Lists detected support knowledge and documentation coverage gaps with status, category, type, conversation, and search filters | `PermSupportRead` + Support module |
+| `unlink_support_conversation_task` | Write | Unlinks a specific task (by UUID or key like `HEL-12`) or clears the primary linked task on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
+| `unlink_support_conversation_contact` | Write | Clears the linked CRM contact on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
+| `ensure_support_tag` | Write | Returns an existing workspace support tag (case-insensitive) or creates it idempotently | `PermSupportEdit` + Support module + `helpin.support.write` |
+
+#### List a Support queue
+
+In `list_support_conversations`, use `filter=inbox` for open conversations in the human queue, `filter=waiting` for both waiting reasons, or `filter=snoozed` for conversations that have been snoozed. Omit `filter` for all accessible unsnoozed conversations. Add `inbox_id` to limit any queue to a mailbox.
+
+For example, to find snoozed conversations waiting on the team, pass these arguments.
+
+```json
+{"filter":"snoozed","status":"waiting_on_team","view":"summary"}
+```
+
+Summary rows include `waiting_since` and `snoozed_until` as timestamps or `null`. Both can be set on the same conversation. Waiting lists customer waits first, then team waits, with the longest waits first within each group. The legacy `status=waiting` still means `waiting_on_customer`.
+
+With write access, use `set_support_conversation_status` or `batch_update_support_conversations` to set `waiting_on_customer` or `waiting_on_team`. Set `open` to stop waiting on a conversation. Use `unsnooze_support_conversation` to wake it.
 
 #### Workspace onboarding with browser handoffs
 
@@ -813,7 +841,7 @@ Managers can configure:
 
 ### 13.3 Data minimization
 
-- Support message reads exclude internal notes.
+- Public support message reads (`list_conversation_messages`) exclude internal notes; reading internal notes or internal-note attachments requires `helpin.support.write`.
 - Agent discovery omits provider credentials and private runtime configuration.
 - Repository discovery returns metadata, not repository credentials.
 - Audit events store request/result hashes rather than raw tool inputs and outputs.

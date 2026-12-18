@@ -110,6 +110,8 @@ func (h *PostmarkInboundHandler) PostmarkOpen(w http.ResponseWriter, r *http.Req
 	if h.emailFallbackService != nil {
 		if err := h.emailFallbackService.ProcessOpenEvent(r.Context(), payload, string(body)); err != nil {
 			slog.Warn("postmark open processing failed", "error", err, "message_id", payload.MessageID)
+			http.Error(w, "Could not record receipt", http.StatusServiceUnavailable)
+			return
 		} else {
 			slog.InfoContext(r.Context(), "postmark open webhook processed",
 				"message_id", strings.TrimSpace(payload.MessageID),
@@ -149,6 +151,8 @@ func (h *PostmarkInboundHandler) PostmarkDelivery(w http.ResponseWriter, r *http
 	if h.emailFallbackService != nil {
 		if err := h.emailFallbackService.ProcessDeliveryEvent(r.Context(), payload, string(body)); err != nil {
 			slog.Warn("postmark delivery processing failed", "error", err, "message_id", payload.MessageID)
+			http.Error(w, "Could not record receipt", http.StatusServiceUnavailable)
+			return
 		} else {
 			slog.InfoContext(r.Context(), "postmark delivery webhook processed",
 				"message_id", strings.TrimSpace(payload.MessageID),
@@ -188,6 +192,8 @@ func (h *PostmarkInboundHandler) PostmarkBounce(w http.ResponseWriter, r *http.R
 	if h.emailFallbackService != nil {
 		if err := h.emailFallbackService.ProcessBounceEvent(r.Context(), payload, string(body)); err != nil {
 			slog.Warn("postmark bounce processing failed", "error", err, "message_id", payload.MessageID)
+			http.Error(w, "Could not record receipt", http.StatusServiceUnavailable)
+			return
 		} else {
 			slog.InfoContext(r.Context(), "postmark bounce webhook processed",
 				"message_id", strings.TrimSpace(payload.MessageID),
@@ -228,6 +234,8 @@ func (h *PostmarkInboundHandler) PostmarkSpamComplaint(w http.ResponseWriter, r 
 	if h.emailFallbackService != nil {
 		if err := h.emailFallbackService.ProcessSpamComplaintEvent(r.Context(), payload, string(body)); err != nil {
 			slog.Warn("postmark spam complaint processing failed", "error", err, "message_id", payload.MessageID)
+			http.Error(w, "Could not record receipt", http.StatusServiceUnavailable)
+			return
 		} else {
 			slog.InfoContext(r.Context(), "postmark spam complaint webhook processed",
 				"message_id", strings.TrimSpace(payload.MessageID),

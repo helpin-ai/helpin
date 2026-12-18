@@ -302,6 +302,9 @@ func (h *SupportInboxHandler) CreateConversationWithMessage(w http.ResponseWrite
 	req.WorkspaceID = workspaceID
 
 	result, err := h.supportService.CreateConversationWithMessage(r.Context(), req, actorID)
+	if writeDeliveryConflict(w, err) {
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -399,6 +402,9 @@ func (h *SupportInboxHandler) CreateConversationMessage(w http.ResponseWriter, r
 	}
 
 	msg, err := h.supportService.CreateConversationMessage(r.Context(), workspaceID, ticketID, req, "user", &actorID, nil, nil)
+	if writeDeliveryConflict(w, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrSupportTranslation) {
 			writeError(w, http.StatusUnprocessableEntity, service.ErrSupportTranslation.Error())

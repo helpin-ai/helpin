@@ -6,12 +6,14 @@ import type { SupportConversation } from '@/lib/pmTypes'
 import { dispatchSupportShortcut, onSupportShortcut } from '@/lib/supportShortcuts'
 import { useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts'
 import { useSupportInboxStore } from '@/stores/supportInboxStore'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConversationSnoozeControl } from '../ConversationSnoozeControl'
 
 const snoozeMutate = vi.fn()
+const unsnoozeMutate = vi.fn()
 vi.mock('@/hooks/queries/useSupportOperations', () => ({
   useSnoozeConversation: () => ({ mutate: snoozeMutate, isPending: false }),
-  useUnsnoozeConversation: () => ({ mutate: vi.fn(), isPending: false }),
+  useUnsnoozeConversation: () => ({ mutate: unsnoozeMutate, isPending: false }),
 }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -20,13 +22,14 @@ function mount(node: React.ReactNode) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  act(() => root.render(node))
+  act(() => root.render(<TooltipProvider>{node}</TooltipProvider>))
   return () => act(() => { root.unmount(); container.remove() })
 }
 
 afterEach(() => {
   document.body.innerHTML = ''
   snoozeMutate.mockReset()
+  unsnoozeMutate.mockReset()
 })
 
 describe('snooze shortcut', () => {
@@ -44,6 +47,30 @@ describe('snooze shortcut', () => {
     unmount()
   })
 
+  it('opens the current snooze without ending it until Unsnooze is selected', () => {
+    const active = { ...conversation, snoozed_until: '2030-01-07T09:00:00Z' }
+    const unmount = mount(<ConversationSnoozeControl workspaceId="ws" conversation={active} />)
+    act(() => { dispatchSupportShortcut('snooze', 'c1') })
+    expect(document.querySelector('[role="menu"] time')?.getAttribute('datetime')).toBe(active.snoozed_until)
+    expect(unsnoozeMutate).not.toHaveBeenCalled()
+    const action = document.querySelector<HTMLElement>('[role="menuitem"]')
+    expect(action?.textContent).toBe('Unsnooze')
+    act(() => action?.click())
+    expect(unsnoozeMutate).toHaveBeenCalledWith({ conversationId: 'c1' })
+    unmount()
+  })
+
+  it('lets a viewer check the time without unsnoozing', () => {
+    const active = { ...conversation, snoozed_until: '2030-01-07T09:00:00Z' }
+    const unmount = mount(<ConversationSnoozeControl workspaceId="ws" conversation={active} disabled />)
+    expect(dispatchSupportShortcut('snooze', 'c1')).toBe(false)
+    const clock = document.querySelector('button[aria-label^="Snoozed until"]')
+    act(() => { clock?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(document.querySelector('[role="menu"] time')?.getAttribute('datetime')).toBe(active.snoozed_until)
+    expect(document.querySelector('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true')
+    unmount()
+  })
+
   it('does nothing for a conversation that cannot be snoozed', () => {
     const unmount = mount(<ConversationSnoozeControl workspaceId="ws" conversation={{ ...conversation, status: 'resolved' }} />)
     expect(dispatchSupportShortcut('snooze', 'c1')).toBe(false)
@@ -51,8 +78,8 @@ describe('snooze shortcut', () => {
   })
 })
 
-function ShortcutHost({ onCheatsheet }: { onCheatsheet: () => void }) {
-  useSupportInboxShortcuts({ enabled: true, onCheatsheet })
+function ShortcutHost() {
+  useSupportInboxShortcuts({ enabled: true })
   return <input aria-label="Search" />
 }
 
@@ -64,8 +91,7 @@ describe('useSupportInboxShortcuts', () => {
       received.push(`${detail.action}:${detail.conversationId}`)
       detail.handled = true
     })
-    const onCheatsheet = vi.fn()
-    const unmount = mount(<ShortcutHost onCheatsheet={onCheatsheet} />)
+    const unmount = mount(<ShortcutHost />)
 
     // jsdom is not an Apple device, so resolve takes Ctrl.
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }))
@@ -84,7 +110,7 @@ describe('useSupportInboxShortcuts', () => {
     expect(received).toEqual(['resolve:c9', 'assign:c9'])
 
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
-    expect(onCheatsheet).toHaveBeenCalledTimes(1)
+    expect(received).toEqual(['resolve:c9', 'assign:c9'])
 
     unmount()
     stop()

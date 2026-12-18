@@ -29,10 +29,11 @@ type ReplayInput struct {
 
 type ReplayGap struct {
 	model.SupportCoverageGap
-	Follows     int
-	Following   int
-	Drafts      int
-	Suggestions int
+	Follows          int
+	Following        int
+	Drafts           int
+	Suggestions      int
+	SeparateDecision bool
 }
 
 type ReplayConversation struct {
@@ -49,6 +50,7 @@ type ReplayMessage struct {
 	ConversationID    string
 	SenderType        string
 	SenderDisplayName *string `json:"-"`
+	AutomatedEmail    bool    `json:"-"`
 	MessageType       string
 	Content           string
 	CreatedAt         time.Time
@@ -71,11 +73,14 @@ type ReplayWithheld struct {
 }
 
 type ReplayQueue struct {
-	Pending  int64      `json:"pending"`
-	Stale    int64      `json:"stale"`
-	Eligible int64      `json:"eligible"`
-	Retried  int64      `json:"retried"`
-	Oldest   *time.Time `json:"oldest,omitempty"`
+	Pending     int64      `json:"pending"`
+	Stale       int64      `json:"stale"`
+	Eligible    int64      `json:"eligible"`
+	Retried     int64      `json:"retried"`
+	InProgress  int64      `json:"in_progress"`
+	Waiting     int64      `json:"waiting"`
+	NeedsReview int64      `json:"needs_review"`
+	Oldest      *time.Time `json:"oldest,omitempty"`
 }
 
 // ReadImprovementReplay reads a single consistent snapshot. The explicit
@@ -138,6 +143,7 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 	// Summary and title may themselves reveal restricted evidence.
 	gaps := db.Table("support_coverage_gaps g").
 		Select(`g.*,
+         EXISTS(SELECT 1 FROM support_coverage_gap_pair_decisions sep WHERE sep.workspace_id=g.workspace_id AND sep.decision='keep_separate' AND sep.decided_by IS NOT NULL AND (sep.gap_a_id=g.id OR sep.gap_b_id=g.id)) AS separate_decision,
          (SELECT COUNT(*) FROM support_improvement_follows f WHERE f.workspace_id=g.workspace_id AND f.gap_id=g.id) AS follows,
          (SELECT COUNT(*) FROM support_improvement_follows f WHERE f.workspace_id=g.workspace_id AND f.gap_id=g.id AND f.user_id=?) AS following,
          (SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.workspace_id=g.workspace_id AND s.gap_id=g.id AND s.status='draft' AND s.is_active) AS drafts,
@@ -193,11 +199,17 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 		if len(threads) != len(out.Conversations) {
 			return errors.New("incomplete replay scope")
 		}
-		// Bound each public excerpt before moving it out of the database.
-		if err := db.Table("support_messages").Select("id,conversation_id,sender_type,sender_display_name,message_type,CASE WHEN message_type='reply' THEN substr(content,1,1600) ELSE '' END AS content,created_at").
-			Where("workspace_id = ? AND conversation_id IN ? AND deleted_at IS NULL AND ((is_internal = ? AND message_type = ? AND sender_type IN ?) OR (message_type='system' AND system_event_type=?))",
-				ws, threads, false, "reply", []string{"customer", "ai", "user", "agent"}, model.SystemEventResolved).
-			Order("conversation_id, created_at, id").Find(&out.Messages).Error; err != nil {
+		// The daily analyzer also uses surveys and email notices as lifecycle
+		// boundaries. Retain their IDs and times only. Never use their text,
+		// an internal note, quoted merge history or a private system event.
+		public := "COALESCE(" + supportMetadataValueSQL(db, "m", "merge_public_text") + ",m.content)"
+		if err := db.Table("support_messages AS m").Select("m.id,m.conversation_id,m.sender_type,m.sender_display_name,m.message_type,"+
+			"CASE WHEN m.sender_type='customer' AND "+supportMetadataValueSQL(db, "m", "email_ai_suppression_reason")+" IN ('automated_message','delivery_report') THEN TRUE ELSE FALSE END AS automated_email,"+
+			"CASE WHEN m.message_type='reply' AND m.system_event_type IS NULL THEN substr("+public+",1,4800) ELSE '' END AS content,m.created_at").
+			Where("m.workspace_id = ? AND m.conversation_id IN ? AND m.deleted_at IS NULL", ws, threads).
+			Where("((m.is_internal = ? AND ((m.message_type='reply' AND m.system_event_type IS NULL AND m.sender_type IN ?) OR m.message_type IN ?)) OR (m.message_type='system' AND m.system_event_type=?))",
+				false, []string{"customer", "ai", "user", "agent"}, []string{"csat_survey", model.SupportMessageTypeEmailNotice}, model.SystemEventResolved).
+			Order("m.conversation_id, m.created_at, m.id").Find(&out.Messages).Error; err != nil {
 			return err
 		}
 		if err := db.Select("id,workspace_id,conversation_id,gap_id,customer_need,ai_failure,human_resolution,decision_reason,transcript_hash,analyzer_version,raw_output,materialization_metadata,created_at,updated_at").
@@ -217,7 +229,7 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 	recs := db.Table("support_coverage_recommendations r").Select("r.workspace_id,r.gap_id,d.id AS document_id").
 		Joins("JOIN docs_documents d ON d.workspace_id=r.workspace_id AND CAST(d.id AS text)=CAST(r.target_id AS text)").
 		Where("r.workspace_id=? AND r.gap_id IN ? AND r.target_type=? AND r.status=?", ws, keys, "docs", "open")
-	if err := db.Table("(? UNION ?) AS ga", links, recs).Select("ga.gap_id,ga.document_id,d.title,d.updated_at, COALESCE(substr(pub.content_text,1,1600),'') AS excerpt").
+	if err := db.Table("(? UNION ?) AS ga", links, recs).Select("ga.gap_id,ga.document_id,d.title,d.updated_at, COALESCE(substr(pub.content_text,1,9000),'') AS excerpt").
 		Joins("JOIN docs_documents d ON d.id=ga.document_id AND d.workspace_id=ga.workspace_id").
 		Joins("JOIN docs_spaces sp ON sp.id=d.space_id AND sp.workspace_id=d.workspace_id").
 		Joins("JOIN docs_helpcenter_articles a ON a.document_id=d.id AND a.public_published_at IS NOT NULL").
@@ -240,23 +252,20 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 
 func (r *SupportCoverageRepository) readReplayQueue(ctx context.Context, actor authorization.Actor, ids []string, queue *ReplayQueue) error {
 	ws := actor.WorkspaceID
-	within := func(q *gorm.DB) *gorm.DB { return q.Where("source_gap_id IN ? AND target_gap_id IN ?", ids, ids) }
-	var first []model.SupportCoverageGapMergeSuggestion
-	if err := within(r.pendingPairs(ctx, ws)).Select("created_at").Order("created_at ASC").Limit(1).Find(&first).Error; err != nil {
+	// Compute every state from the same authorized pairs. In large
+	// workspaces ordering every candidate by age just to get MIN is costly.
+	now := time.Now().UTC()
+	if err := r.pendingPairs(ctx, ws).Where("source_gap_id IN ? AND target_gap_id IN ?", ids, ids).
+		Select(`MIN(created_at) AS oldest, COUNT(*) AS pending,
+			COUNT(CASE WHEN attempt_count > 1 THEN 1 END) AS retried,
+			COUNT(CASE WHEN review_required THEN 1 END) AS needs_review,
+			COUNT(CASE WHEN NOT review_required AND lease_until > ? THEN 1 END) AS in_progress,
+			COUNT(CASE WHEN `+coveragePairReady+` THEN 1 END) AS eligible`, now, now, now).
+		Scan(queue).Error; err != nil {
 		return err
 	}
-	if len(first) > 0 {
-		queue.Oldest = &first[0].CreatedAt
-	}
-	if err := within(r.pendingPairs(ctx, ws)).Count(&queue.Pending).Error; err != nil {
-		return err
-	}
-	if err := within(r.readyPairs(ctx, ws, time.Now().UTC())).Count(&queue.Eligible).Error; err != nil {
-		return err
-	}
-	if err := within(r.pendingPairs(ctx, ws)).Where("attempt_count>0").Count(&queue.Retried).Error; err != nil {
-		return err
-	}
+	// The remaining unclaimed pairs have a future available_at.
+	queue.Waiting = queue.Pending - queue.Eligible - queue.InProgress - queue.NeedsReview
 	if !isElevatedSupportRole(actor.Role) || authorization.GetSupportAgentScope(ctx) != nil {
 		return nil
 	}

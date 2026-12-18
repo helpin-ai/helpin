@@ -1,9 +1,10 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { useLocation, useNavigate } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
 import {
+  ArrowUpRight01Icon,
   Calendar03Icon,
   DollarCircleIcon,
   Link01Icon,
@@ -619,7 +620,8 @@ export function CompanySupportView({
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="waiting_on_customer">Waiting</SelectItem>
+            <SelectItem value="waiting_on_customer">Waiting on customer</SelectItem>
+            <SelectItem value="waiting_on_team">Waiting on team</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
             <SelectItem value="spam">Spam</SelectItem>
           </SelectContent>
@@ -913,7 +915,6 @@ export function ContactSupportView({
   contactId: string;
   onChanged?: () => void;
 }) {
-  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [linkOpen, setLinkOpen] = useState(false);
@@ -953,7 +954,8 @@ export function ContactSupportView({
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="waiting_on_customer">Waiting</SelectItem>
+            <SelectItem value="waiting_on_customer">Waiting on customer</SelectItem>
+            <SelectItem value="waiting_on_team">Waiting on team</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
             <SelectItem value="spam">Spam</SelectItem>
           </SelectContent>
@@ -964,19 +966,19 @@ export function ContactSupportView({
           <CollectionState icon={Message01Icon} title="" detail="" loading />
         ) : conversations.length ? (
           conversations.map((conversation) => (
-            <button
+            <Link
               key={conversation.id}
-              type="button"
-              onClick={() =>
-                navigate({
-                  to: '/w/$slug/support/$conversationId',
-                  params: { slug: workspaceSlug, conversationId: conversation.id },
-                })
-              }
-              className="grid w-full grid-cols-[minmax(0,1fr)_150px_160px_130px] items-center gap-4 border-b border-border/50 px-4 py-3 text-left hover:bg-muted/25 sm:px-6 lg:px-8"
+              to="/w/$slug/support/$conversationId"
+              params={{ slug: workspaceSlug, conversationId: conversation.id }}
+              title="Open in Support"
+              aria-label={`Open in Support · ${conversation.subject} · C-${conversation.display_id}`}
+              className="group grid w-full grid-cols-[minmax(0,1fr)_auto] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:grid-cols-[minmax(0,1fr)_150px_160px_130px] items-center gap-4 border-b border-border/50 px-4 py-3 text-left hover:bg-muted/25 sm:px-6 lg:px-8"
             >
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{conversation.subject}</span>
+                <span className="flex items-center gap-1">
+                  <span className="truncate text-sm font-medium underline-offset-2 group-hover:underline group-focus-visible:underline">{conversation.subject}</span>
+                  <ArrowUpRight01Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
+                </span>
                 <span className="block truncate text-xs text-muted-foreground">
                   C-{conversation.display_id} · {conversation.customer_name || conversation.customer_email || 'Unknown contact'}
                 </span>
@@ -988,7 +990,7 @@ export function ContactSupportView({
               <span className="text-xs text-muted-foreground">
                 {format(new Date(conversation.updated_at), 'MMM d, yyyy')}
               </span>
-            </button>
+            </Link>
           ))
         ) : (
           <CollectionState

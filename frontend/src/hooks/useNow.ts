@@ -29,7 +29,9 @@ function getSnapshot() {
   return now
 }
 
-/** The current time, refreshed every few seconds while mounted. */
-export function useNow(): number {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+const idle = () => () => {}
+
+/** Only visible clocks need to keep the shared timer alive. */
+export function useNow(enabled = true): number {
+  return useSyncExternalStore(enabled ? subscribe : idle, getSnapshot, getSnapshot)
 }

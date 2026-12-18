@@ -187,6 +187,27 @@ describe('EmailTimeline', () => {
     expect([...container.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Send reply')).toBe(false);
   });
 
+  it('opens a Support message directly and never offers a CRM reply', () => {
+    const message = {
+      id: 'mail-1', support_message_id: 'message-1', support_status: 'bounced', from_address: 'support@example.com',
+      to_addresses: ['buyer@example.com'], cc_addresses: [], sent_at: '2026-09-01T12:00:00Z',
+      direction: 'outbound', body_text: 'The original reply',
+    };
+    const thread = {
+      id: 'support:contact-1:conversation-1', support_conversation_id: 'conversation-1', support_display_id: 123,
+      support_reply: true, subject: 'Customer question', contact_ids: ['contact-1'], can_reply: false,
+      last_message_at: message.sent_at, message_count: 1, latest_message: message,
+    };
+    emailState.threads = [thread];
+    emailState.detail = { thread, participants: [], messages: [message] };
+    act(() => root.render(<EmailTimeline workspaceId="workspace-1" contactId="contact-1" />));
+    expect(container.textContent).toContain('Support · #123');
+    expect(container.textContent).toContain('Reply in Support');
+    expect(container.textContent).toContain('bounced');
+    expect(container.querySelector('a[href="/w/test/support/conversation-1#message-message-1"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="reply-draft"]')).toBeNull();
+  });
+
   it('keeps reply text and attachments scoped to each conversation', () => {
     const thread = { id: 'thread-1', subject: 'Proposal', email_account_id: 'account-1', mailbox_email: 'owner@example.com', can_reply: true, contact_ids: [], last_message_at: '2026-09-01T12:00:00Z', message_count: 0 };
     emailState.threads = [thread];

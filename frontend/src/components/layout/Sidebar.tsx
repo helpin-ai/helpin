@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { buildSettingsHomePath } from '@/lib/settingsDiscovery';
 import { useHelpin } from '@helpin-ai/react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useSetup, useWorkspaceAccess, usePermissions } from '@/hooks/queries';
 import { useGlobalCreateStore } from '@/stores/globalCreateStore';
@@ -72,7 +73,10 @@ export function Sidebar() {
   const hasSupportModule = canAccessModule('support');
   // Same query as the support nav's own, so React Query shares the request.
   const { data: unreadStats } = useUnreadStats(workspaceId ?? '', undefined, hasSupportModule);
-  const totalSupportUnread = supportModuleUnreadCount(unreadStats);
+  const mainInboxSelected = useSupportInboxStore(s => s.navFilter === 'inbox' && s.selectedMailboxId === 'all' && !s.activeCustomViewId);
+  const viewingMainInbox = mainInboxSelected && /^\/w\/[^/]+\/support(?:\/[^/]+)?\/?$/.test(location.pathname)
+    && !/\/support\/(coverage|reports|search|improvements)\/?$/.test(location.pathname);
+  const totalSupportUnread = viewingMainInbox ? 0 : supportModuleUnreadCount(unreadStats);
   useSupportBuiltinViewFilters(workspaceId ?? '', hasSupportModule);
 
   const attentionPolling = useRealtimeFallbackPolling(!!workspaceId);

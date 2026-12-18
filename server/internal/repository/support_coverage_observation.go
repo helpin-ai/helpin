@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -23,7 +24,9 @@ type CoverageObservationWrite struct {
 	Evidence    model.SupportGapEvidence
 	Target      model.SupportCoverageGap
 	Create      bool
-	Version     int64
+	// Only an unchanged revision or a confirmed repeat can stay ignored.
+	IgnoredMatch bool
+	Version      int64
 }
 
 type CoverageObservationLink struct {
@@ -40,23 +43,27 @@ func (r *SupportCoverageRepository) ObservationVersion(ctx context.Context, work
 	return version, err
 }
 
-// Resolve the current gap via the evidence. A manual merge may have moved
-// that evidence since the original analysis. Never follow a cross-tenant link.
-func (r *SupportCoverageRepository) ObservationTarget(ctx context.Context, ws, analysisID, issueKey, sourceKey string) (*model.SupportCoverageGap, error) {
-	var gap model.SupportCoverageGap
+// ObservationTarget resolves the current gap and its last analysis fingerprint.
+// Follow the evidence if a manual merge moved it within this workspace.
+func (r *SupportCoverageRepository) ObservationTarget(ctx context.Context, ws, analysisID, issueKey, sourceKey string) (*model.SupportCoverageGap, string, error) {
+	var row struct {
+		model.SupportCoverageGap
+		Fingerprint string
+	}
 	err := r.db.WithContext(ctx).Table("support_coverage_observation_revisions v").
-		Select("g.*").
+		Select("g.*, v.fingerprint").
 		Joins("JOIN support_gap_evidence e ON e.workspace_id = v.workspace_id AND e.id = v.evidence_id AND e.conversation_id = v.conversation_id").
 		Joins("JOIN support_coverage_gaps g ON g.workspace_id = e.workspace_id AND g.id = e.gap_id").
 		Where("v.workspace_id = ? AND v.analysis_id = ? AND v.issue_key = ?", ws, analysisID, issueKey).
-		Order("v.revision DESC").Limit(1).Scan(&gap).Error
+		Order("v.revision DESC").Limit(1).Scan(&row).Error
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if gap.ID != "" {
-		return &gap, nil
+	if row.ID != "" {
+		return &row.SupportCoverageGap, row.Fingerprint, nil
 	}
-	return r.FindGapByEvidenceSourceKey(ctx, ws, sourceKey)
+	gap, err := r.FindGapByEvidenceSourceKey(ctx, ws, sourceKey)
+	return gap, "", err
 }
 
 // CompatibleObservationGaps keeps the same inbox boundary before model I/O
@@ -83,7 +90,7 @@ func (r *SupportCoverageRepository) CompatibleObservationGaps(ctx context.Contex
 	err := r.db.WithContext(ctx).Table("support_gap_evidence AS e").
 		Joins("JOIN support_conversations src ON src.workspace_id=e.workspace_id AND src.id=? AND src.merged_into_id IS NULL AND src.status <> ?", thread, model.SupportConversationStatusSpam).
 		Joins("LEFT JOIN support_conversations dest ON dest.workspace_id=e.workspace_id AND dest.id=e.conversation_id AND dest.merged_into_id IS NULL AND dest.status <> ?", model.SupportConversationStatusSpam).
-		Where("e.workspace_id=? AND e.gap_id IN ? AND e.conversation_id IS NOT NULL", ws, ids).
+		Where("e.workspace_id=? AND e.gap_id IN ? AND (e.conversation_id IS NOT NULL OR e.evidence_type=?)", ws, ids, model.SupportCoverageGapSourceDailyConversationAnalysis).
 		Group("e.gap_id").
 		Having("COUNT(*)=SUM(CASE WHEN dest.id IS NOT NULL AND dest.mailbox_id IS NOT DISTINCT FROM src.mailbox_id THEN 1 ELSE 0 END)").
 		Pluck("e.gap_id", &allowed).Error
@@ -138,15 +145,6 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 			stored.AnalyzerVersion != a.AnalyzerVersion || stored.Status != model.SupportCoverageConversationAnalysisStatusAnalyzed {
 			return ErrCoverageCandidatesChanged
 		}
-		if tx.Dialector.Name() == "postgres" {
-			var count int64
-			if err := tx.Table("support_conversations").Where("workspace_id = ? AND id = ? AND merged_into_id IS NULL AND status <> ?", ws, a.ConversationID, model.SupportConversationStatusSpam).Count(&count).Error; err != nil {
-				return err
-			}
-			if count != 1 {
-				return errors.New("coverage source conversation unavailable")
-			}
-		}
 		if w.Create {
 			gap, created, err := repo.UpsertOpenGapByDedupeKeyNoBump(ctx, &w.Target)
 			if err != nil {
@@ -162,21 +160,40 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 			}
 		}
 		e.GapID = link.Gap.ID
+		// A revision may reuse an old evidence ID after an inbox move.
+		// Lock the current audience while checking both new and existing
+		// evidence, not just inserts. An invalid source rolls back creation.
+		if tx.Dialector.Name() == "postgres" {
+			var readable []string
+			threads := tx.Model(&model.SupportGapEvidence{}).Select("conversation_id").Where("workspace_id=? AND gap_id=? AND conversation_id IS NOT NULL", ws, e.GapID)
+			if err := tx.Table("support_conversations").Clauses(clause.Locking{Strength: "SHARE"}).
+				Where("workspace_id=? AND merged_into_id IS NULL AND status<>? AND (id=? OR id IN (?))", ws, model.SupportConversationStatusSpam, a.ConversationID, threads).
+				Order("id ASC").Pluck("id", &readable).Error; err != nil {
+				return err
+			}
+			if !slices.Contains(readable, a.ConversationID) {
+				return errors.New("coverage source conversation unavailable")
+			}
+		}
+		if !link.Created {
+			if link.Gap.Status == model.SupportCoverageGapStatusRejected && !w.IgnoredMatch {
+				return ErrCoverageCandidatesChanged
+			}
+			candidates, scopeErr := repo.CompatibleObservationGaps(ctx, ws, a.ConversationID, []model.SupportCoverageGapListItem{{SupportCoverageGap: link.Gap}})
+			if scopeErr != nil {
+				return scopeErr
+			}
+			if len(candidates) != 1 {
+				return ErrCoverageCandidatesChanged
+			}
+		}
 		var prior model.SupportGapEvidence
 		err = tx.Where("workspace_id = ? AND conversation_id = ? AND gap_id = ? AND evidence_type = ?", ws, a.ConversationID, e.GapID, e.EvidenceType).
 			Order("created_at ASC, id ASC").Take(&prior).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			if !link.Created {
-				candidates, scopeErr := repo.CompatibleObservationGaps(ctx, ws, a.ConversationID, []model.SupportCoverageGapListItem{{SupportCoverageGap: link.Gap}})
-				if scopeErr != nil {
-					return scopeErr
-				}
-				if len(candidates) != 1 {
-					return ErrCoverageCandidatesChanged
-				}
-			}
-			if !link.Created && link.Gap.Status != model.SupportCoverageGapStatusOpen && link.Gap.Status != model.SupportCoverageGapStatusDone {
+			if !link.Created && link.Gap.Status != model.SupportCoverageGapStatusOpen &&
+				link.Gap.Status != model.SupportCoverageGapStatusDone && link.Gap.Status != model.SupportCoverageGapStatusRejected {
 				return ErrCoverageCandidatesChanged
 			}
 			inserted, err := repo.CreateEvidenceIfAbsent(ctx, &e)
@@ -198,7 +215,7 @@ func (r *SupportCoverageRepository) LinkObservation(ctx context.Context, w Cover
 				return err
 			}
 			if link.Gap.Status == model.SupportCoverageGapStatusDone && link.Gap.ClosedAt != nil && seen.After(*link.Gap.ClosedAt) {
-				if err := repo.MarkGapRecurrenceWatch(ctx, ws, e.GapID, seen); err != nil {
+				if err := repo.recordLockedRecurrence(ctx, ws, &link.Gap, seen); err != nil {
 					return err
 				}
 			}

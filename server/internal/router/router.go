@@ -377,6 +377,16 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		}
 
 		// ---- Public routes ----
+		if h.SupportAttachment != nil {
+			r.Route("/support/email-attachments", func(r chi.Router) {
+				r.Use(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz))
+				if h.WidgetRateLimit != nil {
+					r.Use(h.WidgetRateLimit)
+				}
+				r.Get("/download", h.SupportAttachment.EmailDownload)
+				r.Post("/renew", h.SupportAttachment.RenewEmailDownload)
+			})
+		}
 		if h.SupportTeamReply != nil {
 			// The "Ask our team to reply" page from AI emails; the token is the credential.
 			r.Route("/public/support/team-reply/{token}", func(r chi.Router) {
@@ -698,6 +708,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 			r.Use(middleware.AdminAuditLogger(jwtManager))
 			shared := AdminSharedRoutes{
 				EmailOpsRead: func(r chi.Router) {
+					r.Get("/email-pauses", h.AdminWebhookEvent.PausedEmails)
 					r.Get("/webhook-events", h.AdminWebhookEvent.List)
 					r.Get("/webhook-events/{id}", h.AdminWebhookEvent.GetByID)
 					r.Get("/email-queue", h.AdminEmailQueue.List)
@@ -708,7 +719,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Get("/email-diagnostics", h.AdminEmailQueue.Diagnostics)
 					r.Get("/email-diagnostics/conversations/{conversationID}", h.AdminEmailQueue.ConversationDiagnostics)
 				},
-				RecoverInbound: h.AdminEmailQueue.RecoverInbound,
+				RecoverInbound:      h.AdminEmailQueue.RecoverInbound,
+				ReactivateBounce:    h.AdminWebhookEvent.ReactivateBounce,
+				RestoreEmailSending: h.AdminWebhookEvent.RestoreEmailSending,
 				Playground: func(r chi.Router) {
 					for _, guard := range []func(http.Handler) http.Handler{h.ActiveAccount, h.DemoReadOnly, h.AuthenticatedRateLimit} {
 						if guard != nil {
@@ -743,6 +756,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Use(authorization.RequirePlatformAdmin)
 				shared.EmailOpsRead(r)
 				r.Post("/inbound-emails/{id}/recover", shared.RecoverInbound)
+				r.Post("/webhook-events/{id}/reactivate", shared.ReactivateBounce)
+				r.Post("/email-pauses/{id}/restore", shared.RestoreEmailSending)
 			})
 		})
 
@@ -1296,6 +1311,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-aliases", h.SupportInbox.SaveInboxAlias)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Put("/inbox/email-aliases/{aliasId}", h.SupportInbox.SaveInboxAlias)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Delete("/inbox/email-aliases/{aliasId}", h.SupportInbox.DeleteInboxAlias)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/email-health", h.SupportInbox.EmailHealth(false))
+				r.With(requirePerm(authorization.PermSupportAdmin)).Get("/inbox/email-health/details", h.SupportInbox.EmailHealth(true))
 				r.With(requirePerm(authorization.PermSupportAdmin)).Get("/inbox/email-routes", h.SupportInbox.ListEmailRoutes)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-routes", h.SupportInbox.CreateEmailRoute)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/email-routes/{routeId}/send-test", h.SupportInbox.SendEmailRouteTest)
@@ -1338,6 +1355,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation", h.SupportInbox.TranslationOptions)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Put("/inbox/conversations/{id}/translation", h.SupportInbox.SetLiveTranslate)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation/messages", h.SupportInbox.CachedLiveTranslations)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/email-delivery", h.SupportInbox.EmailDelivery(false))
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/email-blocks/{version}/unblock", h.SupportInbox.UnblockDelivery(false))
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/messages/{msg_id}/email-attempts", h.SupportInbox.QueueEmailAttempt)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/translation/sends", h.SupportInbox.QueueSupportSend)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/translation/sends", h.SupportInbox.PendingSupportSends)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/translation/sends/{send_id}", h.SupportInbox.RetrySupportSend)
@@ -1527,9 +1547,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/replay", h.SupportCoverage.PreviewImprovements)
 						r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit)).Post("/replay/check", h.SupportCoverage.CheckImprovement)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
-						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit), h.SupportCoverage.RequireImprovementSource).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/resolution", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusDone))
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/ignore", h.SupportCoverage.IgnoreImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/ignore", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusRejected))
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
 					})
@@ -2094,6 +2117,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/activities", h.CRMActivity.ListByContact)
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/timeline", h.CRMContact.ListTimeline)
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/associations", h.CRMAssociation.ListContactAssociations)
+				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/email-delivery", h.SupportInbox.EmailDelivery(true))
+				r.With(requirePerm(authorization.PermCRMEdit)).Post("/contacts/{id}/email-blocks/{version}/unblock", h.SupportInbox.UnblockDelivery(true))
 				r.With(requirePerm(authorization.PermCRMRead)).Get("/contacts/{id}/support-conversations", h.SupportInbox.ListContactConversations)
 
 				// Companies — crm.read / crm.edit

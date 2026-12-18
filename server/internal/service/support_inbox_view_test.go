@@ -107,19 +107,15 @@ func TestSupportConversationRepositoryListViews(t *testing.T) {
 		"human-open",
 		"ai-escalated",
 		"requested-human",
-		"waiting",
 		"assigned-mine",
-		"opened-mine",
 		"mentioned-mine",
 	})
 	assertContainsExactly(t, listIDs(model.SupportConversationListFilterMine), []string{
 		"assigned-mine",
-		"opened-mine",
 		"mentioned-mine",
 	})
 	assertContainsExactly(t, listIDs(model.SupportConversationListFilterMentions), []string{
 		"assigned-mine",
-		"opened-mine",
 		"mentioned-mine",
 	})
 	assertContainsExactly(t, listIDs(model.SupportConversationListFilterResolved), []string{

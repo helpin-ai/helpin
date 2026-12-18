@@ -185,7 +185,7 @@ func TestSupportCoverageClusterer_UpsertTopicGapDoneGapDoesNotBlockNewOpen(t *te
 	if err != nil {
 		t.Fatalf("first upsert: %v", err)
 	}
-	if err := repo.UpdateGapStatus(ctx, "ws-1", g1.ID, model.SupportCoverageGapStatusDone, "user-1", nil); err != nil {
+	if err := repo.UpdateGapStatus(ctx, "ws-1", g1.ID, "user-1", model.SupportCoverageStatusUpdate{Status: model.SupportCoverageGapStatusDone}); err != nil {
 		t.Fatalf("mark done: %v", err)
 	}
 	g2, err := c.UpsertTopicGap(ctx, ev)

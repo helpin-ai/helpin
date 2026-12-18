@@ -233,10 +233,10 @@ func splitSupportViewCSV(value string) []string {
 
 func supportViewDefaultStates(navFilter string) []string {
 	switch navFilter {
-	case "mine", "inbox", "snoozed":
-		return []string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer}
+	case "snoozed":
+		return []string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam}
 	case "waiting":
-		return []string{model.SupportConversationStatusWaitingOnCustomer}
+		return []string{model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam}
 	case "resolved", "resolved_by_ai":
 		return []string{model.SupportConversationStatusResolved}
 	case "spam":
@@ -275,6 +275,9 @@ func normalizeSupportViewNavFilter(value string) string {
 }
 
 func normalizeSupportViewStates(raw string, navFilter string) []string {
+	if navFilter == "waiting" || navFilter == "resolved" || navFilter == "spam" {
+		return supportViewDefaultStates(navFilter)
+	}
 	states := splitSupportViewCSV(raw)
 	normalized := make([]string, 0, len(states))
 	seen := make(map[string]bool, len(states))
@@ -356,6 +359,10 @@ func supportInboxViewConversationListParams(workspaceID, userID string, filters 
 	} else {
 		params.Statuses = states
 		switch navFilter {
+		case "inbox":
+			if len(params.AIFilters) == 0 {
+				params.Filter = model.SupportConversationListFilterInbox
+			}
 		case "mine":
 			params.Filter = model.SupportConversationListFilterMine
 		case "snoozed":

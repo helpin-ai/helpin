@@ -13,6 +13,7 @@ import {
   useAdminCan,
   useConversationDiagnostics,
   useEmailDiagnostics,
+  useEmailPauses,
   useEmailQueue,
   useInboundEmail,
   useInboundEmails,
@@ -332,16 +333,64 @@ export function EmailQueuePage() {
   )
 }
 
+function EmailPauses({ query }: { query: ReturnType<typeof useEmailPauses> }) {
+  const can = useAdminCan()
+  const [selected, setSelected] = useState<string>()
+  const { data, error, refetch } = query
+  const incident = data?.find(item => item.id === selected)
+  const mayRestore = can('admin.email_ops.write')
+  if (error) return <p role="alert">Could not load paused senders. <AdminAction onClick={() => void refetch()}>Retry</AdminAction></p>
+  if (!data?.length) return null
+  return (
+    <>
+      <SectionTitle>Outgoing email paused</SectionTitle>
+      {data.map(pause => (
+        <div key={pause.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-3 text-sm">
+          <div className="min-w-0 break-words">
+            <p className="font-medium">{pause.workspace_name || pause.workspace_id} · {formatDateTime(pause.created_at)}</p>
+            <p>{pause.reason === 'burst' ? `${pause.burst} hard bounces in 10 minutes` : `${pause.bounced} hard bounces out of ${pause.sent} recipient deliveries`}</p>
+            <p className="text-xs text-quiet-text-secondary">Incident {pause.id}</p>
+          </div>
+          {mayRestore && <AdminAction onClick={() => setSelected(pause.id)}>Restore sending</AdminAction>}
+        </div>
+      ))}
+      {mayRestore && incident && (
+        <AdminActionDialog<{ status: string }>
+          key={incident.id}
+          open
+          onOpenChange={open => { if (!open) setSelected(undefined) }}
+          title="Restore outgoing email?"
+          description={
+            <>
+              Resume sending for <strong>{incident.workspace_name || incident.workspace_id}</strong> and any other
+              workspaces in its organization. Monitoring restarts now. Blocked addresses stay blocked. No messages will be resent.
+            </>
+          }
+          confirmLabel="Restore sending"
+          onSubmit={reason => adminApi.restoreEmail(incident.id, reason)}
+          onSuccess={() => {
+            setSelected(undefined)
+            toast.success('Email sending restored.')
+            void refetch()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
 export function EmailDiagnosticsPage() {
   const initial = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('conversation') ?? ''
   const { data, isLoading, error, refetch, isFetching } = useEmailDiagnostics()
+  const pauses = useEmailPauses()
   const [draft, setDraft] = useState(initial)
   const [conversationId, setConversationId] = useState(initial)
   const conversation = useConversationDiagnostics(conversationId)
 
   return (
     <div>
-      <QuietPageHeader title="Email diagnostics" actions={<AdminAction disabled={isFetching} onClick={() => void refetch()}>Refresh</AdminAction>} />
+      <QuietPageHeader title="Email diagnostics" actions={<AdminAction disabled={isFetching || pauses.isFetching} onClick={() => { void refetch(); void pauses.refetch() }}>Refresh</AdminAction>} />
+      <EmailPauses query={pauses} />
       <SectionTitle>Conversation</SectionTitle>
       <form
         role="search"
@@ -504,6 +553,10 @@ export function WebhookEventsPage() {
 
 export function WebhookEventDetailPage({ eventId }: { eventId: string }) {
   const { data: event, isLoading, error } = useWebhookEvent(eventId)
+  const can = useAdminCan()
+  const client = useQueryClient()
+  const [confirming, setConfirming] = useState<string>()
+  const address = can('admin.email_ops.write') ? event?.reactivation_address : undefined
   return (
     <Status loading={isLoading} error={error}>
       {event ? (
@@ -512,7 +565,30 @@ export function WebhookEventDetailPage({ eventId }: { eventId: string }) {
             navigation={<AdminLink to="/email/webhooks" className="text-[12.5px] text-quiet-text-tertiary hover:text-quiet-text-primary">← Email webhooks</AdminLink>}
             title={event.event_type}
             description={event.provider}
+            actions={address ? (
+              <AdminAction onClick={() => setConfirming(event.id)}>Reactivate in Postmark</AdminAction>
+            ) : null}
           />
+          {address && (
+            <AdminActionDialog<{ status: string }>
+              key={event.id}
+              open={confirming === event.id}
+              onOpenChange={(open) => setConfirming(open ? event.id : undefined)}
+              title="Reactivate in Postmark?"
+              description={
+                <>
+                  Allow delivery to <strong className="break-all">{address}</strong> across all workspaces sharing this stream.
+                  Workspace blocks stay in place. No email will be sent.
+                </>
+              }
+              confirmLabel="Reactivate"
+              onSubmit={(reason) => adminApi.reactivateBounce(event.id, reason, address)}
+              onSuccess={() => {
+                toast.success('Postmark allows delivery. Unblock the address in Support or CRM.')
+                void client.invalidateQueries({ queryKey: adminKeys.webhookEvent(event.id) })
+              }}
+            />
+          )}
           <SectionTitle>Details</SectionTitle>
           <Facts
             items={[

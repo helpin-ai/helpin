@@ -16,6 +16,7 @@ const harness = vi.hoisted(() => ({
   route: { search: {} } as ConversationRoute,
   lookups: new Map<string, { data?: unknown; error?: Error }>(),
   scopes: { data: undefined as unknown, isFetched: false },
+  health: { paused: false, can_review: false },
   navigate: vi.fn(),
   mailboxes: vi.fn(),
   newDialog: vi.fn(),
@@ -32,6 +33,11 @@ vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ conversationId: harness.route.conversationId }),
 }))
 
+vi.mock('../emailHealth', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../emailHealth')>(),
+  useEmailHealth: () => ({ data: harness.health }),
+}))
+
 vi.mock('@/hooks/queries/useSupport', () => ({
   useConversation: (_workspaceId: string, id: string | null) => (id ? harness.lookups.get(id) ?? {} : {}),
   useInboxScopes: () => harness.scopes,
@@ -46,7 +52,6 @@ vi.mock('@/hooks/queries', () => ({
   usePermissions: () => ({ isAdmin: false }),
 }))
 vi.mock('@/hooks/useNotificationView', () => ({ useNotificationView: () => undefined }))
-vi.mock('@/hooks/useSupportInboxShortcuts', () => ({ useSupportInboxShortcuts: () => undefined }))
 vi.mock('@/hooks/use-min-width', () => ({ useMinWidth: (width: number) => width <= harness.width }))
 vi.mock('../ConversationList', () => ({ ConversationList: () => <div data-testid="list" /> }))
 vi.mock('../MessageThread', () => ({
@@ -56,7 +61,6 @@ vi.mock('../MessageThread', () => ({
   },
 }))
 vi.mock('../NewConversationDialog', () => ({ NewConversationDialog: harness.newDialog }))
-vi.mock('../SupportShortcutsDialog', () => ({ SupportShortcutsDialog: () => null }))
 vi.mock('../TeamInboxDialog', () => ({ TeamInboxDialog: harness.teamDialog }))
 vi.mock('@/components/ui/sheet', () => ({
   Sheet: ({ open }: { open: boolean }) => open ? <div data-testid="mobile-sheet" /> : null,
@@ -89,7 +93,18 @@ describe('SupportInboxLayout routed conversation context', () => {
     render()
   }
 
+  it('keeps the inbox open while email is paused and clears the banner on recovery', () => {
+    harness.health = { paused: true, can_review: false }
+    render()
+    expect(container.textContent).toContain('Outgoing email temporarily paused')
+    expect(container.querySelector('[data-testid="list"]')).toBeTruthy()
+    harness.health = { paused: false, can_review: false }
+    render()
+    expect(container.textContent).not.toContain('Outgoing email temporarily paused')
+  })
+
   beforeEach(() => {
+    harness.health = { paused: false, can_review: false }
     harness.route = { conversationId: undefined, search: {} }
     harness.lookups.clear()
     harness.scopes = selectable

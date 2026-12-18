@@ -82,6 +82,12 @@ func Resolve(path, rawQuery string) Target {
 	}
 	t.Path = path
 	parts := strings.Split(strings.Trim(path, "/"), "/")
+	// Link cards are public. Use the inbox even if the private link includes
+	// a record overlay or malformed parameters that would stop parsing early.
+	if len(parts) == 4 && parts[0] == "w" && parts[2] == "support" && parts[3] == "improvements" {
+		parts = parts[:3]
+		rawQuery = ""
+	}
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return t

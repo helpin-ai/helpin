@@ -1,4 +1,5 @@
 import { SupportEmailForwardingTab, SupportEmailSendersTab, ConversationRoutingTab } from '@/components/settings';
+import { EmailDeliveryTab } from '@/components/settings/EmailDeliveryTab';
 import { InboxAliasesTab } from '@/components/settings/InboxAliasesTab';
 import { ConversationMergeSetting } from '@/components/settings/ConversationMergeSetting';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,6 +12,7 @@ export const INBOXES_ROUTING_TABS = [
   { value: 'email', label: 'Email Forwarding' },
   { value: 'senders', label: 'Sender Addresses' },
   { value: 'aliases', label: 'Inbox aliases' },
+  { value: 'delivery', label: 'Email delivery' },
 ] as const;
 
 export type InboxesRoutingTab = (typeof INBOXES_ROUTING_TABS)[number]['value'];
@@ -39,10 +41,10 @@ export function InboxesRoutingSettingsPage({
 }) {
   return (
     <SettingsPageFrame section="inboxes-routing">
-      {({ workspaceId, currentWorkspaceName, currentWorkspaceWebsiteUrl, permissions }) => (
+      {({ workspaceId, currentWorkspaceName, currentWorkspaceSlug, currentWorkspaceWebsiteUrl, permissions }) => (
         <Tabs value={tab} onValueChange={onTabChange}>
           <div className="min-w-0 overflow-x-auto"><TabsList variant="line">
-            {INBOXES_ROUTING_TABS.map(({ value, label }) => (
+            {INBOXES_ROUTING_TABS.filter(tab => tab.value !== 'delivery' || permissions.has('support.admin')).map(({ value, label }) => (
               <TabsTrigger key={value} value={value}>
                 {label}
               </TabsTrigger>
@@ -65,6 +67,11 @@ export function InboxesRoutingSettingsPage({
           </TabsContent>
           <TabsContent value="aliases" className="mt-4">
             <InboxAliasesTab key={JSON.stringify([workspaceId, aliasInbox, aliasEmail, addAlias])} workspaceId={workspaceId} initialInbox={aliasInbox} initialEmail={aliasEmail} add={addAlias} />
+          </TabsContent>
+          <TabsContent value="delivery" className="mt-4">
+            {permissions.has('support.admin') ? (
+              <EmailDeliveryTab key={workspaceId} workspaceId={workspaceId} slug={currentWorkspaceSlug} />
+            ) : <p className="py-6 text-sm text-muted-foreground">You need permission to manage support settings to review email delivery.</p>}
           </TabsContent>
           <TabsContent value="senders" className="mt-4">
             <SupportEmailSendersTab createSender={createSender} workspaceId={workspaceId} workspaceName={currentWorkspaceName} workspaceWebsiteUrl={currentWorkspaceWebsiteUrl} canManage={permissions.has('support.admin')} />

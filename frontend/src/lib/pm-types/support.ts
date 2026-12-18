@@ -1,6 +1,6 @@
 // ── Support ─────────────────────────────────────────────────────────
 
-export type ConversationStatus = 'open' | 'waiting_on_customer' | 'resolved' | 'spam';
+export type ConversationStatus = 'open' | 'waiting_on_customer' | 'waiting_on_team' | 'resolved' | 'spam';
 export type ConversationPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TicketSource = 'widget' | 'internal' | 'email' | 'api' | 'portal' | 'telegram' | 'slack';
 export type MessageSenderType = 'customer' | 'user' | 'agent' | 'ai';
@@ -130,6 +130,7 @@ export interface SupportConversation {
   /** The customer's satisfaction rating once the conversation was rated. */
   csat?: SupportConversationCSAT | null;
   /** Hidden from team queues until this time, a customer reply, or a wake-up. */
+  waiting_since?: string | null;
   snoozed_until?: string | null;
   snoozed_by_user_id?: string | null;
   sla?: SupportConversationSLA | null;
@@ -282,6 +283,7 @@ export interface UnreadStats {
   inbox_total?: number;
   mine_total?: number;
   waiting_total?: number;
+  snoozed_total?: number;
   ai_active_total?: number;
   inbox_needs_human_reply?: number;
   mine_needs_human_reply?: number;
@@ -602,7 +604,7 @@ export interface CreateSupportTriageRuleRequest {
 
 /** Changes a macro or bulk action applies to a conversation; unset fields are left alone. */
 export interface SupportConversationActions {
-  status?: 'open' | 'waiting_on_customer' | 'resolved';
+  status?: 'open' | 'waiting_on_customer' | 'waiting_on_team' | 'resolved';
   priority?: ConversationPriority;
   /** A teammate's user ID, or an empty string to unassign. */
   assign_user_id?: string;
@@ -819,6 +821,8 @@ export const SUPPORT_SYSTEM_EVENT_TYPES = [
   'priority_changed',
   'snoozed',
   'unsnoozed',
+  'waiting_marked',
+  'waiting_stopped',
   'sla_breached',
   'task_linked',
   'task_unlinked',
@@ -1284,6 +1288,8 @@ export type SupportReplyTransport = 'widget' | 'portal' | 'slack' | 'telegram';
 export type SupportReplyDeliveryMode = 'chat_only' | 'chat_and_email' | 'email_only';
 
 export interface CreateMessageRequest {
+  expected_audience?: string;
+  excluded_emails?: string[];
   expected_merge_revision?: number;
   send_original?: boolean;
  auto_translate?: boolean;

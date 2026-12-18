@@ -305,6 +305,7 @@ function SharedHistoryEntry({
 const STATUS_BADGE_TONES: Record<ConversationStatus, ComponentProps<typeof QuietStatusBadge>["tone"]> = {
   open: "current",
   waiting_on_customer: "lifecycle",
+  waiting_on_team: "lifecycle",
   resolved: "positive",
   spam: "blocker",
 };

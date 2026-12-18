@@ -1,10 +1,16 @@
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
+import { richTextShortcutLabel } from '@/lib/keyboardShortcuts';
+import { useEmailPaused } from './emailHealth';
+import { EmailRecovery } from './emailDeliveryHistory';
+import { lookupAddress, useThreadDelivery } from './emailDeliveryState';
 import { useDraftMergeRevision } from './useDraftMergeRevision';
 import { useAppRefreshGuard } from '@/hooks/useAppRefreshGuard';
 import { flushSupportDrafts } from '@/stores/supportInboxStore';
 import { clearSupportRecoveryDraft, loadSupportRecoveryDraft, saveSupportRecoveryDraft } from './supportDraftRecovery';
 import { createSupportComposerExtensions, normalizeSupportLinkInput } from './supportComposerExtensions';
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
+import { SupportShortcutTooltip } from './SupportShortcutTooltip';
+import { onSupportShortcut } from '@/lib/supportShortcuts';
 import { usePendingMacroStore } from '@/stores/supportPendingMacroStore';
 import { useOutgoingSupportTranslation } from '@/hooks/queries/useOutgoingSupportTranslation';
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, type KeyboardEvent, type ReactNode } from 'react';
@@ -73,6 +79,7 @@ import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
 import { restoreAttachmentsFromMessage } from './draftAttachments';
 import { SupportAskAgentsButton } from './SupportAskAgentsButton';
 import { ReplyComposerLoading } from './ReplyComposerLoading';
+import { QuietComposerSubmitShortcut } from '@/components/design-system/conversation-composer';
 import { QuietSelect } from '@/components/design-system/quiet-select';
 import { ReplyDeliverySelector } from './ReplyDeliverySelector';
 import { clearReplyDeliveryDraft, isReplyDeliveryMode, replyDeliveryChannels, restoreReplyDelivery, saveReplyDelivery, useComposerDelivery, saveReplyDestination, useReplyDestination, type ReplyDestination } from './replyDelivery';
@@ -189,26 +196,23 @@ function FormatButton({
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={title}
-          aria-pressed={active}
-          onClick={(e) => { e.preventDefault(); onClick(); }}
-          onMouseDown={(e) => e.preventDefault()}
-          className={cn(
-            'inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors',
-            active
-              ? 'bg-accent text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">{title}</TooltipContent>
-    </Tooltip>
+    <QuickTooltip label={title} shortcut={richTextShortcutLabel(title)}>
+      <button
+        type="button"
+        aria-label={title}
+        aria-pressed={active}
+        onClick={(e) => { e.preventDefault(); onClick(); }}
+        onMouseDown={(e) => e.preventDefault()}
+        className={cn(
+          'inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors',
+          active
+            ? 'bg-accent text-foreground'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        )}
+      >
+        {children}
+      </button>
+    </QuickTooltip>
   );
 }
 
@@ -918,7 +922,24 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const widgetTyping = hasChatSession && selectedTransport === 'widget' && deliveryMode !== 'email_only';
   const sendsEmail = deliveryMode !== 'chat_only';
   const deliveryRecipientEmails = normalizeRecipientEmails([primaryRecipientEmail, ...(conversation?.merge_email_recipients ?? [])]);
-  const ccRecipients = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
+  const emailDelivery = useThreadDelivery();
+  const recipientsKey = JSON.stringify([
+    conversationId,
+    emailDelivery?.audience,
+    deliveryRecipientEmails,
+    conversation?.email_cc,
+  ]);
+  const [omitted, setOmitted] = useState<{ key: string; values: string[] }>({ key: '', values: [] });
+  const excluded = omitted.key === recipientsKey ? omitted.values : [];
+  const allCC = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
+  const ccRecipients = allCC.filter((address) => !excluded.includes(address));
+  const blockedAddresses = sendsEmail
+    ? [...deliveryRecipientEmails, ...ccRecipients].filter(
+        (email) => lookupAddress(emailDelivery, email)?.blocked,
+      )
+    : [];
+  const emailPaused = useEmailPaused();
+  const emailBlocked = blockedAddresses.length > 0 || (sendsEmail && emailPaused);
 
 
   const { data: members = [] } = useAssignableMembers(workspaceId);
@@ -1668,7 +1689,10 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     const isInternal = useSupportInboxStore.getState().replyMode === 'note';
 
     const primaryEmail = conversation?.customer_email?.trim() || '';
-    const normalizedCC = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail]);
+    if (!isInternal && emailBlocked) return;
+    const normalizedCC = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail]).filter(
+      (address) => !excluded.includes(address),
+    );
 
     // Freeze the submitted intent in the shared draft so a presence update in
     // either mounted composer cannot change the destination of a failed retry.
@@ -1680,7 +1704,18 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       saveReplyDestination(workspaceId, conversationId, destination);
       restoreReplyDelivery(workspaceId, conversationId, deliveryMode);
     }
-    const fingerprint = JSON.stringify([conversationId, markdown, outgoingTranslation.language, attachmentIds, deliveryMode, selectedTransport, origin?.id, normalizedCC]);
+    const fingerprint = JSON.stringify([
+      conversationId,
+      markdown,
+      outgoingTranslation.language,
+      attachmentIds,
+      deliveryMode,
+      selectedTransport,
+      origin?.id,
+      normalizedCC,
+      excluded,
+      emailDelivery?.audience,
+    ]);
     if (translatedSendRef.current?.fingerprint !== fingerprint) translatedSendRef.current = { fingerprint, id: crypto.randomUUID() };
     const translating = !sendOriginal && !isInternal && outgoingTranslation.enabled && !!markdown;
     if (translating) editor.setEditable(false);
@@ -1696,6 +1731,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         is_internal: isInternal,
         ...(!isInternal && aiAssistedRef.current ? { ai_assisted: true } : {}),
         ...(!isInternal ? { delivery_mode: deliveryMode, ...destination, channels: replyDeliveryChannels(deliveryMode) } : {}),
+        ...(!isInternal && sendsEmail ? {expected_audience:emailDelivery?.audience,...(excluded.length?{excluded_emails:excluded}:{})} : {}),
         ...(!isInternal && deliveryMode !== 'chat_only' && normalizedCC.length > 0 ? { cc_emails: normalizedCC } : {}),
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
       });
@@ -1714,6 +1750,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 		aiAssistedRef.current = false;
     editor.commands.clearContent();
     translatedSendRef.current = null;
+    if (!isInternal) setOmitted({ key: '', values: [] });
     clearDraft(conversationId);
     clearSupportRecoveryDraft(workspaceId, conversationId);
     if (!isInternal) {
@@ -1726,7 +1763,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       setPendingMacro(null);
       if (macroTextPresent(sentText, macro.marker)) void runMacro(macro.shortcut);
     }
-  }, [runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, conversation?.customer_email, conversation?.email_cc, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
+  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, conversation?.customer_email, conversation?.email_cc, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
 
   const handleSend = useCallback(async (sendOriginal = false) => {
     if (inactive || !editor || !editor.isEditable || attachmentsPending || updateNoteMutation.isPending) return;
@@ -1980,6 +2017,14 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
                   {ccRecipients.length > 0 && <>{' '}<span className="shrink-0">· Cc</span>{' '}<EmailRecipientList emails={ccRecipients} label="Cc" className="shrink-[3]" /></>}
                 </p>
               )}
+              {sendsEmail && emailPaused && <p role="status" className="text-destructive">Email sending is paused.</p>}
+              {blockedAddresses.map(address=><div key={address} className="flex flex-wrap items-center gap-x-3 gap-y-1" role="status">
+                <span className="break-all text-amber-700 dark:text-amber-400">{address} is blocked.</span>
+                <EmailRecovery state={lookupAddress(emailDelivery,address)} scope={{workspaceId,id:conversationId}} origin="draft" />
+                {allCC.includes(address)&&<button type="button" className="text-foreground hover:underline" onClick={()=>setOmitted({key:recipientsKey,values:[...excluded,address]})}>Exclude for this reply</button>}
+              </div>)}
+              {sendsEmail && excluded.map(address=><div key={address} className="flex gap-2"><span className="break-all">{address} excluded</span>
+                <button type="button" className="text-foreground hover:underline" onClick={()=>setOmitted({key:recipientsKey,values:excluded.filter(a=>a!==address)})}>Undo</button></div>)}
               {deliveryNoticeError && <p role="status" className="text-quiet-accent">{deliveryNoticeError}</p>}
             </div>
           </div>
@@ -2191,60 +2236,64 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           <PencilEdit01Icon className="h-3.5 w-3.5" />Editing note
           <Tooltip><TooltipTrigger asChild><span tabIndex={0}><InformationCircleIcon className="h-3.5 w-3.5 text-muted-foreground" /></span></TooltipTrigger><TooltipContent className="max-w-64">Updates the original note. Your draft is kept while you edit.</TooltipContent></Tooltip>
         </div> : <div className="flex min-w-0 items-center gap-1">
-        <button
-          type="button"
-          title={`Reply (${supportShortcutLabel('reply')})`}
-          onClick={() => {
-            setReplyMode('reply');
-            setShortcutsPanelOpen(false);
-            setShortcutPanelMode('list');
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            !isNote
-              ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/25 dark:text-blue-400'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          )}
-        >
-          Reply
-        </button>
-        <button
-          type="button"
-          title={`Internal note (${supportShortcutLabel('note')})`}
-          onClick={() => {
-            setReplyMode('note');
-            setShortcutsPanelOpen(false);
-            setShortcutPanelMode('list');
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            isNote
-              ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          )}
-        >
-          Note
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const opening = !shortcutsPanelOpen;
-            setShortcutsPanelOpen(opening);
-            setShortcutState(null);
-            setManualShortcutQuery('');
-            setShortcutPanelMode('list');
-            setShortcutDeleteConfirm(false);
-            setPanelIndex(0);
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            shortcutsPanelOpen
-              ? 'bg-primary/10 text-primary'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          Shortcuts
-        </button>
+        <SupportShortcutTooltip label="Reply" action={inactive ? undefined : 'reply'}>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyMode('reply');
+              setShortcutsPanelOpen(false);
+              setShortcutPanelMode('list');
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              !isNote
+                ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/25 dark:text-blue-400'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+            )}
+          >
+            Reply
+          </button>
+        </SupportShortcutTooltip>
+        <SupportShortcutTooltip label="Internal note" action={inactive ? undefined : 'note'}>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyMode('note');
+              setShortcutsPanelOpen(false);
+              setShortcutPanelMode('list');
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              isNote
+                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+            )}
+          >
+            Note
+          </button>
+        </SupportShortcutTooltip>
+        <QuickTooltip label="Find a saved reply" shortcut="!" hideContent={shortcutsPanelOpen}>
+          <button
+            type="button"
+            onClick={() => {
+              const opening = !shortcutsPanelOpen;
+              setShortcutsPanelOpen(opening);
+              setShortcutState(null);
+              setManualShortcutQuery('');
+              setShortcutPanelMode('list');
+              setShortcutDeleteConfirm(false);
+              setPanelIndex(0);
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              shortcutsPanelOpen
+                ? 'bg-primary/10 text-primary'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            Shortcuts
+          </button>
+        </QuickTooltip>
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -2371,21 +2420,21 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           <SupportAttachmentPicker accept={accept} onFiles={uploadFiles} />
           <div className="mx-0.5 h-4 w-px bg-border/40" />
           <FormatButton
-            title="Bold (Ctrl+B)"
+            title="Bold"
             active={editor.isActive('bold')}
             onClick={() => editor.chain().focus().toggleBold().run()}
           >
             <TextBoldIcon className="h-3.5 w-3.5" />
           </FormatButton>
           <FormatButton
-            title="Italic (Ctrl+I)"
+            title="Italic"
             active={editor.isActive('italic')}
             onClick={() => editor.chain().focus().toggleItalic().run()}
           >
             <TextItalicIcon className="h-3.5 w-3.5" />
           </FormatButton>
           <FormatButton
-            title="Underline (Ctrl+U)"
+            title="Underline"
             active={editor.isActive('underline')}
             onClick={() => editor.chain().focus().toggleUnderline().run()}
           >
@@ -2438,10 +2487,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <kbd className="hidden items-center gap-1 font-mono text-[15px] leading-none text-muted-foreground sm:inline-flex">
-            <span>{navigator.platform?.includes('Mac') ? '\u2318' : 'Ctrl'}</span>
-            <span>{'\u21B5'}</span>
-          </kbd>
           {editingNote && <Button size="sm" variant="ghost" className="h-7 px-3 text-xs" disabled={updateNoteMutation.isPending} onClick={() => onFinishEdit?.(editingNote.id)}>Cancel</Button>}
           <div className="inline-flex shrink-0 items-center">
             {!isNote && <ReplyDeliverySelector
@@ -2466,7 +2511,9 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
             />}
             <Button
               size="sm"
-              disabled={isRewriting || attachmentsPending || updateNoteMutation.isPending || !noteChanged || sendMutation.isPending || (!isNote && (primaryRecipientUnconfirmed || !!deliveryUnavailableReason)) || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
+              aria-label={sendLabel}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
+              disabled={isRewriting || attachmentsPending || updateNoteMutation.isPending || !noteChanged || sendMutation.isPending || (!isNote && (emailBlocked || primaryRecipientUnconfirmed || !!deliveryUnavailableReason)) || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
               onClick={() => void handleSend()}
               className={cn(
                 'h-7 gap-1.5 rounded-full px-3 text-xs',
@@ -2475,6 +2522,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
             >
               {isNote && !editingNote && <SentIcon className="h-3 w-3" />}
               {sendLabel}
+              <QuietComposerSubmitShortcut />
             </Button>
           </div>
         </div>
@@ -2488,7 +2536,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
               else void handleSend();
             }}>Retry translation</Button>
             <Button type="button" variant="secondary" size="xs"
-              disabled={isRewriting || attachmentsPending || sendMutation.isPending || primaryRecipientUnconfirmed || !!deliveryUnavailableReason || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
+              disabled={isRewriting || attachmentsPending || sendMutation.isPending || emailBlocked || primaryRecipientUnconfirmed || !!deliveryUnavailableReason || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
               onClick={() => void handleSend(true)}>Send original</Button>
           </div>
         </div>

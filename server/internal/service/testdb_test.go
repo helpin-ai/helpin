@@ -754,7 +754,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			created_at DATETIME,
 			updated_at DATETIME
 		)`,
-		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, snoozed_until DATETIME, snoozed_by_user_id TEXT, crm_company_changed_at DATETIME,
+		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, waiting_since DATETIME, snoozed_until DATETIME, snoozed_by_user_id TEXT, crm_company_changed_at DATETIME,
             custom_fields TEXT NOT NULL DEFAULT '{}', request_type_id TEXT,
             merged_into_id TEXT, merge_revision INTEGER NOT NULL DEFAULT 0,
             anonymized_at DATETIME,
@@ -1196,6 +1196,23 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			error_message TEXT,
 			created_at DATETIME
 		)`,
+		`CREATE TABLE support_email_health_changes (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, workspace_id TEXT NOT NULL,
+ status TEXT NOT NULL, reason TEXT, sent INTEGER, bounced INTEGER, burst INTEGER,
+ actor_id TEXT, review TEXT, reset_at DATETIME, created_at DATETIME NOT NULL, claim_until DATETIME, notified_at DATETIME
+ )`,
+		`CREATE TABLE support_delivery_events (
+			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, conversation_id TEXT, log_id TEXT,
+			address TEXT NOT NULL, kind TEXT, reason TEXT, provider_id TEXT, server_id INTEGER,
+			bounce_id INTEGER, stream TEXT, actor_id TEXT, actor_name TEXT, source TEXT,
+			occurred_at DATETIME NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE support_email_operations (
+			id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, conversation_id TEXT,
+			actor_id TEXT, address TEXT, message_id TEXT, parent_id TEXT, request_id TEXT,
+			kind TEXT, state TEXT, provider_id TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
 		`CREATE TABLE support_email_webhook_events (
 			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT,
@@ -1206,6 +1223,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			postmark_message_id TEXT,
 			message_stream TEXT,
 			raw_payload TEXT NOT NULL,
+			projection_state TEXT NOT NULL DEFAULT '',
 			received_at DATETIME,
 			created_at DATETIME
 		)`,
@@ -1338,7 +1356,6 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 	if err := db.AutoMigrate(&model.SupportConversationMerge{}, &model.SupportMergeMessage{}, &model.SupportMergeJob{}); err != nil {
 		t.Fatal(err)
 	}
-
 	return db
 }
 

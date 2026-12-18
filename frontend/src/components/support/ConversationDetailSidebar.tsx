@@ -1,4 +1,6 @@
-import { memo, useEffect, useRef, useState, type JSX, type ReactNode, type SVGProps } from 'react';
+import { EmailWarning } from './emailDeliveryHistory';
+import { useEmailDelivery, lookupAddress, type DeliveryView } from './emailDeliveryState';
+import { memo, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type SVGProps } from 'react';
 import { ConversationPriorityPicker } from './ConversationPriorityPicker';
 import { SupportSLABadge } from './SupportSLABadge';
 import { useUpdateConversationPriority } from '@/hooks/queries/useSupportOperations';
@@ -32,6 +34,7 @@ import { SidebarCompanyDetails } from './SidebarCompanyDetails';
 import { SupportManageTagsButton, SupportTagPicker } from './SupportTagPicker';
 import { CustomerProfileDrawer } from './CustomerProfileDrawer';
 import { useConversation, useConversationAssignees, useVisitorContext, useAssignConversationUser, useUpdateConversationCustomerName, useUpdateConversationEmailRecipients } from '@/hooks/queries/useSupport';
+import { SupportShortcutsEnabled } from '@/hooks/useSupportInboxShortcuts';
 import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore';
@@ -260,6 +263,7 @@ export async function copyCustomerEmailToClipboard(email: string, writeText?: Cl
 }
 
 function EmailRecipientRow({
+  delivery,
   label,
   tooltip,
   values,
@@ -269,6 +273,7 @@ function EmailRecipientRow({
   label: string;
   tooltip: string;
   values: string[];
+  delivery?: DeliveryView;
   onRemove?: (value: string) => void;
   children?: ReactNode;
 }) {
@@ -287,7 +292,8 @@ function EmailRecipientRow({
       <div className="min-w-0 space-y-1">
         {values.map((value) => (
           <div key={`${label}-${value}`} className="flex h-6 items-center gap-1 rounded border bg-background px-2 text-xs text-foreground" title={value}>
-            <span className="min-w-0 flex-1 truncate">{value}</span>
+            <span className="min-w-0 truncate">{value}</span>
+            <EmailWarning state={lookupAddress(delivery,value)}/>
             {onRemove ? (
               <button
                 type="button"
@@ -325,6 +331,7 @@ export function ConversationDetailSidebar({
   const [assigneeMenuOpen, setAssigneeMenuOpen] = useState(false);
   const assigneeRowRef = useRef<HTMLDivElement>(null);
   const { data: conversation, isLoading: conversationLoading } = useConversation(workspaceId, conversationId);
+  const delivery = useEmailDelivery({ workspaceId, id: conversationId ?? '' });
   const { data: visitorContext } = useVisitorContext(workspaceId, conversationId);
   const {
     data: assignableMembers = [],
@@ -350,6 +357,7 @@ export function ConversationDetailSidebar({
   }, [conversationId]);
 
   // A opens the assignee menu while the details are visible.
+  const shortcutsEnabled = useContext(SupportShortcutsEnabled);
   const assigneeLocked = !conversation || !!conversation.merged_into_id || assigneesLoading || assigneesError;
   useEffect(() => onSupportShortcut((detail) => {
     if (detail.action !== 'assign' || detail.conversationId !== conversationId) return;
@@ -368,6 +376,7 @@ export function ConversationDetailSidebar({
     );
   }
 
+  const primaryDelivery = lookupAddress(delivery, conversation?.customer_email);
   const displayName = conversation?.customer_name || conversation?.customer_email || (conversation?.anonymous_id ? `Visitor #${conversation.anonymous_id.slice(0, 6)}` : 'Anonymous');
   const location = visitorContext?.location;
   const countryCode = location?.country_code ?? conversation?.country_code;
@@ -545,6 +554,7 @@ export function ConversationDetailSidebar({
             ) : (
               <div className={customerNameDisplayRowClassName}>
                 <span aria-hidden="true" className="col-start-1 h-6 w-6" />
+                <span className="col-start-2 inline-flex min-w-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setCustomerProfileOpen(true)}
@@ -553,6 +563,7 @@ export function ConversationDetailSidebar({
                 >
                   {displayName}
                 </button>
+                {!conversation.customer_name && <EmailWarning state={primaryDelivery}/>}</span>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -575,7 +586,7 @@ export function ConversationDetailSidebar({
             {conversation.customer_email && conversation.customer_name && (
               <div className={customerEmailDisplayRowClassName}>
                 <Mail01Icon className="col-start-1 h-3 w-3 justify-self-center" />
-                <span className="col-start-2 min-w-0 truncate">{conversation.customer_email}</span>
+                <span className="col-start-2 inline-flex min-w-0 items-center gap-1"><span className="truncate">{conversation.customer_email}</span><EmailWarning state={primaryDelivery}/></span>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -629,13 +640,14 @@ export function ConversationDetailSidebar({
             <MemberPickerPopover
               open={assigneeMenuOpen}
               onOpenChange={setAssigneeMenuOpen}
-              triggerTitle={`Assign (${supportShortcutLabel('assign')})`}
+              triggerTooltip="Assign"
+              triggerShortcut={shortcutsEnabled && !assigneeLocked ? supportShortcutLabel('assign') : undefined}
               value={conversation.assigned_user_id ?? ''}
               members={assignableUsers}
               getDisabledReason={(member) => member.assignment_disabled_reason}
               getMemberValue={(member) => member.user_id ?? member.id}
               noneLabel="Unassigned"
-              disabled={!!conversation.merged_into_id || assigneesLoading || assigneesError}
+              disabled={assigneeLocked}
               onChange={(value) => {
                 assignConversationUser.mutate({
                   conversationId: conversation.id,
@@ -761,12 +773,12 @@ export function ConversationDetailSidebar({
                 <EmailRecipientRow
                   label="To"
                   tooltip="Main recipient for future replies."
-                  values={conversationEmailRecipients.primary}
+                  delivery={delivery} values={conversationEmailRecipients.primary}
                 />
                 <EmailRecipientRow
                   label="Cc"
                   tooltip="Also included on future email replies."
-                  values={conversationEmailRecipients.cc}
+                  delivery={delivery} values={conversationEmailRecipients.cc}
                   onRemove={removeCCRecipient}
                 >
                   {ccAdding ? (

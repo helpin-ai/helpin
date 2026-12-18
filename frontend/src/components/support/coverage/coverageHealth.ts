@@ -13,7 +13,7 @@ export interface CoverageNextRun {
 
 /** When the next automatic analysis starts, in the viewer's own time zone. */
 export function coverageNextRun(health: CoveragePipelineHealthV2 | null | undefined, now = new Date()): CoverageNextRun | null {
-  if (!health?.next_run_at) return null
+  if (!health?.next_run_at || !health.rollout.capture_enabled || scheduleWarning(health)) return null
   const at = new Date(health.next_run_at)
   if (!Number.isFinite(at.getTime()) || at <= now) return null
   const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
@@ -36,8 +36,29 @@ export function coverageAnalysisActive(health: CoveragePipelineHealthV2 | null |
     health?.reanalysis_status === 'retrying' || health?.latest_batch?.status === 'running'
 }
 
+function scheduleWarning(health: CoveragePipelineHealthV2) {
+  if (health.schedule_status === 'stopped') {
+    return 'Automatic analysis was stopped. Ask an administrator to restore the schedule.'
+  }
+  if (health.schedule_status === 'delayed') {
+    return 'Automatic analysis is delayed. Ask an administrator to check the analysis worker.'
+  }
+  if (health.schedule_status === 'missing') {
+    return 'Automatic analysis is not scheduled. If this continues, ask an administrator to check the analysis worker.'
+  }
+  return ''
+}
+
+function failureCounts(health: CoveragePipelineHealthV2) {
+  if (health.failure_counts) return health.failure_counts
+  const count = (status: string) => health.failures.filter(failure => failure.status === status).length
+  return { dead_letter: count('dead_letter'), paused_configuration: count('paused_configuration'), retryable: count('retryable') }
+}
+
 function needsAttention(health: CoveragePipelineHealthV2) {
-  return health.reanalysis_status === 'failed' || health.latest_batch?.status === 'failed' || !health.healthy
+  const counts = failureCounts(health)
+  return health.reanalysis_status === 'failed' || health.latest_batch?.status === 'failed' ||
+    counts.dead_letter > 0 || counts.paused_configuration > 0 || !health.healthy
 }
 
 function retryingDescription(health: CoveragePipelineHealthV2) {
@@ -46,19 +67,28 @@ function retryingDescription(health: CoveragePipelineHealthV2) {
   return `Attempt ${attempt - 1} of ${MAX_ANALYSIS_ATTEMPTS} failed${reason}. Retrying automatically.`
 }
 
-function attentionDescription(health: CoveragePipelineHealthV2) {
-  if (health.reanalysis_error) return `Analysis stopped: ${health.reanalysis_error}`
-  const stuck = health.failures.filter(failure => failure.status !== 'retryable').length
-  if (stuck > 0) {
-    return `${stuck} ${stuck === 1 ? 'conversation' : 'conversations'} could not be analyzed after ${MAX_ANALYSIS_ATTEMPTS} tries. Re-analyze to try again; contact an administrator if this continues.`
+function failureDescription(health: CoveragePipelineHealthV2) {
+  const { dead_letter: exhausted, paused_configuration: paused, retryable } = failureCounts(health)
+  const capped = !health.failure_counts && health.failures.length >= 25
+  const sources = (count: number) =>
+    `${capped ? 'At least ' : ''}${count} ${count === 1 ? 'conversation' : 'conversations'}`
+  const messages = []
+  if (exhausted) messages.push(`${sources(exhausted)} could not be analyzed after ${MAX_ANALYSIS_ATTEMPTS} tries.`)
+  if (paused) messages.push(`${sources(paused)} ${paused === 1 ? 'is' : 'are'} waiting for an administrator to fix the analysis configuration.`)
+  else if (exhausted && health.schedule_status === 'scheduled') messages.push('An administrator can recheck them with Re-analyze.')
+  if (retryable) {
+    messages.push(health.schedule_status === 'scheduled'
+      ? `${sources(retryable)} will be retried in the next run.`
+      : `${sources(retryable)} ${retryable === 1 ? 'is' : 'are'} waiting for a retry.`)
   }
-  return 'The last analysis did not finish. Re-analyze to try again; contact an administrator if this continues.'
+  return messages.join(' ')
 }
 
-function retryLaterDescription(health: CoveragePipelineHealthV2) {
-  const count = health.failures.length
-  if (count === 0) return ''
-  return `${count} ${count === 1 ? 'conversation' : 'conversations'} will be retried in the next run.`
+function attentionDescription(health: CoveragePipelineHealthV2) {
+  const stopped = health.reanalysis_status === 'failed' || health.latest_batch?.status === 'failed'
+  const reason = health.reanalysis_error ? `Analysis stopped: ${health.reanalysis_error}` : stopped ? 'The last analysis did not finish.' : ''
+  return [scheduleWarning(health), reason, failureDescription(health)].filter(Boolean).join(' ') ||
+    'The last analysis did not finish. Ask an administrator to check the analysis worker.'
 }
 
 export function coverageHealthPresentation(health: CoveragePipelineHealthV2) {
@@ -77,14 +107,14 @@ export function coverageHealthPresentation(health: CoveragePipelineHealthV2) {
   if (health.rollout.pause_reasons?.length) {
     return { title: 'Coverage needs attention', description: assignmentPausedDescription }
   }
-  if (needsAttention(health)) {
+  if (scheduleWarning(health) || needsAttention(health)) {
     return { title: 'Analysis needs attention', description: attentionDescription(health) }
   }
-  if (!health.latest_batch) {
-    return { title: 'Waiting for the first analysis', description: 'Eligible conversations are checked automatically.' }
+  if (failureCounts(health).retryable || health.latest_batch?.status === 'partial_failed') {
+    return { title: 'Analysis partially completed', description: failureDescription(health) }
   }
-  if (health.failures.length > 0 || health.latest_batch.status === 'partial_failed') {
-    return { title: 'Analysis partially completed', description: retryLaterDescription(health) }
+  if (!health.latest_batch) {
+    return { title: 'Waiting for the first analysis', description: health.schedule_status === 'scheduled' ? 'Eligible conversations are checked automatically.' : '' }
   }
   return { title: 'Analysis completed', description: '' }
 }
@@ -100,12 +130,15 @@ export interface CoverageAnalysisControlState {
 }
 
 export function coverageAnalysisControl(health: CoveragePipelineHealthV2 | null, submitting = false): CoverageAnalysisControlState {
-  if (!health || health.reanalysis_status === 'unavailable') {
+  if (!health) {
     return { pill: 'Status unavailable', disabled: true, description: 'Reload the page to check whether analysis is available.' }
   }
   if (!health.rollout.capture_enabled) {
     return { pill: 'Not enabled', disabled: true, description: 'An administrator needs to enable coverage analysis.' }
   }
+  const unavailable = health.reanalysis_status === 'unavailable'
+  const warning = scheduleWarning(health)
+  const failures = failureDescription(health)
   if (health.reanalysis_status === 'retrying') {
     return { pill: 'Retrying', disabled: true, description: retryingDescription(health), inline: true, tone: 'warning' }
   }
@@ -117,16 +150,19 @@ export function coverageAnalysisControl(health: CoveragePipelineHealthV2 | null,
   }
   // A safety pause must be visible even when conversation analysis continues.
   if (health.rollout.pause_reasons?.length) {
-    return { pill: 'Coverage needs attention', disabled: true, description: assignmentPausedDescription, inline: true, tone: 'warning' }
+    return { pill: 'Coverage needs attention', disabled: true, description: [assignmentPausedDescription, warning, failures].filter(Boolean).join(' '), inline: true, tone: 'warning' }
+  }
+  if (warning) {
+    return { pill: health.schedule_status === 'stopped' ? 'Stopped' : health.schedule_status === 'delayed' ? 'Delayed' : 'Not scheduled', disabled: unavailable, description: attentionDescription(health), inline: true, tone: 'warning' }
   }
   if (needsAttention(health)) {
-    return { pill: 'Needs attention', disabled: false, description: attentionDescription(health), inline: true, tone: 'error' }
+    return { pill: 'Needs attention', disabled: unavailable, description: attentionDescription(health), inline: true, tone: 'error' }
   }
-  if (health.failures.some(failure => failure.status === 'retryable') && health.schedule_status !== 'missing') {
-    return { pill: 'Retry pending', disabled: false, description: retryLaterDescription(health), inline: true, tone: 'warning' }
+  if (failures) {
+    return { pill: 'Retry pending', disabled: unavailable, description: failures, inline: true, tone: 'warning' }
   }
-  if (health.schedule_status === 'missing') {
-    return { pill: 'Not scheduled', disabled: false, description: 'Automatic analysis is not scheduled, so new conversations are not being checked. An administrator needs to restart the API to restore it. Re-analyze still works.', inline: true, tone: 'warning' }
+  if (unavailable) {
+    return { pill: 'Status unavailable', disabled: true, description: 'Could not verify the analysis worker. Ask an administrator to check the connection.' }
   }
   return { pill: null, disabled: false, description: '' }
 }

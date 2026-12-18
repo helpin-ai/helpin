@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/improvement"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 )
@@ -17,6 +18,7 @@ type scriptedImprovementJudge struct {
 	requests   []llm.ChatRequest
 	operations []string
 	answers    []string
+	finishes   []string
 	failure    error
 }
 
@@ -32,7 +34,12 @@ func (s *scriptedImprovementJudge) ChatCompletion(ctx context.Context, r llm.Cha
 	}
 	answer := s.answers[0]
 	s.answers = s.answers[1:]
-	return &llm.ChatResponse{Content: answer, ServedModel: r.Model + "-served", TokensUsed: llm.TokenUsage{InputTokensTotal: 39, CompletionTokensTotal: 21}}, nil
+	finish := "stop"
+	if len(s.finishes) > 0 {
+		finish = s.finishes[0]
+		s.finishes = s.finishes[1:]
+	}
+	return &llm.ChatResponse{FinishReason: finish, Content: answer, ServedModel: r.Model + "-served", TokensUsed: llm.TokenUsage{InputTokensTotal: 39, CompletionTokensTotal: 21}}, nil
 }
 
 func TestImprovementMatchingRoutesOnlyUncertainJudgmentsToSol(t *testing.T) {
@@ -63,6 +70,8 @@ func TestImprovementMatchingRoutesOnlyUncertainJudgmentsToSol(t *testing.T) {
 		{"adjudicated", []string{vote("uncertain"), vote("different")}, []string{improvementFlash, improvementSol}, "unchanged", false},
 		{"insufficient", []string{vote("uncertain"), vote("uncertain")}, []string{improvementFlash, improvementSol}, "review", false},
 		{"bad alias", []string{strings.Replace(vote("same"), "c1", "another", 1), "{}"}, []string{improvementFlash, improvementFlash}, "review", true},
+		{"missing confidence", []string{strings.Replace(vote("same"), `"confidence":0.99,`, "", 1), vote("different")}, []string{improvementFlash, improvementFlash}, "unchanged", false},
+		{"null numeric field", []string{strings.Replace(vote("same"), "0.99", "null", 1), vote("different")}, []string{improvementFlash, improvementFlash}, "unchanged", false},
 		{"technical failure", nil, []string{improvementFlash}, "review", true},
 		{"malformed escalation", []string{vote("uncertain"), "null"}, []string{improvementFlash, improvementSol}, "review", true},
 	} {
@@ -149,5 +158,84 @@ func TestImprovementProviderErrorExposesOnlyStatus(t *testing.T) {
 	encoded, _ := json.Marshal(usage)
 	if failure != "provider_404" || len(usage) != 1 || strings.Contains(string(encoded), "private text") {
 		t.Fatalf("%v %q", usage, failure)
+	}
+}
+
+func TestImprovementOutputLimitsFitLongThreads(t *testing.T) {
+	action, ok := aipolicy.DefaultRegistry().Lookup(improvementAction(improvementMatch))
+	if !ok {
+		t.Fatal("missing comparison action")
+	}
+	for _, op := range []string{improvementMatch, improvementAdjudicate} {
+		route, ok := DefaultAICompletionRouteRegistry().Policy(BillingFeatureCoverageGapAnalysis, op)
+		if !ok {
+			t.Fatal(op)
+		}
+		for n := 1; n <= improvement.Limit; n++ {
+			maximum := improvementOutputLimit(op, n)
+			if maximum > route.MaximumOutputTokens || maximum > action.MaxOutputTokens {
+				t.Fatalf("%d options exceed the configured completion ceiling for %s", n, op)
+			}
+		}
+	}
+}
+
+func TestImprovementJudgmentInvalidCandidateRetryAndPrivacy(t *testing.T) {
+	var rows []improvement.Item
+	for _, id := range []string{"a", "b", "c"} {
+		rows = append(rows, improvement.Item{ID: id, Scope: improvement.Scope{Workspace: "workspace"}, Facts: improvement.Facts{Request: "Turn off renewal", Change: "Explain automatic renewal"}})
+	}
+	idx, err := improvement.NewIndex(rows, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs := idx.Queries()
+	q := qs[len(qs)-1]
+	if len(q.Candidates) != 2 {
+		t.Fatal(q)
+	}
+	first := improvement.Verdict{ID: "c1", Verdict: improvement.Uncertain, Confidence: .8, Reason: "Does this apply to someone@example.test?"}
+	second := improvement.Verdict{ID: "c2", Verdict: improvement.Different, Confidence: .95, Reason: "Requires a separate permission"}
+	wire := func(votes ...improvement.Verdict) string {
+		b, err := json.Marshal(improvement.Judgment{Decisions: votes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	blank := first
+	blank.Reason = ""
+	badScope := first
+	badScope.Verdict = improvement.Same
+	oversize := first
+	oversize.Reason = strings.Repeat("x", 1300)
+	for code, raw := range map[string]string{
+		"candidate_count": wire(first),
+		"candidate_id":    wire(first, first),
+		"reason":          wire(blank, second),
+		"shared_change":   wire(badScope, second),
+		"answer_length":   wire(oversize, second),
+	} {
+		t.Run(code, func(t *testing.T) {
+			provider := &scriptedImprovementJudge{answers: []string{raw, wire(first, second), wire(second, first)}}
+			got := (improvementJudge{provider: provider}).assess(context.Background(), idx, q)
+			if got.Error != "" || len(got.Usage) != 3 || !got.Escalated || got.Usage[0].Validation != code || got.Usage[1].Failure != "" {
+				t.Fatal(got)
+			}
+			if !strings.Contains(provider.requests[1].SystemPrompt, "2 decisions in this order: c1, c2") || strings.Contains(provider.requests[2].Messages[0].Content, "someone@example.test") {
+				t.Fatal("invalid retry or unredacted adjudication")
+			}
+			if got.Decisions[0].ID != q.Candidates[1].ID || got.Decisions[1].ID != q.Candidates[0].ID {
+				t.Fatal("valid out-of-order response lost its references")
+			}
+		})
+	}
+	for _, confidence := range []float64{.69, .7, .98} {
+		b, _ := json.Marshal(coverageNeedMatchDecision{MatchID: "c1", Confidence: confidence})
+		provider := &scriptedImprovementJudge{answers: []string{string(b)}}
+		result, _, failure := (improvementJudge{provider: provider}).baseline(context.Background(), idx, q)
+		if failure != "" || result.Decided != (confidence >= coverageJudgeMinConfidence) || result.MatchID != q.Candidates[0].ID {
+			t.Fatal(result, failure)
+		}
 	}
 }

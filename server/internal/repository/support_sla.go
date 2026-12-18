@@ -192,7 +192,7 @@ func (r *SupportSLARepository) EnqueueOpenRecords(ctx context.Context, workspace
 		WHERE sla.workspace_id = ? AND sla.detached_at IS NULL AND c.status IN ?
 		ON CONFLICT (conversation_id) DO UPDATE SET enqueued_at = excluded.enqueued_at`,
 		at, workspaceID,
-		[]string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer}).Error
+		[]string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam}).Error
 	if err != nil {
 		return fmt.Errorf("enqueue open SLA records: %w", err)
 	}

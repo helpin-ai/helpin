@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Helpin</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; min-height: 100vh; min-height: 100svh; padding: 32px 16px;
+      display: grid; place-items: center; background: #f7f7f5; color: #242424;
+      font: 16px/1.55 system-ui, -apple-system, sans-serif; text-align: center;
+    }
+    main { width: min(100%, 440px) }
+    .brand {
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+      font-size: 23px; font-weight: 650; letter-spacing: -.045em; margin-bottom: 24px;
+    }
+    section {
+      padding: 36px clamp(22px, 6vw, 36px); border-radius: 20px; background: white;
+      border: 1px solid #e6e5e2; box-shadow: 0 2px 4px #24242405, 0 8px 26px #24242405;
+    }
+    .status { display: block; margin: auto; padding: 13px; border-radius: 16px; background: #f3f3f1; color: #565653 }
+    .expired { color: #965212; background: #fff3df }
+    .sent { color: #147253; background: #e8f7ef }
+    h1 { margin: 20px 0 10px; font-size: 1.55rem; line-height: 1.25; letter-spacing: -.035em; font-weight: 650 }
+    p { margin: 0; color: #5b5b59; text-wrap: pretty }
+    form { margin-top: 24px }
+    button {
+      display: flex; align-items: center; justify-content: center; gap: 9px;
+      width: 100%; padding: 12px; cursor: pointer; background: #242424; color: white;
+      font: inherit; font-size: .95rem; font-weight: 600; border: 0; border-radius: 10px;
+    }
+    button:hover { background: #424240 }
+    button:focus-visible { outline: 3px solid #2469cc; outline-offset: 3px }
+    footer { margin: 20px auto 0; font-size: .875rem; color: #646460; text-wrap: balance }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="13.636 13.636 72.727 72.727" width="32" height="32" fill="currentColor" aria-hidden="true">
+        <path d="M55.818,41.273 H26.727 A8.727,8.727 0 0 1 26.727,23.818 H55.818 Z"/>
+        <path d="M79.091,26.041 A8.727,8.727 0 0 1 79.091,39.050 Z"/>
+        <path d="M20.909,73.959 A8.727,8.727 0 0 1 20.909,60.950 Z"/>
+        <path d="M44.182,58.727 H73.273 A8.727,8.727 0 0 1 73.273,76.182 H44.182 Z"/>
+        <path d="M26.041,20.909 A8.727,8.727 0 0 1 39.050,20.909 Z"/>
+        <path d="M41.273,44.182 V73.273 A8.727,8.727 0 0 1 23.818,73.273 V44.182 Z"/>
+        <path d="M58.727,55.818 V26.727 A8.727,8.727 0 0 1 76.182,26.727 V55.818 Z"/>
+        <path d="M73.959,79.091 A8.727,8.727 0 0 1 60.950,79.091 Z"/>
+      </svg>
+      Helpin
+    </div>
+    <section>
+      <svg class="status {{if .Token}}expired{{else if .Sent}}sent{{end}}" width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        {{if .Token}}
+        <circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.75 2.25"/>
+        {{else if .Sent}}
+        <circle cx="12" cy="12" r="9.5"/><path d="m7.75 12 3 3 5.5-6"/>
+        {{else}}
+        <circle cx="12" cy="12" r="9.5"/><path d="M12 7.5V13m0 3.5v.1"/>
+        {{end}}
+      </svg>
+      <h1>{{.Title}}</h1>
+      <p>{{.Message}}</p>
+      {{if .Token}}
+      <form method="post" action="renew">
+        <input type="hidden" name="token" value="{{.Token}}">
+        <button type="submit">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4.5" width="20" height="15" rx="3"/><path d="m3 6 9 7 9-7"/>
+          </svg>
+          Request a new link
+        </button>
+      </form>
+      {{end}}
+    </section>
+    <footer>Need help? Reply to the email that included the attachment.</footer>
+  </main>
+</body>
+</html>

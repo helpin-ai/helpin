@@ -191,6 +191,7 @@ type SupportMessageActivityPatch = {
 
 export type SupportConversationStatusPatch = {
   conversationId: string;
+  waitingSince?: string | null;
   oldStatus?: ConversationStatus | string | null;
   status: ConversationStatus;
   flowState?: SupportConversation['flow_state'];
@@ -215,7 +216,8 @@ function patchConversationForMessageActivity(
   conversation: SupportConversation,
   patch: SupportMessageActivityPatch,
 ): SupportConversation {
-  if (patch.message?.system_event_type === 'teammate_joined') return conversation;
+  if (patch.message?.system_event_type === 'teammate_joined' || patch.message?.system_event_type === 'waiting_marked'
+    || patch.message?.system_event_type === 'waiting_stopped') return conversation;
   const activityAt = conversation.list_last_activity_at ?? conversation.list_last_message_at ?? conversation.created_at;
   const advancesActivity = Date.parse(patch.timestamp) > Date.parse(activityAt);
   const isListReply = patch.message && !patch.message.system_event_type &&
@@ -255,6 +257,9 @@ function patchConversationForMessageActivity(
 
   return {
     ...next,
+    ...(senderType === 'customer' && (conversation.status === 'waiting_on_customer' || conversation.status === 'waiting_on_team')
+      && (!conversation.waiting_since || Date.parse(patch.timestamp) >= Date.parse(conversation.waiting_since))
+      ? { status: 'open' as const, waiting_since: null, snoozed_until: null } : {}),
     last_message: advancesMessage ? preview : conversation.last_message,
     last_message_sender_type: senderType,
     last_public_message_id: patch.messageId ?? conversation.last_public_message_id,
@@ -363,6 +368,9 @@ function patchConversationForStatus(
   return {
     ...conversation,
     status: patch.status,
+    waiting_since: patch.status === 'waiting_on_customer' || patch.status === 'waiting_on_team'
+      ? patch.waitingSince ?? (patch.status === conversation.status ? conversation.waiting_since : null)
+      : null,
     flow_state: patch.flowState ?? conversation.flow_state,
     mailbox_id: patch.mailboxId === undefined ? conversation.mailbox_id : patch.mailboxId,
     updated_at: patch.updatedAt ?? conversation.updated_at,

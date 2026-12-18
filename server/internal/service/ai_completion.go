@@ -17,6 +17,8 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/observability"
 )
 
+var errIncompleteAICompletion = errors.New("model output was incomplete")
+
 // AICompleter is the mandatory product boundary for direct LLM completions.
 type AICompleter interface {
 	Complete(context.Context, AICompletionRequest) (*llm.ChatResponse, error)
@@ -169,7 +171,7 @@ func completeAI(ctx context.Context, provider llm.Provider, input AICompletionRe
 			err = fmt.Errorf("provider returned no response")
 		}
 		if err == nil && input.RequireComplete && isIncompleteFinishReason(response.FinishReason) {
-			err = fmt.Errorf("model output was incomplete (finish_reason=%s)", response.FinishReason)
+			err = fmt.Errorf("%w (finish_reason=%s)", errIncompleteAICompletion, response.FinishReason)
 		}
 		if err == nil && input.ValidateResponse != nil {
 			err = input.ValidateResponse(response)
@@ -350,7 +352,7 @@ func (s *AICompletionService) runMeteredAttempt(ctx context.Context, input AICom
 
 	attemptOutcome = "invalid_output"
 	if input.RequireComplete && isIncompleteFinishReason(response.FinishReason) {
-		completionErr := fmt.Errorf("model output was incomplete (finish_reason=%s)", response.FinishReason)
+		completionErr := fmt.Errorf("%w (finish_reason=%s)", errIncompleteAICompletion, response.FinishReason)
 		s.finishCompletionAudit(settlementCtx, auditExecution, response, "llm_contract", completionErr)
 		return nil, true, completionErr
 	}

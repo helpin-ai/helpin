@@ -1,3 +1,6 @@
+import { useEmailPaused } from './emailHealth';
+import { BlockedConversationRecipients } from '@/lib/blockedConversationRecipients';
+import { EmailWarning } from './emailDeliveryHistory';
 import { useSupportComposerAttachments } from './useSupportComposerAttachments';
 import { SupportAttachmentPicker, SupportAttachmentPreviews } from './SupportComposerAttachments';
 import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
@@ -510,13 +513,28 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     inboxScopes?.shared_inbox,
     ...(inboxScopes?.mailboxes ?? []),
   ].filter(isMailboxOption);
+  const [blocked, setBlocked] = useState<string[]>([]);
+  const renderWarning = (email: string) =>
+    sendEmail && blocked.includes(email.trim().toLowerCase()) ? (
+      <EmailWarning
+        state={{
+          address: email,
+          version: '',
+          blocked: true,
+          bounce_count: 0,
+          admin_only: false,
+          can_unblock: false,
+        }}
+      />
+    ) : null;
   const rawEmail = selectedContact?.email || recipientSearch.trim();
   const channels = [
     ...(sendChat ? ['chat' as const] : []),
     ...(sendEmail ? ['email' as const] : []),
   ];
   const canSendChat = !!selectedContact;
-  const canSend = !!subject.trim()
+  const emailPaused = useEmailPaused();
+  const canSend = !(sendEmail && emailPaused) && !!subject.trim()
     && (!!message.trim() || pendingAttachments.length > 0)
     && !attachmentsPending
     && channels.length > 0
@@ -532,6 +550,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     setMessage('');
     setPendingAttachments([]);
     setSendChat(false);
+    setBlocked([]);
     setSendEmail(true);
     setCcEmails([]);
     setCcInput('');
@@ -580,7 +599,8 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
           params: { slug: workspaceSlug, conversationId },
         });
       }
-    } catch {
+    } catch (error) {
+      setBlocked(error instanceof BlockedConversationRecipients?error.addresses:[]);
       // The mutation hook shows the user-facing error toast.
     }
   };
@@ -597,6 +617,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
             {selectedContact ? (
               <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">{selectedLabel}</span>
+                {renderWarning(rawEmail)}
                 <Button
                   type="button"
                   variant="ghost"
@@ -638,6 +659,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
                       className="h-9"
                     />
                   </div>
+                  {renderWarning(rawEmail)}
                   {searchingContacts ? (
                     <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
                       {contactsQuery.isLoading ? (
@@ -691,6 +713,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
             )}
             {sendEmail ? (
               <div className="space-y-2">
+                {emailPaused && <p role="status" className="text-sm text-destructive">Email sending is paused.</p>}
                 {(!ccVisible || !bccVisible) ? (
                   <div className="flex flex-wrap gap-1.5">
                     {!ccVisible ? (
@@ -725,6 +748,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
                           ) : null}
                         </div>
                         <EmailChipInput
+                          renderStatus={renderWarning}
                           value={ccEmails}
                           onValueChange={setCcEmails}
                           inputValue={ccInput}
@@ -750,6 +774,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
                           ) : null}
                         </div>
                         <EmailChipInput
+                          renderStatus={renderWarning}
                           value={bccEmails}
                           onValueChange={setBccEmails}
                           inputValue={bccInput}

@@ -22,6 +22,7 @@ export const adminKeys = {
   inboundEmails: (status: string, q: string, page: number) => [...adminKeys.all, 'inbound', { status, q, page }] as const,
   inboundEmail: (id: string) => [...adminKeys.all, 'inbound-email', id] as const,
   emailQueue: () => [...adminKeys.all, 'email-queue'] as const,
+  emailPauses: () => [...adminKeys.all, 'email-pauses'] as const,
   emailDiagnostics: () => [...adminKeys.all, 'email-diagnostics'] as const,
   conversationDiagnostics: (id: string) => [...adminKeys.all, 'conversation-diagnostics', id] as const,
   webhookEvents: (page: number, provider: string, eventType: string) => [...adminKeys.all, 'webhooks', { page, provider, eventType }] as const,
@@ -97,6 +98,7 @@ export const useInboundEmails = (status: string, q: string, page: number) =>
   useQuery({ queryKey: adminKeys.inboundEmails(status, q, page), queryFn: () => adminApi.inboundEmails(status, q, page), refetchInterval: 10_000 })
 export const useInboundEmail = (id: string) => useQuery({ queryKey: adminKeys.inboundEmail(id), queryFn: () => adminApi.inboundEmail(id), refetchInterval: (query) => query.state.data?.status === 'completed' ? false : 2_000 })
 export const useEmailQueue = () => useQuery({ queryKey: adminKeys.emailQueue(), queryFn: adminApi.emailQueue, refetchInterval: 10_000 })
+export const useEmailPauses = () => useQuery({ queryKey: adminKeys.emailPauses(), queryFn: adminApi.emailPauses, refetchInterval: 30_000 })
 export const useEmailDiagnostics = () => useQuery({ queryKey: adminKeys.emailDiagnostics(), queryFn: adminApi.emailDiagnostics, refetchInterval: 15_000 })
 export const useConversationDiagnostics = (id: string) =>
   useQuery({ queryKey: adminKeys.conversationDiagnostics(id), queryFn: () => adminApi.conversationDiagnostics(id), enabled: id !== '', refetchInterval: 15_000 })

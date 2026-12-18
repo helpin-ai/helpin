@@ -42,19 +42,30 @@ type ImprovementSource struct {
 	AIAnswer       string     `json:"ai_answer,omitempty"`
 	Answer         string     `json:"answer,omitempty"`
 	Channel        string     `json:"channel"`
+	Warning        string     `json:"warning,omitempty"`
+}
+
+// ImprovementCitation records when the cited customer turn became available.
+// The source excerpt can represent only one of several turns in a thread.
+type ImprovementCitation struct {
+	ConversationID string    `json:"conversation_id"`
+	MessageID      string    `json:"message_id"`
+	CustomerAt     time.Time `json:"customer_at"`
 }
 
 type ImprovementPreviewItem struct {
 	improvement.Item
-	Title           string              `json:"title"`
-	Sources         []ImprovementSource `json:"sources,omitempty"`
-	AnalysisIDs     []string            `json:"analysis_ids,omitempty"`
-	Following       bool                `json:"following"`
-	Suggestions     int                 `json:"suggestions"`
-	ProposalVersion string              `json:"proposal_version,omitempty"`
-	Issues          []ImprovementIssue  `json:"issues,omitempty"`
-	Published       string              `json:"published_excerpt,omitempty"`
+	Title           string                `json:"title"`
+	Sources         []ImprovementSource   `json:"sources,omitempty"`
+	Citations       []ImprovementCitation `json:"citations,omitempty"`
+	AnalysisIDs     []string              `json:"analysis_ids,omitempty"`
+	Following       bool                  `json:"following"`
+	Suggestions     int                   `json:"suggestions"`
+	ProposalVersion string                `json:"proposal_version,omitempty"`
+	Issues          []ImprovementIssue    `json:"issues,omitempty"`
+	Published       string                `json:"published_excerpt,omitempty"`
 	messages        []improvementMessage
+	threadEvidence  map[string][]string
 }
 
 type improvementSnapshot struct {
@@ -113,8 +124,8 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 	}
 	for _, g := range data.Gaps {
 		item := ImprovementPreviewItem{
-			Item:      improvement.Item{ID: g.ID, Scope: improvement.Scope{Workspace: g.WorkspaceID}, Drafts: g.Drafts, Follows: g.Follows},
-			Following: g.Following > 0, Title: improvementExcerpt(g.Title, 200), Suggestions: g.Suggestions,
+			Item:           improvement.Item{ID: g.ID, Scope: improvement.Scope{Workspace: g.WorkspaceID}, Drafts: g.Drafts, Follows: g.Follows},
+			threadEvidence: map[string][]string{}, Following: g.Following > 0, Title: improvementExcerpt(g.Title, 200), Suggestions: g.Suggestions,
 		}
 		if item.Following {
 			s.baseline.Following++
@@ -122,6 +133,9 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 			s.baseline.Visible++
 		}
 		s.baseline.Drafts += g.Drafts
+		if g.SeparateDecision {
+			item.Decisions++
+		}
 		if g.StatusChangedBy != nil || g.IssueResolved != nil || g.Suggestions > g.Drafts {
 			item.Decisions++
 		}
@@ -154,7 +168,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 			item.Documents = append(item.Documents, d.DocumentID)
 			if item.Facts.Source == "" {
 				item.Facts.Source = improvementExcerpt(d.Title, 140)
-				item.Published = improvementExcerpt(d.Excerpt, 1300)
+				item.Published = improvementPassage(d.Excerpt, item.Title, 1300)
 			}
 			parts = append(parts, d)
 		}
@@ -193,6 +207,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 				item.Facts.Contrary = append(item.Facts.Contrary, a.CustomerNeed+" "+a.AIFailure)
 			}
 		}
+		anchors, later := improvementAnalysisAnchors(evidence[g.ID], latest, messages)
 		seen := map[string]bool{}
 		audiences := map[string]bool{}
 		names := map[string]bool{}
@@ -204,6 +219,7 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 				continue
 			}
 			id := *e.ConversationID
+			item.threadEvidence[id] = append(item.threadEvidence[id], e.ID)
 			c, ok := threads[id]
 			if !ok {
 				item.Hold = "Source unavailable"
@@ -219,19 +235,36 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 			seen[id] = true
 			audiences[derefString(c.MailboxID)] = true
 			item.Conversations = append(item.Conversations, id)
-			segment, ok := improvementSegment(messages[id], latest[id], e)
-			if !ok {
+			anchor := e
+			if original, ok := anchors[id]; ok && later[id] {
+				anchor = original
+			}
+			segment, warning := improvementSegment(messages[id], latest[id], anchor)
+			if warning != "" {
+				// The thread is readable, but the original range is not reliable.
+				// Give reviewers a way back without substituting a later reply.
 				item.Hold = "Check the original conversation segment"
+				item.Sources = append(item.Sources, ImprovementSource{
+					ConversationID: id, DisplayID: c.DisplayID, Channel: c.Channel, Warning: warning,
+				})
+				collectImprovementNames(names, c, nil)
 				continue
 			}
 			collectImprovementNames(names, c, segment)
 			request := firstNonEmptyCoverageString(latest[id].CustomerNeed, item.Title, e.Excerpt)
 			source, excerpt := improvementPublicExchange(c, segment, request)
+			if len(excerpt) == 1 && standaloneAutomatedMail(messages[id], source) {
+				excerpt[0].automatedMail = true
+				parts = append(parts, "standalone_automated_mail", source.MessageID)
+			}
 			for _, m := range segment {
 				parts = append(parts, m.ID, m.CreatedAt)
 			}
 			if source.MessageID == "" {
 				item.Hold = "No accessible customer question"
+				source.Warning = "No public customer question was found in the linked messages."
+			} else if later[id] {
+				source.Warning = "This review covers the original request. The conversation includes later activity."
 			}
 			item.Sources = append(item.Sources, source)
 			item.messages = append(item.messages, excerpt...)
@@ -280,15 +313,68 @@ func buildImprovementSnapshot(data repository.ReplayInput) improvementSnapshot {
 	return s
 }
 
+const improvementCustomerExcerptLimit = 540
+
+// A delivery flag alone can describe a contact form or a forwarded report.
+// Only corroborate an independent automated verdict for a complete,
+// standalone email. Inspect the full thread, including later public replies.
+func standaloneAutomatedMail(thread []repository.ReplayMessage, source ImprovementSource) bool {
+	if source.Channel != "email" || source.MessageID == "" {
+		return false
+	}
+	found := false
+	for _, m := range thread {
+		if m.MessageType == "system" {
+			continue
+		}
+		if found || !m.AutomatedEmail || m.SenderType != "customer" || m.MessageType != "reply" ||
+			m.ID != source.MessageID || len([]rune(m.Content)) > improvementCustomerExcerptLimit ||
+			strings.ContainsAny(m.Content, "?？¿؟") || improvementSignature.MatchString(m.Content) ||
+			improvementContactFields.MatchString(m.Content) || strings.Contains(source.Question, "…") {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// A teammate reply or resolution can be added well after the analysis,
+// even when the thread has been reopened. Keep those signals in the audit,
+// but only recover the original exchange from an exact analysis link.
+func improvementAnalysisAnchors(evidence []model.SupportGapEvidence, latest map[string]model.SupportCoverageConversationAnalysis, messages map[string][]repository.ReplayMessage) (map[string]model.SupportGapEvidence, map[string]bool) {
+	anchors := map[string]model.SupportGapEvidence{}
+	later := map[string]bool{}
+	for _, e := range evidence {
+		id := derefString(e.ConversationID)
+		a, ok := latest[id]
+		if !ok || a.ID == "" || a.CreatedAt.IsZero() {
+			continue
+		}
+		switch e.EvidenceType {
+		case model.SupportCoverageGapSourceDailyConversationAnalysis:
+			if e.SourceKey == coverageEvidenceSourceKey(a.ID) {
+				anchors[id] = e
+			}
+		case model.SupportEventHumanReplyAfterAI, model.SupportEventConversationResolved:
+			if e.MessageID != nil && slices.ContainsFunc(messages[id], func(m repository.ReplayMessage) bool {
+				return m.ID == *e.MessageID && m.CreatedAt.After(a.CreatedAt) && (m.SenderType == "user" || m.SenderType == "agent" || m.MessageType == "system")
+			}) {
+				later[id] = true
+			}
+		}
+	}
+	return anchors, later
+}
+
 // Only use public messages available at the time of the observation. The
 // preview must never use a later reply to explain the earlier AI decision.
-func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageConversationAnalysis, e model.SupportGapEvidence) ([]repository.ReplayMessage, bool) {
+func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageConversationAnalysis, e model.SupportGapEvidence) ([]repository.ReplayMessage, string) {
 	var bounds struct {
 		Start string `json:"segment_start_message_id"`
 		End   string `json:"segment_end_message_id"`
 	}
 	if len(a.MaterializationMetadata) > 0 && json.Unmarshal(a.MaterializationMetadata, &bounds) != nil {
-		return nil, false
+		return nil, "The original message range could not be read."
 	}
 	// A repeated analysis may legitimately add messages to the same observation.
 	at := a.CreatedAt
@@ -304,12 +390,12 @@ func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageC
 	if bounds.Start != "" {
 		start = find(bounds.Start)
 		if start < 0 {
-			return nil, false
+			return nil, "The first message for this request is unavailable."
 		}
 	} else if e.MessageID != nil {
 		pos := find(*e.MessageID)
 		if pos < 0 {
-			return nil, false
+			return nil, "The linked message was unavailable at the time of this request."
 		}
 		for k := pos - 1; k >= 0; k-- {
 			if all[k].MessageType == "system" {
@@ -321,7 +407,7 @@ func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageC
 	if bounds.End != "" {
 		last := find(bounds.End)
 		if last < start {
-			return nil, false
+			return nil, "The last message for this request is unavailable or out of order."
 		}
 		end = last + 1
 	} else if bounds.Start == "" && e.MessageID == nil {
@@ -338,13 +424,13 @@ func improvementSegment(all []repository.ReplayMessage, a model.SupportCoverageC
 	for i := start; i < end; i++ {
 		if all[i].MessageType == "system" {
 			if bounds.End != "" && i != end-1 {
-				return nil, false
+				return nil, "The linked messages span separate resolutions. Check which request this item should cover."
 			}
 			end = i
 			break
 		}
 	}
-	return all[start:end], true
+	return all[start:end], ""
 }
 
 // Public replies can include a sender signature, a greeting or a copied
@@ -433,7 +519,16 @@ func improvementPublicExchange(c repository.ReplayConversation, all []repository
 		if sender != "customer" && sender != "ai" && sender != "teammate" {
 			continue
 		}
-		body := improvementExcerpt(normalizeCoverageTranscriptContent(m.Content), 440)
+		if m.MessageType != "" && m.MessageType != "reply" {
+			continue
+		}
+		limit := 400
+		if sender == "customer" {
+			limit = improvementCustomerExcerptLimit
+		} else if sender == "ai" {
+			limit = 360
+		}
+		body := improvementPassage(m.Content, request, limit)
 		if body == "" {
 			continue
 		}
@@ -459,7 +554,7 @@ func improvementPublicExchange(c repository.ReplayConversation, all []repository
 				source.CustomerAt = &m.CreatedAt
 			}
 		}
-		out = append(out, improvementMessage{MessageID: m.ID, Role: sender, Text: body, Channel: c.Channel})
+		out = append(out, improvementMessage{at: m.CreatedAt, thread: c.ID, MessageID: m.ID, Role: sender, Text: body, Channel: c.Channel})
 	}
 	if anchor < 0 {
 		return source, nil

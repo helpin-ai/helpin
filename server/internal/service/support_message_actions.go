@@ -203,18 +203,24 @@ func (s *SupportMessageActionsService) Info(ctx context.Context, workspaceID, co
 			return nil, err
 		}
 		if logRow != nil {
+			if !externalEmail && logRow.Direction == "outbound" && (logRow.OpenedAt != nil || info.ReadAt != nil && info.ReadAt.Before(logRow.CreatedAt)) {
+				info.ReadAt = logRow.OpenedAt
+				info.Read = info.ReadAt != nil
+			}
 			info.From = supportMessageInfoFrom(msg, logRow)
 			info.ToEmail = strings.TrimSpace(logRow.ToEmail)
 			info.ReplyTo = strings.TrimSpace(logRow.ReplyTo)
 			info.EmailDirection = strings.TrimSpace(logRow.Direction)
 			info.CCEmails = normalizeSupportEmailList(logRow.CCEmails)
-			info.BCCEmails = normalizeSupportEmailList(logRow.BCCEmails)
+			if actorID != "" && actorID == derefString(msg.SenderUserID) {
+				info.BCCEmails = normalizeSupportEmailList(logRow.BCCEmails)
+			}
 			info.EmailDeliveryStatus, info.EmailDeliveryStatusLabel = supportMessageInfoEmailStatus(msg, logRow, s.now())
 			if !externalEmail && logRow.DeliveredAt != nil {
 				info.Delivered = &SupportMessageInfoDelivery{Channel: "email", DeliveredAt: logRow.DeliveredAt.UTC()}
 			}
 			if strings.TrimSpace(logRow.ErrorMessage) != "" {
-				reason := logRow.ErrorMessage
+				reason := safeDeliveryError(logRow.Status, logRow.ErrorMessage)
 				info.NotDeliveredReason = &reason
 			}
 		}

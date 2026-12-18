@@ -67,11 +67,14 @@ func (h *SupportInboxHandler) QueueSupportSend(w http.ResponseWriter, r *http.Re
 	}
 	result, err := h.supportService.QueueSupportSend(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"), middleware.GetUserID(r.Context()), req)
 	if err != nil {
-		if errors.Is(err, service.ErrSupportTranslation) {
-			writeError(w, http.StatusUnprocessableEntity, "Translation unavailable. Your draft has been preserved.")
+		if writeDeliveryConflict(w, err) {
 			return
 		}
-		writeError(w, http.StatusBadRequest, "Could not queue reply. Your draft has been preserved.")
+		if errors.Is(err, service.ErrSupportTranslation) {
+			writeError(w, http.StatusUnprocessableEntity, "Translation unavailable.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Could not queue reply.")
 		return
 	}
 	writeJSON(w, http.StatusAccepted, result)
@@ -94,8 +97,36 @@ func (h *SupportInboxHandler) RetrySupportSend(w http.ResponseWriter, r *http.Re
 	}
 	err := h.supportService.RetrySupportSend(r.Context(), getWorkspaceID(r), chi.URLParam(r, "id"), middleware.GetUserID(r.Context()), chi.URLParam(r, "send_id"), req.Action)
 	if err != nil {
+		if writeDeliveryConflict(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadRequest, "Could not update reply.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func writeDeliveryConflict(w http.ResponseWriter, err error) bool {
+	code, reason := "", ""
+	switch {
+	case errors.Is(err, service.ErrEmailSendingPaused):
+		code, reason = "email_sending_paused", service.ErrEmailSendingPaused.Error()
+	case errors.Is(err, service.ErrEmailThrottled):
+		code, reason = "email_throttled", service.ErrEmailThrottled.Error()
+	case errors.Is(err, service.ErrEmailRecipientBlocked):
+		code, reason = "email_recipient_blocked", "A selected email address is blocked."
+	case errors.Is(err, service.ErrEmailAudienceChanged):
+		code, reason = "email_audience_changed", "Recipients changed. Review them before sending."
+	case errors.Is(err, service.ErrDeliveryUnavailable):
+		code, reason = "email_unavailable", "Email delivery is unavailable for this conversation."
+	default:
+		return false
+	}
+	response := map[string]any{"code": code, "error": reason}
+	var blocked *service.BlockedRecipientsError
+	if errors.As(err, &blocked) {
+		response["blocked_recipients"] = blocked.Addresses
+	}
+	writeJSON(w, http.StatusConflict, response)
+	return true
 }

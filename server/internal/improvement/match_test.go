@@ -3,6 +3,7 @@ package improvement
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -171,5 +172,153 @@ func TestSplitIsNotAQueueReduction(t *testing.T) {
 	r := idx.Reconcile(idx.Queries(), nil)
 	if r.Items != 2 || r.Remaining != 3 || r.Splits != 1 || r.Additional != 1 || r.Combined != 0 || r.Mapping[0].Outcome != "split" || r.Mapping[0].Target != "multi" {
 		t.Fatal(r)
+	}
+}
+
+func TestIndependentOverlapAndProtectedDestination(t *testing.T) {
+	for _, test := range []string{"other overlap", "uncertain", "low positive", "other group member", "protected"} {
+		t.Run(test, func(t *testing.T) {
+			rows := []Item{renewal("a", "first"), renewal("b", "two"), renewal("c", "three")}
+			if test == "protected" {
+				for i := range rows {
+					rows[i].Drafts = 1
+				}
+			}
+			idx, _ := NewIndex(rows, nil)
+			qs := idx.Queries()
+			votes := decisions(qs, func(source, candidate string) string {
+				if source == "b" {
+					if test == "other group member" {
+						return Same
+					}
+					return Different
+				}
+				if candidate == "b" {
+					if test == "uncertain" {
+						return Uncertain
+					}
+					return Partial
+				}
+				return Same
+			})
+			if test == "low positive" {
+				a := votes[qs[1].Fingerprint]
+				a.Decisions[0].Confidence = .91
+				a.Escalated = true
+				votes[qs[1].Fingerprint] = a
+			}
+			r := idx.Reconcile(qs, votes)
+			m := r.Mapping[2]
+			if (m.Outcome == "combine") != (test == "other overlap") {
+				t.Fatalf("unexpected result %+v", m)
+			}
+			if test == "protected" && (m.Target != "c" || m.ReviewTarget != "a" || r.Combined != 0) {
+				t.Fatal("draft conflict unresolved or hidden")
+			}
+		})
+	}
+	for _, v := range []Verdict{{Verdict: Different, Confidence: .9}, {Verdict: Related, Confidence: .87}} {
+		if (Judgment{Decisions: []Verdict{v}}).Ambiguous() {
+			t.Fatal("a clear separation was escalated")
+		}
+	}
+	for _, v := range []Verdict{{Verdict: Uncertain, Confidence: .99}, {Verdict: Same, Confidence: .91}, {Verdict: Related, Confidence: .35}} {
+		if !(Judgment{Decisions: []Verdict{v}}).Ambiguous() {
+			t.Fatal("ambiguous decision was not escalated")
+		}
+	}
+}
+
+func TestImprovementThreadBeyondFirstShortlist(t *testing.T) {
+	var rows []Item
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
+		rows = append(rows, renewal(id, "one-thread"))
+	}
+	idx, _ := NewIndex(rows, nil)
+	qs := idx.Queries()
+	if len(qs) != 9 || len(qs[8].Candidates) != 9 {
+		t.Fatal("thread predecessors truncated")
+	}
+	votes := decisions(qs, func(string, string) string { return Same })
+	r := idx.Reconcile(qs, votes)
+	if r.Combined != 9 || r.Remaining != 1 || r.Mapping[0].Conversations != 1 {
+		t.Fatalf("wrong recurrence %+v", r)
+	}
+	delete(votes, qs[5].Fingerprint)
+	if r := idx.Reconcile(qs, votes); r.Combined >= 9 {
+		t.Fatal("incomplete group accepted")
+	}
+}
+
+func TestImprovementIndependentPartsInheritDecisions(t *testing.T) {
+	a, parent := renewal("a", "first"), renewal("bundle", "second")
+	parent.Parts = 2
+	parent.Hold = "two corrections"
+	c, d := renewal("c", "second"), renewal("d", "second")
+	c.Origin, d.Origin = parent.ID, parent.ID
+	d.Facts.Request = "Refund my last charge"
+	d.Facts.Change = "Evaluate repayment policy"
+	for _, keep := range []bool{false, true} {
+		idx, _ := NewIndex([]Item{parent, c, a, d}, Boundaries{Key("a", "bundle"): keep})
+		qs := idx.Queries()
+		for _, q := range qs {
+			if q.Origin != parent.ID || len(q.Candidates) != 1 || q.Candidates[0].ID != "a" {
+				t.Fatalf("siblings compared %+v", q)
+			}
+			altered := q
+			altered.Origin = "elsewhere"
+			if _, _, err := idx.Inputs(altered); err == nil {
+				t.Fatal("accepted wrong parent")
+			}
+		}
+		votes := decisions(qs, func(s, dst string) string {
+			if s == "c" {
+				return Same
+			}
+			return Different
+		})
+		r := idx.Reconcile(qs, votes)
+		if len(r.Mapping) != 2 || len(r.Changes) != 2 || r.Items != 2 || r.Splits != 1 || r.Additional != 1 || r.Remaining+r.Combined != 3 || r.Changes[1].Target != "d" {
+			t.Fatalf("lost original or partial %+v", r)
+		}
+		if (r.Changes[0].Target == "a") == keep {
+			t.Fatalf("keep-separate decision ignored %+v", r)
+		}
+	}
+}
+
+func TestReviewKeepsSpecificQuestionAndDirectEvidence(t *testing.T) {
+	idx, _ := NewIndex([]Item{renewal("a", "first"), renewal("b", "second"), renewal("c", "third")}, nil)
+	qs := idx.Queries()
+	votes := decisions(qs, func(source, candidate string) string {
+		if source == "b" {
+			return Different
+		}
+		if candidate == "a" {
+			return Uncertain
+		}
+		return Same
+	})
+	key := qs[1].Fingerprint
+	check := votes[key]
+	check.Decisions[0].Reason = "Does the renewal setting apply to the reseller plan?"
+	votes[key] = check
+	got := idx.Reconcile(qs, votes)
+	m := got.Mapping[2]
+	if got.Combined != 0 || got.Remaining != 3 || m.Target != "c" || m.ReviewTarget != "b" || !strings.Contains(m.Reason, "reseller plan?") {
+		t.Fatalf("misleading review: %+v", m)
+	}
+	slices.Reverse(check.Decisions)
+	if other := idx.Reconcile(qs, votes); !reflect.DeepEqual(got, other) {
+		t.Fatal("the model's answer order changed case selection")
+	}
+	check.Decisions[0].Confidence = .8
+	if result := idx.Reconcile(qs, votes); result.Mapping[2].ReviewTarget != "" || result.Combined > 0 {
+		t.Fatal("a low confidence decision became a reviewed match")
+	}
+	check.Decisions[0].Confidence = .98
+	check.Decisions[1].Verdict = Same
+	if result := idx.Reconcile(qs, votes); result.Mapping[2].ReviewTarget != "" || result.Combined > 0 {
+		t.Fatal("competing choices were presented as a single match")
 	}
 }

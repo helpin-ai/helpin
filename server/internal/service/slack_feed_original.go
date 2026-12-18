@@ -17,21 +17,24 @@ const feedOriginalExpandedReceipt = "original_message_expanded"
 func feedTicketStatus(c *model.SupportConversation, now time.Time) string {
 	switch c.Status {
 	case model.SupportConversationStatusResolved:
-		return "✅ Resolved"
+		return "🟢 Resolved"
 	case model.SupportConversationStatusSpam:
-		return "🚫 Spam"
+		return "🔴 Spam"
 	}
 	if c.SnoozedUntil != nil && c.SnoozedUntil.After(now) {
-		return "💤 Snoozed until " + c.SnoozedUntil.UTC().Format(time.RFC822)
+		return "⚪ Snoozed until " + c.SnoozedUntil.UTC().Format(time.RFC822)
+	}
+	if c.Status == model.SupportConversationStatusWaitingOnTeam {
+		return "🟣 Waiting on team"
 	}
 	if c.Status == model.SupportConversationStatusWaitingOnCustomer {
-		return "⏳ Waiting on customer"
+		return "🟡 Waiting on customer"
 	}
 	switch derefString(c.FlowState) {
 	case model.SupportConversationFlowStateAIHandling:
-		return "🤖 AI handling"
+		return "🟣 AI handling"
 	case "waiting_for_human", "queued_for_human", "after_hours_queue":
-		return "🙋 Needs human reply"
+		return "🟠 Needs reply"
 	default:
 		return "🔵 Open"
 	}
@@ -48,19 +51,64 @@ func (f *feedContext) ticketCustomerName() string {
 			return name
 		}
 	}
-	return "Visitor"
+	return firstNonEmptyString(feedOneLine(derefString(f.conv.CustomerEmail)), "Visitor")
 }
 
-func (f *feedContext) ticketHeader(now time.Time) (string, map[string]any) {
+func feedBold(text string) map[string]any {
+	return map[string]any{"type": "text", "text": text, "style": map[string]bool{"bold": true}}
+}
+
+func (f *feedContext) ticketHeader(now time.Time, owner string) (string, map[string]any) {
 	status := feedTicketStatus(f.conv, now)
 	number := fmt.Sprintf("#%d", f.conv.DisplayID)
+	inbox := firstNonEmptyString(feedOneLine(derefString(f.conv.MailboxName)), "Shared Inbox")
+	routing := " · " + truncate(inbox, 80) + " · " + truncate(firstNonEmptyString(owner, "Unassigned"), 80)
+	elements := []any{
+		feedBold(status),
+		map[string]string{"type": "text", "text": " · "},
+		map[string]any{"type": "link", "url": f.conversationURL, "text": number, "style": map[string]bool{"bold": true}},
+		map[string]string{"type": "text", "text": routing},
+	}
+	title := status + " · " + number + routing
+	var priority string
+	switch f.conv.Priority {
+	case "urgent":
+		priority = "🔴 Urgent"
+	case "high":
+		priority = "🟠 High"
+	}
+	if priority != "" {
+		title += " · " + priority
+		elements = append(elements, map[string]string{"type": "text", "text": " · "}, feedBold(priority))
+	}
+	return title, feedRichText("rich_text_section", elements...)
+}
+
+func (s *SlackService) ticketDetails(ctx context.Context, f *feedContext) (string, map[string]any, error) {
 	customer := truncate(f.ticketCustomerName(), 80)
-	label := "*" + status + "* · <" + f.conversationURL + "|" + number + "> ·"
-	block := map[string]any{"type": "context", "elements": []any{
-		map[string]any{"type": "mrkdwn", "text": label, "verbatim": true},
-		slackText(customer),
-	}}
-	return status + " · " + number + " · " + customer, block
+	person := map[string]string{"type": "text", "text": customer}
+	crmURL := s.appURL + "/w/" + f.thread.WorkspaceSlug + "/crm/"
+	if f.contact != nil && f.contact.ID != "" {
+		person["type"], person["url"] = "link", crmURL+"contacts/"+f.contact.ID
+	}
+	elements := []any{feedBold("From: "), person}
+	details := "From: " + customer
+	if id := derefString(f.conv.CRMCompanyID); id != "" {
+		name, err := s.repo.FeedCompanyName(ctx, f.conv.WorkspaceID, id)
+		if err != nil {
+			return "", nil, err
+		}
+		if company := truncate(feedOneLine(name), 80); company != "" {
+			details += " · " + company
+			elements = append(elements, map[string]string{"type": "text", "text": " · "},
+				map[string]string{"type": "link", "url": crmURL + "companies/" + id, "text": company})
+		}
+	}
+	if subject := truncate(feedOneLine(f.conv.Subject), 80); subject != "" {
+		details += "\nSubject: " + subject
+		elements = append(elements, feedBold("\nSubject: "), map[string]string{"type": "text", "text": subject})
+	}
+	return details, feedRichText("rich_text_section", elements...), nil
 }
 
 func collapsedFeedOriginal(body string) string {

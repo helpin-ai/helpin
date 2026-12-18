@@ -51,11 +51,12 @@ const (
 // SupportCoverageService orchestrates gap detection, evidence
 // collection, and summary computation from support events.
 type SupportCoverageService struct {
-	coverageRepo *repository.SupportCoverageRepository
-	clusterer    *SupportCoverageClusterer
-	temporal     tclient.Client
-	workflow     coverageWorkflowRunner
-	logger       *slog.Logger
+	improvementAccess improvementAccess
+	coverageRepo      *repository.SupportCoverageRepository
+	clusterer         *SupportCoverageClusterer
+	temporal          tclient.Client
+	workflow          coverageWorkflowRunner
+	logger            *slog.Logger
 }
 
 type coverageWorkflowRunner interface {
@@ -281,6 +282,29 @@ func (s *SupportCoverageService) ListTopicsDueForEnrichment(ctx context.Context,
 
 // GetGapDetail returns a gap with its evidence, suggestions, and related articles.
 func (s *SupportCoverageService) GetGapDetail(ctx context.Context, workspaceID, gapID string) (*model.SupportCoverageGapDetail, error) {
+	detail, err := s.gapDetail(ctx, workspaceID, gapID)
+	if err != nil || detail == nil || len(detail.RelatedArticles) == 0 {
+		return detail, err
+	}
+	ids := make([]string, len(detail.RelatedArticles))
+	for i, a := range detail.RelatedArticles {
+		ids[i] = a.DocumentID
+	}
+	docs, err := s.coverageRepo.ImprovementDocuments(ctx, workspaceID, ids)
+	if err != nil {
+		return nil, err
+	}
+	titles := make(map[string]string, len(docs))
+	for _, d := range docs {
+		titles[d.ID] = d.Title
+	}
+	for i, a := range detail.RelatedArticles {
+		detail.RelatedArticles[i].ArticleTitle = titles[a.DocumentID]
+	}
+	return detail, nil
+}
+
+func (s *SupportCoverageService) gapDetail(ctx context.Context, workspaceID, gapID string) (*model.SupportCoverageGapDetail, error) {
 	detail, err := s.coverageRepo.GetGapDetail(ctx, workspaceID, gapID)
 	if detail != nil {
 		detail.ImpactTier = ImpactTier(detail.Evidence30d)
@@ -309,80 +333,70 @@ func (s *SupportCoverageService) RegenerateGap(ctx context.Context, workspaceID,
 }
 
 // UpdateGapStatus sets the status of a gap.
-func (s *SupportCoverageService) UpdateGapStatus(ctx context.Context, workspaceID, gapID, status, userID string, issueResolved *bool) error {
-	return s.coverageRepo.UpdateGapStatus(ctx, workspaceID, gapID, status, userID, issueResolved)
+func (s *SupportCoverageService) UpdateGapStatus(ctx context.Context, workspaceID, gapID, userID string, req model.SupportCoverageStatusUpdate) error {
+	return s.coverageRepo.UpdateGapStatus(ctx, workspaceID, gapID, userID, req)
 }
 
 func (s *SupportCoverageService) RejectGap(ctx context.Context, workspaceID, gapID, userID string, rejectionReason *string) error {
-	evidence30d, err := s.coverageRepo.CountEvidence30d(ctx, gapID)
-	if err != nil {
-		return err
-	}
-	return s.coverageRepo.MarkGapRejected(ctx, workspaceID, gapID, userID, rejectionReason, evidence30d)
+	return s.coverageRepo.MarkGapRejected(ctx, workspaceID, gapID, userID, rejectionReason)
 }
 
-func (s *SupportCoverageService) AddDocumentToGap(ctx context.Context, workspaceID, gapID, documentID string) error {
-	if documentID == "" {
+// LinkGapDraft records work for review without making a resolution decision.
+func (s *SupportCoverageService) LinkGapDraft(ctx context.Context, workspaceID, gapID, documentID string) error {
+	if strings.TrimSpace(documentID) == "" {
 		return fmt.Errorf("document_id is required")
 	}
-	evidence30d, err := s.coverageRepo.CountEvidence30d(ctx, gapID)
-	if err != nil {
-		return err
-	}
-	if err := s.coverageRepo.MarkGapDone(ctx, workspaceID, gapID, documentID, evidence30d); err != nil {
-		return err
-	}
-	return s.coverageRepo.LinkGapArticle(ctx, gapID, documentID, workspaceID)
+	return s.coverageRepo.LinkOpenGapDocument(ctx, workspaceID, gapID, strings.TrimSpace(documentID))
 }
 
 // RecordAgentOutcome idempotently applies the durable result of a
 // documentation-agent run to its support coverage gap.
-func (s *SupportCoverageService) RecordAgentOutcome(ctx context.Context, workspaceID, gapID, outcome, documentID string) error {
+func (s *SupportCoverageService) RecordAgentOutcome(ctx context.Context, run *model.AgentRun, outcome, documentID string) error {
 	if s == nil || s.coverageRepo == nil {
 		return fmt.Errorf("support coverage service is not configured")
 	}
-	workspaceID = strings.TrimSpace(workspaceID)
-	gapID = strings.TrimSpace(gapID)
+	if run == nil || strings.TrimSpace(run.TargetType) != "support_coverage_gap" {
+		return fmt.Errorf("support coverage run is required")
+	}
+	workspaceID := strings.TrimSpace(run.WorkspaceID)
+	gapID := strings.TrimSpace(run.TargetID)
 	outcome = strings.TrimSpace(outcome)
 	documentID = strings.TrimSpace(documentID)
 	if workspaceID == "" || gapID == "" {
 		return fmt.Errorf("workspace_id and gap_id are required")
 	}
-	detail, err := s.coverageRepo.GetGapDetail(ctx, workspaceID, gapID)
-	if err != nil {
-		return err
-	}
-	if detail == nil {
-		return fmt.Errorf("gap not found")
-	}
-
 	switch outcome {
 	case SupportCoverageAgentOutcomeRouted:
 		if documentID != "" {
-			return s.coverageRepo.LinkGapArticle(ctx, gapID, documentID, workspaceID)
+			return s.LinkGapDraft(ctx, workspaceID, gapID, documentID)
 		}
-		return nil
+		fallthrough
 	case SupportCoverageAgentOutcomeBlocked, SupportCoverageAgentOutcomeHandoff:
+		// Outcomes without a document are informational. All document
+		// writes below validate the workspace under the decision lock.
+		gaps, err := s.coverageRepo.ListGapsByIDs(ctx, workspaceID, []string{gapID})
+		if err != nil {
+			return err
+		}
+		if len(gaps) == 0 {
+			return fmt.Errorf("gap not found")
+		}
 		return nil
 	case SupportCoverageAgentOutcomeReviewReady, SupportCoverageAgentOutcomeProposalSubmitted:
 		if documentID == "" {
 			return fmt.Errorf("document_id is required for review_ready")
 		}
-		return s.coverageRepo.LinkGapArticle(ctx, gapID, documentID, workspaceID)
+		return s.LinkGapDraft(ctx, workspaceID, gapID, documentID)
 	case SupportCoverageAgentOutcomeResolved:
 		if documentID == "" {
 			return fmt.Errorf("document_id is required for resolved")
 		}
-		if detail.Status == model.SupportCoverageGapStatusDone {
-			if detail.ResultDocumentID != nil && strings.TrimSpace(*detail.ResultDocumentID) != documentID {
-				return fmt.Errorf("gap is already resolved with a different document")
-			}
-			return s.coverageRepo.LinkGapArticle(ctx, gapID, documentID, workspaceID)
+		// A terminal summary may come from an older runtime that predates
+		// the command guard. Ask Agent work still requires human review.
+		if _, delegated := commandBarRunPayload(run); delegated {
+			return s.LinkGapDraft(ctx, workspaceID, gapID, documentID)
 		}
-		if detail.Status != model.SupportCoverageGapStatusOpen {
-			return fmt.Errorf("gap is not open")
-		}
-		return s.AddDocumentToGap(ctx, workspaceID, gapID, documentID)
+		return s.coverageRepo.MarkGapDone(ctx, workspaceID, gapID, documentID, run.CreatedAt)
 	default:
 		return fmt.Errorf("outcome must be resolved, review_ready, routed, or blocked")
 	}
@@ -466,4 +480,8 @@ func (s *SupportCoverageService) SetImprovementFollow(ctx context.Context, works
 
 func (s *SupportCoverageService) ResolveImprovement(ctx context.Context, workspaceID, userID, gapID string) error {
 	return s.coverageRepo.ResolveImprovement(ctx, workspaceID, userID, gapID)
+}
+
+func (s *SupportCoverageService) RestoreImprovement(ctx context.Context, workspaceID, userID, gapID, from string) error {
+	return s.coverageRepo.RestoreImprovement(ctx, workspaceID, userID, gapID, from)
 }

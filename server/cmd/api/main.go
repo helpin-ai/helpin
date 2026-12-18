@@ -771,6 +771,7 @@ func main() {
 	emailFallbackService.SetEmailLinkScanner(supportLinkPreviewService)
 	supportMessageActionsService := service.NewSupportMessageActionsService(supportMessageRepo, emailFallbackService, supportEmailLogRepo, wsPublisher)
 	supportAttachmentService := service.NewSupportAttachmentService(supportAttachmentRepo, s3Client)
+	supportAttachmentService.ConfigureEmailLinks(cfg.JWTSecret, publicAPIBaseURL(cfg))
 	emailFallbackService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetLinkPreviewService(supportLinkPreviewService)
@@ -1338,6 +1339,7 @@ func main() {
 	pmActivityService.SetCompanySummaryRefresh(crmSummaryService)
 	pmTaskInsightsService := service.NewPMTaskInsightsService(pmTaskInsightsRepo, pmTaskRepo, pmCommentRepo, pmActivityRepo, agentRunRepo, agentRepo, taskGitLinkRepo, pmChecklistItemRepo, llmProvider)
 	crmEmailService := service.NewCRMEmailService(crmEmailRepo, crmContactRepo, workspaceRepo, crmEmailSyncSettingsRepo, gmailOAuth, encryptionKey, gmailSyncClient, temporalClient, crmSummaryService)
+	crmEmailService.SetSupportInbox(supportInboxService)
 	crmEmailService.SetAttachmentStorage(crmEmailAttachmentRepo, s3Client)
 	go func() {
 		cleanup := func() {
@@ -1616,6 +1618,7 @@ func main() {
 		fatalWithSentry("invalid coverage v2 rollout policy", err)
 	}
 	supportCoverageService := service.NewSupportCoverageService(supportCoverageRepo)
+	supportCoverageService.SetImprovementAccess(authzService, docsSpaceService, docsHelpcenterService)
 	commandService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportTeamAvailability(supportAIService)
@@ -1723,7 +1726,7 @@ func main() {
 		repository.NewSupportChannelAccountRepository(db), channelJobs, channelAdapters,
 		service.SupportChannelConfig{
 			EncryptionKey:    resolveChannelEncryptionKey(cfg),
-			PublicAPIBaseURL: channelPublicAPIBaseURL(cfg),
+			PublicAPIBaseURL: publicAPIBaseURL(cfg),
 			// Telegram requires HTTPS webhooks; only a local Bot API fake runs without.
 			RequireHTTPS: cfg.TelegramAPIBaseURL == "",
 		}).SetInboxService(supportInboxService)
@@ -1879,9 +1882,11 @@ func main() {
 	mcpService.SetAttachments(pmAttachmentService)
 	mcpService.SetDocsContentReader(docsContentRepo)
 	mcpService.SetPMComments(pmCommentService)
+	supportReportService := service.NewSupportReportService(supportConversationRepo)
 	mcpService.SetCRMRecords(crmCompanyService, crmActivityService, service.NewCRMRecordUpsertService(
 		crmCompanyRepo, crmContactRepo, crmCompanyService, crmContactService, crmActivityService,
 	))
+	mcpService.SetSupportExtras(supportTagService, supportReportService, supportCoverageService)
 	supportInboxService.SetAuthzService(authzService)
 
 	// The edition may add features on top of the product services, such as
@@ -2120,7 +2125,7 @@ func main() {
 		SupportAttachment:   handler.NewSupportAttachmentHandler(supportAttachmentService, supportInboxService),
 		PostmarkInbound:     handler.NewPostmarkInboundHandler(emailFallbackService, cfg.PostmarkReplyInboundWebhookSecret, cfg.PostmarkRouteInboundWebhookSecret),
 		EmailImageProxy:     handler.NewEmailImageProxyHandler(),
-		AdminWebhookEvent:   handler.NewAdminWebhookEventHandler(supportEmailWebhookEventRepo),
+		AdminWebhookEvent:   handler.NewAdminWebhookEventHandler(supportEmailWebhookEventRepo, emailFallbackService),
 		AdminEmailQueue:     handler.NewAdminEmailQueueHandler(emailFallbackService, supportEmailLogRepo, supportEmailWebhookEventRepo, emailDiagnosticsConfig),
 		Git:                 handler.NewGitHandler(gitService, gitWebhookEventRepo),
 		GitHubApp:           handler.NewGitHubAppHandler(githubAppConfig),
@@ -2177,7 +2182,7 @@ func main() {
 			pmCommentService,
 			jwtManager,
 		),
-		SupportReports:      handler.NewSupportReportsHandler(service.NewSupportReportService(supportConversationRepo)),
+		SupportReports:      handler.NewSupportReportsHandler(supportReportService),
 		SupportSLA:          handler.NewSupportSLAHandler(supportSLAService),
 		ConversationFields:  handler.NewConversationFieldHandler(customFieldService),
 		RequestTypes:        handler.NewSupportRequestTypeHandler(supportRequestTypeService),
@@ -2515,6 +2520,7 @@ func main() {
 	go supportChannelService.StartWorker(inboundCtx, service.SlackAgentReplyJob)
 	go supportChannelService.StartWorker(inboundCtx, service.SlackEventJob)
 	go supportChannelService.RunOutbox(inboundCtx, 2*time.Second)
+	go emailFallbackService.StartEmailHealthMonitor(inboundCtx, appEmailClient, cfg.OpsAlertEmails)
 	go emailFallbackService.StartInboundBacklogMonitor(inboundCtx, metrics, appEmailClient, cfg.OpsAlertEmails)
 	// Start email fallback workers only when both Redis and Postmark are available.
 	var emailFallbackCancel context.CancelFunc
@@ -2875,9 +2881,9 @@ func resolvePMImportEncryptionKey(cfg *config.Config) []byte {
 	return nil
 }
 
-// channelPublicAPIBaseURL follows external agents' upload links:
+// publicAPIBaseURL follows external agents' upload links:
 // PUBLIC_API_BASE_URL, then CLI_PUBLIC_BASE_URL, then APP_BASE_URL.
-func channelPublicAPIBaseURL(cfg *config.Config) string {
+func publicAPIBaseURL(cfg *config.Config) string {
 	for _, value := range []string{cfg.PublicAPIBaseURL, cfg.CLIPublicBaseURL, cfg.AppBaseURL} {
 		if value = strings.TrimSpace(value); value != "" {
 			return value

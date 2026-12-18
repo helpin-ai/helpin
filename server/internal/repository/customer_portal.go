@@ -478,7 +478,7 @@ func (r *CustomerPortalRepository) listRequests(query *gorm.DB, extraColumns, st
 			COALESCE(` + supportMetadataValueSQL(r.db, "lm", "merge_public_text") + `, lm.content) AS last_message_content,
 			lm.sender_type AS last_visible_sender_type, lm.created_at AS last_visible_message_at` + extraColumns)
 	// Customers never see snooze, so this mirrors the waiting rule without it.
-	waitingCondition := "(conv.status IN ('waiting_on_customer', 'waiting') OR (conv.status = 'open' AND conv.last_public_sender_type = 'user' AND NOT COALESCE(conv.customer_awaiting_response, false)))"
+	waitingCondition := "conv.status IN ('waiting_on_customer', 'waiting')"
 	switch status {
 	case "active":
 		query = query.Where("NOT "+waitingCondition).Where("conv.status NOT IN ?", []string{model.SupportConversationStatusResolved, "closed"})
@@ -496,7 +496,7 @@ func (r *CustomerPortalRepository) listRequests(query *gorm.DB, extraColumns, st
 		} else {
 			requests[i].LastActivityAt = &requests[i].CreatedAt
 		}
-		requests[i].Status = model.PortalRequestStatus(requests[i].Status, crmContactStringValue(requests[i].LastPublicSenderType), requests[i].CustomerAwaitingResponse)
+		requests[i].Status = model.PortalRequestStatus(requests[i].Status)
 		projectPortalRequestActivity(&requests[i])
 	}
 	return requests, nil

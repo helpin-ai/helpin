@@ -5,6 +5,16 @@ export type SupportCoverageV1GapType =
   | 'weak_article'
   | 'outdated_or_conflicting_article'
   | 'needs_review'
+  // Daily analysis also records its primary recommendation in this field.
+  | 'create_article'
+  | 'update_article'
+  | 'create_website_page'
+  | 'update_website_page'
+  | 'add_data'
+  | 'add_action'
+  | 'define_policy'
+  | 'improve_workflow'
+  | 'no_fix'
 
 export type SupportCoverageGapStatus =
   | 'open'
@@ -14,6 +24,10 @@ export type SupportCoverageGapStatus =
 // --- DTOs ---
 
 export interface SupportCoverageGapListItem {
+  improvement_category?: string
+  work_statuses?: string[]
+  has_agent_chat?: boolean
+  status_changed_at?: string | null
   follow_decision?: string
   followed_at?: string
   new_conversations?: number
@@ -62,6 +76,8 @@ export interface SupportCoverageGapListItem {
 }
 
 export interface SupportGapEvidence {
+  conversation_number?: number
+  conversation_title?: string
   id: string
   gap_id: string
   evidence_type: string
@@ -123,7 +139,21 @@ export interface SupportCoverageRecommendation {
   updated_at: string
 }
 
+export interface SupportImprovementWork {
+  kind: 'document' | 'task'
+  id: string
+  title: string
+  status: string
+  proposal_ids?: string[]
+  conversation_ids?: string[]
+  team?: string
+  owners?: string[]
+}
+
 export interface SupportCoverageGapDetail {
+  gap_category?: string
+  agent_chat?: 'continue' | 'read_only'
+  related_work?: SupportImprovementWork[]
   id: string
   workspace_id: string
   v1_gap_type: SupportCoverageV1GapType
@@ -169,6 +199,16 @@ export interface SupportCoverageGapDetail {
   related_articles: { id: string; gap_id: string; document_id: string; article_title: string }[]
 }
 
+export interface CoverageRebuildProgress {
+  total: number
+  checked: number
+  /** Previous results that still match the current gap and inbox. */
+  reused?: number
+  waiting: number
+  exhausted: number
+  next?: string
+}
+
 export interface SupportCoverageClusterRebuildRun {
   id: string
   workspace_id: string
@@ -179,12 +219,13 @@ export interface SupportCoverageClusterRebuildRun {
   suggestions_created: number
   skipped: number
   error_message: string | null
-  metadata?: Record<string, unknown> | null
+  metadata?: (Record<string, unknown> & { progress?: CoverageRebuildProgress }) | null
   started_at: string
   completed_at: string | null
 }
 
 export interface SupportCoverageClusterRebuildResult {
+  progress?: CoverageRebuildProgress
   run_id: string
   status: string
   gaps_scanned: number
@@ -261,6 +302,8 @@ export interface CoverageAnalysisAttemptV2 {
 }
 
 export interface CoverageBatchV2 {
+  started_at?: string | null
+  created_at?: string
   id: string
   status: string
   candidate_count: number
@@ -273,16 +316,19 @@ export interface CoverageBatchV2 {
 }
 
 export interface CoveragePipelineHealthV2 {
+  last_completed_at?: string | null
   reanalysis_status?: 'queued' | 'running' | 'retrying' | 'failed' | 'unavailable'
   /** Attempt number of the reassessment in progress; 1 is the first try. */
   reanalysis_attempt?: number
   /** Why the latest reassessment failed, or why its last attempt failed. */
   reanalysis_error?: string
-  schedule_status?: 'scheduled' | 'missing'
+  schedule_status?: 'scheduled' | 'missing' | 'stopped' | 'delayed'
   /** When the next automatic analysis starts; absent while one is running. */
   next_run_at?: string | null
   latest_batch: CoverageBatchV2 | null
-  /** Failed attempts of the latest batch only. */
+  /** Current unresolved sources across all batches. Older servers only return the sample. */
+  failure_counts?: { dead_letter: number; paused_configuration: number; retryable: number }
+  /** At most 25 diagnostics, with failures needing attention first. */
   failures: CoverageAnalysisAttemptV2[]
   /** False only when a person needs to act; automatic retries do not count. */
   healthy: boolean
@@ -301,6 +347,15 @@ export const V1_GAP_TYPE_LABELS: Record<SupportCoverageV1GapType, string> = {
   weak_article: 'Weak Article',
   outdated_or_conflicting_article: 'Outdated / Conflicting',
   needs_review: 'Unclassified',
+  create_article: 'Missing article',
+  update_article: 'Article needs changes',
+  create_website_page: 'Missing website page',
+  update_website_page: 'Website page needs changes',
+  add_data: 'AI needs data',
+  add_action: 'AI needs a capability',
+  define_policy: 'Unclear policy',
+  improve_workflow: 'Process needs changes',
+  no_fix: 'No change suggested',
 }
 
 // Gap kind is the high-level grouping (content, data, action/policy).
@@ -338,7 +393,9 @@ export const GAP_STATUS_LABELS: Record<SupportCoverageGapStatus, string> = {
 }
 
 export interface CoverageSuggestionReview {
-  route?: 'create_article' | 'update_article'
+  route?: 'create_article' | 'update_article' | 'replace_block'
+  block_id?: string
+  revision?: number
   target_document_id?: string
   target_space_id?: string
   target_collection_id?: string

@@ -43,6 +43,9 @@ export default function ImprovementReplay({
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    // Surface a failed refresh promptly, including an offline refetch after
+    // a paid check. Reconnecting must never resume a paid loop on its own.
+    networkMode: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
@@ -65,15 +68,17 @@ export default function ImprovementReplay({
   const data = snapshot.data
   const allJobs = data ? previewJobs(data, kind) : []
   const jobs = focused ? allJobs.filter((q) => q.source_id === focused) : allJobs
-  const count = Math.min(jobs.length, Math.floor(Number(limit)))
+  const requested = focused ? 1 : Number(limit)
+  const count = Math.min(jobs.length, Math.floor(requested))
   const ceiling = Math.floor(Number(budget) * 1_000_000)
   const allowed =
     canRun &&
     !running &&
     !snapshot.isFetching &&
     !snapshot.isError &&
+    Number.isInteger(requested) &&
+    requested <= 2500 &&
     count > 0 &&
-    count <= 2500 &&
     ceiling >= 10000 &&
     ceiling <= 100_000_000
   async function run() {
@@ -104,7 +109,12 @@ export default function ImprovementReplay({
         }
         const result = await checkImprovement(wsId, kind, q, ceiling - spent)
         if (!mounted.current) return
-        if (result.kind !== kind || result.id !== q.source_id) {
+        if (
+          result.kind !== kind ||
+          result.id !== q.source_id ||
+          !result.fingerprint ||
+          (kind !== 'baseline' && result.fingerprint !== q.fingerprint)
+        ) {
           problem = 'Unexpected receipt. Checks paused. Only confirmed usage is shown.'
           break
         }
@@ -119,16 +129,25 @@ export default function ImprovementReplay({
         }
         setMessage(status(false))
       }
-    } catch (error) {
-      problem = error instanceof Error ? error.message : 'Could not finish the check.'
-      problem += ' Only confirmed usage is shown.'
+    } catch {
+      problem = 'The check was interrupted. Only confirmed usage is shown.'
     } finally {
       if (mounted.current) {
+        const confirmed = `${status(true)}.`
+        setMessage(`${confirmed} ${problem}`)
         const current = await snapshot.refetch()
-        if (current.data && current.data.revision !== data.revision)
-          problem += ' The source data changed. Review the refreshed snapshot.'
-        setMessage(`${status(true)}. ${problem}`)
-        setRunning(false)
+        if (mounted.current) {
+          if (current.isSuccess && current.data.revision !== data.revision)
+            problem += ' The source data changed. Review the refreshed snapshot.'
+          if (current.isError || problem) {
+            // The final receipt can have been saved after a disconnect.
+            // Never leave the original batch allowance armed on a retry.
+            setBudget('')
+            problem += ' Enter a new usage limit to run more checks.'
+          }
+          setMessage(`${confirmed} ${problem.trim()}`)
+          setRunning(false)
+        }
       }
     }
   }
@@ -170,7 +189,13 @@ export default function ImprovementReplay({
         </header>
         {snapshot.isLoading && <p role="status">Reading accessible conversations…</p>}
         {snapshot.isError && (
-          <p role="alert">Couldn’t load the latest snapshot. Refresh to try again.</p>
+          <div className="space-y-2">
+            {message && <p role="status">{message}</p>}
+            <p role="alert">
+              Couldn’t load the latest snapshot. Refresh to see saved checks. Refreshing won’t
+              run any checks.
+            </p>
+          </div>
         )}
         {data && !snapshot.isError && (
           <>
@@ -252,9 +277,14 @@ export default function ImprovementReplay({
                   <div className="flex items-center gap-2 text-sm">
                     <span className="min-w-0 truncate">
                       Selected item ·{' '}
-                      {data.items.find((i) => i.id === focused)?.title ?? 'Unavailable'}
+                      {[...data.items, ...(data.changes ?? [])].find((i) => i.id === focused)
+                        ?.title ?? 'Unavailable'}
                     </span>
-                    <button className={action} disabled={running} onClick={() => setFocused('')}>
+                    <button
+                      className={action}
+                      disabled={running}
+                      onClick={() => setFocused('')}
+                    >
                       Clear selection
                     </button>
                   </div>
@@ -266,9 +296,19 @@ export default function ImprovementReplay({
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Checks use the workspace’s AI allowance. Results are reused for 48 hours while
-                  the evidence stays the same.
+                  The usage limit applies to this run. Checks use the workspace’s AI allowance.
+                  Successful results are reused for 48 hours while the evidence stays the same.
                 </p>
+                {data.retained_usage && (
+                  <p className="text-xs text-muted-foreground">
+                    Saved usage since {new Date(data.retained_usage.from).toLocaleString()} · $
+                    {(data.retained_usage.charged_microusd / 1e6).toFixed(6)} for your{' '}
+                    {data.retained_usage.checks} checks, including earlier evidence.
+                    {data.retained_usage.unsettled > 0 && (
+                      <strong> Some charges still need confirmation.</strong>
+                    )}
+                  </p>
+                )}
                 {message && (
                   <p role="status" className="text-sm">
                     {message}
@@ -285,7 +325,9 @@ export default function ImprovementReplay({
                   ? (id) => {
                       setFocused(id)
                       controlsRef.current?.scrollIntoView({ block: 'nearest' })
-                      controlsRef.current?.querySelector('select')?.focus({ preventScroll: true })
+                      controlsRef.current
+                        ?.querySelector('select')
+                        ?.focus({ preventScroll: true })
                       setMessage('')
                     }
                   : undefined
@@ -351,8 +393,15 @@ function Summary({ data, arrivals }: { data: ReplaySnapshot; arrivals: boolean }
             with one conversation and {b.missing_vectors} without usable embeddings.
           </p>
           <p>
-            {b.queue.pending} open pairs, {b.queue.stale} stale, {b.queue.eligible} ready and{' '}
-            {b.queue.retried} retried.
+            {b.queue.pending} possible duplicates · {b.queue.eligible} ready
+            {b.queue.needs_review !== undefined && (
+              <>
+                {' '}
+                · {b.queue.in_progress} in progress · {b.queue.waiting} waiting to retry ·{' '}
+                {b.queue.needs_review} awaiting human review
+              </>
+            )}
+            . {b.queue.stale} outdated pairs are excluded.
           </p>
           <p>
             {r.splits ?? 0} items contain separate changes, adding {r.additional_items ?? 0}{' '}
@@ -394,29 +443,54 @@ function Comparison({
   const [filter, setFilter] = useState('all')
   const [text, setText] = useState('')
   const [selected, setSelected] = useState('')
-  const items = new Map(data.items.map((item) => [item.id, item]))
-  const matches = (
-    (arrivals ? data.attachment_report?.mapping : data.report.mapping) ?? []
-  ).filter((row) => {
-    if (filter !== 'all' && row.outcome !== filter) return false
-    const item = items.get(row.id)
-    return (
-      item &&
-      [item.title, item.facts.request, item.id, item.facts.proposed_change].some((t) =>
-        t?.toLowerCase().includes(text.trim().toLowerCase()),
+  const items = new Map([...data.items, ...(data.changes ?? [])].map((item) => [item.id, item]))
+  const report = arrivals ? data.attachment_report : data.report
+  const parts = new Map<string, ReplayMapping[]>()
+  for (const change of report?.changes ?? []) {
+    const origin = items.get(change.id)?.origin_id
+    if (origin) parts.set(origin, [...(parts.get(origin) ?? []), change])
+  }
+  const previous = new Map(
+    data.results.filter((r) => r.kind === 'baseline').map((r) => [r.id, r]),
+  )
+  const matches = (report?.mapping ?? [])
+    .flatMap((row) => [row, ...(parts.get(row.id) ?? [])])
+    .filter((row) => {
+      if (
+        filter === 'review_pair'
+          ? !row.review_target
+          : filter !== 'all' && row.outcome !== filter
       )
-    )
-  })
+        return false
+      const item = items.get(row.id)
+      return (
+        item &&
+        [item.title, item.facts.request, item.id, item.facts.proposed_change].some((t) =>
+          t?.toLowerCase().includes(text.trim().toLowerCase()),
+        )
+      )
+    })
   const active = matches.find((m) => m.id === selected) ?? matches[0]
   const current = items.get(active?.id)
-  const target = active && active.target !== active.id ? items.get(active.target) : undefined
+  const targetID = active?.review_target ?? active?.target
+  const target = active && targetID !== active.id ? items.get(targetID) : undefined
+  const original = items.get(current?.origin_id ?? '')
+  const analysis = data.results.find(
+    (r) => r.kind === 'analyze' && r.id === (current?.origin_id ?? current?.id),
+  )
   const query = (arrivals ? data.arrivals : data.comparisons)?.find(
     (q) => q.source_id === active?.id,
   )
   const assessment = data.results.find(
     (r) => r.kind === (arrivals ? 'attach' : 'compare') && r.id === active?.id,
   )
-  const proposal = data.results.find((r) => r.kind === 'propose' && r.id === active?.id)?.proposal
+  const control = !arrivals && active ? previous.get(active.id) : undefined
+  const oldChoice = control?.baseline?.decided
+    ? items.get(control.baseline.match_id)
+    : undefined
+  const proposal = data.results.find(
+    (r) => r.kind === 'propose' && r.id === active?.id,
+  )?.proposal
   return (
     <section aria-label="Inspect evidence">
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -435,6 +509,7 @@ function Comparison({
           className={controls}
         >
           <option value="all">All outcomes</option>
+          <option value="review_pair">Possible matches for review</option>
           {Object.entries(labels).map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -442,7 +517,7 @@ function Comparison({
           ))}
         </select>
         <span className="text-sm text-muted-foreground">
-          {matches.length} {matches.length === 1 ? 'item' : 'items'}
+          {matches.length} {matches.length === 1 ? 'result' : 'results'}
         </span>
       </div>
       {!active || !current ? (
@@ -458,11 +533,14 @@ function Comparison({
                 aria-pressed={row.id === active.id}
                 onClick={() => setSelected(row.id)}
               >
+                {items.get(row.id)?.origin_id && (
+                  <span className="block text-xs text-muted-foreground">Proposed part</span>
+                )}
                 <span className="line-clamp-2 text-sm font-medium">
                   {items.get(row.id)?.title}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  {labels[row.outcome]}
+                  {row.review_target ? 'Compare these two items' : labels[row.outcome]}
                 </span>
               </button>
             ))}
@@ -471,6 +549,19 @@ function Comparison({
             key={current.id}
             className="min-w-0 space-y-5 overflow-y-auto p-5 text-sm leading-6 [overflow-wrap:anywhere] lg:max-h-[65vh]"
           >
+            {original && (
+              <button
+                type="button"
+                className="text-left text-muted-foreground hover:underline"
+                onClick={() => {
+                  setFilter('all')
+                  setText('')
+                  setSelected(original.id)
+                }}
+              >
+                Part of {original.title}
+              </button>
+            )}
             {active.reason && (
               <div className="rounded-lg bg-muted p-3">
                 <p className="font-medium">
@@ -488,10 +579,18 @@ function Comparison({
               </button>
             )}
             <Evidence item={current} slug={slug} />
+            {analysis?.extraction?.reason && !original && (
+              <p className="text-muted-foreground">{analysis.extraction.reason}</p>
+            )}
+            {analysis?.error && (
+              <p>Analysis deferred ({analysis.error}). Check the original evidence.</p>
+            )}
             {target && (
               <div className="border-t pt-4">
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  Proposed destination
+                  {active.review_target
+                    ? 'Compare these requests before deciding'
+                    : 'Proposed destination'}
                 </h3>
                 <Evidence item={target} slug={slug} />
               </div>
@@ -499,11 +598,31 @@ function Comparison({
             {current.issues && current.issues.length > 1 && (
               <div className="space-y-2 border-t pt-4">
                 <h3 className="font-semibold">Independent changes</h3>
-                {current.issues.map((issue, i) => (
-                  <p key={i}>
-                    {issue.change} {issue.conditions}
-                  </p>
-                ))}
+                {parts.has(current.id)
+                  ? parts.get(current.id)?.map((part) => (
+                      <button
+                        type="button"
+                        className="block w-full rounded-md border p-3 text-left hover:bg-muted"
+                        key={part.id}
+                        onClick={() => {
+                          setFilter('all')
+                          setText('')
+                          setSelected(part.id)
+                        }}
+                      >
+                        <span className="block">
+                          {items.get(part.id)?.facts.proposed_change}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {labels[part.outcome]}
+                        </span>
+                      </button>
+                    ))
+                  : current.issues.map((issue, i) => (
+                      <p key={i}>
+                        {issue.change} {issue.conditions}
+                      </p>
+                    ))}
               </div>
             )}
             {proposal && (
@@ -518,6 +637,26 @@ function Comparison({
             {assessment?.error && (
               <p>Comparison deferred ({assessment.error}). No match was accepted.</p>
             )}
+            {control && (
+              <div className="space-y-2 border-t pt-4">
+                <h3 className="font-semibold">Previous prompt</h3>
+                {control.error || !control.baseline ? (
+                  <p>No valid result was returned.</p>
+                ) : !control.baseline.decided ? (
+                  <p>The previous prompt was uncertain.</p>
+                ) : oldChoice ? (
+                  <p>
+                    Picked{' '}
+                    <RecordLink href={improvementLink(slug, oldChoice)}>
+                      {oldChoice.title}
+                    </RecordLink>
+                    .
+                  </p>
+                ) : (
+                  <p>Found no matching request.</p>
+                )}
+              </div>
+            )}
             {query?.candidates?.length ? (
               <div className="space-y-3 border-t pt-4">
                 <h3 className="font-semibold">Candidates</h3>
@@ -529,8 +668,10 @@ function Comparison({
                       <details key={c.id} className="rounded-md border px-3 py-2">
                         <summary className="cursor-pointer">
                           {other.title}{' '}
+                          {oldChoice?.id === other.id && <span>· Previous choice </span>}
                           <span className="text-muted-foreground">
-                            · {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
+                            ·{' '}
+                            {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
                           </span>
                         </summary>
                         {decision && <p className="my-2">{decision.reason}</p>}
@@ -548,16 +689,16 @@ function Comparison({
   )
 }
 
+function improvementLink(slug: string, item: PreviewItem) {
+  return `/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.origin_id ?? item.id)}`
+}
+
 function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
   const f = item.facts
   return (
     <div className="space-y-2">
       <h2 className="text-base font-semibold">
-        <RecordLink
-          href={`/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.id)}`}
-        >
-          {item.title}
-        </RecordLink>
+        <RecordLink href={improvementLink(slug, item)}>{item.title}</RecordLink>
       </h2>
       {!!(item.drafts || item.follows || item.decisions) && (
         <p className="text-xs text-muted-foreground">
@@ -565,7 +706,7 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
           {item.decisions ? 'Prior review' : 'No prior decision'}
         </p>
       )}
-      <p>{f.request}</p>
+      {f.request !== item.title && <p>{f.request}</p>}
       {f.ai_failure && <p>{f.ai_failure}</p>}
       {f.conditions && (
         <p>
@@ -580,39 +721,58 @@ function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
       {f.proposed_change && <p className="font-medium">{f.proposed_change}</p>}
       {item.documents?.[0] && f.source && (
         <p>
+          {item.issues?.[0]?.source_quote && item.issues.length === 1
+            ? 'Published passage in '
+            : 'Article to verify · '}
           <RecordLink href={`/w/${slug}/docs/documents/${item.documents[0]}`}>
             {f.source}
           </RecordLink>
         </p>
       )}
-      {f.unknowns && <p>{f.unknowns}</p>}
-      {item.sources?.map((s) => (
-        <details key={s.conversation_id} className="text-muted-foreground">
-          <summary className="cursor-pointer">
-            <RecordLink href={`/w/${slug}/support/${s.conversation_id}`}>
-              Conversation #{s.display_id}
-            </RecordLink>
-            {s.customer_at && <> · {new Date(s.customer_at).toLocaleDateString()}</>}
-          </summary>
-          <div className="my-2 space-y-2 border-l-2 pl-3">
-            {s.question && (
-              <p>
-                <strong>Customer</strong> {s.question}
-              </p>
-            )}
-            {s.ai_answer && (
-              <p>
-                <strong>AI</strong> {s.ai_answer}
-              </p>
-            )}
-            {s.answer && (
-              <p>
-                <strong>Teammate</strong> {s.answer}
-              </p>
-            )}
-          </div>
-        </details>
-      ))}
+      {item.issues?.[0]?.source_quote && item.issues.length === 1 && (
+        <blockquote className="border-l-2 pl-3 text-muted-foreground">
+          {item.issues[0].source_quote}
+        </blockquote>
+      )}
+      {item.sources?.map((s) => {
+        const cited =
+          item.citations?.filter((c) => c.conversation_id === s.conversation_id) ?? []
+        const last = Math.max(...cited.map((c) => Date.parse(c.customer_at)))
+        return (
+          <details key={s.conversation_id} className="text-muted-foreground">
+            <summary className="cursor-pointer">
+              <RecordLink href={`/w/${slug}/support/${s.conversation_id}`}>
+                Conversation #{s.display_id}
+              </RecordLink>
+              {s.customer_at && <> · {new Date(s.customer_at).toLocaleDateString()}</>}
+            </summary>
+            <div className="my-2 space-y-2 border-l-2 pl-3">
+              {s.warning && <p>{s.warning}</p>}
+              {cited.length > 1 && Number.isFinite(last) && (
+                <p className="text-xs">
+                  Based on {cited.length} customer messages through{' '}
+                  {new Date(last).toLocaleString()}.
+                </p>
+              )}
+              {s.question && (
+                <p>
+                  <strong>Customer</strong> {s.question}
+                </p>
+              )}
+              {s.ai_answer && (
+                <p>
+                  <strong>AI</strong> {s.ai_answer}
+                </p>
+              )}
+              {s.answer && (
+                <p>
+                  <strong>Teammate</strong> {s.answer}
+                </p>
+              )}
+            </div>
+          </details>
+        )
+      })}
     </div>
   )
 }

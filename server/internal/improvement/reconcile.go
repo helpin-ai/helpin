@@ -1,7 +1,6 @@
 package improvement
 
 import (
-	"errors"
 	"sort"
 	"strings"
 )
@@ -29,6 +28,12 @@ type Judgment struct {
 	Decisions []Verdict `json:"decisions"`
 }
 
+// JudgmentError is a finite diagnostic code. Never include a model answer,
+// a candidate ID, or any of the evidence in a receipt.
+type JudgmentError string
+
+func (e JudgmentError) Error() string { return string(e) }
+
 // Validate requires complete coverage of the specific shortlist. A technical
 // failure does not count as a vote for either a merge or a separation.
 func (j Judgment) Validate(candidates []Candidate) error {
@@ -37,37 +42,66 @@ func (j Judgment) Validate(candidates []Candidate) error {
 		want[c.ID] = true
 	}
 	if len(candidates) == 0 || len(j.Decisions) != len(candidates) {
-		return errors.New("incomplete improvement assessment")
+		return JudgmentError("candidate_count")
 	}
 	for _, d := range j.Decisions {
-		if !want[d.ID] || !(d.Confidence >= 0 && d.Confidence <= 1) || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || len(d.Scope) > 800 || len(d.Change) > 1200 {
-			return errors.New("invalid improvement assessment")
+		switch {
+		case !want[d.ID]:
+			return JudgmentError("candidate_id")
+		case !(d.Confidence >= 0 && d.Confidence <= 1):
+			return JudgmentError("confidence")
+		case strings.TrimSpace(d.Reason) == "":
+			return JudgmentError("reason")
+		case len(d.Reason) > 1200 || len(d.Scope) > 800 || len(d.Change) > 1200:
+			return JudgmentError("answer_length")
 		}
 		delete(want, d.ID)
 		switch d.Verdict {
 		case Same:
 			if strings.TrimSpace(d.Scope) == "" || strings.TrimSpace(d.Change) == "" {
-				return errors.New("missing shared correction or scope")
+				return JudgmentError("shared_change")
 			}
 		case Related, Partial, Different, Uncertain:
 		default:
-			return errors.New("unrecognized improvement verdict")
+			return JudgmentError("verdict")
 		}
 	}
 	return nil
 }
 
-func (j Judgment) Ambiguous() bool {
+// A borderline distinction between two different kinds of nonmatch does
+// not justify a second paid decision. The stricter threshold still applies
+// to every positive edge, including those returned by the adjudicator.
+func (v Verdict) unresolved() bool {
+	if v.Verdict == Uncertain {
+		return true
+	}
+	if v.Verdict == Same {
+		return v.Confidence < MinimumConfidence
+	}
+	return v.Confidence < .80
+}
+
+func (j Judgment) Ambiguous() bool { return j.Escalation() != "" }
+
+func (j Judgment) Escalation() string {
 	same := 0
+	reason := ""
 	for _, d := range j.Decisions {
-		if d.Verdict == Uncertain || d.Confidence < MinimumConfidence {
-			return true
-		}
 		if d.Verdict == Same {
 			same++
 		}
+		if d.unresolved() {
+			reason = "low_confidence"
+		}
+		if d.Verdict == Uncertain {
+			return "uncertain"
+		}
 	}
-	return same > 1
+	if same > 1 {
+		return "competing"
+	}
+	return reason
 }
 
 type Usage struct {
@@ -86,14 +120,16 @@ type Usage struct {
 type Assessment struct {
 	Fingerprint string `json:"fingerprint"`
 	Judgment
-	Usage     []Usage `json:"usage"`
-	Escalated bool    `json:"escalated"`
-	Error     string  `json:"error,omitempty"`
+	Usage            []Usage `json:"usage"`
+	Escalated        bool    `json:"escalated"`
+	EscalationReason string  `json:"escalation_reason,omitempty"`
+	Error            string  `json:"error,omitempty"`
 }
 
 type Mapping struct {
 	ID            string `json:"id"`
 	Target        string `json:"target"`
+	ReviewTarget  string `json:"review_target,omitempty"`
 	Outcome       string `json:"outcome"`
 	Reason        string `json:"reason,omitempty"`
 	Scope         string `json:"scope,omitempty"`
@@ -112,6 +148,7 @@ type Report struct {
 	Additional int       `json:"additional_items"`
 	Excluded   int       `json:"excluded"`
 	Mapping    []Mapping `json:"mapping"`
+	Changes    []Mapping `json:"changes,omitempty"`
 }
 
 // Reconcile never mutates the snapshot. The only allowed combination is a
@@ -122,6 +159,7 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 	pending := map[string]bool{}
 	blocked := map[string]string{}
 	edges := map[Pair]Verdict{}
+	direct := map[string][]Verdict{}
 	for _, q := range queries {
 		a, ok := assessed[q.Fingerprint]
 		if !ok {
@@ -136,18 +174,36 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 			blocked[q.ID] = "Needs a second decision"
 			continue
 		}
-		for _, d := range a.Decisions {
-			if d.Verdict == Uncertain || d.Confidence < MinimumConfidence {
-				blocked[q.ID] = "Confirm which conditions apply"
-				break
+		var partial, unresolved *Verdict
+		// Traverse the requested shortlist order, even if a model returned
+		// the same decisions in reverse. An unresolved alternative prevents a
+		// combination but should not hide a verified pair from the reviewer.
+		byID := make(map[string]*Verdict, len(a.Decisions))
+		for i := range a.Decisions {
+			byID[a.Decisions[i].ID] = &a.Decisions[i]
+		}
+		for _, candidate := range q.Candidates {
+			d := byID[candidate.ID]
+			switch {
+			case d.unresolved():
+				if unresolved == nil || d.Verdict == Uncertain && unresolved.Verdict != Uncertain {
+					unresolved = d
+				}
+			case d.Verdict == Partial:
+				if partial == nil {
+					partial = d
+				}
+			case d.Verdict == Same:
+				edges[Key(q.ID, d.ID)] = *d
+				direct[q.ID] = append(direct[q.ID], *d)
 			}
-			if d.Verdict == Partial {
-				blocked[q.ID] = "Check the separate part of the request"
-				break
-			}
-			if d.Verdict == Same {
-				edges[Key(q.ID, d.ID)] = d
-			}
+		}
+		// A partial overlap with a different item must not veto an exact
+		// fix. The complete-group check still rejects a partial member.
+		if unresolved != nil {
+			blocked[q.ID] = "Confirm which conditions apply. " + unresolved.Reason
+		} else if partial != nil && len(direct[q.ID]) == 0 {
+			blocked[q.ID] = "Check the separate part of the request. " + partial.Reason
 		}
 	}
 	groups := map[string][]string{}
@@ -203,9 +259,6 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 			} else if len(options) == 1 {
 				for owner := range options {
 					reason := ""
-					if protected(item) {
-						reason = "Preserve drafts, follows and prior decisions"
-					}
 					for _, member := range groups[owner] {
 						if !idx.blocked.Allowed(item, idx.entries[member].item) || edges[Key(member, id)].Verdict != Same {
 							reason = "The change was not verified against every request"
@@ -217,6 +270,20 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 						break
 					}
 					proof := edges[Key(id, owner)]
+					if protected(item) {
+						// Show the proposed destination without consolidating anything.
+						m.ReviewTarget, m.Scope, m.Change = owner, proof.Scope, proof.Change
+						m.Outcome = "review"
+						switch {
+						case item.Drafts > 0:
+							m.Reason = "Compare the existing draft before combining these items"
+						case item.Follows > 0:
+							m.Reason = "Confirm how to preserve the people following this item"
+						default:
+							m.Reason = "Check the earlier review decision before combining these items"
+						}
+						break
+					}
 					m.Target, m.Scope, m.Change, m.Reason = owner, proof.Scope, proof.Change, proof.Reason
 					if item.Incoming {
 						m.Outcome = "attach"
@@ -230,13 +297,25 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 			}
 		}
 		if m.Outcome == "review" {
+			if proofs := direct[id]; m.ReviewTarget == "" && len(proofs) == 1 {
+				// This is an evidence link only. Do not select an unverified
+				// group representative, change membership or count a reduction.
+				m.ReviewTarget = proofs[0].ID
+			}
 			report.Unresolved++
 		}
 		if m.Outcome == "unchanged" || m.Outcome == "attach" || m.Outcome == "combine" {
 			groups[m.Target] = append(groups[m.Target], id)
 			owners[id] = m.Target
 		}
-		report.Mapping = append(report.Mapping, m)
+		if item.Origin != "" {
+			// Its parent already contributes every split to Remaining.
+			report.Items--
+			report.Remaining--
+			report.Changes = append(report.Changes, m)
+		} else {
+			report.Mapping = append(report.Mapping, m)
+		}
 	}
 	counts := map[string]int{}
 	for owner, members := range groups {
@@ -250,13 +329,17 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 		}
 		counts[owner] = len(unique)
 	}
-	for i, m := range report.Mapping {
-		n, ok := counts[m.Target]
-		if !ok {
-			n = len(idx.entries[m.ID].item.Conversations)
+	finish := func(mapping []Mapping) {
+		for i, m := range mapping {
+			n, ok := counts[m.Target]
+			if !ok {
+				n = len(idx.entries[m.ID].item.Conversations)
+			}
+			mapping[i].Conversations = n
 		}
-		report.Mapping[i].Conversations = n
+		sort.Slice(mapping, func(i, j int) bool { return mapping[i].ID < mapping[j].ID })
 	}
-	sort.Slice(report.Mapping, func(i, j int) bool { return report.Mapping[i].ID < report.Mapping[j].ID })
+	finish(report.Mapping)
+	finish(report.Changes)
 	return report
 }

@@ -2,23 +2,25 @@ import { useCallback, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { PlusSignIcon } from '@/lib/icons';
+import { LockIcon, PlusSignIcon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { SupportTagBadge } from './SupportTagPicker';
 import type { SupportTag, SupportInboxScope } from '@/lib/pmTypes';
 import type { NavFilter } from '@/stores/supportInboxStore';
-import { CONVERSATION_PRIORITY_OPTIONS, type ConversationListFilters, type ConversationStateFilter, type ConversationAssignmentFilter, type ConversationAIStateFilter, type ConversationSortOrder } from '@/lib/supportInboxFilters';
+import { CONVERSATION_PRIORITY_OPTIONS, defaultStatesForNav, isFixedStateView, WAITING_STATES, type ConversationListFilters, type ConversationStateFilter, type ConversationAssignmentFilter, type ConversationAIStateFilter, type ConversationSortOrder } from '@/lib/supportInboxFilters';
 
 function FilterPill({
   children,
   selected,
   onClick,
   disabled = false,
+  disabledReason,
 }: {
   children: ReactNode;
   selected: boolean;
   onClick: () => void;
   disabled?: boolean;
+  disabledReason?: string;
 }) {
   return (
     <button
@@ -27,11 +29,12 @@ function FilterPill({
         'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
         selected
           ? 'border-border bg-primary/10 text-primary'
-          : 'border-border bg-background text-foreground hover:bg-muted'
+          : 'border-border bg-background text-foreground enabled:hover:bg-muted',
+        selected && disabledReason && 'disabled:opacity-80',
       )}
       disabled={disabled}
       aria-pressed={selected}
-      title={disabled ? 'Enable SLA in Support settings to use this filter.' : undefined}
+      title={disabledReason ?? (disabled ? 'Enable SLA in Support settings to use this filter.' : undefined)}
       onClick={onClick}
     >
       {children}
@@ -39,10 +42,13 @@ function FilterPill({
   );
 }
 
-function FilterSection({ title, children }: { title: string; children: ReactNode }) {
+function FilterSection({ title, children, lockReason }: { title: string; children: ReactNode; lockReason?: string }) {
   return (
     <div className="space-y-2">
-      <div className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">{title}</div>
+      <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-normal text-muted-foreground" title={lockReason}>
+        {title}
+        {lockReason && <LockIcon className="size-3" aria-label={lockReason} />}
+      </div>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
   );
@@ -128,14 +134,21 @@ interface SupportViewFiltersProps {
 }
 
 export function SupportViewFilters({ conversationListFilters, navFilter, selectedMailboxId, setConversationListFilter, setConversationMailboxFilters, supportTags, teamInboxFilterOptions, slaEnabled, requestTypes = [] }: SupportViewFiltersProps) {
-  const toggleStateFilter = useCallback((state: ConversationStateFilter) => {
+  const stateLocked = isFixedStateView(navFilter);
+  const lockReason = stateLocked ? 'State is fixed for this inbox.' : undefined;
+  const splitWaiting = stateLocked || navFilter === 'inbox' || navFilter === 'snoozed';
+  const toggleStateFilter = useCallback((state: ConversationStateFilter | 'waiting') => {
+    if (stateLocked) return;
     const currentStates = conversationListFilters.states;
-    const nextStates = currentStates.includes(state)
-      ? currentStates.filter((value) => value !== state)
-      : [...currentStates, state];
+    const targets: readonly ConversationStateFilter[] = state === 'waiting' ? WAITING_STATES : [state];
+    const nextStates = targets.some((value) => currentStates.includes(value))
+      ? currentStates.filter((value) => !targets.includes(value))
+      : [...currentStates, ...targets];
     if (nextStates.length === 0) return;
-    setConversationListFilter('states', nextStates);
-  }, [conversationListFilters.states, setConversationListFilter]);
+    const defaults = defaultStatesForNav(navFilter);
+    const backToDefault = defaults.length === nextStates.length && defaults.every(s => nextStates.includes(s));
+    setConversationListFilter('states', backToDefault ? defaults : nextStates);
+  }, [conversationListFilters.states, navFilter, setConversationListFilter, stateLocked]);
 
   const toggleAssignmentFilter = useCallback((assignment: ConversationAssignmentFilter) => {
     const currentAssignments = conversationListFilters.assignment;
@@ -187,17 +200,24 @@ export function SupportViewFilters({ conversationListFilters, navFilter, selecte
   }, [conversationListFilters.aiStates, setConversationListFilter]);
 
   return <div className="space-y-4">
-    <FilterSection title="State">
+    <FilterSection title="State" lockReason={lockReason}>
       {[
         ['Open', 'open'],
-        ['Waiting', 'waiting_on_customer'],
+        ...(splitWaiting ? [
+          ['Waiting on customer', 'waiting_on_customer'],
+          ['Waiting on team', 'waiting_on_team'],
+        ] : [['Waiting', 'waiting']]),
         ['Resolved', 'resolved'],
         ['Spam', 'spam'],
       ].map(([label, value]) => (
         <FilterPill
           key={value}
-          selected={conversationListFilters.states.includes(value as ConversationStateFilter)}
-          onClick={() => toggleStateFilter(value as ConversationStateFilter)}
+          selected={value === 'waiting'
+            ? WAITING_STATES.some((state) => conversationListFilters.states.includes(state))
+            : conversationListFilters.states.includes(value as ConversationStateFilter)}
+          disabled={stateLocked}
+          disabledReason={lockReason}
+          onClick={() => toggleStateFilter(value as ConversationStateFilter | 'waiting')}
         >
           {label}
         </FilterPill>
@@ -325,8 +345,8 @@ export function SupportViewFilters({ conversationListFilters, navFilter, selecte
     </FilterSection>
     <FilterSection title="Sort">
       {[
-        ['Newest', 'newest'],
-        ['Oldest', 'oldest'],
+        [navFilter === 'waiting' ? 'Longest waiting' : 'Newest', 'newest'],
+        [navFilter === 'waiting' ? 'Shortest waiting' : 'Oldest', 'oldest'],
         ['Next SLA due', 'sla'],
       ].map(([label, value]) => (
         <FilterPill

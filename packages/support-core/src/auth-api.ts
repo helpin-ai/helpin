@@ -12,6 +12,7 @@ export interface ApiResponse<T> {
   error: string | null
   status?: number
   code?: string
+  blockedRecipients?: string[]
   isNetworkError?: boolean
   isMissingRoute?: boolean
 }
@@ -175,7 +176,7 @@ async function request<T>(
       // Chi's unmatched route response is plain text. Preserve that signal so
       // callers can use an older endpoint without retrying a request that ran.
       const body = await response.text()
-      let errorPayload: { error?: string; code?: string } = {}
+      let errorPayload: { error?: string; code?: string; blocked_recipients?: unknown } = {}
       try { errorPayload = JSON.parse(body) } catch { /* Plain-text error. */ }
       if (response.status === 403 && errorPayload?.code?.startsWith('impersonation_') && isImpersonating()) {
         notifyImpersonationReadOnly()
@@ -188,6 +189,9 @@ async function request<T>(
         error: errorPayload?.error || response.statusText || `Request failed (HTTP ${response.status})`,
         status: response.status,
         ...(typeof errorPayload?.code === 'string' && { code: errorPayload.code }),
+        ...(Array.isArray(errorPayload?.blocked_recipients) && {
+          blockedRecipients: errorPayload.blocked_recipients.filter((item): item is string => typeof item === 'string'),
+        }),
         isMissingRoute,
       }
     }

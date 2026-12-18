@@ -277,6 +277,7 @@ type RelatedConversationState = ConversationStatus | 'merged';
 
 const RELATED_CONVERSATION_STATUS: Record<RelatedConversationState, { icon: React.ElementType; className: string }> = {
   open: { icon: CircleIcon, className: 'text-blue-500 dark:text-blue-400' },
+  waiting_on_team: { icon: Clock03Icon, className: 'text-indigo-600 dark:text-indigo-400' },
   waiting_on_customer: { icon: Clock03Icon, className: 'text-purple-500 dark:text-purple-400' },
   resolved: { icon: CheckmarkCircle02Icon, className: 'text-emerald-600 dark:text-emerald-400' },
   spam: { icon: OctagonXIcon, className: 'text-red-500 dark:text-red-400' },

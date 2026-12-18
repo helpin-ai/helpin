@@ -204,6 +204,17 @@ func (s *S3Client) GeneratePresignedGetURL(key, filename string) (string, error)
 
 // GeneratePresignedGetURLWithExpiry signs a private download for up to seven days.
 func (s *S3Client) GeneratePresignedGetURLWithExpiry(key, filename string, expiry time.Duration) (string, error) {
+	disposition := fmt.Sprintf(`attachment; filename="%s"`, url.PathEscape(filename))
+	return s.presignPrivateGet(key, disposition, expiry)
+}
+
+// GeneratePresignedInlineGetURLWithExpiry signs at request time, without the
+// hourly cache window used for previews in the app.
+func (s *S3Client) GeneratePresignedInlineGetURLWithExpiry(key string, expiry time.Duration) (string, error) {
+	return s.presignPrivateGet(key, "inline", expiry)
+}
+
+func (s *S3Client) presignPrivateGet(key, disposition string, expiry time.Duration) (string, error) {
 	if s == nil || s.presignClient == nil {
 		return "", fmt.Errorf("file storage is unavailable")
 	}
@@ -213,7 +224,7 @@ func (s *S3Client) GeneratePresignedGetURLWithExpiry(key, filename string, expir
 	input := &s3.GetObjectInput{
 		Bucket:                     aws.String(s.bucket),
 		Key:                        aws.String(key),
-		ResponseContentDisposition: aws.String(fmt.Sprintf(`attachment; filename="%s"`, url.PathEscape(filename))),
+		ResponseContentDisposition: aws.String(disposition),
 	}
 
 	result, err := s.presignClient.PresignGetObject(context.Background(), input, func(o *s3.PresignOptions) {

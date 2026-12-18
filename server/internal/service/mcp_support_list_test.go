@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -86,13 +87,108 @@ func TestMCPSupportInboxFilter(t *testing.T) {
 	}
 	page := summary.Data.(map[string]any)
 	rows := page["items"].([]map[string]any)
-	if page["total"] != int64(2) || len(rows) != 1 || rows[0]["id"] != "a" || len(rows[0]) != 10 {
+	if page["total"] != int64(2) || len(rows) != 1 || rows[0]["id"] != "a" || len(rows[0]) != 12 {
 		t.Fatalf("unexpected summary page: %v", page)
 	}
 
 	_, err = svc.executeSpecialMCPTool(ctx, &model.MCPPrincipal{Kind: model.MCPPrincipalKindService, WorkspaceID: "ws"}, actor, "list_support_conversations", json.RawMessage(`{"assigned_to":"me"}`))
 	if !errors.Is(err, ErrMCPInvalidArguments) {
 		t.Fatalf("service account using me: %v", err)
+	}
+}
+
+func TestMCPSupportConversationQueues(t *testing.T) {
+	f := newSupportActionsFixture(t)
+	start := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	later, wake := start.Add(time.Hour), start.AddDate(10, 0, 0)
+	add := func(n int, status string, since, until *time.Time) string {
+		t.Helper()
+		id := f.conversation(t, n)
+		mustExec(t, f.db, "UPDATE support_conversations SET status=?, waiting_since=?, snoozed_until=? WHERE id=?", status, since, until, id)
+		return id
+	}
+	open := add(1, "open", nil, nil)
+	customer := add(2, "waiting_on_customer", &later, nil)
+	team := add(3, "waiting_on_team", &start, nil)
+	older := add(4, "waiting_on_customer", &start, nil)
+	snoozedTeam := add(5, "waiting_on_team", &start, &wake)
+	snoozedCustomer := add(6, "waiting_on_customer", &later, &wake)
+	snoozedOpen := add(7, "open", nil, &wake)
+	add(8, "resolved", nil, nil)
+
+	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	commands.SetSupportOperationalServices(f.inbox, nil)
+	svc := NewMCPService(nil, nil, nil, nil, nil, commands, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, f.inbox, MCPServiceConfig{})
+	principal := &model.MCPPrincipal{Kind: model.MCPPrincipalKindUser, UserID: f.userID, WorkspaceID: f.workspaceID}
+	const tool = "list_support_conversations"
+	list := func(t *testing.T, args string) map[string]any {
+		t.Helper()
+		if err := svc.validateMCPToolArguments(tool, json.RawMessage(args)); err != nil {
+			t.Fatal(err)
+		}
+		result, err := svc.executeSpecialMCPTool(f.ctx, principal, authorization.GetActor(f.ctx), tool, json.RawMessage(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Data.(map[string]any)
+	}
+	for _, tc := range []struct {
+		args  string
+		total int64
+		ids   []string
+	}{
+		{`{"filter":"inbox"}`, 1, []string{open}},
+		{`{"filter":"waiting"}`, 3, []string{older, customer, team}},
+		{`{"filter":"waiting","limit":1,"offset":2}`, 3, []string{team}},
+		{`{"filter":"waiting","status":"waiting_on_customer"}`, 2, []string{older, customer}},
+		{`{"filter":"waiting","status":"waiting_on_team","inbox_id":"shared"}`, 1, []string{team}},
+		{`{"filter":"snoozed","status":"waiting_on_customer"}`, 1, []string{snoozedCustomer}},
+		{`{"filter":"snoozed","status":"waiting_on_team"}`, 1, []string{snoozedTeam}},
+		{`{"filter":"snoozed","status":"open"}`, 1, []string{snoozedOpen}},
+		{`{"status":"waiting_on_team"}`, 1, []string{team}},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			page := list(t, tc.args)
+			var ids []string
+			for _, row := range page["items"].([]model.SupportConversation) {
+				ids = append(ids, row.ID)
+			}
+			if page["total"] != tc.total || !slices.Equal(ids, tc.ids) {
+				t.Fatalf("got %v of %v, want %v of %v", ids, page["total"], tc.ids, tc.total)
+			}
+		})
+	}
+	legacy := list(t, `{"status":"waiting"}`)
+	if legacy["total"] != int64(2) {
+		t.Fatalf("legacy status waiting must match only customer waits, got %v", legacy["total"])
+	}
+	if err := svc.validateMCPToolArguments(tool, json.RawMessage(`{"filter":"typo"}`)); !errors.Is(err, ErrMCPInvalidArguments) {
+		t.Fatalf("accepted invalid queue: %v", err)
+	}
+
+	args := `{"filter":"snoozed","status":"waiting_on_team"}`
+	page := list(t, `{"view":"summary","filter":"snoozed","status":"waiting_on_team"}`)
+	meta := model.InternalCommandContext{WorkspaceID: f.workspaceID, ActorID: f.userID, ActorRole: model.RoleOwner}
+	raw, err := commands.Execute(f.ctx, meta, "support.list_conversations", json.RawMessage(args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Conversations json.RawMessage `json:"conversations"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, wire := range []json.RawMessage{mustJSON(page["items"]), result.Conversations} {
+		var rows []model.SupportConversation
+		if err := json.Unmarshal(wire, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Status != "waiting_on_team" ||
+			rows[0].WaitingSince == nil || !start.Equal(*rows[0].WaitingSince) ||
+			rows[0].SnoozedUntil == nil || !wake.Equal(*rows[0].SnoozedUntil) {
+			t.Fatalf("unexpected summary: %s", wire)
+		}
 	}
 }
 

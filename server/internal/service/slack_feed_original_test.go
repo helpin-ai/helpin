@@ -25,25 +25,26 @@ func TestSlackTicketStatusFirstHeader(t *testing.T) {
 		snooze                   *time.Time
 	}{
 		{name: "open", status: "open", want: "🔵 Open"},
-		{name: "waiting", status: "waiting_on_customer", want: "⏳ Waiting on customer"},
-		{name: "AI", status: "open", flow: "ai_handling", want: "🤖 AI handling"},
-		{name: "human", status: "open", flow: "waiting_for_human", want: "🙋 Needs human reply"},
-		{name: "snoozed", status: "open", snooze: &snoozed, want: "💤 Snoozed until " + snoozed.Format(time.RFC822)},
-		{name: "resolved wins", status: "resolved", flow: "ai_handling", snooze: &snoozed, want: "✅ Resolved"},
-		{name: "spam wins", status: "spam", snooze: &snoozed, want: "🚫 Spam"},
+		{name: "waiting", status: "waiting_on_customer", want: "🟡 Waiting on customer"},
+		{name: "AI", status: "open", flow: "ai_handling", want: "🟣 AI handling"},
+		{name: "human", status: "open", flow: "waiting_for_human", want: "🟠 Needs reply"},
+		{name: "snoozed", status: "open", snooze: &snoozed, want: "⚪ Snoozed until " + snoozed.Format(time.RFC822)},
+		{name: "resolved wins", status: "resolved", flow: "ai_handling", snooze: &snoozed, want: "🟢 Resolved"},
+		{name: "spam wins", status: "spam", snooze: &snoozed, want: "🔴 Spam"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conversation := &model.SupportConversation{DisplayID: 123, Status: tc.status, FlowState: stringPointer(tc.flow), SnoozedUntil: tc.snooze, CustomerName: stringPointer("Jane <&> Doe")}
 			f := feedContext{conv: conversation, conversationURL: "https://helpin.example/ticket"}
-			fallback, header := f.ticketHeader(now)
-			if header["type"] != "context" || fallback != tc.want+" · #123 · Jane <&> Doe" {
+			fallback, header := f.ticketHeader(now, "")
+			if header["type"] != "rich_text" || fallback != tc.want+" · #123 · Shared Inbox · Unassigned" {
 				t.Fatalf("header = %q, %+v", fallback, header)
 			}
-			elements := header["elements"].([]any)
-			label := elements[0].(map[string]any)["text"]
-			customer := elements[1].(map[string]string)
-			if label != "*"+tc.want+"* · <https://helpin.example/ticket|#123> ·" || customer["type"] != "plain_text" || customer["text"] != "Jane <&> Doe" {
-				t.Fatalf("expected bold status, linked number, and literal customer name: %+v", header)
+			elements := header["elements"].([]any)[0].(map[string]any)["elements"].([]any)
+			status := elements[0].(map[string]any)
+			link := elements[2].(map[string]any)
+			if status["text"] != tc.want || !status["style"].(map[string]bool)["bold"] ||
+				link["type"] != "link" || link["url"] != f.conversationURL || link["text"] != "#123" || !link["style"].(map[string]bool)["bold"] {
+				t.Fatalf("expected bold status and bold ticket link: %+v", header)
 			}
 		})
 	}
@@ -52,12 +53,47 @@ func TestSlackTicketStatusFirstHeader(t *testing.T) {
 func TestSlackTicketCustomerNameFallback(t *testing.T) {
 	email := "customer@example.com"
 	f := feedContext{conv: &model.SupportConversation{CustomerEmail: &email, CustomerName: &email}}
-	if got := f.ticketCustomerName(); got != "Visitor" {
+	if got := f.ticketCustomerName(); got != email {
 		t.Fatalf("email-only customer = %q", got)
 	}
 	f.contact = &model.CRMContact{FirstName: "Jane", LastName: stringPointer("Doe")}
 	if got := f.ticketCustomerName(); got != "Jane Doe" {
 		t.Fatalf("linked customer = %q", got)
+	}
+}
+
+func TestSlackTicketSenderProfiles(t *testing.T) {
+	fix := newChannelFixture(t)
+	mustExec(t, fix.db, "CREATE TABLE crm_companies(id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT)")
+	mustExec(t, fix.db, "INSERT INTO crm_companies VALUES ('company', ?, 'Acme & Co'), ('foreign', 'other', 'Private')", fix.workspace)
+	s := NewSlackService(fix.svc, repository.NewSlackRepository(fix.db), SlackConfig{})
+	s.appURL = "https://helpin.example"
+	f := &feedContext{
+		thread: &repository.FeedThread{WorkspaceSlug: "demo"},
+		conv: &model.SupportConversation{WorkspaceID: fix.workspace, CRMCompanyID: stringPointer("company"),
+			CustomerName: stringPointer("Jane\n<!here>"), Subject: "Checkout <error>", Priority: "urgent", MailboxName: stringPointer("Admin Inbox")},
+		contact: &model.CRMContact{ID: "person"},
+	}
+	title, _ := f.ticketHeader(time.Now(), "Sam")
+	if !strings.HasSuffix(title, " · Admin Inbox · Sam · 🔴 Urgent") {
+		t.Fatalf("missing routing or priority: %q", title)
+	}
+	details, block, err := s.ticketDetails(context.Background(), f)
+	if err != nil || details != "From: Jane <!here> · Acme & Co\nSubject: Checkout <error>" {
+		t.Fatalf("unexpected details: %q, %v", details, err)
+	}
+	elements := block["elements"].([]any)[0].(map[string]any)["elements"].([]any)
+	person, company := elements[1].(map[string]string), elements[3].(map[string]string)
+	if person["text"] != "Jane <!here>" || person["url"] != "https://helpin.example/w/demo/crm/contacts/person" ||
+		company["text"] != "Acme & Co" || company["url"] != "https://helpin.example/w/demo/crm/companies/company" ||
+		elements[4].(map[string]any)["text"] != "\nSubject: " {
+		t.Fatalf("unexpected profile links or subject: %+v", block)
+	}
+	f.contact = nil
+	f.conv = &model.SupportConversation{WorkspaceID: fix.workspace, CRMCompanyID: stringPointer("foreign"), CustomerEmail: stringPointer("test@example.com")}
+	details, block, err = s.ticketDetails(context.Background(), f)
+	if err != nil || details != "From: test@example.com" || strings.Contains(fmt.Sprint(block), "link") {
+		t.Fatalf("expected email only: %q, %+v, %v", details, block, err)
 	}
 }
 
@@ -116,7 +152,7 @@ func TestSlackOriginalDeliveryPostsOnlyFollowups(t *testing.T) {
 		case "/chat.update":
 			if req.TS == "1.0" {
 				card := string(req.Blocks)
-				if !strings.HasPrefix(req.Text, "✅ Resolved · #88 · Visitor\nAssigned to Maya Chen - Shared Inbox\nSubject: Checkout <error>\n") {
+				if !strings.HasPrefix(req.Text, "🟢 Resolved · #88 · Shared Inbox · Maya Chen\nFrom: Visitor\nSubject: Checkout <error>\n") {
 					t.Errorf("unexpected ticket summary: %s", req.Text)
 				}
 				if !strings.Contains(card, "See more") || !strings.Contains(card, `"type":"overflow"`) || !strings.Contains(card, "thread:feed_status") || strings.Contains(card, "feed_reopen") {

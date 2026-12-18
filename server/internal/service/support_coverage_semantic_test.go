@@ -1,11 +1,28 @@
 package service
 
 import (
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
+
+func TestCoverageVectorRoundTripAndInvalidValues(t *testing.T) {
+	v := coverageTestVector(0, 1, -1, .12345678, math.SmallestNonzeroFloat32, math.MaxFloat32, 1e-8, -2.31e-12)
+	if !slices.Equal(coverageParseVectorLiteral(coverageVectorLiteral(v)), v) {
+		t.Fatal("float32 values changed during pgvector round trip")
+	}
+	if !slices.Equal(coverageParseVectorLiteral(" [ 0.1, -3E-2, 1 ] "), []float32{0.1, -.03, 1}) {
+		t.Fatal("valid vector rejected")
+	}
+	for _, bad := range []string{"", "[]", "[1,2", "1,2]", "[1,,2]", "[1f,2]", "[NaN]", "[-Inf]", "[1e50]"} {
+		if coverageParseVectorLiteral(bad) != nil {
+			t.Errorf("accepted malformed vector %q", bad)
+		}
+	}
+}
 
 func TestCoverageGapEmbeddingTextUsesStableSemanticFields(t *testing.T) {
 	item := model.SupportCoverageGapListItem{

@@ -184,7 +184,9 @@ func TestEvaluateSupportSLAResolutionPauses(t *testing.T) {
 		t.Fatalf("pending: %+v", first.Record)
 	}
 	waiting := slaConversation(model.SupportConversationStatusWaitingOnCustomer)
-	paused := evalSLAPolicy(policy, waiting, nil, clock, slaStart.Add(time.Hour), &first.Record)
+	waiting.LastPublicSenderType = strPtr("user")
+	answers := []supportSLAReply{{At: slaStart.Add(45 * time.Minute), SenderType: "user"}}
+	paused := evalSLAPolicy(policy, waiting, answers, clock, slaStart.Add(time.Hour), &first.Record)
 	if paused.Record.ResolutionState != model.SupportSLAStatePaused || paused.Record.PausedSince == nil || paused.Record.ResolutionDueAt != nil || paused.Record.WakeAt != nil {
 		t.Fatalf("paused: %+v", paused.Record)
 	}
@@ -211,8 +213,49 @@ func TestEvaluateSupportSLAResolutionPauses(t *testing.T) {
 
 	snoozed := slaConversation(model.SupportConversationStatusOpen)
 	snoozed.SnoozedUntil = timePtr(slaStart.Add(24 * time.Hour))
-	if got := evalSLAPolicy(policy, snoozed, nil, clock, slaStart.Add(time.Hour), nil); got.Record.ResolutionState != model.SupportSLAStatePaused {
-		t.Fatalf("snoozed conversation should pause resolution: %+v", got.Record)
+	if got := evalSLAPolicy(policy, snoozed, nil, clock, slaStart.Add(time.Hour), nil); got.Record.ResolutionState != model.SupportSLAStatePending {
+		t.Fatalf("snooze alone must not pause resolution: %+v", got.Record)
+	}
+	for _, tc := range []struct {
+		status, sender string
+		owed, pause    bool
+	}{
+		{"open", "user", false, false}, {"waiting_on_team", "user", false, false}, {"waiting_on_customer", "user", true, false}, {"waiting_on_customer", "customer", true, false}, {"waiting_on_customer", "user", false, true},
+	} {
+		c := slaConversation(tc.status)
+		c.LastPublicSenderType = strPtr(tc.sender)
+		c.CustomerAwaitingResponse = tc.owed
+		c.SnoozedUntil = snoozed.SnoozedUntil
+		result := evalSLAPolicy(policy, c, []supportSLAReply{{At: slaStart, SenderType: tc.sender}}, clock, slaStart.Add(time.Hour), nil)
+		if (result.Record.PausedSince != nil) != tc.pause {
+			t.Errorf("resolution pause for %+v: %+v", tc, result.Record)
+		}
+	}
+}
+
+func TestSupportSLAReminderPreservesHumanObligations(t *testing.T) {
+	policy := slaPolicy(intPtr(60), intPtr(60), intPtr(240))
+	clock := newSupportSLAClock(model.SupportInboxSettings{}, false)
+	c := slaConversation(model.SupportConversationStatusWaitingOnCustomer)
+	c.LastPublicSenderType = strPtr("ai")
+	replies := []supportSLAReply{{At: slaStart, SenderType: "customer"}, {At: slaStart.Add(time.Minute), SenderType: "ai"}}
+	pending := evalSLAPolicy(policy, c, replies, clock, slaStart.Add(2*time.Minute), nil)
+	if pending.Record.FirstResponseState != model.SupportSLAStatePending || pending.Record.ResolutionState != model.SupportSLAStatePending {
+		t.Fatalf("automated reply excused a human target: %+v", pending.Record)
+	}
+	replies = append(replies, supportSLAReply{At: slaStart.Add(5 * time.Minute), SenderType: "user"})
+	paused := evalSLAPolicy(policy, c, replies, clock, slaStart.Add(5*time.Minute), &pending.Record)
+	replies = append(replies, supportSLAReply{At: slaStart.Add(15 * time.Minute), SenderType: "ai"}, supportSLAReply{At: slaStart.Add(25 * time.Minute), SenderType: "user"})
+	for n := 4; n <= len(replies); n++ {
+		followUp := evalSLAPolicy(policy, c, replies[:n], clock, slaStart.Add(30*time.Minute), &paused.Record)
+		if followUp.Record.PausedSince == nil || !followUp.Record.PausedSince.Equal(slaStart.Add(5*time.Minute)) {
+			t.Fatalf("follow-up changed the pause: %+v", followUp.Record)
+		}
+	}
+	c.Status = model.SupportConversationStatusWaitingOnTeam
+	team := evalSLAPolicy(policy, c, replies, clock, slaStart.Add(35*time.Minute), &paused.Record)
+	if team.Record.PausedSince != nil || team.Record.PausedSeconds != 1800 || !team.Record.ResolutionDueAt.Equal(slaStart.Add(270*time.Minute)) {
+		t.Fatalf("switching to team lost remaining time: %+v", team.Record)
 	}
 }
 

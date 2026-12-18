@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +29,7 @@ func TestSupportTriageByName(t *testing.T) {
 			fmt.Fprint(w, `{"data":{"tags":[{"id":"tag-a","name":"Refund"}]}}`)
 		case "/support/conversations":
 			calls++
-			if q.Get("assigned_to") != "user-a" || q.Get("inbox_id") != "inbox-a" || q.Get("tag_ids") != "tag-a" || q.Get("needs_human_reply") != "false" || q.Get("offset") != "2" || q.Get("view") != "summary" {
+			if q.Has("filter") || q.Get("assigned_to") != "user-a" || q.Get("inbox_id") != "inbox-a" || q.Get("tag_ids") != "tag-a" || q.Get("needs_human_reply") != "false" || q.Get("offset") != "2" || q.Get("view") != "summary" {
 				t.Errorf("unexpected filters %v", q)
 			}
 			fmt.Fprint(w, `{"data":{"items":[{"id":"c1","subject":"Refund","priority":"high","status":"open"}],"total":3,"next_offset":null}}`)
@@ -44,8 +45,66 @@ func TestSupportTriageByName(t *testing.T) {
 	if err := a.execute(strings.Fields("support conversations list --inbox Billing --tag Refund --assignee Sam --needs-human-reply=false --offset 2")); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || !strings.Contains(out.String(), "Refund") || !strings.Contains(out.String(), "1 of 3") {
+	if calls != 1 || !strings.Contains(out.String(), "Refund") || !strings.Contains(out.String(), "1 of 3") ||
+		strings.Contains(out.String(), "WAITING SINCE") || strings.Contains(out.String(), "SNOOZED UNTIL") {
 		t.Fatalf("output %s", out.String())
+	}
+}
+
+func TestSupportConversationQueues(t *testing.T) {
+	const summary = `{"data":{"items":[{"id":"c1","status":"waiting_on_team","waiting_since":"2026-12-18T10:00:00Z","snoozed_until":"2026-12-19T10:00:00Z"}],"total":1}}`
+	for _, tc := range []struct {
+		flags, filter, status string
+	}{
+		{"--filter inbox", "inbox", ""},
+		{"--filter waiting", "waiting", ""},
+		{"--filter waiting --status waiting_on_customer", "waiting", "waiting_on_customer"},
+		{"--filter snoozed --status waiting_on_team", "snoozed", "waiting_on_team"},
+		{"--filter snoozed --json", "snoozed", ""},
+		{"--status waiting", "", "waiting"},
+	} {
+		t.Run(tc.flags, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if r.URL.Path != "/support/conversations" || q.Get("filter") != tc.filter ||
+					q.Get("status") != tc.status || q.Get("inbox_id") != "shared" || q.Get("view") != "summary" {
+					t.Errorf("unexpected request %s", r.URL)
+				}
+				if tc.filter == "snoozed" {
+					fmt.Fprint(w, summary)
+				} else {
+					fmt.Fprint(w, `{"data":{"items":[],"total":0}}`)
+				}
+			}))
+			defer srv.Close()
+			t.Setenv("HELPIN_API_BASE_URL", srv.URL)
+			t.Setenv("HELPIN_API_TOKEN", "fixture")
+			var out bytes.Buffer
+			a := app{out: &out, client: srv.Client()}
+			if err := a.execute(strings.Fields("support conversations list --inbox-id shared " + tc.flags)); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(tc.flags, "--json") {
+				if !json.Valid(out.Bytes()) || strings.TrimSpace(out.String()) != summary {
+					t.Fatalf("unexpected summary JSON %s", out.String())
+				}
+			} else if tc.filter == "snoozed" {
+				for _, field := range []string{"WAITING SINCE", "SNOOZED UNTIL", "2026-12-18T10:00:00Z", "2026-12-19T10:00:00Z"} {
+					if !strings.Contains(out.String(), field) {
+						t.Errorf("missing %s from %s", field, out.String())
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSupportConversationQueueRejectsInvalidFilter(t *testing.T) {
+	var out bytes.Buffer
+	a := app{out: &out}
+	err := a.execute(strings.Fields("support conversations list --filter waiting_on_team"))
+	if err == nil || !strings.Contains(err.Error(), "--filter") {
+		t.Fatalf("expected a queue error, got %v", err)
 	}
 }
 

@@ -365,6 +365,7 @@ export interface CRMActivity {
 }
 
 export type CRMTimelineFilter =
+  | "delivery"
   | "all"
   | "note"
   | "email"
@@ -575,6 +576,9 @@ export interface CreateCRMEmailAccountRequest {
 }
 
 export interface CRMEmailThread {
+  support_conversation_id?: string;
+  support_display_id?: number;
+  support_reply?: boolean;
   id: string;
   workspace_id: string;
   email_account_id: string;
@@ -588,7 +592,7 @@ export interface CRMEmailThread {
   updated_at: string;
   latest_message?: CRMEmailMessage;
   mailbox_email?: string;
-  mailbox_provider?: CRMEmailProvider;
+  mailbox_provider?: CRMEmailProvider | "support";
   mailbox_status?: CRMEmailAccountStatus;
   mailbox_last_synced_at?: string;
   can_reply?: boolean;
@@ -597,6 +601,9 @@ export interface CRMEmailThread {
 }
 
 export interface CRMEmailMessage {
+  support_message_id?: string;
+  support_status?: string;
+  support_files?: Array<{name: string; url: string}>;
   association_warning?: string;
   id: string;
   workspace_id: string;

@@ -368,8 +368,17 @@ func TestCustomerPortalListShowsLatestActivityAndUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests, err = svc.Requests(ctx, access, "")
-	if err != nil || !requests[0].Unread || requests[0].LastMessageFrom != "support" || requests[0].LastMessagePreview != "We are on it." || requests[0].Status != model.SupportConversationStatusWaitingOnCustomer {
+	if err != nil || !requests[0].Unread || requests[0].LastMessageFrom != "support" || requests[0].LastMessagePreview != "We are on it." || requests[0].Status != model.PortalRequestStatusActive {
 		t.Fatalf("support reply not flagged: %+v %v", requests, err)
+	}
+	if err := db.Exec("UPDATE support_conversations SET status = 'waiting_on_team' WHERE id = ?", conversationID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if team, err := svc.Requests(ctx, access, "active"); err != nil || len(team) != 1 || team[0].Status != model.PortalRequestStatusActive {
+		t.Fatalf("team wait visible to customer: %+v %v", team, err)
+	}
+	if err := db.Exec("UPDATE support_conversations SET status = 'waiting_on_customer' WHERE id = ?", conversationID).Error; err != nil {
+		t.Fatal(err)
 	}
 	waiting, err := svc.Requests(ctx, access, model.SupportConversationStatusWaitingOnCustomer)
 	if err != nil || len(waiting) != 1 || waiting[0].Reference != request.Reference {
