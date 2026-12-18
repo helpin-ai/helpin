@@ -71,6 +71,8 @@ interface ConversationActionsMenuProps {
   workspaceId: string;
   conversation: SupportConversation;
   moveOptions?: ConversationActionMoveOption[];
+  /** List rows have no dedicated snooze button. */
+  showSnooze?: boolean;
   trigger: ReactNode;
   align?: 'start' | 'center' | 'end';
   open?: boolean;
@@ -92,6 +94,7 @@ export function ConversationActionsMenu({
   workspaceId,
   conversation,
   moveOptions = [],
+  showSnooze = false,
   trigger,
   align = 'end',
   open,
@@ -120,7 +123,7 @@ export function ConversationActionsMenu({
   const updatePriority = useUpdateConversationPriority(workspaceId);
   const snooze = useSnoozeConversation(workspaceId);
   const unsnooze = useUnsnoozeConversation(workspaceId);
-  const canSnooze = access?.permissions.includes('support.edit') && !conversation.merged_into_id && conversation.status !== 'resolved' && conversation.status !== 'spam';
+  const canSnooze = showSnooze && access?.permissions.includes('support.edit') && !conversation.merged_into_id && conversation.status !== 'resolved' && conversation.status !== 'spam';
   const aiHandling = !['resolved', 'spam'].includes(conversation.status) && isAIActiveConversation(conversation);
   const availableMoveOptions = moveOptions.filter((option) =>
     option.id !== (conversation.mailbox_id ?? 'shared') || (option.id === 'shared' && aiHandling),

@@ -476,6 +476,7 @@ export const ConversationRow = memo(function ConversationRow({
                     workspaceId={workspaceId}
                     conversation={conversation}
                     moveOptions={moveOptions}
+                    showSnooze
                     open={actionsOpen}
                     onOpenChange={handleActionsOpenChange}
                     onSubjectDialogOpenChange={setActionsDialogOpen}

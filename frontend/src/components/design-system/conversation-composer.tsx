@@ -176,9 +176,9 @@ export function QuietComposerAITools({
 
 export function QuietComposerSubmitShortcut() {
   return (
-    <kbd aria-hidden="true" className="hidden items-center gap-0.5 font-sans text-xs font-normal leading-none opacity-80 sm:inline-flex">
-      <span>{isMacPlatform() ? '⌘' : 'Ctrl'}</span>
-      <span>↵</span>
+    <kbd aria-hidden="true" className="hidden items-center gap-0.5 font-sans text-xs font-normal opacity-80 sm:inline-flex">
+      {isMacPlatform() ? <span className="relative top-px leading-none">⌘</span> : 'Ctrl'}
+      <span className="relative top-0.5 leading-none">↵</span>
     </kbd>
   );
 }
