@@ -36,7 +36,14 @@ func (r *AgentRunRepository) WorkResults(ctx context.Context, workspaceID string
 	// run foreign keys. These cover finalizers and runs predating command receipts.
 	err := r.db.WithContext(ctx).Raw(`
   WITH visible AS (SELECT id, workspace_id FROM agent_runs WHERE workspace_id = ? AND id IN ?),
-  results AS (
+  `+agentWorkResultsCTE+`
+  SELECT run_id, entity_type, entity_id, action, detail_type, detail_id FROM results
+  ORDER BY run_id, recorded_at, entity_type, entity_id, detail_type, detail_id`, workspaceID, ids).Scan(&rows).Error
+	return rows, err
+}
+
+// agentWorkResultsCTE expects a visible (id, workspace_id) run relation.
+const agentWorkResultsCTE = `results AS (
     SELECT w.run_id, w.entity_type, w.entity_id, w.action, w.detail_type, w.detail_id, w.recorded_at
     FROM visible v JOIN agent_run_work_results w ON w.run_id = v.id
     UNION ALL
@@ -48,8 +55,4 @@ func (r *AgentRunRepository) WorkResults(ctx context.Context, workspaceID string
     UNION ALL
     SELECT c.agent_run_id, 'task', c.entity_id, 'Commented on', 'comment', CAST(c.id AS text), c.created_at
     FROM visible v JOIN pm_comments c ON c.agent_run_id = v.id AND c.entity_type = 'task' AND c.parent_id IS NULL
-  )
-  SELECT run_id, entity_type, entity_id, action, detail_type, detail_id FROM results
-  ORDER BY run_id, recorded_at, entity_type, entity_id, detail_type, detail_id`, workspaceID, ids).Scan(&rows).Error
-	return rows, err
-}
+  )`

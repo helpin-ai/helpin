@@ -1191,32 +1191,36 @@ func (s *DocsHelpcenterService) sourceArticleHasUnpublishedChanges(ctx context.C
 		return false, err
 	}
 
+	return articleSourceChanged(doc, art, publication, content), nil
+}
+
+func articleSourceChanged(doc *model.DocsDocument, art *model.DocsHelpcenterArticle, publication *model.DocsHelpcenterArticlePublication, content *model.DocsContent) bool {
 	if strings.TrimSpace(doc.Title) != strings.TrimSpace(publication.Title) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(doc.Excerpt) != stringPtrTrimmed(publication.Excerpt) {
-		return true, nil
+		return true
 	}
 	if strings.TrimSpace(art.Slug) != strings.TrimSpace(publication.Slug) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(derivedSEOTitle(doc.Title, art.SEOTitle)) != stringPtrTrimmed(publication.SEOTitle) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(derivedSEODescription(doc.Excerpt, art.SEODescription)) != stringPtrTrimmed(publication.SEODescription) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGTitle) != stringPtrTrimmed(publication.OGTitle) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGDescription) != stringPtrTrimmed(publication.OGDescription) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGImageURL) != stringPtrTrimmed(publication.OGImageURL) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGImageAlt) != stringPtrTrimmed(publication.OGImageAlt) {
-		return true, nil
+		return true
 	}
 
 	var currentContent json.RawMessage
@@ -1224,9 +1228,9 @@ func (s *DocsHelpcenterService) sourceArticleHasUnpublishedChanges(ctx context.C
 		currentContent = content.Content
 	}
 	if !publicationContentEqual(currentContent, publication.Content) {
-		return true, nil
+		return true
 	}
-	return false, nil
+	return false
 }
 
 func (s *DocsHelpcenterService) ensureUniqueSourcePublicationSlug(ctx context.Context, spaceID, locale, documentID, base string) (string, error) {

@@ -4,7 +4,7 @@ import {
   starterSuggestionsForContext,
   type StarterSuggestion,
 } from "@/components/agents/dock/starterSuggestions";
-import { coverageConfidenceLabel, coverageDiagnosis, evidenceTypeLabel, formatCoverageImpact } from "./coverageUi";
+import { coverageConfidenceLabel, coverageDiagnosis, evidenceTypeLabel, formatCoverageImpact, hasSavedCoverageDraft } from "./coverageUi";
 import { groupEvidenceByConversation } from "./evidenceGrouping";
 
 function preparedFixState(gap: SupportCoverageGapDetail) {
@@ -17,14 +17,7 @@ function preparedFixState(gap: SupportCoverageGapDetail) {
     )
   )
     return "draft";
-  if (
-    !gap.recurrence_reopened &&
-    gap.suggestions.some(
-      (suggestion) =>
-        suggestion.status === "applied" && suggestion.result_document_id,
-    )
-  )
-    return "saved";
+  if (hasSavedCoverageDraft(gap)) return "saved";
   return null;
 }
 

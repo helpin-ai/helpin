@@ -7,6 +7,7 @@ describe('getPageTitle', () => {
     ['/join/invite-token', 'Join Workspace'],
     ['/w/acme/setup', 'Setup'],
     ['/w/acme/support/coverage', 'Support Coverage'],
+    ['/w/acme/support/improvements', 'Support'],
     ['/w/acme/settings/inboxes-routing', 'Inboxes & Routing Settings'],
     ['/w/acme/crm/contacts/contact-1', 'Contact'],
     ['/w/acme/docs/documents/doc-1', 'Document'],

@@ -158,9 +158,10 @@ func (r *CoverageV2Repository) RefreshBatchStatus(ctx context.Context, batchID s
 	return nil
 }
 
-// StartAnalysisAttempt appends a new leased attempt after prior non-success.
-// Duplicate delivery while a live lease exists returns that same attempt.
-func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID, workspaceID, logicalWorkKey, sourceKind, sourceID, segmentID, contentHash, analyzerVersion, policyVersion, owner string, leaseDuration time.Duration) (*model.CoverageAnalysisAttempt, error) {
+// StartAnalysisAttempt leases new work or resumes work that was due when the
+// sweep began. A scan that overlaps an earlier window must respect the queue's
+// backoff, retry budget and terminal states. Only the lease owner may proceed.
+func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID, workspaceID, logicalWorkKey, sourceKind, sourceID, segmentID, contentHash, analyzerVersion, policyVersion, owner string, due time.Time, leaseDuration time.Duration) (*model.CoverageAnalysisAttempt, error) {
 	if r == nil || r.db == nil || batchID == "" || workspaceID == "" || logicalWorkKey == "" || owner == "" || leaseDuration <= 0 {
 		return nil, fmt.Errorf("batch, workspace, work key, owner, and lease duration are required")
 	}
@@ -172,16 +173,25 @@ func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID
 			return err
 		}
 		now := time.Now().UTC()
-		if err == nil && latest.Status == model.CoverageAttemptSucceeded {
-			started = latest
-			return nil
-		}
-		if err == nil && latest.Status == model.CoverageAttemptLeased && latest.LeaseExpiresAt != nil && latest.LeaseExpiresAt.After(now) {
-			started = latest
-			return nil
-		}
 		attemptNumber := 1
 		if err == nil {
+			retry := latest.Status == model.CoverageAttemptRetryable && (latest.RetryAt == nil || !latest.RetryAt.After(due))
+			expired := latest.Status == model.CoverageAttemptLeased && latest.LeaseExpiresAt != nil && !latest.LeaseExpiresAt.After(due)
+			if !retry && !expired {
+				started = latest
+				return nil
+			}
+			// A later reassessment can supersede an earlier logical key.
+			// An overlapping scan must respect the same rule as the queue.
+			var current int64
+			if err := tx.Model(&model.CoverageAnalysisAttempt{}).Where("id = ?", latest.ID).
+				Where(currentCoverageAttemptSQL).Count(&current).Error; err != nil {
+				return err
+			}
+			if current == 0 {
+				started = latest
+				return nil
+			}
 			attemptNumber = latest.Attempt + 1
 		}
 		if err := releaseExpiredCoverageLeases(tx, workspaceID, logicalWorkKey, "", now); err != nil {
@@ -192,7 +202,7 @@ func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID
 			ID: uuid.NewString(), WorkspaceID: workspaceID, BatchID: batchID, LogicalWorkKey: logicalWorkKey,
 			SourceKind: sourceKind, SourceID: sourceID, SegmentID: segmentID, ContentHash: contentHash,
 			AnalyzerVersion: analyzerVersion, PolicyVersion: policyVersion, Attempt: attemptNumber,
-			Status: model.CoverageAttemptLeased, Stage: model.CoverageFailureLLMPreflight,
+			Status: model.CoverageAttemptLeased, Stage: model.CoverageFailureLLMPreflight, RetryBudgetUsed: latest.RetryBudgetUsed,
 			LeaseOwner: owner, LeaseExpiresAt: &expiresAt, Metadata: []byte("{}"), StartedAt: &now,
 		}
 		return tx.Create(&started).Error
@@ -239,17 +249,26 @@ func (r *CoverageV2Repository) EnqueueAttempt(ctx context.Context, attempt *mode
 // ClaimAttempts atomically leases bounded eligible work. PostgreSQL workers
 // use SKIP LOCKED so one slow item never blocks other workers.
 func (r *CoverageV2Repository) ClaimAttempts(ctx context.Context, owner string, now time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
-	return r.claimAttempts(ctx, "", owner, now, leaseDuration, limit)
+	return r.claimAttempts(ctx, "", owner, now, now, leaseDuration, limit)
 }
 
-func (r *CoverageV2Repository) ClaimAttemptsForWorkspace(ctx context.Context, workspaceID, owner string, now time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
+func (r *CoverageV2Repository) ClaimAttemptsForWorkspace(ctx context.Context, workspaceID, owner string, due time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
 	if workspaceID == "" {
 		return nil, fmt.Errorf("workspace_id is required")
 	}
-	return r.claimAttempts(ctx, workspaceID, owner, now, leaseDuration, limit)
+	// Each page gets a fresh lease, but a long sweep must not consume
+	// multiple retries of the same conversation as their backoff elapses.
+	return r.claimAttempts(ctx, workspaceID, owner, due, time.Now().UTC(), leaseDuration, limit)
 }
 
-func (r *CoverageV2Repository) claimAttempts(ctx context.Context, workspaceID, owner string, now time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
+func runnableCoverageAttempts(query *gorm.DB, due time.Time) *gorm.DB {
+	return query.Where("((status IN ? AND (retry_at IS NULL OR retry_at <= ?)) OR (status = ? AND lease_expires_at <= ?))",
+		[]string{model.CoverageAttemptQueued, model.CoverageAttemptRetryable}, due, model.CoverageAttemptLeased, due).
+		Where("NOT EXISTS (SELECT 1 FROM coverage_analysis_attempts newer WHERE newer.workspace_id = coverage_analysis_attempts.workspace_id AND newer.logical_work_key = coverage_analysis_attempts.logical_work_key AND newer.attempt > coverage_analysis_attempts.attempt)").
+		Where(currentCoverageAttemptSQL)
+}
+
+func (r *CoverageV2Repository) claimAttempts(ctx context.Context, workspaceID, owner string, due, now time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
 	if r == nil || r.db == nil || strings.TrimSpace(owner) == "" || leaseDuration <= 0 {
 		return nil, fmt.Errorf("coverage repository, owner, and positive lease duration are required")
 	}
@@ -264,10 +283,7 @@ func (r *CoverageV2Repository) claimAttempts(ctx context.Context, workspaceID, o
 		// Only the newest attempt for a piece of work runs. Older attempts are
 		// history, and leasing two of them would break the one-lease-per-work
 		// index and fail the whole claim.
-		query := tx.Where("((status IN ? AND (retry_at IS NULL OR retry_at <= ?)) OR (status = ? AND lease_expires_at <= ?))",
-			[]string{model.CoverageAttemptQueued, model.CoverageAttemptRetryable}, now, model.CoverageAttemptLeased, now).
-			Where("NOT EXISTS (SELECT 1 FROM coverage_analysis_attempts newer WHERE newer.workspace_id = coverage_analysis_attempts.workspace_id AND newer.logical_work_key = coverage_analysis_attempts.logical_work_key AND newer.attempt > coverage_analysis_attempts.attempt)").
-			Where(currentCoverageAttemptSQL).
+		query := runnableCoverageAttempts(tx, due).
 			Order("created_at ASC, id ASC").Limit(limit)
 		if workspaceID != "" {
 			query = query.Where("workspace_id = ?", workspaceID)
@@ -285,9 +301,8 @@ func (r *CoverageV2Repository) claimAttempts(ctx context.Context, workspaceID, o
 			if err := releaseExpiredCoverageLeases(tx, candidate.WorkspaceID, candidate.LogicalWorkKey, candidate.ID, now); err != nil {
 				return err
 			}
-			result := tx.Model(&model.CoverageAnalysisAttempt{}).
-				Where("id = ? AND ((status IN ? AND (retry_at IS NULL OR retry_at <= ?)) OR (status = ? AND lease_expires_at <= ?))",
-					candidate.ID, []string{model.CoverageAttemptQueued, model.CoverageAttemptRetryable}, now, model.CoverageAttemptLeased, now).
+			result := runnableCoverageAttempts(tx.Model(&model.CoverageAnalysisAttempt{}), due).
+				Where("id = ?", candidate.ID).
 				Updates(map[string]interface{}{"status": model.CoverageAttemptLeased, "lease_owner": owner, "lease_expires_at": expiresAt, "started_at": now})
 			if result.Error != nil {
 				return result.Error
@@ -325,17 +340,24 @@ func releaseExpiredCoverageLeases(tx *gorm.DB, workspaceID, logicalWorkKey, exce
 }
 
 func (r *CoverageV2Repository) ListQueuedWorkspaces(ctx context.Context, limit int) ([]string, error) {
+	return r.ListQueuedWorkspacesAfter(ctx, "", time.Now().UTC(), limit)
+}
+
+// ListQueuedWorkspacesAfter uses the same cursor and retry cutoff for an entire sweep.
+func (r *CoverageV2Repository) ListQueuedWorkspacesAfter(ctx context.Context, after string, due time.Time, limit int) ([]string, error) {
 	if limit <= 0 || limit > 5000 {
 		limit = 1000
 	}
 	var workspaceIDs []string
 	// Pending assignments must keep a workspace scheduled even after its
 	// conversation cursor advances and no new conversations arrive.
-	attempts := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).Select("workspace_id").
-		Where("status IN ? AND (retry_at IS NULL OR retry_at <= ?)", []string{model.CoverageAttemptQueued, model.CoverageAttemptRetryable}, time.Now().UTC()).
-		Where(currentCoverageAttemptSQL)
+	attempts := runnableCoverageAttempts(r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}), due).Select("workspace_id")
 	findings := r.db.WithContext(ctx).Model(&model.CoverageFinding{}).Select("workspace_id").
 		Where("is_current = ? AND assignment_status IN ?", true, []string{"pending", "retryable"})
+	if after != "" {
+		attempts = attempts.Where("workspace_id > ?", after)
+		findings = findings.Where("workspace_id > ?", after)
+	}
 	err := r.db.WithContext(ctx).Table("(? UNION ?) AS queued_workspaces", attempts, findings).
 		Order("workspace_id").Limit(limit).Pluck("workspace_id", &workspaceIDs).Error
 	return workspaceIDs, err
@@ -363,7 +385,7 @@ func (r *CoverageV2Repository) FailAttempt(ctx context.Context, id, owner, statu
 	now := time.Now().UTC()
 	result := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).
 		Where("id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?", id, model.CoverageAttemptLeased, owner, now).
-		Updates(map[string]interface{}{"status": status, "lease_owner": "", "lease_expires_at": nil, "retry_at": retryAt, "retry_budget_used": retryBudgetUsed, "failure_class": failureClass, "failure_message": failureMessage})
+		Updates(map[string]interface{}{"status": status, "lease_owner": "", "lease_expires_at": nil, "retry_at": retryAt, "retry_budget_used": retryBudgetUsed, "stage": failureClass, "failure_class": failureClass, "failure_message": failureMessage})
 	return coverageLeaseResult(result)
 }
 
@@ -796,6 +818,17 @@ func (r *CoverageV2Repository) DismissSignal(ctx context.Context, workspaceID, s
 	})
 }
 
+// LastCompletedBatch returns the last completed analysis even when the most
+// recent attempt is running or failed. A partial batch still produced results.
+func (r *CoverageV2Repository) LastCompletedBatch(ctx context.Context, ws string) (*time.Time, error) {
+	var row struct{ CompletedAt *time.Time }
+	err := r.db.WithContext(ctx).Model(&model.CoverageBatch{}).
+		Select("completed_at").Where("workspace_id=? AND completed_at IS NOT NULL AND status IN ?", ws,
+		[]string{model.CoverageBatchSucceeded, model.CoverageBatchPartialFailed}).
+		Order("completed_at DESC").Limit(1).Scan(&row).Error
+	return row.CompletedAt, err
+}
+
 func (r *CoverageV2Repository) LatestBatch(ctx context.Context, workspaceID string) (*model.CoverageBatch, error) {
 	var batch model.CoverageBatch
 	err := r.db.WithContext(ctx).Where("workspace_id = ?", workspaceID).Order("created_at DESC").First(&batch).Error
@@ -845,19 +878,51 @@ const currentCoverageAttemptSQL = `NOT EXISTS (SELECT 1 FROM coverage_analysis_a
       AND newer.source_kind = coverage_analysis_attempts.source_kind
       AND newer.source_id = coverage_analysis_attempts.source_id
       AND (newer.created_at > coverage_analysis_attempts.created_at
-        OR (newer.created_at = coverage_analysis_attempts.created_at AND newer.attempt > coverage_analysis_attempts.attempt)))`
+        OR (newer.created_at = coverage_analysis_attempts.created_at AND newer.attempt > coverage_analysis_attempts.attempt)
+        OR (newer.created_at = coverage_analysis_attempts.created_at AND newer.attempt = coverage_analysis_attempts.attempt AND newer.id > coverage_analysis_attempts.id)))`
 
-// ListFailedAttempts returns current unresolved sources across batches,
-// prioritizing work that needs intervention over automatic retries.
-func (r *CoverageV2Repository) ListFailedAttempts(ctx context.Context, workspaceID string, limit int) ([]model.CoverageAnalysisAttempt, error) {
+type CoverageFailureCounts struct {
+	DeadLetter          int64 `json:"dead_letter"`
+	PausedConfiguration int64 `json:"paused_configuration"`
+	Retryable           int64 `json:"retryable"`
+}
+
+// FailedAttemptSummary returns exact counts and a bounded diagnostic sample
+// from one snapshot. Window counts are computed before LIMIT, so the detail
+// cap can never make a large backlog look smaller than it is.
+func (r *CoverageV2Repository) FailedAttemptSummary(ctx context.Context, workspaceID string, limit int) (CoverageFailureCounts, []model.CoverageAnalysisAttempt, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	var attempts []model.CoverageAnalysisAttempt
+	var rows []struct {
+		model.CoverageAnalysisAttempt `gorm:"embedded"`
+		CoverageFailureCounts         `gorm:"embedded"`
+	}
 	err := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).
+		Select(`coverage_analysis_attempts.*,
+			COUNT(*) FILTER (WHERE status = ?) OVER () AS dead_letter,
+			COUNT(*) FILTER (WHERE status = ?) OVER () AS paused_configuration,
+			COUNT(*) FILTER (WHERE status = ?) OVER () AS retryable`,
+			model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration, model.CoverageAttemptRetryable).
 		Where("workspace_id = ? AND status IN ?", workspaceID, []string{model.CoverageAttemptRetryable, model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration}).
 		Where(currentCoverageAttemptSQL).
-		Order("CASE WHEN status = 'retryable' THEN 1 ELSE 0 END, created_at DESC, id").Limit(limit).Find(&attempts).Error
+		Order("CASE WHEN status = 'retryable' THEN 1 ELSE 0 END, created_at DESC, id").Limit(limit).Find(&rows).Error
+	if err != nil {
+		return CoverageFailureCounts{}, nil, err
+	}
+	attempts := make([]model.CoverageAnalysisAttempt, len(rows))
+	var counts CoverageFailureCounts
+	if len(rows) > 0 {
+		counts = rows[0].CoverageFailureCounts
+	}
+	for i := range rows {
+		attempts[i] = rows[i].CoverageAnalysisAttempt
+	}
+	return counts, attempts, nil
+}
+
+func (r *CoverageV2Repository) ListFailedAttempts(ctx context.Context, workspaceID string, limit int) ([]model.CoverageAnalysisAttempt, error) {
+	_, attempts, err := r.FailedAttemptSummary(ctx, workspaceID, limit)
 	return attempts, err
 }
 
@@ -877,6 +942,7 @@ func (r *CoverageV2Repository) ListFailedAttemptsForBatch(ctx context.Context, w
 func (r *CoverageV2Repository) ReplayAttempt(ctx context.Context, workspaceID, attemptID string) error {
 	result := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).
 		Where("workspace_id = ? AND id = ? AND status IN ?", workspaceID, attemptID, []string{model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration, model.CoverageAttemptRetryable}).
+		Where(currentCoverageAttemptSQL).
 		Updates(map[string]interface{}{"status": model.CoverageAttemptQueued, "retry_budget_used": 0, "failure_class": "", "failure_message": "", "retry_at": time.Now().UTC(), "lease_owner": "", "lease_expires_at": nil})
 	if result.Error != nil {
 		return result.Error

@@ -63,6 +63,10 @@ func TestSupportImprovementsQueues(t *testing.T) {
 	}
 	queue("review", "user", 1)
 	queue("review", "another", 2)
+	queue("needs_action", "user", 2)
+	queue("needs_action", "another", 2)
+	queue("resolved", "another", 1)
+	queue("ignored", "user", 0)
 	queue("following", "another", 0)
 	queue("", "", 3)
 	if err := repo.SetImprovementFollow(ctx, "w", "user", "a", false, "watch"); err != nil {
@@ -80,4 +84,48 @@ func TestSupportImprovementsQueues(t *testing.T) {
 		t.Fatal(err)
 	}
 	queue("review", "user", 1)
+	for i := 0; i < 4; i++ {
+		if err := repo.MarkGapRecurrenceWatch(ctx, "w", "a", now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue("resolved", "another", 2)
+	if err := repo.RestoreImprovement(ctx, "w", "another", "a", "rejected"); !errors.Is(err, ErrGapAlreadyClosed) {
+		t.Fatalf("stale restore of an ignored issue undid a resolution: %v", err)
+	}
+	if err := repo.RestoreImprovement(ctx, "w", "another", "a", "done"); err != nil {
+		t.Fatal(err)
+	}
+	queue("needs_action", "user", 2)
+	reason := "A teammate must approve every request"
+	if err := repo.MarkGapRejected(ctx, "w", "a", "user", &reason); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.SupportGapSuggestion{ID: "draft", GapID: "a", WorkspaceID: "w", SuggestionType: "create_article", Status: "draft", Metadata: json.RawMessage(`{}`)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DiscardSuggestion(ctx, "draft", "w"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ResolveImprovement(ctx, "w", "user", "a"); !errors.Is(err, ErrGapAlreadyClosed) {
+		t.Fatalf("stale resolve undid ignore: %v", err)
+	}
+	if err := repo.RestoreImprovement(ctx, "foreign", "user", "a", "rejected"); !errors.Is(err, ErrGapAlreadyClosed) {
+		t.Fatalf("foreign restore: %v", err)
+	}
+	queue("needs_action", "another", 1)
+	queue("resolved", "user", 1)
+	ignored := queue("ignored", "another", 1)[0]
+	if ignored.ID != "a" || ignored.RejectionReason == nil || *ignored.RejectionReason != reason || ignored.IssueResolved == nil || *ignored.IssueResolved || ignored.ClosedAt == nil {
+		t.Fatalf("ignored issue counted as fixed or missing decision: %+v", ignored)
+	}
+	if err := repo.RestoreImprovement(ctx, "w", "user", "a", "rejected"); err != nil {
+		t.Fatal(err)
+	}
+	queue("ignored", "user", 0)
+	for _, row := range queue("needs_action", "user", 2) {
+		if row.ClosedAt != nil || row.RejectionReason != nil {
+			t.Fatalf("stale decision remained after restore: %+v", row)
+		}
+	}
 }

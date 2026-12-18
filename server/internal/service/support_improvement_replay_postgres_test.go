@@ -52,7 +52,7 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	// Preserve public boundary IDs from the daily analysis without
 	// disclosing the survey, a private event or quoted email history.
 	for _, thread := range threads {
-		if err := db.Exec(`UPDATE support_messages SET content='private quoted history',metadata=? WHERE conversation_id=? AND sender_type='customer'`, `{"merge_public_text":"My Instagram account keeps disconnecting. How do I reconnect it?"}`, thread).Error; err != nil {
+		if err := db.Exec(`UPDATE support_messages SET content='private quoted history',metadata=? WHERE conversation_id=? AND sender_type='customer'`, `{"merge_public_text":"My Instagram account keeps disconnecting. How do I reconnect it?","email_ai_suppression_reason":"automated_message"}`, thread).Error; err != nil {
 			t.Fatal(err)
 		}
 		if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at,is_internal) VALUES (?,?,?,'agent','csat_survey','private survey text',?,FALSE)`, uuid.NewString(), ws, thread, now).Error; err != nil {
@@ -67,6 +67,9 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	for _, m := range raw.Messages {
 		if m.MessageType == "csat_survey" {
 			surveys++
+		}
+		if (m.SenderType == "customer") != m.AutomatedEmail {
+			t.Fatal("automatic mail state must come only from the inbound customer message")
 		}
 		if strings.Contains(m.Content, "private") {
 			t.Fatal("unprojected history in public evidence")
@@ -118,6 +121,23 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 		t.Fatalf("check: %+v %v", got, err)
 	}
 	second := preview()
+	if second.RetainedUsage == nil || second.RetainedUsage.Checks != 1 || second.RetainedUsage.From.IsZero() {
+		t.Fatal("missing cached usage")
+	}
+	for _, alter := range []string{"user", "workspace", "policy"} {
+		other, version := a, first.Policy
+		switch alter {
+		case "user":
+			other.UserID = uuid.NewString()
+		case "workspace":
+			other.WorkspaceID = uuid.NewString()
+		case "policy":
+			version = "other"
+		}
+		if totals, err := repo.RetainedEvaluationUsage(ctx, other, version); err != nil || totals != nil {
+			t.Fatalf("incorrect receipt boundary: %s %v", alter, err)
+		}
+	}
 	if first.Revision != second.Revision || second.Report.Combined != 1 || second.Report.Items != 2 || second.Report.Remaining != 1 {
 		t.Fatalf("wrong comparison: %+v", second.Report)
 	}
@@ -169,6 +189,37 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	if queue := preview().Baseline.Queue; queue.Pending != 1 || queue.Eligible != 1 || queue.Oldest == nil || queue.Retried != 0 {
 		t.Fatalf("incorrect queue counts: %+v", queue)
 	}
+	// A claim, a scheduled retry and a manual decision are different
+	// reasons for a nonempty queue with zero ready work.
+	claim, err := repo.ClaimCoveragePair(ctx, ws, time.Now().UTC())
+	if err != nil || claim == nil {
+		t.Fatal(err)
+	}
+	if state := preview().Baseline.Queue; state.InProgress != 1 || state.Eligible+state.Waiting+state.NeedsReview != 0 {
+		t.Fatal(state)
+	}
+	if err := repo.DeferCoveragePair(ctx, *claim, true); err != nil {
+		t.Fatal(err)
+	}
+	if state := preview().Baseline.Queue; state.Waiting != 1 || state.Retried+state.InProgress+state.Eligible+state.NeedsReview != 0 {
+		t.Fatal(state)
+	}
+	if err := db.Exec("UPDATE support_coverage_gap_merge_suggestions SET available_at=NULL WHERE workspace_id=? AND id=?", ws, claim.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	claim, err = repo.ClaimCoveragePair(ctx, ws, time.Now().UTC())
+	if err != nil || claim == nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeferCoveragePair(ctx, *claim, false); err != nil {
+		t.Fatal(err)
+	}
+	if state := preview().Baseline.Queue; state.NeedsReview != 1 || state.Retried != 1 || state.InProgress+state.Eligible+state.Waiting != 0 {
+		t.Fatal(state)
+	}
+	if err := db.Exec("UPDATE support_coverage_gap_merge_suggestions SET available_at=NULL,review_required=FALSE,attempt_count=0 WHERE workspace_id=? AND id=?", ws, claim.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	inbox := uuid.NewString()
 	if err := db.Exec("UPDATE support_conversations SET mailbox_id=? WHERE workspace_id=? AND id=?", inbox, ws, threads[0]).Error; err != nil {
 		t.Fatal(err)
@@ -217,6 +268,12 @@ func TestImprovementReplayPostgresReadOnlyAndScoped(t *testing.T) {
 	}
 	if preview().Report.Combined != 0 {
 		t.Fatal("stale results reused")
+	}
+	if err := db.Exec(`UPDATE support_improvement_evaluations SET result=jsonb_set(result,'{usage}', '[{"charged_microusd":20},{"charged_microusd":12,"unsettled":true}]'::jsonb) WHERE workspace_id=? AND user_id=? AND fingerprint=?`, ws, reviewer, q.Fingerprint).Error; err != nil {
+		t.Fatal(err)
+	}
+	if fresh := preview(); fresh.RetainedUsage == nil || fresh.RetainedUsage.Checks != 2 || fresh.RetainedUsage.ChargedMicrousd != 32 || fresh.RetainedUsage.Unsettled != 1 || len(fresh.Results) != 0 {
+		t.Fatal("evidence changes must preserve charged usage without returning outdated evidence")
 	}
 	if err := db.Exec("UPDATE support_conversations SET status='spam' WHERE workspace_id=? AND id=?", ws, threads[0]).Error; err != nil {
 		t.Fatal(err)

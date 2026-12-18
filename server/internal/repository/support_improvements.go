@@ -8,7 +8,6 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 func improvementQueue(q *gorm.DB, alias string, filter model.SupportCoverageGapFilter) *gorm.DB {
@@ -23,6 +22,20 @@ func improvementQueue(q *gorm.DB, alias string, filter model.SupportCoverageGapF
 	}
 	if filter.ImprovementID != "" {
 		q = q.Where(alias+".id = ?", filter.ImprovementID)
+	}
+	// Shared queues depend only on the workspace decision. Personal follows
+	// and saved drafts must never hide an open improvement.
+	switch filter.ImprovementView {
+	case "needs_action":
+		return q.Where(alias+".status = ?", model.SupportCoverageGapStatusOpen)
+	case "resolved":
+		return q.Where(alias+".status = ?", model.SupportCoverageGapStatusDone)
+	case "ignored":
+		return q.Where(alias+".status = ?", model.SupportCoverageGapStatusRejected)
+	case "review", "following":
+		// Existing personal views are still available at their original URLs.
+	default:
+		return q.Where("1=0")
 	}
 	join := fmt.Sprintf("JOIN support_improvement_follows f ON f.workspace_id = %s.workspace_id AND f.gap_id = %s.id AND f.user_id = ?", alias, alias)
 	if filter.ImprovementView == "following" {
@@ -52,26 +65,4 @@ func (r *SupportCoverageRepository) SetImprovementFollow(ctx context.Context, wo
 		return gorm.ErrRecordNotFound
 	}
 	return nil
-}
-
-// ResolveImprovement keeps the review decision and the shared resolution in one transaction.
-func (r *SupportCoverageRepository) ResolveImprovement(ctx context.Context, workspaceID, userID, gapID string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var gap model.SupportCoverageGap
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id,status").Where("workspace_id = ? AND id = ?", workspaceID, gapID).First(&gap).Error; err != nil {
-			return err
-		}
-		if gap.Status != model.SupportCoverageGapStatusOpen && gap.Status != model.SupportCoverageGapStatusDone {
-			return ErrGapAlreadyClosed
-		}
-		repo := r.WithTx(tx)
-		if err := repo.SetImprovementFollow(ctx, workspaceID, userID, gapID, true, "watch"); err != nil {
-			return err
-		}
-		if gap.Status == model.SupportCoverageGapStatusDone {
-			return nil
-		}
-		resolved := true
-		return repo.UpdateGapStatus(ctx, workspaceID, gapID, model.SupportCoverageGapStatusDone, userID, &resolved)
-	})
 }

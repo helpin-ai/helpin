@@ -26,6 +26,23 @@ function extractTextFromTipTap(content: unknown): string {
   return ''
 }
 
+// A reopened improvement keeps its document history. Only work saved since
+// it returned to Needs action should prompt the team to review a current fix.
+export function currentSavedSuggestion(gap: SupportCoverageGapDetail) {
+  if (gap.recurrence_reopened) return undefined
+  const reopened = gap.status === 'open' && gap.status_changed_at
+  return gap.suggestions?.find((suggestion) => {
+    if (suggestion.status !== 'applied') return false
+    if (!reopened) return true
+    return suggestion.applied_at && Date.parse(suggestion.applied_at) > Date.parse(reopened)
+  })
+}
+
+export function hasSavedCoverageDraft(gap: SupportCoverageGapDetail) {
+  if (currentSavedSuggestion(gap)?.result_document_id) return true
+  return !!gap.result_document_id && !gap.recurrence_reopened && !(gap.status === 'open' && gap.status_changed_at)
+}
+
 export function coverageSuggestionPreview(suggestion: SupportGapSuggestion): string {
   if (!suggestion.content) return suggestion.evidence_summary || ''
   try {

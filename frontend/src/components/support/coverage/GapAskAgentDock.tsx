@@ -10,11 +10,15 @@ export function GapAskAgentDock({
   gap,
   canEdit,
   onChanged,
+  initialDraft,
+  onInitialDraftConsumed,
   fillPanel = false,
 }: {
   gap: SupportCoverageGapDetail;
   canEdit: boolean;
   onChanged: () => void;
+  initialDraft?: string;
+  onInitialDraftConsumed?: () => void;
   fillPanel?: boolean;
 }) {
   const context = useMemo(
@@ -38,12 +42,16 @@ export function GapAskAgentDock({
         showEmbeddedHeader={false}
         requiredPageContext={context}
         associatedCoverageGapId={gap.id}
+        initialDraft={initialDraft}
+        onInitialDraftConsumed={onInitialDraftConsumed}
         contextMessage={findings}
         starterSuggestions={coverageStarterSuggestions(gap)}
         readOnly={!canEdit || closed}
         readOnlyReason={
           closed
-            ? "Reopen this gap to continue the conversation."
+            ? gap.status === "rejected"
+              ? "Restore this item to continue the conversation."
+              : "Reopen this item to continue the conversation."
             : !canEdit
               ? "You can review this gap. Support edit access is needed to send messages."
               : undefined

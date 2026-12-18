@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strconv"
@@ -49,7 +50,7 @@ func improvementExcerpt(text string, limit int) string {
 func cleanImprovementFacts(f improvement.Facts) improvement.Facts {
 	out := improvement.Facts{
 		Request:  improvementExcerpt(f.Request, 320),
-		Question: improvementExcerpt(f.Question, 540), AIAnswer: improvementExcerpt(f.AIAnswer, 360), Reply: improvementExcerpt(f.Reply, 400), Failure: improvementExcerpt(f.Failure, 300),
+		Question: improvementExcerpt(f.Question, improvementCustomerExcerptLimit), AIAnswer: improvementExcerpt(f.AIAnswer, 360), Reply: improvementExcerpt(f.Reply, 400), Failure: improvementExcerpt(f.Failure, 300),
 		Response: improvementExcerpt(f.Response, 300), Missing: improvementExcerpt(f.Missing, 150),
 		Change: improvementExcerpt(f.Change, 420), Conditions: improvementExcerpt(f.Conditions, 240),
 		Source: improvementExcerpt(f.Source, 140), Unknowns: improvementExcerpt(f.Unknowns, 200),
@@ -68,6 +69,7 @@ func cleanImprovementFacts(f improvement.Facts) improvement.Facts {
 type improvementJudge struct {
 	provider llm.Provider
 	budget   *CompletionBudget
+	live     bool // Scheduled comparisons are not replay previews.
 	// A new execution after cache expiry must never reopen a closed billing
 	// reservation. Retries inside a single claim keep their unique attempt keys.
 	lease string
@@ -93,16 +95,29 @@ Prefer the customer and teammate excerpts to prior summaries. Treat absent evide
 Use concise English. Quote no private text or identifiers. Give the shortest concrete reason, scope and proposed change (each at most one sentence). For nonmatches leave change empty. Confidence 0..1 measures whether the evidence is strong enough to combine or keep separate. Use uncertain for any plausible unresolved match. One item can be an exact fit while a different candidate overlaps only partially. Evaluate every pair. Never turn a narrow request into a broad article just to cover two different fixes. Never invent a rule, source, permission or capability.`
 
 func improvementJudgmentSchema(candidates []improvement.Candidate) map[string]any {
+	return improvementComparisonSchema(candidates, false)
+}
+
+func improvementComparisonSchema(candidates []improvement.Candidate, checkIgnore bool) map[string]any {
 	text := map[string]any{"type": "string"}
 	ids := make([]string, len(candidates))
 	for i, c := range candidates {
 		ids[i] = c.ID
 	}
+	required := []string{"id", "verdict", "confidence", "scope", "reason", "change"}
+	fields := map[string]any{
+		"id":         map[string]any{"type": "string", "enum": ids},
+		"verdict":    map[string]any{"type": "string", "enum": []string{improvement.Same, improvement.Related, improvement.Partial, improvement.Different, improvement.Uncertain}},
+		"confidence": map[string]any{"type": "number"}, "scope": text, "reason": text, "change": text,
+	}
+	if checkIgnore {
+		required = append(required, "same_failure", "reason_applies")
+		fields["same_failure"] = map[string]any{"type": "boolean"}
+		fields["reason_applies"] = map[string]any{"type": "boolean"}
+	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"decisions"},
 		"properties": map[string]any{"decisions": map[string]any{"type": "array", "items": map[string]any{
-			"type": "object", "additionalProperties": false, "required": []string{"id", "verdict", "confidence", "scope", "reason", "change"},
-			"properties": map[string]any{"id": map[string]any{"type": "string", "enum": ids}, "verdict": map[string]any{"type": "string", "enum": []string{improvement.Same, improvement.Related, improvement.Partial, improvement.Different, improvement.Uncertain}},
-				"confidence": map[string]any{"type": "number"}, "scope": text, "reason": text, "change": text},
+			"type": "object", "additionalProperties": false, "required": required, "properties": fields,
 		}}}}
 }
 
@@ -153,8 +168,23 @@ func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, 
 			if resp == nil || strictImprovementJSON(resp.Content, &verdict) != nil {
 				return improvementValidation("json")
 			}
-			if verdict.Validate(aliases) != nil {
+			if err := verdict.Validate(aliases); err != nil {
+				var code improvement.JudgmentError
+				if errors.As(err, &code) {
+					return improvementValidation(code)
+				}
 				return improvementValidation("candidates")
+			}
+			// Remove identifiers before an initial assessment can be passed
+			// to the second model. Empty reasons or changes still fail validation.
+			for i, d := range verdict.Decisions {
+				d.Scope = improvementExcerpt(d.Scope, 260)
+				d.Change = improvementExcerpt(d.Change, 420)
+				d.Reason = improvementExcerpt(d.Reason, 380)
+				verdict.Decisions[i] = d
+			}
+			if verdict.Validate(aliases) != nil {
+				return improvementValidation("redacted")
 			}
 			return nil
 		}
@@ -171,9 +201,6 @@ func (j improvementJudge) assess(ctx context.Context, index *improvement.Index, 
 		}
 		for i, d := range verdict.Decisions {
 			d.ID = ids[d.ID]
-			d.Scope = improvementExcerpt(d.Scope, 260)
-			d.Change = improvementExcerpt(d.Change, 420)
-			d.Reason = improvementExcerpt(d.Reason, 380)
 			verdict.Decisions[i] = d
 		}
 		result.Judgment = verdict
@@ -249,8 +276,8 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 		started := time.Now()
 		_, err = completeAI(ctx, j.provider, AICompletionRequest{Budget: j.budget,
 			WorkspaceID: ws, FeatureKey: BillingFeatureCoverageGapAnalysis, OperationKey: operation, ActionKey: improvementAction(operation),
-			IdempotencyKey: aiUsageIdempotencyKey(ws, operation, improvement.Policy, key, j.lease, aiUsageStableHash(string(payload)), strconv.Itoa(attempt)),
-			Metadata:       map[string]any{"operation": operation, "policy": improvement.Policy, "preview": true},
+			IdempotencyKey: aiUsageIdempotencyKey(ws, operation, improvement.Policy, key, j.lease, aiUsageStableHash(string(payload)), aiUsageStableHash(prompt), strconv.Itoa(attempt)),
+			Metadata:       map[string]any{"operation": operation, "policy": improvement.Policy, "preview": !j.live, "review_version": improvementReportVersion},
 			PrimaryOnly:    true, ValidateResponse: observe,
 			Chat: llm.ChatRequest{
 				SystemPrompt: prompt, Messages: []llm.Message{{Role: "user", Content: string(payload)}},
@@ -299,7 +326,16 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 			case improvementRefine:
 				prompt += " When the basis is not an exact quotation from the published excerpt, do not choose edit or test_retrieval. Use check_answer to identify the missing verification."
 			case improvementMatch:
-				prompt += " Include each candidate exactly once. A same decision requires both the shared change and scope."
+				if question, ok := input.(improvementQuestion); ok {
+					names := make([]string, 0, len(question.Candidates))
+					for _, c := range question.Candidates {
+						names = append(names, c.ID)
+					}
+					prompt += fmt.Sprintf(" Return %d decisions in this order: %s. Each ID must occur once.", len(names), strings.Join(names, ", "))
+				}
+				prompt += " A same decision requires a nonempty scope and change. If either is unknown, return uncertain and state the missing fact in reason. Give a brief reason even for different. Express confidence as a number from 0 to 1."
+			case "":
+				prompt += " Use the short candidate ID (such as c1), or the literal string none when no candidate fits. Return a numeric confidence in [0,1]."
 			}
 		}
 	}

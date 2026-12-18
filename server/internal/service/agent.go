@@ -4646,7 +4646,7 @@ func supportCoverageGapAgentInstructions(detail *model.SupportCoverageGapDetail)
 		"- Prefer improving linked docs for weak or conflicting gaps; avoid creating duplicate articles.",
 		"- For missing docs, write the right document type and place it in the appropriate collection or propose where it belongs.",
 		"- For needs_review gaps, summarize the ambiguity and ask for clarification or create a review checkpoint before drafting.",
-		"- Finish every run by calling complete_support_coverage_gap with the disposition: resolved for a verified fix, review_ready for a durable draft or proposal, routed for a completed non-doc investigation, or blocked when required source access is unavailable.",
+		"- Finish every run by calling complete_support_coverage_gap with the disposition: review_ready for a durable draft or proposal, routed for a completed non-doc investigation, or blocked when required source access is unavailable. Use resolved only for a verified fix outside an Ask Agent delegation.",
 	}, "\n")
 }
 

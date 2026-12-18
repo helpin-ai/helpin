@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -24,6 +25,7 @@ import (
 
 var errCoverageNoPublicSegment = errors.New("coverage conversation has no public segment")
 var errCoverageLLMContract = errors.New("coverage analyzer response violates the actionable finding contract")
+var errCoverageUntracked = errors.New("coverage conversation has no durable attempt")
 
 const (
 	coverageAnalysisMaxMessages     = 80
@@ -276,73 +278,13 @@ func (s *SupportCoverageDailyAnalyzer) EnsureDailyAnalysis(ctx context.Context) 
 	return nil
 }
 
-func (s *SupportCoverageDailyAnalyzer) ListWorkspacesForDailyAnalysis(ctx context.Context) ([]string, error) {
-	if s == nil {
-		return nil, nil
-	}
-	var candidateWorkspaces []string
-	if s.conversationRepo != nil {
-		windowEnd := time.Now().UTC().Add(-coverageAnalysisSettleDelay)
-		windowStart := windowEnd.Add(-coverageAnalysisBootstrapWindow)
-		var err error
-		candidateWorkspaces, err = s.conversationRepo.ListWorkspacesForCoverageAnalysisCandidates(ctx, windowStart, windowEnd, coverageAnalysisWorkspaceLimit)
-		if err != nil {
-			return nil, err
-		}
-	}
-	var queuedWorkspaces []string
-	if s.coverageV2Repo != nil {
-		var err error
-		queuedWorkspaces, err = s.coverageV2Repo.ListQueuedWorkspaces(ctx, coverageAnalysisWorkspaceLimit)
-		if err != nil {
-			return nil, err
-		}
-	}
-	merged := mergeCoverageWorkspaceIDs(candidateWorkspaces, queuedWorkspaces, coverageAnalysisWorkspaceLimit)
-	if s.rolloutPolicy == nil {
-		return merged, nil
-	}
-	filtered := make([]string, 0, len(merged))
-	for _, workspaceID := range merged {
-		if s.rolloutPolicy.CaptureEnabled(workspaceID) {
-			filtered = append(filtered, workspaceID)
-		}
-	}
-	return filtered, nil
-}
-
-func mergeCoverageWorkspaceIDs(primary, queued []string, limit int) []string {
-	if limit <= 0 {
-		return nil
-	}
-	merged := make([]string, 0, min(limit, len(primary)+len(queued)))
-	seen := make(map[string]struct{}, len(primary)+len(queued))
-	for _, group := range [][]string{primary, queued} {
-		for _, workspaceID := range group {
-			workspaceID = strings.TrimSpace(workspaceID)
-			if workspaceID == "" {
-				continue
-			}
-			if _, exists := seen[workspaceID]; exists {
-				continue
-			}
-			seen[workspaceID] = struct{}{}
-			merged = append(merged, workspaceID)
-			if len(merged) == limit {
-				return merged
-			}
-		}
-	}
-	return merged
-}
-
-func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx context.Context, workspaceID string) error {
+func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx context.Context, workspaceID string, due time.Time) error {
 	if s.coverageV2Repo == nil {
 		return nil
 	}
 	owner := fmt.Sprintf("coverage-reconcile:%s:%d", workspaceID, time.Now().UTC().UnixNano())
 	for {
-		attempts, err := s.coverageV2Repo.ClaimAttemptsForWorkspace(ctx, workspaceID, owner, time.Now().UTC(), 15*time.Minute, coverageAnalysisCandidatePageSize)
+		attempts, err := s.coverageV2Repo.ClaimAttemptsForWorkspace(ctx, workspaceID, owner, due, 15*time.Minute, coverageAnalysisCandidatePageSize)
 		if err != nil {
 			return err
 		}
@@ -371,7 +313,7 @@ func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx conte
 					s.completeCoverageV2Attempt(ctx, &attempt, owner)
 					return
 				}
-				if _, analyzeErr := s.runConversationCoverageAnalysis(ctx, workspaceID, attempt.BatchID, attempt.BatchID, *conversation, &attempt); analyzeErr != nil {
+				if _, analyzeErr := s.runConversationCoverageAnalysis(ctx, workspaceID, attempt.BatchID, attempt.BatchID, *conversation, &attempt, due); analyzeErr != nil {
 					slog.WarnContext(ctx, "queued coverage analysis failed", "workspace_id", workspaceID, "attempt_id", attempt.ID, "failure_class", coverageAnalysisFailureClass(analyzeErr))
 				}
 			}()
@@ -432,11 +374,12 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	if s.rolloutPolicy != nil && !s.rolloutPolicy.CaptureEnabled(workspaceID) {
 		return nil
 	}
+	due := time.Now().UTC()
 	// A manual reassessment selects failed sources itself and gives them a
 	// fresh request identity. Do not first retry the same work under the old
 	// request and budget, then analyze it again in the new batch.
 	if coverageReanalysisRequest(ctx) == "" {
-		if err := s.reconcileQueuedCoverageAttempts(ctx, workspaceID); err != nil {
+		if err := s.reconcileQueuedCoverageAttempts(ctx, workspaceID, due); err != nil {
 			return err
 		}
 	}
@@ -459,6 +402,10 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 		cursorStart = lastCursor.UTC().Add(-coverageAnalysisOverlap)
 	} else if cursorStart.IsZero() {
 		cursorStart = cursorEnd.Add(-coverageAnalysisBootstrapWindow)
+	} else if coverageReanalysisRequest(ctx) == "" {
+		// A workspace's first scheduled run has no cursor. Shift both ends
+		// by the settle delay so it includes the previous run's quiet period.
+		cursorStart = cursorStart.Add(-coverageAnalysisSettleDelay)
 	}
 	if !cursorStart.Before(cursorEnd) {
 		return nil
@@ -500,6 +447,15 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	var gapCountMu sync.Mutex
 	var itemErrors []error
 	var itemErrorsMu sync.Mutex
+	failRun := func(class string, cause error) error {
+		s.markCoverageAnalysisRunFailed(ctx, run.ID, cause)
+		if v2BatchID != "" {
+			batchErr := s.coverageV2Repo.CompleteBatch(ctx, v2BatchID, model.CoverageBatchFailed, conversationCount,
+				conversationCount-len(itemErrors), len(itemErrors), 0, class, "Workspace analysis could not finish.")
+			return errors.Join(cause, batchErr)
+		}
+		return cause
+	}
 	var candidateCursor *repository.CoverageAnalysisCandidateCursor
 	listCandidates := s.conversationRepo.ListCoverageAnalysisCandidatesPage
 	if coverageReanalysisRequest(ctx) != "" && s.coverageV2Repo != nil {
@@ -508,10 +464,10 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	for {
 		conversations, nextCursor, pageErr := listCandidates(ctx, workspaceID, cursorStart, cursorEnd, coverageAnalysisOpenQuietPeriod, candidateCursor, coverageAnalysisCandidatePageSize)
 		if pageErr != nil {
-			s.markCoverageAnalysisRunFailed(ctx, run.ID, pageErr)
-			return pageErr
+			return failRun(model.CoverageFailureCandidateQuery, pageErr)
 		}
 		conversationCount += len(conversations)
+		pageErrorStart := len(itemErrors)
 		var page sync.WaitGroup
 		semaphore := make(chan struct{}, coverageAnalysisConversationConcurrency)
 		for _, conversation := range conversations {
@@ -521,7 +477,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 				defer page.Done()
 				semaphore <- struct{}{}
 				defer func() { <-semaphore }()
-				gapCreated, itemErr := s.runConversationCoverageAnalysis(ctx, workspaceID, run.ID, v2BatchID, conversation, nil)
+				gapCreated, itemErr := s.runConversationCoverageAnalysis(ctx, workspaceID, run.ID, v2BatchID, conversation, nil, due)
 				if itemErr != nil {
 					itemErrorsMu.Lock()
 					itemErrors = append(itemErrors, fmt.Errorf("conversation %s: %w", conversation.ID, itemErr))
@@ -536,6 +492,14 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 			}()
 		}
 		page.Wait()
+		// A read or insert can fail before a retry record exists. Do not
+		// advance the cursor past that source. Completed work is idempotent
+		// when Temporal replays this window.
+		for _, cause := range itemErrors[pageErrorStart:] {
+			if errors.Is(cause, errCoverageUntracked) {
+				return failRun(model.CoverageFailurePersistence, cause)
+			}
+		}
 		if nextCursor == nil {
 			break
 		}
@@ -545,8 +509,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	// attempts in earlier runs.
 	materialized, err := s.materializePendingFindings(ctx, workspaceID)
 	if err != nil {
-		s.markCoverageAnalysisRunFailed(ctx, run.ID, err)
-		return err
+		return failRun(model.CoverageFailurePersistence, err)
 	}
 	if materialized != nil && gapCount == 0 {
 		gapCount = materialized.FindingsScanned
@@ -555,7 +518,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	// recorded attempt that the next run retries. Failing the run would retry
 	// every conversation and hold the cursor back.
 	if err := s.analysisRepo.CompleteRun(ctx, run.ID, conversationCount, gapCount); err != nil {
-		return err
+		return failRun(model.CoverageFailurePersistence, err)
 	}
 	s.checkDuplicatesAfterRun(ctx, workspaceID, materialized)
 	if s.coverageV2Repo == nil || v2BatchID == "" {
@@ -578,25 +541,38 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageAnalysisRunFailed(ctx context
 	}
 }
 
-func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx context.Context, workspaceID, runID, v2BatchID string, conversation model.SupportConversation, claimedAttempt *model.CoverageAnalysisAttempt) (bool, error) {
+func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx context.Context, workspaceID, runID, v2BatchID string, conversation model.SupportConversation, claimedAttempt *model.CoverageAnalysisAttempt, due time.Time) (created bool, analysisErr error) {
 	if claimedAttempt != nil {
 		if _, requestID, ok := strings.Cut(claimedAttempt.AnalyzerVersion, ":reanalysis:"); ok {
 			ctx = withCoverageReanalysis(ctx, requestID)
 		}
 	}
 	v2Attempt := claimedAttempt
-	attemptOwner := runID
+	var attemptOwner string
 	if claimedAttempt != nil {
 		attemptOwner = claimedAttempt.LeaseOwner
 	}
+	// Every error after acquiring a lease must release it and consume exactly
+	// one failure. Otherwise a storage or retrieval fault can retry forever.
+	failureClass := model.CoverageFailurePersistence
+	defer func() {
+		if analysisErr == nil || v2BatchID == "" {
+			return
+		}
+		if v2Attempt == nil {
+			analysisErr = fmt.Errorf("%w: %w", errCoverageUntracked, analysisErr)
+			return
+		}
+		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner == attemptOwner {
+			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, failureClass, analysisErr)
+		}
+	}()
 	messages, err := s.messageRepo.ListByConversation(ctx, workspaceID, conversation.ID, true)
 	if err != nil {
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
 		return false, err
 	}
 	traces, err := s.analysisRepo.ListRetrievalTracesByConversation(ctx, workspaceID, conversation.ID)
 	if err != nil {
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
 		return false, err
 	}
 	input, err := BuildCoverageConversationAnalysisInput(conversation, messages, traces)
@@ -605,22 +581,22 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
 			return false, nil
 		}
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailureCandidateQuery, err)
+		failureClass = model.CoverageFailureCandidateQuery
 		return false, err
 	}
 	if len(input.AIReportedMissingData) > 0 {
 		input.ConnectedTools = s.coverageConnectedTools(ctx, workspaceID)
 	}
 	if v2Attempt == nil && s.coverageV2Repo != nil && v2BatchID != "" {
+		// Redeliveries of the same workspace window reuse runID. A lease
+		// belongs to one delivery, even when both workers see that same run.
+		attemptOwner = uuid.NewString()
 		logicalWorkKey := aiUsageIdempotencyKey(workspaceID, "coverage_work", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1")
-		v2Attempt, err = s.coverageV2Repo.StartAnalysisAttempt(ctx, v2BatchID, workspaceID, logicalWorkKey, "conversation", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1", runID, 15*time.Minute)
+		v2Attempt, err = s.coverageV2Repo.StartAnalysisAttempt(ctx, v2BatchID, workspaceID, logicalWorkKey, "conversation", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1", attemptOwner, due, 15*time.Minute)
 		if err != nil {
 			return false, err
 		}
-		if v2Attempt.Status == model.CoverageAttemptSucceeded {
-			return false, nil
-		}
-		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner != runID {
+		if v2Attempt.Status != model.CoverageAttemptLeased || v2Attempt.LeaseOwner != attemptOwner {
 			return false, nil
 		}
 	}
@@ -658,7 +634,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 
 	result, raw, err := s.AnalyzeConversation(ctx, input)
 	if err != nil {
-		analysisErr := err.Error()
+		message := err.Error()
 		recordErr := s.recordCoverageConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
 			WorkspaceID:     workspaceID,
 			RunID:           runID,
@@ -666,16 +642,13 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			Status:          model.SupportCoverageConversationAnalysisStatusFailed,
 			TranscriptHash:  input.TranscriptHash,
 			AnalyzerVersion: coverageAnalyzerVersion,
-			ErrorMessage:    &analysisErr,
+			ErrorMessage:    &message,
 			RawOutput:       []byte("{}"),
 		})
-		if v2Attempt != nil {
-			failureClass := coverageAnalysisFailureClass(err)
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, failureClass, err)
-		}
 		if recordErr != nil {
 			return false, recordErr
 		}
+		failureClass = coverageAnalysisFailureClass(err)
 		return false, err
 	}
 	if result == nil {
@@ -703,6 +676,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap && (result.ShouldRunRetrieval || coverageReanalysisRequest(ctx) != "") {
 		currentMatches, err := s.matchCurrentKnowledgeForAnalysis(ctx, workspaceID, *result)
 		if err != nil {
+			failureClass = model.CoverageFailureKnowledgeRetrieval
 			return false, err
 		}
 		if len(currentMatches) > 0 {
@@ -796,7 +770,6 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	}
 	if result.HasGap && v2Attempt != nil {
 		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
 			return false, err
 		}
 	}
@@ -805,11 +778,15 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 }
 
 func coverageAnalysisFailureClass(err error) string {
-	if errors.Is(err, errCoverageLLMContract) {
+	if errors.Is(err, model.ErrPricingConfigurationMissing) || errors.Is(err, model.ErrModelUnavailableUnderPricing) ||
+		strings.Contains(strings.ToLower(err.Error()), "not configured") {
+		return model.CoverageFailureConfiguration
+	}
+	if errors.Is(err, errCoverageLLMContract) || errors.Is(err, errIncompleteAICompletion) {
 		return model.CoverageFailureLLMContract
 	}
-	if strings.Contains(strings.ToLower(err.Error()), "not configured") {
-		return model.CoverageFailureConfiguration
+	if errors.Is(err, model.ErrAIAllowanceExhausted) || errors.Is(err, model.ErrExecutionStoppedBeforeAllowance) {
+		return model.CoverageFailureLLMPreflight
 	}
 	return model.CoverageFailureLLMProvider
 }
@@ -1158,9 +1135,20 @@ func decodeCoverageAnalysisResponse(response *llm.ChatResponse, classification *
 	return &result, nil
 }
 
+var specificCoverageKinds = map[string]string{
+	model.SupportCoverageGapCategoryIncorrectKnowledge: "content",
+	model.SupportCoverageGapCategoryOutdatedKnowledge:  "content",
+	model.SupportCoverageGapCategoryIncorrectData:      "data",
+	model.SupportCoverageGapCategoryActionFailed:       "action",
+	model.SupportCoverageGapCategoryBug:                "action",
+}
+
 func validateActionableCoverageResult(result CoverageConversationAnalysisResult) error {
 	if !result.HasGap {
 		return nil
+	}
+	if expected := specificCoverageKinds[result.GapCategory]; expected != "" && result.GapKind != expected {
+		return fmt.Errorf("gap category %s requires gap kind %s", result.GapCategory, expected)
 	}
 	if result.CustomerNeed == "" {
 		return fmt.Errorf("customer_need is required")
@@ -1535,6 +1523,8 @@ Prefer knowledge/content gaps only when customer-facing knowledge could reasonab
 
 ` + coverageMissingDataInstruction + `
 
+Use specific categories only when supported by the evidence. For gap_kind=content distinguish an incorrect statement (incorrect_knowledge) from once-valid guidance invalidated by a change (outdated_knowledge). Use conflict if sources disagree and the truth is unclear. For gap_kind=data use incorrect_data only if AI misinterpreted available account data. For gap_kind=action distinguish an existing AI operation that failed (action_failed) from a missing capability (action). Use bug with gap_kind=action only for a confirmed product malfunction requiring a product fix. A complaint, a failed AI call or a linked task alone cannot establish a bug.
+
 Recommend multiple fixes when one surface alone will not reduce repeated human intervention. Limit to 3 fixes. Mark exactly one fix as primary unless two fixes are equally necessary.
 
 Recommend website/content changes for prospect, sales, pricing, migration, integration, security, comparison, or pre-purchase questions. Recommend docs changes for setup, usage, troubleshooting, and post-signup workflows.
@@ -1576,7 +1566,7 @@ func coverageConversationAnalysisJSONSchema() map[string]any {
 			"classification_reason": map[string]any{"type": "string"},
 			"has_gap":               map[string]any{"type": "boolean"},
 			"gap_kind":              map[string]any{"type": "string", "enum": []string{"", "content", "data", "action", "policy"}},
-			"gap_category":          map[string]any{"type": "string", "enum": []string{"", model.SupportCoverageGapCategoryKnowledge, model.SupportCoverageGapCategoryStructure, model.SupportCoverageGapCategoryConflict, model.SupportCoverageGapCategoryContext, model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryWorkflow, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryEvaluation, model.SupportCoverageGapCategoryUnknown}},
+			"gap_category":          map[string]any{"type": "string", "enum": []string{"", model.SupportCoverageGapCategoryKnowledge, model.SupportCoverageGapCategoryIncorrectKnowledge, model.SupportCoverageGapCategoryOutdatedKnowledge, model.SupportCoverageGapCategoryIncorrectData, model.SupportCoverageGapCategoryActionFailed, model.SupportCoverageGapCategoryBug, model.SupportCoverageGapCategoryStructure, model.SupportCoverageGapCategoryConflict, model.SupportCoverageGapCategoryContext, model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryWorkflow, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryEvaluation, model.SupportCoverageGapCategoryUnknown}},
 			"canonical_title":       map[string]any{"type": "string"},
 			"customer_need":         map[string]any{"type": "string"},
 			"ai_failure":            map[string]any{"type": "string"},

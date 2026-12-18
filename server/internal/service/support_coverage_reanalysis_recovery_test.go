@@ -2,15 +2,19 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
-func TestCoverageReanalysisRecoversTerminalFailureOutsideTheWindow(t *testing.T) {
+func setupCoverageRecoveryDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	db := setupCoverageFindingUpsertTestDB(t)
 	for _, statement := range []string{
 		`CREATE TABLE support_coverage_analysis_runs (id TEXT PRIMARY KEY,workspace_id TEXT,window_start DATETIME,window_end DATETIME,cursor_started_at DATETIME,cursor_ended_at DATETIME,analyzer_version TEXT,status TEXT,conversation_cnt INTEGER,gap_count INTEGER,error_message TEXT,metadata TEXT,started_at DATETIME,completed_at DATETIME,created_at DATETIME,updated_at DATETIME)`,
@@ -24,6 +28,91 @@ func TestCoverageReanalysisRecoversTerminalFailureOutsideTheWindow(t *testing.T)
 			t.Fatal(err)
 		}
 	}
+	return db
+}
+
+func TestCoverageRunCannotAdvancePastUndurableAttempt(t *testing.T) {
+	db := setupCoverageRecoveryDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	at := now.Add(-time.Hour)
+	if err := db.Exec(`INSERT INTO support_conversations VALUES ('one','ws','Contact details','resolved',?,?,?)`, at, at, at).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at) VALUES ('msg','ws','one','customer','reply','How can I change my contact details?',?)`, at).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`CREATE TRIGGER reject_attempt BEFORE INSERT ON coverage_analysis_attempts BEGIN SELECT RAISE(FAIL, 'storage unavailable'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewSupportCoverageAnalysisRepository(db)
+	v2 := repository.NewCoverageV2Repository(db)
+	provider := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{{Content: `{"conversation_type":"support_query","has_gap":false}`}}}
+	analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "").
+		SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repo).
+		SetCoverageV2Repository(v2).
+		SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db))
+	run := func() error { return analyzer.RunWorkspaceDailyAnalysis(ctx, "ws", now.Add(-12*time.Hour), now) }
+	if err := run(); !errors.Is(err, errCoverageUntracked) || len(provider.requests) != 0 {
+		t.Fatalf("run without durable work: %v, calls=%d", err, len(provider.requests))
+	}
+	if cursor, err := repo.LastSuccessfulCursor(ctx, "ws", coverageAnalyzerVersion); err != nil || cursor != nil {
+		t.Fatalf("advanced past unstored attempt: %v, %v", cursor, err)
+	}
+	if batch, err := v2.LatestBatch(ctx, "ws"); err != nil || batch == nil || batch.Status != model.CoverageBatchFailed {
+		t.Fatalf("failed batch still appears active: %+v, %v", batch, err)
+	}
+	if err := db.Exec("DROP TRIGGER reject_attempt").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil || len(provider.requests) != 1 {
+		t.Fatalf("recovered window: %v, calls=%d", err, len(provider.requests))
+	}
+	if cursor, err := repo.LastSuccessfulCursor(ctx, "ws", coverageAnalyzerVersion); err != nil || cursor == nil || !cursor.Equal(now.Add(-coverageAnalysisSettleDelay)) {
+		t.Fatalf("recovered cursor: %v, %v", cursor, err)
+	}
+}
+
+func TestCoverageRedeliveryCannotUseALiveLeaseForTheSameRun(t *testing.T) {
+	db := setupCoverageRecoveryDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	conversation := model.SupportConversation{ID: "one", WorkspaceID: "ws", Status: "resolved", UpdatedAt: now.Add(-time.Hour)}
+	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at) VALUES ('msg','ws','one','customer','reply','How can I change my contact details?',?)`, conversation.UpdatedAt).Error; err != nil {
+		t.Fatal(err)
+	}
+	messages := repository.NewSupportMessageRepository(db)
+	list, err := messages.ListByConversation(ctx, "ws", "one", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := BuildCoverageConversationAnalysisInput(conversation, list, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := repository.NewCoverageV2Repository(db)
+	key := aiUsageIdempotencyKey("ws", "coverage_work", "one", input.SegmentID, input.TranscriptHash, coverageAnalyzerVersion, "v1")
+	// The prior worker owns the lease under the shared run ID, as it
+	// would during a rolling upgrade.
+	prior, err := v2.StartAnalysisAttempt(ctx, "batch", "ws", key, "conversation", "one", input.SegmentID, input.TranscriptHash, coverageAnalyzerVersion, "v1", "same-run", now, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &scriptedSupportPlannerLLM{}
+	analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "").
+		SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repository.NewSupportCoverageAnalysisRepository(db)).
+		SetCoverageV2Repository(v2).
+		SetConversationRepositories(repository.NewSupportConversationRepository(db), messages)
+	if _, err := analyzer.runConversationCoverageAnalysis(ctx, "ws", "same-run", "batch", conversation, nil, now); err != nil || len(provider.requests) != 0 {
+		t.Fatalf("redelivery attempted to run active work: %v, calls=%d", err, len(provider.requests))
+	}
+	if err := v2.CompleteAttempt(ctx, prior.ID, "same-run", time.Now().UTC()); err != nil {
+		t.Fatalf("original worker lost ownership: %v", err)
+	}
+}
+
+func TestCoverageReanalysisRecoversTerminalFailureOutsideTheWindow(t *testing.T) {
+	db := setupCoverageRecoveryDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
 	old := now.Add(-60 * 24 * time.Hour)

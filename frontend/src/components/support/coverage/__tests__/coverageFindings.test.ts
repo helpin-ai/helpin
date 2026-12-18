@@ -49,6 +49,18 @@ describe("coverage next action", () => {
       coverageStarterSuggestions(saved).map((item) => item.label),
     ).not.toContain("Prepare a fix");
   });
+  it("uses only the current saved fix for a reopened issue", () => {
+    const reopened = {
+      ...gap,
+      status_changed_at: "2026-10-12T10:00:00Z",
+      suggestions: [{
+        status: "applied", result_document_id: "doc-1", applied_at: "2026-10-11T12:00:00Z",
+      }],
+    } as SupportCoverageGapDetail;
+    expect(coverageNextStep(reopened)).toBe("Prepare guidance.");
+    reopened.suggestions[0].applied_at = "2026-10-12T12:00:00Z";
+    expect(coverageNextStep(reopened)).toContain("verify");
+  });
 });
 
 describe("saved coverage findings", () => {
