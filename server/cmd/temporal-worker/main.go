@@ -690,7 +690,7 @@ func main() {
 		}
 		jevProvider = client
 	}
-	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, strings.Split(cfg.JevWorkspaceIDs, ","))
+	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, cfg.JevContextBudgets, strings.Split(cfg.JevWorkspaceIDs, ","))
 	if err != nil {
 		fatalWithSentry("configure product decisions", err)
 	}

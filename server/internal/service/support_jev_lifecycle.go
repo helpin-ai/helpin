@@ -43,8 +43,9 @@ func supportJevLifecycleState(workspace, conversation, sourceID string, history 
 		}
 		turns = append(turns, turn{ID: m.ID, Role: m.SenderType, Content: m.Content})
 	}
-	state, err := json.Marshal(turns)
-	return string(state), err == nil && len(state) <= 15000
+	encoded, err := json.Marshal(turns)
+	state := string(encoded)
+	return state, err == nil && decision.FitsState(state, decision.MaxQuestionTokens)
 }
 
 func supportJevHandoffQuestion() decision.Question {

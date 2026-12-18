@@ -21,6 +21,7 @@ import (
 
 // SupportJevConfig controls support decisions independently. Empty modes mean primary.
 type SupportJevConfig struct {
+	ContextBudgets    decision.ContextBudgets
 	RoutingMode       string
 	TagsMode          string
 	PriorityMode      string
@@ -113,6 +114,10 @@ func (s *SupportJevService) evaluate(ctx context.Context, workspace, conversatio
 		}
 	}()
 	if !s.enabled(workspace) {
+		return nil, nil
+	}
+	if err := decision.ValidateInput(state, questions, s.config.ContextBudgets.Tokens(operation)); err != nil {
+		outcome = "input_limit"
 		return nil, nil
 	}
 	encoded, err := json.Marshal(struct {
@@ -220,7 +225,7 @@ func (s *SupportJevService) route(ctx context.Context, workspace, conversation, 
 		return nil, false, nil
 	}
 	choices, _ := decisionChoices(options)
-	if len(choices) < 2 || len(choices) > 255 || len(input) > 16000 {
+	if len(choices) < 2 || len(choices) > 255 {
 		return nil, false, nil
 	}
 	criteria := map[string]string{}
@@ -268,7 +273,7 @@ func (s *SupportJevService) assessCustomerReply(ctx context.Context, workspace, 
 	if len(candidates) == 0 && !askPriority {
 		return out, nil
 	}
-	state := supportJevTagState(message, history)
+	state := s.tagState(message, history)
 	if state == "" {
 		return out, nil
 	}
@@ -329,8 +334,10 @@ func (s *SupportJevService) tagCandidates(ctx context.Context, workspace, conver
 	return candidates, nil
 }
 
-// supportJevTagState excludes internal notes, names and reference labels.
-func supportJevTagState(message *model.SupportMessage, history []model.SupportMessage) string {
+// tagState keeps the newest complete public replies within the shared tag
+// and priority budget. Never classify an older reply in place of the newest.
+func (s *SupportJevService) tagState(message *model.SupportMessage, history []model.SupportMessage) string {
+	budget := s.config.ContextBudgets.Tokens("tagging")
 	history = append([]model.SupportMessage(nil), history...)
 	sort.SliceStable(history, func(i, j int) bool {
 		if history[i].CreatedAt.Equal(history[j].CreatedAt) {
@@ -349,14 +356,19 @@ func supportJevTagState(message *model.SupportMessage, history []model.SupportMe
 		if text == "" {
 			continue
 		}
-		if size+len(text) > 15000 {
-			if len(parts) == 0 {
-				return ""
-			}
+		if len(text) > 3*budget {
 			break
 		}
-		parts = append(parts, m.SenderType+": "+text)
-		size += len(text) + 20
+		line := m.SenderType + ": " + text
+		cost := decision.EstimateTokens(line)
+		if len(parts) > 0 {
+			cost++ // newline between replies
+		}
+		if size+cost > budget {
+			break
+		}
+		parts = append(parts, line)
+		size += cost
 	}
 	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
 		parts[i], parts[j] = parts[j], parts[i]

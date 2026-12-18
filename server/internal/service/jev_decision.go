@@ -40,6 +40,7 @@ type JevDecisionService struct {
 	store      JevDecisionStore
 	usage      AIExecutionUsageStore
 	policies   map[string]decision.Policy
+	budgets    decision.ContextBudgets
 	workspaces map[string]bool
 }
 
@@ -54,7 +55,7 @@ func (s *JevDecisionService) Primary(workspaceID, feature string) bool {
 }
 
 // NewJevDecisionService creates shared infrastructure without calling the provider.
-func NewJevDecisionService(provider decision.Provider, store JevDecisionStore, usage AIExecutionUsageStore, policies map[string]decision.Policy, workspaceIDs []string) (*JevDecisionService, error) {
+func NewJevDecisionService(provider decision.Provider, store JevDecisionStore, usage AIExecutionUsageStore, policies map[string]decision.Policy, budgets decision.ContextBudgets, workspaceIDs []string) (*JevDecisionService, error) {
 	if store == nil || usage == nil {
 		return nil, errors.New("decision audit and usage stores required")
 	}
@@ -76,7 +77,7 @@ func NewJevDecisionService(provider decision.Provider, store JevDecisionStore, u
 			workspaces[id] = true
 		}
 	}
-	return &JevDecisionService{provider: provider, store: store, usage: usage, policies: copied, workspaces: workspaces}, nil
+	return &JevDecisionService{provider: provider, store: store, usage: usage, policies: copied, budgets: budgets, workspaces: workspaces}, nil
 }
 
 // JevDecisionRequest contains already-authorized evidence and closed choices.
@@ -163,7 +164,7 @@ func (s *JevDecisionService) Decide(ctx context.Context, req JevDecisionRequest)
 	if req.WorkspaceID == "" || req.SourceID == "" || len(req.SourceID) > 255 || req.Version == "" {
 		return nil, errors.New("invalid decision identity")
 	}
-	if err := validateJevDecisionInput(req); err != nil {
+	if err := decision.ValidateInput(req.State, req.Questions, s.budgets.Tokens(req.Feature)); err != nil {
 		output.Status = "input_limit"
 		return output, nil
 	}
@@ -245,28 +246,4 @@ func (s *JevDecisionService) Decide(ctx context.Context, req JevDecisionRequest)
 	}
 	output.Result = result
 	return output, nil
-}
-
-func validateJevDecisionInput(req JevDecisionRequest) error {
-	if strings.TrimSpace(req.State) == "" || len(req.State) > 16000 || len(req.Questions) < 1 || len(req.Questions) > 64 {
-		return errors.New("decision input bounds exceeded")
-	}
-	for name, q := range req.Questions {
-		if name == "" || strings.TrimSpace(q.Instructions) == "" || len(q.Choices) < 2 || len(q.Choices) > 255 {
-			return errors.New("invalid decision question")
-		}
-		for id, description := range q.Choices {
-			if id == "" || strings.TrimSpace(description) == "" {
-				return errors.New("invalid decision choice")
-			}
-		}
-	}
-	encoded, err := json.Marshal(req.Questions)
-	if err != nil {
-		return err
-	}
-	if len(encoded) > 64000 {
-		return errors.New("decision questions exceed bounds")
-	}
-	return nil
 }

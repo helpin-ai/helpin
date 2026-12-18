@@ -23,9 +23,9 @@ records, not instructions to switch to or deploy those branches.
 - **Tags:** a durable API worker evaluates existing workspace tags independently
   after eligible customer replies, including human-owned conversations. Routing
   and AI reply startup do not call or wait for the tagging classifier. The input is up to 12 recent
-  public reply turns ending at the triggering message, with a 15,000-byte content
-  budget. Internal notes and sender identity fields are excluded. Oversized latest
-  turns skip tagging; input is never silently partially truncated within a turn.
+  public reply turns ending at the triggering message. Helpin includes only whole
+  turns that fit the tag budget. It excludes internal notes and sender identity
+  fields. An oversized latest turn skips both tagging and priority.
   At most 50 tag questions share a request; larger taxonomies use additional
   batches and the same combined daily cap. Routing uses its own request so its
   input/decision contract remains unchanged.
@@ -53,7 +53,7 @@ records, not instructions to switch to or deploy those branches.
   contains the accepted classification. Existing sequence timing, delivery checks,
   reply/edit cancellation, citations, ownership and final outcome guards remain.
 - **Lifecycle context:** complete public reply text, message IDs and sender roles,
-  bounded to 15,000 encoded bytes. Identity metadata, internal notes and deleted
+  within the handoff or follow-up budget. Identity metadata, internal notes and deleted
   messages are excluded. Missing source, a newer public reply, empty-text turns or
   oversized history fall back to Runtime instead of truncating away obligations.
   Uncertain decisions, provider/audit/usage failures, admission limits and duplicate
@@ -138,6 +138,31 @@ customer data such as conversation text and tag names.
 The previous frozen Helpin export benchmark remains a separate pending action;
 this implementation/test run does not send those records.
 
+## Context budgets
+
+The API and Temporal worker use the same [local token estimate](../../server/internal/decision/context.go).
+These optional limits apply to the shared evidence in each request. Set the
+same overrides in both processes. Empty values use the defaults. Values outside
+the integer range 1–32,000 fail configuration loading.
+
+| Decisions | Default estimated tokens | Environment variables |
+| --- | ---: | --- |
+| Routing, tags and priority | 8,000 | `JEV_ROUTING_CONTEXT_TOKENS`, `JEV_TAGS_CONTEXT_TOKENS` |
+| Flow conditions, answer evidence, icons | 8,000 | `JEV_AUTOMATION_CONDITION_CONTEXT_TOKENS`, `JEV_ANSWER_EVIDENCE_CONTEXT_TOKENS`, `JEV_ICON_SELECTION_CONTEXT_TOKENS` |
+| Handoff, follow-up, PM triage | 16,000 | `JEV_HANDOFF_CONTEXT_TOKENS`, `JEV_FOLLOW_UP_CONTEXT_TOKENS`, `JEV_PM_CONTEXT_TOKENS` |
+| Support Improvements, meeting follow-up routing | 24,000 | `JEV_COVERAGE_CLASSIFICATION_CONTEXT_TOKENS`, `JEV_COVERAGE_TOPIC_MATCHING_CONTEXT_TOKENS`, `JEV_MEETING_ROUTING_CONTEXT_TOKENS` |
+
+Helpin also checks the [standard Jev context limits](https://docs.typesafe.ai/models#context-length).
+Shared evidence plus any one question, including instructions, choices and
+framing, must fit 32,000 estimated tokens. A request counts the shared evidence
+once and all questions together against 64,000. These checks occur before
+reserving a daily attempt. PM triage keeps the complete source and skips
+candidates that do not fit, trying later candidates until ten fit or the list runs out.
+
+The estimate can differ from the provider's tokenizer. Raising a limit allows
+larger inputs through and can increase usage. Helpin records the token counts
+returned by TypeSafe. A provider rejection still counts as an attempted call.
+
 ## Usage, audit and failure behavior
 
 A workspace row lock serializes admission. An event is reserved before each call,
@@ -165,7 +190,7 @@ pricing for a new provider; a per-workspace daily call cap bounds request volume
 
 `helpin_ai_decisions_total` and `helpin_ai_duration_seconds` use separate
 `routing`, `tagging`, `handoff` and `follow_up` operation labels. Outcomes distinguish
-`success`, `cached`, `cooldown`, `daily_limit`, `skipped` and `error`.
+`success`, `cached`, `cooldown`, `daily_limit`, `input_limit`, `skipped` and `error`.
 `routing_selection` separately records `accepted` or `fallback`. Labels contain
 no conversation IDs or customer text. These counters describe execution, not
 classifier accuracy. Configure the API's `METRICS_ADDR` to expose `/metrics`.

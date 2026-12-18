@@ -100,6 +100,7 @@ type Config struct {
 	JevWorkspaceIDs             string
 	JevDailyLimit               int
 	JevProductPolicies          map[string]decision.Policy
+	JevContextBudgets           decision.ContextBudgets
 	JevPMMode                   string
 	JevPMThreshold              float64
 	JevPMDailyLimit             int
@@ -447,6 +448,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	jevBudgets, err := jevContextBudgets()
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		AuthenticatedRateLimit:             authenticatedRateLimit,
 		ExpensiveRateLimit:                 expensiveRateLimit,
@@ -494,6 +499,7 @@ func Load() (*Config, error) {
 		JevTagThreshold:                    parseJevProbability(os.Getenv("JEV_TAG_THRESHOLD"), 0.95),
 		JevAPIKey:                          os.Getenv("JEV_API_KEY"),
 		JevProductPolicies:                 jevProductPolicies(),
+		JevContextBudgets:                  jevBudgets,
 		JevPMMode:                          strings.TrimSpace(os.Getenv("JEV_PM_MODE")),
 		JevPMThreshold:                     parseJevProbability(os.Getenv("JEV_PM_THRESHOLD"), .95),
 		JevPMDailyLimit:                    parsePositiveIntEnv(os.Getenv("JEV_PM_DAILY_LIMIT"), 1000),

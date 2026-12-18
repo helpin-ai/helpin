@@ -1047,7 +1047,8 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal analyzer input: %w", err)
 	}
-	classification := s.classifyCoverageWithJev(ctx, input)
+	state := string(inputJSON)
+	classification := s.classifyCoverageWithJev(ctx, input.WorkspaceID, input.ConversationID, state)
 	schema, prompt := classification.constrain(coverageConversationAnalysisJSONSchema(), coverageConversationAnalysisSystemPrompt())
 	generationKey := aiUsageIdempotencyKey(input.WorkspaceID, BillingFeatureCoverageGapAnalysis, "analyze", input.ConversationID, input.TranscriptHash, coverageReanalysisRequest(ctx))
 	if classification != nil {
@@ -1074,7 +1075,7 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 			SystemPrompt: prompt,
 			Messages: []llm.Message{{
 				Role:    "user",
-				Content: string(inputJSON),
+				Content: state,
 			}},
 			Temperature:      0.1,
 			MaxTokens:        coverageAnalyzeMaxTokens,

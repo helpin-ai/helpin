@@ -396,7 +396,7 @@ func TestPMTriageBackfillsBoundedCandidateContext(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		description := "Invoice export fails"
 		if i < 12 {
-			description = strings.Repeat("Invoice export fails ", 1000)
+			description = strings.Repeat("Invoice export fails ", 3000)
 		}
 		if err := db.Exec("INSERT INTO pm_tasks(id,workspace_id,team_id,display_id,name,description,updated_at,archived) VALUES(?,?,?,?,?,?,?,false)", fmt.Sprintf("candidate-%02d", i), "workspace", "mine", i+10, "CSV export crash", description, time.Now()).Error; err != nil {
 			t.Fatal(err)
@@ -409,7 +409,7 @@ func TestPMTriageBackfillsBoundedCandidateContext(t *testing.T) {
 	if len(view.Candidates) != 10 || view.Assessment.CandidatesChecked != 10 {
 		t.Fatalf("expected ten fitting candidates: %+v", view)
 	}
-	if provider.calls != 1 || len(provider.states[0]) > 16000 {
+	if provider.calls != 1 || !decision.FitsState(provider.states[0], 16_000) {
 		t.Fatal("provider calls or context grew beyond bounds")
 	}
 	for _, candidate := range view.Candidates {

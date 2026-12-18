@@ -84,7 +84,7 @@ func setupJevDecisionTest(t *testing.T, mode string) (*JevDecisionService, *jevP
 	for _, feature := range []string{JevMeetingRouting, JevCoverageClassification, JevCoverageTopicMatching, JevAutomationCondition, JevAnswerEvidence} {
 		policies[feature] = decision.Policy{Mode: mode, Threshold: .95, DailyLimit: 10}
 	}
-	svc, err := NewJevDecisionService(provider, repository.NewJevDecisionRepository(db), usage, policies, []string{"workspace"})
+	svc, err := NewJevDecisionService(provider, repository.NewJevDecisionRepository(db), usage, policies, nil, []string{"workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +162,38 @@ func TestJevProductDecisionRejectsPreviousModelInCache(t *testing.T) {
 	}
 }
 
+func TestJevProductBudgetsBeforeAdmission(t *testing.T) {
+	svc, provider, usage, db := setupJevDecisionTest(t, "primary")
+	req := jevTestRequest()
+	req.State = strings.Repeat("abc", 18_000)
+	for _, feature := range []string{JevAnswerEvidence, JevAutomationCondition, JevCoverageClassification, JevCoverageTopicMatching} {
+		req.Feature = feature
+		result, err := svc.Decide(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "input_limit"
+		if feature == JevCoverageClassification || feature == JevCoverageTopicMatching {
+			want = "ready"
+		}
+		if result.Status != want {
+			t.Fatalf("%s status = %s, want %s", feature, result.Status, want)
+		}
+	}
+	// A smaller limit also applies to previously cached evidence.
+	svc.budgets = decision.ContextBudgets{JevCoverageTopicMatching: 12_000}
+	if result, err := svc.Decide(t.Context(), req); err != nil || result.Status != "input_limit" {
+		t.Fatalf("override ignored: %+v, %v", result, err)
+	}
+	var attempts int64
+	if err := db.Model(&model.JevDecisionAttempt{}).Count(&attempts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || provider.calls != 2 || len(usage.entries) != 2 || usage.entries[0].InputTokens != 12 {
+		t.Fatalf("expected only two admitted calls with provider-reported usage, got %d attempts, %d calls, %d records", attempts, provider.calls, len(usage.entries))
+	}
+}
+
 func TestJevProductDecisionModesAndBounds(t *testing.T) {
 	for _, scenario := range []string{"off", "shadow", "workspace", "oversize", "low probability"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -175,7 +207,7 @@ func TestJevProductDecisionModesAndBounds(t *testing.T) {
 			case "workspace":
 				request.WorkspaceID = "other"
 			case "oversize":
-				request.State = strings.Repeat("x", 16001)
+				request.State = strings.Repeat("x", 24_001)
 			case "low probability":
 				p.probability = .7
 			}

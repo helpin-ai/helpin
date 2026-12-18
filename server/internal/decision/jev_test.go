@@ -18,6 +18,9 @@ func TestJevMappingAndConfidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This fits the context window even though JSON escaping expands it
+	// past the previous transport byte cap.
+	state := strings.Repeat("<", 22_000)
 	calls := 0
 	c.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -25,6 +28,7 @@ func TestJevMappingAndConfidence(t *testing.T) {
 			t.Fatal("invalid request destination/auth")
 		}
 		var request struct {
+			State     string `json:"state"`
 			Model     string `json:"model"`
 			Questions map[string]struct {
 				Criteria map[string]string `json:"criteria"`
@@ -36,13 +40,16 @@ func TestJevMappingAndConfidence(t *testing.T) {
 		if request.Model != "jev-1.16.0" {
 			t.Fatalf("unexpected TypeSafe model %q", request.Model)
 		}
+		if request.State != state {
+			t.Fatal("provider received incomplete evidence")
+		}
 		if len(request.Questions) != 2 || request.Questions["route"].Criteria["option_000"] != "Payments" {
 			t.Fatal("dynamic descriptions missing")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"model":"` + request.Model + `","answers":{"route":{"type":"choice","choice":"option_000","probabilities":{"option_000":0.8,"option_001":0.2},"confidence":0.4},"other":{"type":"choice","choice":"option_001","probabilities":{"option_000":0.1,"option_001":0.9},"confidence":0.7}},"usage":{"input_tokens":50,"output_tokens":20}}`))}, nil
 	})
 	q := Question{Instructions: "Route", Choices: map[string]string{"billing": "Payments", "support": "Bugs"}}
-	result, err := c.DecideMany(context.Background(), "synthetic", map[string]Question{"route": q, "other": q})
+	result, err := c.DecideMany(context.Background(), state, map[string]Question{"route": q, "other": q})
 	if err != nil {
 		t.Fatal(err)
 	}
