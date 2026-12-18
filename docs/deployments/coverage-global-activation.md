@@ -59,3 +59,32 @@ application constant does not change an existing `coverage-analysis-v2` cron.
 During rollout, wait for any active workspace analyses to finish, terminate
 the idle cron execution, then restart the API so `EnsureDailyAnalysis` creates
 it with the new schedule. Verify the registered cron is `0 */12 * * *`.
+
+## Check that analysis is still running
+
+The API registers the workflow at startup. Workers serving `automation-default`
+check the registration at startup and every five minutes. They restore a
+missing, failed, timed-out or completed schedule using the same workflow ID.
+They leave a running schedule alone, including its existing cadence. They
+also leave cancelled and terminated schedules alone until API startup. Use
+the rollout controls for a lasting opt-out.
+
+On the workspace health endpoint, check `schedule_status`, `next_run_at` and
+`latest_batch` together. A registered schedule can still be waiting for a worker.
+The next start time can be absent while the workflow runs. A new workspace
+can have no batches until an eligible conversation arrives. Verify a completed
+batch after the first eligible run.
+
+Use `failure_counts` for current totals across batches. The `failures` array
+contains at most 25 examples. A later successful assessment removes the source
+from the totals and preserves its history.
+
+| State | What to check |
+| --- | --- |
+| `retryable` | Check the next run after the retry becomes due. Interrupted work with an expired lease can also resume without new messages. |
+| `paused_configuration` | Correct the configuration before requesting another analysis. |
+| `dead_letter` | Automatic retries have stopped. Investigate the failure class and correct the cause before requesting another analysis. |
+
+**Re-analyze** checks eligible conversations from the past 30 days and
+unresolved failures outside that window. It can incur model usage. Viewing
+health does not start a run.

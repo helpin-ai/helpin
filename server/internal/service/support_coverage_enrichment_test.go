@@ -118,6 +118,28 @@ func TestSupportCoverageEnrichment_EnrichTopicWritesVersionedSuggestion(t *testi
 	}
 }
 
+func TestSupportCoverageEnrichmentCorrectsOutdatedText(t *testing.T) {
+	db := setupCoverageEnrichmentTestDB(t)
+	seedCoverageTopicGapEvidence(t, db, "topic-1", "gap-1", "ws-1", "When can I request a refund?")
+	seedCoverageDoc(t, db, "doc-1", "ws-1", "Request a refund")
+	fake := &fakeCoverageEnrichmentLLM{resp: `{
+		"canonical_title":"Correct the refund deadline",
+		"gap_subtype":"outdated_or_conflicting_article",
+		"route":"update_article","target_document_id":"doc-1",
+		"draft_content":"Request a refund within 30 days.","confidence":0.92
+	}`}
+	if err := NewSupportCoverageEnrichmentService(db, fake).EnrichTopic(context.Background(), "topic-1"); err != nil {
+		t.Fatal(err)
+	}
+	var suggestion model.SupportGapSuggestion
+	if err := db.Where("gap_id = ? AND is_active", "gap-1").Take(&suggestion).Error; err != nil {
+		t.Fatal(err)
+	}
+	if suggestion.SuggestionType != model.SupportCoverageSuggestionReplaceBlock || derefString(suggestion.TargetDocumentID) != "doc-1" {
+		t.Fatalf("unsafe correction: %+v", suggestion)
+	}
+}
+
 func TestSupportCoverageEnrichment_RespectsCooldown(t *testing.T) {
 	db := setupCoverageEnrichmentTestDB(t)
 	now := time.Date(2026, 4, 27, 15, 0, 0, 0, time.UTC)

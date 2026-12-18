@@ -44,6 +44,7 @@ describe('coverage analysis status', () => {
   })
   it('shows a partial run while failed conversations await retry', () => {
     const value = health('partial_failed')
+    value.schedule_status = 'scheduled'
     value.failures = [
       { id: 'a', status: 'retryable' },
       { id: 'b', status: 'retryable' },
@@ -54,6 +55,39 @@ describe('coverage analysis status', () => {
     expect(coverageAnalysisControl(value)).toMatchObject({ pill: 'Retry pending', disabled: false, inline: true, tone: 'warning' })
   })
 })
+  it('uses the full backlog even when the most recent batch succeeded and diagnostics are capped', () => {
+    const value = health('succeeded')
+    value.schedule_status = 'scheduled'
+    value.failures = Array.from({ length: 25 }, () => ({ status: 'dead_letter' })) as CoveragePipelineHealthV2['failures']
+    expect(coverageAnalysisControl(value).description).toContain('At least 25 conversations')
+    value.failure_counts = { dead_letter: 72, paused_configuration: 1, retryable: 4 }
+    const state = coverageAnalysisControl(value)
+    expect(state.description).toContain('72 conversations could not be analyzed after 3 tries')
+    expect(state.description).toContain('1 conversation is waiting for an administrator')
+    expect(state.description).toContain('4 conversations will be retried in the next run.')
+    expect(state.description).not.toContain('At least')
+    expect(coverageHealthPresentation(value).description).toBe(state.description)
+  })
+  it('never counts paused work as exhausted or promises a run without a schedule', () => {
+    const value = health('partial_failed')
+    value.failure_counts = { dead_letter: 0, paused_configuration: 6, retryable: 1 }
+    value.next_run_at = new Date(Date.now() + 60_000).toISOString()
+    value.schedule_status = 'stopped'
+    const state = coverageAnalysisControl(value)
+    expect(state.description).toContain('Automatic analysis was stopped')
+    expect(state.description).toContain('6 conversations are waiting for an administrator')
+    expect(state.description).toContain('1 conversation is waiting for a retry')
+    expect(state.description).not.toMatch(/after 3 tries|next run/)
+    expect(coverageNextRun(value)).toBeNull()
+    value.schedule_status = 'delayed'
+    expect(coverageAnalysisControl(value).pill).toBe('Delayed')
+    expect(coverageNextRun(value)).toBeNull()
+    value.schedule_status = 'missing'
+    expect(coverageAnalysisControl(value).description).toContain('not scheduled')
+    value.schedule_status = 'scheduled'
+    value.rollout.capture_enabled = false
+    expect(coverageNextRun(value)).toBeNull()
+  })
 
 describe('compact analysis control', () => {
  it('hides routine completed and waiting states', () => {

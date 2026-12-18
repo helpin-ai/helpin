@@ -5,7 +5,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +28,7 @@ import (
 type conversationScriptedLLM struct {
 	mu      sync.Mutex
 	failing map[string]bool
+	calls   int
 }
 
 func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -39,6 +43,7 @@ func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.Ch
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	if f.failing[input.ConversationID] {
 		return &llm.ChatResponse{Content: ""}, nil
 	}
@@ -57,7 +62,7 @@ func (fixedCoverageEmbeddings) CreateEmbeddings(_ context.Context, req llm.Embed
 	return &llm.EmbeddingResponse{Vectors: vectors}, nil
 }
 
-func openCoverageRunPostgres(t *testing.T) *gorm.DB {
+func openCoverageRunPostgres(t testing.TB) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("COVERAGE_RUN_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -79,7 +84,7 @@ func openCoverageRunPostgres(t *testing.T) *gorm.DB {
 	return db
 }
 
-func seedCoverageRunWorkspace(t *testing.T, db *gorm.DB, workspaceID string) {
+func seedCoverageRunWorkspace(t testing.TB, db *gorm.DB, workspaceID string) {
 	t.Helper()
 	key := strings.ToUpper(strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'f' {
@@ -201,6 +206,61 @@ func TestCoverageWorkspaceRunPostgresFinishesDespiteFailedConversation(t *testin
 	}
 	if evidence != 2 {
 		t.Fatalf("evidence on the gap = %d, want both conversations", evidence)
+	}
+}
+
+func TestCoverageRetriesPostgresBoundedAcrossOverlappingWindows(t *testing.T) {
+	db := openCoverageRunPostgres(t)
+	ctx := context.Background()
+	ws, source := uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC()
+	seedCoverageRunWorkspace(t, db, ws)
+	seedCoverageRunConversation(t, db, ws, source, 1, now.Add(-time.Hour))
+	provider := &conversationScriptedLLM{failing: map[string]bool{source: true}}
+	repo := repository.NewCoverageV2Repository(db)
+	analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "").
+		SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repository.NewSupportCoverageAnalysisRepository(db)).
+		SetCoverageV2Repository(repo).
+		SetEmbeddingProvider(fixedCoverageEmbeddings{}, "").
+		SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db))
+	svc := NewSupportCoverageV2Service(repo)
+	for step, budget := range []int{1, 1, 2, 3, 3} {
+		if step == 2 || step == 3 {
+			if err := db.Exec("UPDATE coverage_analysis_attempts SET retry_at = ? WHERE workspace_id = ?", now.Add(-time.Minute), ws).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		previous := provider.calls
+		if err := analyzer.RunWorkspaceDailyAnalysis(ctx, ws, now.Add(-24*time.Hour), now.Add(time.Duration(step)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if (step == 1 || step == 4) && provider.calls != previous {
+			t.Fatalf("run %d called the model during backoff or after exhaustion", step)
+		}
+		health, err := svc.PipelineHealth(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(health.Failures) != 1 || health.Failures[0].RetryBudgetUsed != budget || health.Failures[0].Stage != health.Failures[0].FailureClass {
+			t.Fatalf("run %d, want one current failure at budget %d, got %+v", step, budget, health.Failures)
+		}
+		want := repository.CoverageFailureCounts{Retryable: 1}
+		if budget == 3 {
+			want = repository.CoverageFailureCounts{DeadLetter: 1}
+		}
+		if health.FailureCounts != want || health.Healthy != (budget < 3) {
+			t.Fatalf("run %d: %+v, healthy=%v", step, health.FailureCounts, health.Healthy)
+		}
+	}
+	// Explicit reassessment has a new request identity and can recover the
+	// source, while the exhausted attempt remains available for audit.
+	provider.failing = nil
+	if err := analyzer.RunWorkspaceReanalysis(ctx, ws, now.Add(-24*time.Hour), now.Add(5*time.Minute), uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	health, err := svc.PipelineHealth(ctx, ws)
+	if err != nil || !health.Healthy || len(health.Failures) != 0 || health.FailureCounts != (repository.CoverageFailureCounts{}) {
+		t.Fatalf("fresh reassessment did not recover: %+v, %v", health, err)
 	}
 }
 
@@ -376,6 +436,255 @@ func TestCoverageObservationsPostgresConcurrentWriters(t *testing.T) {
 	if _, err := analyzer.materializeAnalyses(ctx, uuid.NewString(), rows); err == nil {
 		t.Fatal("cross-workspace analysis accepted")
 	}
+
+	// A new revision must respect the same audience check as the first
+	// insert, even if the original conversation already has evidence.
+	var existing model.SupportGapEvidence
+	if err := db.Where("workspace_id=?", ws).Take(&existing).Error; err != nil {
+		t.Fatal(err)
+	}
+	other := uuid.NewString()
+	seedCoverageRunConversation(t, db, ws, other, 2, now)
+	if err := repo.CreateEvidence(ctx, &model.SupportGapEvidence{
+		ID: uuid.NewString(), ConversationID: &other, WorkspaceID: ws, GapID: existing.GapID, EvidenceType: model.SupportEventHumanReplyAfterAI, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	version, err := repo.ObservationVersion(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gap model.SupportCoverageGap
+	if err := db.Where("workspace_id=? AND id=?", ws, existing.GapID).Take(&gap).Error; err != nil {
+		t.Fatal(err)
+	}
+	write := repository.CoverageObservationWrite{Version: version, Analysis: rows[0], Target: gap, Evidence: existing, IssueKey: "primary", Fingerprint: "later-revision"}
+	if err := db.Exec("UPDATE support_conversations SET mailbox_id=? WHERE workspace_id=? AND id=?", uuid.NewString(), ws, other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.LinkObservation(ctx, write); !errors.Is(err, repository.ErrCoverageCandidatesChanged) {
+		t.Fatalf("reused a previous observation after an inbox move: %v", err)
+	}
+	if current, err := repo.ObservationVersion(ctx, ws); err != nil || current != version {
+		t.Fatal("moved evidence changed the revision history")
+	}
+	if err := db.Exec("UPDATE support_conversations SET mailbox_id=NULL WHERE workspace_id=? AND id=?", ws, other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if link, err := repo.LinkObservation(ctx, write); err != nil || link.Created || link.Inserted {
+		t.Fatalf("could not resume the existing observation: %+v / %v", link, err)
+	}
+}
+
+type mixedCoverageEmbeddings struct{}
+
+func (mixedCoverageEmbeddings) CreateEmbeddings(_ context.Context, _ llm.EmbeddingRequest) (*llm.EmbeddingResponse, error) {
+	valid := make([]float32, coverageEmbeddingDimensions)
+	valid[0] = 1
+	invalid := slices.Clone(valid)
+	invalid[0] = float32(math.NaN())
+	return &llm.EmbeddingResponse{Vectors: [][]float32{{1, 2}, invalid, make([]float32, coverageEmbeddingDimensions), valid}}, nil
+}
+
+func TestCoverageMaterializationPostgresIsolatesMalformedEmbeddings(t *testing.T) {
+	ctx := context.Background()
+	db := openCoverageRunPostgres(t)
+	now, ws := time.Now().UTC(), uuid.NewString()
+	seedCoverageRunWorkspace(t, db, ws)
+	analyses := repository.NewSupportCoverageAnalysisRepository(db)
+	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+		SetCoverageRepositories(repository.NewSupportCoverageRepository(db), analyses).
+		SetEmbeddingProvider(mixedCoverageEmbeddings{}, "")
+	for i, need := range []string{"Change delivery date", "Recover a receipt", "Order status", "Cancel an order"} {
+		thread := uuid.NewString()
+		seedCoverageRunConversation(t, db, ws, thread, i+1, now)
+		if err := analyses.RecordConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
+			ID: uuid.NewString(), WorkspaceID: ws, RunID: uuid.NewString(), ConversationID: thread,
+			HasGap: true, Status: model.SupportCoverageConversationAnalysisStatusAnalyzed,
+			GapKind: "content", GapCategory: model.SupportCoverageGapCategoryKnowledge, TranscriptHash: uuid.NewString(),
+			AnalyzerVersion: coverageAnalyzerVersion, CustomerNeed: need, CanonicalTitle: need,
+			Confidence: .9, RawOutput: json.RawMessage(`{}`), CreatedAt: now.Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := analyzer.materializePendingFindings(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.NewGapsCreated != 4 || result.EvidenceInserted != 4 || result.MissingEmbeddings != 3 || result.EmbeddingsCreated != 1 {
+		t.Fatalf("unexpected materialization: %+v", result)
+	}
+	var rows, embedded int
+	if err := db.Raw(`SELECT count(*) AS rows, count(g.embedding) AS embedded FROM support_coverage_gaps g
+		JOIN support_coverage_conversation_analyses a ON a.workspace_id=g.workspace_id AND a.gap_id=g.id
+		WHERE g.workspace_id=? AND (g.embedding IS NULL) = (a.embedding IS NULL)`, ws).Row().Scan(&rows, &embedded); err != nil || rows != 4 || embedded != 1 {
+		t.Fatalf("saved rows=%d embedded=%d err=%v", rows, embedded, err)
+	}
+}
+
+func TestCoverageDiscoveryPostgresResumesQuietWorkspaces(t *testing.T) {
+	ctx := context.Background()
+	db := openCoverageRunPostgres(t)
+	now := time.Now().UTC()
+	old := now.Add(-2 * coverageAnalysisBootstrapWindow)
+	gaps := repository.NewSupportCoverageRepository(db)
+	analyses := repository.NewSupportCoverageAnalysisRepository(db)
+	judge := &needMatchLLM{match: true}
+	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").
+		SetCoverageRepositories(gaps, analyses).
+		SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db)).
+		SetDuplicateChecker(NewSupportCoverageClusterRebuildService(gaps, nil, "").SetNeedJudge(judge))
+	unlinked, queued, ignored := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, ws := range []string{unlinked, queued, ignored} {
+		seedCoverageRunWorkspace(t, db, ws)
+	}
+	for _, ws := range []string{unlinked, ignored} {
+		thread := uuid.NewString()
+		seedCoverageRunConversation(t, db, ws, thread, 1, old)
+		if err := analyses.RecordConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
+			ID: uuid.NewString(), WorkspaceID: ws, RunID: uuid.NewString(), ConversationID: thread,
+			HasGap: true, Status: model.SupportCoverageConversationAnalysisStatusAnalyzed,
+			GapKind: "content", GapCategory: model.SupportCoverageGapCategoryKnowledge, TranscriptHash: uuid.NewString(),
+			AnalyzerVersion: coverageAnalyzerVersion, CustomerNeed: "Invoice history", CanonicalTitle: "Invoice history",
+			Confidence: coverageGapMinConfidence, RawOutput: json.RawMessage(`{}`), CreatedAt: old,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec("UPDATE support_conversations SET status=? WHERE workspace_id=?", model.SupportConversationStatusSpam, ignored).Error; err != nil {
+		t.Fatal(err)
+	}
+	left, right := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{left, right} {
+		if err := db.Omit("Embedding").Create(&model.SupportCoverageGap{
+			ID: id, WorkspaceID: queued, DedupeKey: id, Title: "Edit a reservation", FirstSeenAt: old, LastSeenAt: old,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if created, err := gaps.UpsertMergeSuggestion(ctx, &model.SupportCoverageGapMergeSuggestion{
+		WorkspaceID: queued, SourceGapID: left, TargetGapID: right,
+	}); err != nil || !created {
+		t.Fatalf("seed duplicate pair: %v", err)
+	}
+	checkDiscovery := func(pending bool) {
+		t.Helper()
+		ids, err := analyzer.ListWorkspacesForDailyAnalysis(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(ids, unlinked) != pending || slices.Contains(ids, queued) != pending || slices.Contains(ids, ignored) {
+			t.Fatalf("pending=%t: found unlinked=%t queued=%t spam=%t", pending, slices.Contains(ids, unlinked), slices.Contains(ids, queued), slices.Contains(ids, ignored))
+		}
+	}
+	checkDiscovery(true)
+	for _, ws := range []string{unlinked, queued} {
+		if err := analyzer.RunWorkspaceDailyAnalysis(ctx, ws, now.Add(-12*time.Hour), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkDiscovery(false)
+	var linked int64
+	if err := db.Model(&model.SupportCoverageConversationAnalysis{}).Where("workspace_id=? AND gap_id IS NOT NULL", unlinked).Count(&linked).Error; err != nil || linked != 1 {
+		t.Fatalf("linked=%d err=%v", linked, err)
+	}
+	var review int64
+	if err := db.Model(&model.SupportCoverageGapMergeSuggestion{}).Where("workspace_id=? AND status=? AND review_required", queued, model.SupportCoverageMergeSuggestionStatusPending).Count(&review).Error; err != nil || review != 1 || judge.calls != 1 {
+		t.Fatalf("review=%d judge calls=%d err=%v", review, judge.calls, err)
+	}
+}
+
+func TestCoverageCandidateSearchPostgresAppliesScopeBeforeRanking(t *testing.T) {
+	db := openCoverageRunPostgres(t)
+	ctx := context.Background()
+	ws, source, otherInbox := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	now := time.Now().UTC()
+	seedCoverageRunWorkspace(t, db, ws)
+	seedCoverageRunConversation(t, db, ws, source, 1, now)
+	repo := repository.NewSupportCoverageRepository(db)
+	vector := make([]float32, 1536)
+	vector[0] = 1
+	finding := coverageMaterializedFinding{Analysis: model.SupportCoverageConversationAnalysis{
+		WorkspaceID: ws, ID: uuid.NewString(), ConversationID: source, GapKind: "content",
+		GapCategory: model.SupportCoverageGapCategoryKnowledge, CustomerNeed: "Update my delivery address",
+	}, Vector: vector}
+	// Put more than a page of higher-scoring results outside the source
+	// inbox. None can count toward the shortlist or enter the request.
+	var target string
+	for i := range 70 {
+		thread := uuid.NewString()
+		seedCoverageRunConversation(t, db, ws, thread, i+2, now)
+		embedding, need := vector, "Other inbox"
+		id := uuid.NewString()
+		if i == 69 {
+			// Sort this result last to exercise the cursor even with random IDs.
+			id = "ffffffff-ffff-4fff-bfff-" + id[24:]
+			target = id
+			embedding = make([]float32, 1536)
+			embedding[0], embedding[1] = .8, .6
+			need = "Edit    my shipping address"
+		} else if err := db.Exec("UPDATE support_conversations SET mailbox_id=? WHERE workspace_id=? AND id=?", otherInbox, ws, thread).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := repo.UpsertOpenGapByDedupeKeyNoBump(ctx, &model.SupportCoverageGap{
+			ID: id, WorkspaceID: ws, DedupeKey: id, GapKind: "content", GapCategory: model.SupportCoverageGapCategoryKnowledge,
+			Title: "Delivery settings", FirstSeenAt: now, LastSeenAt: now, Embedding: coverageVectorLiteral(embedding),
+			EmbeddingProvider: coverageEmbeddingProviderName, EmbeddingModel: coverageDefaultEmbeddingModel,
+			EmbeddingVersion: coverageGapEmbeddingVersion, EmbeddingDimensions: len(embedding), EmbeddingTextHash: id,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		metadata, err := json.Marshal(map[string]string{"customer_need": need})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.CreateEvidence(ctx, &model.SupportGapEvidence{
+			ID: uuid.NewString(), ConversationID: &thread, WorkspaceID: ws, GapID: id, EvidenceType: model.SupportCoverageGapSourceDailyConversationAnalysis,
+			SourceKey: uuid.NewString(), Metadata: metadata, CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(t *testing.T, closed bool) {
+		t.Helper()
+		judge := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{{Content: `{"match_id":"` + target + `","confidence":0.95}`}}}
+		analyzer := NewSupportCoverageDailyAnalyzer(judge, "", "").SetCoverageRepositories(repo, repository.NewSupportCoverageAnalysisRepository(db))
+		match := analyzer.matchExistingMaterializedGap
+		if closed {
+			match = analyzer.matchRecentClosedMaterializedGap
+		}
+		got, err := match(ctx, ws, finding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || got.ID != target || len(judge.requests) != 1 {
+			t.Fatalf("wanted eligible match and one call, matched=%t calls=%d", got != nil, len(judge.requests))
+		}
+		var input struct {
+			Candidates []struct {
+				ID string `json:"id"`
+			} `json:"candidates"`
+		}
+		if err := json.Unmarshal([]byte(judge.requests[0].Messages[0].Content), &input); err != nil {
+			t.Fatal(err)
+		}
+		if len(input.Candidates) != 1 || input.Candidates[0].ID != target {
+			t.Fatalf("ineligible candidate reached the judge: %+v", input.Candidates)
+		}
+	}
+	t.Run("open", func(t *testing.T) { check(t, false) })
+	if err := db.Exec("UPDATE support_coverage_gaps SET status=?, closed_at=? WHERE workspace_id=?", model.SupportCoverageGapStatusDone, now, ws).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Run("done", func(t *testing.T) { check(t, true) })
+	if err := db.Exec("UPDATE support_coverage_gaps SET embedding=NULL, embedding_dimensions=0 WHERE workspace_id=? AND id=?", ws, target).Error; err != nil {
+		t.Fatal(err)
+	}
+	finding.Analysis.CustomerNeed = "EDIT my shipping address"
+	t.Run("exact need without stored vector", func(t *testing.T) { check(t, true) })
+	finding.Vector = nil
+	t.Run("no vectors", func(t *testing.T) { check(t, true) })
 }
 
 func TestCoveragePairsPostgresLeasesAndHumanOverride(t *testing.T) {

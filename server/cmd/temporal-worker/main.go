@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -761,6 +762,14 @@ func main() {
 		}
 	}
 	log.Printf("temporal workers started for namespace=%s queues=%v", cfg.TemporalNamespace, queueNames(queueConfigs))
+	coverageScheduleCtx, stopCoverageSchedule := context.WithCancel(context.Background())
+	coverageScheduleDone := make(chan struct{})
+	go func() {
+		defer close(coverageScheduleDone)
+		if slices.Contains(queueNames(queueConfigs), temporalapp.QueueAutomation) {
+			supportCoverageDailyAnalyzer.MaintainDailyAnalysis(coverageScheduleCtx)
+		}
+	}()
 	scheduleCtx, scheduleCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	if err := temporalapp.NewRunEngine(temporalClient, cfg.TemporalNamespace).EnsureScheduledEvents(scheduleCtx); err != nil {
 		slog.Error("failed to ensure shared scheduled event delivery", "error", err)
@@ -794,6 +803,8 @@ func main() {
 	<-stopCh
 
 	log.Println("shutting down temporal workers")
+	stopCoverageSchedule()
+	<-coverageScheduleDone
 	gitGraceCleanupCancel()
 	for _, sharedWorker := range workers {
 		sharedWorker.Stop()
@@ -900,8 +911,12 @@ func newTemporalWorker(client tclient.Client, taskQueue string, concurrency int,
 		})
 	}
 	w.RegisterWorkflow(temporalapp.CoverageDailyAnalysisWorkflow)
+	w.RegisterWorkflow(temporalapp.CoverageAnalysisPageWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageWorkspaceAnalysisWorkflow)
 	if coverageAnalysisActivities != nil {
+		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacePageActivity, activity.RegisterOptions{
+			Name: temporalapp.CoverageListWorkspacePageActivity,
+		})
 		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacesActivity, activity.RegisterOptions{
 			Name: temporalapp.CoverageListAnalysisWorkspacesActivity,
 		})

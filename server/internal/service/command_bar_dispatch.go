@@ -24,6 +24,7 @@ func (s *CommandBarService) DispatchPlan(ctx context.Context, workspaceID, actor
 type dispatchPlanParams struct {
 	parentChatRunID       *string
 	dockChatID            *string
+	coverageGapID         string // Set only after checking the parent chat and its sources.
 	supportConversationID *string
 	profileBinding        *model.AIExecutionSelection
 }
@@ -46,6 +47,10 @@ func (s *CommandBarService) dispatchPlanCore(ctx context.Context, workspaceID, a
 
 	steps := normalizeCommandBarPlanSteps(req.Steps, pageContext)
 	for i, step := range steps {
+		if step.Target.EntityType == "support_coverage_gap" &&
+			(len(steps) != 1 || params.coverageGapID == "" || params.coverageGapID != step.Target.EntityID || params.dockChatID == nil || params.parentChatRunID == nil) {
+			return nil, fmt.Errorf("start documentation work from the attached support improvement")
+		}
 		if err := validateCommandBarSupportedTarget(step.Target.EntityType); err != nil {
 			return nil, err
 		}
@@ -167,6 +172,13 @@ func (s *CommandBarService) validateDispatchSteps(ctx context.Context, workspace
 		if err := validateRunAllowedTools(step.AllowedTools, &agent); err != nil {
 			return fmt.Errorf("step %d: %w", i+1, err)
 		}
+		if step.Target.EntityType == "support_coverage_gap" {
+			tools, err := coverageDelegationTools(agent, step.AllowedTools)
+			if err != nil {
+				return err
+			}
+			steps[i].AllowedTools = tools
+		}
 		if normalizePresetKey(agent.PresetKey) == model.AgentPresetCommandAgent {
 			if step.PlanKind != model.CommandBarPlanKindOneShotCommand && step.PlanKind != model.CommandBarPlanKindDAG {
 				return fmt.Errorf("sub-agent step %d must be dispatched as a delegated command or DAG step", i+1)
@@ -193,6 +205,9 @@ func isCommandBarOrchestrationStep(step model.CommandBarPlanStep) bool {
 
 func validateCommandBarStepTargetForAgent(step model.CommandBarPlanStep, agent *model.Agent, stepIndex int) error {
 	targetType := normalizeCommandBarTargetType(step.Target.EntityType)
+	if targetType == "support_coverage_gap" && (!agent.IsSystem || normalizePresetKey(agent.PresetKey) != model.AgentPresetDocumentationAgent) {
+		return fmt.Errorf("use the workspace documentation agent for this support improvement")
+	}
 	if err := validateCommandBarSupportedTarget(targetType); err != nil {
 		return err
 	}

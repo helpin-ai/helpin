@@ -146,7 +146,7 @@ type Index struct {
 	order   []string
 	entries map[string]*entry
 	blocked Boundaries
-	weights map[string]float64
+	weights map[Scope]map[string]float64
 }
 
 type entry struct {
@@ -154,6 +154,8 @@ type entry struct {
 	terms         map[string]bool
 	request       map[string]bool
 	requestVolume float64
+	change        map[string]bool
+	changeVolume  float64
 	ordered       []string
 	volume        float64
 	norm          float64
@@ -163,7 +165,8 @@ type entry struct {
 // NewIndex is immutable for a replay. Feed it a per-workspace snapshot, with
 // any accepted or pending findings included before building the shortlist.
 func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
-	idx := &Index{entries: map[string]*entry{}, blocked: blocked, weights: map[string]float64{}}
+	idx := &Index{entries: map[string]*entry{}, blocked: blocked, weights: map[Scope]map[string]float64{}}
+	counts := map[Scope]int{}
 	var workspace string
 	for _, item := range items {
 		if workspace == "" {
@@ -172,21 +175,33 @@ func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
 		if workspace == "" || item.Scope.Workspace != workspace || item.ID == "" || idx.entries[item.ID] != nil {
 			return nil, errors.New("invalid or duplicate item in improvement snapshot")
 		}
-		e := &entry{item: item, terms: terms(item.Facts), request: terms(Facts{Request: item.Facts.Request}), fingerprint: item.fingerprint()}
+		e := &entry{
+			item: item, terms: terms(item.Facts), fingerprint: item.fingerprint(),
+			request: terms(Facts{Request: item.Facts.Request}),
+			change:  terms(Facts{Change: item.Facts.Change}),
+		}
 		for _, v := range item.Vector {
 			e.norm += float64(v) * float64(v)
 		}
 		e.norm = math.Sqrt(e.norm)
 		idx.entries[item.ID] = e
 		idx.order = append(idx.order, item.ID)
-		for t := range e.terms {
-			idx.weights[t]++
+		if idx.weights[item.Scope] == nil {
+			idx.weights[item.Scope] = map[string]float64{}
+		}
+		if item.Hold == "" && item.Exclusion == "" && item.Parts <= 1 {
+			counts[item.Scope]++
+			for t := range e.terms {
+				idx.weights[item.Scope][t]++
+			}
 		}
 	}
 	// Downweight common product names. Rare codes, actions and identifiers
 	// are useful even when there is no current embedding for one side.
-	for t, count := range idx.weights {
-		idx.weights[t] = 1 + math.Log((1+float64(len(items)))/(1+count))
+	for scope, weights := range idx.weights {
+		for t, count := range weights {
+			weights[t] = 1 + math.Log((1+float64(counts[scope]))/(1+count))
+		}
 	}
 	for _, e := range idx.entries {
 		ordered := make([]string, 0, len(e.terms))
@@ -196,9 +211,13 @@ func NewIndex(items []Item, blocked Boundaries) (*Index, error) {
 		sort.Strings(ordered)
 		e.ordered = ordered
 		for _, t := range ordered {
-			e.volume += idx.weights[t]
+			weight := idx.weights[e.item.Scope][t]
+			e.volume += weight
 			if e.request[t] {
-				e.requestVolume += idx.weights[t]
+				e.requestVolume += weight
+			}
+			if e.change[t] {
+				e.changeVolume += weight
 			}
 		}
 	}
@@ -240,6 +259,19 @@ func terms(f Facts) map[string]bool {
 			continue
 		}
 		out[t] = true
+		// In unsegmented text a whole sentence can be a single token.
+		// Adjacent characters preserve shared phrases without a dictionary.
+		var prev rune
+		for _, r := range t {
+			if !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai) {
+				prev = 0
+				continue
+			}
+			if prev != 0 {
+				out[string([]rune{prev, r})] = true
+			}
+			prev = r
+		}
 	}
 	return out
 }
@@ -266,33 +298,12 @@ func (idx *Index) rank(a, b *entry) (Candidate, bool) {
 		}
 		cosine = math.Min(1, math.Max(0, cosine/(a.norm*b.norm)))
 	}
-	common, weight := 0, 0.0
-	requestHits, requestWeight := 0, 0.0
-	for _, t := range a.ordered {
-		if b.terms[t] {
-			common++
-			weight += idx.weights[t]
-			if a.request[t] && b.request[t] {
-				requestHits++
-				requestWeight += idx.weights[t]
-			}
-		}
-	}
-	overlap := 0.0
-	if common > 0 {
-		overlap = weight / math.Sqrt(a.volume*b.volume)
-	}
-	// A long proposed fix can dilute an otherwise strong overlap in
-	// the customer requests. Give that signal its own normalization.
-	requestOverlap := 0.0
-	if requestHits >= 2 {
-		requestOverlap = requestWeight / math.Sqrt(a.requestVolume*b.requestVolume)
-	}
+	overlap, focused := idx.lexicalOverlap(a, b)
 	exact := strings.TrimSpace(a.item.Facts.Request) != "" && strings.EqualFold(strings.TrimSpace(a.item.Facts.Request), strings.TrimSpace(b.item.Facts.Request))
-	if !sameThread && !exact && cosine < .64 && overlap < .34 && requestOverlap < .42 && !(sharedSource && (overlap >= .09 || cosine >= .45)) {
+	if !sameThread && !exact && cosine < .64 && overlap < .34 && focused < .42 && !(sharedSource && (overlap >= .09 || cosine >= .45)) {
 		return Candidate{}, false
 	}
-	score := .60*cosine + .23*overlap + .17*requestOverlap
+	score := .60*cosine + .23*overlap + .17*focused
 	if sharedSource {
 		score += .05
 	}
@@ -303,6 +314,53 @@ func (idx *Index) rank(a, b *entry) (Candidate, bool) {
 		score += 2
 	}
 	return Candidate{ID: b.item.ID, Origin: b.item.Origin, Score: math.Round(score*1e6) / 1e6, Thread: sameThread, Document: sharedSource}, true
+}
+
+// Score the requested outcome and the proposed correction separately. A short
+// common procedure can be obscured by long, differently worded questions.
+func (idx *Index) lexicalOverlap(a, b *entry) (float64, float64) {
+	weights := idx.weights[a.item.Scope]
+	fullNorm := a.volume * b.volume
+	requestNorm := a.requestVolume * b.requestVolume
+	changeNorm := a.changeVolume * b.changeVolume
+	if a.item.Incoming {
+		// A historical arrival cannot know how frequent a term will become.
+		// Use only the two available texts, even for an established target.
+		fullNorm = float64(len(a.terms) * len(b.terms))
+		requestNorm = float64(len(a.request) * len(b.request))
+		changeNorm = float64(len(a.change) * len(b.change))
+	}
+	var weight, requestWeight, changeWeight float64
+	var requestHits, changeHits int
+	for _, t := range a.ordered {
+		if !b.terms[t] {
+			continue
+		}
+		w := weights[t]
+		if a.item.Incoming {
+			w = 1
+		}
+		weight += w
+		if a.request[t] && b.request[t] {
+			requestHits++
+			requestWeight += w
+		}
+		if a.change[t] && b.change[t] {
+			changeHits++
+			changeWeight += w
+		}
+	}
+	var overlap, focused float64
+	if fullNorm > 0 {
+		overlap = weight / math.Sqrt(fullNorm)
+	}
+	if requestHits >= 2 {
+		focused = requestWeight / math.Sqrt(requestNorm)
+	}
+	if changeHits >= 2 {
+		focused = max(focused, changeWeight/math.Sqrt(changeNorm))
+	}
+	return overlap, focused
 }
 
 // Queries considers each unordered pair at most once. Processing priority is

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -63,7 +64,7 @@ type agentRunFinalizerCommandBarPlanAdvancer interface {
 }
 
 type agentRunFinalizerSupportCoverageService interface {
-	RecordAgentOutcome(ctx context.Context, workspaceID, gapID, outcome, documentID string) error
+	RecordAgentOutcome(ctx context.Context, run *model.AgentRun, outcome, documentID string) error
 }
 
 // AgentRunFinalizerService fires the product side effects that Temporal
@@ -307,7 +308,9 @@ func (s *AgentRunFinalizerService) finalizeSupportCoverageGap(ctx context.Contex
 	if err := json.Unmarshal(raw, &outcome); err != nil {
 		return fmt.Errorf("decode support coverage gap outcome contract: %w", err)
 	}
-	if err := s.supportCoverage.RecordAgentOutcome(ctx, run.WorkspaceID, run.TargetID, outcome.Outcome, outcome.DocumentID); err != nil {
+	// A later team decision supersedes this run. Finish the marker so a
+	// redelivery cannot apply it to a subsequently reopened improvement.
+	if err := s.supportCoverage.RecordAgentOutcome(ctx, run, outcome.Outcome, outcome.DocumentID); err != nil && !errors.Is(err, repository.ErrGapAlreadyClosed) {
 		return err
 	}
 	return s.markRunOutputSummaryFlag(ctx, run, agentRuntimeFinalizerSupportCoverageGapSummaryKey)

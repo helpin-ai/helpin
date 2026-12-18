@@ -1,16 +1,19 @@
 package linkpreview
 
 import (
+	"reflect"
 	"testing"
-
-	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
-func TestImprovementPageIsNotAConversation(t *testing.T) {
+func TestImprovementLinkOnlyPreviewsSupportInbox(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000033"
-	for _, query := range []string{"", "view=following", "replay=1", "item=" + id} {
+	inbox := Resolve("/w/demo/support", "")
+	for _, query := range []string{
+		"", "view=following", "view=ignored", "replay=1", "item=" + id, "item=%zz",
+		"task=TEAM-1", "run=" + id, "ask_chat=" + id, "team_inbox=" + id,
+	} {
 		target := Resolve("/w/demo/support/improvements", query)
-		if target.Kind != "" || target.ID != "" || len(target.Query) != 0 || target.Module != model.ModuleSupport || target.Fallback.Title != "Support Improvements in Helpin" || target.Fallback.Description != "Review ways to improve AI answers and handoffs." {
+		if !reflect.DeepEqual(target, inbox) {
 			t.Fatalf("unexpected improvement identity for %q: %+v", query, target)
 		}
 	}

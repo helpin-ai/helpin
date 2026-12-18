@@ -3,6 +3,7 @@ package improvement
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -283,5 +284,41 @@ func TestImprovementIndependentPartsInheritDecisions(t *testing.T) {
 		if (r.Changes[0].Target == "a") == keep {
 			t.Fatalf("keep-separate decision ignored %+v", r)
 		}
+	}
+}
+
+func TestReviewKeepsSpecificQuestionAndDirectEvidence(t *testing.T) {
+	idx, _ := NewIndex([]Item{renewal("a", "first"), renewal("b", "second"), renewal("c", "third")}, nil)
+	qs := idx.Queries()
+	votes := decisions(qs, func(source, candidate string) string {
+		if source == "b" {
+			return Different
+		}
+		if candidate == "a" {
+			return Uncertain
+		}
+		return Same
+	})
+	key := qs[1].Fingerprint
+	check := votes[key]
+	check.Decisions[0].Reason = "Does the renewal setting apply to the reseller plan?"
+	votes[key] = check
+	got := idx.Reconcile(qs, votes)
+	m := got.Mapping[2]
+	if got.Combined != 0 || got.Remaining != 3 || m.Target != "c" || m.ReviewTarget != "b" || !strings.Contains(m.Reason, "reseller plan?") {
+		t.Fatalf("misleading review: %+v", m)
+	}
+	slices.Reverse(check.Decisions)
+	if other := idx.Reconcile(qs, votes); !reflect.DeepEqual(got, other) {
+		t.Fatal("the model's answer order changed case selection")
+	}
+	check.Decisions[0].Confidence = .8
+	if result := idx.Reconcile(qs, votes); result.Mapping[2].ReviewTarget != "" || result.Combined > 0 {
+		t.Fatal("a low confidence decision became a reviewed match")
+	}
+	check.Decisions[0].Confidence = .98
+	check.Decisions[1].Verdict = Same
+	if result := idx.Reconcile(qs, votes); result.Mapping[2].ReviewTarget != "" || result.Combined > 0 {
+		t.Fatal("competing choices were presented as a single match")
 	}
 }

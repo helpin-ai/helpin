@@ -70,6 +70,27 @@ func (r *SupportCoverageRepository) pendingPairs(ctx context.Context, ws string)
 
 const coveragePairReady = `NOT review_required AND (available_at IS NULL OR available_at <= ?) AND (lease_until IS NULL OR lease_until <= ?)`
 
+// Include due pairs even if the workspace has no recent conversations.
+// The worker retires obsolete suggestions before claiming any live pairs.
+func (r *SupportCoverageRepository) ListDuePairWorkspacesAfter(ctx context.Context, after string, due time.Time, limit int) ([]string, error) {
+	q := r.db.WithContext(ctx).Model(&model.SupportCoverageGapMergeSuggestion{}).
+		Where("status = ?", model.SupportCoverageMergeSuggestionStatusPending).
+		Where(coveragePairReady, due, due)
+	return coverageWorkspaceIDsAfter(q, after, limit)
+}
+
+func coverageWorkspaceIDsAfter(q *gorm.DB, after string, limit int) ([]string, error) {
+	if limit <= 0 || limit > 5000 {
+		limit = 1000
+	}
+	if after != "" {
+		q = q.Where("workspace_id > ?", after)
+	}
+	var ids []string
+	err := q.Distinct("workspace_id").Order("workspace_id ASC").Limit(limit).Pluck("workspace_id", &ids).Error
+	return ids, err
+}
+
 func (r *SupportCoverageRepository) readyPairs(ctx context.Context, ws string, now time.Time) *gorm.DB {
 	return r.pendingPairs(ctx, ws).Where(coveragePairReady, now, now)
 }

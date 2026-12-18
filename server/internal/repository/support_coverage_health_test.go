@@ -9,6 +9,48 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
+func TestCoverageFailureCountsIgnoreSampleLimitAndSupersededWork(t *testing.T) {
+	db := setupCoverageV2TestDB(t, "failure_summary")
+	repo := NewCoverageV2Repository(db)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	add := func(id, workspace, source, status string, at time.Time) {
+		t.Helper()
+		row := coverageAttemptFixture(1, status)
+		row.ID, row.WorkspaceID, row.SourceID, row.LogicalWorkKey, row.CreatedAt = id, workspace, source, id, at
+		if err := repo.EnqueueAttempt(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 32; i++ {
+		id := fmt.Sprintf("failed-%02d", i)
+		add(id, "one", id, model.CoverageAttemptDeadLetter, now)
+	}
+	add("paused", "one", "paused", model.CoverageAttemptPausedConfiguration, now.Add(-time.Hour))
+	add("retry", "one", "retry", model.CoverageAttemptRetryable, now)
+	add("other", "two", "failed-01", model.CoverageAttemptDeadLetter, now)
+	add("recovered", "one", "failed-00", model.CoverageAttemptSucceeded, now.Add(time.Second))
+	add("z-tied", "one", "failed-01", model.CoverageAttemptQueued, now)
+	counts, failures, err := repo.FailedAttemptSummary(ctx, "one", 25)
+	want := CoverageFailureCounts{DeadLetter: 30, PausedConfiguration: 1, Retryable: 1}
+	if err != nil || len(failures) != 25 || counts != want {
+		t.Fatalf("got %+v and %d samples, %v", counts, len(failures), err)
+	}
+	if err := repo.ReplayAttempt(ctx, "one", "failed-00"); err == nil {
+		t.Fatal("replayed superseded history")
+	}
+	if err := repo.ReplayAttempt(ctx, "two", "failed-02"); err == nil {
+		t.Fatal("replayed work outside the workspace")
+	}
+	if err := repo.ReplayAttempt(ctx, "one", "failed-02"); err != nil {
+		t.Fatal(err)
+	}
+	counts, failures, err = repo.FailedAttemptSummary(ctx, "empty", 25)
+	if err != nil || failures == nil || len(failures) != 0 || counts != (CoverageFailureCounts{}) {
+		t.Fatalf("empty workspace got %+v and %v, %v", counts, failures, err)
+	}
+}
+
 func TestListFailedAttemptsHidesFailuresOfAnOlderConversationSnapshot(t *testing.T) {
 	db := setupCoverageV2TestDB(t, "recovered_snapshot")
 	repo := NewCoverageV2Repository(db)
@@ -62,6 +104,10 @@ func TestCoverageClaimDoesNotRetryWorkSupersededByReanalysis(t *testing.T) {
 	}
 	if len(workspaces) != 0 {
 		t.Fatalf("superseded work kept workspace scheduled: %v", workspaces)
+	}
+	scanned, err := repo.StartAnalysisAttempt(context.Background(), "next", "ws-1", "0", "conversation", "c-1", "0", "0", "v4", "v1", "worker", now, time.Minute)
+	if err != nil || scanned.ID != "0" || scanned.Status != model.CoverageAttemptRetryable {
+		t.Fatalf("window scan revived superseded work: %+v, %v", scanned, err)
 	}
 }
 

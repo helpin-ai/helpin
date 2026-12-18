@@ -404,7 +404,7 @@ export function DocsDocumentDetail({
       replace: false,
     })
   }, [docId, navigate, wsSlug])
-  const coverageGapClosedRef = useRef(false)
+  const linkedCoverageDraft = useRef<string | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
   const [editorInstance, setEditorInstance] = useState<TiptapEditor | null>(null)
   const [editorShellEl, setEditorShellEl] = useState<HTMLDivElement | null>(null)
@@ -920,13 +920,24 @@ export function DocsDocumentDetail({
   const handleSave = useCallback(
     async (json: JSONContent) => {
       const saved = await saveContent.mutateAsync({ docId, content: json })
-      if (fromGapId && fromSuggestionId && !coverageGapClosedRef.current) {
-        coverageGapClosedRef.current = true
-        const result = await supportCoverageService.addDocumentToGap(wsId, fromGapId, {
-          route: 'update_article',
-          target_document_id: docId,
-        })
-        if (result.error) throw new Error(result.error)
+      const linkKey = `${wsId}:${fromGapId}:${fromSuggestionId}:${docId}`
+      if (fromGapId && fromSuggestionId && linkedCoverageDraft.current !== linkKey) {
+        linkedCoverageDraft.current = linkKey
+        try {
+          const result = await supportCoverageService.addDocumentToGap(wsId, fromGapId, {
+            route: 'update_article',
+            target_document_id: docId,
+          })
+          if (result.status === 409) {
+            // Later autosaves must not retry this handoff after a team decision.
+            toast.info('Document saved. The support improvement is already closed.')
+          } else if (result.error) {
+            throw new Error(result.error)
+          }
+        } catch {
+          if (linkedCoverageDraft.current === linkKey) linkedCoverageDraft.current = null
+          toast.warning('Document saved. Couldn’t link it to the support improvement.')
+        }
       }
       // Invalidate translation data so needs_review status updates promptly
       if (space?.type === 'external_capable' && (localesConfig?.enabled_locales?.length ?? 0) > 1) {

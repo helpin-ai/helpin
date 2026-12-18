@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -240,6 +241,7 @@ func setupSupportCoverageTestDB(t *testing.T) *gorm.DB {
 		)`,
 		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, snoozed_until DATETIME, snoozed_by_user_id TEXT, 
             merged_into_id TEXT, merge_revision INTEGER NOT NULL DEFAULT 0,
+			display_id INTEGER, subject TEXT, status TEXT DEFAULT 'open',
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,
 			customer_name TEXT,
@@ -553,17 +555,31 @@ func TestSupportCoverageRepository_UpdateGapEmbedding(t *testing.T) {
 	}
 }
 
-func TestSupportCoverageRepository_FindNearestOpenGapsByEmbeddingSQLiteReturnsEmpty(t *testing.T) {
+func TestSupportCoverageRepository_ObservationCandidatesSQLite(t *testing.T) {
 	db := setupSupportCoverageTestDB(t)
 	repo := NewSupportCoverageRepository(db)
 	ctx := context.Background()
-
-	items, err := repo.FindNearestOpenGapsByEmbedding(ctx, "ws-1", "[0.1,0.2]", "openai", "text-embedding-3-small", "coverage-gap-canonical-v1", 1536, 10)
-	if err != nil {
-		t.Fatalf("FindNearestOpenGapsByEmbedding: %v", err)
+	search := CoverageObservationSearch{ConversationID: "thread", Embedding: "[0.1,0.2]", Dimensions: 2}
+	for _, ws := range []string{"ws-1", "ws-2"} {
+		if _, _, err := repo.UpsertOpenGapByDedupeKeyNoBump(ctx, &model.SupportCoverageGap{
+			ID: "gap-" + ws, WorkspaceID: ws, DedupeKey: "same", Title: "Reschedule",
+			FirstSeenAt: time.Now(), LastSeenAt: time.Now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if len(items) != 0 {
-		t.Fatalf("items=%d, want 0 on sqlite", len(items))
+	items, next, err := repo.ListObservationCandidatesPage(ctx, "ws-1", search, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != "gap-ws-1" || next != "" {
+		t.Fatalf("unexpected fallback candidates: %+v, next=%q", items, next)
+	}
+	for _, bad := range []struct{ ws, thread string }{{"", "thread"}, {"ws-1", ""}} {
+		search.ConversationID = bad.thread
+		if _, _, err := repo.ListObservationCandidatesPage(ctx, bad.ws, search, ""); err == nil {
+			t.Fatal("accepted a search without workspace or conversation")
+		}
 	}
 }
 
@@ -864,7 +880,12 @@ func TestSupportCoverageRepository_UpdateGapStatus(t *testing.T) {
 		FirstSeenAt: time.Now(), LastSeenAt: time.Now(),
 	})
 
-	if err := repo.UpdateGapStatus(ctx, "ws-1", "gap-1", model.SupportCoverageGapStatusRejected, "user-1", nil); err != nil {
+	if err := repo.CreateEvidence(ctx, &model.SupportGapEvidence{
+		WorkspaceID: "ws-1", GapID: "gap-1", EvidenceType: model.SupportEventDocsIssueFeedback, CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateGapStatus(ctx, "ws-1", "gap-1", "user-1", model.SupportCoverageStatusUpdate{Status: model.SupportCoverageGapStatusRejected}); err != nil {
 		t.Fatalf("UpdateGapStatus: %v", err)
 	}
 	var gap model.SupportCoverageGap
@@ -876,7 +897,7 @@ func TestSupportCoverageRepository_UpdateGapStatus(t *testing.T) {
 	}
 
 	// Wrong workspace returns error.
-	if err := repo.UpdateGapStatus(ctx, "ws-other", "gap-1", model.SupportCoverageGapStatusDone, "user-1", nil); err == nil {
+	if err := repo.UpdateGapStatus(ctx, "ws-other", "gap-1", "user-1", model.SupportCoverageStatusUpdate{Status: model.SupportCoverageGapStatusDone}); err == nil {
 		t.Error("expected error for wrong workspace")
 	}
 }
@@ -916,7 +937,11 @@ func TestSupportCoverageRepository_MarkGapDoneSnapshotsEvidenceAndRejectsClosedG
 	if evidence30d != 2 {
 		t.Fatalf("evidence30d=%d, want 2", evidence30d)
 	}
-	if err := repo.MarkGapDone(ctx, "ws-1", "gap-done", "doc-1", evidence30d); err != nil {
+	if err := db.Exec(`CREATE TABLE docs_documents (id TEXT PRIMARY KEY, workspace_id TEXT, deleted_at DATETIME);
+		INSERT INTO docs_documents (id, workspace_id) VALUES ('doc-1', 'ws-1'), ('doc-2', 'ws-1');`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkGapDone(ctx, "ws-1", "gap-done", "doc-1", now); err != nil {
 		t.Fatalf("MarkGapDone: %v", err)
 	}
 
@@ -933,7 +958,7 @@ func TestSupportCoverageRepository_MarkGapDoneSnapshotsEvidenceAndRejectsClosedG
 	if gap.ClosedEvidenceCount == nil || *gap.ClosedEvidenceCount != 2 {
 		t.Fatalf("closed_evidence_count=%v, want 2", gap.ClosedEvidenceCount)
 	}
-	if err := repo.MarkGapDone(ctx, "ws-1", "gap-done", "doc-2", evidence30d); err == nil {
+	if err := repo.MarkGapDone(ctx, "ws-1", "gap-done", "doc-2", now); !errors.Is(err, ErrGapAlreadyClosed) {
 		t.Fatal("expected second MarkGapDone on closed gap to fail")
 	}
 }
@@ -967,11 +992,7 @@ func TestSupportCoverageRepository_MarkGapRejectedSnapshotsReasonAndRejectsClose
 	}
 
 	reason := "not a docs problem"
-	evidence30d, err := repo.CountEvidence30d(ctx, "gap-reject")
-	if err != nil {
-		t.Fatalf("CountEvidence30d: %v", err)
-	}
-	if err := repo.MarkGapRejected(ctx, "ws-1", "gap-reject", "user-1", &reason, evidence30d); err != nil {
+	if err := repo.MarkGapRejected(ctx, "ws-1", "gap-reject", "user-1", &reason); err != nil {
 		t.Fatalf("MarkGapRejected: %v", err)
 	}
 
@@ -991,7 +1012,7 @@ func TestSupportCoverageRepository_MarkGapRejectedSnapshotsReasonAndRejectsClose
 	if gap.ClosedEvidenceCount == nil || *gap.ClosedEvidenceCount != 3 {
 		t.Fatalf("closed_evidence_count=%v, want 3", gap.ClosedEvidenceCount)
 	}
-	if err := repo.MarkGapRejected(ctx, "ws-1", "gap-reject", "user-1", nil, evidence30d); !errors.Is(err, ErrGapAlreadyClosed) {
+	if err := repo.MarkGapRejected(ctx, "ws-1", "gap-reject", "user-1", nil); !errors.Is(err, ErrGapAlreadyClosed) {
 		t.Fatalf("second MarkGapRejected error=%v, want ErrGapAlreadyClosed", err)
 	}
 }
@@ -1138,6 +1159,9 @@ func TestSupportCoverageRepository_GetGapDetailExposesAnalysisExplanationAndReco
 
 func TestSupportCoverageRepository_GetGapDetailJoinsSenderRole(t *testing.T) {
 	db := setupSupportCoverageTestDB(t)
+	if err := db.Exec("INSERT INTO support_conversations (id,workspace_id,display_id,subject) VALUES ('conv-1','ws-1',42,'Invoice correction')").Error; err != nil {
+		t.Fatal(err)
+	}
 	repo := NewSupportCoverageRepository(db)
 	ctx := context.Background()
 	now := time.Now()
@@ -1206,10 +1230,21 @@ func TestSupportCoverageRepository_GetGapDetailJoinsSenderRole(t *testing.T) {
 	if len(detail.Evidence) != 4 {
 		t.Fatalf("expected 4 evidence rows, got %d", len(detail.Evidence))
 	}
+	if detail.Evidence[0].ConversationTitle != "" {
+		t.Fatal("returned an inbox subject outside a member context")
+	}
+	member := authorization.WithActor(ctx, &authorization.Actor{WorkspaceID: "ws-1", WorkspaceMemberID: "member-1", UserID: "user-1", Role: model.RoleOwner})
+	detail, err = repo.GetGapDetail(member, "ws-1", gap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	roleByEvidence := map[string]string{}
 	for _, ev := range detail.Evidence {
 		roleByEvidence[ev.ID] = ev.SenderRole
+		if ev.ConversationID != nil && (ev.ConversationNumber != 42 || ev.ConversationTitle != "Invoice correction") {
+			t.Fatalf("missing conversation link label: %+v", ev)
+		}
 	}
 	want := map[string]string{
 		"ev-msg-customer": "customer",

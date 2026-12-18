@@ -30,7 +30,8 @@ const WORKSPACE_ROUTE_TITLES: Record<string, string> = {
   setup: 'Setup',
   sprints: 'Sprints',
   support: 'Support',
-  'support/improvements': 'Support Improvements',
+  // The private page sets its own title after the reviewer check.
+  'support/improvements': 'Support',
   'support/coverage': 'Support Coverage',
   'support/reports': 'Support Reports',
   'support/search': 'Support Search',

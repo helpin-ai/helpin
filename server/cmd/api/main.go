@@ -1617,6 +1617,7 @@ func main() {
 		fatalWithSentry("invalid coverage v2 rollout policy", err)
 	}
 	supportCoverageService := service.NewSupportCoverageService(supportCoverageRepo)
+	supportCoverageService.SetImprovementAccess(authzService, docsSpaceService, docsHelpcenterService)
 	commandService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportTeamAvailability(supportAIService)

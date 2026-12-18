@@ -11,9 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/helpin-ai/helpin/server/internal/middleware"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/service"
 )
 
@@ -310,31 +312,22 @@ func (h *SupportCoverageHandler) UpdateGapStatus(w http.ResponseWriter, r *http.
 	wsID := middleware.GetWorkspaceID(r.Context())
 	gapID := chi.URLParam(r, "gapId")
 	userID := middleware.GetUserID(r.Context())
-	var req struct {
-		Status          string  `json:"status"`
-		IssueResolved   *bool   `json:"issue_resolved"`
-		RejectionReason *string `json:"rejection_reason"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var req model.SupportCoverageStatusUpdate
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.Status == "" {
-		writeError(w, http.StatusBadRequest, "status is required")
+	err := h.coverageSvc.UpdateGapStatus(r.Context(), wsID, gapID, userID, req)
+	if service.IsGapResolutionConflict(err) {
+		writeError(w, http.StatusConflict, "This improvement has changed. Refresh and try again.")
 		return
 	}
-	var err error
-	if req.Status == model.SupportCoverageGapStatusRejected {
-		err = h.coverageSvc.RejectGap(r.Context(), wsID, gapID, userID, req.RejectionReason)
-	} else {
-		err = h.coverageSvc.UpdateGapStatus(r.Context(), wsID, gapID, req.Status, userID, req.IssueResolved)
-	}
-	if service.IsGapResolutionConflict(err) {
-		writeError(w, http.StatusConflict, "gap is no longer open")
+	if errors.Is(err, repository.ErrInvalidGapDecision) {
+		writeError(w, http.StatusBadRequest, "Invalid improvement status or resolution details")
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusInternalServerError, "Could not update this improvement")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -382,13 +375,19 @@ func (h *SupportCoverageHandler) AddDocumentToGap(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "target_document_id is required")
 		return
 	}
-	err := h.coverageSvc.AddDocumentToGap(r.Context(), wsID, gapID, req.TargetDocumentID)
+	// This endpoint is called by the Docs editor on autosave. Only the
+	// separate, explicit status action can resolve an editor handoff.
+	err := h.coverageSvc.LinkGapDraft(r.Context(), wsID, gapID, req.TargetDocumentID)
 	if service.IsGapResolutionConflict(err) {
 		writeError(w, http.StatusConflict, "gap is no longer open")
 		return
 	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		writeError(w, http.StatusNotFound, "Document not found")
+		return
+	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusInternalServerError, "Could not link this document")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -607,6 +606,10 @@ func (h *SupportCoverageHandler) RebuildClusters(w http.ResponseWriter, r *http.
 		return
 	}
 	result, err := h.clusterRebuildSvc.RebuildWorkspace(r.Context(), wsID)
+	if errors.Is(err, repository.ErrCoverageRebuildBusy) {
+		writeError(w, http.StatusConflict, "A duplicate check is already running")
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "rebuild coverage gap clusters", "error", err, "workspace_id", wsID)
 		writeError(w, http.StatusInternalServerError, "failed to rebuild gap clusters")

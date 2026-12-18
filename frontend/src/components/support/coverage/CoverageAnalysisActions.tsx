@@ -1,3 +1,4 @@
+import { QuietStatusText } from '@/components/design-system/quiet'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { CoveragePipelineHealthV2 } from '@/lib/supportCoverageTypes'
@@ -13,20 +14,20 @@ interface Props {
 
 export function CoverageAnalysisActions({ health, canReanalyze, submitting, loading, onReanalyze }: Props) {
   const state = coverageAnalysisControl(health, submitting)
-  const nextRun = state.pill ? null : coverageNextRun(health)
+  const nextRun = coverageNextRun(health)
   const disabled = loading || submitting || state.disabled
-  const tooltip = 'Recheck eligible conversations from the last 30 days against current knowledge to identify new or changed coverage gaps.'
+  const tooltip = 'Recheck eligible conversations from the last 30 days and unresolved failures from earlier runs against current knowledge.'
   return (
     <div className="flex flex-wrap items-center justify-end gap-3">
       {!loading && state.pill && (state.inline ? (
-        <span role="status" aria-live="polite" className="rounded-full bg-quiet-hover px-2.5 py-1 text-xs font-medium text-quiet-text-secondary">
-          {state.pill}
+        <span role="status">
+          <QuietStatusText tone="blocker">{state.pill}</QuietStatusText>
         </span>
       ) : (
         <Tooltip>
           <TooltipTrigger asChild>
-            <span tabIndex={0} role="status" aria-live="polite" className="rounded-full bg-quiet-hover px-2.5 py-1 text-xs font-medium text-quiet-text-secondary">
-              {state.pill}
+            <span tabIndex={0} role="status">
+              <QuietStatusText>{state.pill}</QuietStatusText>
             </span>
           </TooltipTrigger>
           <TooltipContent>{state.description}</TooltipContent>
@@ -39,7 +40,7 @@ export function CoverageAnalysisActions({ health, canReanalyze, submitting, load
               {nextRun.label}
             </time>
           </TooltipTrigger>
-          <TooltipContent>Next automatic analysis: {nextRun.detail}.</TooltipContent>
+          <TooltipContent>{nextRun.detail}</TooltipContent>
         </Tooltip>
       )}
       {canReanalyze && (

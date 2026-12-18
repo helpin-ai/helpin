@@ -5,15 +5,74 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/agentcontract"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/commandtools"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 const supportCoverageGapOutcomeSummaryKey = "support_coverage_gap_outcome"
+
+// The launch target comes from a model. Bind it to the originating chat and
+// recheck the operator's access to every source before handing it to Quill.
+func (s *InternalCommandService) authorizeCoverageDelegation(ctx context.Context, meta model.InternalCommandContext, parent *model.AgentRun, gapID string) error {
+	if s.dockChatRepo == nil || s.authz == nil || s.supportCoverageService == nil || s.supportCoverageService.coverageRepo == nil ||
+		parent == nil || parent.DockChatID == nil || parent.WorkspaceID != meta.WorkspaceID || meta.ActorID == "" || derefString(parent.TriggeredByUserID) != meta.ActorID {
+		return ErrDockChatNotFound
+	}
+	chat, err := s.dockChatRepo.GetByID(ctx, meta.WorkspaceID, *parent.DockChatID)
+	if err != nil {
+		return err
+	}
+	if chat == nil || chat.ArchivedAt != nil || chat.UserID != meta.ActorID || gapID == "" || derefString(chat.CoverageGapID) != gapID {
+		return ErrDockChatNotFound
+	}
+	actor, err := s.authz.ResolveActor(ctx, meta.WorkspaceID, meta.ActorID)
+	if err != nil || !s.authz.Can(actor, authorization.PermSupportEdit) || !s.authz.Can(actor, authorization.PermDocsEdit) {
+		return ErrDockChatNotFound
+	}
+	modules, err := s.authz.AccessibleModules(ctx, actor)
+	if err != nil || !slices.Contains(modules, model.ModuleSupport) || !slices.Contains(modules, model.ModuleDocs) {
+		return ErrDockChatNotFound
+	}
+	visible, err := s.supportCoverageService.CanReadImprovement(ctx, *actor, gapID, "")
+	if err != nil {
+		return err
+	}
+	if !visible {
+		return ErrDockChatNotFound
+	}
+	return nil
+}
+
+// This handoff may save a new draft or submit a change proposal for review.
+// Intersect the saved and requested tools so neither can grant extra access.
+func coverageDelegationTools(agent model.Agent, requested []string) ([]string, error) {
+	requested = agentcontract.NormalizeToolNames(requested)
+	var tools []string
+	for _, tool := range agentcontract.NormalizeToolNames(parseJSONStringSlice(agent.AllowedTools)) {
+		if len(requested) > 0 && !slices.Contains(requested, tool) && tool != agentcontract.ToolCompleteSupportCoverageGap {
+			continue
+		}
+		switch tool {
+		case "find_skills", "read_skill", "request_user_input", "request_approval", "request_review_checkpoint",
+			"preview_md", "preview_json", "update_plan", "list_repositories", "checkout_repositories",
+			"read_files", "list_directory", "repository_search", "list_symbols", "read_symbol", "trace_symbol",
+			"list_spaces", "list_collections", "list_documents", "search_documents", "read_document", "get_document_blocks",
+			"list_document_change_proposals", "create_document", agentcontract.ToolPublishDocumentChangeProposal,
+			agentcontract.ToolCompleteSupportCoverageGap:
+			tools = append(tools, tool)
+		}
+	}
+	if !slices.Contains(tools, agentcontract.ToolCompleteSupportCoverageGap) {
+		return nil, fmt.Errorf("documentation agent cannot record a support improvement proposal")
+	}
+	return tools, nil
+}
 
 type supportCoverageGapOutcomeSummary struct {
 	Outcome               string `json:"outcome"`
@@ -125,6 +184,16 @@ func (s *InternalCommandService) executeCompleteSupportCoverageGap(ctx context.C
 	if err := validateCompleteSupportCoverageGapRequest(req); err != nil {
 		return nil, err
 	}
+	run, err := s.resolveCommandRun(ctx, meta)
+	if err != nil {
+		return nil, err
+	}
+	if run.TargetType != "support_coverage_gap" || run.TargetID != meta.TargetID {
+		return nil, errCommandNotFound("support improvement")
+	}
+	if _, delegated := commandBarRunPayload(run); delegated && req.Outcome == SupportCoverageAgentOutcomeResolved {
+		return nil, errCommandInput("leave this improvement open for the operator and report review_ready, routed or blocked")
+	}
 	if req.Outcome == SupportCoverageAgentOutcomeResolved || req.Outcome == SupportCoverageAgentOutcomeReviewReady || req.DocumentID != "" {
 		if req.DocumentID == "" {
 			return nil, errCommandInput("document_id is required for %s", req.Outcome)
@@ -141,7 +210,7 @@ func (s *InternalCommandService) executeCompleteSupportCoverageGap(ctx context.C
 			return nil, err
 		}
 	}
-	if err := s.supportCoverageService.RecordAgentOutcome(ctx, meta.WorkspaceID, meta.TargetID, req.Outcome, req.DocumentID); err != nil {
+	if err := s.supportCoverageService.RecordAgentOutcome(ctx, run, req.Outcome, req.DocumentID); err != nil {
 		return nil, err
 	}
 
@@ -151,7 +220,7 @@ func (s *InternalCommandService) executeCompleteSupportCoverageGap(ctx context.C
 		DocumentationEvidence: req.DocumentationEvidence, SourceEvidence: req.SourceEvidence,
 		Summary: req.Summary, RecordedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := s.persistSupportCoverageGapOutcome(ctx, meta, outcome); err != nil {
+	if err := s.persistSupportCoverageGapOutcome(ctx, run, outcome); err != nil {
 		return nil, err
 	}
 	status := model.SupportCoverageGapStatusOpen
@@ -288,14 +357,7 @@ func validateCompleteSupportCoverageGapRequest(req completeSupportCoverageGapReq
 	return nil
 }
 
-func (s *InternalCommandService) persistSupportCoverageGapOutcome(ctx context.Context, meta model.InternalCommandContext, outcome supportCoverageGapOutcomeSummary) error {
-	if s.agentRunRepo == nil {
-		return fmt.Errorf("agent run repository is not configured")
-	}
-	run, err := s.resolveCommandRun(ctx, meta)
-	if err != nil {
-		return err
-	}
+func (s *InternalCommandService) persistSupportCoverageGapOutcome(ctx context.Context, run *model.AgentRun, outcome supportCoverageGapOutcomeSummary) error {
 	payload, err := json.Marshal(outcome)
 	if err != nil {
 		return fmt.Errorf("encode support coverage outcome: %w", err)

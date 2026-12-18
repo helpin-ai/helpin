@@ -4,8 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -61,13 +65,29 @@ func (h *SupportCoverageHandler) ListImprovements(w http.ResponseWriter, r *http
 		return
 	}
 	view := r.URL.Query().Get("view")
-	if view != "review" && view != "following" {
+	switch view {
+	case "needs_action", "resolved", "ignored", "review", "following":
+	default:
 		writeError(w, 400, "Unknown improvement view")
 		return
 	}
 	item := r.URL.Query().Get("item")
 	if item != "" && uuid.Validate(item) != nil {
 		writeError(w, 400, "Invalid improvement")
+		return
+	}
+	if view != "review" && view != "following" {
+		filter, valid := parseImprovementFilter(r.URL.Query())
+		if !valid {
+			writeError(w, http.StatusBadRequest, "Invalid improvement filters")
+			return
+		}
+		page, err := h.coverageSvc.ListImprovements(r.Context(), filter)
+		if err != nil {
+			writeError(w, 500, "Could not load improvements")
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
 		return
 	}
 	items, total, err := h.coverageSvc.ListGaps(r.Context(), middleware.GetWorkspaceID(r.Context()), model.SupportCoverageGapFilter{
@@ -78,6 +98,54 @@ func (h *SupportCoverageHandler) ListImprovements(w http.ResponseWriter, r *http
 		return
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "total": total})
+}
+
+func parseImprovementFilter(q url.Values) (model.ImprovementFilter, bool) {
+	f := model.ImprovementFilter{View: q.Get("view"), Item: q.Get("item"), Sort: q.Get("sort"), Search: strings.TrimSpace(q.Get("q")), Page: 1}
+	if v := q.Get("page"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1_000_000 {
+			return f, false
+		}
+		f.Page = n
+	}
+	if len([]rune(f.Search)) > 200 || strings.ContainsRune(f.Search, 0) || !slices.Contains([]string{"", "priority", "newest", "oldest", "alpha"}, f.Sort) {
+		return f, false
+	}
+	for _, key := range []string{"category", "work"} {
+		allowed := []string{"knowledge", "bug", "data", "action", "policy", "other"}
+		values := &f.Categories
+		if key == "work" {
+			allowed = []string{"review", "draft", "unpublished_changes", "published", "task", "backlog", "started", "done", "none"}
+			values = &f.Work
+		}
+		for _, value := range q[key] {
+			if !slices.Contains(allowed, value) {
+				return f, false
+			}
+			if !slices.Contains(*values, value) {
+				*values = append(*values, value)
+			}
+		}
+	}
+	return f, true
+}
+
+func (h *SupportCoverageHandler) GetImprovement(w http.ResponseWriter, r *http.Request) {
+	actor := h.improvementActor(w, r)
+	if actor == nil {
+		return
+	}
+	detail, err := h.coverageSvc.GetImprovement(r.Context(), actor.WorkspaceID, chi.URLParam(r, "gapId"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load improvement")
+		return
+	}
+	if detail == nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (h *SupportCoverageHandler) FollowImprovement(w http.ResponseWriter, r *http.Request) {
@@ -119,14 +187,42 @@ func (h *SupportCoverageHandler) ResolveImprovement(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "Invalid item")
 		return
 	}
-	err := h.coverageSvc.ResolveImprovement(r.Context(), middleware.GetWorkspaceID(r.Context()), middleware.GetUserID(r.Context()), id)
+	ctx := r.Context()
+	writeImprovementDecision(w, h.coverageSvc.ResolveImprovement(ctx, middleware.GetWorkspaceID(ctx), middleware.GetUserID(ctx), id))
+}
+
+func (h *SupportCoverageHandler) IgnoreImprovement(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid reason")
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if len([]rune(reason)) > 500 {
+		writeError(w, http.StatusBadRequest, "Use 500 characters or fewer")
+		return
+	}
+	ctx := r.Context()
+	writeImprovementDecision(w, h.coverageSvc.RejectGap(ctx, middleware.GetWorkspaceID(ctx), chi.URLParam(r, "gapId"), middleware.GetUserID(ctx), &reason))
+}
+
+func (h *SupportCoverageHandler) RestoreImprovement(from string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		writeImprovementDecision(w, h.coverageSvc.RestoreImprovement(ctx, middleware.GetWorkspaceID(ctx), middleware.GetUserID(ctx), chi.URLParam(r, "gapId"), from))
+	}
+}
+
+func writeImprovementDecision(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		writeError(w, http.StatusNotFound, "Item not found")
 	case errors.Is(err, repository.ErrGapAlreadyClosed):
-		writeError(w, http.StatusConflict, "This item is already closed")
+		writeError(w, http.StatusConflict, "This improvement has changed. Refresh and try again.")
 	case err != nil:
-		writeError(w, http.StatusInternalServerError, "Could not record the resolution")
+		writeError(w, http.StatusInternalServerError, "Could not update the improvement")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

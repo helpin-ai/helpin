@@ -1,6 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { toast } from 'sonner'
-import { supportImprovementsService } from '@/lib/services/supportImprovementsService'
+import { useState, type ReactNode } from 'react'
 import { QuietTextAction } from '@/components/design-system/quiet'
 import { groupEvidenceByConversation } from '@/components/support/coverage/evidenceGrouping'
 import { SupportCreateTaskModal } from '@/components/support/SupportCreateTaskModal'
@@ -8,7 +6,10 @@ import { useTask } from '@/hooks/queries/useTasks'
 import type { AssociationObjectSummary } from '@/lib/pmTypes'
 import { useConversationAssociations } from '@/hooks/queries/useAssociations'
 import { recordDate } from './improvementCopy'
-import type { SupportGapEvidence } from '@/lib/supportCoverageTypes'
+import type {
+  SupportGapEvidence,
+  SupportImprovementWork,
+} from '@/lib/supportCoverageTypes'
 
 export function RecordLink({
   href,
@@ -61,32 +62,33 @@ function LinkedTask({
 }
 
 function ConversationTasks({
+  work,
+  onChanged,
   id,
   wsId,
   slug,
   canCreate,
-  gapId,
-  onChanged,
+  agentAvailable,
 }: {
+  work?: SupportImprovementWork[]
+  onChanged: () => Promise<void>
   id: string
   wsId: string
   slug: string
   canCreate: boolean
-  gapId: string
-  onChanged: () => Promise<void>
+  agentAvailable: boolean
 }) {
   const [creating, setCreating] = useState(false)
-  const followRequest = useRef<Promise<void> | null>(null)
-  function trackTask() {
-    followRequest.current = supportImprovementsService
-      .follow(wsId, gapId, true)
-      .catch(() => {
-        toast.error(
-          'The task is linked. Choose Follow for later to track this item.',
-        )
-      })
-  }
-  const tasks = useConversationAssociations(wsId, id)
+  // Only legacy responses need to fetch individual associations.
+  const tasks = useConversationAssociations(work ? '' : wsId, id)
+  const canAdd = work
+    ? !work.some(
+        (row) =>
+          row.kind === 'task' &&
+          (!row.conversation_ids?.length || row.conversation_ids.includes(id)),
+      )
+    : tasks.isSuccess && !tasks.data?.tasks?.length
+  if (work && (!canCreate || !canAdd) && !creating) return null
   return (
     <div className="mt-2 text-xs">
       {tasks.isError && (
@@ -100,12 +102,14 @@ function ConversationTasks({
       {tasks.data?.tasks?.map((task) => (
         <LinkedTask key={task.object_id} task={task} wsId={wsId} slug={slug} />
       ))}
-      {canCreate && (
+      {canCreate && canAdd && (
         <QuietTextAction
           className="h-auto px-0 py-1 text-xs"
           onClick={() => setCreating(true)}
         >
-          Create an investigation task
+          {agentAvailable
+            ? 'Create a task manually'
+            : 'Create an investigation task'}
         </QuietTextAction>
       )}
       {creating && (
@@ -113,12 +117,9 @@ function ConversationTasks({
           workspaceId={wsId}
           workspaceSlug={slug}
           conversationId={id}
-          onTaskLinked={trackTask}
           onOpenChange={(open) => {
             setCreating(open)
-            if (!open && followRequest.current)
-              void followRequest.current.then(onChanged)
-            if (!open) void tasks.refetch()
+            if (!open) void (work ? onChanged() : tasks.refetch())
           }}
         />
       )}
@@ -127,31 +128,39 @@ function ConversationTasks({
 }
 
 export function ImprovementEvidence({
+  work,
+  onChanged,
   evidence,
   wsId,
   slug,
   canReadDocs,
   canReadTasks,
   canCreateTasks,
-  gapId,
-  onChanged,
+  agentAvailable,
 }: {
+  work?: SupportImprovementWork[]
+  onChanged: () => Promise<void>
   evidence: SupportGapEvidence[]
   wsId: string
   slug: string
   canReadDocs: boolean
   canReadTasks: boolean
   canCreateTasks: boolean
-  gapId: string
-  onChanged: () => Promise<void>
+  agentAvailable: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   const groups = groupEvidenceByConversation(evidence)
   if (!groups.length) return null
+  const conversationsOnly = groups.every((group) => group.kind !== 'standalone')
   return (
     <section className="border-t py-5">
-      <h3 className="mb-3 text-sm font-semibold">Customer evidence</h3>
-      <ul className="space-y-4">
+      <h3 className="mb-3 text-sm font-semibold">
+        {conversationsOnly ? 'Customer conversations' : 'Sources'}{' '}
+        <span className="ml-1 text-xs text-muted-foreground">
+          {groups.length}
+        </span>
+      </h3>
+      <ul className="space-y-3">
         {(expanded ? groups : groups.slice(0, 2)).map((group) => {
           if (group.kind === 'standalone') {
             const e = group.item
@@ -177,42 +186,41 @@ export function ImprovementEvidence({
             )
           }
           const items = group.items
-          const msg = items.find(
-            (e) =>
-              e.message_id &&
-              ['visitor', 'customer'].includes(e.sender_role) &&
-              e.excerpt,
-          )
-          const summary = items.find((e) => e.metadata?.customer_need)?.metadata
-            ?.customer_need
+          const number = items.find(
+            (e) => e.conversation_number,
+          )?.conversation_number
+          const subject = items
+            .find((e) => e.conversation_title?.trim())
+            ?.conversation_title?.trim()
           const who = items.find((e) => e.customer_name)?.customer_name
           return (
-            <li key={group.conversationId} className="text-sm leading-6">
-              <p>
-                In{' '}
+            <li
+              key={group.conversationId}
+              className="break-words text-[13px] leading-6"
+            >
+              <div className="flex items-center justify-between gap-3">
                 <RecordLink href={`/w/${slug}/support/${group.conversationId}`}>
-                  {who ? `${who}’s conversation` : 'the conversation'} on{' '}
-                  {recordDate(items[0].created_at)}
+                  {number ? `#${number} · ` : ''}
+                  {subject ||
+                    (who
+                      ? `${who}’s conversation`
+                      : `Conversation on ${recordDate(items[0].created_at)}`)}
                 </RecordLink>
-                {msg
-                  ? ', the customer asked'
-                  : summary
-                    ? ', the customer needed help with'
-                    : ''}
-                {msg || summary ? ' ' : '.'}
-                {msg ? <q>{msg.excerpt}</q> : summary}
-              </p>
-              {!msg && !summary && items[0].excerpt && (
-                <p className="text-muted-foreground">{items[0].excerpt}</p>
-              )}
+                {who && subject && (
+                  <span className="hidden text-xs text-muted-foreground sm:inline">
+                    {who}
+                  </span>
+                )}
+              </div>
               {canReadTasks && (
                 <ConversationTasks
+                  work={work}
+                  onChanged={onChanged}
                   id={group.conversationId}
                   wsId={wsId}
                   slug={slug}
                   canCreate={canCreateTasks}
-                  gapId={gapId}
-                  onChanged={onChanged}
+                  agentAvailable={agentAvailable}
                 />
               )}
             </li>
@@ -224,7 +232,9 @@ export function ImprovementEvidence({
           className="mt-2"
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? 'Show less' : `Show all ${groups.length} sources`}
+          {expanded
+            ? 'Show less'
+            : `Show all ${groups.length} ${conversationsOnly ? 'conversations' : 'sources'}`}
         </QuietTextAction>
       )}
     </section>

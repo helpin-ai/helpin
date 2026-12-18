@@ -6,13 +6,16 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import type { CoveragePipelineHealthV2, SupportCoverageGapListItem } from '@/lib/supportCoverageTypes'
 
 let health: CoveragePipelineHealthV2
+let workspaceId = 'ws-1'
 const listGaps = vi.fn()
-const toasts = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }))
+const rebuildClusters = vi.fn()
+const getLatestClusterRebuild = vi.fn()
+const toasts = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }))
 
 vi.mock('sonner', () => ({ toast: toasts }))
 
 vi.mock('@/stores/workspaceStore', () => ({
-  useWorkspaceStore: (select: (state: unknown) => unknown) => select({ currentWorkspace: { id: 'ws-1', slug: 'acme' } }),
+  useWorkspaceStore: (select: (state: unknown) => unknown) => select({ currentWorkspace: { id: workspaceId, slug: 'acme' } }),
 }))
 vi.mock('@/hooks/queries/useDocs', () => ({
   useDocsSpaces: () => ({ data: [] }),
@@ -28,7 +31,8 @@ vi.mock('@/lib/services/supportCoverageService', () => ({
   supportCoverageService: {
     getSummary: async () => ({ data: { total_open_gaps: 1, new_gaps_this_week: 1, gaps_fixed_this_week: 0, total_evidence_count: 2 }, error: null }),
     listGaps: (...args: unknown[]) => listGaps(...args),
-    getLatestClusterRebuild: async () => ({ data: null, error: null }),
+    rebuildClusters: (...args: unknown[]) => rebuildClusters(...args),
+    getLatestClusterRebuild: () => getLatestClusterRebuild(),
     getPipelineHealthV2: async () => ({ data: health, error: null }),
   },
 }))
@@ -47,6 +51,8 @@ let container: HTMLDivElement | null = null
 let root: Root | null = null
 
 beforeEach(() => {
+  workspaceId = 'ws-1'
+  getLatestClusterRebuild.mockResolvedValue({ data: null, error: null })
   health = {
     healthy: true, failures: [], latest_batch: null,
     rollout: { requested_mode: 'v2_write', capture_enabled: true, assignment_enabled: true, read_v2_enabled: true, write_v2_enabled: true },
@@ -63,6 +69,8 @@ afterEach(() => {
   container = null
   root = null
   listGaps.mockReset()
+  rebuildClusters.mockReset()
+  getLatestClusterRebuild.mockReset()
   Object.values(toasts).forEach((mock) => mock.mockReset())
 })
 
@@ -77,6 +85,57 @@ async function renderPage() {
 }
 
 describe('SupportCoveragePage', () => {
+  it('distinguishes a running worker from a failed or finished check', async () => {
+    const page = await renderPage()
+    const button = [...page.querySelectorAll('button')].find((item) => item.textContent === 'Check for duplicate gaps')
+    rebuildClusters.mockResolvedValueOnce({ data: null, error: 'busy', status: 409 })
+    await act(async () => button?.click())
+    expect(toasts.info).toHaveBeenCalledWith('A duplicate check is already running.')
+    expect(toasts.error).not.toHaveBeenCalled()
+    expect(toasts.success).not.toHaveBeenCalled()
+    expect(rebuildClusters).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns about a partial duplicate check and keeps the skipped count visible after refresh', async () => {
+    const page = await renderPage()
+    // Both endpoints of one pending pair are returned by the gap filter.
+    listGaps.mockImplementation(async (_ws: string, filters: Record<string, string>) => ({
+      data: { items: [gap], total: filters.has_merge_suggestions ? 2 : 1 }, error: null,
+    }))
+    const button = [...page.querySelectorAll('button')].find((item) => item.textContent === 'Check for duplicate gaps')
+    rebuildClusters.mockResolvedValue({
+      data: { run_id: 'check', status: 'completed', gaps_scanned: 3, auto_merged: 0, suggestions_created: 1, missing_embeddings: 1, embedding_status: 'partial' },
+      error: null,
+    })
+    getLatestClusterRebuild.mockResolvedValue({
+      data: { id: 'check', workspace_id: workspaceId, completed_at: '2026-10-22T10:00:00Z', status: 'completed', gaps_scanned: 3, auto_merged: 0, suggestions_created: 1, metadata: { embedding_status: 'partial', missing_embeddings: 1 } },
+      error: null,
+    })
+    await act(async () => button?.click())
+    expect(rebuildClusters).toHaveBeenCalledWith('ws-1')
+    expect(toasts.warning).toHaveBeenCalledWith(expect.stringContaining('1 gap could not be compared'), expect.anything())
+    expect(toasts.success).not.toHaveBeenCalled()
+    expect(page.textContent).toContain('1 gap skipped')
+    expect(page.textContent).toContain('1 pair awaiting review')
+    expect(page.textContent).toContain('Show 2 gaps with suggestions')
+  })
+
+  it('ignores a delayed duplicate check from a previous workspace', async () => {
+    const page = await renderPage()
+    const deferred = Promise.withResolvers<unknown>()
+    rebuildClusters.mockReturnValueOnce(deferred.promise)
+    const button = () => [...page.querySelectorAll('button')].find((item) => item.textContent === 'Check for duplicate gaps')
+    await act(async () => button()?.click())
+    expect(rebuildClusters).toHaveBeenCalledWith('ws-1')
+    workspaceId = 'ws-2'
+    await act(async () => root?.render(<TooltipProvider><SupportCoveragePage /></TooltipProvider>))
+    expect(button()?.disabled).toBe(false)
+    const reads = listGaps.mock.calls.length
+    await act(async () => deferred.resolve({ data: { run_id: 'old', gaps_scanned: 1, auto_merged: 0, suggestions_created: 0 }, error: null }))
+    expect(toasts.success).not.toHaveBeenCalled()
+    expect(listGaps.mock.calls).toHaveLength(reads)
+  })
+
   it('shows one list of gaps without separate review queues', async () => {
     const page = await renderPage()
 
@@ -124,6 +183,19 @@ describe('SupportCoveragePage', () => {
 
     expect(page.textContent).not.toContain('Analysis stopped')
     expect(page.querySelector('p[role="status"]')).toBeNull()
+    expect(toasts.error).not.toHaveBeenCalled()
+    expect(toasts.warning).not.toHaveBeenCalled()
+  })
+
+  it('keeps historical failures inline without covering the next run', async () => {
+    health = {
+      ...health, healthy: false, schedule_status: 'scheduled', next_run_at: '2099-01-03T08:00:00Z',
+      failure_counts: { dead_letter: 126, paused_configuration: 0, retryable: 3 },
+    }
+    const page = await renderPage()
+    expect(page.textContent).toContain('126 conversations could not be analyzed')
+    expect(page.textContent).toContain('3 conversations will be retried')
+    expect(page.querySelector('time')?.dateTime).toBe('2099-01-03T08:00:00.000Z')
     expect(toasts.error).not.toHaveBeenCalled()
     expect(toasts.warning).not.toHaveBeenCalled()
   })

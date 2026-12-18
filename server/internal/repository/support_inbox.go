@@ -2215,12 +2215,13 @@ func (r *SupportConversationRepository) listCoverageAnalysisCandidatesPage(ctx c
 	return conversations, &CoverageAnalysisCandidateCursor{UpdatedAt: last.UpdatedAt, ID: last.ID}, nil
 }
 
-func (r *SupportConversationRepository) ListWorkspacesForCoverageAnalysisCandidates(ctx context.Context, windowStart, windowEnd time.Time, limit int) ([]string, error) {
+// ListWorkspacesForCoverageAnalysisCandidates scans recent workspaces in ID order.
+func (r *SupportConversationRepository) ListWorkspacesForCoverageAnalysisCandidates(ctx context.Context, windowStart, windowEnd time.Time, after string, limit int) ([]string, error) {
 	if limit <= 0 || limit > 5000 {
 		limit = 1000
 	}
 	var workspaceIDs []string
-	err := r.db.WithContext(ctx).
+	query := r.db.WithContext(ctx).
 		Model(&model.SupportConversation{}).
 		Distinct("workspace_id").
 		Where("status <> ?", model.SupportConversationStatusSpam).
@@ -2228,7 +2229,11 @@ func (r *SupportConversationRepository) ListWorkspacesForCoverageAnalysisCandida
 		Where(`(
 			(updated_at >= ? AND updated_at < ?)
 			OR (resolved_at IS NOT NULL AND resolved_at >= ? AND resolved_at < ?)
-		)`, windowStart, windowEnd, windowStart, windowEnd).
+		)`, windowStart, windowEnd, windowStart, windowEnd)
+	if after != "" {
+		query = query.Where("workspace_id > ?", after)
+	}
+	err := query.
 		Order("workspace_id ASC").
 		Limit(limit).
 		Pluck("workspace_id", &workspaceIDs).Error
