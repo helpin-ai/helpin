@@ -5,18 +5,18 @@ import { useSupportComposerAttachments } from './useSupportComposerAttachments';
 import { SupportAttachmentPicker, SupportAttachmentPreviews } from './SupportComposerAttachments';
 import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
 import { createSupportComposerExtensions } from './supportComposerExtensions';
+import { useShrinkOnEscape } from './useShrinkOnEscape';
+import { ReplyClearFormattingButton, ReplyDividerButton, ReplyExpandButton, ReplyMoreFormatMenu, ReplyTableMenu } from './ReplyFormatTools';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { EditorContent, useEditor } from '@tiptap/react';
 import Placeholder from '@tiptap/extension-placeholder';
-import UnderlineExtension from '@tiptap/extension-underline';
 import {
   ArrowReloadHorizontalIcon,
   ArrowUp01Icon,
   ArrowUpDownIcon,
   Briefcase01Icon,
   Cancel01Icon,
-  CodeIcon,
   LeftToRightListBulletIcon,
   LeftToRightListNumberIcon,
   Link01Icon,
@@ -24,12 +24,10 @@ import {
   Mail01Icon,
   Message01Icon,
   PlusSignIcon,
-  QuoteDownIcon,
   SmileIcon,
   SparklesIcon,
   TextBoldIcon,
   TextItalicIcon,
-  TextStrikethroughIcon,
   TextUnderlineIcon,
   TickDouble01Icon,
 } from '@/lib/icons';
@@ -210,6 +208,7 @@ function NewConversationMessageEditor({
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkInitial, setLinkInitial] = useState({ label: '', url: '' });
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const resolveShortcutContent = useCallback((content: string) => resolveShortcutVariables(content, {
     customer: {
@@ -246,12 +245,11 @@ function NewConversationMessageEditor({
   const editor = useEditor({
     extensions: [
       ...createSupportComposerExtensions(),
-      UnderlineExtension,
       Placeholder.configure({ placeholder: 'Write your message...' }),
     ],
     editorProps: {
       attributes: {
-        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[96px] max-h-[220px] overflow-y-auto text-sm leading-relaxed',
+        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[var(--reply-editor-min-h,96px)] max-h-[var(--reply-editor-max-h,220px)] overflow-y-auto text-sm leading-relaxed transition-[min-height,max-height] duration-[250ms] ease-out motion-reduce:transition-none',
       },
       handlePaste: (_view, event) => {
         const files = getClipboardImageFiles(event.clipboardData);
@@ -305,6 +303,13 @@ function NewConversationMessageEditor({
   });
 
   editorRef.current = editor;
+
+  // Inside the dialog, Esc shrinks an expanded editor before it closes the dialog.
+  useShrinkOnEscape(expanded, {
+    getRoot: () => (editor && !editor.isDestroyed ? editor.view.dom : null),
+    onShrink: () => setExpanded(false),
+    isBusy: () => !!shortcutStateRef.current,
+  });
 
   useEffect(() => {
     if (!editor) return;
@@ -361,7 +366,14 @@ function NewConversationMessageEditor({
         </div>
       ) : null}
 
-      <div className="px-4 py-3">
+      <div
+        className="px-4 py-3"
+        data-expanded={expanded || undefined}
+        style={expanded ? {
+          ['--reply-editor-min-h' as string]: 'min(40dvh, 20rem)',
+          ['--reply-editor-max-h' as string]: 'min(58dvh, 34rem)',
+        } : undefined}
+      >
         <EditorContent editor={editor} />
       </div>
 
@@ -404,18 +416,21 @@ function NewConversationMessageEditor({
           <FormatButton title="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
             <LeftToRightListNumberIcon className="h-3.5 w-3.5" />
           </FormatButton>
-          <FormatButton title="Quote" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
-            <QuoteDownIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <FormatButton title="Inline code" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}>
-            <CodeIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <FormatButton title="Strikethrough" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}>
-            <TextStrikethroughIcon className="h-3.5 w-3.5" />
-          </FormatButton>
+          <ReplyTableMenu editor={editor} />
+          <ReplyDividerButton editor={editor} />
+          <div className="mx-0.5 h-4 w-px bg-border/40" />
+          <ReplyClearFormattingButton editor={editor} />
+          <ReplyMoreFormatMenu editor={editor} />
         </div>
 
         <div className="flex items-center gap-1">
+          <ReplyExpandButton
+            expanded={expanded}
+            onToggle={() => {
+              setExpanded((value) => !value);
+              requestAnimationFrame(() => editor.commands.focus());
+            }}
+          />
           <Popover open={manualShortcutsOpen} onOpenChange={(open) => {
             setManualShortcutsOpen(open);
             if (!open) setManualShortcutQuery('');

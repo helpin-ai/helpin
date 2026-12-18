@@ -154,7 +154,7 @@ func (s *SupportChannelService) dispatch(ctx context.Context, row *model.Support
 	if err != nil {
 		return dispatchOutcome{status: "retry", code: "attachments", detail: err.Error()}
 	}
-	parts := adapter.Render(channels.Outgoing{Text: msg.Content, Files: files})
+	parts := adapter.Render(channels.Outgoing{Text: model.StripComposerMarkup(msg.Content), Files: files})
 	if len(parts) == 0 {
 		return dispatchOutcome{status: "cancelled", code: "empty", detail: "nothing to send"}
 	}

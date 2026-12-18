@@ -8,6 +8,14 @@
 
 // ── HTML escaping ──
 
+// The reply composer saves typed angle brackets as &lt; and &gt;. Decode the
+// few entities it writes so they show as characters, then escape once.
+function decodeComposerEntities(str: string): string {
+  return str.replace(/&(lt|gt|amp|quot|#39);/g, (_match, name: string) => (
+    { lt: '<', gt: '>', amp: '&', quot: '"', '#39': "'" } as Record<string, string>
+  )[name]);
+}
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -83,11 +91,18 @@ function applyInlineTransforms(raw: string, inlineCodeMap: PlaceholderMap): stri
     return ph;
   });
 
+  // Backslash escapes (\*, \[, \~) show the character without formatting it.
+  result = result.replace(/\\([!-/:-@[-`{-~])/g, (_match, char: string) => {
+    const ph = makePlaceholder('IC');
+    inlineCodeMap.set(ph, escapeHtml(char));
+    return ph;
+  });
+
   // 2. Escape HTML in remaining text (between placeholders and <br> markers)
   const parts = result.split(/(\x00(?:IC_\d+|BR)\x00)/);
   result = parts.map(part => {
     if (part.startsWith('\x00') && part.endsWith('\x00')) return part;
-    return escapeHtml(part);
+    return escapeHtml(decodeComposerEntities(part));
   }).join('');
 
   // 3. Bold+italic nesting: **text *inner*** → <strong>text <em>inner</em></strong>
@@ -98,6 +113,9 @@ function applyInlineTransforms(raw: string, inlineCodeMap: PlaceholderMap): stri
 
   // 5. Italic: *text* (must run after bold)
   result = result.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
+
+  // 5b. Strikethrough: ~~text~~
+  result = result.replace(/~~(?=\S)(.+?)~~/g, '<del>$1</del>');
 
   // 6a. Images: ![alt](url)
   result = result.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, alt, url) => {
@@ -152,6 +170,51 @@ function isTableSeparatorLine(line: string, expectedColumns: number): boolean {
   return cells.every(cell => /^:?-{3,}:?$/.test(cell));
 }
 
+const LIST_ITEM_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+
+function leadingSpaces(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+// Lists nest by indentation, as the composer writes them ("- a\n  - b").
+function renderList(lines: string[], start: number, inlineCodeMap: PlaceholderMap): { html: string; next: number } {
+  const first = lines[start].match(LIST_ITEM_RE)!;
+  const baseIndent = first[1].length;
+  const ordered = /\d/.test(first[2]);
+  const items: { text: string; children: string }[] = [];
+  let i = start;
+  while (i < lines.length) {
+    const match = lines[i].match(LIST_ITEM_RE);
+    if (!match) {
+      // An indented line under an item continues that item's text.
+      if (items.length > 0 && lines[i].trim() !== '' && leadingSpaces(lines[i]) > baseIndent && !isHorizontalRule(lines[i])) {
+        items[items.length - 1].text += BR_PLACEHOLDER + lines[i].trim();
+        i++;
+        continue;
+      }
+      break;
+    }
+    const indent = match[1].length;
+    if (indent < baseIndent) break;
+    if (indent > baseIndent && items.length > 0) {
+      const nested = renderList(lines, i, inlineCodeMap);
+      items[items.length - 1].children += nested.html;
+      i = nested.next;
+      continue;
+    }
+    if (/\d/.test(match[2]) !== ordered) break;
+    items.push({ text: match[3], children: '' });
+    i++;
+  }
+  const body = items
+    .map(item => `<li>${applyInlineTransforms(item.text, inlineCodeMap)}${item.children}</li>`)
+    .join('');
+  const startNumber = ordered ? parseInt(first[2], 10) : 1;
+  const tag = ordered ? 'ol' : 'ul';
+  const startAttr = ordered && startNumber !== 1 ? ` start="${startNumber}"` : '';
+  return { html: `<${tag}${startAttr}>${body}</${tag}>`, next: i };
+}
+
 function processBlocks(lines: string[], inlineCodeMap: PlaceholderMap): string {
   const output: string[] = [];
   let i = 0;
@@ -204,27 +267,11 @@ function processBlocks(lines: string[], inlineCodeMap: PlaceholderMap): string {
       continue;
     }
 
-    // Unordered list: - or *  (require space after to avoid matching ---)
-    if (/^[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-        const content = applyInlineTransforms(lines[i].replace(/^[-*]\s+/, ''), inlineCodeMap);
-        items.push(`<li>${content}</li>`);
-        i++;
-      }
-      output.push(`<ul>${items.join('')}</ul>`);
-      continue;
-    }
-
-    // Ordered list: 1.
-    if (/^\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-        const content = applyInlineTransforms(lines[i].replace(/^\d+\.\s+/, ''), inlineCodeMap);
-        items.push(`<li>${content}</li>`);
-        i++;
-      }
-      output.push(`<ol>${items.join('')}</ol>`);
+    // Lists: "- ", "* ", "+ " or "1. " (a space is required, so --- stays a rule)
+    if (LIST_ITEM_RE.test(line)) {
+      const list = renderList(lines, i, inlineCodeMap);
+      output.push(list.html);
+      i = list.next;
       continue;
     }
 
@@ -253,8 +300,7 @@ function processBlocks(lines: string[], inlineCodeMap: PlaceholderMap): string {
       lines[i].trim() !== '' &&
       !isHorizontalRule(lines[i]) &&
       !/^#{1,3}\s+/.test(lines[i]) &&
-      !/^[-*]\s+/.test(lines[i]) &&
-      !/^\d+\.\s+/.test(lines[i]) &&
+      !LIST_ITEM_RE.test(lines[i]) &&
       !/^>\s?/.test(lines[i])
     ) {
       paraLines.push(lines[i]);

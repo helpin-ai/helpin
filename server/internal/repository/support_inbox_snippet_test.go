@@ -25,6 +25,7 @@ func TestCleanMessageSnippet(t *testing.T) {
 		{name: "hidden tracking content", raw: `<span style="display: none">https://track.example.com/pixel</span><span hidden>hidden</span><p>Weekly&nbsp;news</p>`, limit: 100, want: "Weekly news"},
 		{name: "image alt is a URL", raw: `![https://img.example.com/logo.png](https://img.example.com/logo.png) News`, limit: 100, want: "News"},
 		{name: "unicode truncation", raw: `<p>你好世界朋友</p>`, limit: 4, want: "你好世界…"},
+		{name: "composer reply formatting", raw: "Please <u>check this</u>. Type `<br>` for a break.\n\n~~Old price~~\n\n| Old | New |\n| --- | --- |\n| Top | Menu<br>(three dots) |", limit: 200, want: "Please check this. Type <br> for a break. Old price Old New Top Menu (three dots)"},
 		{name: "literal comparison preserved", raw: `The value is 2 < 3 and 5 > 4`, limit: 100, want: "The value is 2 < 3 and 5 > 4"},
 		{
 			name:  "plain text passes through",
