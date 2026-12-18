@@ -1,6 +1,12 @@
 // Package aimodel describes model identity and execution limits without pricing.
 package aimodel
 
+// DeepSeekFlash1214 is the canonical model shared by standard and Nitro requests.
+const DeepSeekFlash1214 = "deepseek-v4.1-flash-1214"
+
+// DeepSeekFlash1214Nitro is the exact OpenRouter route for throughput-based selection.
+const DeepSeekFlash1214Nitro = "deepseek/" + DeepSeekFlash1214 + ":nitro"
+
 // Tier is a customer-facing model-size classification.
 type Tier string
 

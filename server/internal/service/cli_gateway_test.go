@@ -57,3 +57,30 @@ func TestCLITruncatedToolRetainsProviderUsage(t *testing.T) {
 		t.Fatalf("truncated response lost usage or retained a tool: %+v", result)
 	}
 }
+
+func TestCLIOpenRouterFlashLimits(t *testing.T) {
+	route, err := standardModelForTier("small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: cliTransport(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Model    string `json:"model"`
+			Provider struct {
+				MaxPrice      map[string]float64 `json:"max_price"`
+				Quantizations []string           `json:"quantizations"`
+			} `json:"provider"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Model != "deepseek/deepseek-v4.1-flash-1214:nitro" || len(body.Provider.Quantizations) != 4 ||
+			body.Provider.MaxPrice["prompt"] != 0.30 || body.Provider.MaxPrice["completion"] != 1.20 {
+			t.Fatalf("wrong Flash route or limits: %+v", body)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"done"}}],"usage":{"prompt_tokens":12,"completion_tokens":1}}`)), Header: make(http.Header)}, nil
+	})}
+	if _, err := generateCLIChat(context.Background(), route, &sdk.ModelCredential{APIKey: "fixture"}, model.CLINativeRequest{}, client); err != nil {
+		t.Fatal(err)
+	}
+}

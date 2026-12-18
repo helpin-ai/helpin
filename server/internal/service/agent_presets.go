@@ -6,17 +6,18 @@ import (
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/agentcontract"
+	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 const (
-	defaultAnthropicAgentModel      = "claude-opus-5-5"
-	defaultOpenAIAgentModel         = "gpt-6.2-sol"
-	defaultOpenRouterAgentModel     = "openai/gpt-6.2-sol"
+	defaultAnthropicAgentModel  = "claude-opus-5-5"
+	defaultOpenAIAgentModel     = "gpt-6.2-sol"
+	defaultOpenRouterAgentModel = "openai/gpt-6.2-sol"
 	// legacyOpenAIAgentModel is the previous OpenAI product default; untouched
 	// rows still on it are upgraded when presets are reconciled.
-	legacyOpenAIAgentModel = "gpt-5.6-terra"
-	defaultFastOpenRouterAgentModel = "deepseek/deepseek-v4.1-flash-1017:nitro"
+	legacyOpenAIAgentModel          = "gpt-5.6-terra"
+	defaultFastOpenRouterAgentModel = aimodel.DeepSeekFlash1214Nitro
 	// defaultAtlasAgentModel keeps interactive epic planning on the product's
 	// preferred fast OpenRouter model.
 	defaultAtlasAgentModel = defaultFastOpenRouterAgentModel
@@ -62,7 +63,7 @@ func defaultManagedAssistantExecutionConfig() model.JSONBlob {
 
 func isLegacyDeepSeekFlashModel(modelName string) bool {
 	switch strings.TrimSpace(modelName) {
-	case "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash:nitro", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash-0731", "deepseek/deepseek-v4-flash-0731:nitro":
+	case "deepseek/deepseek-v4.1-flash-1017:nitro", "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash:nitro", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash-0731", "deepseek/deepseek-v4-flash-0731:nitro":
 		return true
 	default:
 		return false

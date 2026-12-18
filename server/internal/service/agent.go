@@ -1346,8 +1346,10 @@ func (s *AgentService) ensureBuiltInAgent(ctx context.Context, workspaceID, acto
 			presetKey == model.AgentPresetDocumentationAgent ||
 			presetKey == model.AgentPresetAskAgent ||
 			presetKey == model.AgentPresetSupportAgent ||
+			presetKey == model.AgentPresetHelpAssistant ||
 			presetKey == model.AgentPresetCommandAgent) &&
 			presetVersionKey == productDefaultVersionKey &&
+			trimPtr(existing.AIProfileID) == nil &&
 			strings.TrimSpace(derefString(existing.Provider)) == model.AgentModelProviderOpenRouter &&
 			(isLegacyDeepSeekFlashModel(derefString(existing.Model)) ||
 				strings.TrimSpace(derefString(existing.Model)) == "z-ai/glm-5.3-flash:exacto") {
@@ -6816,8 +6818,6 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	if groupID := commandBarRunGroupFromContext(ctx); groupID != "" {
 		startReq.GroupID = groupID
 	}
-	startReq.Model = selectedModel
-	startReq.ModelCredential = credential
 	if auditActorID := s.auditActorIDForRun(ctx, run); auditActorID != "" {
 		startReq.Metadata["audit_actor_id"] = auditActorID
 	}
@@ -6858,6 +6858,7 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 		_ = s.markAgentIdle(ctx, params.workspaceID, params.agent.ID)
 		return nil, err
 	}
+	bindRuntimeRunModel(&startReq, *registeredRuntimeAgent, selectedModel, credential)
 	runtimeRun, err := runtimeLauncher.StartRun(ctx, startReq)
 	if err != nil && shouldRetryAgentRuntimeStart(err) {
 		slog.WarnContext(ctx, "retrying agent runtime start after transient failure", "error", err, "run_id", run.ID, "agent_id", params.agent.ID)

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	sdk "github.com/helpin-ai/agent-runtime-go"
 )
 
 func TestAgentRuntimeClientStartRunUsesV1AuthAndHostRunID(t *testing.T) {
@@ -61,6 +63,63 @@ func TestAgentRuntimeClientStartRunUsesV1AuthAndHostRunID(t *testing.T) {
 	}
 	if run.ID != "run-runtime-1" || run.HostRunID != "helpin-run-1" {
 		t.Fatalf("unexpected run response: %#v", run)
+	}
+}
+
+func TestAgentRuntimeClientOpenRouterPriceLimit(t *testing.T) {
+	const nitro = "deepseek/deepseek-v4.1-flash-1214:nitro"
+	registered := AgentRuntimeAgent{Provider: "openrouter", Model: nitro}
+	other := &sdk.RunModel{Provider: "openrouter", Model: "deepseek/deepseek-v4.1-flash-1017:nitro"}
+	uncapped := AgentRuntimeStartRunRequest{}
+	bindRuntimeRunModel(&uncapped, registered, other, nil)
+	if _, ok := uncapped.Metadata[openRouterMaxPriceControl]; ok {
+		t.Fatal("explicit model inherited the registered agent's price limit")
+	}
+	legacy := AgentRuntimeStartRunRequest{}
+	bindRuntimeRunModel(&legacy, registered, nil, nil)
+	if legacy.Metadata[openRouterMaxPriceControl] == nil || legacy.Model != nil {
+		t.Fatal("missing limit for agent-level route")
+	}
+	metadata := map[string]any{"workspace_id": "ws"}
+	req := AgentRuntimeStartRunRequest{AgentID: "agent", Target: AgentRuntimeTargetRef{Type: "task", ID: "one", Metadata: metadata}, Metadata: metadata}
+	bindRuntimeRunModel(&req, AgentRuntimeAgent{Provider: "openai", Model: "other"}, &sdk.RunModel{Provider: "openrouter", Model: nitro, Controls: &sdk.ModelControls{}}, nil)
+	if req.Target.Metadata[openRouterMaxPriceControl] != nil || req.Metadata["workspace_id"] != "ws" {
+		t.Fatal("price limit changed target metadata")
+	}
+	for _, supported := range []bool{false, true} {
+		submitted := false
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/capabilities":
+				controls := []string{"openrouter"}
+				if supported {
+					controls = append(controls, "openrouter_max_price")
+				}
+				_ = json.NewEncoder(w).Encode(sdk.Capabilities{Providers: []sdk.ProviderCapability{{Name: "openrouter", Controls: controls}}})
+			case "/v1/runs":
+				submitted = true
+				var got AgentRuntimeStartRunRequest
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				price, _ := got.Metadata["openrouter_max_price"].(map[string]any)
+				if got.Model == nil || got.Model.Model != nitro || price["prompt"] != 0.30 || price["completion"] != 1.20 {
+					t.Errorf("missing Flash route or price limit: %+v", got)
+				}
+				_ = json.NewEncoder(w).Encode(AgentRuntimeRun{ID: "run"})
+			default:
+				t.Errorf("unexpected path %s", r.URL.Path)
+			}
+		}))
+		client, err := NewAgentRuntimeClient(server.URL, "helpin", "test", server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = client.StartRun(context.Background(), req)
+		server.Close()
+		if submitted != supported || (err == nil) != supported || (!supported && !strings.Contains(err.Error(), openRouterMaxPriceControl)) {
+			t.Fatalf("supported=%v submitted=%v err=%v", supported, submitted, err)
+		}
 	}
 }
 

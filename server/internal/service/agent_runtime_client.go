@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,7 +119,38 @@ func (c *AgentRuntimeClient) UpsertAgent(ctx context.Context, agent AgentRuntime
 	return c.client.UpsertAgent(ctx, agent)
 }
 
+const openRouterMaxPriceControl = "openrouter_max_price"
+
+// A run's selected model takes precedence over its registered agent. Keep
+// provider limits on the run so they survive resume and explicit empty controls.
+func bindRuntimeRunModel(req *AgentRuntimeStartRunRequest, registered AgentRuntimeAgent, selected *agentruntime.RunModel, credential *agentruntime.ModelCredential) {
+	req.Model, req.ModelCredential = selected, credential
+	provider, name := registered.Provider, registered.Model
+	if selected != nil {
+		provider, name = selected.Provider, selected.Model
+	}
+	if price := openRouterMaxPrice(provider, name); price != nil {
+		// Target metadata shares the original map and must stay unchanged.
+		metadata := make(map[string]any, len(req.Metadata)+1)
+		maps.Copy(metadata, req.Metadata)
+		metadata[openRouterMaxPriceControl] = price
+		req.Metadata = metadata
+	}
+}
+
 func (c *AgentRuntimeClient) StartRun(ctx context.Context, req AgentRuntimeStartRunRequest) (*AgentRuntimeRun, error) {
+	// Older runtimes store arbitrary metadata without forwarding a price cap.
+	if _, capped := req.Metadata[openRouterMaxPriceControl]; capped {
+		capabilities, err := c.client.GetCapabilities(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("check OpenRouter price limit support: %w", err)
+		}
+		if capabilities == nil || !slices.ContainsFunc(capabilities.Providers, func(p agentruntime.ProviderCapability) bool {
+			return p.Name == "openrouter" && slices.Contains(p.Controls, openRouterMaxPriceControl)
+		}) {
+			return nil, fmt.Errorf("agent runtime must support %s for this model", openRouterMaxPriceControl)
+		}
+	}
 	return c.client.StartRun(ctx, req)
 }
 

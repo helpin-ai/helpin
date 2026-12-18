@@ -72,7 +72,8 @@ func TestGetUnreadStatsExcludesMergedConversations(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if before.InboxTotal != 6 || before.MineTotal != 4 || before.WaitingTotal != 2 || before.AIActiveTotal != 2 {
+					// Waiting conversations stay in the overall total but are outside Inbox and Mine.
+					if before.Total != 8 || before.InboxTotal != 4 || before.MineTotal != 2 || before.WaitingTotal != 2 || before.AIActiveTotal != 2 {
 						t.Fatalf("unexpected counts before merge: %+v", before)
 					}
 					if err := db.Exec(`UPDATE support_conversations
@@ -84,9 +85,9 @@ func TestGetUnreadStatsExcludesMergedConversations(t *testing.T) {
 						t.Fatal(err)
 					}
 					want := model.UnreadStats{
-						Inbox: 3, Mine: 2, Waiting: 1, AIActive: 1, Total: 4, MyInbox: 2, Unassigned: 1,
-						InboxTotal: 3, MineTotal: 2, WaitingTotal: 1, AIActiveTotal: 1,
-						InboxNeedsHumanReply: 3, MineNeedsHumanReply: 2, WaitingNeedsHumanReply: 1, AIActiveNeedsHumanReply: 1,
+						Inbox: 2, Mine: 1, Waiting: 1, AIActive: 1, Total: 4, MyInbox: 1, Unassigned: 1,
+						InboxTotal: 2, MineTotal: 1, WaitingTotal: 1, AIActiveTotal: 1,
+						InboxNeedsHumanReply: 2, MineNeedsHumanReply: 1, WaitingNeedsHumanReply: 1, AIActiveNeedsHumanReply: 1,
 					}
 					if got != want {
 						t.Fatalf("counts after merge = %+v, want %+v", got, want)

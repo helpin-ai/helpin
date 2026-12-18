@@ -17,7 +17,7 @@ func TestAgentModelTierResolverResolvesSelectableTiers(t *testing.T) {
 		return provider == "openrouter" || provider == "openai" || provider == "anthropic"
 	})
 	want := map[aimodel.Tier]struct{ provider, model string }{
-		aimodel.TierSmall:    {"openrouter", "deepseek/deepseek-v4.1-flash-1017:nitro"},
+		aimodel.TierSmall:    {"openrouter", "deepseek/deepseek-v4.1-flash-1214:nitro"},
 		aimodel.TierMedium:   {"openrouter", "openai/gpt-6.1-terra"},
 		aimodel.TierLarge:    {"openai", "gpt-6.2-sol"},
 		aimodel.TierFlagship: {"anthropic", "claude-opus-5-5"},
@@ -174,7 +174,7 @@ func TestTierChangePreservesIndependentExecutionSettings(t *testing.T) {
 func TestStandardRouteForTierFollowsConnectedProviders(t *testing.T) {
 	type route struct{ provider, model string }
 	fixed := map[string]route{
-		"small":    {"openrouter", "deepseek/deepseek-v4.1-flash-1017:nitro"},
+		"small":    {"openrouter", "deepseek/deepseek-v4.1-flash-1214:nitro"},
 		"medium":   {"openrouter", "openai/gpt-6.1-terra"},
 		"large":    {"openai", "gpt-6.2-sol"},
 		"flagship": {"anthropic", "claude-opus-5-5"},

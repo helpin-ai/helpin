@@ -84,6 +84,39 @@ func TestAIUsageServiceRejectsUnknownRoute(t *testing.T) {
 	}
 }
 
+func TestAIUsageServiceSupportImprovementRoutes(t *testing.T) {
+	s := newTestAIUsageService(t, &fakeAIUsageStore{})
+	registry := coreservice.DefaultAICompletionRouteRegistry()
+	for _, op := range []string{aiusage.ImprovementAnalyze, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich} {
+		feature := coreservice.BillingFeatureCoverageGapAnalysis
+		if op == aiusage.ImprovementPropose || op == aiusage.ImprovementEnrich {
+			feature = coreservice.BillingFeatureDocsArticleGeneration
+		}
+		policy, ok := registry.Policy(feature, op)
+		if !ok {
+			t.Fatalf("no policy for %s", op)
+		}
+		req := MeteringRequest{WorkspaceID: "ws", TaskNature: "support", FeatureKey: feature, OperationKey: op,
+			Provider: policy.Primary.Provider, Model: policy.Primary.Model, Route: policy.Primary.Model, FundingMode: aiusage.FundingHelpinHosted}
+		got, err := s.ResolveMeteringContext(req)
+		if err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		wantRoute, wantTier := "deepseek/deepseek-v4.1-flash-1214:nitro", aiusage.TierSmall
+		if op == aiusage.ImprovementAdjudicate {
+			wantRoute, wantTier = "openai/gpt-6.2-sol", aiusage.TierLarge
+		}
+		if got.Route.Route != wantRoute || got.Route.Tier != wantTier {
+			t.Fatalf("%s: unexpected approved route %+v", op, got.Route)
+		}
+		req.Model = "deepseek/deepseek-v4.1-flash-1214"
+		req.Route = req.Model
+		if _, err := s.ResolveMeteringContext(req); !errors.Is(err, model.ErrModelUnavailableUnderPricing) {
+			t.Fatalf("%s: accepted a different route: %v", op, err)
+		}
+	}
+}
+
 func TestAIUsageServiceAllowsConfiguredMediaEnrichmentRouteForSupportWork(t *testing.T) {
 	service := newTestAIUsageService(t, &fakeAIUsageStore{})
 

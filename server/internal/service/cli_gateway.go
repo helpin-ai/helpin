@@ -129,6 +129,14 @@ func generateCLIChat(ctx context.Context, route sdk.RunModel, credential *sdk.Mo
 			}
 		}
 	}
+	if price := openRouterMaxPrice(route.Provider, route.Model); price != nil {
+		provider, _ := body["provider"].(map[string]any)
+		if provider == nil {
+			provider = map[string]any{}
+		}
+		provider["max_price"] = price
+		body["provider"] = provider
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, err

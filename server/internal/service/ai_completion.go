@@ -405,11 +405,15 @@ func completionChatRequest(input llm.ChatRequest, route AICompletionRoute) (llm.
 		disabled := false
 		input.Reasoning = &llm.ReasoningConfig{Enabled: &disabled}
 	}
-	openRouterProvider := strings.TrimSpace(route.OpenRouterProvider)
-	if openRouterProvider == "" {
+	return applyOpenRouterOptions(input, strings.TrimSpace(route.OpenRouterProvider), nil)
+}
+
+func applyOpenRouterOptions(input llm.ChatRequest, openRouterProvider string, quantizations []string) (llm.ChatRequest, error) {
+	price := openRouterMaxPrice(input.Provider, input.Model)
+	if openRouterProvider == "" && len(quantizations) == 0 && price == nil {
 		return input, nil
 	}
-	if normalizeCompletionRouteProvider(route.Provider) != "openrouter" {
+	if normalizeCompletionRouteProvider(input.Provider) != "openrouter" {
 		return llm.ChatRequest{}, fmt.Errorf("OpenRouter provider selection requires provider openrouter")
 	}
 	options := map[string]any{}
@@ -421,8 +425,16 @@ func completionChatRequest(input llm.ChatRequest, route AICompletionRoute) (llm.
 			return llm.ChatRequest{}, fmt.Errorf("completion provider options must be a JSON object")
 		}
 	}
-	options["order"] = []string{openRouterProvider}
-	options["allow_fallbacks"] = false
+	if openRouterProvider != "" {
+		options["order"] = []string{openRouterProvider}
+		options["allow_fallbacks"] = false
+	}
+	if len(quantizations) > 0 {
+		options["quantizations"] = quantizations
+	}
+	if price != nil {
+		options["max_price"] = price
+	}
 	raw, err := json.Marshal(options)
 	if err != nil {
 		return llm.ChatRequest{}, fmt.Errorf("encode completion provider options: %w", err)
