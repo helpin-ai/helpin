@@ -24,8 +24,8 @@ type fakeFinalizerSupportCoverage struct {
 	gapID string
 }
 
-func (f *fakeFinalizerSupportCoverage) RecordAgentOutcome(_ context.Context, _, gapID, outcome, documentID string) error {
-	f.gapID = gapID
+func (f *fakeFinalizerSupportCoverage) RecordAgentOutcome(_ context.Context, run *model.AgentRun, outcome, documentID string) error {
+	f.gapID = run.TargetID
 	f.calls = append(f.calls, supportCoverageGapOutcomeSummary{Outcome: outcome, DocumentID: documentID})
 	return nil
 }

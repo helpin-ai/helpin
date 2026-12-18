@@ -164,3 +164,63 @@ func TestImprovementOutputLimitsFitLongThreads(t *testing.T) {
 		}
 	}
 }
+
+func TestImprovementJudgmentInvalidCandidateRetryAndPrivacy(t *testing.T) {
+	var rows []improvement.Item
+	for _, id := range []string{"a", "b", "c"} {
+		rows = append(rows, improvement.Item{ID: id, Scope: improvement.Scope{Workspace: "workspace"}, Facts: improvement.Facts{Request: "Turn off renewal", Change: "Explain automatic renewal"}})
+	}
+	idx, err := improvement.NewIndex(rows, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs := idx.Queries()
+	q := qs[len(qs)-1]
+	if len(q.Candidates) != 2 {
+		t.Fatal(q)
+	}
+	first := improvement.Verdict{ID: "c1", Verdict: improvement.Uncertain, Confidence: .8, Reason: "Does this apply to someone@example.test?"}
+	second := improvement.Verdict{ID: "c2", Verdict: improvement.Different, Confidence: .95, Reason: "Requires a separate permission"}
+	wire := func(votes ...improvement.Verdict) string {
+		b, err := json.Marshal(improvement.Judgment{Decisions: votes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	blank := first
+	blank.Reason = ""
+	badScope := first
+	badScope.Verdict = improvement.Same
+	oversize := first
+	oversize.Reason = strings.Repeat("x", 1300)
+	for code, raw := range map[string]string{
+		"candidate_count": wire(first),
+		"candidate_id":    wire(first, first),
+		"reason":          wire(blank, second),
+		"shared_change":   wire(badScope, second),
+		"answer_length":   wire(oversize, second),
+	} {
+		t.Run(code, func(t *testing.T) {
+			provider := &scriptedImprovementJudge{answers: []string{raw, wire(first, second), wire(second, first)}}
+			got := (improvementJudge{provider: provider}).assess(context.Background(), idx, q)
+			if got.Error != "" || len(got.Usage) != 3 || !got.Escalated || got.Usage[0].Validation != code || got.Usage[1].Failure != "" {
+				t.Fatal(got)
+			}
+			if !strings.Contains(provider.requests[1].SystemPrompt, "2 decisions in this order: c1, c2") || strings.Contains(provider.requests[2].Messages[0].Content, "someone@example.test") {
+				t.Fatal("invalid retry or unredacted adjudication")
+			}
+			if got.Decisions[0].ID != q.Candidates[1].ID || got.Decisions[1].ID != q.Candidates[0].ID {
+				t.Fatal("valid out-of-order response lost its references")
+			}
+		})
+	}
+	for _, confidence := range []float64{.69, .7, .98} {
+		b, _ := json.Marshal(coverageNeedMatchDecision{MatchID: "c1", Confidence: confidence})
+		provider := &scriptedImprovementJudge{answers: []string{string(b)}}
+		result, _, failure := (improvementJudge{provider: provider}).baseline(context.Background(), idx, q)
+		if failure != "" || result.Decided != (confidence >= coverageJudgeMinConfidence) || result.MatchID != q.Candidates[0].ID {
+			t.Fatal(result, failure)
+		}
+	}
+}

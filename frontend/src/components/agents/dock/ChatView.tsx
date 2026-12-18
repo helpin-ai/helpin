@@ -212,15 +212,18 @@ export function ChatView({
     ? requiredPageContext
     : detail?.chat.coverage_gap_id ? { entity_type: 'support_coverage_gap' as const, entity_id: detail.chat.coverage_gap_id, display_title: detail.chat.title } : null;
   const effectivePageContext = taskSurface ? null : coverageContext ?? (contextCleared ? null : (requiredPageContext ?? pageContext));
+  // The attached chat may have been created after the improvement was loaded.
+  const preserveCoverageDraft = Boolean(coverageContext && (value.trim() || chatId));
 
   useEffect(() => {
-    if (!initialDraft) return;
+    if (!initialDraft || readOnly) return;
     const timer = window.setTimeout(() => {
-      setValue(initialDraft);
+      // Reopening an improvement must preserve the operator's unsent edits.
+      if (!preserveCoverageDraft) setValue(initialDraft);
       onDraftConsumed?.();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialDraft, onDraftConsumed, setValue]);
+  }, [initialDraft, onDraftConsumed, setValue, preserveCoverageDraft, readOnly]);
 
   useEffect(() => {
     if (!initialReferences || initialReferences.length === 0) return;

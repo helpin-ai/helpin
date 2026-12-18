@@ -9,12 +9,14 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 )
 
 type fakeCoverageDailyAnalyzer struct {
 	mu                 sync.Mutex
 	reanalysisRequests []string
 	workspaces         []string
+	pages              map[string]CoverageWorkspacePage
 	runs               []coverageAnalysisRunCall
 	err                error
 	errorsByWorkspace  map[string]error
@@ -28,6 +30,13 @@ type coverageAnalysisRunCall struct {
 
 func (f *fakeCoverageDailyAnalyzer) ListWorkspacesForDailyAnalysis(ctx context.Context) ([]string, error) {
 	return f.workspaces, nil
+}
+
+func (f *fakeCoverageDailyAnalyzer) ListCoverageWorkspacePage(_ context.Context, _ time.Time, after string) (CoverageWorkspacePage, error) {
+	if f.pages != nil {
+		return f.pages[after], nil
+	}
+	return CoverageWorkspacePage{IDs: f.workspaces}, nil
 }
 
 func (f *fakeCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Context, workspaceID string, windowStart, windowEnd time.Time) error {
@@ -60,6 +69,7 @@ func TestCoverageDailyAnalysisWorkflow_FansOutWorkspaces(t *testing.T) {
 	activities := NewCoverageAnalysisActivities(analyzer)
 	env.RegisterWorkflow(CoverageWorkspaceAnalysisWorkflow)
 	env.RegisterActivityWithOptions(activities.ListWorkspacesActivity, activity.RegisterOptions{Name: CoverageListAnalysisWorkspacesActivity})
+	env.OnGetVersion("coverage-workspace-pages", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
 	env.RegisterActivityWithOptions(activities.RunWorkspaceAnalysisActivity, activity.RegisterOptions{Name: CoverageRunWorkspaceAnalysisActivityName})
 
 	env.ExecuteWorkflow(CoverageDailyAnalysisWorkflow)
@@ -145,7 +155,7 @@ func TestCoverageDailyAnalysisWorkflow_WorkspaceFailureDoesNotStopLaterWorkspace
 	}
 	activities := NewCoverageAnalysisActivities(analyzer)
 	env.RegisterWorkflow(CoverageWorkspaceAnalysisWorkflow)
-	env.RegisterActivityWithOptions(activities.ListWorkspacesActivity, activity.RegisterOptions{Name: CoverageListAnalysisWorkspacesActivity})
+	env.RegisterActivityWithOptions(activities.ListWorkspacePageActivity, activity.RegisterOptions{Name: CoverageListWorkspacePageActivity})
 	env.RegisterActivityWithOptions(activities.RunWorkspaceAnalysisActivity, activity.RegisterOptions{Name: CoverageRunWorkspaceAnalysisActivityName})
 
 	env.ExecuteWorkflow(CoverageDailyAnalysisWorkflow)
@@ -174,7 +184,7 @@ func TestCoverageDailyAnalysisWorkflow_UsesTwelveHourWindow(t *testing.T) {
 	analyzer := &fakeCoverageDailyAnalyzer{workspaces: []string{"ws-1"}}
 	activities := NewCoverageAnalysisActivities(analyzer)
 	env.RegisterWorkflow(CoverageWorkspaceAnalysisWorkflow)
-	env.RegisterActivityWithOptions(activities.ListWorkspacesActivity, activity.RegisterOptions{Name: CoverageListAnalysisWorkspacesActivity})
+	env.RegisterActivityWithOptions(activities.ListWorkspacePageActivity, activity.RegisterOptions{Name: CoverageListWorkspacePageActivity})
 	env.RegisterActivityWithOptions(activities.RunWorkspaceAnalysisActivity, activity.RegisterOptions{Name: CoverageRunWorkspaceAnalysisActivityName})
 	env.ExecuteWorkflow(CoverageDailyAnalysisWorkflow)
 	if err := env.GetWorkflowError(); err != nil {
@@ -183,6 +193,32 @@ func TestCoverageDailyAnalysisWorkflow_UsesTwelveHourWindow(t *testing.T) {
 	runs := analyzer.recordedRuns()
 	if len(runs) != 1 || runs[0].windowEnd.Sub(runs[0].windowStart) != 12*time.Hour {
 		t.Fatalf("unexpected analysis window: %+v", runs)
+	}
+}
+
+func TestCoverageDailyAnalysisWorkflow_ContinuesPastFilteredPages(t *testing.T) {
+	suite := &testsuite.WorkflowTestSuite{}
+	env := suite.NewTestWorkflowEnvironment()
+	start := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
+	env.SetStartTime(start)
+	analyzer := &fakeCoverageDailyAnalyzer{pages: map[string]CoverageWorkspacePage{
+		"":  {IDs: []string{"a"}, Next: "b"},
+		"b": {Next: "c"},
+		"c": {IDs: []string{"d"}},
+	}, errorsByWorkspace: map[string]error{"a": errors.New("retry")}}
+	activities := NewCoverageAnalysisActivities(analyzer)
+	env.RegisterWorkflow(CoverageWorkspaceAnalysisWorkflow)
+	env.RegisterWorkflow(CoverageAnalysisPageWorkflow)
+	env.RegisterActivityWithOptions(activities.ListWorkspacePageActivity, activity.RegisterOptions{Name: CoverageListWorkspacePageActivity})
+	env.RegisterActivityWithOptions(activities.RunWorkspaceAnalysisActivity, activity.RegisterOptions{Name: CoverageRunWorkspaceAnalysisActivityName})
+	env.ExecuteWorkflow(CoverageDailyAnalysisWorkflow)
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	runs := analyzer.recordedRuns()
+	if len(runs) != 4 || runs[0].workspaceID != "a" || runs[3].workspaceID != "d" ||
+		!runs[3].windowEnd.Equal(start) || !runs[0].windowStart.Equal(runs[3].windowStart) {
+		t.Fatalf("missed or shifted a later workspace after retries: %+v", runs)
 	}
 }
 

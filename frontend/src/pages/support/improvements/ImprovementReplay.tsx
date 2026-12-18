@@ -299,6 +299,16 @@ export default function ImprovementReplay({
                   The usage limit applies to this run. Checks use the workspace’s AI allowance.
                   Successful results are reused for 48 hours while the evidence stays the same.
                 </p>
+                {data.retained_usage && (
+                  <p className="text-xs text-muted-foreground">
+                    Saved usage since {new Date(data.retained_usage.from).toLocaleString()} · $
+                    {(data.retained_usage.charged_microusd / 1e6).toFixed(6)} for your{' '}
+                    {data.retained_usage.checks} checks, including earlier evidence.
+                    {data.retained_usage.unsettled > 0 && (
+                      <strong> Some charges still need confirmation.</strong>
+                    )}
+                  </p>
+                )}
                 {message && (
                   <p role="status" className="text-sm">
                     {message}
@@ -383,8 +393,15 @@ function Summary({ data, arrivals }: { data: ReplaySnapshot; arrivals: boolean }
             with one conversation and {b.missing_vectors} without usable embeddings.
           </p>
           <p>
-            {b.queue.pending} open pairs, {b.queue.stale} stale, {b.queue.eligible} ready and{' '}
-            {b.queue.retried} retried.
+            {b.queue.pending} possible duplicates · {b.queue.eligible} ready
+            {b.queue.needs_review !== undefined && (
+              <>
+                {' '}
+                · {b.queue.in_progress} in progress · {b.queue.waiting} waiting to retry ·{' '}
+                {b.queue.needs_review} awaiting human review
+              </>
+            )}
+            . {b.queue.stale} outdated pairs are excluded.
           </p>
           <p>
             {r.splits ?? 0} items contain separate changes, adding {r.additional_items ?? 0}{' '}
@@ -433,10 +450,18 @@ function Comparison({
     const origin = items.get(change.id)?.origin_id
     if (origin) parts.set(origin, [...(parts.get(origin) ?? []), change])
   }
+  const previous = new Map(
+    data.results.filter((r) => r.kind === 'baseline').map((r) => [r.id, r]),
+  )
   const matches = (report?.mapping ?? [])
     .flatMap((row) => [row, ...(parts.get(row.id) ?? [])])
     .filter((row) => {
-      if (filter !== 'all' && row.outcome !== filter) return false
+      if (
+        filter === 'review_pair'
+          ? !row.review_target
+          : filter !== 'all' && row.outcome !== filter
+      )
+        return false
       const item = items.get(row.id)
       return (
         item &&
@@ -459,6 +484,10 @@ function Comparison({
   const assessment = data.results.find(
     (r) => r.kind === (arrivals ? 'attach' : 'compare') && r.id === active?.id,
   )
+  const control = !arrivals && active ? previous.get(active.id) : undefined
+  const oldChoice = control?.baseline?.decided
+    ? items.get(control.baseline.match_id)
+    : undefined
   const proposal = data.results.find(
     (r) => r.kind === 'propose' && r.id === active?.id,
   )?.proposal
@@ -480,6 +509,7 @@ function Comparison({
           className={controls}
         >
           <option value="all">All outcomes</option>
+          <option value="review_pair">Possible matches for review</option>
           {Object.entries(labels).map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -510,7 +540,7 @@ function Comparison({
                   {items.get(row.id)?.title}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">
-                  {labels[row.outcome]}
+                  {row.review_target ? 'Compare these two items' : labels[row.outcome]}
                 </span>
               </button>
             ))}
@@ -558,7 +588,9 @@ function Comparison({
             {target && (
               <div className="border-t pt-4">
                 <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-                  {active.review_target ? 'Compare before combining' : 'Proposed destination'}
+                  {active.review_target
+                    ? 'Compare these requests before deciding'
+                    : 'Proposed destination'}
                 </h3>
                 <Evidence item={target} slug={slug} />
               </div>
@@ -605,6 +637,26 @@ function Comparison({
             {assessment?.error && (
               <p>Comparison deferred ({assessment.error}). No match was accepted.</p>
             )}
+            {control && (
+              <div className="space-y-2 border-t pt-4">
+                <h3 className="font-semibold">Previous prompt</h3>
+                {control.error || !control.baseline ? (
+                  <p>No valid result was returned.</p>
+                ) : !control.baseline.decided ? (
+                  <p>The previous prompt was uncertain.</p>
+                ) : oldChoice ? (
+                  <p>
+                    Picked{' '}
+                    <RecordLink href={improvementLink(slug, oldChoice)}>
+                      {oldChoice.title}
+                    </RecordLink>
+                    .
+                  </p>
+                ) : (
+                  <p>Found no matching request.</p>
+                )}
+              </div>
+            )}
             {query?.candidates?.length ? (
               <div className="space-y-3 border-t pt-4">
                 <h3 className="font-semibold">Candidates</h3>
@@ -616,6 +668,7 @@ function Comparison({
                       <details key={c.id} className="rounded-md border px-3 py-2">
                         <summary className="cursor-pointer">
                           {other.title}{' '}
+                          {oldChoice?.id === other.id && <span>· Previous choice </span>}
                           <span className="text-muted-foreground">
                             ·{' '}
                             {decision?.verdict ?? (assessment?.error ? 'Deferred' : 'Pending')}
@@ -636,16 +689,16 @@ function Comparison({
   )
 }
 
+function improvementLink(slug: string, item: PreviewItem) {
+  return `/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.origin_id ?? item.id)}`
+}
+
 function Evidence({ item, slug }: { item: PreviewItem; slug: string }) {
   const f = item.facts
   return (
     <div className="space-y-2">
       <h2 className="text-base font-semibold">
-        <RecordLink
-          href={`/w/${slug}/support/improvements?${item.following ? 'view=following&' : ''}item=${encodeURIComponent(item.origin_id ?? item.id)}`}
-        >
-          {item.title}
-        </RecordLink>
+        <RecordLink href={improvementLink(slug, item)}>{item.title}</RecordLink>
       </h2>
       {!!(item.drafts || item.follows || item.decisions) && (
         <p className="text-xs text-muted-foreground">

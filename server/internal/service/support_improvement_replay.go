@@ -51,19 +51,26 @@ type ImprovementCheckResult struct {
 	Cached     bool                        `json:"cached,omitempty"`
 }
 
+// This identifies the report logic separately from the paid model
+// inputs. Replaying a presentation or reconciliation change must reuse
+// identical assessments while still producing a distinct snapshot ID.
+const improvementReportVersion = "review-v3"
+
 type ImprovementPreview struct {
-	Policy           string                   `json:"policy"`
-	Revision         string                   `json:"revision"`
-	CapturedAt       time.Time                `json:"captured_at"`
-	Baseline         ImprovementBaseline      `json:"baseline"`
-	Items            []ImprovementPreviewItem `json:"items"`
-	Changes          []ImprovementPreviewItem `json:"changes,omitempty"`
-	Analyses         []improvement.Query      `json:"analyses"`
-	Arrivals         []improvement.Query      `json:"arrivals"`
-	AttachmentReport improvement.Report       `json:"attachment_report"`
-	Comparisons      []improvement.Query      `json:"comparisons"`
-	Results          []ImprovementCheckResult `json:"results"`
-	Report           improvement.Report       `json:"report"`
+	ReportVersion    string                              `json:"report_version"`
+	RetainedUsage    *repository.RetainedEvaluationUsage `json:"retained_usage,omitempty"`
+	Policy           string                              `json:"policy"`
+	Revision         string                              `json:"revision"`
+	CapturedAt       time.Time                           `json:"captured_at"`
+	Baseline         ImprovementBaseline                 `json:"baseline"`
+	Items            []ImprovementPreviewItem            `json:"items"`
+	Changes          []ImprovementPreviewItem            `json:"changes,omitempty"`
+	Analyses         []improvement.Query                 `json:"analyses"`
+	Arrivals         []improvement.Query                 `json:"arrivals"`
+	AttachmentReport improvement.Report                  `json:"attachment_report"`
+	Comparisons      []improvement.Query                 `json:"comparisons"`
+	Results          []ImprovementCheckResult            `json:"results"`
+	Report           improvement.Report                  `json:"report"`
 }
 
 type previewRun struct {
@@ -84,6 +91,10 @@ func (s *ImprovementReplay) read(ctx context.Context, a authorization.Actor, key
 		if err := json.Unmarshal(row.Result, &v); err != nil || v.Fingerprint != row.Fingerprint {
 			return nil, errors.New("invalid cached comparison")
 		}
+		if v.Baseline != nil {
+			// Reconstruct the prior decision threshold on older receipts.
+			v.Baseline.Decided = v.Baseline.Confidence >= coverageJudgeMinConfidence && v.Baseline.Confidence <= 1
+		}
 		v.Cached = true
 		out[row.Fingerprint] = v
 	}
@@ -100,12 +111,12 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 		return nil, ErrImprovementChanged
 	}
 	run := &previewRun{ImprovementPreview: &ImprovementPreview{
-		Policy: improvement.Policy, CapturedAt: time.Now().UTC(), Baseline: snap.baseline, Items: snap.items,
+		ReportVersion: improvementReportVersion, Policy: improvement.Policy, CapturedAt: time.Now().UTC(), Baseline: snap.baseline, Items: snap.items,
 		Analyses: []improvement.Query{}, Results: []ImprovementCheckResult{},
 	}, byID: make(map[string]*ImprovementPreviewItem, len(snap.items))}
 	keys := make([]string, 0, len(run.Items))
 	for _, item := range run.Items {
-		if item.Hold != "" {
+		if item.Hold != "" || item.Exclusion != "" {
 			continue
 		}
 		key := extractionKey(item)
@@ -117,7 +128,7 @@ func (s *ImprovementReplay) prepare(ctx context.Context, a authorization.Actor, 
 		return nil, err
 	}
 	items := make([]improvement.Item, 0, len(run.Items))
-	versions := []string{improvement.Policy}
+	versions := []string{improvement.Policy, improvementReportVersion}
 	for i := range run.Items {
 		row := &run.Items[i]
 		run.byID[row.ID] = row
@@ -242,6 +253,10 @@ func (s *ImprovementReplay) Preview(ctx context.Context, a authorization.Actor) 
 			return nil, errors.New("unreconciled improvement snapshot")
 		}
 	}
+	run.RetainedUsage, err = s.repo.RetainedEvaluationUsage(ctx, a, run.Policy)
+	if err != nil {
+		return nil, err
+	}
 	return run.ImprovementPreview, nil
 }
 
@@ -308,7 +323,7 @@ func (s *ImprovementReplay) Check(ctx context.Context, a authorization.Actor, re
 	} else if v, ok := prior[result.Fingerprint]; ok {
 		return v, nil
 	}
-	if request.Kind == "analyze" && source.Hold != "" {
+	if request.Kind == "analyze" && (source.Hold != "" || source.Exclusion != "") {
 		return result, ErrImprovementChanged
 	}
 	lease, err := s.repo.ClaimEvaluation(ctx, a, improvement.Policy, result.Fingerprint)

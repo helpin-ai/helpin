@@ -12,6 +12,7 @@ import (
 // For the control, reuse the existing short-text prompt and its original
 // primary route. Compare the same source and candidates on both sides.
 type ImprovementBaselineVerdict struct {
+	Decided    bool    `json:"decided"`
 	MatchID    string  `json:"match_id"`
 	Confidence float64 `json:"confidence"`
 }
@@ -46,6 +47,7 @@ func (j improvementJudge) baseline(ctx context.Context, index *improvement.Index
 			return errImprovementContract
 		}
 		out.MatchID = id
+		out.Decided = out.Confidence >= coverageJudgeMinConfidence
 		return nil
 	}
 	usage, failure := j.complete(ctx, source.Scope.Workspace, "", baselineKey(q), coverageNeedMatchSystemPrompt, input, coverageNeedMatchJSONSchema(), coverageJudgeMaxTokens, validate)

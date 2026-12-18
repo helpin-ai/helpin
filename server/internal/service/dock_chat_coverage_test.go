@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/agentcontract"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -17,6 +19,111 @@ import (
 
 type dockCoverageReader struct {
 	detail *model.SupportCoverageGapDetail
+}
+
+func TestCoverageDelegationRequiresSourceAccessAndAttachedChat(t *testing.T) {
+	db := setupDockApprovalTestDB(t)
+	if err := db.Exec(`CREATE TABLE dock_chats (id TEXT, workspace_id TEXT, user_id TEXT, coverage_gap_id TEXT, archived_at DATETIME);
+		CREATE TABLE support_coverage_gaps (id TEXT, workspace_id TEXT, status TEXT, metadata TEXT);
+		CREATE TABLE support_gap_evidence (workspace_id TEXT, gap_id TEXT, conversation_id TEXT);
+		CREATE TABLE support_conversations (id TEXT, workspace_id TEXT, mailbox_id TEXT, status TEXT, merged_into_id TEXT);
+		CREATE TABLE support_mailboxes (id TEXT, active BOOLEAN, linked_team_id TEXT);
+		CREATE TABLE support_mailbox_memberships (workspace_member_id TEXT, mailbox_id TEXT);
+		CREATE TABLE workspace_members (id TEXT, status TEXT);
+		CREATE TABLE team_workspace_memberships (team_id TEXT, workspace_member_id TEXT);
+		INSERT INTO dock_chats VALUES ('chat','w','u','g',NULL);
+		INSERT INTO support_coverage_gaps VALUES ('g','w','open','{}'), ('other','w','open','{}');
+		INSERT INTO support_conversations VALUES ('a','w',NULL,'open',NULL), ('b','w','restricted','open',NULL);
+		INSERT INTO support_gap_evidence VALUES ('w','g','a');`).Error; err != nil {
+		t.Fatal(err)
+	}
+	modules := dockChatModuleRepo{"member-u": {model.ModuleSupport}}
+	svc := &InternalCommandService{
+		authz:                  authorization.NewAuthzService(nil, dockChatMemberRepo{}, modules),
+		dockChatRepo:           repository.NewDockChatRepository(db),
+		supportCoverageService: &SupportCoverageService{coverageRepo: repository.NewSupportCoverageRepository(db)},
+	}
+	ctx := context.Background()
+	meta := model.InternalCommandContext{WorkspaceID: "w", ActorID: "u"}
+	run := &model.AgentRun{WorkspaceID: "w", DockChatID: strPtr("chat"), TriggeredByUserID: strPtr("u")}
+	if err := svc.authorizeCoverageDelegation(ctx, meta, run, "g"); err != nil {
+		t.Fatalf("attached improvement: %v", err)
+	}
+	for _, tc := range []struct{ workspace, user, gap string }{{"w", "u", "other"}, {"w", "someone", "g"}, {"other", "u", "g"}} {
+		if err := svc.authorizeCoverageDelegation(ctx, model.InternalCommandContext{WorkspaceID: tc.workspace, ActorID: tc.user}, run, tc.gap); err == nil {
+			t.Fatalf("accepted unrelated launch: %+v", tc)
+		}
+	}
+	if err := db.Exec("INSERT INTO support_gap_evidence VALUES ('w','g','b')").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.authorizeCoverageDelegation(ctx, meta, run, "g"); err == nil {
+		t.Fatal("delegation included a restricted conversation")
+	}
+}
+
+func TestCoverageDelegationRequiresQuillAndReview(t *testing.T) {
+	step := model.CommandBarPlanStep{AgentID: "quill", Target: model.CommandBarPageContext{EntityType: "support_coverage_gap", EntityID: "g"}}
+	svc := &CommandBarService{agentService: &AgentService{}}
+	if _, err := svc.DispatchPlan(context.Background(), "w", "u", model.CommandBarDispatchRequest{Text: "draft", Steps: []model.CommandBarPlanStep{step}}); err == nil || !strings.Contains(err.Error(), "attached support improvement") {
+		t.Fatalf("unbound command bar launch: %v", err)
+	}
+	profile := agentcontract.GetRuntimeProfile(model.AgentPresetDocumentationAgent)
+	agent := model.Agent{IsSystem: true, PresetKey: model.AgentPresetDocumentationAgent, AllowedTools: mustJSON(profile.AllowedTools), AllowedTargets: mustJSON(profile.AllowedTargetTypes)}
+	if err := validateCommandBarStepTargetForAgent(step, &agent, 0); err != nil {
+		t.Fatal(err)
+	}
+	agent.IsSystem = false
+	if err := validateCommandBarStepTargetForAgent(step, &agent, 0); err == nil {
+		t.Fatal("accepted a custom agent")
+	}
+	tools, err := coverageDelegationTools(agent, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"search_documents", "read_document", "create_document", "publish_document_change_proposal", "complete_support_coverage_gap"} {
+		if !slices.Contains(tools, tool) {
+			t.Fatalf("missing %s", tool)
+		}
+	}
+	for _, tool := range []string{"write_document_content", "edit_document", "publish_requested_document", "archive_document", "spawn_subtasks"} {
+		if slices.Contains(tools, tool) {
+			t.Fatalf("unexpected %s", tool)
+		}
+	}
+	limited, err := coverageDelegationTools(agent, []string{"read_document", "publish_requested_document"})
+	if err != nil || len(limited) != 2 || !slices.Contains(limited, "read_document") || !slices.Contains(limited, "complete_support_coverage_gap") {
+		t.Fatalf("limited tools %v %v", limited, err)
+	}
+}
+
+func TestCoverageDelegationRejectsAutomaticResolution(t *testing.T) {
+	ctx := context.Background()
+	db := newInteractiveApprovalTestDB(t)
+	repo := repository.NewAgentRunRepository(db)
+	trigger, err := buildCommandBarTriggerContext("Draft an answer", model.CommandBarPageContext{}, []model.CommandBarPlanStep{{AgentID: "quill"}}, 0, "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &model.AgentRun{
+		ID: "quill-run", WorkspaceID: "ws-1", AgentID: "quill", TargetType: "support_coverage_gap", TargetID: "gap-1",
+		RuntimeKind: "native_sdk", InvocationMode: model.InvocationModeAutonomous,
+		ApprovalState: "not_required", PauseReason: model.AgentRunPauseReasonNone,
+		Status: model.AgentRunStatusRunning, Input: mustJSON(model.AgentRunInputPayload{Trigger: trigger}), OutputSummary: json.RawMessage(`{}`),
+	}
+	if err := repo.Create(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	svc := &InternalCommandService{agentRunRepo: repo, supportCoverageService: &SupportCoverageService{}}
+	meta := model.InternalCommandContext{WorkspaceID: run.WorkspaceID, RunID: run.ID, TargetID: run.TargetID, TargetType: run.TargetType}
+	_, err = svc.executeCompleteSupportCoverageGap(ctx, meta, mustJSON(completeSupportCoverageGapRequest{
+		Outcome: SupportCoverageAgentOutcomeResolved, Action: SupportCoverageAgentActionDocumentUpdated,
+		SourceStatus: SupportCoverageAgentSourceVerified, DocumentID: "doc-1", DocumentationEvidence: "Reviewed article",
+		SourceEvidence: "Reviewed policy", Summary: "Changed article",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "leave this improvement open") {
+		t.Fatalf("automatic resolution guard: %v", err)
+	}
 }
 
 func (r dockCoverageReader) GetGapDetail(_ context.Context, workspaceID, gapID string) (*model.SupportCoverageGapDetail, error) {

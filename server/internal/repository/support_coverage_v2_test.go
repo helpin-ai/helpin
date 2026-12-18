@@ -282,18 +282,18 @@ func TestCoverageV2AnalysisAttemptsAppendAfterFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v2", "v1", "worker-1", time.Minute)
+	first, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v2", "v1", "worker-1", time.Now().UTC(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.MarkRetryable(ctx, first.ID, "worker-1", model.CoverageFailureLLMProvider, "temporary", time.Now(), 1); err != nil {
 		t.Fatal(err)
 	}
-	second, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v2", "v1", "worker-2", time.Minute)
+	second, err := repo.StartAnalysisAttempt(ctx, batch.ID, "ws-1", "work-1", "conversation", "conversation-1", "segment-1", "hash", "v2", "v1", "worker-2", time.Now().UTC(), time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Attempt != 2 || second.ID == first.ID {
+	if second.Attempt != 2 || second.ID == first.ID || second.RetryBudgetUsed != 1 {
 		t.Fatalf("second attempt = %+v, first = %+v", second, first)
 	}
 }

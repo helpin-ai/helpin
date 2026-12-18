@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	CoverageDailyAnalysisWorkflowType        = "CoverageDailyAnalysisWorkflow"
-	CoverageWorkspaceAnalysisWorkflowType    = "CoverageWorkspaceAnalysisWorkflow"
-	CoverageListAnalysisWorkspacesActivity   = "CoverageAnalysisActivities.ListWorkspacesActivity"
+	CoverageDailyAnalysisWorkflowType      = "CoverageDailyAnalysisWorkflow"
+	CoverageWorkspaceAnalysisWorkflowType  = "CoverageWorkspaceAnalysisWorkflow"
+	CoverageListAnalysisWorkspacesActivity = "CoverageAnalysisActivities.ListWorkspacesActivity"
+	// CoverageListWorkspacePageActivity lists one page for the current scheduled window.
+	CoverageListWorkspacePageActivity        = "CoverageAnalysisActivities.ListWorkspacePageActivity"
 	CoverageRunWorkspaceAnalysisActivityName = "CoverageAnalysisActivities.RunWorkspaceAnalysisActivity"
 
 	CoverageAnalysisMaxWorkspaceChildren = 10
@@ -35,8 +37,15 @@ type CoverageWorkspaceAnalysisInput struct {
 	WindowEnd   time.Time `json:"window_end"`
 }
 
+// CoverageWorkspacePage advances by the last scanned workspace, including opt-outs.
+type CoverageWorkspacePage struct {
+	IDs  []string `json:"ids"`
+	Next string   `json:"next,omitempty"`
+}
+
 type coverageDailyAnalyzer interface {
 	ListWorkspacesForDailyAnalysis(ctx context.Context) ([]string, error)
+	ListCoverageWorkspacePage(ctx context.Context, end time.Time, after string) (CoverageWorkspacePage, error)
 	RunWorkspaceDailyAnalysis(ctx context.Context, workspaceID string, windowStart, windowEnd time.Time) error
 }
 
@@ -51,6 +60,11 @@ func NewCoverageAnalysisActivities(analyzer coverageDailyAnalyzer) *CoverageAnal
 func (a *CoverageAnalysisActivities) ListWorkspacesActivity(ctx context.Context) ([]string, error) {
 	activity.GetLogger(ctx).Info("listing workspaces for coverage daily analysis")
 	return a.analyzer.ListWorkspacesForDailyAnalysis(ctx)
+}
+
+// ListWorkspacePageActivity keeps the eligibility cutoff fixed across pages and retries.
+func (a *CoverageAnalysisActivities) ListWorkspacePageActivity(ctx context.Context, end time.Time, after string) (CoverageWorkspacePage, error) {
+	return a.analyzer.ListCoverageWorkspacePage(ctx, end, after)
 }
 
 func (a *CoverageAnalysisActivities) RunWorkspaceAnalysisActivity(ctx context.Context, input CoverageWorkspaceAnalysisInput) error {
@@ -79,12 +93,39 @@ func CoverageDailyAnalysisWorkflow(ctx workflow.Context) error {
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
 	})
 
-	var workspaceIDs []string
-	if err := workflow.ExecuteActivity(ctx, CoverageListAnalysisWorkspacesActivity).Get(ctx, &workspaceIDs); err != nil {
-		return err
+	if workflow.GetVersion(ctx, "coverage-workspace-pages", workflow.DefaultVersion, 1) == workflow.DefaultVersion {
+		// In-flight runs have the original single activity in their history.
+		var ids []string
+		if err := workflow.ExecuteActivity(ctx, CoverageListAnalysisWorkspacesActivity).Get(ctx, &ids); err != nil {
+			return err
+		}
+		return CoverageAnalysisPageWorkflow(ctx, ids, workflow.Now(ctx).UTC())
 	}
-
 	windowEnd := workflow.Now(ctx).UTC()
+	for after := ""; ; {
+		var page CoverageWorkspacePage
+		if err := workflow.ExecuteActivity(ctx, CoverageListWorkspacePageActivity, windowEnd, after).Get(ctx, &page); err != nil {
+			return err
+		}
+		if page.Next == "" {
+			return CoverageAnalysisPageWorkflow(ctx, page.IDs, windowEnd)
+		}
+		if page.Next <= after {
+			return fmt.Errorf("coverage workspace cursor did not advance")
+		}
+		// Isolate full pages in their own histories. Wait for one page to
+		// finish before starting another to preserve the concurrency limit.
+		if len(page.IDs) > 0 {
+			if err := workflow.ExecuteChildWorkflow(ctx, CoverageAnalysisPageWorkflow, page.IDs, windowEnd).Get(ctx, nil); err != nil {
+				return err
+			}
+		}
+		after = page.Next
+	}
+}
+
+// CoverageAnalysisPageWorkflow runs a bounded set of workspace analyses for one window.
+func CoverageAnalysisPageWorkflow(ctx workflow.Context, workspaceIDs []string, windowEnd time.Time) error {
 	windowStart := windowEnd.Add(-12 * time.Hour)
 	selector := workflow.NewSelector(ctx)
 	inflight := 0

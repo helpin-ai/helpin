@@ -26,6 +26,7 @@ import type {
   SupportCoverageGapMergeSuggestion,
 } from "@/lib/supportCoverageTypes";
 import { GAP_STATUS_LABELS } from "@/lib/supportCoverageTypes";
+import { currentSavedSuggestion } from "./coverageUi";
 import { Cancel01Icon, CheckmarkCircle02Icon, Loading01Icon, MoreHorizontalIcon } from "@/lib/icons";
 import { timeAgo } from "@/lib/utils";
 import { GapAskAgentDock } from "./GapAskAgentDock";
@@ -88,11 +89,8 @@ export function GapDetailPane(props: GapDetailPaneProps) {
       suggestion.is_active !== false &&
       !suggestion.superseded_at,
   );
-  const applied = gap.suggestions.find(
-    (suggestion) => suggestion.status === "applied",
-  );
   const savedDraft =
-    gap.status === "open" && !gap.recurrence_reopened ? applied : undefined;
+    gap.status === "open" ? currentSavedSuggestion(gap) : undefined;
   const contentGap = !["data", "action", "policy"].includes(gap.gap_kind);
   const canQuickDraft =
     canGenerate && gap.status === "open" && contentGap && !draft;

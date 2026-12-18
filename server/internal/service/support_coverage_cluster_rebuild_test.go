@@ -574,7 +574,7 @@ func TestSupportCoverageClusterRebuildBackfillsMissingGapEmbeddings(t *testing.T
 	if err := db.First(&gap, "id = ?", "gap-reset").Error; err != nil {
 		t.Fatalf("load gap: %v", err)
 	}
-	if gap.Embedding == "" || gap.EmbeddingTextHash == "" || gap.EmbeddingVersion != coverageGapEmbeddingVersion || gap.EmbeddingDimensions != 3 {
+	if gap.Embedding == "" || gap.EmbeddingTextHash == "" || gap.EmbeddingVersion != coverageGapEmbeddingVersion || gap.EmbeddingDimensions != coverageEmbeddingDimensions {
 		t.Fatalf("gap embedding metadata not backfilled: embedding=%q version=%q dimensions=%d hash=%q", gap.Embedding, gap.EmbeddingVersion, gap.EmbeddingDimensions, gap.EmbeddingTextHash)
 	}
 
@@ -591,6 +591,87 @@ func TestSupportCoverageClusterRebuildBackfillsMissingGapEmbeddings(t *testing.T
 	}
 	if metadata["embedding_status"] != "complete" {
 		t.Fatalf("embedding_status=%v, want complete", metadata["embedding_status"])
+	}
+}
+
+func TestSupportCoverageClusterRebuildSkipsOnlyInvalidCandidates(t *testing.T) {
+	ctx := context.Background()
+	_, _, db := setupCoverageTestEnv(t)
+	repo := repository.NewSupportCoverageRepository(db)
+	now := time.Now()
+	for _, id := range []string{"a", "b", "c"} {
+		// An invalid replacement must not leave the old, unrelated vector
+		// available for matching, even with an identical title.
+		seedCoverageGapForRebuild(t, db, model.SupportCoverageGap{
+			ID: id, WorkspaceID: "ws-1", DedupeKey: id, Title: "Edit a reservation", Status: "open", FirstSeenAt: now, LastSeenAt: now,
+			Embedding: coverageVectorLiteral(coverageTestVector(1)), EmbeddingDimensions: coverageEmbeddingDimensions,
+			EmbeddingProvider: coverageEmbeddingProviderName, EmbeddingModel: coverageDefaultEmbeddingModel,
+			EmbeddingVersion: coverageGapEmbeddingVersion, EmbeddingTextHash: "stale",
+		})
+	}
+	judge := &needMatchLLM{match: true}
+	checker := NewSupportCoverageClusterRebuildService(repo, &fakeCoverageEmbeddingProvider{vectors: [][]float32{{1}, nil, {1}}}, "").SetNeedJudge(judge)
+	result, err := checker.RebuildWorkspace(ctx, "ws-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.EmbeddingStatus != "partial" || result.EmbeddingsCreated != 2 || result.MissingEmbeddings != 1 || result.Skipped != 1 ||
+		result.GapsScanned != 3 || result.AutoMerged != 0 || result.SuggestionsCreated != 1 || judge.calls != 1 {
+		t.Fatalf("partial rebuild=%+v judge calls=%d", result, judge.calls)
+	}
+	var pair model.SupportCoverageGapMergeSuggestion
+	if err := db.First(&pair).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pair.PairKey != repository.CoverageGapPairKey("a", "c") || !pair.ReviewRequired {
+		t.Fatalf("unexpected suggestion %q, review=%t", pair.PairKey, pair.ReviewRequired)
+	}
+	run, err := checker.LatestRun(ctx, "ws-1")
+	if err != nil || run == nil {
+		t.Fatalf("load run: %v", err)
+	}
+	var metadata map[string]any
+	if err := json.Unmarshal(run.Metadata, &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if metadata["embedding_status"] != "partial" || metadata["missing_embeddings"] != float64(1) || metadata["vector_candidates_scanned"] != float64(2) {
+		t.Fatalf("unexpected partial run: %v", metadata)
+	}
+	// Only the missing item needs another embedding. The reviewed pair
+	// remains protected and does not have to be sent again.
+	next, err := checker.RebuildWorkspace(ctx, "ws-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.EmbeddingStatus != "complete" || next.EmbeddingsCreated != 1 || next.MissingEmbeddings != 0 || next.AutoMerged != 0 {
+		t.Fatalf("recovered rebuild=%+v", next)
+	}
+}
+
+func TestCoverageDailyCheckProcessesExistingPairsDuringEmbeddingOutage(t *testing.T) {
+	ctx := context.Background()
+	_, _, db := setupCoverageTestEnv(t)
+	repo := repository.NewSupportCoverageRepository(db)
+	for _, id := range []string{"a", "b", "c"} {
+		seedCoverageGapForRebuild(t, db, model.SupportCoverageGap{ID: id, WorkspaceID: "ws-1", DedupeKey: id, Title: "Reschedule", Status: "open"})
+	}
+	if ok, err := repo.UpsertMergeSuggestion(ctx, &model.SupportCoverageGapMergeSuggestion{WorkspaceID: "ws-1", SourceGapID: "a", TargetGapID: "b"}); err != nil || !ok {
+		t.Fatalf("seed pair: %v", err)
+	}
+	judge := &needMatchLLM{match: true}
+	checker := NewSupportCoverageClusterRebuildService(repo, failingCoverageEmbeddingProvider{}, "").SetNeedJudge(judge)
+	analyzer := NewSupportCoverageDailyAnalyzer(nil, "", "").SetDuplicateChecker(checker)
+	analyzer.checkDuplicatesAfterRun(ctx, "ws-1", &CoverageMaterializationResult{NewGapsCreated: 1})
+	var pairs []model.SupportCoverageGapMergeSuggestion
+	if err := db.Find(&pairs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(pairs) != 1 || !pairs[0].ReviewRequired || judge.calls != 1 {
+		t.Fatalf("queued pairs=%d calls=%d, want the one existing pair sent to review", len(pairs), judge.calls)
+	}
+	run, err := checker.LatestRun(ctx, "ws-1")
+	if err != nil || run == nil || run.Status != model.SupportCoverageClusterRebuildStatusFailed {
+		t.Fatalf("failed rebuild lost: %+v / %v", run, err)
 	}
 }
 

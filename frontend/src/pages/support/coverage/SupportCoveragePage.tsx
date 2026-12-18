@@ -35,6 +35,7 @@ import { Loading01Icon } from '@/lib/icons'
 import { supportCoverageService } from '@/lib/services/supportCoverageService'
 import {
   formatClusterRebuildSuccess,
+  formatClusterRunSummary,
   isClusterRebuildResult,
 } from '@/lib/supportCoverageClusterRebuild'
 import type {
@@ -69,8 +70,11 @@ type KindFilterValue = (typeof KIND_OPTIONS)[number]['value']
 export function SupportCoveragePage() {
   const workspace = useWorkspaceStore((s) => s.currentWorkspace)
   const wsId = workspace?.id ?? ''
-  const wsSlug = workspace?.slug ?? ''
+  // Keep selection, filters and in-flight work scoped to this workspace.
+  return <WorkspaceCoveragePage key={wsId} wsId={wsId} wsSlug={workspace?.slug ?? ''} />
+}
 
+function WorkspaceCoveragePage({ wsId, wsSlug }: { wsId: string; wsSlug: string }) {
   const [summary, setSummary] = useState<SupportCoverageSummary | null>(null)
   const [gaps, setGaps] = useState<SupportCoverageGapListItem[]>([])
   const [total, setTotal] = useState(0)
@@ -96,7 +100,7 @@ export function SupportCoveragePage() {
   const [kindFilter, setKindFilter] = useState<KindFilterValue>('all')
   const [showMergeSuggestionsOnly, setShowMergeSuggestionsOnly] =
     useState(false)
-  const [mergeSuggestionCount, setMergeSuggestionCount] = useState(0)
+  const [gapsWithSuggestions, setGapsWithSuggestions] = useState(0)
   const [generating, setGenerating] = useState(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
   const [targetSpaceId, setTargetSpaceId] = useState('')
@@ -111,12 +115,14 @@ export function SupportCoveragePage() {
   const analysisRequest = useRef(0)
   const healthSnapshot = useRef<CoveragePipelineHealthV2 | null>(null)
   const notifiedAnalysisStatus = useRef('')
-  const analysisWorkspace = useRef(wsId)
-  useEffect(() => {
+  const rebuildRequest = useRef(0)
+  useEffect(() => () => {
     analysisRequest.current += 1
-    analysisSubmission.current = false
-    healthSnapshot.current = null
-  }, [wsId])
+    rebuildRequest.current += 1
+    detailRequest.current += 1
+    listRequest.current += 1
+    toast.dismiss(COVERAGE_STATUS_TOAST_ID)
+  }, [])
 
   const { data: spaces } = useDocsSpaces(wsId)
   const { data: collections } = useDocsCollections(wsId, targetSpaceId)
@@ -146,7 +152,7 @@ export function SupportCoveragePage() {
     [statusFilter, kindFilter, showMergeSuggestionsOnly],
   )
 
-  const refreshMergeSuggestionCount = useCallback(async () => {
+  const refreshGapsWithSuggestions = useCallback(async () => {
     if (!wsId) return
     const { data } = await supportCoverageService.listGaps(wsId, {
       status: 'open',
@@ -154,52 +160,46 @@ export function SupportCoveragePage() {
       per_page: '1',
       has_merge_suggestions: 'true',
     })
-    setMergeSuggestionCount(data?.total ?? 0)
+    setGapsWithSuggestions(data?.total ?? 0)
   }, [wsId])
 
   const handleRebuildClusters = useCallback(async () => {
     if (!wsId || rebuildingClusters) return
+    const request = ++rebuildRequest.current
     setRebuildingClusters(true)
     try {
-      const { data, error } = await supportCoverageService.rebuildClusters(wsId)
-      if (error) {
-        toast.error('Could not check for duplicate gaps. Try again.')
-      } else if (!isClusterRebuildResult(data)) {
-        toast.error('Could not check for duplicate gaps. Try again.')
+      const { data, error, status } = await supportCoverageService.rebuildClusters(wsId)
+      if (request !== rebuildRequest.current) return
+      if (status === 409) {
+        toast.info('A duplicate check is already running.')
+      } else if (error || !isClusterRebuildResult(data)) {
+        toast.error('The duplicate check could not finish.')
+        setReloadKey(key => key + 1)
       } else if (
         data.status === 'failed' ||
         data.embedding_status === 'failed'
       ) {
         toast.error(formatClusterRebuildSuccess(data))
+        setReloadKey(key => key + 1)
       } else {
-        toast.success(formatClusterRebuildSuccess(data))
-        const [summaryRes, gapsRes, latestRes, mergeSuggestionRes] =
-          await Promise.all([
-            supportCoverageService.getSummary(wsId),
-            supportCoverageService.listGaps(wsId, listFilters(1)),
-            supportCoverageService.getLatestClusterRebuild(wsId),
-            supportCoverageService.listGaps(wsId, {
-              status: 'open',
-              page: '1',
-              per_page: '1',
-              has_merge_suggestions: 'true',
-            }),
-          ])
-        if (summaryRes.data) setSummary(summaryRes.data)
-        if (gapsRes.data) {
-          setGaps(gapsRes.data.items || [])
-          setTotal(gapsRes.data.total || 0)
-          setLoadedPage(1)
+        if (data.embedding_status === 'partial') {
+          toast.warning(formatClusterRebuildSuccess(data), {
+            classNames: { toast: COVERAGE_STATUS_TOAST_CLASS.warning },
+          })
+        } else if (data.progress?.next) {
+          toast.info(formatClusterRebuildSuccess(data))
+        } else {
+          toast.success(formatClusterRebuildSuccess(data))
         }
-        if (latestRes.data) setLatestClusterRun(latestRes.data)
-        setMergeSuggestionCount(mergeSuggestionRes.data?.total ?? 0)
+        // Refresh with the active filters and normal workspace cancellation.
+        setReloadKey(key => key + 1)
       }
     } catch {
-      toast.error('Could not check for duplicate gaps. Try again.')
+      if (request === rebuildRequest.current) toast.error('Could not check for duplicate gaps. Try again.')
     } finally {
-      setRebuildingClusters(false)
+      if (request === rebuildRequest.current) setRebuildingClusters(false)
     }
-  }, [wsId, rebuildingClusters, listFilters])
+  }, [wsId, rebuildingClusters])
   const externalSpaces =
     spaces?.filter((space) => space.type === 'external_capable') ?? []
 
@@ -208,11 +208,6 @@ export function SupportCoveragePage() {
     let cancelled = false
 
     async function loadCoverage() {
-      if (analysisWorkspace.current !== wsId) {
-        analysisWorkspace.current = wsId
-        setHealthV2(null)
-        setSubmittingAnalysis(false)
-      }
       listRequest.current += 1
       setLoadingMore(false)
       setLoading(true)
@@ -251,7 +246,7 @@ export function SupportCoveragePage() {
       setInsightErrors(errors)
       setLatestClusterRun(latestClusterRes.data ?? null)
       setLoadedPage(1)
-      setMergeSuggestionCount(mergeSuggestionRes.data?.total ?? 0)
+      setGapsWithSuggestions(mergeSuggestionRes.data?.total ?? 0)
       healthSnapshot.current = healthV2Res.data ?? null
       setHealthV2(healthV2Res.data ?? null)
       setLoading(false)
@@ -354,7 +349,7 @@ export function SupportCoveragePage() {
     setLoadingMore(false)
     const [{ data }, , summaryRes] = await Promise.all([
       supportCoverageService.listGaps(wsId, listFilters(1)),
-      refreshMergeSuggestionCount(),
+      refreshGapsWithSuggestions(),
       supportCoverageService.getSummary(wsId),
     ])
     if (request !== listRequest.current) return
@@ -429,16 +424,22 @@ export function SupportCoveragePage() {
   }
 
   const handleStatusUpdate = async (gapId: string, status: string) => {
-    if (statusUpdating) return
+    if (statusUpdating || selectedGap?.id !== gapId) return
     setStatusUpdating(true)
-    const { error } = await supportCoverageService.updateGapStatus(
+    const { error, status: responseStatus } = await supportCoverageService.updateGapStatus(
       wsId,
       gapId,
       status,
+      selectedGap.status,
     )
     setStatusUpdating(false)
     if (error) {
-      toast.error('Could not update this gap. Your changes were not saved.')
+      if (responseStatus === 409) {
+        toast.error('This gap changed. Check its current status and try again.')
+        await Promise.all([refreshGap(gapId), refreshList()])
+      } else {
+        toast.error('Could not update this gap. Your changes were not saved.')
+      }
       return
     }
     toast.success(
@@ -587,11 +588,12 @@ export function SupportCoveragePage() {
 
 
   const analysisControl = coverageAnalysisControl(insightErrors.health ? null : healthV2, submittingAnalysis)
-  const noticeTone = !loading && analysisControl.inline ? analysisControl.tone : undefined
+  const manualRunNotice = healthV2?.reanalysis_status === 'failed' || healthV2?.reanalysis_status === 'retrying'
+  const noticeTone = !loading && manualRunNotice && analysisControl.inline ? analysisControl.tone : undefined
   const noticeMessage = noticeTone ? analysisControl.description : ''
 
-  // Announce a retry, failure or missing schedule once per message, tinted by
-  // urgency; the same text stays on the page while it applies.
+  // Only notify about a requested reassessment. Historical failures stay
+  // inline so opening the page never covers the schedule with a second copy.
   useEffect(() => {
     if (noticeMessage === notifiedAnalysisStatus.current) return
     notifiedAnalysisStatus.current = noticeMessage
@@ -606,7 +608,8 @@ export function SupportCoveragePage() {
     })
   }, [noticeTone, noticeMessage])
 
-  const lastUpdatedAt = [summary?.last_analyzed_at, latestClusterRun?.completed_at]
+  const lastCheck = latestClusterRun?.status === 'completed' ? latestClusterRun.completed_at : null
+  const lastUpdatedAt = [summary?.last_analyzed_at, lastCheck]
     .filter((timestamp): timestamp is string => !!timestamp && Number.isFinite(Date.parse(timestamp)))
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0]
 
@@ -615,7 +618,7 @@ export function SupportCoveragePage() {
       <QuietPageHeader
         className="[&>div]:flex-col sm:[&>div]:flex-row [&>div>div:last-child]:self-start sm:[&>div>div:last-child]:self-auto"
         title="Support coverage"
-        description="Find recurring customer needs, review the evidence, and close support gaps. Analysis runs automatically."
+        description="Find recurring customer needs, review the evidence, and close support gaps."
         actions={
           <CoverageAnalysisActions
             health={insightErrors.health ? null : healthV2}
@@ -645,7 +648,7 @@ export function SupportCoveragePage() {
               <strong className="font-semibold text-quiet-text-primary">
                 {summary.total_open_gaps}
               </strong>{' '}
-              open gaps
+              open {summary.total_open_gaps === 1 ? 'gap' : 'gaps'}
             </span>
             <span>
               <strong className="font-semibold text-quiet-text-primary">
@@ -663,7 +666,7 @@ export function SupportCoveragePage() {
               <strong className="font-semibold text-quiet-text-primary">
                 {summary.total_evidence_count}
               </strong>{' '}
-              evidence records
+              evidence {summary.total_evidence_count === 1 ? 'record' : 'records'}
             </span>
             {lastUpdatedAt && (
               <Tooltip>
@@ -690,17 +693,17 @@ export function SupportCoveragePage() {
                   ))}
                 </TabsList>
               </div>
-              {mergeSuggestionCount > 0 && !showMergeSuggestionsOnly && (
+              {gapsWithSuggestions > 0 && !showMergeSuggestionsOnly && (
                 <button
                   type="button"
                   onClick={() => {
                     setShowMergeSuggestionsOnly(true)
+                    setKindFilter('all')
                     setStatusFilter('open')
                   }}
                   className="ml-auto text-xs font-medium text-amber-700 underline-offset-4 transition-colors hover:text-amber-800 hover:underline dark:text-amber-300 dark:hover:text-amber-200"
                 >
-                  Show {mergeSuggestionCount} merge{' '}
-                  {mergeSuggestionCount === 1 ? 'suggestion' : 'suggestions'}
+                  Show {gapsWithSuggestions} {gapsWithSuggestions === 1 ? 'gap' : 'gaps'} with suggestions
                 </button>
               )}
               <div className="ml-auto">
@@ -724,10 +727,9 @@ export function SupportCoveragePage() {
             <TabsContent value={kindFilter} className="space-y-4">
               {summary && canRebuildClusters && summary.total_open_gaps > 0 && (
                 <div className="flex flex-wrap items-center justify-end gap-3">
-                  {latestClusterRun?.completed_at && (
+                  {latestClusterRun?.workspace_id === wsId && latestClusterRun.completed_at && (
                     <span className="text-xs text-quiet-text-tertiary">
-                      {latestClusterRun.auto_merged} merged ·{' '}
-                      {latestClusterRun.suggestions_created} unclear
+                      {formatClusterRunSummary(latestClusterRun)}
                     </span>
                   )}
                   <Tooltip>
@@ -744,9 +746,8 @@ export function SupportCoveragePage() {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      AI merges gaps that describe the same customer need and
-                      keeps different ones apart. Only unclear pairs are left as
-                      merge suggestions. This also runs after each analysis.
+                      AI suggests gaps that may describe the same customer need.
+                      A reviewer decides whether to merge them.
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -811,7 +812,7 @@ export function SupportCoveragePage() {
                   {!loading && !loadError && gaps.length > 0 && (
                     <div className="flex items-center justify-between px-1 pt-3">
                       <span className="text-xs text-muted-foreground">
-                        Showing {gaps.length} of {total} gaps
+                        Showing {gaps.length} of {total} {total === 1 ? 'gap' : 'gaps'}
                       </span>
                       {gaps.length < total && (
                         <Button
