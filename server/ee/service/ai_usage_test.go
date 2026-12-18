@@ -87,7 +87,7 @@ func TestAIUsageServiceRejectsUnknownRoute(t *testing.T) {
 func TestAIUsageServiceSupportImprovementRoutes(t *testing.T) {
 	s := newTestAIUsageService(t, &fakeAIUsageStore{})
 	registry := coreservice.DefaultAICompletionRouteRegistry()
-	for _, op := range []string{aiusage.ImprovementAnalyze, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich} {
+	for _, op := range []string{aiusage.ImprovementAnalyze, aiusage.ImprovementAnalyzeFallback, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich} {
 		feature := coreservice.BillingFeatureCoverageGapAnalysis
 		if op == aiusage.ImprovementPropose || op == aiusage.ImprovementEnrich {
 			feature = coreservice.BillingFeatureDocsArticleGeneration
@@ -103,11 +103,22 @@ func TestAIUsageServiceSupportImprovementRoutes(t *testing.T) {
 			t.Fatalf("%s: %v", op, err)
 		}
 		wantRoute, wantTier := "deepseek/deepseek-v4.1-flash-1214:nitro", aiusage.TierSmall
-		if op == aiusage.ImprovementAdjudicate {
+		switch op {
+		case aiusage.ImprovementAnalyzeFallback:
+			wantRoute = "openai/gpt-6-luna"
+		case aiusage.ImprovementAdjudicate:
 			wantRoute, wantTier = "openai/gpt-6.2-sol", aiusage.TierLarge
 		}
 		if got.Route.Route != wantRoute || got.Route.Tier != wantTier {
 			t.Fatalf("%s: unexpected approved route %+v", op, got.Route)
+		}
+		otherRoute := "openai/gpt-6-luna"
+		if op == aiusage.ImprovementAnalyzeFallback {
+			otherRoute = "deepseek/deepseek-v4.1-flash-1214:nitro"
+		}
+		req.Model, req.Route = otherRoute, otherRoute
+		if _, err := s.ResolveMeteringContext(req); !errors.Is(err, model.ErrModelUnavailableUnderPricing) {
+			t.Fatalf("%s: accepted %s outside its operation: %v", op, otherRoute, err)
 		}
 		req.Model = "deepseek/deepseek-v4.1-flash-1214"
 		req.Route = req.Model

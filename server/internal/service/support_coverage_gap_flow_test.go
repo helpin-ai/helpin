@@ -69,7 +69,8 @@ func TestCoverageOutputLimitsFitRouteAndActionCeilings(t *testing.T) {
 	routes := DefaultAICompletionRouteRegistry()
 	registry := aipolicy.DefaultRegistry()
 	for operation, limit := range map[string]int{
-		improvementAnalyze: coverageAnalyzeMaxTokens, improvementRefine: coverageRefineMaxTokens,
+		improvementAnalyze: coverageAnalyzeMaxTokens, improvementAnalyzeFallback: coverageAnalyzeMaxTokens,
+		improvementRefine:     coverageRefineMaxTokens,
 		improvementMatch:      coverageJudgeMaxTokens,
 		improvementAdjudicate: improvementOutputLimit(improvementAdjudicate, coverageJudgeMaxCandidates),
 	} {

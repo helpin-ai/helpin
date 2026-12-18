@@ -344,7 +344,7 @@ func (j improvementJudge) complete(ctx context.Context, ws, operation, key, prom
 
 func improvementAction(operation string) string {
 	switch operation {
-	case improvementAnalyze:
+	case improvementAnalyze, improvementAnalyzeFallback:
 		return aipolicy.ActionSupportCoverageAnalyze
 	case improvementRefine:
 		return aipolicy.ActionSupportCoverageRefine

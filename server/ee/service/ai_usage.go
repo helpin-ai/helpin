@@ -381,9 +381,11 @@ func validateAIUsageOperation(operationKey, featureKey string, resolved aiusage.
 	switch strings.ToLower(strings.TrimSpace(operationKey)) {
 	case "":
 		return nil
-	case aiusage.ImprovementAnalyze, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
+	case aiusage.ImprovementAnalyze, aiusage.ImprovementAnalyzeFallback, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
 		expectedFeature, canonical, route, tier := "coverage_gap_analysis", aimodel.DeepSeekFlash1214, aimodel.DeepSeekFlash1214Nitro, aiusage.TierSmall
 		switch strings.ToLower(strings.TrimSpace(operationKey)) {
+		case aiusage.ImprovementAnalyzeFallback:
+			canonical, route = "gpt-6-luna", "openai/gpt-6-luna"
 		case aiusage.ImprovementAdjudicate:
 			canonical, route, tier = "gpt-6.2-sol", "openai/gpt-6.2-sol", aiusage.TierLarge
 		case aiusage.ImprovementPropose, aiusage.ImprovementEnrich:

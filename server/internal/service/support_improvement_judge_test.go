@@ -111,23 +111,26 @@ func TestImprovementMatchingRoutesOnlyUncertainJudgmentsToSol(t *testing.T) {
 
 func TestImprovementRoutesAreIsolated(t *testing.T) {
 	registry := DefaultAICompletionRouteRegistry()
-	for _, operation := range []string{improvementAnalyze, improvementRefine, improvementMatch, improvementAdjudicate, improvementPropose, improvementEnrich} {
+	for _, operation := range []string{improvementAnalyze, improvementAnalyzeFallback, improvementRefine, improvementMatch, improvementAdjudicate, improvementPropose, improvementEnrich} {
 		feature := BillingFeatureCoverageGapAnalysis
 		if slices.Contains([]string{improvementPropose, improvementEnrich}, operation) {
 			feature = BillingFeatureDocsArticleGeneration
 		}
 		policy, ok := registry.Policy(feature, operation)
 		expected := improvementFlash
-		if operation == improvementAdjudicate {
+		switch operation {
+		case improvementAnalyzeFallback:
+			expected = "openai/gpt-6-luna"
+		case improvementAdjudicate:
 			expected = improvementSol
 		}
 		if !ok || policy.Primary.Model != expected || policy.Primary.Provider != "openrouter" || len(policy.Fallbacks) > 0 ||
 			policy.OperationKey != operation || policy.Primary.AttemptTimeout != 40*time.Second {
 			t.Fatal(operation, policy)
 		}
-		if operation == improvementAdjudicate {
+		if operation == improvementAdjudicate || operation == improvementAnalyzeFallback {
 			if policy.Primary.DisableReasoning || policy.Primary.ProviderOptions != coverageStrictSchemaProviderOptions {
-				t.Fatal("adjudication must keep its own schema policy", policy)
+				t.Fatal("OpenAI operations must keep their own schema policy", policy)
 			}
 			continue
 		}

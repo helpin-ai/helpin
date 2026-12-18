@@ -291,7 +291,8 @@ func TestCoverageLiveOpenRouterRequestsAndUsage(t *testing.T) {
 		finish, content  string
 	}{
 		{improvementAnalyze, improvementFlash, coverageAnalyzeMaxTokens, "length", coverageTestGapJSON},
-		{improvementAnalyze, improvementFlash, coverageAnalyzeMaxTokens, "stop", coverageTestGapJSON},
+		{improvementAnalyze, improvementFlash, coverageAnalyzeMaxTokens, "stop", "{}"},
+		{improvementAnalyzeFallback, "openai/gpt-6-luna", coverageAnalyzeMaxTokens, "stop", coverageTestGapJSON},
 		{improvementRefine, improvementFlash, coverageRefineMaxTokens, "stop", coverageTestGapJSON},
 		{improvementMatch, improvementFlash, coverageJudgeMaxTokens, "stop", `{"match_id":"none","confidence":0.4}`},
 		{improvementAdjudicate, improvementSol, improvementOutputLimit(improvementAdjudicate, 1), "stop", `{"match_id":"invoice","confidence":0.99}`},
@@ -324,10 +325,11 @@ func TestCoverageLiveOpenRouterRequestsAndUsage(t *testing.T) {
 	completion := newTestAICompletionService(t, router, store).SetGovernance(aipolicy.DefaultRegistry(), audit)
 	analyzer := NewSupportCoverageDailyAnalyzer(completion, "", "")
 	ctx := context.Background()
-	result, _, err := analyzer.AnalyzeConversation(ctx, CoverageConversationAnalysisInput{
+	input := CoverageConversationAnalysisInput{
 		WorkspaceID: "ws", ConversationID: "conversation", TranscriptHash: "one",
 		Messages: []CoverageConversationMessage{{ID: "message", SenderType: "customer", Content: "How do I update billing?"}},
-	})
+	}
+	result, _, err := analyzer.AnalyzeConversation(ctx, input)
 	if err != nil || result == nil || !result.HasGap {
 		t.Fatalf("analysis failed: %v", err)
 	}
@@ -362,14 +364,23 @@ func TestCoverageLiveOpenRouterRequestsAndUsage(t *testing.T) {
 			if req.Reasoning.Enabled == nil || *req.Reasoning.Enabled || usage.ModelTier != "small" {
 				t.Fatalf("incorrect Flash configuration at %d", i)
 			}
-		} else if len(req.Temperature) != 0 || string(req.Provider) != coverageStrictSchemaProviderOptions || usage.ModelTier != "large" {
-			t.Fatal("Sol must omit temperature and retain strict provider requirements and large-tier usage")
+			continue
+		}
+		if len(req.Temperature) != 0 || req.Reasoning.Enabled != nil || string(req.Provider) != coverageStrictSchemaProviderOptions {
+			t.Fatalf("unexpected OpenAI request settings at %d: %+v", i, req)
+		}
+		if step.operation == improvementAnalyzeFallback {
+			if usage.ModelTier != "small" || usage.CanonicalModel != "gpt-6-luna" || event.ActionKey != aipolicy.ActionSupportCoverageAnalyze {
+				t.Fatal("Luna fallback must be metered as small-tier coverage analysis")
+			}
+		} else if usage.ModelTier != "large" {
+			t.Fatal("Sol must retain large-tier usage")
 		}
 	}
 }
 
 func TestImprovementBudgetStopsBeforeProviderAndMetersActualUsage(t *testing.T) {
-	for _, op := range []string{improvementAnalyze, improvementRefine, improvementMatch, improvementAdjudicate, improvementPropose, improvementEnrich} {
+	for _, op := range []string{improvementAnalyze, improvementAnalyzeFallback, improvementRefine, improvementMatch, improvementAdjudicate, improvementPropose, improvementEnrich} {
 		t.Run(op, func(t *testing.T) {
 			store := &fakeAIUsageStore{}
 			provider := &scriptedAICompletionProvider{}

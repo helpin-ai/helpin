@@ -15,7 +15,8 @@ import (
 
 func TestCoverageAnalysisFailureClassRetainsCompletionCause(t *testing.T) {
 	provider := &scriptedAICompletionProvider{responses: map[string]*llm.ChatResponse{
-		improvementFlash: {FinishReason: "length"},
+		improvementFlash:    {FinishReason: "length"},
+		"openai/gpt-6-luna": {FinishReason: "length"},
 	}}
 	completion := NewAICompletionService(provider, NewCommunityAIUsage(&recordingCommunityUsage{}), DefaultAICompletionRouteRegistry())
 	analyzer := NewSupportCoverageDailyAnalyzer(completion, "", "")
@@ -25,9 +26,9 @@ func TestCoverageAnalysisFailureClassRetainsCompletionCause(t *testing.T) {
 	if !errors.Is(err, errIncompleteAICompletion) || coverageAnalysisFailureClass(err) != model.CoverageFailureLLMContract {
 		t.Fatalf("truncated replies should be contract failures: %v", err)
 	}
-	if len(provider.requests) != 2 || provider.requests[0].Model != improvementFlash ||
-		provider.requests[1].Model != improvementFlash {
-		t.Fatal("expected only one repair on Flash")
+	if len(provider.requests) != 3 || provider.requests[0].Model != improvementFlash ||
+		provider.requests[1].Model != improvementFlash || provider.requests[2].Model != "openai/gpt-6-luna" {
+		t.Fatal("expected Flash, one Flash repair and a single Luna fallback")
 	}
 	for cause, want := range map[error]string{
 		model.ErrPricingConfigurationMissing:  model.CoverageFailureConfiguration,
@@ -51,10 +52,10 @@ func TestCoverageProviderFailureStaysOnTheScheduledRetryPath(t *testing.T) {
 	completion := NewAICompletionService(provider, NewCommunityAIUsage(&recordingCommunityUsage{}), DefaultAICompletionRouteRegistry()).
 		SetGovernance(aipolicy.DefaultRegistry(), nil)
 	analyzer := NewSupportCoverageDailyAnalyzer(completion, "", "")
-	result, _, err := analyzer.AnalyzeConversation(context.Background(), CoverageConversationAnalysisInput{
+	result, _, err := analyzer.analyzeConversation(context.Background(), CoverageConversationAnalysisInput{
 		WorkspaceID: "ws-1", ConversationID: "c-1", TranscriptHash: "hash",
 		Messages: []CoverageConversationMessage{{ID: "m-1", SenderType: "customer", Content: "How do I update my billing details?"}},
-	})
+	}, &model.CoverageAnalysisAttempt{})
 	if !errors.Is(err, provider.errors[improvementFlash]) || result != nil ||
 		coverageAnalysisFailureClass(err) != model.CoverageFailureLLMProvider {
 		t.Fatalf("want a retryable provider failure, got result=%+v err=%v", result, err)
@@ -63,6 +64,76 @@ func TestCoverageProviderFailureStaysOnTheScheduledRetryPath(t *testing.T) {
 		t.Fatal("a provider failure must not trigger an immediate repeat or a different model")
 	}
 	assertFlashProviderOptions(t, provider.requests[0].ProviderOptions)
+}
+
+func TestCoverageProviderFallbackAfterFlashRetry(t *testing.T) {
+	const luna = "openai/gpt-6-luna"
+	for _, tt := range []struct {
+		name string
+		err  *llm.ProviderError
+	}{
+		{"no compatible endpoint", &llm.ProviderError{Provider: "openrouter", StatusCode: 404, Message: "No endpoints found that support the requested parameters"}},
+		{"rate limit", &llm.ProviderError{StatusCode: http.StatusTooManyRequests}},
+		{"provider timeout", &llm.ProviderError{Err: context.DeadlineExceeded}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &scriptedAICompletionProvider{
+				errors:    map[string]error{improvementFlash: tt.err},
+				responses: map[string]*llm.ChatResponse{luna: {Content: coverageTestGapJSON}},
+			}
+			analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "")
+			got, _, err := analyzer.AnalyzeConversation(context.Background(), CoverageConversationAnalysisInput{
+				WorkspaceID: "ws-1", ConversationID: "source", TranscriptHash: "hash",
+			})
+			if err != nil || got == nil || !got.HasGap {
+				t.Fatalf("Luna failed to recover the finding: %+v, %v", got, err)
+			}
+			if len(provider.requests) != 3 || provider.requests[0].Model != improvementFlash ||
+				provider.requests[1].Model != improvementFlash || provider.requests[2].Model != luna {
+				t.Fatal("expected exactly two Flash requests followed by Luna")
+			}
+		})
+	}
+}
+
+func TestCoverageProviderFailuresThatMustNotSwitchModels(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{"unauthorized", &llm.ProviderError{StatusCode: http.StatusUnauthorized}},
+		{"provider credits", &llm.ProviderError{StatusCode: http.StatusPaymentRequired, Err: llm.ErrInsufficientCredits}},
+		{"workspace allowance", model.ErrAIAllowanceExhausted},
+		{"pricing", model.ErrPricingConfigurationMissing},
+		{"missing configuration", &llm.ProviderError{Kind: llm.ProviderErrorUnavailable, Message: "API key not configured"}},
+		{"cancelled", context.Canceled},
+		{"audit timeout", fmt.Errorf("start AI completion audit: %w", context.DeadlineExceeded)},
+		{"unrelated failure", errors.New("usage store unavailable")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &scriptedAICompletionProvider{errors: map[string]error{improvementFlash: tt.err}}
+			analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "")
+			_, _, err := analyzer.AnalyzeConversation(context.Background(), CoverageConversationAnalysisInput{
+				WorkspaceID: "ws-1", ConversationID: "source", TranscriptHash: "hash",
+			})
+			if !errors.Is(err, tt.err) || len(provider.requests) != 1 || provider.requests[0].Model != improvementFlash {
+				t.Fatalf("expected only the original Flash failure, got %v after %d requests", err, len(provider.requests))
+			}
+		})
+	}
+}
+
+func TestCoverageProviderRetryRespectsCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	provider := &scriptedAICompletionProvider{}
+	analyzer := NewSupportCoverageDailyAnalyzer(provider, "", "")
+	_, _, err := analyzer.AnalyzeConversation(ctx, CoverageConversationAnalysisInput{
+		WorkspaceID: "ws-1", ConversationID: "source", TranscriptHash: "hash",
+	})
+	if !errors.Is(err, context.Canceled) || len(provider.requests) != 0 {
+		t.Fatalf("cancelled analysis: %v after %d requests", err, len(provider.requests))
+	}
 }
 
 func TestCoverageLiveMatchingReservesSolForValidUncertainty(t *testing.T) {

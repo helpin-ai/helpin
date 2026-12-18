@@ -298,12 +298,12 @@ func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx conte
 				semaphore <- struct{}{}
 				defer func() { <-semaphore }()
 				if attempt.SourceKind != "conversation" {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
 					return
 				}
 				conversation, loadErr := s.conversationRepo.GetByID(ctx, workspaceID, attempt.SourceID, "", model.RoleOwner)
 				if loadErr != nil {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, loadErr)
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, loadErr)
 					return
 				}
 				if conversation == nil {
@@ -552,6 +552,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	// Every error after acquiring a lease must release it and consume exactly
 	// one failure. Otherwise a storage or retrieval fault can retry forever.
 	failureClass := model.CoverageFailurePersistence
+	var input CoverageConversationAnalysisInput
 	defer func() {
 		if analysisErr == nil || v2BatchID == "" {
 			return
@@ -561,7 +562,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			return
 		}
 		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner == attemptOwner {
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, failureClass, analysisErr)
+			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, input.TranscriptHash, failureClass, analysisErr)
 		}
 	}()
 	messages, err := s.messageRepo.ListByConversation(ctx, workspaceID, conversation.ID, true)
@@ -572,7 +573,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if err != nil {
 		return false, err
 	}
-	input, err := BuildCoverageConversationAnalysisInput(conversation, messages, traces)
+	input, err = BuildCoverageConversationAnalysisInput(conversation, messages, traces)
 	if err != nil {
 		if errors.Is(err, errCoverageNoPublicSegment) {
 			s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
@@ -1056,7 +1057,7 @@ func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, 
 	if classification != nil {
 		generationKey = aiUsageIdempotencyKey(generationKey, classification.assessmentID)
 	}
-	resp, err := completeCoverage(ctx, s.llmProvider, improvementAnalyze, AICompletionRequest{
+	resp, err := completeCoverageAnalysis(ctx, s.llmProvider, attempt, input.TranscriptHash, AICompletionRequest{
 		WorkspaceID:    input.WorkspaceID,
 		IdempotencyKey: generationKey,
 		Metadata: map[string]interface{}{
@@ -1170,7 +1171,7 @@ func (s *SupportCoverageDailyAnalyzer) completeCoverageV2Attempt(ctx context.Con
 	}
 }
 
-func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, failureClass string, attemptErr error) {
+func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, transcriptHash, failureClass string, attemptErr error) {
 	if s == nil || s.coverageV2Repo == nil || attempt == nil || attempt.Status == model.CoverageAttemptSucceeded {
 		return
 	}
@@ -1178,7 +1179,7 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		Status:          model.CoverageAttemptLeased,
 		RetryBudgetUsed: attempt.RetryBudgetUsed,
 		FailureClass:    attempt.FailureClass,
-	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: 3})
+	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: coverageAnalysisAttemptLimit})
 	if transitionErr != nil {
 		slog.WarnContext(ctx, "failed to transition coverage v2 attempt", "attempt_id", attempt.ID, "error", transitionErr)
 		return
@@ -1188,7 +1189,8 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		at := time.Now().UTC().Add(time.Minute)
 		retryAt = &at
 	}
-	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
+	metadata := coverageRetryMetadata(attempt, transcriptHash, failureClass, attemptErr)
+	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed, metadata); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
 		slog.WarnContext(ctx, "failed to mark coverage v2 attempt retryable", "attempt_id", attempt.ID, "error", err)
 	}
 }
