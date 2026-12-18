@@ -42,6 +42,32 @@ func (r *SupportAttachmentRepository) GetByID(ctx context.Context, id string) (*
 	return &attachment, nil
 }
 
+// GetForEmailDownload rechecks the original public reply and its attachment on
+// each visit. A link must not follow a file reassigned to another message.
+func (r *SupportAttachmentRepository) GetForEmailDownload(
+	ctx context.Context, workspaceID, conversationID, messageID, attachmentID string,
+) (*model.SupportAttachment, error) {
+	var file model.SupportAttachment
+	err := r.db.WithContext(ctx).Table("support_attachments AS a").
+		Select("a.storage_key, a.file_name, a.content_type").
+		Joins("JOIN support_messages AS m ON m.id = a.message_id AND m.workspace_id = a.workspace_id AND m.conversation_id = a.conversation_id").
+		Joins("JOIN support_conversations AS c ON c.id = m.conversation_id AND c.workspace_id = m.workspace_id").
+		Joins("JOIN workspaces AS w ON w.id = c.workspace_id").
+		Where("a.workspace_id = ? AND a.conversation_id = ? AND a.message_id = ? AND a.id = ?",
+			workspaceID, conversationID, messageID, attachmentID).
+		Where("a.is_uploaded = true AND a.storage_key <> '' AND c.anonymized_at IS NULL").
+		Where("m.deleted_at IS NULL AND m.is_internal = false AND m.system_event_type IS NULL").
+		Where("m.message_type = 'reply' AND m.sender_type IN ?", []string{"user", "agent", "ai"}).
+		Take(&file).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get support email attachment: %w", err)
+	}
+	return &file, nil
+}
+
 // ConfirmUpload marks a support attachment as uploaded.
 func (r *SupportAttachmentRepository) ConfirmUpload(ctx context.Context, id string) error {
 	result := r.db.WithContext(ctx).

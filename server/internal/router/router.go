@@ -377,6 +377,10 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		}
 
 		// ---- Public routes ----
+		if h.SupportAttachment != nil {
+			r.With(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz)).
+				Get("/support/email-attachments/download", h.SupportAttachment.EmailDownload)
+		}
 		if h.SupportTeamReply != nil {
 			// The "Ask our team to reply" page from AI emails; the token is the credential.
 			r.Route("/public/support/team-reply/{token}", func(r chi.Router) {

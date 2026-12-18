@@ -16,6 +16,17 @@ func SentryHTTP(next http.Handler) http.Handler {
 	return sentryHTTPHandler.Handle(next)
 }
 
+// OmitSentryRequest keeps bearer links out of captured request URLs and headers.
+// The HTTP transaction, status code and request ID remain available.
+func OmitSentryRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hub := sentry.GetHubFromContext(r.Context()); hub != nil && hub.Scope() != nil {
+			hub.Scope().SetRequest(nil)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func SentryRequestContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hub := sentry.GetHubFromContext(r.Context())

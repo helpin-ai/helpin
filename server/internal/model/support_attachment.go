@@ -50,4 +50,6 @@ type SupportAttachmentPayload struct {
 	FileType         string `json:"file_type"`
 	FileSize         int64  `json:"file_size"`
 	URL              string `json:"url"`
+	// Only populated on the copy rendered for an outbound support email.
+	EmailDownloadExpiresAt time.Time `json:"-"`
 }

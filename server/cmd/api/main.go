@@ -771,6 +771,7 @@ func main() {
 	emailFallbackService.SetEmailLinkScanner(supportLinkPreviewService)
 	supportMessageActionsService := service.NewSupportMessageActionsService(supportMessageRepo, emailFallbackService, supportEmailLogRepo, wsPublisher)
 	supportAttachmentService := service.NewSupportAttachmentService(supportAttachmentRepo, s3Client)
+	supportAttachmentService.ConfigureEmailLinks(cfg.JWTSecret, publicAPIBaseURL(cfg))
 	emailFallbackService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetLinkPreviewService(supportLinkPreviewService)
@@ -1725,7 +1726,7 @@ func main() {
 		repository.NewSupportChannelAccountRepository(db), channelJobs, channelAdapters,
 		service.SupportChannelConfig{
 			EncryptionKey:    resolveChannelEncryptionKey(cfg),
-			PublicAPIBaseURL: channelPublicAPIBaseURL(cfg),
+			PublicAPIBaseURL: publicAPIBaseURL(cfg),
 			// Telegram requires HTTPS webhooks; only a local Bot API fake runs without.
 			RequireHTTPS: cfg.TelegramAPIBaseURL == "",
 		}).SetInboxService(supportInboxService)
@@ -2880,9 +2881,9 @@ func resolvePMImportEncryptionKey(cfg *config.Config) []byte {
 	return nil
 }
 
-// channelPublicAPIBaseURL follows external agents' upload links:
+// publicAPIBaseURL follows external agents' upload links:
 // PUBLIC_API_BASE_URL, then CLI_PUBLIC_BASE_URL, then APP_BASE_URL.
-func channelPublicAPIBaseURL(cfg *config.Config) string {
+func publicAPIBaseURL(cfg *config.Config) string {
 	for _, value := range []string{cfg.PublicAPIBaseURL, cfg.CLIPublicBaseURL, cfg.AppBaseURL} {
 		if value = strings.TrimSpace(value); value != "" {
 			return value
