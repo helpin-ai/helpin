@@ -303,6 +303,26 @@ func TestMCPEnsureSupportTagAndBatchUpdate(t *testing.T) {
 	}
 }
 
+func TestMCPBatchUpdateSupportWaiting(t *testing.T) {
+	f, svc, actor, principal, ctx := newMCPSupportToolsTestHarness(t)
+	a := f.createConversation(t, "First", "a@example.com", nil)
+	b := f.createConversation(t, "Second", "b@example.com", nil)
+	ids := []string{a.ID, b.ID}
+	for _, status := range []string{"waiting_on_team", "waiting_on_customer", "open"} {
+		input := mustJSON(map[string]any{"conversation_ids": ids, "status": status})
+		result, err := svc.executeSpecialMCPTool(ctx, principal, actor, "batch_update_support_conversations", input)
+		if err != nil || result.Data.(map[string]any)["updated_count"] != len(ids) {
+			t.Fatalf("batch update to %s: %+v %v", status, result, err)
+		}
+		for _, id := range ids {
+			conv, err := svc.support.GetConversation(ctx, principal.WorkspaceID, id)
+			if err != nil || conv.Status != status || (conv.WaitingSince != nil) != (status != "open") {
+				t.Fatalf("expected %s on %s: %+v %v", status, id, conv, err)
+			}
+		}
+	}
+}
+
 func TestMCPMergeSupportConversationsBlocksCrossCustomer(t *testing.T) {
 	f, svc, actor, principal, ctx := newMCPSupportToolsTestHarness(t)
 	if err := f.db.AutoMigrate(&model.SupportPendingSend{}, &model.SupportAIFollowUp{}); err != nil {

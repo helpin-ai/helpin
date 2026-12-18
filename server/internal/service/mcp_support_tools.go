@@ -100,7 +100,7 @@ func supportMCPToolDefinitions() []MCPToolDefinition {
 		"Merge support conversations",
 		"Merge duplicate support conversations from the same customer into one primary target conversation. Cross-customer merges are blocked through MCP and must be reviewed in the web app.",
 		object(map[string]any{
-			"target_conversation_id": map[string]any{"type": "string", "minLength": 1},
+			"target_conversation_id":  map[string]any{"type": "string", "minLength": 1},
 			"source_conversation_ids": uuidArray(1, _mcpSupportMergeMaxSources),
 		}, "target_conversation_id", "source_conversation_ids"),
 	)
@@ -169,7 +169,7 @@ func supportMCPToolDefinitions() []MCPToolDefinition {
 			"Apply bounded triage updates (status, priority, inbox, assignee, tags) to up to 50 support conversations in one call. Never sends customer replies.",
 			object(map[string]any{
 				"conversation_ids": uuidArray(1, _mcpSupportBatchMaxConversations),
-				"status":           map[string]any{"type": "string", "enum": []string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusResolved, model.SupportConversationStatusSpam}},
+				"status":           map[string]any{"type": "string", "enum": []string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam, model.SupportConversationStatusResolved, model.SupportConversationStatusSpam}},
 				"priority":         map[string]any{"type": "string", "enum": []string{"low", "normal", "high", "urgent"}},
 				"inbox_id":         map[string]any{"type": "string", "minLength": 1, "description": "Destination inbox UUID or 'shared' for the shared inbox."},
 				"assigned_to":      map[string]any{"type": "string", "minLength": 1, "description": "Member user_id, 'me' (user connections), or 'unassigned'."},
@@ -771,11 +771,11 @@ func (s *MCPService) executeMCPBatchUpdateSupportConversations(
 		status = model.NormalizeSupportConversationStatus(input.Status)
 		switch status {
 		case model.SupportConversationStatusOpen,
-			model.SupportConversationStatusWaitingOnCustomer,
+			model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam,
 			model.SupportConversationStatusResolved,
 			model.SupportConversationStatusSpam:
 		default:
-			return nil, fmt.Errorf("%w: status must be open, waiting_on_customer, resolved, or spam", ErrMCPInvalidArguments)
+			return nil, fmt.Errorf("%w: status must be open, waiting_on_customer, waiting_on_team, resolved, or spam", ErrMCPInvalidArguments)
 		}
 	}
 	priority := strings.ToLower(strings.TrimSpace(input.Priority))

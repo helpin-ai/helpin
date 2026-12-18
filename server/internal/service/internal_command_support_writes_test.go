@@ -132,6 +132,25 @@ func TestSupportWriteCommandsAreRegistered(t *testing.T) {
 	}
 }
 
+func TestMCPSupportWaitingStatus(t *testing.T) {
+	f := newSupportActionsFixture(t)
+	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	commands.supportInboxService = f.inbox
+	id := f.conversation(t, 1)
+	for _, status := range []string{"waiting_on_customer", "waiting_on_team", "open"} {
+		args := mustJSON(map[string]string{"conversation_id": id, "status": status})
+		result, err := executeMCPCommandTool(t, commands, f.workspaceID, f.userID, "set_support_conversation_status", string(args))
+		if err != nil {
+			t.Fatalf("set %s: %v", status, err)
+		}
+		row := result.Data.(map[string]any)
+		since, present := row["waiting_since"]
+		if row["status"] != status || !present || (since != nil) != (status != "open") {
+			t.Fatalf("set %s: unexpected response %+v", status, row)
+		}
+	}
+}
+
 func TestMCPSupportAttributionSurvivesReload(t *testing.T) {
 	f := newSupportActionsFixture(t)
 	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)

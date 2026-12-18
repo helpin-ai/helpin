@@ -153,14 +153,16 @@ func TestQueryParametersAreTyped(t *testing.T) {
 func TestSupportConversationQueryForwardsInboxFilter(t *testing.T) {
 	backend := &fakeBackend{}
 	handler := newTestHandler(t, backend, nil)
-	rec := do(handler, http.MethodGet, "/support/conversations?inbox_id=billing&needs_human_reply=false&priority=urgent&tag_ids=vip&tag_ids=refund&status=open&search=refund&offset=2", "", nil)
+	rec := do(handler, http.MethodGet, "/support/conversations?filter=waiting&inbox_id=billing&needs_human_reply=false&priority=urgent&tag_ids=vip&tag_ids=refund&status=waiting_on_team&search=refund&offset=2", "", nil)
 	if rec.Code != http.StatusOK || backend.tool != "list_support_conversations" {
 		t.Fatalf("status %d tool %s body %s", rec.Code, backend.tool, rec.Body)
 	}
 	if !reflect.DeepEqual(backend.args["tag_ids"], []any{"vip", "refund"}) || backend.args["priority"] != "urgent" {
 		t.Fatalf("priority and tags = %#v", backend.args)
 	}
-	if backend.args["inbox_id"] != "billing" || backend.args["needs_human_reply"] != false || backend.args["status"] != "open" || backend.args["search"] != "refund" || backend.args["offset"] != float64(2) {
+	if backend.args["filter"] != "waiting" || backend.args["status"] != "waiting_on_team" ||
+		backend.args["inbox_id"] != "billing" || backend.args["needs_human_reply"] != false ||
+		backend.args["search"] != "refund" || backend.args["offset"] != float64(2) {
 		t.Fatalf("args = %#v", backend.args)
 	}
 }
