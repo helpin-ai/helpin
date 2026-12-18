@@ -1014,6 +1014,29 @@ export interface SupportAIRewriteDraftRequest {
   operation: SupportAIRewriteOperation;
 }
 
+/** A draft reply to render as the customer's email. Nothing is saved. */
+export interface SupportReplyEmailPreviewRequest {
+  content: string;
+  delivery_mode?: SupportReplyDeliveryMode;
+  email_subject?: string;
+  attachment_ids?: string[];
+}
+
+export interface SupportReplyEmailPreview {
+  subject: string;
+  from: string;
+  to: string;
+  html: string;
+  text: string;
+  /** Files sent as email attachments rather than links. */
+  attachments: string[];
+}
+
+export interface SupportReplyTestEmailResult {
+  sent_to: string;
+  remaining_today: number;
+}
+
 export interface SupportAIRewriteDraftResponse {
   content: string;
   operation: SupportAIRewriteOperation;

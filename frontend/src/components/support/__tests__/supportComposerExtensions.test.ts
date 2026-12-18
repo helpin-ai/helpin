@@ -151,3 +151,46 @@ describe('support composer links', () => {
     expect(normalizeSupportLinkInput(input)).toBe(expected);
   });
 });
+
+describe('support composer formatting round trip', () => {
+  const markdownOf = (instance: Editor) =>
+    (instance.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
+  const text = (value: string, marks: string[] = []) => ({ type: 'text', text: value, marks: marks.map(type => ({ type })) });
+  const paragraph = (...content: object[]) => ({ type: 'paragraph', content });
+
+  it('saves underline as <u> and reopens it as underline', () => {
+    const instance = createEditor({ type: 'doc', content: [paragraph(text('Please '), text('read this', ['underline']), text(' first'))] });
+    const markdown = markdownOf(instance);
+    expect(markdown).toBe('Please <u>read this</u> first');
+    instance.commands.setContent(markdown);
+    expect(instance.view.dom.querySelector('u')?.textContent).toBe('read this');
+  });
+
+  it('keeps typed tags as text, not formatting', () => {
+    const instance = createEditor({ type: 'doc', content: [paragraph(text('Type <u> and <br> here'))] });
+    const markdown = markdownOf(instance);
+    expect(markdown).toBe('Type &lt;u&gt; and &lt;br&gt; here');
+    instance.commands.setContent(markdown);
+    expect(instance.getText()).toBe('Type <u> and <br> here');
+    expect(instance.view.dom.querySelector('u, br')).toBeNull();
+  });
+
+  it('keeps two paragraphs in a table cell on separate lines', () => {
+    const cell = (type: string, ...content: object[]) => ({ type, content });
+    const instance = createEditor({ type: 'doc', content: [{ type: 'table', content: [
+      { type: 'tableRow', content: [cell('tableHeader', paragraph(text('Step'))), cell('tableHeader', paragraph(text('Notes')))] },
+      { type: 'tableRow', content: [cell('tableCell', paragraph(text('1'))), cell('tableCell', paragraph(text('First line')), paragraph(text('Second line')))] },
+    ] }] });
+    const markdown = markdownOf(instance);
+    expect(markdown).toContain('| 1 | First line<br>Second line |');
+    instance.commands.setContent(markdown);
+    const notes = instance.view.dom.querySelectorAll('td')[1];
+    expect(notes?.querySelector('br')).not.toBeNull();
+    expect(notes?.textContent).toBe('First lineSecond line');
+  });
+
+  it('saves a divider line', () => {
+    const instance = createEditor({ type: 'doc', content: [paragraph(text('a')), { type: 'horizontalRule' }, paragraph(text('b'))] });
+    expect(markdownOf(instance)).toBe('a\n\n---\n\nb');
+  });
+});

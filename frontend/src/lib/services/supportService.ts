@@ -37,6 +37,9 @@ import type {
   VisitorContextResponse,
   SupportTeammatePresenceStatus,
   SupportAIRewriteDraftRequest,
+  SupportReplyEmailPreview,
+  SupportReplyEmailPreviewRequest,
+  SupportReplyTestEmailResult,
   SupportAIRewriteDraftResponse,
   SupportInboxScopeListResponse,
   SupportInboxView,
@@ -272,6 +275,10 @@ export const supportService = {
     api.post<SupportAIRewriteDraftResponse>(`/support/inbox/rewrite-draft${qs(workspaceId)}`, payload),
   rewriteConversationDraft: (workspaceId: string, conversationId: string, payload: SupportAIRewriteDraftRequest) =>
     api.post<SupportAIRewriteDraftResponse>(`/support/inbox/conversations/${conversationId}/rewrite-draft${qs(workspaceId)}`, payload),
+  previewReplyEmail: (workspaceId: string, conversationId: string, payload: SupportReplyEmailPreviewRequest) =>
+    api.post<SupportReplyEmailPreview>(`/support/inbox/conversations/${conversationId}/reply-email/preview${qs(workspaceId)}`, payload),
+  sendReplyTestEmail: (workspaceId: string, conversationId: string, payload: SupportReplyEmailPreviewRequest) =>
+    api.post<SupportReplyTestEmailResult>(`/support/inbox/conversations/${conversationId}/reply-email/test${qs(workspaceId)}`, payload),
   previewConversationFollowUps: (workspaceId: string) =>
     api.get<{ candidates: number; daily_limit: number; lookback_days: number; sample: Pick<SupportConversation, 'id' | 'display_id' | 'subject'>[] }>(`/support/inbox/installations/follow-up-preview${qs(workspaceId)}`),
 

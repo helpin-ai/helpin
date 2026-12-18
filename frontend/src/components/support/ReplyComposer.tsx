@@ -20,7 +20,7 @@ import {
   TextBoldIcon, TextItalicIcon, TextUnderlineIcon, TextStrikethroughIcon,
   CodeIcon, QuoteDownIcon, LeftToRightListBulletIcon, LeftToRightListNumberIcon, Link01Icon,
   InformationCircleIcon, StickyNote01Icon, PencilEdit01Icon, Delete01Icon, ArrowLeft02Icon,
-  ZapIcon,
+  ZapIcon, ViewIcon,
 } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import {
@@ -78,6 +78,10 @@ import { SupportAskAgentsButton } from './SupportAskAgentsButton';
 import { ReplyComposerLoading } from './ReplyComposerLoading';
 import { QuietSelect } from '@/components/design-system/quiet-select';
 import { ReplyDeliverySelector } from './ReplyDeliverySelector';
+import { ReplyClearFormattingButton, ReplyDividerButton, ReplyExpandButton, ReplyMoreFormatMenu, ReplyTableMenu } from './ReplyFormatTools';
+import { ReplyPreviewDialog } from './ReplyPreviewDialog';
+import { useElementWidth } from './useElementWidth';
+import { useShrinkOnEscape } from './useShrinkOnEscape';
 import { clearReplyDeliveryDraft, isReplyDeliveryMode, replyDeliveryChannels, restoreReplyDelivery, saveReplyDelivery, useComposerDelivery, saveReplyDestination, useReplyDestination, type ReplyDestination } from './replyDelivery';
 import { hasChatTransport, slackChannelLabel, supportChannel, supportChannelLabel } from '@/lib/supportChannels';
 
@@ -999,6 +1003,22 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   // Toolbar visibility — show when the editor is focused, or while interacting
   // with the toolbar itself, or when the link modal is open.
   const [editorFocused, setEditorFocused] = useState(false);
+  // Expanded grows the same editor in place, so the draft and focus stay put.
+  const [expanded, setExpandedState] = useState(false);
+  const expandedRef = useRef(false);
+  const setExpanded = useCallback((next: boolean) => {
+    expandedRef.current = next;
+    setExpandedState(next);
+  }, []);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // Narrow reply boxes fold the divider and clear formatting into More, and
+  // show Preview as an icon, so the formatting row does not scroll.
+  const [toolbarRowRef, toolbarWidth] = useElementWidth<HTMLDivElement>();
+  const compactToolbar = toolbarWidth !== null && toolbarWidth < 640;
+  const tightToolbar = toolbarWidth !== null && toolbarWidth < 540;
+  // Phone width: Link and the list buttons move into More as well, so the
+  // table and More buttons stay in view next to Preview and Send.
+  const narrowToolbar = toolbarWidth !== null && toolbarWidth < 440;
   const toolbarHasPointerRef = useRef(false);
   // toolbarHasPointerRef still used by the merged bottom bar to keep editor focus state
 
@@ -1242,7 +1262,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     extensions,
     editorProps: {
       attributes: {
-        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[40px] max-h-[160px] overflow-y-auto text-body',
+        class: 'rich-text-soft prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[var(--reply-editor-min-h,40px)] max-h-[var(--reply-editor-max-h,160px)] overflow-y-auto text-body transition-[min-height,max-height] duration-[250ms] ease-out motion-reduce:transition-none',
       },
       handleKeyDown: (_view, event) => {
         const currentShortcut = shortcutStateRef.current;
@@ -1449,6 +1469,11 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 
   const editorRef = useRef(editor);
   editorRef.current = editor;
+  useShrinkOnEscape(expanded, {
+    getRoot: () => (editorRef.current && !editorRef.current.isDestroyed ? editorRef.current.view.dom : null),
+    onShrink: () => setExpanded(false),
+    isBusy: () => !!shortcutStateRef.current || !!mentionStateRef.current || shortcutsPanelOpenRef.current,
+  });
   const { isRewriting, runRewrite } = useComposerRewrite(editor, `${workspaceId}:${conversationId}`);
 
   useAppRefreshGuard(() => {
@@ -1748,6 +1773,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     setPendingAttachments([]);
 		aiAssistedRef.current = false;
     editor.commands.clearContent();
+    setExpanded(false);
     translatedSendRef.current = null;
     if (!isInternal) setOmitted({ key: '', values: [] });
     clearDraft(conversationId);
@@ -1902,6 +1928,12 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const showDeliveryNotice = showThreadPicker || hasContent || pendingAttachments.length > 0;
   const suggestedPrimaryEmail = conversation?.suggested_primary_recipient_email?.trim() || '';
   const canUseAITools = hasContent && !isRewriting && !sendMutation.isPending;
+  const chatGoesToProvider = selectedTransport === 'slack' || selectedTransport === 'telegram';
+  // Slack and Telegram have no tables; email and the chat widget do.
+  const tableAllowed = isNote || deliveryMode === 'email_only' || !chatGoesToProvider;
+  const doneAttachments = pendingAttachments.filter((attachment) => attachment.status === 'done' && attachment.attachmentId);
+  const canPreview = !isNote && !editingNote && (deliveryMode !== 'chat_only' || !chatGoesToProvider);
+  const hasPreviewContent = hasContent || doneAttachments.length > 0;
   const aiTools: Array<{ operation: SupportAIRewriteOperation; label: string; icon: typeof ArrowUpDownIcon }> = [
     { operation: 'expand', label: 'Expand', icon: ArrowUpDownIcon },
     { operation: 'rephrase', label: 'Rephrase', icon: ArrowReloadHorizontalIcon },
@@ -2343,17 +2375,31 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           </DropdownMenuContent>
         </DropdownMenu>
         </div>}
-        {editingNote ? <span className="text-[11px] text-muted-foreground">Only your team</span> : <SupportAskAgentsButton
-          open={detailSidebarMode === 'agents'}
-          onOpen={() => setDetailSidebarMode('agents')}
-          chatExists={!!askChat}
-          runStatus={askChat?.active_run_status ?? null}
-        />}
+        <div className="flex shrink-0 items-center gap-1">
+          {editingNote ? <span className="text-[11px] text-muted-foreground">Only your team</span> : <SupportAskAgentsButton
+            open={detailSidebarMode === 'agents'}
+            onOpen={() => setDetailSidebarMode('agents')}
+            chatExists={!!askChat}
+            runStatus={askChat?.active_run_status ?? null}
+          />}
+          <ReplyExpandButton
+            expanded={expanded}
+            onToggle={() => {
+              setExpanded(!expandedRef.current);
+              requestAnimationFrame(() => editor.commands.focus());
+            }}
+          />
+        </div>
       </div>
 
       {/* TipTap Editor */}
       <div
         className="px-4 py-3"
+        data-expanded={expanded || undefined}
+        style={expanded ? {
+          ['--reply-editor-min-h' as string]: 'min(42dvh, 22rem)',
+          ['--reply-editor-max-h' as string]: 'min(62dvh, 36rem)',
+        } : undefined}
         onClickCapture={(e) => {
           const target = e.target as HTMLElement | null;
           const anchor = target?.closest('a');
@@ -2397,6 +2443,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 
       {/* Bottom toolbar — formatting + actions in one row */}
       <div
+        ref={toolbarRowRef}
         className="flex min-w-0 items-center justify-between gap-2 px-4 pb-3"
         onMouseEnter={() => { toolbarHasPointerRef.current = true; }}
         onMouseLeave={() => {
@@ -2435,58 +2482,64 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           >
             <TextUnderlineIcon className="h-3.5 w-3.5" />
           </FormatButton>
-          <FormatButton
-            title="Insert link"
-            active={editor.isActive('link')}
-            onClick={openLinkModal}
-          >
-            <Link01Icon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <div className="mx-0.5 h-4 w-px bg-border/40" />
-          <FormatButton
-            title="Bullet list"
-            active={editor.isActive('bulletList')}
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-          >
-            <LeftToRightListBulletIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <FormatButton
-            title="Numbered list"
-            active={editor.isActive('orderedList')}
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          >
-            <LeftToRightListNumberIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <FormatButton
-            title="Quote"
-            active={editor.isActive('blockquote')}
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          >
-            <QuoteDownIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <div className="mx-0.5 h-4 w-px bg-border/40" />
-          <FormatButton
-            title="Inline code"
-            active={editor.isActive('code')}
-            onClick={() => editor.chain().focus().toggleCode().run()}
-          >
-            <CodeIcon className="h-3.5 w-3.5" />
-          </FormatButton>
-          <FormatButton
-            title="Strikethrough"
-            active={editor.isActive('strike')}
-            onClick={() => editor.chain().focus().toggleStrike().run()}
-          >
-            <TextStrikethroughIcon className="h-3.5 w-3.5" />
-          </FormatButton>
+          {!narrowToolbar && (
+            <>
+              <FormatButton
+                title="Insert link"
+                active={editor.isActive('link')}
+                onClick={openLinkModal}
+              >
+                <Link01Icon className="h-3.5 w-3.5" />
+              </FormatButton>
+              <div className="mx-0.5 h-4 w-px bg-border/40" />
+              <FormatButton
+                title="Bullet list"
+                active={editor.isActive('bulletList')}
+                onClick={() => editor.chain().focus().toggleBulletList().run()}
+              >
+                <LeftToRightListBulletIcon className="h-3.5 w-3.5" />
+              </FormatButton>
+              <FormatButton
+                title="Numbered list"
+                active={editor.isActive('orderedList')}
+                onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              >
+                <LeftToRightListNumberIcon className="h-3.5 w-3.5" />
+              </FormatButton>
+            </>
+          )}
+          {tableAllowed && <ReplyTableMenu editor={editor} />}
+          {!compactToolbar && <ReplyDividerButton editor={editor} />}
+          {!narrowToolbar && <div className="mx-0.5 h-4 w-px bg-border/40" />}
+          {!compactToolbar && <ReplyClearFormattingButton editor={editor} />}
+          <ReplyMoreFormatMenu editor={editor} includeLineTools={compactToolbar} onInsertLink={narrowToolbar ? openLinkModal : undefined} />
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <kbd className="hidden items-center gap-1 font-mono text-[15px] leading-none text-muted-foreground sm:inline-flex">
+          <kbd className={cn('hidden items-center gap-1 font-mono text-[15px] leading-none text-muted-foreground', !tightToolbar && 'sm:inline-flex')}>
             <span>{navigator.platform?.includes('Mac') ? '\u2318' : 'Ctrl'}</span>
             <span>{'\u21B5'}</span>
           </kbd>
           {editingNote && <Button size="sm" variant="ghost" className="h-7 px-3 text-xs" disabled={updateNoteMutation.isPending} onClick={() => onFinishEdit?.(editingNote.id)}>Cancel</Button>}
+          {canPreview && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Preview reply"
+                  disabled={!hasPreviewContent || isRewriting}
+                  onClick={() => setPreviewOpen(true)}
+                  className={cn('h-7 gap-1.5 rounded-full text-xs text-muted-foreground hover:text-foreground', compactToolbar ? 'w-7 px-0' : 'px-2.5')}
+                >
+                  <ViewIcon className="h-3.5 w-3.5" />
+                  <span className={cn(compactToolbar && 'sr-only')}>Preview</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="text-xs">See the reply as the customer will get it</TooltipContent>
+            </Tooltip>
+          )}
           <div className="inline-flex shrink-0 items-center">
             {!isNote && <ReplyDeliverySelector
               mode={deliveryMode}
@@ -2523,6 +2576,26 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           </div>
         </div>
       </div>
+      {canPreview && previewOpen && (
+        <ReplyPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          workspaceId={workspaceId}
+          conversationId={conversationId}
+          markdown={getEditorMarkdown(editor).trim()}
+          deliveryMode={deliveryMode}
+          showChat={!chatGoesToProvider}
+          attachments={doneAttachments.map((attachment) => ({
+            fileName: attachment.fileName,
+            fileType: attachment.fileType,
+            fileSize: attachment.retryFile?.size ?? 0,
+            previewUrl: attachment.previewUrl,
+          }))}
+          attachmentIds={doneAttachments.map((attachment) => attachment.attachmentId!)}
+          senderName={user?.full_name}
+          senderAvatar={user?.avatar_url}
+        />
+      )}
       {!isNote && (translationFailureConversation === conversationId || outgoingTranslation.options.isError) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 px-3 py-2 text-xs">
           <span className="text-muted-foreground">Translation is unavailable. Your reply hasn’t been sent.</span>

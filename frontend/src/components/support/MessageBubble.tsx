@@ -18,6 +18,7 @@ import { getMessageDelivery } from './messageDelivery';
 import { memo, useCallback, useMemo, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkComposerHtml } from './remarkComposerHtml';
 import { CheckmarkCircle02Icon, ArrowDown01Icon, LinkSquare01Icon, File01Icon, RotateLeft01Icon, StickyNote01Icon, CancelCircleIcon, Mail01Icon, TelegramIcon, UserIcon, ZapIcon, Timer01Icon } from '@/lib/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -45,7 +46,7 @@ import { openTaskPanelFromLink } from '@/components/pm/task-detail/taskRouteNavi
 import { SupportLink } from './SupportLink';
 import { supportChannel } from '@/lib/supportChannels';
 
-const MARKDOWN_REMARK_PLUGINS = [remarkGfm];
+const MARKDOWN_REMARK_PLUGINS = [remarkGfm, remarkComposerHtml];
 const RESTORE_SUPPORT_DRAFT_EVENT = 'support:restore-draft';
 
 export function sanitizeSupportShortcutSeed(content: string): string {

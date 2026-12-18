@@ -242,7 +242,7 @@ func (s *SlackService) sendReply(ctx context.Context, token, channel, root strin
 	if strings.TrimSpace(msg.Content) != "" {
 		if row.PartsSent == 0 {
 			var response struct{ TS string }
-			if err = s.api.Call(ctx, token, "chat.postMessage", map[string]any{"channel": channel, "thread_ts": root, "text": tiptap.RichTextToMarkdown(msg.Content), "client_msg_id": msg.ID, "mrkdwn": false, "unfurl_links": false, "unfurl_media": false}, &response); err != nil {
+			if err = s.api.Call(ctx, token, "chat.postMessage", map[string]any{"channel": channel, "thread_ts": root, "text": tiptap.RichTextToMarkdown(model.StripComposerMarkup(msg.Content)), "client_msg_id": msg.ID, "mrkdwn": false, "unfurl_links": false, "unfurl_media": false}, &response); err != nil {
 				return slackDeliveryError(err)
 			}
 			if err = record(response.TS); err != nil {
