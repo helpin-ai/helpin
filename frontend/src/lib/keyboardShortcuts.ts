@@ -44,7 +44,7 @@ export function isMacPlatform(): boolean {
 }
 
 /** Tiptap commands shared by document, email and conversation editors. */
-export function richTextShortcuts(mac = isMacPlatform()): [string, string][] {
+function richTextShortcuts(mac = isMacPlatform()): [string, string][] {
   const mod = mac ? '⌘' : 'Ctrl+';
   const shift = mac ? '⇧' : 'Shift+';
   return [

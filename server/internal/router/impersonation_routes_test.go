@@ -35,6 +35,7 @@ var impersonationBlockedRoutes = []string{
 	"/api/invitations/",
 	"/api/organizations/{id}/git/github/install-url",
 	"/api/pm/agents/{id}/support-preview/{runId}",
+	"/api/support/email-attachments/download",
 	"/api/support/email/image-proxy",
 	"/api/support/improvements/replay",
 	"/api/support/inbox/conversations/{id}/translation",

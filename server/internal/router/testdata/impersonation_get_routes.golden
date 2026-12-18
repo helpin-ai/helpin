@@ -424,6 +424,7 @@
 /api/support/coverage/v2/signals
 /api/support/coverage/v2/topics
 /api/support/coverage/v2/topics/{topicId}
+/api/support/email-attachments/download
 /api/support/email/image-proxy
 /api/support/imports
 /api/support/improvements/
