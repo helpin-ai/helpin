@@ -52,7 +52,7 @@ describe('extractSearchFilterTokens', () => {
     expect(out.filters).toEqual([
       { key: 'is', value: 'open', label: 'Open' },
       { key: 'tag', value: 't1', label: 'Billing issue' },
-      { key: 'is', value: 'waiting_on_customer', label: 'Waiting on Customer' },
+      { key: 'is', value: 'waiting_on_customer', label: 'Waiting on customer' },
       { key: 'assignee', value: 'me', label: 'Assigned to me' },
     ]);
   });
