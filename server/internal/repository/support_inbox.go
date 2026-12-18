@@ -1135,15 +1135,7 @@ func conversationHumanQueueCondition(alias string) string {
 }
 
 func conversationHumanInboxCondition(alias string) string {
-	return fmt.Sprintf("(%s.status IN ('%s', '%s') AND %s.snoozed_until IS NULL AND (%s OR %s.ai_state = 'escalated' OR %s.customer_requested_human_at IS NOT NULL))",
-		alias,
-		model.SupportConversationStatusOpen,
-		model.SupportConversationStatusWaitingOnCustomer,
-		alias,
-		conversationHumanQueueCondition(alias),
-		alias,
-		alias,
-	)
+	return fmt.Sprintf("(%[1]s.status = 'open' AND %[1]s.snoozed_until IS NULL AND (%[2]s OR %[1]s.ai_state = 'escalated' OR %[1]s.customer_requested_human_at IS NOT NULL))", alias, conversationHumanQueueCondition(alias))
 }
 
 // conversationSnoozedCondition matches conversations hidden from team queues
@@ -1342,33 +1334,22 @@ func (r *SupportConversationRepository) applyMineFilter(query *gorm.DB, alias, u
 		return query.Where("1 = 0")
 	}
 	mentionCondition, mentionArgs := r.mentionExistsCondition(alias, userID)
-	args := []any{
-		model.SupportConversationStatusWaitingOnCustomer,
-		userID,
-		userID,
-	}
-	args = append(args, mentionArgs...)
-	return query.Where(fmt.Sprintf(`(%s OR %s.status = ?) AND %s.snoozed_until IS NULL AND (
-		%s.assigned_user_id = ?
-		OR %s.opened_by_user_id = ?
-		OR %s
-	)`, conversationHumanInboxCondition(alias), alias, alias, alias, alias, mentionCondition), args...)
+	args := append([]any{userID, userID}, mentionArgs...)
+	return query.Where(fmt.Sprintf(`(%[1]s.assigned_user_id = ? OR %[1]s.opened_by_user_id = ? OR %[2]s)`, alias, mentionCondition), args...)
 }
 
-// Waiting is a view of public teammate replies, not a status transition.
-// Retain explicitly waiting conversations for compatibility with existing workflows.
-func conversationWaitingOnCustomerCondition(alias string) string {
-	return fmt.Sprintf("(%[1]s.snoozed_until IS NULL AND (%[1]s.status = 'waiting_on_customer' OR (%[1]s.status = 'open' AND %[1]s.last_public_sender_type = 'user' AND NOT COALESCE(%[1]s.customer_awaiting_response, false))))", alias)
+func conversationWaitingCondition(alias string) string {
+	return fmt.Sprintf("(%[1]s.snoozed_until IS NULL AND %[1]s.status IN ('waiting_on_customer', 'waiting_on_team'))", alias)
 }
 
 func (r *SupportConversationRepository) applyConversationListFilter(query *gorm.DB, alias, filter, userID string) *gorm.DB {
 	switch strings.TrimSpace(strings.ToLower(filter)) {
 	case model.SupportConversationListFilterWaiting:
-		return query.Where(conversationWaitingOnCustomerCondition(alias))
+		return query.Where(conversationWaitingCondition(alias))
 	case model.SupportConversationListFilterInbox:
 		return query.Where(conversationHumanInboxCondition(alias))
 	case model.SupportConversationListFilterMine, model.SupportConversationListFilterMentions:
-		return r.applyMineFilter(query, alias, userID)
+		return r.applyMineFilter(query.Where(conversationHumanInboxCondition(alias)), alias, userID)
 	case model.SupportConversationListFilterResolved:
 		return query.Where(fmt.Sprintf("%s.status = ?", alias), model.SupportConversationStatusResolved)
 	case model.SupportConversationListFilterSnoozed:
@@ -1555,7 +1536,15 @@ func (r *SupportConversationRepository) applyConversationListParams(query *gorm.
 	query = r.applyMailboxScopes(query, alias, params.MailboxID, params.MailboxIDs)
 	query = applyConversationFlowState(query, alias, params.FlowState)
 	query = r.applyConversationSearch(query, strings.TrimSpace(params.Search))
-	query = r.applyConversationListFilter(query, alias, params.Filter, params.UserID)
+	if params.Filter == model.SupportConversationListFilterInbox && len(params.Statuses) > 0 {
+		// Explicit states extend Inbox without pulling AI-managed open threads into it.
+		query = query.Where("(" + alias + ".status <> 'open' OR " + conversationHumanInboxCondition(alias) + ")")
+	} else if params.Filter == model.SupportConversationListFilterMine && (len(params.Statuses) > 0 || params.Status != "") {
+		// Explicit states change queue membership, never the personal scope.
+		query = r.applyMineFilter(query, alias, params.UserID)
+	} else {
+		query = r.applyConversationListFilter(query, alias, params.Filter, params.UserID)
+	}
 	if params.AssignedUserID != "" {
 		activeMember := r.db.Table("workspace_members").Select("user_id").
 			Where("workspace_id = ? AND user_id = ? AND status = ?", params.WorkspaceID, params.AssignedUserID, model.WorkspaceMemberStatusActive)
@@ -1607,6 +1596,7 @@ const conversationActivityJoin = `LEFT JOIN support_messages list_activity ON li
     WHERE activity.conversation_id = support_conversations.id
       AND activity.workspace_id = support_conversations.workspace_id
       AND activity.deleted_at IS NULL
+      AND COALESCE(activity.system_event_type, '') NOT IN ('waiting_marked', 'waiting_stopped')
     ORDER BY activity.created_at DESC, activity.id DESC LIMIT 1
 )`
 
@@ -2046,13 +2036,23 @@ func (r *SupportConversationRepository) List(ctx context.Context, params Convers
 		return nil, 0, err
 	}
 
+	order := conversationListOrder(params.Sort)
+	if params.Filter == model.SupportConversationListFilterWaiting {
+		if params.Sort != SupportConversationSortSLA {
+			order = "support_conversations.waiting_since ASC"
+			if params.Sort == "oldest" {
+				order = "support_conversations.waiting_since DESC"
+			}
+		}
+		order = "support_conversations.status ASC, " + order
+	}
 	var conversations []model.SupportConversation
 	if err := fetch.
 		Joins("LEFT JOIN support_mailboxes sm ON sm.id = support_conversations.mailbox_id").
 		Joins(conversationActivityJoin).
 		Joins("LEFT JOIN support_conversation_user_states scus ON scus.conversation_id = support_conversations.id AND scus.user_id = ?", nullableSupportUserID(params.UserID)).
 		Select(r.conversationListProjectionSelect(useRolloutV2)).
-		Order(conversationListOrder(params.Sort)).Offset(offset).Limit(perPage).Find(&conversations).Error; err != nil {
+		Order(order).Order("support_conversations.id ASC").Offset(offset).Limit(perPage).Find(&conversations).Error; err != nil {
 		return nil, 0, fmt.Errorf("list conversations: %w", err)
 	}
 	for i := range conversations {
@@ -2255,7 +2255,7 @@ func (r *SupportConversationRepository) ListActiveByCustomerEmail(ctx context.Co
 		Where("LOWER(customer_email) = LOWER(?)", customerEmail).
 		Where("status IN ?", []string{
 			model.SupportConversationStatusOpen,
-			model.SupportConversationStatusWaitingOnCustomer,
+			model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam,
 		}).
 		Where("updated_at >= ?", since).
 		Order("updated_at DESC").
@@ -2426,6 +2426,10 @@ func (r *SupportConversationRepository) UpdateFields(ctx context.Context, worksp
 		fields["ai_active_run_id"] = nil
 	}
 
+	if status, ok := fields["status"].(string); ok && !model.IsSupportWaitingStatus(status) {
+		fields = maps.Clone(fields)
+		fields["waiting_since"] = nil
+	}
 	if status, ok := fields["status"].(string); ok && (status == "resolved" || status == "closed" || status == "spam") {
 		fields = maps.Clone(fields)
 		fields["delayed_team_reply_sent_for"] = gorm.Expr("ai_escalated_at")
@@ -2865,7 +2869,7 @@ func (r *SupportConversationRepository) GetUnreadStats(ctx context.Context, work
 	humanInboxCondition := conversationHumanInboxCondition("sc")
 	aiActiveCondition := "sc.snoozed_until IS NULL AND " + conversationAIActiveCondition("sc")
 	supportUnreadScopeCondition := `NOT (` + conversationResolvedByAICondition("sc") + `)`
-	mineCondition := `sc.snoozed_until IS NULL AND (` + humanInboxCondition + ` OR sc.status = 'waiting_on_customer')
+	mineCondition := humanInboxCondition + `
 		AND COALESCE(personal_state.relevance_mask, 0) <> 0`
 	unreadCondition := `sc.snoozed_until IS NULL AND (COALESCE(personal_state.unread_customer_message_count, 0) > 0 OR COALESCE(personal_state.manually_unread, false))`
 	baseQuery := fmt.Sprintf(`
@@ -2880,7 +2884,7 @@ func (r *SupportConversationRepository) GetUnreadStats(ctx context.Context, work
 			) AS mine,
 			COUNT(*) FILTER (
 				WHERE %s
-				  AND `+conversationWaitingOnCustomerCondition("sc")+`
+				  AND `+conversationWaitingCondition("sc")+`
 			) AS waiting,
 			COUNT(*) FILTER (
 				WHERE %s
@@ -2907,7 +2911,7 @@ func (r *SupportConversationRepository) GetUnreadStats(ctx context.Context, work
 				WHERE %s
 			) AS mine_total,
 			COUNT(*) FILTER (
-				WHERE `+conversationWaitingOnCustomerCondition("sc")+`
+				WHERE `+conversationWaitingCondition("sc")+`
 			) AS waiting_total,
 			COUNT(sc.snoozed_until) AS snoozed_total,
 			COUNT(*) FILTER (
@@ -2920,7 +2924,7 @@ func (r *SupportConversationRepository) GetUnreadStats(ctx context.Context, work
 				WHERE sc.needs_human_reply AND %s
 			) AS mine_needs_human_reply,
 			COUNT(*) FILTER (
-				WHERE sc.needs_human_reply AND `+conversationWaitingOnCustomerCondition("sc")+`
+				WHERE sc.needs_human_reply AND `+conversationWaitingCondition("sc")+`
 			) AS waiting_needs_human_reply,
 			COUNT(*) FILTER (
 				WHERE sc.needs_human_reply AND %s
@@ -2968,10 +2972,10 @@ func (r *SupportConversationRepository) getLegacyUnreadStats(ctx context.Context
 	var stats model.UnreadStats
 	humanInboxCondition := conversationHumanInboxCondition("sc")
 	aiActiveCondition := "sc.snoozed_until IS NULL AND " + conversationAIActiveCondition("sc")
-	waitingCondition := conversationWaitingOnCustomerCondition("sc")
+	waitingCondition := conversationWaitingCondition("sc")
 	supportUnreadScopeCondition := `NOT (` + conversationResolvedByAICondition("sc") + `)`
 	mentionCondition, mentionArgs := r.mentionExistsCondition("sc", userID)
-	mineCondition := `sc.snoozed_until IS NULL AND (` + humanInboxCondition + ` OR sc.status = 'waiting_on_customer') AND (
+	mineCondition := humanInboxCondition + ` AND (
 		sc.assigned_user_id = ? OR sc.opened_by_user_id = ? OR ` + mentionCondition + `)`
 	unreadCondition := fmt.Sprintf(`sc.snoozed_until IS NULL AND EXISTS (
 		SELECT 1 FROM support_messages unread_message

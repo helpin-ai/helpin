@@ -184,7 +184,7 @@ func (s *SupportChatService) processSupportInvestigation(ctx context.Context, jo
 		return s.finishSupportInvestigation(ctx, job, "The code check couldn't start before its time limit. Handle this conversation as usual.")
 	}
 	// Never start delayed work after the thread has returned to AI or closed.
-	if derefString(conv.AIState) != "escalated" || (conv.Status != model.SupportConversationStatusOpen && conv.Status != model.SupportConversationStatusWaitingOnCustomer) {
+	if derefString(conv.AIState) != "escalated" || (conv.Status != model.SupportConversationStatusOpen && !model.IsSupportWaitingStatus(conv.Status)) {
 		return s.finishSupportInvestigationWithoutNote(ctx, job)
 	}
 	agent, err := s.agentService.ensureBuiltInAgent(ctx, job.WorkspaceID, "", model.AgentPresetCommandAgent)

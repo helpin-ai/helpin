@@ -37,10 +37,9 @@ func TestReopenForCustomerReplyFailurePreservesResolvedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A missing conversations table forces the update to fail before message insertion.
-	svc := &SupportInboxService{conversationRepo: repository.NewSupportConversationRepository(db)}
-	conv := &model.SupportConversation{Status: model.SupportConversationStatusResolved}
-	if err := svc.reopenForCustomerReply(context.Background(), "ws", "conv", conv); err == nil {
+	// A missing conversations table forces the update to fail.
+	conv := &model.SupportConversation{ID: "conv", WorkspaceID: "ws", Status: model.SupportConversationStatusResolved}
+	if err := reopenForCustomerReply(context.Background(), repository.NewSupportConversationRepository(db), conv); err == nil {
 		t.Fatal("expected reopen failure")
 	}
 	if conv.Status != model.SupportConversationStatusResolved {

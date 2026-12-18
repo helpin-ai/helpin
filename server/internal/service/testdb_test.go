@@ -754,7 +754,7 @@ mfa_satisfied BOOLEAN NOT NULL DEFAULT false,
 			created_at DATETIME,
 			updated_at DATETIME
 		)`,
-		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, snoozed_until DATETIME, snoozed_by_user_id TEXT, crm_company_changed_at DATETIME,
+		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, waiting_since DATETIME, snoozed_until DATETIME, snoozed_by_user_id TEXT, crm_company_changed_at DATETIME,
             custom_fields TEXT NOT NULL DEFAULT '{}', request_type_id TEXT,
             merged_into_id TEXT, merge_revision INTEGER NOT NULL DEFAULT 0,
             anonymized_at DATETIME,

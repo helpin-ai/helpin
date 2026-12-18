@@ -116,7 +116,7 @@ func (s *SupportInboxService) previewConversationMerge(ctx context.Context, repo
 			if c.AIActiveRunID != nil || c.AssignedAgentID != nil {
 				preview.StopsAI = true
 			}
-			if c.Status == model.SupportConversationStatusOpen || c.Status == model.SupportConversationStatusWaitingOnCustomer {
+			if c.Status == model.SupportConversationStatusOpen || model.IsSupportWaitingStatus(c.Status) {
 				preview.Reopens = primary.Status == model.SupportConversationStatusResolved
 			}
 			for _, email := range model.SupportMergeEmailAudience([]model.SupportConversation{c}) {

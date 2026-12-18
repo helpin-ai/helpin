@@ -1257,8 +1257,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 
 	normalizedStatus := model.NormalizeSupportConversationStatus(conv.Status)
 	wasResolved := normalizedStatus == model.SupportConversationStatusResolved
-	shouldReopenCustomerReply := !isTeammateReply && !isNotice && (wasResolved || normalizedStatus == model.SupportConversationStatusWaitingOnCustomer)
-	shouldMoveTeammateReplyToWaiting := isTeammateReply && !internalTeammateReply && !isNotice && wasResolved
+	shouldReopenCustomerReply := !isTeammateReply && !isNotice && (wasResolved || model.IsSupportWaitingStatus(normalizedStatus))
+	shouldReopenTeammateReply := isTeammateReply && !internalTeammateReply && !isNotice && wasResolved
 
 	var createdMsg *model.SupportMessage
 	var recipientsUpdated *model.SupportMessage
@@ -1287,8 +1287,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 			conv = active
 			normalizedStatus = model.NormalizeSupportConversationStatus(conv.Status)
 			wasResolved = normalizedStatus == model.SupportConversationStatusResolved
-			shouldReopenCustomerReply = !isTeammateReply && !isNotice && (wasResolved || normalizedStatus == model.SupportConversationStatusWaitingOnCustomer)
-			shouldMoveTeammateReplyToWaiting = isTeammateReply && !isNotice && wasResolved
+			shouldReopenCustomerReply = !isTeammateReply && !isNotice && (wasResolved || model.IsSupportWaitingStatus(normalizedStatus))
+			shouldReopenTeammateReply = isTeammateReply && !isNotice && wasResolved
 		}
 		// Add newly introduced visible recipients, but do not restore recipients
 		// already seen on the thread and explicitly removed by a teammate.
@@ -1436,8 +1436,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 				"human_takeover":    true,
 				"updated_at":        s.now(),
 			}
-			if shouldMoveTeammateReplyToWaiting {
-				updates["status"] = model.SupportConversationStatusWaitingOnCustomer
+			if shouldReopenTeammateReply {
+				updates["status"] = model.SupportConversationStatusOpen
 				updates["resolved_at"] = nil
 				updates["closed_at"] = nil
 			}
@@ -1448,8 +1448,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 			conv.FlowState = &flowState
 			conv.OpenedByUserID = teammate.UserID
 			conv.HumanTakeover = boolPtr(true)
-			if shouldMoveTeammateReplyToWaiting {
-				conv.Status = model.SupportConversationStatusWaitingOnCustomer
+			if shouldReopenTeammateReply {
+				conv.Status = model.SupportConversationStatusOpen
 				conv.ResolvedAt = nil
 				conv.ClosedAt = nil
 			}
