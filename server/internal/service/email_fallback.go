@@ -2268,7 +2268,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if opts.recovery != nil && len(emailAttachments) != len(pending[0].Attachments) {
 		return ErrDeliveryUnavailable
 	}
-	if err := s.attachmentService.setEmailDownloadLinks(preparedPending); err != nil {
+	if err := s.attachmentService.setEmailDownloadLinks(preparedPending, logID); err != nil {
 		return err
 	}
 	teamReplyURL := ""

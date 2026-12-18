@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -66,6 +67,44 @@ func (r *SupportAttachmentRepository) GetForEmailDownload(
 		return nil, fmt.Errorf("get support email attachment: %w", err)
 	}
 	return &file, nil
+}
+
+// EmailLinkDelivery returns the original To address only while that same
+// customer and public reply still belong to the unmerged conversation.
+func (r *SupportAttachmentRepository) EmailLinkDelivery(
+	ctx context.Context, workspaceID, conversationID, messageID, deliveryID, linkSuffix string,
+) (*model.SupportEmailLog, error) {
+	query := r.db.WithContext(ctx).Table("support_email_logs AS l").
+		Joins("JOIN support_conversations AS c ON c.workspace_id = l.workspace_id AND c.id = l.conversation_id").
+		Joins("JOIN support_messages AS m ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id AND m.id = ?", messageID).
+		Where("l.workspace_id = ? AND l.conversation_id = ? AND l.direction = 'outbound'", workspaceID, conversationID).
+		Where("l.postmark_message_id IS NOT NULL AND l.bounced_at IS NULL AND l.status IN ?", []string{"sent", "delivered", "opened"}).
+		Where("c.merged_into_id IS NULL AND c.merge_revision = m.merge_revision AND c.anonymized_at IS NULL").
+		Where("c.status <> 'spam' AND c.email_unsubscribed = false AND c.primary_recipient_state <> ?", model.SupportPrimaryRecipientStateUnconfirmed).
+		Where("lower(trim(l.to_email)) = lower(trim(c.customer_email)) AND trim(l.to_email) <> ''")
+	if deliveryID != "" {
+		query = query.Select("l.id, l.to_email, l.message_ids").Where("l.id = ?", deliveryID)
+	} else {
+		// The first version of managed links predates the sealed delivery ID.
+		// Match the exact link in memory to keep the token out of SQL logs.
+		query = query.Select("l.id, l.to_email, l.message_ids, l.stripped_text").Order("l.created_at ASC")
+		if r.db.Dialector.Name() == "postgres" {
+			query = query.Where("? = ANY(l.message_ids)", messageID)
+		}
+	}
+	var rows []model.SupportEmailLog
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("lookup attachment email delivery: %w", err)
+	}
+	for i := range rows {
+		if !slices.Contains(rows[i].MessageIDs, messageID) {
+			continue
+		}
+		if deliveryID != "" || (linkSuffix != "" && strings.Contains(rows[i].StrippedText+"\n", linkSuffix+"\n")) {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // ConfirmUpload marks a support attachment as uploaded.

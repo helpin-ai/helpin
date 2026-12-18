@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,6 +23,7 @@ const testEmailDownloadPrefix = "https://api.example.test/api/support/email-atta
 type supportAttachmentEmail struct {
 	capturedPostmarkRequest
 	Attachments []email.Attachment
+	Count       int `json:"-"`
 }
 
 func setupSupportAttachmentEmail(t *testing.T, mode string) (*emailFallbackTestEnv, *model.SupportMessage, *supportAttachmentEmail) {
@@ -56,11 +58,12 @@ func setupSupportAttachmentEmail(t *testing.T, mode string) (*emailFallbackTestE
 	env.service.SetAttachmentService(files)
 	sent := &supportAttachmentEmail{}
 	env.service.emailClient.SetHTTPClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		*sent = supportAttachmentEmail{Count: sent.Count + 1}
 		if err := json.NewDecoder(req.Body).Decode(sent); err != nil {
 			return nil, err
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
-			Body: io.NopCloser(strings.NewReader(`{"ErrorCode":0,"MessageID":"test-email"}`))}, nil
+			Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"ErrorCode":0,"MessageID":"test-email-%d"}`, sent.Count)))}, nil
 	})})
 	return env, msg, sent
 }
@@ -81,8 +84,16 @@ func sendSupportAttachmentEmail(t *testing.T, env *emailFallbackTestEnv, msg *mo
 	return token
 }
 
+type SupportEmailDownloadFixture struct {
+	Files  *SupportAttachmentService
+	Inbox  *SupportInboxService
+	Link   string
+	SetAge func(time.Duration)
+	Sent   *supportAttachmentEmail
+}
+
 // NewSupportEmailDownloadFixture captures a real reply payload for HTTP tests.
-func NewSupportEmailDownloadFixture(t *testing.T, mode string) (*SupportAttachmentService, string, func(time.Duration)) {
+func NewSupportEmailDownloadFixture(t *testing.T, mode string) SupportEmailDownloadFixture {
 	t.Helper()
 	env, msg, sent := setupSupportAttachmentEmail(t, mode)
 	files := env.service.attachmentService
@@ -103,7 +114,10 @@ func NewSupportEmailDownloadFixture(t *testing.T, mode string) (*SupportAttachme
 			t.Error("missing the 30-day deadline")
 		}
 	}
-	return files, testEmailDownloadPrefix + token, func(age time.Duration) { now = start.Add(age) }
+	return SupportEmailDownloadFixture{
+		Files: files, Inbox: env.service.supportInboxService, Link: testEmailDownloadPrefix + token,
+		SetAge: func(age time.Duration) { now = start.Add(age) }, Sent: sent,
+	}
 }
 
 func TestSupportEmailDownloadDoesNotExtendOriginalExpiry(t *testing.T) {

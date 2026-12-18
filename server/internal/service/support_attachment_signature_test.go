@@ -38,7 +38,7 @@ func newTestSupportObjectStore(t *testing.T, objects map[string][]byte) *testSup
 			store.deleted = append(store.deleted, key)
 			delete(store.objects, key)
 			w.WriteHeader(http.StatusNoContent)
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			data, ok := store.objects[key]
 			if !ok {
 				w.WriteHeader(http.StatusNotFound)

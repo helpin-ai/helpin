@@ -378,8 +378,14 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 		// ---- Public routes ----
 		if h.SupportAttachment != nil {
-			r.With(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz)).
-				Get("/support/email-attachments/download", h.SupportAttachment.EmailDownload)
+			r.Route("/support/email-attachments", func(r chi.Router) {
+				r.Use(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz))
+				if h.WidgetRateLimit != nil {
+					r.Use(h.WidgetRateLimit)
+				}
+				r.Get("/download", h.SupportAttachment.EmailDownload)
+				r.Post("/renew", h.SupportAttachment.RenewEmailDownload)
+			})
 		}
 		if h.SupportTeamReply != nil {
 			// The "Ask our team to reply" page from AI emails; the token is the credential.

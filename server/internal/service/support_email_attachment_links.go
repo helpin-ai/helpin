@@ -9,17 +9,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/crypto"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
 const (
 	supportEmailLinkLifetime = 30 * 24 * time.Hour
 	supportEmailStorageTTL   = 15 * time.Minute
+	supportEmailDownloadPath = "/api/support/email-attachments/download?token="
 )
 
 // ErrSupportEmailLinkExpired identifies an authentic link past its deadline.
@@ -38,6 +41,7 @@ type supportEmailAttachmentGrant struct {
 	ConversationID string `json:"c"`
 	MessageID      string `json:"m"`
 	AttachmentID   string `json:"a"`
+	DeliveryID     string `json:"d,omitempty"`
 	KeyHash        []byte `json:"k"`
 	ExpiresAt      int64  `json:"exp"`
 }
@@ -60,33 +64,22 @@ func (s *SupportAttachmentService) ConfigureEmailLinks(secret, baseURL string) {
 // ResolveEmailDownload verifies the reusable email link before accessing the
 // database. Each click gets a short-lived URL for the original object only.
 func (s *SupportAttachmentService) ResolveEmailDownload(ctx context.Context, token string) (string, error) {
-	if s == nil || s.emailLinks == nil || len(token) == 0 || len(token) > 1024 {
-		return "", ErrSupportAttachmentNotFound
-	}
-	grant, err := s.emailLinks.open(token)
+	grant, err := s.emailGrant(token)
 	if err != nil {
 		return "", err
 	}
-	if s.attachmentRepo == nil || s.s3Client == nil {
-		return "", errors.New("attachment storage unavailable")
-	}
-	file, err := s.attachmentRepo.GetForEmailDownload(ctx, grant.WorkspaceID, grant.ConversationID,
-		grant.MessageID, grant.AttachmentID)
+	file, err := s.verifyEmailFile(ctx, grant)
 	if err != nil {
 		return "", err
-	}
-	if file == nil {
-		return "", ErrSupportAttachmentNotFound
-	}
-	hash := sha256.Sum256([]byte(file.StorageKey))
-	if !bytes.Equal(hash[:], grant.KeyHash) {
-		return "", ErrSupportAttachmentNotFound
 	}
 	ttl := time.Unix(grant.ExpiresAt, 0).Sub(s.emailLinks.now())
 	if ttl > supportEmailStorageTTL {
 		ttl = supportEmailStorageTTL
 	}
 	if ttl < time.Second {
+		if _, err := grant.delivery(ctx, s.attachmentRepo, token); err != nil {
+			return "", err
+		}
 		return "", ErrSupportEmailLinkExpired
 	}
 	switch file.ContentType {
@@ -97,9 +90,52 @@ func (s *SupportAttachmentService) ResolveEmailDownload(ctx context.Context, tok
 	}
 }
 
+// Opening the sealed grant establishes authenticity only. Downloads and
+// renewals have opposite expiry requirements.
+func (s *SupportAttachmentService) emailGrant(token string) (*supportEmailAttachmentGrant, error) {
+	if s == nil || s.emailLinks == nil || len(token) == 0 || len(token) > 1024 {
+		return nil, ErrSupportAttachmentNotFound
+	}
+	return s.emailLinks.open(token)
+}
+
+func (g *supportEmailAttachmentGrant) file(ctx context.Context, repo *repository.SupportAttachmentRepository) (*model.SupportAttachment, error) {
+	file, err := repo.GetForEmailDownload(ctx, g.WorkspaceID, g.ConversationID, g.MessageID, g.AttachmentID)
+	if err != nil {
+		return nil, err
+	}
+	if file == nil {
+		return nil, ErrSupportAttachmentNotFound
+	}
+	hash := sha256.Sum256([]byte(file.StorageKey))
+	if !bytes.Equal(hash[:], g.KeyHash) {
+		return nil, ErrSupportAttachmentNotFound
+	}
+	return file, nil
+}
+
+func (s *SupportAttachmentService) verifyEmailFile(ctx context.Context, grant *supportEmailAttachmentGrant) (*model.SupportAttachment, error) {
+	if s.attachmentRepo == nil || s.s3Client == nil {
+		return nil, errors.New("attachment storage unavailable")
+	}
+	file, err := grant.file(ctx, s.attachmentRepo)
+	if err != nil {
+		return nil, err
+	}
+	// Presigning alone succeeds even after the underlying object is removed.
+	if _, err := s.s3Client.HeadObject(ctx, file.StorageKey); err != nil {
+		var response interface{ HTTPStatusCode() int }
+		if errors.As(err, &response) && response.HTTPStatusCode() == http.StatusNotFound {
+			return nil, ErrSupportAttachmentNotFound
+		}
+		return nil, errors.New("could not verify attachment storage")
+	}
+	return file, nil
+}
+
 // Set links only on the email copy, after real attachments have had their URLs
 // removed. Never send a short-lived preview URL if the link cannot be issued.
-func (s *SupportAttachmentService) setEmailDownloadLinks(messages []model.SupportMessage) error {
+func (s *SupportAttachmentService) setEmailDownloadLinks(messages []model.SupportMessage, deliveryID string) error {
 	for _, msg := range messages {
 		for i := range msg.Attachments {
 			file := &msg.Attachments[i]
@@ -109,7 +145,7 @@ func (s *SupportAttachmentService) setEmailDownloadLinks(messages []model.Suppor
 			if s == nil || s.emailLinks == nil || s.s3Client == nil {
 				return errors.New("support email download links are not configured")
 			}
-			if err := s.emailLinks.issue(msg, file); err != nil {
+			if err := s.emailLinks.issue(msg, file, deliveryID); err != nil {
 				return fmt.Errorf("create support email download link: %w", err)
 			}
 		}
@@ -117,29 +153,35 @@ func (s *SupportAttachmentService) setEmailDownloadLinks(messages []model.Suppor
 	return nil
 }
 
-func (l *supportEmailAttachmentLinks) issue(msg model.SupportMessage, file *model.SupportAttachmentPayload) error {
+func (l *supportEmailAttachmentLinks) issue(msg model.SupportMessage, file *model.SupportAttachmentPayload, deliveryID string) error {
 	if msg.WorkspaceID == "" || msg.ConversationID == "" || msg.ID == "" || file.ID == "" ||
 		msg.IsInternal || msg.DeletedAt.Valid || msg.MessageType != "reply" || msg.SystemEventType != nil ||
 		(msg.SenderType != "user" && msg.SenderType != "agent" && msg.SenderType != "ai") {
 		return ErrSupportAttachmentNotFound
 	}
-	expiry := l.now().UTC().Add(supportEmailLinkLifetime).Truncate(time.Second)
 	hash := sha256.Sum256([]byte(file.FileKey))
-	payload, err := json.Marshal(supportEmailAttachmentGrant{
+	grant := supportEmailAttachmentGrant{
 		WorkspaceID: msg.WorkspaceID, ConversationID: msg.ConversationID, MessageID: msg.ID,
-		AttachmentID: file.ID, KeyHash: hash[:], ExpiresAt: expiry.Unix(),
-	})
+		AttachmentID: file.ID, KeyHash: hash[:], DeliveryID: deliveryID,
+	}
+	var err error
+	file.URL, file.EmailDownloadExpiresAt, err = l.seal(grant)
+	return err
+}
+
+func (l *supportEmailAttachmentLinks) seal(grant supportEmailAttachmentGrant) (string, time.Time, error) {
+	expiry := l.now().UTC().Add(supportEmailLinkLifetime).Truncate(time.Second)
+	grant.ExpiresAt = expiry.Unix()
+	payload, err := json.Marshal(grant)
 	if err != nil {
-		return err
+		return "", time.Time{}, err
 	}
 	sealed, err := crypto.Encrypt(payload, l.key)
 	if err != nil {
-		return err
+		return "", time.Time{}, err
 	}
 	// The request logger records paths. Keep the bearer token out of the path.
-	file.URL = l.baseURL + "/api/support/email-attachments/download?token=" + base64.RawURLEncoding.EncodeToString(sealed)
-	file.EmailDownloadExpiresAt = expiry
-	return nil
+	return l.baseURL + supportEmailDownloadPath + base64.RawURLEncoding.EncodeToString(sealed), expiry, nil
 }
 
 func (l *supportEmailAttachmentLinks) open(token string) (*supportEmailAttachmentGrant, error) {
@@ -154,9 +196,6 @@ func (l *supportEmailAttachmentLinks) open(token string) (*supportEmailAttachmen
 	var grant supportEmailAttachmentGrant
 	if err := json.Unmarshal(payload, &grant); err != nil {
 		return nil, ErrSupportAttachmentNotFound
-	}
-	if l.now().Unix() >= grant.ExpiresAt {
-		return nil, ErrSupportEmailLinkExpired
 	}
 	return &grant, nil
 }

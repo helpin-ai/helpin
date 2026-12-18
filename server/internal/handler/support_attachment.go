@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -33,26 +31,6 @@ func NewSupportAttachmentHandler(
 	return &SupportAttachmentHandler{
 		attachmentService: attachmentService,
 		inboxService:      inboxService,
-	}
-}
-
-// EmailDownload serves a signed link from a support reply without a login.
-func (h *SupportAttachmentHandler) EmailDownload(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	target, err := h.attachmentService.ResolveEmailDownload(r.Context(), r.URL.Query().Get("token"))
-	switch {
-	case errors.Is(err, service.ErrSupportEmailLinkExpired):
-		http.Error(w, "This attachment link has expired. Reply to the email to request a new link.", http.StatusGone)
-	case errors.Is(err, service.ErrSupportAttachmentNotFound):
-		http.Error(w, "This attachment is unavailable. Reply to the email for help.", http.StatusNotFound)
-	case err != nil:
-		slog.ErrorContext(r.Context(), "resolve support email attachment", "error", err)
-		http.Error(w, "This attachment is temporarily unavailable. Please try again later.", http.StatusServiceUnavailable)
-	default:
-		w.Header().Set("Location", target)
-		w.WriteHeader(http.StatusFound)
 	}
 }
 
