@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { isMacPlatform } from '@/lib/keyboardShortcuts';
 import { cn } from '@/lib/utils';
 
 export type ConversationRewriteOperation =
@@ -173,6 +174,15 @@ export function QuietComposerAITools({
   );
 }
 
+export function QuietComposerSubmitShortcut() {
+  return (
+    <kbd aria-hidden="true" className="hidden items-center gap-0.5 font-sans text-xs font-normal leading-none opacity-80 sm:inline-flex">
+      <span>{isMacPlatform() ? '⌘' : 'Ctrl'}</span>
+      <span>↵</span>
+    </kbd>
+  );
+}
+
 export function QuietComposerToolbar({
   editor,
   emoji,
@@ -243,22 +253,18 @@ export function QuietComposerToolbar({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {trailing}
-        {showShortcut ? (
-          <kbd className="hidden items-center gap-1 font-mono text-[15px] leading-none text-muted-foreground sm:inline-flex">
-            <span>{typeof navigator !== 'undefined' && navigator.platform?.includes('Mac') ? '⌘' : 'Ctrl'}</span>
-            <span>↵</span>
-          </kbd>
-        ) : null}
         {onSubmit ? (
           <Button
             type="button"
             size="sm"
+            aria-keyshortcuts={showShortcut ? 'Meta+Enter Control+Enter' : undefined}
             disabled={submitDisabled || submitting}
             onClick={onSubmit}
             className={cn('h-7 gap-1.5 rounded-full px-3 text-xs', tone === 'note' && 'bg-amber-500 text-white hover:bg-amber-600')}
           >
             {submitting ? <Loading01Icon className="h-3 w-3 animate-spin" /> : <SentIcon className="h-3 w-3" />}
             {submitLabel}
+            {showShortcut && <QuietComposerSubmitShortcut />}
           </Button>
         ) : null}
       </div>

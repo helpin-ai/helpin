@@ -76,6 +76,7 @@ import { getClipboardImageFiles } from '@/lib/clipboardAttachments';
 import { restoreAttachmentsFromMessage } from './draftAttachments';
 import { SupportAskAgentsButton } from './SupportAskAgentsButton';
 import { ReplyComposerLoading } from './ReplyComposerLoading';
+import { QuietComposerSubmitShortcut } from '@/components/design-system/conversation-composer';
 import { QuietSelect } from '@/components/design-system/quiet-select';
 import { ReplyDeliverySelector } from './ReplyDeliverySelector';
 import { clearReplyDeliveryDraft, isReplyDeliveryMode, replyDeliveryChannels, restoreReplyDelivery, saveReplyDelivery, useComposerDelivery, saveReplyDestination, useReplyDestination, type ReplyDestination } from './replyDelivery';
@@ -2482,10 +2483,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <kbd className="hidden items-center gap-1 font-mono text-[15px] leading-none text-muted-foreground sm:inline-flex">
-            <span>{navigator.platform?.includes('Mac') ? '\u2318' : 'Ctrl'}</span>
-            <span>{'\u21B5'}</span>
-          </kbd>
           {editingNote && <Button size="sm" variant="ghost" className="h-7 px-3 text-xs" disabled={updateNoteMutation.isPending} onClick={() => onFinishEdit?.(editingNote.id)}>Cancel</Button>}
           <div className="inline-flex shrink-0 items-center">
             {!isNote && <ReplyDeliverySelector
@@ -2510,6 +2507,8 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
             />}
             <Button
               size="sm"
+              aria-label={sendLabel}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               disabled={isRewriting || attachmentsPending || updateNoteMutation.isPending || !noteChanged || sendMutation.isPending || (!isNote && (emailBlocked || primaryRecipientUnconfirmed || !!deliveryUnavailableReason)) || (!content.trim() && !pendingAttachments.some((a) => a.status === 'done'))}
               onClick={() => void handleSend()}
               className={cn(
@@ -2519,6 +2518,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
             >
               {isNote && !editingNote && <SentIcon className="h-3 w-3" />}
               {sendLabel}
+              <QuietComposerSubmitShortcut />
             </Button>
           </div>
         </div>
