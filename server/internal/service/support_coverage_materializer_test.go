@@ -554,7 +554,7 @@ func TestCoverageMaterializerRanksAcrossPagesBeforeAskingOnce(t *testing.T) {
 	}, Vector: []float32{1, 0}}
 	for _, tt := range []struct{ name, reply, want string }{
 		{"confirmed", `{"match_id":"rare","confidence":0.95}`, "rare"},
-		{"below confidence", `{"match_id":"rare","confidence":0.69}`, ""},
+		{"missing confidence", `{"match_id":"rare"}`, ""},
 		{"outside shortlist", `{"match_id":"gap-0129","confidence":1}`, ""},
 		{"unknown ID", `{"match_id":"other","confidence":0.99}`, ""},
 		{"invalid confidence", `{"match_id":"rare","confidence":1.1}`, ""},

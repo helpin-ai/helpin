@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -46,10 +45,8 @@ const (
 	coverageAnalysisWorkspaceLimit          = 1000
 	coverageAnalysisConversationConcurrency = 4
 	coverageAnalysisCandidatePageSize       = 25
-	// Leave room for models that reason before answering; a reply cut short
-	// by the limit is unreadable JSON.
-	coverageAnalyzeMaxTokens = 4000
-	coverageRefineMaxTokens  = 3000
+	coverageAnalyzeMaxTokens                = 4000
+	coverageRefineMaxTokens                 = 3000
 	// Coverage routes run on OpenRouter, where a schema is only sent in strict
 	// mode. Without it models guessed field names and every retry failed the
 	// contract; require_parameters keeps requests on providers that enforce it.
@@ -632,7 +629,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
-	result, raw, err := s.AnalyzeConversation(ctx, input)
+	result, raw, err := s.analyzeConversation(ctx, input, v2Attempt)
 	if err != nil {
 		message := err.Error()
 		recordErr := s.recordCoverageConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
@@ -684,7 +681,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			refined, err := s.RefineFixBundleWithKnowledge(WithAIUsageMetering(ctx, AIUsageMeteringContext{
 				WorkspaceID:    workspaceID,
 				FeatureKey:     BillingFeatureCoverageGapAnalysis,
-				IdempotencyKey: aiUsageIdempotencyKey(workspaceID, BillingFeatureCoverageGapAnalysis, "refine", conversation.ID, input.TranscriptHash, coverageReanalysisRequest(ctx)),
+				IdempotencyKey: coverageGenerationKey(ctx, input, "refine", v2Attempt),
 				Metadata: map[string]interface{}{
 					"conversation_id": conversation.ID,
 					"action":          "refine",
@@ -1039,7 +1036,12 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 	return CoverageLocalClassification{}, false
 }
 
+// AnalyzeConversation analyzes one conversation outside a scheduled attempt.
 func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
+	return s.analyzeConversation(ctx, input, nil)
+}
+
+func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput, attempt *model.CoverageAnalysisAttempt) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
 	if s == nil || s.llmProvider == nil {
 		return nil, nil, fmt.Errorf("coverage analyzer llm provider is not configured")
 	}
@@ -1050,23 +1052,17 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 	state := string(inputJSON)
 	classification := s.classifyCoverageWithJev(ctx, input.WorkspaceID, input.ConversationID, state)
 	schema, prompt := classification.constrain(coverageConversationAnalysisJSONSchema(), coverageConversationAnalysisSystemPrompt())
-	generationKey := aiUsageIdempotencyKey(input.WorkspaceID, BillingFeatureCoverageGapAnalysis, "analyze", input.ConversationID, input.TranscriptHash, coverageReanalysisRequest(ctx))
+	generationKey := coverageGenerationKey(ctx, input, "analyze", attempt)
 	if classification != nil {
 		generationKey = aiUsageIdempotencyKey(generationKey, classification.assessmentID)
 	}
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
+	resp, err := completeCoverage(ctx, s.llmProvider, improvementAnalyze, AICompletionRequest{
 		WorkspaceID:    input.WorkspaceID,
-		ActionKey:      aipolicy.ActionSupportCoverageAnalyze,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
 		IdempotencyKey: generationKey,
 		Metadata: map[string]interface{}{
 			"conversation_id": input.ConversationID,
 			"action":          "analyze",
 		},
-		// Validate the complete contract inside the completion boundary so an
-		// incomplete recommendation also tries the fallback model.
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageAnalysisResponse(response, classification)
 			return err
@@ -1077,12 +1073,9 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 				Role:    "user",
 				Content: state,
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageAnalyzeMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       schema,
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageAnalyzeMaxTokens,
+			JSONSchema:  schema,
 		},
 	})
 	if err != nil {
@@ -1099,15 +1092,6 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 		return nil, nil, fmt.Errorf("marshal normalized analyzer result: %w", err)
 	}
 	return result, raw, nil
-}
-
-// validateCoverageJSONResponse validates decisions with no actionable-fix contract.
-func validateCoverageJSONResponse[T any](response *llm.ChatResponse) error {
-	var decoded T
-	if err := llm.UnmarshalResponse(response.Content, &decoded); err != nil {
-		return fmt.Errorf("unreadable model output: %w", err)
-	}
-	return nil
 }
 
 // Decode and normalize identically during provider validation and persistence.
@@ -1276,12 +1260,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 		return nil, fmt.Errorf("marshal fix bundle refinement input: %w", err)
 	}
 	metering, _ := AIUsageMeteringFromContext(ctx)
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
-		WorkspaceID: metering.WorkspaceID, ActionKey: aipolicy.ActionSupportCoverageRefine,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
+	resp, err := completeCoverage(ctx, s.llmProvider, improvementRefine, AICompletionRequest{
+		WorkspaceID:    metering.WorkspaceID,
 		IdempotencyKey: metering.IdempotencyKey, Metadata: metering.Metadata,
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageFixBundleResponse(response)
 			return err
@@ -1292,12 +1273,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 				Role:    "user",
 				Content: string(payloadJSON),
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageRefineMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       coverageFixBundleDecisionJSONSchema(),
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageRefineMaxTokens,
+			JSONSchema:  coverageFixBundleDecisionJSONSchema(),
 		},
 	})
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
@@ -14,8 +15,7 @@ import (
 
 func TestCoverageAnalysisFailureClassRetainsCompletionCause(t *testing.T) {
 	provider := &scriptedAICompletionProvider{responses: map[string]*llm.ChatResponse{
-		"z-ai/glm-5.3-flash:exacto": {FinishReason: "length"},
-		"openai/gpt-6-luna":         {FinishReason: "length"},
+		improvementFlash: {FinishReason: "length"},
 	}}
 	completion := NewAICompletionService(provider, NewCommunityAIUsage(&recordingCommunityUsage{}), DefaultAICompletionRouteRegistry())
 	analyzer := NewSupportCoverageDailyAnalyzer(completion, "", "")
@@ -24,6 +24,10 @@ func TestCoverageAnalysisFailureClassRetainsCompletionCause(t *testing.T) {
 	})
 	if !errors.Is(err, errIncompleteAICompletion) || coverageAnalysisFailureClass(err) != model.CoverageFailureLLMContract {
 		t.Fatalf("truncated replies should be contract failures: %v", err)
+	}
+	if len(provider.requests) != 2 || provider.requests[0].Model != improvementFlash ||
+		provider.requests[1].Model != improvementFlash {
+		t.Fatal("expected only one repair on Flash")
 	}
 	for cause, want := range map[error]string{
 		model.ErrPricingConfigurationMissing:  model.CoverageFailureConfiguration,
@@ -37,13 +41,12 @@ func TestCoverageAnalysisFailureClassRetainsCompletionCause(t *testing.T) {
 	}
 }
 
-func TestCoverageAnalysisUsesFallbackWhenStrictSchemaHasNoCompatibleEndpoint(t *testing.T) {
+func TestCoverageProviderFailureStaysOnTheScheduledRetryPath(t *testing.T) {
 	provider := &scriptedAICompletionProvider{
 		errors: map[string]error{
-			"z-ai/glm-5.3-flash:exacto": &llm.ProviderError{Provider: "openrouter", StatusCode: http.StatusNotFound,
+			improvementFlash: &llm.ProviderError{Provider: "openrouter", StatusCode: http.StatusNotFound,
 				Message: `{"error":{"message":"No endpoints found that support the requested parameters"}}`},
 		},
-		responses: map[string]*llm.ChatResponse{"openai/gpt-6-luna": {Content: coverageTestGapJSON}},
 	}
 	completion := NewAICompletionService(provider, NewCommunityAIUsage(&recordingCommunityUsage{}), DefaultAICompletionRouteRegistry()).
 		SetGovernance(aipolicy.DefaultRegistry(), nil)
@@ -52,15 +55,60 @@ func TestCoverageAnalysisUsesFallbackWhenStrictSchemaHasNoCompatibleEndpoint(t *
 		WorkspaceID: "ws-1", ConversationID: "c-1", TranscriptHash: "hash",
 		Messages: []CoverageConversationMessage{{ID: "m-1", SenderType: "customer", Content: "How do I update my billing details?"}},
 	})
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, provider.errors[improvementFlash]) || result != nil ||
+		coverageAnalysisFailureClass(err) != model.CoverageFailureLLMProvider {
+		t.Fatalf("want a retryable provider failure, got result=%+v err=%v", result, err)
 	}
-	if result == nil || !result.HasGap || len(provider.requests) != 2 {
-		t.Fatalf("result = %+v, model calls = %d; want fallback analysis", result, len(provider.requests))
+	if len(provider.requests) != 1 || provider.requests[0].Model != improvementFlash {
+		t.Fatal("a provider failure must not trigger an immediate repeat or a different model")
 	}
-	for _, request := range provider.requests {
-		if !request.JSONSchemaStrict || len(request.JSONSchema) == 0 {
-			t.Fatal("fallback must retain the strict analysis contract")
-		}
+	assertFlashProviderOptions(t, provider.requests[0].ProviderOptions)
+}
+
+func TestCoverageLiveMatchingReservesSolForValidUncertainty(t *testing.T) {
+	const (
+		match = `{"match_id":"billing","confidence":0.95}`
+		none  = `{"match_id":"none","confidence":0.7}`
+		weak  = `{"match_id":"billing","confidence":0.69}`
+	)
+	for _, tt := range []struct {
+		name    string
+		answers []string
+		finish  string
+		want    coverageNeedVerdict
+		review  bool
+		failed  bool
+	}{
+		{name: "clear match", answers: []string{match}, want: coverageNeedVerdict{Decided: true, MatchID: "billing"}},
+		{name: "clear nonmatch", answers: []string{none}, want: coverageNeedVerdict{Decided: true}},
+		{name: "resolved match", answers: []string{weak, match}, review: true, want: coverageNeedVerdict{Decided: true, MatchID: "billing"}},
+		{name: "resolved nonmatch", answers: []string{weak, none}, review: true, want: coverageNeedVerdict{Decided: true}},
+		{name: "still unclear", answers: []string{weak, weak}, review: true},
+		{name: "invalid review", answers: []string{weak, "{}"}, review: true, failed: true},
+		{name: "provider unavailable", failed: true},
+		{name: "truncated", answers: []string{weak}, finish: "length", failed: true},
+		{name: "missing confidence", answers: []string{`{"match_id":"billing"}`}, failed: true},
+		{name: "null confidence", answers: []string{`{"match_id":"billing","confidence":null}`}, failed: true},
+		{name: "unknown candidate", answers: []string{`{"match_id":"other","confidence":0.3}`}, failed: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := &scriptedImprovementJudge{answers: tt.answers}
+			if tt.finish != "" {
+				provider.finishes = []string{tt.finish}
+			}
+			judge := coverageNeedJudge{llmProvider: provider}
+			got, err := judge.Match(context.Background(), "ws", "source", "Change the billing address",
+				[]coverageNeedCandidate{{ID: "billing", Need: "Update invoice address"}})
+			if got != tt.want || (err != nil) != tt.failed {
+				t.Fatalf("got %+v, %v, want %+v, failed=%v", got, err, tt.want, tt.failed)
+			}
+			want := []string{improvementMatch}
+			if tt.review {
+				want = append(want, improvementAdjudicate)
+			}
+			if !slices.Equal(provider.operations, want) {
+				t.Fatalf("operations %v, want %v", provider.operations, want)
+			}
+		})
 	}
 }

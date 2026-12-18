@@ -231,7 +231,7 @@ func TestImprovementJudgmentInvalidCandidateRetryAndPrivacy(t *testing.T) {
 		})
 	}
 	for _, confidence := range []float64{.69, .7, .98} {
-		b, _ := json.Marshal(coverageNeedMatchDecision{MatchID: "c1", Confidence: confidence})
+		b, _ := json.Marshal(coverageNeedMatchDecision{MatchID: "c1", Confidence: &confidence})
 		provider := &scriptedImprovementJudge{answers: []string{string(b)}}
 		result, _, failure := (improvementJudge{provider: provider}).baseline(context.Background(), idx, q)
 		if failure != "" || result.Decided != (confidence >= coverageJudgeMinConfidence) || result.MatchID != q.Candidates[0].ID {

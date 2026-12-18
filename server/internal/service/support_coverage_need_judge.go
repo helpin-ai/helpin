@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 )
 
@@ -26,9 +26,8 @@ type coverageNeedCandidate struct {
 	Need string
 }
 
-// coverageNeedJudge decides whether two descriptions are the same customer
-// need. This is the legacy short-text baseline for evaluation. Auxiliary
-// classification can never supply the same-fix verdict.
+// coverageNeedJudge checks live attachments and queued duplicate candidates.
+// Ignored reports have a separate, stricter comparison.
 type coverageNeedJudge struct {
 	llmProvider llm.Provider
 }
@@ -69,8 +68,8 @@ func usableCoverageNeedCandidates(candidates []coverageNeedCandidate) []coverage
 }
 
 type coverageNeedMatchDecision struct {
-	MatchID    string  `json:"match_id"`
-	Confidence float64 `json:"confidence"`
+	MatchID    string   `json:"match_id"`
+	Confidence *float64 `json:"confidence"`
 }
 
 func (j *coverageNeedJudge) matchWithLLM(ctx context.Context, workspaceID, sourceID, need string, candidates []coverageNeedCandidate) (coverageNeedVerdict, error) {
@@ -95,42 +94,45 @@ func (j *coverageNeedJudge) matchWithLLM(ctx context.Context, workspaceID, sourc
 		return coverageNeedVerdict{}, fmt.Errorf("marshal coverage need match input: %w", err)
 	}
 	sort.Strings(ids)
-	resp, err := completeAI(ctx, j.llmProvider, AICompletionRequest{
-		WorkspaceID: workspaceID, ActionKey: aipolicy.ActionSupportCoverageAssignTopic,
-		FeatureKey:         BillingFeatureCoverageGapAnalysis,
-		IdempotencyKey:     aiUsageIdempotencyKey(workspaceID, BillingFeatureCoverageGapAnalysis, "match", sourceID, strings.Join(ids, ","), aiUsageStableHash(string(payload))),
-		Metadata:           map[string]interface{}{"action": "match_gap", "source_id": sourceID},
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
-		ValidateResponse:   validateCoverageJSONResponse[coverageNeedMatchDecision],
-		Chat: llm.ChatRequest{
-			SystemPrompt:     coverageNeedMatchSystemPrompt,
-			Messages:         []llm.Message{{Role: "user", Content: string(payload)}},
-			Temperature:      0,
-			MaxTokens:        coverageJudgeMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       coverageNeedMatchJSONSchema(),
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+	var verdict coverageNeedVerdict
+	req := AICompletionRequest{
+		WorkspaceID:    workspaceID,
+		IdempotencyKey: aiUsagePayloadIdempotencyKey(payload, workspaceID, BillingFeatureCoverageGapAnalysis, "match", sourceID, strings.Join(ids, ",")),
+		Metadata:       map[string]interface{}{"action": "match_gap", "source_id": sourceID},
+		ValidateResponse: func(resp *llm.ChatResponse) error {
+			var decision coverageNeedMatchDecision
+			if strictImprovementJSON(resp.Content, &decision) != nil || decision.Confidence == nil ||
+				*decision.Confidence < 0 || *decision.Confidence > 1 {
+				return fmt.Errorf("%w: invalid match decision", errCoverageLLMContract)
+			}
+			if strings.EqualFold(strings.TrimSpace(decision.MatchID), "none") {
+				decision.MatchID = ""
+			} else if !slices.Contains(ids, decision.MatchID) {
+				return fmt.Errorf("%w: unknown match candidate", errCoverageLLMContract)
+			}
+			verdict = coverageNeedVerdict{MatchID: decision.MatchID, Decided: *decision.Confidence >= coverageJudgeMinConfidence}
+			return nil
 		},
-	})
-	if err != nil {
-		return coverageNeedVerdict{}, fmt.Errorf("coverage need match llm: %w", err)
+		Chat: llm.ChatRequest{
+			SystemPrompt: coverageNeedMatchSystemPrompt,
+			Messages:     []llm.Message{{Role: "user", Content: string(payload)}},
+			MaxTokens:    coverageJudgeMaxTokens,
+			JSONSchema:   coverageNeedMatchJSONSchema(),
+		},
 	}
-	var decided coverageNeedMatchDecision
-	if err := llm.UnmarshalResponse(resp.Content, &decided); err != nil {
-		return coverageNeedVerdict{}, fmt.Errorf("parse coverage need match response: %w", err)
-	}
-	if decided.Confidence < coverageJudgeMinConfidence || decided.Confidence > 1 {
-		return coverageNeedVerdict{}, nil
-	}
-	for _, candidate := range candidates {
-		if candidate.ID == decided.MatchID {
-			return coverageNeedVerdict{MatchID: candidate.ID, Decided: true}, nil
+	// Only a valid, low-confidence answer warrants one independent review.
+	// Never spend an adjudication call on invalid output or a provider error.
+	for _, operation := range []string{improvementMatch, improvementAdjudicate} {
+		if operation == improvementAdjudicate {
+			req.Chat.MaxTokens = improvementOutputLimit(operation, len(candidates))
+			req.IdempotencyKey = aiUsageIdempotencyKey(req.IdempotencyKey, operation)
 		}
-	}
-	if strings.EqualFold(strings.TrimSpace(decided.MatchID), "none") {
-		return coverageNeedVerdict{Decided: true}, nil
+		if _, err := completeCoverage(ctx, j.llmProvider, operation, req); err != nil {
+			return coverageNeedVerdict{}, fmt.Errorf("coverage need match llm: %w", err)
+		}
+		if verdict.Decided {
+			return verdict, nil
+		}
 	}
 	return coverageNeedVerdict{}, nil
 }
