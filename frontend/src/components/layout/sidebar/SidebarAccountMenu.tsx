@@ -1,5 +1,8 @@
+import { useContext } from 'react';
+import { KEYBOARD_SHORTCUTS_KEY } from '@/lib/keyboardShortcuts';
+import { KeyboardShortcutsContext } from '../workspaceShortcuts';
 import { reloadToUpdate, useAppUpdate } from '@/lib/appUpdates';
-import { ArrowReloadHorizontalIcon, HelpCircleIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
+import { ArrowReloadHorizontalIcon, HelpCircleIcon, KeyboardIcon, Logout01Icon, Setting07Icon, Shield01Icon, UserIcon, UserGroupIcon } from '@/lib/icons';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
@@ -12,6 +15,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -72,6 +76,7 @@ export function SidebarAccountMenu({
   onSignOut,
   adminConsoleUrl,
 }: SidebarAccountMenuProps) {
+  const showShortcuts = useContext(KeyboardShortcutsContext)?.show;
   const updateAvailable = useAppUpdate(state => state.available);
   const avatarSrc = resolveTeamMemberAvatarSrc({
     avatarUrl: user?.avatar_url,
@@ -210,6 +215,13 @@ export function SidebarAccountMenu({
             <ArrowReloadHorizontalIcon className="h-4 w-4" />
             <span>Update available</span>
             <span className="ml-auto underline underline-offset-2">Reload</span>
+          </DropdownMenuItem>
+        )}
+        {showShortcuts && (
+          <DropdownMenuItem onSelect={showShortcuts} aria-keyshortcuts={KEYBOARD_SHORTCUTS_KEY}>
+            <KeyboardIcon className="h-4 w-4" />
+            <span>Keyboard shortcuts</span>
+            <DropdownMenuShortcut>{KEYBOARD_SHORTCUTS_KEY}</DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
         {onGetHelp && <DropdownMenuItem onClick={onGetHelp}>

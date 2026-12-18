@@ -21,6 +21,21 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** Leave single keys to editors, menus and modal controls while they have focus. */
+export function isShortcutBlockedTarget(target: EventTarget | null): boolean {
+  if (isEditableShortcutTarget(target)) return true;
+  return target instanceof Element && !!target.closest(
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [data-slot="popover-content"]',
+  );
+}
+
+export const KEYBOARD_SHORTCUTS_KEY = '?';
+
+export function opensKeyboardShortcuts(event: KeyboardEvent): boolean {
+  return event.key === KEYBOARD_SHORTCUTS_KEY && !event.defaultPrevented && !event.repeat &&
+    !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !isShortcutBlockedTarget(event.target);
+}
+
 /** Whether shortcuts use the Command key (Apple devices) rather than Ctrl. */
 export function isMacPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;

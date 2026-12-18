@@ -108,6 +108,7 @@ import {
   InboxIcon as _InboxIcon,
   InformationCircleIcon as _InformationCircleIcon,
   KanbanIcon as _KanbanIcon,
+  KeyboardIcon as _KeyboardIcon,
   Key01Icon as _Key01Icon,
   LanguageCircleIcon as _LanguageCircleIcon,
   LaptopIcon as _LaptopIcon,
@@ -398,6 +399,7 @@ export const Image01Icon = /* @__PURE__ */ hi(_Image01Icon);
 export const InboxIcon = /* @__PURE__ */ hi(_InboxIcon);
 export const InformationCircleIcon = /* @__PURE__ */ hi(_InformationCircleIcon);
 export const KanbanIcon = /* @__PURE__ */ hi(_KanbanIcon);
+export const KeyboardIcon = /* @__PURE__ */ hi(_KeyboardIcon);
 export const Key01Icon = /* @__PURE__ */ hi(_Key01Icon);
 export const LayoutGridIcon = /* @__PURE__ */ hi(_LayoutGridIcon);
 export const LayoutTable01Icon = /* @__PURE__ */ hi(_LayoutTable01Icon);
