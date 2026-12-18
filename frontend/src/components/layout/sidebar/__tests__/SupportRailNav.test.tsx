@@ -102,9 +102,9 @@ function renderSupportRail({
                 {
                   id: 'mailbox-test',
                   name: 'Test',
-                  total_count: 2,
+                  total_count: 6,
                   unread_count: 1,
-                  needs_human_reply_count: 1,
+                  needs_human_reply_count: 0,
                 },
               ],
             }}
@@ -165,12 +165,15 @@ describe('SupportRailNav', () => {
     rendered.cleanup()
   })
 
-  it('uses the separately scoped Inbox count and global Mine count', () => {
+  it('shows open totals for the shared Inbox, global Mine and each team inbox', () => {
     const rendered = renderSupportRail()
+    const count = (label: string) =>
+      buttonByText(rendered.container, label)?.querySelector('[data-slot="support-total-count"]')?.textContent
 
-    expect(buttonByText(rendered.container, 'Inbox')?.textContent).toContain('3')
-    expect(buttonByText(rendered.container, 'Mine')?.textContent).toContain('1')
-    expect(buttonByText(rendered.container, 'Mine')?.textContent).not.toContain('8')
+    expect(count('Inbox')).toBe('9')
+    expect(count('Mine')).toBe('2')
+    expect(count('Test')).toBe('6')
+    expect(buttonByText(rendered.container, 'Inbox')?.getAttribute('aria-description')).toBeNull()
 
     rendered.cleanup()
   })
