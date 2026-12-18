@@ -3,52 +3,7 @@ import type {
   SupportCoverageGapDetail,
 } from '@/lib/supportCoverageTypes'
 
-export function reviewAction(
-  item: Pick<
-    SupportCoverageGapListItem,
-    'gap_kind' | 'v1_gap_type' | 'related_article_id'
-  >,
-) {
-  switch (item.v1_gap_type) {
-    case 'no_fix':
-      return 'Review whether a change is needed'
-    case 'improve_workflow':
-      return 'Review a support process'
-    case 'create_website_page':
-    case 'update_website_page':
-      return 'Check website guidance'
-    case 'add_data':
-      return 'Check what data the AI needs'
-    case 'add_action':
-      return 'Check what the AI can do'
-    case 'define_policy':
-      return 'Clarify a policy'
-  }
-  switch (item.gap_kind) {
-    case 'data':
-      return 'Check what data the AI needs'
-    case 'policy':
-      return 'Clarify a policy'
-    case 'action':
-      return 'Investigate why the AI couldn’t act'
-    default:
-      if (
-        item.v1_gap_type === 'missing_article' ||
-        item.v1_gap_type === 'create_article'
-      )
-        return 'Write a missing answer'
-      if (
-        item.related_article_id ||
-        item.v1_gap_type === 'update_article' ||
-        item.v1_gap_type === 'weak_article' ||
-        item.v1_gap_type === 'outdated_or_conflicting_article'
-      )
-        return 'Check an existing answer'
-      return 'Review a customer question'
-  }
-}
-
-export function conversationCount(count: number) {
+function conversationCount(count: number) {
   return `${count} conversation${count === 1 ? '' : 's'}`
 }
 
