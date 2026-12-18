@@ -58,6 +58,8 @@ import {
   TextIcon as _TextIcon,
   ArrowMoveUpRightIcon as _ArrowMoveUpRightIcon,
   BubbleChatIcon as _BubbleChatIcon,
+  HourglassIcon as _HourglassIcon,
+  TaskAdd01Icon as _TaskAdd01Icon,
   Clock01Icon as _Clock01Icon,
   Clock02Icon as _Clock02Icon,
   CodeIcon as _CodeIcon,
@@ -361,6 +363,8 @@ export const SlackIcon: IconComponent = ({ className, style }) => (
 export const TelegramIcon: IconComponent = ({ className, style }) => (
   <img src={telegramMark} alt="" width={16} height={16} className={className} style={style} />
 );
+export const HourglassIcon = /* @__PURE__ */ hi(_HourglassIcon);
+export const TaskAdd01Icon = /* @__PURE__ */ hi(_TaskAdd01Icon);
 export const Clock01Icon = /* @__PURE__ */ hi(_Clock01Icon);
 export const Clock02Icon = /* @__PURE__ */ hi(_Clock02Icon);
 export const CodeIcon = /* @__PURE__ */ hi(_CodeIcon);

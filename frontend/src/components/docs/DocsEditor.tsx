@@ -84,6 +84,7 @@ import {
   type DocsEntitySearchItem,
 } from './entitySearch'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { richTextShortcutLabel } from '@/lib/keyboardShortcuts'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import {
   DropdownMenu,
@@ -121,8 +122,9 @@ function ToolbarButton({
   title: string
 }) {
   return (
-    <QuickTooltip label={title} side="bottom">
+    <QuickTooltip label={title} side="bottom" shortcut={richTextShortcutLabel(title)}>
       <button
+        aria-label={title}
         type="button"
         onMouseDown={(e) => {
           e.preventDefault() // prevent losing selection
@@ -647,7 +649,7 @@ function FloatingToolbar({ editor, containerRef, onCreateCommentAnchor, workspac
         <ToolbarButton title="Bullet list" onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')}>
           <Menu01Icon className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton title="Ordered list" onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')}>
+        <ToolbarButton title="Numbered list" onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')}>
           <ListOrderedIcon className="h-4 w-4" />
         </ToolbarButton>
 

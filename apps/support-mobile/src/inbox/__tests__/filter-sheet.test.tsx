@@ -98,13 +98,14 @@ test('shows the implicit inbox scope and prevents an empty state selection', () 
 
   expect(screen.getByRole('button', { name: 'Main inbox' }).getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'All inboxes' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Waiting on team' }))
   fireEvent.click(screen.getByRole('button', { name: 'Open' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Waiting' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Waiting on team' }))
   fireEvent.click(screen.getByRole('button', { name: 'Show conversations' }))
 
   expect(onApply).toHaveBeenCalledWith({
     ...baseline,
-    states: ['waiting_on_customer'],
+    states: ['waiting_on_team'],
     mailboxIds: ['all'],
   })
 })

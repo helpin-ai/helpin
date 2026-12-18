@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { SidebarHeaderToggle, WorkspaceMainContent } from '../WorkspaceSidebarToggle';
 
@@ -31,10 +32,10 @@ describe('WorkspaceSidebarToggle', () => {
     const root = createRoot(container);
 
     act(() => root.render(
-      <SidebarProvider defaultOpen>
+      <TooltipProvider><SidebarProvider defaultOpen>
         <SidebarHeaderToggle />
         <WorkspaceMainContent><div>Page</div></WorkspaceMainContent>
-      </SidebarProvider>,
+      </SidebarProvider></TooltipProvider>,
     ));
 
     const headerButton = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]');
@@ -61,10 +62,10 @@ describe('WorkspaceSidebarToggle', () => {
     const root = createRoot(container);
 
     act(() => root.render(
-      <SidebarProvider>
+      <TooltipProvider><SidebarProvider>
         <WorkspaceMainContent><div>Page</div></WorkspaceMainContent>
         <SidebarHeaderToggle />
-      </SidebarProvider>,
+      </SidebarProvider></TooltipProvider>,
     ));
 
     const main = container.querySelector('main');

@@ -544,6 +544,7 @@ function SidebarPopoverSelect<T extends string>({
 
 function supportStatusDotClass(status: string) {
   if (status === 'open') return 'bg-blue-500';
+  if (status === 'waiting_on_team') return 'bg-indigo-500';
   if (status === 'waiting_on_customer') return 'bg-purple-500';
   if (status === 'resolved') return 'bg-green-500';
   if (status === 'spam') return 'bg-red-500';

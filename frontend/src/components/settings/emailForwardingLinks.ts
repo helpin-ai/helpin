@@ -9,7 +9,7 @@ export function emailForwardingInboxHref(
   if (mailboxId) search.set('team_inbox', mailboxId);
   // A previously resolved confirmation must remain visible, and saved view
   // filters must not hide a conversation opened directly from setup.
-  if (conversationId) search.set('states', 'open,waiting_on_customer,resolved,spam');
+  if (conversationId) search.set('states', 'open,waiting_on_customer,waiting_on_team,resolved,spam');
   const conversationPath = conversationId ? `/${encodeURIComponent(conversationId)}` : '';
   return `/w/${encodeURIComponent(workspaceSlug)}/support${conversationPath}?${search}`;
 }

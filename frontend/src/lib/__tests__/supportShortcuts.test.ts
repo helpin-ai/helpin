@@ -14,6 +14,7 @@ describe('supportShortcutForEvent', () => {
     expect(press('k')).toBe('previous')
     expect(press('a')).toBe('assign')
     expect(press('z')).toBe('snooze')
+    expect(press('w')).toBe('waiting')
     expect(press('?')).toBeNull()
     expect(press('x')).toBeNull()
     expect(press('J')).toBeNull()
@@ -58,6 +59,7 @@ describe('supportShortcutLabel', () => {
     expect(supportShortcutLabel('resolve', true)).toBe('⌘E')
     expect(supportShortcutLabel('resolve', false)).toBe('Ctrl+E')
     expect(supportShortcutLabel('assign', true)).toBe('A')
+    expect(supportShortcutLabel('waiting', false)).toBe('W')
   })
 })
 

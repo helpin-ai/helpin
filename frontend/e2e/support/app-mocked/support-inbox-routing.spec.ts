@@ -103,35 +103,37 @@ test('conversation navigation preserves the inbox, filters, and each reply draft
   expect(await inbox!.evaluate(node => node.isConnected)).toBe(true)
 })
 
-test('Search and Coverage remain separate from the persistent inbox', async ({ page, baseURL }) => {
+test('Search overlays the persistent inbox and Coverage opens separately', async ({ page, baseURL }) => {
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await installSupportAppMocks(page)
   await page.goto(`${baseURL}/w/${WORKSPACE_SLUG}/support/${CONVERSATION_ID}`, { waitUntil: 'domcontentloaded' })
   await expect(page.locator('[data-support-conversation-scroll]')).toBeVisible({ timeout: 60_000 })
-  // The development-only query inspector overlaps the search close control.
-  await page.addStyleTag({ content: '.helpin-query-devtools { display: none !important; }' })
+  const inbox = await page.locator('[data-support-conversation-scroll]').elementHandle()
   await page.getByRole('button', { name: 'Search conversations', exact: true }).click()
-  await expect(page.getByPlaceholder('Search conversations by email, #number, title, customer, or message')).toBeVisible()
-  await expect(page.locator('[data-support-conversation-scroll]')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Close search', exact: true }).click()
+  const search = page.getByRole('dialog', { name: 'Search' })
+  await expect(search.getByRole('combobox')).toBeFocused()
+  await expect(search.getByRole('button', { name: 'Support', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(search).toBeHidden()
+  expect(await inbox!.evaluate(node => node.isConnected)).toBe(true)
   await expect(page).toHaveURL(new RegExp(`/support/${CONVERSATION_ID}`))
   await expect(page.locator('[data-support-conversation-scroll]')).toBeVisible()
 
   await page.getByRole('button', { name: 'Coverage Gaps', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Coverage Gaps', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Support coverage', exact: true })).toBeVisible()
   await expect(page.locator('[data-support-conversation-scroll]')).toHaveCount(0)
 })
 
-test('Waiting updates through public replies while keeping the selected Open conversation and draft', async ({ page, baseURL }) => {
+test('Only explicit waits enter Waiting and a customer reply preserves the selected thread and draft', async ({ page, baseURL }) => {
   test.setTimeout(90_000)
   await installSupportAppMocks(page)
   let waiting = false
   const requests: URL[] = []
-  const conversation = () => ({ ...buildConversation(), last_public_sender_type: waiting ? 'user' : 'customer', customer_awaiting_response: !waiting })
+  const conversation = () => ({ ...buildConversation(), status: waiting ? 'waiting_on_customer' : 'open', last_public_sender_type: waiting ? 'user' : 'customer', customer_awaiting_response: !waiting })
   await page.route(url => url.pathname === '/api/support/inbox/conversations', route => {
     requests.push(new URL(route.request().url()))
-    return route.fulfill({ json: { data: waiting ? [conversation()] : [], total: waiting ? 1 : 0, page: 1, per_page: 50, total_pages: waiting ? 1 : 0 } })
+    return route.fulfill({ json: { data: waiting && requests.at(-1)?.searchParams.get('statuses') === 'waiting_on_customer' ? [conversation()] : [], total: waiting ? 1 : 0, page: 1, per_page: 50, total_pages: waiting ? 1 : 0 } })
   })
   await page.route(url => url.pathname === `/api/support/inbox/conversations/${CONVERSATION_ID}`, route => route.fulfill({ json: conversation() }))
   await page.goto(`${baseURL}/w/${WORKSPACE_SLUG}/support?view=waiting`, { waitUntil: 'domcontentloaded' })
@@ -141,8 +143,12 @@ test('Waiting updates through public replies while keeping the selected Open con
   const emitReply = (sender: string, index: number) => page.evaluate(({ sender, index }) => {
     window.__supportE2E.emit({ action: 'created', entity: 'support_conversation_message', entity_id: `waiting-message-${index}`, parent_id: 'conv-1', workspace_id: 'ws-1', actor_id: 'user-a', data: { sender_type: sender, message_type: 'reply', content: `Reply ${index}`, is_internal: false, created_at: `2026-09-11T09:0${index}:00Z` } })
   }, { sender, index })
+  const markWaiting = () => page.evaluate(() => {
+    window.__supportE2E.emit({ action: 'updated', entity: 'support_conversation', entity_id: 'conv-1', workspace_id: 'ws-1',
+      actor_id: 'user-a', data: { status: 'waiting_on_customer', old_status: 'open' } })
+  })
   waiting = true
-  await emitReply('user', 1)
+  await markWaiting()
   const row = page.locator(`[role="button"][data-conversation-id="${CONVERSATION_ID}"]`)
   await expect(row).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/support/${CONVERSATION_ID}\\?view=waiting`))
@@ -154,8 +160,10 @@ test('Waiting updates through public replies while keeping the selected Open con
   await expect(row).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/support/${CONVERSATION_ID}\\?view=waiting`))
   await expect(editor).toHaveText('Draft stays open')
-  waiting = true
   await emitReply('user', 3)
+  await expect(row).toHaveCount(0)
+  waiting = true
+  await markWaiting()
   await expect(row).toBeVisible()
   await expect(editor).toHaveText('Draft stays open')
 })

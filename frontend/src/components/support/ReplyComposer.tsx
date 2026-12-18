@@ -1,3 +1,5 @@
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
+import { richTextShortcutLabel } from '@/lib/keyboardShortcuts';
 import { useEmailPaused } from './emailHealth';
 import { EmailRecovery } from './emailDeliveryHistory';
 import { lookupAddress, useThreadDelivery } from './emailDeliveryState';
@@ -7,7 +9,8 @@ import { flushSupportDrafts } from '@/stores/supportInboxStore';
 import { clearSupportRecoveryDraft, loadSupportRecoveryDraft, saveSupportRecoveryDraft } from './supportDraftRecovery';
 import { createSupportComposerExtensions, normalizeSupportLinkInput } from './supportComposerExtensions';
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
+import { SupportShortcutTooltip } from './SupportShortcutTooltip';
+import { onSupportShortcut } from '@/lib/supportShortcuts';
 import { usePendingMacroStore } from '@/stores/supportPendingMacroStore';
 import { useOutgoingSupportTranslation } from '@/hooks/queries/useOutgoingSupportTranslation';
 import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, type KeyboardEvent, type ReactNode } from 'react';
@@ -193,26 +196,23 @@ function FormatButton({
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={title}
-          aria-pressed={active}
-          onClick={(e) => { e.preventDefault(); onClick(); }}
-          onMouseDown={(e) => e.preventDefault()}
-          className={cn(
-            'inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors',
-            active
-              ? 'bg-accent text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">{title}</TooltipContent>
-    </Tooltip>
+    <QuickTooltip label={title} shortcut={richTextShortcutLabel(title)}>
+      <button
+        type="button"
+        aria-label={title}
+        aria-pressed={active}
+        onClick={(e) => { e.preventDefault(); onClick(); }}
+        onMouseDown={(e) => e.preventDefault()}
+        className={cn(
+          'inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors',
+          active
+            ? 'bg-accent text-foreground'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        )}
+      >
+        {children}
+      </button>
+    </QuickTooltip>
   );
 }
 
@@ -2236,60 +2236,64 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           <PencilEdit01Icon className="h-3.5 w-3.5" />Editing note
           <Tooltip><TooltipTrigger asChild><span tabIndex={0}><InformationCircleIcon className="h-3.5 w-3.5 text-muted-foreground" /></span></TooltipTrigger><TooltipContent className="max-w-64">Updates the original note. Your draft is kept while you edit.</TooltipContent></Tooltip>
         </div> : <div className="flex min-w-0 items-center gap-1">
-        <button
-          type="button"
-          title={`Reply (${supportShortcutLabel('reply')})`}
-          onClick={() => {
-            setReplyMode('reply');
-            setShortcutsPanelOpen(false);
-            setShortcutPanelMode('list');
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            !isNote
-              ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/25 dark:text-blue-400'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          )}
-        >
-          Reply
-        </button>
-        <button
-          type="button"
-          title={`Internal note (${supportShortcutLabel('note')})`}
-          onClick={() => {
-            setReplyMode('note');
-            setShortcutsPanelOpen(false);
-            setShortcutPanelMode('list');
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            isNote
-              ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          )}
-        >
-          Note
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const opening = !shortcutsPanelOpen;
-            setShortcutsPanelOpen(opening);
-            setShortcutState(null);
-            setManualShortcutQuery('');
-            setShortcutPanelMode('list');
-            setShortcutDeleteConfirm(false);
-            setPanelIndex(0);
-          }}
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-medium transition-colors',
-            shortcutsPanelOpen
-              ? 'bg-primary/10 text-primary'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          Shortcuts
-        </button>
+        <SupportShortcutTooltip label="Reply" action={inactive ? undefined : 'reply'}>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyMode('reply');
+              setShortcutsPanelOpen(false);
+              setShortcutPanelMode('list');
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              !isNote
+                ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/25 dark:text-blue-400'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+            )}
+          >
+            Reply
+          </button>
+        </SupportShortcutTooltip>
+        <SupportShortcutTooltip label="Internal note" action={inactive ? undefined : 'note'}>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyMode('note');
+              setShortcutsPanelOpen(false);
+              setShortcutPanelMode('list');
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              isNote
+                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+            )}
+          >
+            Note
+          </button>
+        </SupportShortcutTooltip>
+        <QuickTooltip label="Find a saved reply" shortcut="!" hideContent={shortcutsPanelOpen}>
+          <button
+            type="button"
+            onClick={() => {
+              const opening = !shortcutsPanelOpen;
+              setShortcutsPanelOpen(opening);
+              setShortcutState(null);
+              setManualShortcutQuery('');
+              setShortcutPanelMode('list');
+              setShortcutDeleteConfirm(false);
+              setPanelIndex(0);
+            }}
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-medium transition-colors',
+              shortcutsPanelOpen
+                ? 'bg-primary/10 text-primary'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            Shortcuts
+          </button>
+        </QuickTooltip>
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -2416,21 +2420,21 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           <SupportAttachmentPicker accept={accept} onFiles={uploadFiles} />
           <div className="mx-0.5 h-4 w-px bg-border/40" />
           <FormatButton
-            title="Bold (Ctrl+B)"
+            title="Bold"
             active={editor.isActive('bold')}
             onClick={() => editor.chain().focus().toggleBold().run()}
           >
             <TextBoldIcon className="h-3.5 w-3.5" />
           </FormatButton>
           <FormatButton
-            title="Italic (Ctrl+I)"
+            title="Italic"
             active={editor.isActive('italic')}
             onClick={() => editor.chain().focus().toggleItalic().run()}
           >
             <TextItalicIcon className="h-3.5 w-3.5" />
           </FormatButton>
           <FormatButton
-            title="Underline (Ctrl+U)"
+            title="Underline"
             active={editor.isActive('underline')}
             onClick={() => editor.chain().focus().toggleUnderline().run()}
           >

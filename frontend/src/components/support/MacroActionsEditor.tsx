@@ -112,7 +112,7 @@ export function MacroActionsEditor({
             id="macro-status"
             value={value.status ?? NO_CHANGE}
             onChange={(selected) => patch({ status: pick(selected), ...(selected === 'resolved' ? { snooze_minutes: undefined } : {}) })}
-            options={[{ value: 'open', label: 'Reopen' }, { value: 'waiting_on_customer', label: 'Waiting on customer' }, { value: 'resolved', label: 'Resolve' }]}
+            options={[{ value: 'open', label: 'Reopen' }, { value: 'waiting_on_customer', label: 'Waiting on customer' }, { value: 'waiting_on_team', label: 'Waiting on team' }, { value: 'resolved', label: 'Resolve' }]}
           />
         </Field>
         <Field id="macro-priority" label="Priority">

@@ -31,6 +31,8 @@ test('snoozing and unsnoozing move the sidebar count without widening the thread
   await expect(count('Inbox')).toHaveText('1')
   await expect(count('Snoozed')).toHaveCount(0)
   const width = await clock.evaluate(button => button.offsetWidth)
+  await clock.hover()
+  await expect(page.getByRole('tooltip', { name: /Snooze conversation.*Z/ })).toBeVisible()
   await clock.click()
   await page.getByRole('menuitem', { name: /Tomorrow/ }).click()
 
@@ -40,7 +42,7 @@ test('snoozing and unsnoozing move the sidebar count without widening the thread
   await expect(activeClock).toBeVisible()
   expect(await activeClock.evaluate(button => button.offsetWidth)).toBe(width)
   await activeClock.hover()
-  await expect(page.getByRole('tooltip')).toContainText('Snoozed until')
+  await expect(page.getByRole('tooltip', { name: /Snoozed until.*Z/ })).toBeVisible()
   await activeClock.press('Enter')
   const menu = page.getByRole('menu')
   await expect(menu.locator('time')).toHaveAttribute('datetime', until)

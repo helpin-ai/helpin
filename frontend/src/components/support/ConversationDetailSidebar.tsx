@@ -1,6 +1,6 @@
 import { EmailWarning } from './emailDeliveryHistory';
 import { useEmailDelivery, lookupAddress, type DeliveryView } from './emailDeliveryState';
-import { memo, useEffect, useRef, useState, type JSX, type ReactNode, type SVGProps } from 'react';
+import { memo, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type SVGProps } from 'react';
 import { ConversationPriorityPicker } from './ConversationPriorityPicker';
 import { SupportSLABadge } from './SupportSLABadge';
 import { useUpdateConversationPriority } from '@/hooks/queries/useSupportOperations';
@@ -34,6 +34,7 @@ import { SidebarCompanyDetails } from './SidebarCompanyDetails';
 import { SupportManageTagsButton, SupportTagPicker } from './SupportTagPicker';
 import { CustomerProfileDrawer } from './CustomerProfileDrawer';
 import { useConversation, useConversationAssignees, useVisitorContext, useAssignConversationUser, useUpdateConversationCustomerName, useUpdateConversationEmailRecipients } from '@/hooks/queries/useSupport';
+import { SupportShortcutsEnabled } from '@/hooks/useSupportInboxShortcuts';
 import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore';
@@ -356,6 +357,7 @@ export function ConversationDetailSidebar({
   }, [conversationId]);
 
   // A opens the assignee menu while the details are visible.
+  const shortcutsEnabled = useContext(SupportShortcutsEnabled);
   const assigneeLocked = !conversation || !!conversation.merged_into_id || assigneesLoading || assigneesError;
   useEffect(() => onSupportShortcut((detail) => {
     if (detail.action !== 'assign' || detail.conversationId !== conversationId) return;
@@ -638,13 +640,14 @@ export function ConversationDetailSidebar({
             <MemberPickerPopover
               open={assigneeMenuOpen}
               onOpenChange={setAssigneeMenuOpen}
-              triggerTitle={`Assign (${supportShortcutLabel('assign')})`}
+              triggerTooltip="Assign"
+              triggerShortcut={shortcutsEnabled && !assigneeLocked ? supportShortcutLabel('assign') : undefined}
               value={conversation.assigned_user_id ?? ''}
               members={assignableUsers}
               getDisabledReason={(member) => member.assignment_disabled_reason}
               getMemberValue={(member) => member.user_id ?? member.id}
               noneLabel="Unassigned"
-              disabled={!!conversation.merged_into_id || assigneesLoading || assigneesError}
+              disabled={assigneeLocked}
               onChange={(value) => {
                 assignConversationUser.mutate({
                   conversationId: conversation.id,

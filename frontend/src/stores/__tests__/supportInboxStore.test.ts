@@ -196,7 +196,7 @@ describe('supportInboxStore', () => {
     expect(useSupportInboxStore.getState().selectedMailboxId).toBe('all');
     expect(useSupportInboxStore.getState().searchQuery).toBe('refund');
     expect(useSupportInboxStore.getState().conversationListFilters).toEqual({
-      states: ['open', 'waiting_on_customer'],
+      states: ['waiting_on_customer', 'waiting_on_team'],
       assignment: ['unassigned'],
       mailboxIds: [],
       tagIds: ['tag-billing'],
@@ -244,7 +244,7 @@ describe('supportInboxStore', () => {
     expect(useSupportInboxStore.getState().navFilter).toBe('inbox');
     expect(useSupportInboxStore.getState().selectedMailboxId).toBe('mailbox-billing');
     expect(useSupportInboxStore.getState().selectedConversationId).toBe('conv-1');
-    expect(useSupportInboxStore.getState().conversationListFilters.states).toEqual(['open', 'waiting_on_customer']);
+    expect(useSupportInboxStore.getState().conversationListFilters.states).toEqual(['open']);
   });
 
   it('falls back to all inboxes when reopening a selected conversation from another team inbox', () => {
@@ -325,7 +325,7 @@ describe('supportInboxStore', () => {
     expect(useSupportInboxStore.getState().selectedMailboxId).toBe('mailbox-billing');
     expect(useSupportInboxStore.getState().searchQuery).toBe('refund');
     expect(useSupportInboxStore.getState().conversationListFilters).toEqual({
-      states: ['open', 'waiting_on_customer'],
+      states: ['waiting_on_customer', 'waiting_on_team'],
       assignment: ['unassigned'],
       mailboxIds: [],
       tagIds: ['tag-billing', 'tag-vip'],

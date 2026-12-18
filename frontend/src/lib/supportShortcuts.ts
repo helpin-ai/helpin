@@ -11,6 +11,7 @@ export type SupportShortcutAction =
   | 'tags'
   | 'reply'
   | 'note'
+  | 'waiting'
 
 export const SUPPORT_SHORTCUT_EVENT = 'support:shortcut'
 
@@ -33,6 +34,7 @@ export const SUPPORT_SHORTCUTS: { key: string; withCommand?: boolean; action: Su
   { key: 'n', action: 'note', label: 'Write an internal note' },
   { key: 'e', withCommand: true, action: 'resolve', label: 'Resolve' },
   { key: 'z', action: 'snooze', label: 'Open snooze options' },
+  { key: 'w', action: 'waiting', label: 'Open waiting options' },
   { key: 'a', action: 'assign', label: 'Assign' },
   { key: 'p', action: 'priority', label: 'Set priority' },
   { key: 't', action: 'tags', label: 'Add or remove tags' },

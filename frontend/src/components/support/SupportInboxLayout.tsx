@@ -25,22 +25,11 @@ import { NewConversationDialog } from './NewConversationDialog';
 import { SupportShortcutsEnabled, useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts';
 import { TeamInboxDialog } from './TeamInboxDialog';
 import { buildSupportInboxSearch, navFilterFromView, normalizeSupportInboxRouteSearch } from '@/lib/supportInboxRouting';
-import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, defaultStatesForNav, parseConversationSortOrder, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, type ConversationStateFilter } from '@/lib/supportInboxFilters';
+import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, parseConversationSortOrder, parseViewStates, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, } from '@/lib/supportInboxFilters';
 import { useSearchCommandStore } from '@/stores/searchCommandStore';
 
 const LazySupportAgentSidebar = lazy(() => import('./SupportAgentSidebar').then((module) => ({ default: module.SupportAgentSidebar })));
 const LazyConversationDetailSidebar = lazy(() => import('./ConversationDetailSidebar').then((module) => ({ default: module.ConversationDetailSidebar })));
-
-function parseRouteStates(value: string | undefined, navFilter: ReturnType<typeof navFilterFromView>): ConversationStateFilter[] {
-  if (!value) return defaultStatesForNav(navFilter);
-  const states = value.split(',').filter((state): state is ConversationStateFilter =>
-    state === 'open' ||
-    state === 'waiting_on_customer' ||
-    state === 'resolved' ||
-    state === 'spam'
-  );
-  return states.length > 0 ? states : defaultStatesForNav(navFilter);
-}
 
 function parseRouteStringList(value: string | undefined): string[] {
   if (!value) return [];
@@ -237,14 +226,14 @@ export function SupportInboxLayout() {
     let nextMailboxId = routeSearch.team_inbox || routeSearch.inbox || 'all';
     let effectiveNavFilter = nextNavFilter;
     if (!routeSearch.view) {
-      if (routeSearch.status === 'waiting_on_customer') effectiveNavFilter = 'waiting';
+      if (routeSearch.status === 'waiting_on_customer' || routeSearch.status === 'waiting_on_team') effectiveNavFilter = 'waiting';
       if (routeSearch.status === 'resolved') effectiveNavFilter = 'resolved';
       if (routeSearch.status === 'spam') effectiveNavFilter = 'spam';
     }
     const nextStatusFilter = routeSearch.status || 'all';
     let nextSearchQuery = routeSearch.q || '';
     let nextConversationListFilters: ConversationListFilters = {
-      states: parseRouteStates(routeSearch.states, effectiveNavFilter),
+      states: parseViewStates(routeSearch.states, effectiveNavFilter),
       assignment: parseRouteAssignments(routeSearch.assigned_to, effectiveNavFilter),
       mailboxIds: parseRouteStringList(routeSearch.mailbox_ids),
       tagIds: parseRouteStringList(routeSearch.tag_ids),

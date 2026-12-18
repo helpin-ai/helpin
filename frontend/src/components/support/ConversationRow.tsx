@@ -309,6 +309,9 @@ export const ConversationRow = memo(function ConversationRow({
   const unreadCount = conversation.unread_count ?? 0;
   const visualState = getConversationRowVisualState(conversation, isSelected);
   const isUnread = visualState.isUnread;
+  const isInbox = useSupportInboxStore((s) => s.navFilter === 'inbox');
+  const needsReply = isInbox && !!(conversation.needs_human_reply ?? visualState.needsTeamAction);
+  const emphasize = isInbox && (isUnread || needsReply);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsMounted, setActionsMounted] = useState(false);
   const [actionsDialogOpen, setActionsDialogOpen] = useState(false);
@@ -445,9 +448,10 @@ export const ConversationRow = memo(function ConversationRow({
           <div className="grid items-center gap-2" style={{ gridTemplateColumns: '1fr auto' }}>
             <div className="flex min-w-0 items-center gap-1.5">
               <ChannelIcon source={conversation.source} />
+              {needsReply && <span className="sr-only">Needs reply</span>}
               <span
                 data-conversation-customer-name="true"
-                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-body leading-tight text-foreground ${visualState.usesUnreadTypography ? 'font-semibold' : 'font-medium'}`}
+                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-body leading-tight text-foreground ${emphasize ? 'font-bold' : visualState.usesUnreadTypography ? 'font-semibold' : 'font-medium'}`}
               >
                 {displayName}
               </span>
@@ -491,7 +495,7 @@ export const ConversationRow = memo(function ConversationRow({
           {/* Context: message preview + activity */}
           <div className="grid items-center gap-1.5 mt-0.5" style={{ gridTemplateColumns: '1fr auto' }}>
             <p
-              className={`flex min-w-0 items-center gap-1 text-sm m-0 leading-[18px] ${visualState.usesUnreadTypography ? 'font-medium text-foreground/80' : 'text-muted-foreground'}`}
+              className={`flex min-w-0 items-center gap-1 text-sm m-0 leading-[18px] ${emphasize ? 'font-bold text-foreground/80' : visualState.usesUnreadTypography ? 'font-medium text-foreground/80' : 'text-muted-foreground'}`}
               style={{ maxHeight: '18px' }}
             >
               {isCustomerTyping ? (
@@ -551,6 +555,7 @@ export const ConversationRow = memo(function ConversationRow({
               ) : isUnread ? (
                 <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white animate-in zoom-in-75 duration-200">
                   {unreadCount > 99 ? '99+' : unreadCount}
+                  <span className="sr-only"> unread {unreadCount === 1 ? 'message' : 'messages'}</span>
                 </span>
               ) : viewingAgentIds.length > 0 ? (
                 <div className="flex items-center flex-row-reverse">

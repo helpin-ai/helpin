@@ -12,6 +12,7 @@ import {
   QuietDropdownRoot as Popover,
   QuietDropdownTrigger as PopoverTrigger,
 } from '@/components/design-system/quiet-dropdown';
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { PMDropdownContent } from './PMDropdownContent';
 import {
   Tooltip,
@@ -45,8 +46,8 @@ interface BaseMemberPickerProps {
 
 interface MemberPickerPopoverProps extends BaseMemberPickerProps {
   getDisabledReason?: (member: AssignableMember) => string | null | undefined;
-  /** Native hover hint on the trigger, such as its keyboard shortcut. */
-  triggerTitle?: string;
+  triggerTooltip?: string;
+  triggerShortcut?: string;
   value: string;
   onChange: (memberId: string) => void;
   noneLabel?: string;
@@ -64,20 +65,21 @@ const DEFAULT_TRIGGER_CLASSNAME =
 
 function TooltipWrappedTrigger({
   label,
+  shortcut,
   popoverOpen,
   children,
 }: {
   label?: string;
+  shortcut?: string;
   popoverOpen: boolean;
   children: ReactElement;
 }) {
-  if (!label || popoverOpen) return children;
+  if (!label) return children;
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="top">{label}</TooltipContent>
-    </Tooltip>
+    <QuickTooltip label={label} shortcut={shortcut} hideContent={popoverOpen}>
+      {children}
+    </QuickTooltip>
   );
 }
 
@@ -198,7 +200,8 @@ export function MemberPickerPopover({
   onOpenChange,
   getMemberValue = defaultGetMemberValue,
   getDisabledReason,
-  triggerTitle,
+  triggerTooltip,
+  triggerShortcut,
   disabled = false,
   lazyMount = false,
 }: MemberPickerPopoverProps) {
@@ -223,7 +226,6 @@ export function MemberPickerPopover({
       type="button"
       disabled={disabled}
       aria-label={triggerLabel}
-      title={triggerTitle}
       className={cn(
         DEFAULT_TRIGGER_CLASSNAME,
         disabled && 'cursor-default hover:bg-transparent',
@@ -245,7 +247,7 @@ export function MemberPickerPopover({
 
   if (lazyMount && !disabled && !isOpen) {
     return (
-      <TooltipWrappedTrigger label={triggerLabel} popoverOpen={isOpen}>
+      <TooltipWrappedTrigger label={triggerTooltip ?? triggerLabel} shortcut={triggerShortcut} popoverOpen={isOpen}>
         {trigger}
       </TooltipWrappedTrigger>
     );
@@ -253,7 +255,7 @@ export function MemberPickerPopover({
 
   return (
     <Popover open={isOpen} onOpenChange={setOpen}>
-      <TooltipWrappedTrigger label={triggerLabel} popoverOpen={isOpen}>
+      <TooltipWrappedTrigger label={triggerTooltip ?? triggerLabel} shortcut={triggerShortcut} popoverOpen={isOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       </TooltipWrappedTrigger>
       {!disabled ? (

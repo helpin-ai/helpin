@@ -1,3 +1,4 @@
+import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import type { Editor } from '@tiptap/react';
 import { Fragment, type HTMLAttributes, type ReactNode } from 'react';
 import {
@@ -30,7 +31,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { isMacPlatform } from '@/lib/keyboardShortcuts';
+import { isMacPlatform, richTextShortcutLabel } from '@/lib/keyboardShortcuts';
 import { cn } from '@/lib/utils';
 
 export type ConversationRewriteOperation =
@@ -95,27 +96,24 @@ export function QuietComposerFormatButton({
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={title}
-          aria-pressed={active}
-          onClick={(event) => {
-            event.preventDefault();
-            onClick();
-          }}
-          onMouseDown={(event) => event.preventDefault()}
-          className={cn(
-            'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors',
-            active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="text-xs">{title}</TooltipContent>
-    </Tooltip>
+    <QuickTooltip label={title} shortcut={richTextShortcutLabel(title)}>
+      <button
+        type="button"
+        aria-label={title}
+        aria-pressed={active}
+        onClick={(event) => {
+          event.preventDefault();
+          onClick();
+        }}
+        onMouseDown={(event) => event.preventDefault()}
+        className={cn(
+          'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors',
+          active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        )}
+      >
+        {children}
+      </button>
+    </QuickTooltip>
   );
 }
 
@@ -215,9 +213,9 @@ export function QuietComposerToolbar({
   className?: string;
 }) {
   const formats = [
-    { title: 'Bold (Ctrl+B)', active: editor.isActive('bold'), action: () => editor.chain().focus().toggleBold().run(), icon: TextBoldIcon },
-    { title: 'Italic (Ctrl+I)', active: editor.isActive('italic'), action: () => editor.chain().focus().toggleItalic().run(), icon: TextItalicIcon },
-    { title: 'Underline (Ctrl+U)', active: editor.isActive('underline'), action: () => editor.chain().focus().toggleUnderline().run(), icon: TextUnderlineIcon },
+    { title: 'Bold', active: editor.isActive('bold'), action: () => editor.chain().focus().toggleBold().run(), icon: TextBoldIcon },
+    { title: 'Italic', active: editor.isActive('italic'), action: () => editor.chain().focus().toggleItalic().run(), icon: TextItalicIcon },
+    { title: 'Underline', active: editor.isActive('underline'), action: () => editor.chain().focus().toggleUnderline().run(), icon: TextUnderlineIcon },
     { title: 'Insert link', active: editor.isActive('link'), action: onLink, icon: Link01Icon },
     { title: 'Bullet list', active: editor.isActive('bulletList'), action: () => editor.chain().focus().toggleBulletList().run(), icon: LeftToRightListBulletIcon },
     { title: 'Numbered list', active: editor.isActive('orderedList'), action: () => editor.chain().focus().toggleOrderedList().run(), icon: LeftToRightListNumberIcon },

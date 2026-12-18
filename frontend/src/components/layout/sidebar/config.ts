@@ -12,6 +12,7 @@ import {
   CheckListIcon,
   BulbIcon,
   Message01Icon,
+  HourglassIcon,
   PauseIcon,
   ArrowReloadHorizontalIcon,
   Setting07Icon,
@@ -184,7 +185,7 @@ export function buildPanelNavGroups(
 export const supportFilterItems = [
   { key: 'inbox' as const, label: 'Inbox', icon: InboxIcon },
   { key: 'mine' as const, label: 'Mine', icon: UserIcon },
-  { key: 'waiting' as const, label: 'Waiting', icon: PauseIcon },
+  { key: 'waiting' as const, label: 'Waiting', icon: HourglassIcon },
   { key: 'snoozed' as const, label: 'Snoozed', icon: Clock01Icon },
   { key: 'resolved' as const, label: 'Resolved', icon: CheckmarkCircle02Icon },
   { key: 'spam' as const, label: 'Spam', icon: OctagonXIcon },
@@ -193,7 +194,8 @@ export const supportFilterItems = [
 export const supportStatusOptions: readonly { value: string; label: string; icon: IconComponent; color: string }[] = [
   { value: 'all', label: 'All statuses', icon: InboxIcon, color: 'text-muted-foreground' },
   { value: 'open', label: 'Open', icon: RecordIcon, color: 'text-blue-500' },
-  { value: 'waiting_on_customer', label: 'Waiting on Customer', icon: PauseIcon, color: 'text-orange-500' },
+  { value: 'waiting_on_customer', label: 'Waiting on customer', icon: PauseIcon, color: 'text-orange-500' },
+  { value: 'waiting_on_team', label: 'Waiting on team', icon: PauseIcon, color: 'text-indigo-500' },
   { value: 'resolved', label: 'Resolved', icon: CheckmarkCircle02Icon, color: 'text-emerald-500' },
   { value: 'spam', label: 'Spam', icon: OctagonXIcon, color: 'text-red-500' },
 ] as const;

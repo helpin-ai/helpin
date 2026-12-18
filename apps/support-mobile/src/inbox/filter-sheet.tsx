@@ -6,6 +6,7 @@ import {
 } from '@helpin-ai/support-core'
 import {
   conversationListFiltersEqual,
+  isFixedStateView,
   type ConversationAIStateFilter,
   type ConversationAssignmentFilter,
   type ConversationListFilters,
@@ -37,7 +38,8 @@ interface Option<T extends string> {
 
 const STATE_OPTIONS: Option<ConversationStateFilter>[] = [
   { value: 'open', label: 'Open' },
-  { value: 'waiting_on_customer', label: 'Waiting' },
+  { value: 'waiting_on_customer', label: 'Waiting on customer' },
+  { value: 'waiting_on_team', label: 'Waiting on team' },
   { value: 'resolved', label: 'Resolved' },
   { value: 'spam', label: 'Spam' },
 ]
@@ -66,11 +68,13 @@ function FilterSection<T extends string>({
   title,
   options,
   selected,
+  disabled = false,
   onToggle,
 }: {
   title: string
   options: Option<T>[]
   selected: T[]
+  disabled?: boolean
   onToggle: (value: T) => void
 }) {
   return (
@@ -82,6 +86,7 @@ function FilterSection<T extends string>({
           return (
             <Pressable
               key={option.value}
+              disabled={disabled}
               aria-pressed={active}
               onPress={() => onToggle(option.value)}
               className={cn(
@@ -202,6 +207,7 @@ export function InboxFilterSheet({
           title="State"
           options={STATE_OPTIONS}
           selected={draft.states}
+          disabled={isFixedStateView(navFilter)}
           onToggle={(value) => setDraft((current) => {
             const states = toggleValue(current.states, value)
             return states.length === 0 ? current : { ...current, states }
@@ -269,8 +275,8 @@ export function InboxFilterSheet({
         <FilterSection<ConversationSortOrder>
           title="Sort"
           options={[
-            { value: 'newest', label: 'Newest first' },
-            { value: 'oldest', label: 'Oldest first' },
+            { value: 'newest', label: navFilter === 'waiting' ? 'Longest wait first' : 'Newest first' },
+            { value: 'oldest', label: navFilter === 'waiting' ? 'Shortest wait first' : 'Oldest first' },
           ]}
           selected={[draft.sort]}
           onToggle={(value) => setDraft((current) => ({ ...current, sort: value }))}

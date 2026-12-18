@@ -42,3 +42,28 @@ export function isMacPlatform(): boolean {
 
   return /Mac|iPhone|iPad|iPod/.test(navigator.platform) || /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 }
+
+/** Tiptap commands shared by document, email and conversation editors. */
+export function richTextShortcuts(mac = isMacPlatform()): [string, string][] {
+  const mod = mac ? '⌘' : 'Ctrl+';
+  const shift = mac ? '⇧' : 'Shift+';
+  return [
+    ['Bold', mod + 'B'],
+    ['Italic', mod + 'I'],
+    ['Underline', mod + 'U'],
+    ['Strikethrough', mod + shift + 'S'],
+    ['Inline code', mod + 'E'],
+    ['Quote', mod + shift + 'B'],
+    ['Numbered list', mod + shift + '7'],
+    ['Bullet list', mod + shift + '8'],
+  ];
+}
+
+const formatKeys = new Map(richTextShortcuts());
+export function richTextShortcutLabel(title: string): string | undefined {
+  return formatKeys.get(title);
+}
+
+export function shortcutAriaLabel(shortcut: string): string {
+  return shortcut.replace('⌘', 'Meta+').replace('Ctrl+', 'Control+').replace('⇧', 'Shift+').replace('⌥', 'Alt+');
+}

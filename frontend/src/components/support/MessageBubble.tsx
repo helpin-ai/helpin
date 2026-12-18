@@ -169,6 +169,10 @@ function renderSupportAuditSystemEventContent(
   taskHref?: string | null,
   taskId?: string | null,
 ): ReactNode {
+  if (eventType === 'waiting_marked' || eventType === 'waiting_stopped') {
+    const match = /^(.*‘)(Waiting on (?:customer|team))(’[.]?)$/.exec(content);
+    if (match) return <>{match[1]}<strong className={eventType === 'waiting_stopped' ? 'line-through' : undefined}>{match[2]}</strong>{match[3]}</>;
+  }
   if (eventType === 'assigned') {
     return renderAssignedSystemEventContent(content);
   }
@@ -730,6 +734,8 @@ export const MessageBubble = memo(function MessageBubble({
       'field_changed',
       'snoozed',
       'unsnoozed',
+      'waiting_marked',
+      'waiting_stopped',
       'sla_breached',
     ];
 

@@ -39,7 +39,8 @@ const FIELD_LABELS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   open: 'Open',
-  waiting_on_customer: 'Waiting',
+  waiting_on_customer: 'Waiting on customer',
+  waiting_on_team: 'Waiting on team',
   resolved: 'Resolved',
   spam: 'Spam',
 }

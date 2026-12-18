@@ -21,7 +21,8 @@ interface CustomerContextProps {
 
 const STATUS_LABELS: Record<ConversationStatus, string> = {
   open: 'Open',
-  waiting_on_customer: 'Waiting',
+  waiting_on_customer: 'Waiting on customer',
+  waiting_on_team: 'Waiting on team',
   resolved: 'Resolved',
   spam: 'Spam',
 }
@@ -29,6 +30,7 @@ const STATUS_LABELS: Record<ConversationStatus, string> = {
 const STATUS_TONES: Record<ConversationStatus, BadgeTone> = {
   open: 'primary',
   waiting_on_customer: 'warning',
+  waiting_on_team: 'warning',
   resolved: 'success',
   spam: 'neutral',
 }

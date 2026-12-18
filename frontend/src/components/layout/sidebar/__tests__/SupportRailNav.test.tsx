@@ -80,7 +80,7 @@ function renderSupportRail({
               total: 2,
               my_inbox: 0,
               unassigned: 0,
-              inbox_needs_human_reply: 0,
+              inbox_needs_human_reply: 3,
             }}
             globalUnreadStats={{
               inbox: 3,
@@ -95,7 +95,7 @@ function renderSupportRail({
               total: 3,
               my_inbox: 1,
               unassigned: 1,
-              mine_needs_human_reply: 0,
+              mine_needs_human_reply: 1,
             }}
             inboxScopes={{
               mailboxes: [
@@ -104,7 +104,7 @@ function renderSupportRail({
                   name: 'Test',
                   total_count: 2,
                   unread_count: 1,
-                  needs_human_reply_count: 0,
+                  needs_human_reply_count: 1,
                 },
               ],
             }}
@@ -168,8 +168,8 @@ describe('SupportRailNav', () => {
   it('uses the separately scoped Inbox count and global Mine count', () => {
     const rendered = renderSupportRail()
 
-    expect(buttonByText(rendered.container, 'Inbox')?.textContent).toContain('9')
-    expect(buttonByText(rendered.container, 'Mine')?.textContent).toContain('2')
+    expect(buttonByText(rendered.container, 'Inbox')?.textContent).toContain('3')
+    expect(buttonByText(rendered.container, 'Mine')?.textContent).toContain('1')
     expect(buttonByText(rendered.container, 'Mine')?.textContent).not.toContain('8')
 
     rendered.cleanup()
