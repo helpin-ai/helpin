@@ -129,9 +129,12 @@ successful initialization. See [API wiring](../../server/cmd/api/main.go) and
 
 Thresholds are provisional operational settings, **not** measured 90%/95%
 correctness guarantees. The provider confidence (distribution concentration) is
-stored separately and never substituted for a probability. The model is pinned
-to `jev-1.13.0`; any returned version change is rejected. Context and tag names
-are customer data sent to `https://api.typesafe.ai/v1/systemone` when enabled.
+stored separately and never substituted for a probability. The API and Temporal
+worker pin `jev-1.16.0` for Helpin decisions, including coverage classification.
+Both reject responses for a different version. Deploy both from the same
+revision. The existing `JEV_API_KEY` continues to authenticate requests directly
+to `https://api.typesafe.ai/v1/systemone`. When enabled, requests can include
+customer data such as conversation text and tag names.
 The previous frozen Helpin export benchmark remains a separate pending action;
 this implementation/test run does not send those records.
 
@@ -142,8 +145,8 @@ so simultaneous duplicate requests cannot both execute and failed calls consume
 the cap. The fingerprint includes model/question contract, input, dynamic
 choices and the operation's mode and threshold. Identical successful decisions
 are validated and reused without another provider call or usage record. Domain
-ownership, evidence and action guards still apply. Changing a mode or threshold
-requires a fresh decision.
+ownership, evidence and action guards still apply. A model version, mode or
+threshold change requires a fresh decision. Expect fewer cache hits initially.
 
 Failed or pending attempts suppress repeated calls for one minute. A later
 evaluation may retry within the remaining shared daily cap; this is not a

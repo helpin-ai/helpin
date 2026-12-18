@@ -15,12 +15,15 @@ import (
 	"time"
 )
 
-// Model pins the evaluated TypeSafe model rather than a moving alias.
-const Model = "jev-1.13.0"
+const (
+	endpoint = "https://api.typesafe.ai/v1/systemone"
+	jev116   = "jev-1.16.0"
 
-// CoverageModel is isolated from routing, tagging and other decisions.
-const CoverageModel = "jev-1.14.0"
-const endpoint = "https://api.typesafe.ai/v1/systemone"
+	// Model pins the default TypeSafe model for Helpin decisions.
+	Model = jev116
+	// CoverageModel can be rolled back independently of routing and tagging.
+	CoverageModel = jev116
+)
 
 // Question defines dynamic choices. IDs are mapped to opaque provider names.
 type Question struct {
