@@ -45,7 +45,8 @@
       "canonical_model": "deepseek-v4.1-flash-1214",
       "label": "DeepSeek V4.1 Flash 1214",
       "aliases": [
-        "deepseek/deepseek-v4.1-flash-1214"
+        "deepseek/deepseek-v4.1-flash-1214",
+        "deepseek/deepseek-v4.1-flash-1214:nitro"
       ],
       "tier": "small",
       "enabled": true
@@ -400,6 +401,18 @@
       "provider": "openrouter",
       "canonical_model": "deepseek-v4.1-flash-1214",
       "route": "deepseek/deepseek-v4.1-flash-1214",
+      "service_tier": "standard",
+      "tier": "small",
+      "cache_read_support": true,
+      "cache_write_support": false,
+      "context_window": 1048576,
+      "maximum_output": 131072,
+      "enabled": true
+    },
+    {
+      "provider": "openrouter",
+      "canonical_model": "deepseek-v4.1-flash-1214",
+      "route": "deepseek/deepseek-v4.1-flash-1214:nitro",
       "service_tier": "standard",
       "tier": "small",
       "cache_read_support": true,

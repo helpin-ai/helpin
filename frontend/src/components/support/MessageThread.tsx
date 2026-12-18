@@ -1,7 +1,10 @@
 import { DeliveryProvider } from './emailDeliveryHistory';
 import { AppLoadBoundary } from '@/components/layout/AppLoadError';
+import { ConversationWaitingControl } from './ConversationWaitingControl';
+import { ThreadIconButton } from './ThreadIconButton';
 import { ConversationSnoozeControl } from './ConversationSnoozeControl';
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
+import { isShortcutBlockedTarget } from '@/lib/keyboardShortcuts';
+import { onSupportShortcut } from '@/lib/supportShortcuts';
 import { SupportSLABadge } from './SupportSLABadge';
 import { MergedConversationContinuation } from './ConversationMergeHistory';
 import { DaySeparator } from './SupportDaySeparator';
@@ -14,9 +17,10 @@ import { getReplyDestination, getReplyDeliveryMode, getReplyEmailSubject } from 
 import { useCallback, lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import { ArrowLeft02Icon, PlusSignIcon, Message01Icon, Loading01Icon, CheckmarkCircle02Icon, CancelCircleIcon, MoreHorizontalIcon } from '@/lib/icons';
+import { ArrowLeft02Icon, TaskAdd01Icon, Tick01Icon, Message01Icon, Loading01Icon, CheckmarkCircle02Icon, UndoIcon, MoreHorizontalIcon } from '@/lib/icons';
 import { Badge } from '@/components/ui/badge';
 import { UpgradeRequiredDialog } from '@edition';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import {
@@ -559,8 +563,7 @@ export function MessageThread({
       // Desktop and mobile threads can both be mounted; only one owns Undo.
       if (event.defaultPrevented) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      if (isShortcutBlockedTarget(event.target)) return;
       if (!conversationId || deleteMessage.isPending) return;
 
       const now = Date.now();
@@ -893,6 +896,41 @@ export function MessageThread({
     );
   }
 
+  const isResolved = conversation?.status === 'resolved';
+  const statusDisabled = updateStatus.isPending || !access?.permissions?.includes('support.edit');
+  const threadActions = conversation && (
+    <TooltipProvider>
+    <div className="flex shrink-0 items-center gap-0.5">
+      <ThreadIconButton icon={TaskAdd01Icon} label="Create task"
+        disabled={!!conversation.merged_into_id || !access?.permissions?.includes('pm.edit')} onClick={handleCreateTask} />
+      <ConversationSnoozeControl key={conversation.id} workspaceId={workspaceId} conversation={conversation} disabled={statusDisabled} />
+      <ConversationWaitingControl key={`waiting-${conversation.id}`} conversation={conversation} disabled={statusDisabled}
+        onChange={(status) => updateStatus.mutate({ conversationId: conversation.id, status, keepView: true })} />
+      {!conversation.merged_into_id && (
+        <ThreadIconButton
+          icon={isResolved ? UndoIcon : Tick01Icon}
+          label={isResolved ? 'Reopen conversation' : isMobileSheet ? 'Resolve conversation' : 'Resolve'}
+          tone={isResolved ? 'neutral' : 'resolve'}
+          shortcut={isResolved || conversation.status === 'spam' || presentation !== 'panel' ? undefined : 'resolve'}
+          disabled={statusDisabled}
+          onClick={() => updateStatus.mutate({ conversationId: conversation.id, status: isResolved ? 'open' : 'resolved' })}
+        />
+      )}
+      <ConversationActionsMenu
+        workspaceId={workspaceId}
+        conversation={conversation}
+        moveOptions={moveOptions.map((option) => ({ id: option!.id, name: option!.name }))}
+        align="end"
+        onConversationDeleted={() => {
+          if (isMobileSheet) onBackToInbox?.();
+          else if (workspaceSlug) void navigate({ to: '/w/$slug/support', params: { slug: workspaceSlug }, replace: true });
+        }}
+        trigger={<ThreadIconButton icon={MoreHorizontalIcon} label="Open conversation actions" hint="More actions" />}
+      />
+    </div>
+    </TooltipProvider>
+  );
+
   return (
     <DeliveryProvider workspaceId={workspaceId} id={conversationId}>
     <div
@@ -925,59 +963,16 @@ export function MessageThread({
             <span>{conversation.subject}</span>
           </button>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-11 w-11 shrink-0"
-            disabled={!!conversation.merged_into_id || !access?.permissions?.includes('pm.edit')}
-            onClick={handleCreateTask}
-            aria-label="Create task"
-            title="Create task"
-          >
-            <PlusSignIcon className="h-4 w-4" />
-          </Button>
-
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-11 w-11 shrink-0"
-            onClick={() => updateStatus.mutate({
-              conversationId: conversation.id,
-              status: (conversation.status === 'resolved' ? 'open' : 'resolved') as ConversationStatus,
-            })}
-            disabled={!!conversation.merged_into_id}
-            aria-label={conversation.status === 'resolved' ? 'Reopen conversation' : 'Resolve conversation'}
-            title={conversation.status === 'resolved' ? 'Reopen conversation' : 'Resolve conversation'}
-          >
-            {conversation.status === 'resolved' ? <CancelCircleIcon className="h-4 w-4" /> : <CheckmarkCircle02Icon className="h-4 w-4" />}
-          </Button>
-
-          <ConversationActionsMenu
-            workspaceId={workspaceId}
-            conversation={conversation}
-            moveOptions={moveOptions.map((option) => ({ id: option!.id, name: option!.name }))}
-            align="end"
-            onConversationDeleted={() => {
-              onBackToInbox?.();
-            }}
-            trigger={(
-              <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label="Open conversation actions">
-                <MoreHorizontalIcon className="h-4 w-4" />
-              </Button>
-            )}
-          />
+          {threadActions}
         </SupportInboxPanelHeader>
       ) : (
-        <SupportInboxPanelHeader className="justify-between px-4">
+        <SupportInboxPanelHeader className="justify-between gap-2 px-3">
           {/* Gradient shadow below topbar */}
           <div className="absolute top-full left-0 right-0 h-1.5 bg-gradient-to-b from-black/[0.025] to-transparent pointer-events-none" />
 
           <div className="flex items-center gap-2 min-w-0">
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-medium text-foreground">
+              <h2 className="truncate text-sm font-medium text-foreground" title={conversation.subject}>
                 <span className="font-semibold text-muted-foreground">#{conversation.display_id}</span>
                 <span className="mx-1 text-muted-foreground">-</span>
                 <span>{conversation.subject}</span>
@@ -986,62 +981,7 @@ export function MessageThread({
             <SupportSLABadge sla={conversation.sla} />
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1 text-xs"
-              disabled={!!conversation.merged_into_id || !access?.permissions?.includes('pm.edit')}
-              onClick={handleCreateTask}
-            >
-              <CheckmarkCircle02Icon className="h-3.5 w-3.5" />
-              Create Task
-            </Button>
-
-
-            <ConversationSnoozeControl workspaceId={workspaceId} conversation={conversation} disabled={!access?.permissions?.includes('support.edit')} />
-
-            {/* Resolve / Unresolve */}
-            {!conversation.merged_into_id && (conversation.status === 'resolved' ? (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1 border-red-200 bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 dark:border-[oklch(0.4_0.09_22)] dark:bg-[oklch(0.25_0.035_22)] dark:text-red-300 dark:hover:bg-red-950/50"
-                onClick={() => updateStatus.mutate({ conversationId: conversation.id, status: 'open' as ConversationStatus })}
-              >
-                <CancelCircleIcon className="h-3.5 w-3.5" />
-                Unresolve
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="default"
-                className="h-7 gap-1 bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
-                onClick={() => updateStatus.mutate({ conversationId: conversation.id, status: 'resolved' as ConversationStatus })}
-                title={`Resolve (${supportShortcutLabel('resolve')})`}
-              >
-                <CheckmarkCircle02Icon className="h-3.5 w-3.5" />
-                Resolve
-              </Button>
-            ))}
-
-            {/* More actions */}
-            <ConversationActionsMenu
-              workspaceId={workspaceId}
-              conversation={conversation}
-              moveOptions={moveOptions.map((option) => ({ id: option!.id, name: option!.name }))}
-              align="end"
-              onConversationDeleted={() => {
-                if (!workspaceSlug) return;
-                void navigate({ to: '/w/$slug/support', params: { slug: workspaceSlug }, replace: true });
-              }}
-              trigger={(
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label="Open conversation actions">
-                  <MoreHorizontalIcon className="h-4 w-4" />
-                </Button>
-              )}
-            />
-          </div>
+          {threadActions}
         </SupportInboxPanelHeader>
       ))}
       {!conversation && isThreadLoading && (

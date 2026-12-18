@@ -245,17 +245,22 @@ func hasValidationCode(issues []ValidationIssue, code string) bool {
 	return false
 }
 
-func TestCatalogResolvesDeepSeek1017Routes(t *testing.T) {
+func TestCatalogResolvesDeepSeekFlashRoutes(t *testing.T) {
 	catalog, err := LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range []string{"deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash-1017:nitro"} {
+	for route, canonical := range map[string]string{
+		"deepseek/deepseek-v4.1-flash-1017":       "deepseek-v4.1-flash-1017",
+		"deepseek/deepseek-v4.1-flash-1017:nitro": "deepseek-v4.1-flash-1017",
+		"deepseek/deepseek-v4.1-flash-1214":       "deepseek-v4.1-flash-1214",
+		"deepseek/deepseek-v4.1-flash-1214:nitro": "deepseek-v4.1-flash-1214",
+	} {
 		resolved, err := catalog.ResolveDefault("openrouter", route, "standard")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resolved.CanonicalModel != "deepseek-v4.1-flash-1017" || resolved.Route != route || resolved.Tier != TierSmall {
+		if resolved.CanonicalModel != canonical || resolved.Route != route || resolved.Tier != TierSmall {
 			t.Fatalf("unexpected routing or metering identity: %+v", resolved)
 		}
 		if resolved.Rates.InputMicrousdPerMillion != 330_000 || resolved.Rates.CacheReadMicrousdPerMillion != 33_000 || resolved.Rates.OutputMicrousdPerMillion != 1_320_000 {

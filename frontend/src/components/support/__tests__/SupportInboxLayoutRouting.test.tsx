@@ -52,7 +52,6 @@ vi.mock('@/hooks/queries', () => ({
   usePermissions: () => ({ isAdmin: false }),
 }))
 vi.mock('@/hooks/useNotificationView', () => ({ useNotificationView: () => undefined }))
-vi.mock('@/hooks/useSupportInboxShortcuts', () => ({ useSupportInboxShortcuts: () => undefined }))
 vi.mock('@/hooks/use-min-width', () => ({ useMinWidth: (width: number) => width <= harness.width }))
 vi.mock('../ConversationList', () => ({ ConversationList: () => <div data-testid="list" /> }))
 vi.mock('../MessageThread', () => ({
@@ -62,7 +61,6 @@ vi.mock('../MessageThread', () => ({
   },
 }))
 vi.mock('../NewConversationDialog', () => ({ NewConversationDialog: harness.newDialog }))
-vi.mock('../SupportShortcutsDialog', () => ({ SupportShortcutsDialog: () => null }))
 vi.mock('../TeamInboxDialog', () => ({ TeamInboxDialog: harness.teamDialog }))
 vi.mock('@/components/ui/sheet', () => ({
   Sheet: ({ open }: { open: boolean }) => open ? <div data-testid="mobile-sheet" /> : null,

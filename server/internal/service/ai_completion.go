@@ -17,6 +17,8 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/observability"
 )
 
+var errIncompleteAICompletion = errors.New("model output was incomplete")
+
 // AICompleter is the mandatory product boundary for direct LLM completions.
 type AICompleter interface {
 	Complete(context.Context, AICompletionRequest) (*llm.ChatResponse, error)
@@ -169,7 +171,7 @@ func completeAI(ctx context.Context, provider llm.Provider, input AICompletionRe
 			err = fmt.Errorf("provider returned no response")
 		}
 		if err == nil && input.RequireComplete && isIncompleteFinishReason(response.FinishReason) {
-			err = fmt.Errorf("model output was incomplete (finish_reason=%s)", response.FinishReason)
+			err = fmt.Errorf("%w (finish_reason=%s)", errIncompleteAICompletion, response.FinishReason)
 		}
 		if err == nil && input.ValidateResponse != nil {
 			err = input.ValidateResponse(response)
@@ -350,7 +352,7 @@ func (s *AICompletionService) runMeteredAttempt(ctx context.Context, input AICom
 
 	attemptOutcome = "invalid_output"
 	if input.RequireComplete && isIncompleteFinishReason(response.FinishReason) {
-		completionErr := fmt.Errorf("model output was incomplete (finish_reason=%s)", response.FinishReason)
+		completionErr := fmt.Errorf("%w (finish_reason=%s)", errIncompleteAICompletion, response.FinishReason)
 		s.finishCompletionAudit(settlementCtx, auditExecution, response, "llm_contract", completionErr)
 		return nil, true, completionErr
 	}
@@ -403,11 +405,15 @@ func completionChatRequest(input llm.ChatRequest, route AICompletionRoute) (llm.
 		disabled := false
 		input.Reasoning = &llm.ReasoningConfig{Enabled: &disabled}
 	}
-	openRouterProvider := strings.TrimSpace(route.OpenRouterProvider)
-	if openRouterProvider == "" {
+	return applyOpenRouterOptions(input, strings.TrimSpace(route.OpenRouterProvider), nil)
+}
+
+func applyOpenRouterOptions(input llm.ChatRequest, openRouterProvider string, quantizations []string) (llm.ChatRequest, error) {
+	price := openRouterMaxPrice(input.Provider, input.Model)
+	if openRouterProvider == "" && len(quantizations) == 0 && price == nil {
 		return input, nil
 	}
-	if normalizeCompletionRouteProvider(route.Provider) != "openrouter" {
+	if normalizeCompletionRouteProvider(input.Provider) != "openrouter" {
 		return llm.ChatRequest{}, fmt.Errorf("OpenRouter provider selection requires provider openrouter")
 	}
 	options := map[string]any{}
@@ -419,8 +425,16 @@ func completionChatRequest(input llm.ChatRequest, route AICompletionRoute) (llm.
 			return llm.ChatRequest{}, fmt.Errorf("completion provider options must be a JSON object")
 		}
 	}
-	options["order"] = []string{openRouterProvider}
-	options["allow_fallbacks"] = false
+	if openRouterProvider != "" {
+		options["order"] = []string{openRouterProvider}
+		options["allow_fallbacks"] = false
+	}
+	if len(quantizations) > 0 {
+		options["quantizations"] = quantizations
+	}
+	if price != nil {
+		options["max_price"] = price
+	}
 	raw, err := json.Marshal(options)
 	if err != nil {
 		return llm.ChatRequest{}, fmt.Errorf("encode completion provider options: %w", err)

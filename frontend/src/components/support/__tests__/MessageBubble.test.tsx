@@ -918,6 +918,26 @@ describe('MessageBubble', () => {
     unlinked.cleanup()
   })
 
+  it.each([
+    ['Sarah woke this conversation.', 'Sarah ended the snooze.'],
+    ['Snooze ended.', 'Snooze ended.'],
+  ])('renders snooze history for "%s"', (content, expected) => {
+    const rendered = renderBubble({
+      id: 'msg-unsnoozed',
+      workspace_id: 'ws-1',
+      conversation_id: 'conv-1',
+      sender_type: 'user',
+      message_type: 'system',
+      system_event_type: 'unsnoozed',
+      is_internal: true,
+      content,
+      created_at: '2026-06-12T09:00:00.000Z',
+      updated_at: '2026-06-12T09:00:00.000Z',
+    })
+    expect(rendered.container.textContent).toContain(expected)
+    rendered.cleanup()
+  })
+
   it('uses canonical copy for historical AI escalation system events', () => {
     const message: SupportMessage = {
       id: 'msg-ai-escalated-legacy',
@@ -1962,6 +1982,24 @@ it.each(['tag_added', 'tag_removed', 'ai_escalated', 'resolved'] as const)('uses
  try { expect(rendered.container.querySelector('[data-support-system-callout] .ask-agent-avatar')).not.toBeNull(); }
  finally { rendered.cleanup(); }
 });
+
+it.each(['waiting_marked', 'waiting_stopped'] as const)('emphasizes only the reason for %s', (system_event_type) => {
+  const stopped = system_event_type === 'waiting_stopped'
+  const content = `Alex Morgan ${stopped ? 'stopped' : 'marked'} ‘Waiting on team’.`
+  const rendered = renderBubble({
+    id: 'wait', workspace_id: 'ws-1', conversation_id: 'conv-1',
+    sender_type: 'user', sender_display_name: 'Alex Morgan', message_type: 'system',
+    system_event_type, content, is_internal: true,
+    created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-18T10:00:00Z',
+  })
+  try {
+    const callout = rendered.container.querySelector('[data-support-system-callout]')
+    expect(callout?.textContent).toContain(content)
+    const reason = callout?.querySelector('strong')
+    expect(reason?.textContent).toBe('Waiting on team')
+    expect(reason?.classList.contains('line-through')).toBe(stopped)
+  } finally { rendered.cleanup() }
+})
 
 it('shows a priority raised by Helpin AI with the Ask Agent avatar', () => {
  const rendered = renderBubble({

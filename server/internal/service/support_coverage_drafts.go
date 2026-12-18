@@ -35,6 +35,7 @@ type SupportCoverageDraftService struct {
 	llmProvider   llm.Provider
 	logger        *slog.Logger
 	reviewEffects *coverageReviewEffects
+	reviewBlocks  *DocsBlockService
 }
 
 // NewSupportCoverageDraftService creates a new draft service.
@@ -129,8 +130,8 @@ func (s *SupportCoverageDraftService) GenerateArticleUpdate(ctx context.Context,
 	if err != nil {
 		return nil, fmt.Errorf("get target document: %w", err)
 	}
-	if doc == nil || doc.WorkspaceID != workspaceID {
-		return nil, fmt.Errorf("document not found in workspace")
+	if err := s.checkReviewDocument(ctx, workspaceID, doc); err != nil {
+		return nil, err
 	}
 
 	// Load existing article content for context.
@@ -146,10 +147,14 @@ func (s *SupportCoverageDraftService) GenerateArticleUpdate(ctx context.Context,
 
 	tiptapContent := tiptap.MarkdownToJSON(draft.MarkdownContent)
 
+	route := model.SupportCoverageSuggestionUpdateArticle
+	if detail.V1GapType == model.SupportCoverageV1GapOutdatedOrConflictingArticle {
+		route = model.SupportCoverageSuggestionReplaceBlock
+	}
 	suggestion := &model.SupportGapSuggestion{
 		GapID:            gapID,
 		WorkspaceID:      workspaceID,
-		SuggestionType:   model.SupportCoverageSuggestionUpdateArticle,
+		SuggestionType:   route,
 		Status:           model.SupportCoverageSuggestionStatusDraft,
 		Title:            draft.Title,
 		Content:          tiptapContent,
@@ -206,7 +211,7 @@ func (s *SupportCoverageDraftService) applyCreateArticle(ctx context.Context, su
 	return s.coverageRepo.RecordReviewedProposal(ctx, suggestion, doc.ID)
 }
 
-func (s *SupportCoverageDraftService) applyUpdateArticle(ctx context.Context, suggestion *model.SupportGapSuggestion, userID string) error {
+func (s *SupportCoverageDraftService) applyUpdateArticle(ctx context.Context, suggestion *model.SupportGapSuggestion, userID string, review CoverageSuggestionReview) error {
 	docID := ""
 	if suggestion.TargetDocumentID != nil {
 		docID = *suggestion.TargetDocumentID
@@ -220,12 +225,8 @@ func (s *SupportCoverageDraftService) applyUpdateArticle(ctx context.Context, su
 	if err != nil {
 		return fmt.Errorf("get target document: %w", err)
 	}
-	if doc == nil || doc.WorkspaceID != suggestion.WorkspaceID {
-		return fmt.Errorf("document not found in workspace")
-	}
-
-	if doc.IsLocked {
-		return fmt.Errorf("%w: unlock the target article before saving additions", ErrCoverageDraftReview)
+	if err := s.checkReviewDocument(ctx, suggestion.WorkspaceID, doc); err != nil {
+		return err
 	}
 
 	// Snapshot existing content before overwrite.
@@ -239,7 +240,11 @@ func (s *SupportCoverageDraftService) applyUpdateArticle(ctx context.Context, su
 		}
 	}
 
-	// Append new sections to existing content instead of replacing.
+	if suggestion.SuggestionType == model.SupportCoverageSuggestionReplaceBlock {
+		return s.applyReviewedCorrection(ctx, suggestion, docID, userID, review)
+	}
+
+	// Only explicit additions append new sections.
 	if suggestion.Content != nil {
 		existing, err := s.contentSvc.Get(ctx, docID)
 		if err != nil {
@@ -339,6 +344,9 @@ func (s *SupportCoverageDraftService) generateUpdateFromEvidence(ctx context.Con
 		questions = append([]string{"Customer need: " + detail.AnalysisExplanation.CustomerNeed, "Observed human resolution: " + detail.AnalysisExplanation.HumanResolution}, questions...)
 	}
 	prompt := buildUpdatePrompt(detail.Title, questions, existingText)
+	if detail.V1GapType == model.SupportCoverageV1GapOutdatedOrConflictingArticle {
+		prompt = buildCorrectionPrompt(detail.Title, questions, existingText)
+	}
 
 	updateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

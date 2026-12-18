@@ -1,6 +1,7 @@
+import { KeyboardShortcutsContext } from '@/components/layout/workspaceShortcuts';
 import { AppLoadBoundary } from '@/components/layout/AppLoadError';
 import { useNotificationView } from '@/hooks/useNotificationView';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,26 +22,14 @@ import { buildSupportConversationPageContext } from './supportAgentContext';
 import { supportSidebarWidthClass } from './supportSidebarLayout';
 import { mailboxContextForRoutedConversation, shouldClearConversationForMailbox } from './supportInboxSelection';
 import { NewConversationDialog } from './NewConversationDialog';
-import { SupportShortcutsDialog } from './SupportShortcutsDialog';
-import { useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts';
+import { SupportShortcutsEnabled, useSupportInboxShortcuts } from '@/hooks/useSupportInboxShortcuts';
 import { TeamInboxDialog } from './TeamInboxDialog';
 import { buildSupportInboxSearch, navFilterFromView, normalizeSupportInboxRouteSearch } from '@/lib/supportInboxRouting';
-import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, defaultStatesForNav, parseConversationSortOrder, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, type ConversationStateFilter } from '@/lib/supportInboxFilters';
+import { parseConversationPriorities, conversationListFiltersEqual, defaultAIStatesForNav, defaultAssignmentForNav, defaultConversationListFiltersForNav, parseConversationSortOrder, parseViewStates, parseSupportInboxViewFilters, statesEqual, stringArraysEqual, type ConversationAIStateFilter, type ConversationAssignmentFilter, type ConversationListFilters, } from '@/lib/supportInboxFilters';
 import { useSearchCommandStore } from '@/stores/searchCommandStore';
 
 const LazySupportAgentSidebar = lazy(() => import('./SupportAgentSidebar').then((module) => ({ default: module.SupportAgentSidebar })));
 const LazyConversationDetailSidebar = lazy(() => import('./ConversationDetailSidebar').then((module) => ({ default: module.ConversationDetailSidebar })));
-
-function parseRouteStates(value: string | undefined, navFilter: ReturnType<typeof navFilterFromView>): ConversationStateFilter[] {
-  if (!value) return defaultStatesForNav(navFilter);
-  const states = value.split(',').filter((state): state is ConversationStateFilter =>
-    state === 'open' ||
-    state === 'waiting_on_customer' ||
-    state === 'resolved' ||
-    state === 'spam'
-  );
-  return states.length > 0 ? states : defaultStatesForNav(navFilter);
-}
 
 function parseRouteStringList(value: string | undefined): string[] {
   if (!value) return [];
@@ -133,14 +122,13 @@ export function SupportInboxLayout() {
   const routeConversationId = params.conversationId ?? null;
   const linkedMessageId = /^message-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(location.hash)?.[1];
   const isMultiPanel = useMinWidth(768);
-  // When the viewport narrows mid-edit, keep the inbox dialog above the thread.
-  const showMobileConversation = !isMultiPanel && !!routeConversationId && !teamInboxDialogOpen;
+  // A resize must not open the conversation sheet on top of an active dialog.
+  const shortcutsOpen = useContext(KeyboardShortcutsContext)?.open;
+  const showMobileConversation = !isMultiPanel && !!routeConversationId && !teamInboxDialogOpen && !shortcutsOpen;
   useNotificationView(workspaceId, 'support_conversation', isMultiPanel ? selectedConversationId : routeConversationId);
   const showDetailSidebar = useMinWidth(1280) && !!selectedConversationId && !selectedConversationUnavailable;
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
-  useSupportInboxShortcuts({ enabled: isMultiPanel, onCheatsheet: openShortcuts });
+  useSupportInboxShortcuts({ enabled: isMultiPanel });
   const mobileOpenedFromInboxRef = useRef(false);
   const previousRouteConversationIdRef = useRef(routeConversationId);
   const routeSearch = useMemo(
@@ -238,14 +226,14 @@ export function SupportInboxLayout() {
     let nextMailboxId = routeSearch.team_inbox || routeSearch.inbox || 'all';
     let effectiveNavFilter = nextNavFilter;
     if (!routeSearch.view) {
-      if (routeSearch.status === 'waiting_on_customer') effectiveNavFilter = 'waiting';
+      if (routeSearch.status === 'waiting_on_customer' || routeSearch.status === 'waiting_on_team') effectiveNavFilter = 'waiting';
       if (routeSearch.status === 'resolved') effectiveNavFilter = 'resolved';
       if (routeSearch.status === 'spam') effectiveNavFilter = 'spam';
     }
     const nextStatusFilter = routeSearch.status || 'all';
     let nextSearchQuery = routeSearch.q || '';
     let nextConversationListFilters: ConversationListFilters = {
-      states: parseRouteStates(routeSearch.states, effectiveNavFilter),
+      states: parseViewStates(routeSearch.states, effectiveNavFilter),
       assignment: parseRouteAssignments(routeSearch.assigned_to, effectiveNavFilter),
       mailboxIds: parseRouteStringList(routeSearch.mailbox_ids),
       tagIds: parseRouteStringList(routeSearch.tag_ids),
@@ -454,6 +442,7 @@ export function SupportInboxLayout() {
   }
 
   return (
+    <SupportShortcutsEnabled.Provider value={isMultiPanel}>
     <EmailPauseContext.Provider value={!!emailHealth?.paused}>
     <div className="flex h-full flex-col">
       {emailHealth?.paused && <EmailPauseBanner slug={slug} canReview={emailHealth.can_review} />}
@@ -608,8 +597,6 @@ export function SupportInboxLayout() {
         </SheetContent>
       </Sheet>
 
-      <SupportShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-
       {createDialogOpen && (
         <NewConversationDialog
           workspaceId={workspaceId}
@@ -645,5 +632,6 @@ export function SupportInboxLayout() {
       ))}
     </div>
     </EmailPauseContext.Provider>
+    </SupportShortcutsEnabled.Provider>
   );
 }

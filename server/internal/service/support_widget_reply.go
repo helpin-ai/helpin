@@ -41,7 +41,7 @@ func (s *SupportInboxService) createCustomerReplyTx(ctx context.Context, tx *gor
 	if err != nil {
 		return nil, false, err
 	}
-	if conv.Status != model.SupportConversationStatusResolved && conv.Status != model.SupportConversationStatusWaitingOnCustomer {
+	if conv.Status != model.SupportConversationStatusResolved && !model.IsSupportWaitingStatus(conv.Status) {
 		return nil, false, nil
 	}
 	if err := s.conversationRepo.WithTx(tx).UpdateFields(ctx, msg.WorkspaceID, msg.ConversationID, map[string]any{

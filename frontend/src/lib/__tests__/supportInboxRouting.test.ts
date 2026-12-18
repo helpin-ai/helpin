@@ -83,7 +83,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: 'refund',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: [],
         mailboxIds: ['mailbox-billing'],
         tagIds: ['tag-billing'],
@@ -104,7 +104,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me'],
         mailboxIds: [],
         tagIds: [],
@@ -119,7 +119,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
         mailboxIds: [],
         tagIds: [],
@@ -136,7 +136,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
         mailboxIds: [],
         tagIds: [],
@@ -151,7 +151,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me'],
         mailboxIds: [],
         tagIds: [],
@@ -171,7 +171,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: [],
         mailboxIds: [],
         tagIds: ['tag-billing'],
@@ -190,7 +190,7 @@ describe('supportInboxRouting', () => {
       statusFilter: 'all',
       searchQuery: '',
       listFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: [],
         mailboxIds: [],
         tagIds: [],

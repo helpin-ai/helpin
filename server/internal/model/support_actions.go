@@ -12,7 +12,7 @@ const SupportBulkActionLimit = 100
 // SupportConversationActions is a set of changes a macro or a bulk action
 // applies to a conversation. Nil fields are left alone.
 type SupportConversationActions struct {
-	// Status is open, waiting_on_customer or resolved.
+	// Status is open, waiting_on_customer, waiting_on_team or resolved.
 	Status   *string `json:"status,omitempty"`
 	Priority *string `json:"priority,omitempty"`
 	// AssignUserID assigns a teammate; an empty string unassigns.

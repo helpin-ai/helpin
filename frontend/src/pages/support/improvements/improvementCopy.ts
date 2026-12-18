@@ -3,33 +3,7 @@ import type {
   SupportCoverageGapDetail,
 } from '@/lib/supportCoverageTypes'
 
-export function reviewAction(
-  item: Pick<
-    SupportCoverageGapListItem,
-    'gap_kind' | 'v1_gap_type' | 'related_article_id'
-  >,
-) {
-  switch (item.gap_kind) {
-    case 'data':
-      return 'Check missing information'
-    case 'policy':
-      return 'Clarify a policy'
-    case 'action':
-      return 'Investigate a blocked action'
-    default:
-      if (item.v1_gap_type === 'missing_article')
-        return 'Write a missing answer'
-      if (
-        item.related_article_id ||
-        item.v1_gap_type === 'weak_article' ||
-        item.v1_gap_type === 'outdated_or_conflicting_article'
-      )
-        return 'Check an existing answer'
-      return 'Review a customer question'
-  }
-}
-
-export function conversationCount(count: number) {
+function conversationCount(count: number) {
   return `${count} conversation${count === 1 ? '' : 's'}`
 }
 
@@ -55,6 +29,25 @@ export function nextStep(gap: SupportCoverageGapDetail) {
     open?.find((rec) => rec.priority === 'primary') ?? open?.[0]
   if (recommendation?.suggested_change.trim())
     return recommendation.suggested_change.trim()
+  if (gap.gap_category === 'bug' || gap.failure_mode === 'product_bug')
+    return 'Check the steps to reproduce the bug and whether a task already covers it.'
+  if (gap.gap_category === 'incorrect_data')
+    return 'Check how the AI interpreted the account data and which value it should have used.'
+  if (gap.gap_category === 'action_failed')
+    return 'Check the AI action, its inputs and the error it returned.'
+  if (
+    gap.gap_category === 'outdated_knowledge' ||
+    gap.gap_category === 'incorrect_knowledge' ||
+    gap.v1_gap_type === 'outdated_or_conflicting_article'
+  )
+    return 'Confirm which answer is correct and replace the outdated wording in the original article.'
+  if (gap.failure_mode === 'no_retrieval')
+    return 'Check why the AI couldn’t find the existing answer.'
+  if (
+    gap.v1_gap_type === 'no_fix' ||
+    gap.failure_mode === 'customer_requested_human'
+  )
+    return 'Check whether the handoff was appropriate. If no change is needed, you can ignore this improvement.'
   switch (gap.gap_kind) {
     case 'action':
       return 'Check which step failed and who can complete it for the customer.'

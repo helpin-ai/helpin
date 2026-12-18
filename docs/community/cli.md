@@ -18,6 +18,23 @@ This lists up to five conversations you can access. For an AI assistant or scrip
 
 If the executable is outside your `PATH`, use the command printed by the downloader.
 
+### List a Support queue
+
+Use a CLI build that lists `--filter` in `helpin support conversations list --help` and an API build that supports the [conversation filter](../api/openapi.json).
+
+```sh
+helpin support conversations list --filter inbox
+helpin support conversations list --filter waiting
+helpin support conversations list --filter waiting --status waiting_on_team
+helpin support conversations list --filter snoozed --status waiting_on_customer --json
+```
+
+`inbox` lists open conversations in the human queue. `waiting` groups conversations by who needs to respond, with the longest waits first in each group. Snoozed conversations appear only under `snoozed`, even when they are waiting on a customer or teammate. Omit `--filter` to list all accessible conversations outside Snoozed.
+
+Use `--inbox` with a mailbox name or `--inbox-id shared` for the shared mailbox. The older `--status waiting` matches only `waiting_on_customer`. Use `--filter waiting` for both reasons.
+
+Summary JSON includes `waiting_since` and `snoozed_until`. Each is a timestamp or `null` when it does not apply. The table shows each timing column only when a row on the page has a value.
+
 ### Check for a newer CLI
 
 Run `helpin version --check` to compare your installed binary with the latest

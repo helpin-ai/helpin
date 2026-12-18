@@ -59,7 +59,7 @@ describe('filterSupportConversations', () => {
       aiStates: defaultConversationListFiltersForNav('inbox').aiStates,
     });
 
-    expect(result.map((conversation) => conversation.id)).toEqual(['human', 'ai-escalated', 'waiting']);
+    expect(result.map((conversation) => conversation.id)).toEqual(['human', 'ai-escalated']);
   });
 
   it('keeps Mine actionable and excludes normal AI-owned work', () => {
@@ -78,10 +78,10 @@ describe('filterSupportConversations', () => {
       searchQuery: '',
     });
 
-    expect(result.map((conversation) => conversation.id)).toEqual(['assigned-human', 'opened-waiting']);
+    expect(result.map((conversation) => conversation.id)).toEqual(['assigned-human']);
   });
 
-  it('derives Waiting from the last public teammate reply while keeping active work in Inbox and Mine', () => {
+  it('requires an explicit waiting reason while keeping active work in Inbox and Mine', () => {
     const replied = buildConversation({ id: 'replied', assigned_user_id: 'user-1', last_public_sender_type: 'user', customer_awaiting_response: false });
     const conversations = [
       replied,
@@ -93,11 +93,12 @@ describe('filterSupportConversations', () => {
       buildConversation({ id: 'empty' }),
       buildConversation({ ...replied, id: 'resolved', status: 'resolved' }),
       buildConversation({ ...replied, id: 'spam', status: 'spam' }),
-      buildConversation({ id: 'legacy', status: 'waiting_on_customer' }),
+      buildConversation({ id: 'team', status: 'waiting_on_team' }),
+      buildConversation({ id: 'explicit', status: 'waiting_on_customer' }),
     ];
     const options = { mailboxScope: 'all', userId: 'user-1', searchQuery: '' };
     expect(filterSupportConversations(conversations, { ...options, navFilter: 'waiting' }).map(c => c.id))
-      .toEqual(['replied', 'internal-note', 'legacy']);
+      .toEqual(['explicit', 'team']);
     for (const navFilter of ['inbox', 'mine'] as const) {
       expect(filterSupportConversations([replied], { ...options, navFilter })).toEqual([replied]);
     }
@@ -290,7 +291,7 @@ describe('buildConversationListRequestFilters', () => {
       },
     })).toEqual({
       mailbox_id: 'shared',
-      statuses: 'open,waiting_on_customer',
+      statuses: 'open',
       tag_ids: 'tag-billing,tag-vip',
     });
   });
@@ -313,14 +314,33 @@ describe('buildConversationListRequestFilters', () => {
       navFilter: 'inbox',
       selectedMailboxId: 'all',
       searchQuery: '',
-      listFilters: { ...defaultConversationListFiltersForNav('inbox'), states: ['open'] },
+      listFilters: { ...defaultConversationListFiltersForNav('inbox'), states: ['open', 'waiting_on_team'] },
     })).toEqual({
       mailbox_id: 'shared',
-      statuses: 'open',
+      filter: 'inbox',
+      statuses: 'open,waiting_on_team',
     });
   });
 
-  it('shows Mine globally as Open plus Waiting without changing the backend mine filter', () => {
+  it('locks stale saved states in Waiting, Resolved and Spam without changing other filters', () => {
+    for (const navFilter of ['waiting', 'resolved', 'spam'] as const) {
+      const { listFilters } = parseSupportInboxViewFilters({ nav_filter: navFilter, states: 'open', priority: 'high' });
+      expect(listFilters.states).toEqual(defaultConversationListFiltersForNav(navFilter).states);
+      expect(listFilters.priorities).toEqual(['high']);
+    }
+  });
+
+  it('keeps the Snoozed scope for either waiting reason, both reasons and reset', () => {
+    const navFilter = 'snoozed';
+    for (const states of ['waiting_on_customer', 'waiting_on_team', 'waiting_on_customer,waiting_on_team', '']) {
+      const { listFilters } = parseSupportInboxViewFilters({ nav_filter: navFilter, states });
+      expect(buildConversationListRequestFilters({
+        navFilter, selectedMailboxId: 'all', searchQuery: '', listFilters,
+      })).toEqual(states ? { filter: 'snoozed', statuses: states } : { filter: 'snoozed' });
+    }
+  });
+
+  it('shows Mine globally as Open without changing the backend mine filter', () => {
     expect(defaultAssignmentForNav('mine')).toEqual(['me', 'mentioned_me', 'opened_by_me']);
     expect(buildConversationListRequestFilters({
       navFilter: 'mine',
@@ -424,7 +444,7 @@ describe('buildSupportInboxViewFilters', () => {
 
     expect(filters).toEqual({
       nav_filter: 'inbox',
-      states: 'open,waiting_on_customer',
+      states: 'open',
     });
     expect(parseSupportInboxViewFilters(filters, 'inbox').listFilters.assignment).toEqual([
       'me',
@@ -444,7 +464,7 @@ describe('buildSupportInboxViewFilters', () => {
       listFilters: defaultConversationListFiltersForNav('mine'),
     })).toEqual({
       nav_filter: 'mine',
-      states: 'open,waiting_on_customer',
+      states: 'open',
     });
 
     expect(buildSupportInboxViewFilters({

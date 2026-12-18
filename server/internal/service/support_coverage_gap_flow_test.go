@@ -90,7 +90,7 @@ type sequentialCoverageEmbeddings struct {
 func (f *sequentialCoverageEmbeddings) CreateEmbeddings(ctx context.Context, req llm.EmbeddingRequest) (*llm.EmbeddingResponse, error) {
 	vectors := make([][]float32, 0, len(req.Inputs))
 	for range req.Inputs {
-		vectors = append(vectors, f.vectors[f.calls%len(f.vectors)])
+		vectors = append(vectors, coverageTestVector(f.vectors[f.calls%len(f.vectors)]...))
 		f.calls++
 	}
 	return &llm.EmbeddingResponse{Vectors: vectors}, nil

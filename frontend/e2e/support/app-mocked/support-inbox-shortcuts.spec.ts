@@ -14,7 +14,7 @@ const ASSIGNEES = ['Alice Agent', 'Bob Agent', 'Charlie Agent', 'Dana Lee', 'Eli
   }));
 
 async function openInbox(page: Page) {
-  await installSupportAppMocks(page);
+  await installSupportAppMocks(page, { pmAccess: true });
   await page.route((url) => url.pathname === `/api/support/inbox/conversations/${CONVERSATION_ID}/assignees`, (route) => route.fulfill({ json: ASSIGNEES }));
   const statuses: string[] = [];
   await page.route((url) => url.pathname === `/api/support/inbox/conversations/${CONVERSATION_ID}/status`, (route) => {
@@ -40,9 +40,12 @@ async function leaveTextFields(page: Page) {
 test('a stray E or A changes nothing, Ctrl+E resolves and A opens the assignee search', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' }));
   const { statuses, assignments } = await openInbox(page);
-  await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toHaveAttribute('title', 'Resolve (Ctrl+E)');
-  await expect(page.getByTitle('Assign (A)')).toBeVisible();
+  await page.getByRole('button', { name: 'Resolve', exact: true }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('Ctrl+E');
+  await page.locator('button[aria-keyshortcuts="A"]').hover();
+  await expect(page.getByRole('tooltip', { name: /Assign.*A/ })).toBeVisible();
 
   await leaveTextFields(page);
   await page.keyboard.press('e');
@@ -66,10 +69,56 @@ test('the shortcut list names Command keys on Apple devices', async ({ page }) =
   test.setTimeout(90_000);
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await openInbox(page);
-  await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toHaveAttribute('title', 'Resolve (⌘E)');
+  await page.getByRole('button', { name: 'Resolve', exact: true }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('⌘E');
   await leaveTextFields(page);
   await page.keyboard.press('?');
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(dialog.getByText('⌘E', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Assign', { exact: true })).toBeVisible();
+});
+
+test('the account menu opens a searchable list across modules without enabling inbox actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { statuses } = await openInbox(page);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  const item = page.getByRole('menuitem', { name: /Keyboard shortcuts/ });
+  await expect(item).toContainText('?');
+  await item.click();
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(dialog.getByRole('button', { name: 'Support' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByText('Open waiting options')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'CRM' })).toHaveCount(0);
+  const search = dialog.getByRole('searchbox');
+  await search.fill('range of tasks');
+  await expect(dialog.getByText('Select a range of tasks')).toBeVisible();
+  await search.fill('w');
+  await expect(dialog.getByText('Open waiting options')).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Waiting on team' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Workspace' }).click();
+  await expect(dialog.getByText('Search your workspace')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dialog.getByRole('combobox', { name: 'Shortcut module' })).toBeVisible();
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(statuses).toEqual([]);
+});
+
+test('W opens waiting without changing status and is ignored when typing', async ({ page }) => {
+  const { statuses } = await openInbox(page);
+  const wait = page.getByRole('button', { name: 'Mark as waiting' });
+  await wait.hover();
+  await expect(page.getByRole('tooltip', { name: /Mark as waiting.*W/ })).toBeVisible();
+  await leaveTextFields(page);
+  await page.keyboard.press('w');
+  const customer = page.getByRole('option', { name: 'Waiting on customer' });
+  await expect(customer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(customer).toHaveCount(0);
+  await page.locator('[data-support-reply-composer]:visible [contenteditable="true"]').first().click();
+  await page.keyboard.type('wz?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+  await expect(customer).toHaveCount(0);
+  expect(statuses).toEqual([]);
 });

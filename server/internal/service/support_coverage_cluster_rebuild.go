@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -17,13 +16,14 @@ import (
 )
 
 const (
-	coverageClusterRebuildLimit           = 1000
 	coverageMergeSettleLimit              = 300
 	coverageClusterEmbeddingSuggest       = 0.72
 	coverageClusterEmbeddingResurface     = 0.88
 	coverageClusterCreationDedupeLimit    = 200
 	coverageClusterDecisionResurfaceDelta = 0.05
 )
+
+var errCoverageRebuildEmbeddings = errors.New("coverage duplicate check could not prepare embeddings")
 
 type SupportCoverageClusterRebuildService struct {
 	coverageRepo   *repository.SupportCoverageRepository
@@ -41,27 +41,30 @@ type CoveragePairProgress struct {
 	Eligible  int `json:"eligible"`
 }
 type SupportCoverageClusterRebuildResult struct {
-	Queue              CoveragePairProgress `json:"queue"`
-	RunID              string               `json:"run_id"`
-	Status             string               `json:"status"`
-	GapsScanned        int                  `json:"gaps_scanned"`
-	ClustersFound      int                  `json:"clusters_found"`
-	AutoMerged         int                  `json:"auto_merged"`
-	KeptSeparate       int                  `json:"kept_separate"`
-	SuggestionsCreated int                  `json:"suggestions_created"`
-	Skipped            int                  `json:"skipped"`
-	EmbeddingStatus    string               `json:"embedding_status"`
-	EmbeddingError     string               `json:"embedding_error,omitempty"`
-	EmbeddingsCreated  int                  `json:"embeddings_created"`
-	MissingEmbeddings  int                  `json:"missing_embeddings"`
-	StartedAt          time.Time            `json:"started_at"`
-	CompletedAt        *time.Time           `json:"completed_at,omitempty"`
+	Progress           *repository.CoverageRebuildProgress `json:"progress,omitempty"`
+	Queue              CoveragePairProgress                `json:"queue"`
+	RunID              string                              `json:"run_id"`
+	Status             string                              `json:"status"`
+	GapsScanned        int                                 `json:"gaps_scanned"`
+	ClustersFound      int                                 `json:"clusters_found"`
+	AutoMerged         int                                 `json:"auto_merged"`
+	KeptSeparate       int                                 `json:"kept_separate"`
+	SuggestionsCreated int                                 `json:"suggestions_created"`
+	Skipped            int                                 `json:"skipped"`
+	EmbeddingStatus    string                              `json:"embedding_status"`
+	EmbeddingError     string                              `json:"embedding_error,omitempty"`
+	EmbeddingsCreated  int                                 `json:"embeddings_created"`
+	MissingEmbeddings  int                                 `json:"missing_embeddings"`
+	StartedAt          time.Time                           `json:"started_at"`
+	CompletedAt        *time.Time                          `json:"completed_at,omitempty"`
 }
 
 type coverageClusterCandidate struct {
-	Gap       model.SupportCoverageGapListItem
-	Text      string
-	Embedding []float32
+	Gap            model.SupportCoverageGapListItem
+	Text           string
+	Embedding      []float32
+	NeedsSave      bool
+	NormalizedNeed string
 }
 
 type coverageClusterScoredPair struct {
@@ -71,45 +74,13 @@ type coverageClusterScoredPair struct {
 	pairKey string
 }
 
-type coverageClusterAcceptedPair struct {
-	left  int
-	right int
-	score float64
-}
-
 type coverageClusterEmbeddingSummary struct {
 	status         string
 	errMessage     string
 	created        int
 	missing        int
 	candidatesUsed int
-}
-
-type coverageClusterUnionFind struct {
-	parent []int
-}
-
-func newCoverageClusterUnionFind(size int) *coverageClusterUnionFind {
-	parent := make([]int, size)
-	for i := range parent {
-		parent[i] = i
-	}
-	return &coverageClusterUnionFind{parent: parent}
-}
-
-func (u *coverageClusterUnionFind) find(index int) int {
-	if u.parent[index] != index {
-		u.parent[index] = u.find(u.parent[index])
-	}
-	return u.parent[index]
-}
-
-func (u *coverageClusterUnionFind) union(a, b int) {
-	rootA := u.find(a)
-	rootB := u.find(b)
-	if rootA != rootB {
-		u.parent[rootB] = rootA
-	}
+	progress       *repository.CoverageRebuildProgress
 }
 
 func NewSupportCoverageClusterRebuildService(coverageRepo *repository.SupportCoverageRepository, embedder llm.EmbeddingProvider, embeddingModel string) *SupportCoverageClusterRebuildService {
@@ -129,7 +100,22 @@ func (s *SupportCoverageClusterRebuildService) SetNeedJudge(llmProvider llm.Prov
 	return s
 }
 
+func (s *SupportCoverageClusterRebuildService) rebuildPolicy() repository.CoverageRebuildPolicy {
+	return repository.CoverageRebuildPolicy{
+		Version:           "coverage-matches-v1/" + coverageEmbeddingProviderName + "/" + coverageEmbeddingModel(s.embeddingModel) + "/" + coverageGapEmbeddingVersion,
+		MinimumSimilarity: coverageClusterEmbeddingSuggest,
+	}
+}
+
 func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Context, workspaceID string) (*SupportCoverageClusterRebuildResult, error) {
+	return s.rebuildWorkspace(ctx, workspaceID, true, true)
+}
+
+func (s *SupportCoverageClusterRebuildService) RebuildScheduled(ctx context.Context, workspaceID string, start bool) (*SupportCoverageClusterRebuildResult, error) {
+	return s.rebuildWorkspace(ctx, workspaceID, start, false)
+}
+
+func (s *SupportCoverageClusterRebuildService) rebuildWorkspace(ctx context.Context, workspaceID string, start, manual bool) (_ *SupportCoverageClusterRebuildResult, runErr error) {
 	if s == nil || s.coverageRepo == nil {
 		return nil, fmt.Errorf("coverage cluster rebuild service is not configured")
 	}
@@ -137,12 +123,42 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 		return nil, fmt.Errorf("workspace_id is required")
 	}
 	now := time.Now().UTC()
+	job, err := s.coverageRepo.ClaimCoverageRebuild(ctx, workspaceID, start, manual, now, s.rebuildPolicy())
+	if err != nil {
+		return nil, err
+	}
+	if job == nil {
+		return s.ProcessPendingPairs(ctx, workspaceID)
+	}
 	run := &model.SupportCoverageClusterRebuildRun{
 		WorkspaceID: workspaceID,
 		Status:      model.SupportCoverageClusterRebuildStatusRunning,
 		StartedAt:   now,
 		Metadata:    []byte("{}"),
 	}
+	summary := coverageClusterEmbeddingSummary{status: "complete"}
+	// A cancelled request must release its lease too. A crashed worker's
+	// position is recoverable after the lease expires.
+	defer func() {
+		if runErr == nil || summary.progress != nil {
+			return
+		}
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		progress, err := s.coverageRepo.FinishCoverageRebuild(clean, job, true, nil)
+		if err == nil {
+			summary.progress = &progress
+			summary.candidatesUsed = progress.Checked
+			summary.missing = progress.Waiting + progress.Exhausted
+		} else {
+			runErr = errors.Join(runErr, err)
+		}
+		if run.ID != "" {
+			if err := s.coverageRepo.FailClusterRebuildRunWithMetadata(clean, run.ID, runErr, coverageClusterRunMetadata(summary)); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+		}
+	}()
 	if err := s.coverageRepo.CreateClusterRebuildRun(ctx, run); err != nil {
 		return nil, err
 	}
@@ -154,154 +170,53 @@ func (s *SupportCoverageClusterRebuildService) RebuildWorkspace(ctx context.Cont
 		StartedAt:       now,
 	}
 
-	items, err := s.coverageRepo.ListOpenGapsForClusterRebuild(ctx, workspaceID, coverageClusterRebuildLimit)
-	if err != nil {
-		_ = s.coverageRepo.FailClusterRebuildRun(ctx, run.ID, err)
+	clusters, err := s.rebuildBlocks(ctx, job, run, &summary)
+	if err != nil && !errors.Is(err, errCoverageRebuildEmbeddings) {
 		return nil, err
 	}
-	result.GapsScanned = len(items)
-	candidates := make([]coverageClusterCandidate, 0, len(items))
-	for _, item := range items {
-		text := coverageGapEmbeddingText(item)
-		candidates = append(candidates, coverageClusterCandidate{
-			Gap:       item,
-			Text:      text,
-			Embedding: coverageParseVectorLiteral(item.Embedding),
-		})
-	}
-	embeddingSummary, err := s.ensureGapEmbeddings(ctx, candidates)
-	result.EmbeddingStatus = embeddingSummary.status
-	result.EmbeddingError = embeddingSummary.errMessage
-	result.EmbeddingsCreated = embeddingSummary.created
-	result.MissingEmbeddings = embeddingSummary.missing
-	if err != nil {
-		metadata := coverageClusterRunMetadata(embeddingSummary)
-		_ = s.coverageRepo.FailClusterRebuildRunWithMetadata(ctx, run.ID, err, metadata)
-		return nil, err
-	}
-
-	decisions, err := s.coverageRepo.ListKeepSeparatePairDecisions(ctx, workspaceID)
-	if err != nil {
-		metadata := coverageClusterRunMetadata(embeddingSummary)
-		_ = s.coverageRepo.FailClusterRebuildRunWithMetadata(ctx, run.ID, err, metadata)
-		return nil, err
-	}
-	decisionByPair := map[string]model.SupportCoverageGapPairDecision{}
-	for _, decision := range decisions {
-		decisionByPair[decision.PairKey] = decision
-	}
-	cannotLink := map[string]map[string]bool{}
-	pairs := []coverageClusterScoredPair{}
-	for i := 0; i < len(candidates); i++ {
-		for j := i + 1; j < len(candidates); j++ {
-			if candidates[i].Gap.PairAudience != candidates[j].Gap.PairAudience || !coverageClusterCompatible(candidates[i].Gap, candidates[j].Gap) {
-				continue
-			}
-			pairKey := repository.CoverageGapPairKey(candidates[i].Gap.ID, candidates[j].Gap.ID)
-			score := coverageClusterSimilarity(candidates[i], candidates[j])
-			if decision, ok := decisionByPair[pairKey]; ok && (decision.DecidedBy != nil || !coverageClusterDecisionIsStale(decision, candidates[i], candidates[j], score)) {
-				coverageClusterAddCannotLink(cannotLink, candidates[i].Gap.ID, candidates[j].Gap.ID)
-				continue
-			}
-			if score < coverageClusterSuggestThresholdFor(candidates[i], candidates[j]) {
-				continue
-			}
-			pairs = append(pairs, coverageClusterScoredPair{left: i, right: j, score: score, pairKey: pairKey})
+	result.ClustersFound = clusters
+	if err == nil {
+		processed, queueErr := s.ProcessPendingPairs(ctx, workspaceID)
+		if queueErr != nil {
+			return nil, queueErr
 		}
-	}
-	sort.SliceStable(pairs, func(i, j int) bool {
-		if pairs[i].score == pairs[j].score {
-			return pairs[i].pairKey < pairs[j].pairKey
+		result.Queue = processed.Queue
+		result.KeptSeparate = processed.KeptSeparate
+		pending, countErr := s.coverageRepo.CountPendingMergeSuggestions(ctx, workspaceID)
+		if countErr != nil {
+			return nil, countErr
 		}
-		return pairs[i].score > pairs[j].score
-	})
-	uf := newCoverageClusterUnionFind(len(candidates))
-	members := make(map[int][]int, len(candidates))
-	acceptedPairs := make([]coverageClusterAcceptedPair, 0, len(pairs))
-	for i := range candidates {
-		members[i] = []int{i}
-	}
-	for _, pair := range pairs {
-		leftRoot := uf.find(pair.left)
-		rightRoot := uf.find(pair.right)
-		if leftRoot == rightRoot {
-			continue
-		}
-		if len(members[leftRoot]) < len(members[rightRoot]) {
-			leftRoot, rightRoot = rightRoot, leftRoot
-		}
-		if !coverageClusterCanUnion(members[leftRoot], members[rightRoot], candidates, cannotLink) {
-			continue
-		}
-		uf.union(leftRoot, rightRoot)
-		members[leftRoot] = append(members[leftRoot], members[rightRoot]...)
-		delete(members, rightRoot)
-		acceptedPairs = append(acceptedPairs, coverageClusterAcceptedPair{
-			left:  pair.left,
-			right: pair.right,
-			score: pair.score,
-		})
-	}
-	// A shared article, an identical need and a high score are retrieval
-	// signals. None of these authorizes a merge of existing improvements.
-	for _, group := range members {
-		if len(group) > 1 {
-			result.ClustersFound++
-		}
-	}
-
-	// Suggestions must always describe the directly scored pair. The accepted
-	// pairs form a cannot-link-safe spanning forest, so they retain useful
-	// cluster coverage without projecting a neighbor's score onto a transitive
-	// primary/member pair.
-	for _, pair := range acceptedPairs {
-		left := candidates[pair.left].Gap
-		right := candidates[pair.right].Gap
-		target, source := chooseCoverageClusterPrimary(left, right)
-		reason := coverageClusterReason(pair.score, target, source)
-		metadata, _ := json.Marshal(map[string]any{
-			"left_title":       left.Title,
-			"right_title":      right.Title,
-			"similarity_basis": "direct_pair",
-		})
-		created, err := s.coverageRepo.UpsertMergeSuggestion(ctx, &model.SupportCoverageGapMergeSuggestion{
-			WorkspaceID:           workspaceID,
-			RunID:                 &run.ID,
-			SourceGapID:           source.ID,
-			TargetGapID:           target.ID,
-			Status:                model.SupportCoverageMergeSuggestionStatusPending,
-			SimilarityScore:       pair.score,
-			Reason:                reason,
-			CombinedEvidenceCount: left.EvidenceCount + right.EvidenceCount,
-			Metadata:              metadata,
-		})
-		if err != nil {
-			result.Skipped++
-			continue
-		}
-		if created {
-			result.SuggestionsCreated++
-		}
-	}
-	processed, queueErr := s.ProcessPendingPairs(ctx, workspaceID)
-	result.Queue = processed.Queue
-	result.AutoMerged += processed.AutoMerged
-	result.KeptSeparate += processed.KeptSeparate
-	if queueErr != nil {
-		_ = s.coverageRepo.FailClusterRebuildRunWithMetadata(ctx, run.ID, queueErr, coverageClusterRunMetadata(embeddingSummary, result.Queue))
-		return nil, queueErr
-	}
-	// Report what is still waiting for a person, not what this run proposed.
-	if pending, err := s.coverageRepo.CountPendingMergeSuggestions(ctx, workspaceID); err == nil {
 		result.SuggestionsCreated = int(pending)
-	} else {
-		slog.WarnContext(ctx, "coverage pending merge suggestions not counted", "workspace_id", workspaceID, "error", err)
 	}
-	completedAt := time.Now().UTC()
-	result.CompletedAt = &completedAt
-	result.Status = model.SupportCoverageClusterRebuildStatusCompleted
-	metadata := coverageClusterRunMetadata(embeddingSummary, result.Queue)
-	if err := s.coverageRepo.CompleteClusterRebuildRun(ctx, run.ID, result.GapsScanned, result.ClustersFound, result.AutoMerged, result.SuggestionsCreated, result.Skipped, metadata); err != nil {
+	progress, finishErr := s.coverageRepo.FinishCoverageRebuild(ctx, job, false, func(repo *repository.SupportCoverageRepository, p repository.CoverageRebuildProgress) error {
+		receipt := summary
+		receipt.progress = &p
+		receipt.candidatesUsed = p.Checked
+		receipt.missing = p.Waiting + p.Exhausted
+		if err != nil {
+			receipt.status = "failed"
+			return repo.FailClusterRebuildRunWithMetadata(ctx, run.ID, err, coverageClusterRunMetadata(receipt))
+		}
+		if receipt.missing > 0 {
+			receipt.status = "partial"
+		}
+		result.Progress = &p
+		result.GapsScanned = p.Checked + receipt.missing
+		result.Skipped = receipt.missing
+		result.EmbeddingStatus = receipt.status
+		result.EmbeddingsCreated = receipt.created
+		result.MissingEmbeddings = receipt.missing
+		completedAt := time.Now().UTC()
+		result.CompletedAt = &completedAt
+		result.Status = model.SupportCoverageClusterRebuildStatusCompleted
+		metadata := coverageClusterRunMetadata(receipt, result.Queue)
+		return repo.CompleteClusterRebuildRun(ctx, run.ID, result.GapsScanned, result.ClustersFound, result.AutoMerged, result.SuggestionsCreated, result.Skipped, metadata)
+	})
+	if finishErr != nil {
+		return nil, finishErr
+	}
+	summary.progress = &progress
+	if err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -423,19 +338,14 @@ func (s *SupportCoverageClusterRebuildService) ensureGapEmbeddings(ctx context.C
 	for idx := range candidates {
 		textHash := coverageEmbeddingTextHash(candidates[idx].Text)
 		if textHash == "" {
+			candidates[idx].Embedding = nil
 			summary.missing++
 			continue
 		}
-		gap := candidates[idx].Gap.SupportCoverageGap
-		if gap.Embedding != "" &&
-			gap.EmbeddingProvider == coverageEmbeddingProviderName &&
-			gap.EmbeddingModel == modelName &&
-			gap.EmbeddingVersion == coverageGapEmbeddingVersion &&
-			gap.EmbeddingTextHash == textHash &&
-			gap.EmbeddingDimensions > 0 &&
-			len(candidates[idx].Embedding) == gap.EmbeddingDimensions {
+		if candidates[idx].hasCurrentEmbedding(modelName, textHash) {
 			continue
 		}
+		candidates[idx].Embedding = nil
 		pending = append(pending, pendingGapEmbedding{index: idx, text: candidates[idx].Text, hash: textHash})
 	}
 	if len(pending) == 0 {
@@ -478,18 +388,11 @@ func (s *SupportCoverageClusterRebuildService) ensureGapEmbeddings(ctx context.C
 	now := time.Now().UTC()
 	for idx, item := range pending {
 		vector := resp.Vectors[idx]
-		if len(vector) == 0 {
-			summary.status = "failed"
-			summary.missing = len(pending) - summary.created
-			summary.errMessage = "embedding response contained an empty vector"
-			return summary, errors.New(summary.errMessage)
+		if !validCoverageEmbedding(vector) {
+			summary.missing++
+			continue
 		}
-		if err := s.coverageRepo.UpdateGapEmbedding(ctx, candidates[item.index].Gap.ID, coverageVectorLiteral(vector), coverageEmbeddingProviderName, modelName, coverageGapEmbeddingVersion, len(vector), item.hash, now); err != nil {
-			summary.status = "failed"
-			summary.missing = len(pending) - summary.created
-			summary.errMessage = err.Error()
-			return summary, err
-		}
+		candidates[item.index].NeedsSave = true
 		candidates[item.index].Embedding = vector
 		candidates[item.index].Gap.Embedding = coverageVectorLiteral(vector)
 		candidates[item.index].Gap.EmbeddingProvider = coverageEmbeddingProviderName
@@ -531,28 +434,11 @@ func coverageClusterAddCannotLink(cannotLink map[string]map[string]bool, leftID,
 	cannotLink[rightID][leftID] = true
 }
 
-func coverageClusterCanUnion(leftMembers, rightMembers []int, candidates []coverageClusterCandidate, cannotLink map[string]map[string]bool) bool {
-	if len(leftMembers) == 0 || len(rightMembers) == 0 || len(cannotLink) == 0 {
-		return true
-	}
-	smaller := leftMembers
-	larger := rightMembers
-	if len(smaller) > len(larger) {
-		smaller, larger = larger, smaller
-	}
-	largerIDs := map[string]bool{}
-	for _, idx := range larger {
-		largerIDs[candidates[idx].Gap.ID] = true
-	}
-	for _, idx := range smaller {
-		leftID := candidates[idx].Gap.ID
-		for blockedID := range cannotLink[leftID] {
-			if largerIDs[blockedID] {
-				return false
-			}
-		}
-	}
-	return true
+func (c coverageClusterCandidate) hasCurrentEmbedding(modelName, hash string) bool {
+	g := c.Gap
+	return hash != "" && g.EmbeddingProvider == coverageEmbeddingProviderName && g.EmbeddingModel == modelName &&
+		g.EmbeddingVersion == coverageGapEmbeddingVersion && g.EmbeddingTextHash == hash &&
+		g.EmbeddingDimensions == coverageEmbeddingDimensions && validCoverageEmbedding(c.Embedding)
 }
 
 func coverageDisplayGapKind(kind string) string {
@@ -566,9 +452,7 @@ func coverageDisplayGapKind(kind string) string {
 }
 
 func coverageClusterSimilarity(a, b coverageClusterCandidate) float64 {
-	aNeed := normalizeForCluster(a.Gap.CustomerNeedText)
-	bNeed := normalizeForCluster(b.Gap.CustomerNeedText)
-	if aNeed != "" && aNeed == bNeed {
+	if a.NormalizedNeed != "" && a.NormalizedNeed == b.NormalizedNeed {
 		return 1
 	}
 	if len(a.Embedding) > 0 && len(a.Embedding) == len(b.Embedding) {
@@ -605,6 +489,9 @@ func coverageClusterRunMetadata(summary coverageClusterEmbeddingSummary, progres
 		"missing_embeddings":        summary.missing,
 		"vector_candidates_scanned": summary.candidatesUsed,
 		"auto_merge_policy":         "review-required",
+	}
+	if summary.progress != nil {
+		payload["progress"] = summary.progress
 	}
 	if len(progress) > 0 {
 		payload["queue"] = progress[0]

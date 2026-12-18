@@ -19,15 +19,17 @@ type CoverageTopicDetailV2 struct {
 // means nothing needs a person: retryable failures do not count, but unresolved
 // failures from earlier batches and assignment safety pauses do.
 type CoveragePipelineHealth struct {
-	ReanalysisStatus  string                          `json:"reanalysis_status,omitempty"`
-	ReanalysisAttempt int32                           `json:"reanalysis_attempt,omitempty"`
-	ReanalysisError   string                          `json:"reanalysis_error,omitempty"`
-	ScheduleStatus    string                          `json:"schedule_status,omitempty"`
-	NextRunAt         *time.Time                      `json:"next_run_at,omitempty"`
-	LatestBatch       *model.CoverageBatch            `json:"latest_batch"`
-	Failures          []model.CoverageAnalysisAttempt `json:"failures"`
-	Healthy           bool                            `json:"healthy"`
-	Rollout           CoverageRolloutDecision         `json:"rollout"`
+	LastCompletedAt   *time.Time                       `json:"last_completed_at,omitempty"`
+	ReanalysisStatus  string                           `json:"reanalysis_status,omitempty"`
+	ReanalysisAttempt int32                            `json:"reanalysis_attempt,omitempty"`
+	ReanalysisError   string                           `json:"reanalysis_error,omitempty"`
+	ScheduleStatus    string                           `json:"schedule_status,omitempty"`
+	NextRunAt         *time.Time                       `json:"next_run_at,omitempty"`
+	LatestBatch       *model.CoverageBatch             `json:"latest_batch"`
+	FailureCounts     repository.CoverageFailureCounts `json:"failure_counts"`
+	Failures          []model.CoverageAnalysisAttempt  `json:"failures"`
+	Healthy           bool                             `json:"healthy"`
+	Rollout           CoverageRolloutDecision          `json:"rollout"`
 }
 
 var ErrCoverageV2ReadDisabled = errors.New("coverage v2 reads are not enabled for this workspace")
@@ -144,7 +146,11 @@ func (s *SupportCoverageV2Service) PipelineHealth(ctx context.Context, workspace
 	if err != nil {
 		return nil, err
 	}
-	failures, err := s.repo.ListFailedAttempts(ctx, workspaceID, 25)
+	completed, err := s.repo.LastCompletedBatch(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	counts, failures, err := s.repo.FailedAttemptSummary(ctx, workspaceID, 25)
 	if err != nil {
 		return nil, err
 	}
@@ -156,25 +162,21 @@ func (s *SupportCoverageV2Service) PipelineHealth(ctx context.Context, workspace
 	if err != nil {
 		return nil, err
 	}
-	healthy := len(rollout.PauseReasons) == 0 && run.Status != "failed" &&
-		(batch == nil || batch.Status != model.CoverageBatchFailed) && !coverageFailuresNeedPerson(failures)
 	schedule := s.scheduleState(ctx)
+	healthy := len(rollout.PauseReasons) == 0 && run.Status != "failed" &&
+		(!rollout.CaptureEnabled || (schedule.Status != "missing" && schedule.Status != "stopped" && schedule.Status != "delayed")) &&
+		(batch == nil || batch.Status != model.CoverageBatchFailed) && !coverageFailuresNeedPerson(counts)
 	return &CoveragePipelineHealth{
 		ReanalysisStatus: run.Status, ReanalysisAttempt: run.Attempt, ReanalysisError: run.Error,
-		ScheduleStatus: schedule.Status, NextRunAt: schedule.NextRunAt, LatestBatch: batch, Failures: failures,
-		Healthy: healthy, Rollout: rollout,
+		ScheduleStatus: schedule.Status, NextRunAt: schedule.NextRunAt, LatestBatch: batch, LastCompletedAt: completed, Failures: failures,
+		Healthy: healthy, Rollout: rollout, FailureCounts: counts,
 	}, nil
 }
 
 // coverageFailuresNeedPerson is true when a failure exhausted its automatic
 // retries or is waiting on configuration.
-func coverageFailuresNeedPerson(failures []model.CoverageAnalysisAttempt) bool {
-	for _, failure := range failures {
-		if failure.Status != model.CoverageAttemptRetryable {
-			return true
-		}
-	}
-	return false
+func coverageFailuresNeedPerson(counts repository.CoverageFailureCounts) bool {
+	return counts.DeadLetter > 0 || counts.PausedConfiguration > 0
 }
 
 func (s *SupportCoverageV2Service) ReplayAttempt(ctx context.Context, workspaceID, attemptID string) error {

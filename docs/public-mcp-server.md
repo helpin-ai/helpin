@@ -425,7 +425,7 @@ URL-encoded JSON value.
 | Tool | Mode | What it does | Helpin check |
 | --- | --- | --- | --- |
 | `get_support_setup` | Read | Inspects current support setup, browser handoffs, and verification instructions without changing settings | `PermSupportAdmin` + Support module + `helpin.support.read` |
-| `list_support_conversations` | Read | Filters accessible conversations by `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), status, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
+| `list_support_conversations` | Read | Filters accessible conversations by queue (`filter`), `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), `status`, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
 | `get_support_conversation` | Read | Loads one conversation inside the connected workspace | `PermSupportRead` + Support module |
 | `list_conversation_messages` | Read | Lists public conversation messages; internal notes are excluded | `PermSupportRead` + Support module |
 | `list_support_conversation_notes` | Read (`helpin.support.write`) | Lists internal teammate notes on an accessible conversation; requires `helpin.support.write` so default `helpin.support.read` connections never see private notes | `PermSupportRead` + Support module + `helpin.support.write` |
@@ -440,6 +440,20 @@ URL-encoded JSON value.
 | `unlink_support_conversation_task` | Write | Unlinks a specific task (by UUID or key like `HEL-12`) or clears the primary linked task on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
 | `unlink_support_conversation_contact` | Write | Clears the linked CRM contact on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
 | `ensure_support_tag` | Write | Returns an existing workspace support tag (case-insensitive) or creates it idempotently | `PermSupportEdit` + Support module + `helpin.support.write` |
+
+#### List a Support queue
+
+In `list_support_conversations`, use `filter=inbox` for open conversations in the human queue, `filter=waiting` for both waiting reasons, or `filter=snoozed` for conversations that have been snoozed. Omit `filter` for all accessible unsnoozed conversations. Add `inbox_id` to limit any queue to a mailbox.
+
+For example, to find snoozed conversations waiting on the team, pass these arguments.
+
+```json
+{"filter":"snoozed","status":"waiting_on_team","view":"summary"}
+```
+
+Summary rows include `waiting_since` and `snoozed_until` as timestamps or `null`. Both can be set on the same conversation. Waiting lists customer waits first, then team waits, with the longest waits first within each group. The legacy `status=waiting` still means `waiting_on_customer`.
+
+With write access, use `set_support_conversation_status` or `batch_update_support_conversations` to set `waiting_on_customer` or `waiting_on_team`. Set `open` to stop waiting on a conversation. Use `unsnooze_support_conversation` to wake it.
 
 #### Workspace onboarding with browser handoffs
 

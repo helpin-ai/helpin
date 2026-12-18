@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { installSupportAppMocks, WORKSPACE_SLUG } from '../fixtures/supportE2E'
+import { installCoverageMocks } from '../fixtures/coverageE2E'
+import { WORKSPACE_SLUG } from '../fixtures/supportE2E'
 
 const now = '2026-09-20T10:00:00Z'
 const gap = {
@@ -19,18 +20,16 @@ const gap = {
   last_seen_at: now,
   suggestions: [],
   recommendations: [],
-  evidence: [],
+  analysis_explanation: {
+    customer_need: 'Cancel a job before it runs.',
+    ai_failure: 'No cancellation tool was available.',
+    human_resolution: 'The team cancelled the job.',
+  },
+  evidence: [{
+    id: 'source', gap_id: 'gap-1', evidence_type: 'daily_conversation_analysis',
+    conversation_id: 'conv-1', excerpt: 'Can I cancel the scheduled job?', created_at: now,
+  }],
   related_articles: [],
-}
-const topic = {
-  id: 'topic-1',
-  title: 'Cancel a scheduled job',
-  customer_need: 'Cancel a job before it runs',
-  status: 'open',
-  finding_count: 2,
-  conversation_count: 2,
-  customer_count: 2,
-  updated_at: now,
 }
 
 async function setup(
@@ -38,7 +37,7 @@ async function setup(
   options: { listFails?: boolean; detailFails?: boolean } = {},
 ) {
   await page.route('https://unpkg.com/react-scan/**', (route) => route.abort())
-  await installSupportAppMocks(page)
+  await installCoverageMocks(page)
   await page.route('**/api/support/coverage/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     const json = (body: unknown, status = 200) =>
@@ -58,7 +57,8 @@ async function setup(
       if (options.listFails) return json({ error: 'Unavailable' }, 503)
       const params = new URL(route.request().url()).searchParams
       return json(
-        params.has('has_merge_suggestions') || params.get('status') !== 'open'
+        params.has('has_merge_suggestions') || params.get('status') !== 'open' ||
+        (params.has('gap_kind') && params.get('gap_kind') !== gap.gap_kind)
           ? { items: [], total: 0 }
           : { items: [gap], total: 1 },
       )
@@ -77,26 +77,6 @@ async function setup(
         failures: [],
         rollout: { read_v2_enabled: true, capture_enabled: true },
       })
-    if (path.endsWith('/v2/topics')) return json({ items: [topic] })
-    if (path.endsWith('/v2/topics/topic-1'))
-      return json({
-        topic,
-        findings: [
-          {
-            id: 'finding-1',
-            customer_need: topic.customer_need,
-            ai_answer: 'Please contact support.',
-            ai_failure: 'No cancellation tool was available.',
-            human_answer: 'The team cancelled the job.',
-            fix_type: 'add_action',
-            fix_target: 'Support agent',
-            rationale: 'Requires an account operation.',
-            suggested_change: 'Add a guarded cancellation action.',
-            conversation_id: 'conv-1',
-          },
-        ],
-      })
-    if (path.endsWith('/v2/signals')) return json({ items: [] })
     return json({ error: 'Unexpected coverage request' }, 500)
   })
   await page.route('**/api/agents?*', (route) => route.fulfill({ json: [] }))
@@ -109,34 +89,25 @@ async function setup(
   ).toBeVisible({ timeout: 20_000 })
 }
 
-test('coverage separates actionable gaps from topics and links findings to source evidence', async ({
-  page,
-}) => {
+test('keyboard filtering links actionable gaps directly to source evidence', async ({ page }) => {
   await setup(page)
-  await expect(
-    page.getByRole('heading', { name: 'Support coverage', exact: true }),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: /Customers cannot cancel/ }),
-  ).toContainText('Action or workflow')
-  await expect(
-    page.getByRole('button', { name: /^Cancel a scheduled job/ }),
-  ).not.toBeVisible()
+  const item = page.getByRole('button', { name: /Customers cannot cancel/ })
+  await expect(item).toContainText('Action or workflow')
+  await expect(page.getByRole('tab', { name: 'Customer topics' })).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('coverage-desktop.png') })
-  await page.getByRole('tab', { name: 'Gaps to resolve' }).focus()
+  await page.getByRole('tab', { name: 'All gaps' }).focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByRole('tab', { name: 'Customer topics' })).toBeFocused()
-  await expect(
-    page.getByRole('button', { name: /Customers cannot cancel/ }),
-  ).not.toBeVisible()
-  await page.getByRole('button', { name: /^Cancel a scheduled job/ }).click()
-  await expect(
-    page.getByText('No cancellation tool was available.'),
-  ).toBeVisible()
-  await expect(page.getByText('Please contact support.')).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: /View source conversation/ }),
-  ).toHaveAttribute('href', '/w/workspace/support/conv-1')
+  await expect(page.getByRole('tab', { name: 'Content gaps' })).toBeFocused()
+  await expect(page.getByText('No gaps match this filter')).toBeVisible()
+  await expect(item).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Action gaps' }).click()
+  await item.click()
+  const findings = page.locator('[data-agent-context-message]')
+  await expect(findings).toContainText('No cancellation tool was available.')
+  await expect(findings).toContainText('The team cancelled the job.')
+  await expect(findings.getByRole('link', { name: /Can I cancel the scheduled job/ })).toHaveAttribute(
+    'href', '/w/workspace/support/conv-1',
+  )
 })
 
 test('coverage shows load failures with a retry instead of an empty success state', async ({
@@ -166,11 +137,28 @@ test('failed detail requests stop loading and can be retried', async ({
 test('failed status changes keep the gap open for review', async ({ page }) => {
   await setup(page)
   await page.getByRole('button', { name: /Customers cannot cancel/ }).click()
-  await page.getByRole('button', { name: 'Mark Done' }).click()
+  await page.getByRole('button', { name: 'Mark resolved' }).click()
   await expect(
     page.getByText('Could not update this gap. Your changes were not saved.'),
   ).toBeVisible()
   await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('a stale decision sends the status shown and reloads the team’s decision', async ({ page }) => {
+  await setup(page)
+  await page.getByRole('button', { name: /Customers cannot cancel/ }).click()
+  await expect(page.getByRole('button', { name: 'Mark resolved' })).toBeVisible()
+  await page.route('**/api/support/coverage/gaps/gap-1?*', (route) =>
+    route.fulfill({ json: { ...gap, status: 'done', issue_resolved: true } }),
+  )
+  await page.route('**/api/support/coverage/gaps/gap-1/status?*', (route) =>
+    route.fulfill({ status: 409, json: { error: 'Already resolved' } }),
+  )
+  const request = page.waitForRequest('**/api/support/coverage/gaps/gap-1/status?*')
+  await page.getByRole('button', { name: 'Mark resolved' }).click()
+  expect((await request).postDataJSON()).toEqual({ status: 'done', from_status: 'open' })
+  await expect(page.getByText('This gap changed. Check its current status and try again.')).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Reopen/ })).toBeVisible()
 })
 
 test('coverage is usable at a narrow width and in dark mode', async ({
@@ -188,43 +176,38 @@ test('coverage is usable at a narrow width and in dark mode', async ({
   )
   expect(overflowing).toBe(false)
   await page.screenshot({ path: test.info().outputPath('coverage-mobile-dark.png') })
-  await page.getByRole('tab', { name: 'Needs review' }).click()
-  await expect(page.getByText('Nothing waiting for review')).toBeVisible()
+  await page.getByRole('tab', { name: 'Content gaps' }).click()
+  await expect(page.getByText('No gaps match this filter')).toBeVisible()
+  await page.getByText('Clear filters', { exact: true }).click()
+  await expect(page.getByRole('button', { name: /Customers cannot cancel/ })).toBeVisible()
 })
 
-test('signal review keeps evidence visible when saving fails', async ({
-  page,
-}) => {
+test('failed keep-separate decisions retain the suggestion and source evidence for retry', async ({ page }) => {
   await setup(page)
-  await page.route('**/api/support/coverage/v2/signals?*', (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            id: 'signal-1',
-            normalized_query: 'Cancel the job',
-            source_kind: 'widget_search',
-            observed_at: now,
-          },
-        ],
-      },
-    }),
+  await page.route('**/api/support/coverage/gaps/gap-1/merge-suggestions?*', (route) =>
+    route.fulfill({ json: [{
+      id: 'pair', source_gap_id: gap.id, target_gap_id: 'other', status: 'pending',
+      target_gap: { id: 'other', title: 'Reschedule an existing job' },
+      similarity_score: 0.84, combined_evidence_count: 14,
+    }] }),
   )
-  await page.route(
-    '**/api/support/coverage/v2/signals/signal-1/review?*',
-    (route) => route.fulfill({ status: 500, json: { error: 'Save failed' } }),
-  )
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await page.getByRole('tab', { name: /Needs review/ }).click()
-  await expect(page.getByText('Cancel the job', { exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Attach to topic' }),
-  ).toBeDisabled()
-  await page.getByRole('combobox', { name: 'Topic for Cancel the job' }).click()
-  await page.getByRole('option', { name: 'Cancel a scheduled job' }).click()
-  await page.getByRole('button', { name: 'Attach to topic' }).click()
-  await expect(
-    page.getByText('Failed to attach signal', { exact: true }),
-  ).toBeVisible()
-  await expect(page.getByText('Cancel the job', { exact: true })).toBeVisible()
+  let attempts = 0
+  await page.route('**/api/support/coverage/merge-suggestions/pair/dismiss?*', (route) => {
+    attempts++
+    return attempts === 1
+      ? route.fulfill({ status: 409, json: { error: 'Review could not be saved' } })
+      : route.fulfill({ json: { success: true } })
+  })
+  await page.getByRole('button', { name: /Customers cannot cancel/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Similar gaps (1)').click()
+  const keepSeparate = dialog.getByRole('button', { name: 'Keep separate' })
+  await keepSeparate.click()
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toBeVisible()
+  await expect(dialog.getByText('Reschedule an existing job')).toBeVisible()
+  await expect(dialog.locator('[data-agent-context-message]')).toContainText('No cancellation tool was available.')
+  await expect(keepSeparate).toBeEnabled()
+  await keepSeparate.click()
+  await expect(dialog.getByText('Similar gaps (1)')).toHaveCount(0)
+  expect(attempts).toBe(2)
 })

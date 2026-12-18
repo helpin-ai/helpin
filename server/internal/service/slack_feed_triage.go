@@ -178,7 +178,7 @@ func (s *SlackService) feedTriageForm(ctx context.Context, f *feedContext, p *fe
 		}
 		return "Move to inbox", "Move", fields, nil
 	case "feed_status":
-		options := []map[string]any{feedOption("Open", "open"), feedOption("Waiting on customer", "waiting_on_customer"), feedOption("Resolved", "resolved"), feedOption("Spam", "spam")}
+		options := []map[string]any{feedOption("Open", "open"), feedOption("Waiting on customer", "waiting_on_customer"), feedOption("Waiting on team", "waiting_on_team"), feedOption("Resolved", "resolved"), feedOption("Spam", "spam")}
 		return "Change status", "Save", field("Status", options, c.Status), nil
 	case "feed_snooze":
 		if c.Status == "resolved" || c.SnoozedUntil != nil && c.SnoozedUntil.After(s.channels.now()) {

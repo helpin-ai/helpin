@@ -16,7 +16,7 @@ describe('forwarding inbox links', () => {
   it('opens Shared Inbox explicitly and avoids stale saved filters for a confirmation', () => {
     const url = new URL(emailForwardingInboxHref('workspace', null, 'confirmation')!, 'https://app.helpin.ai');
     expect(url.searchParams.get('view')).toBe('inbox');
-    expect(url.searchParams.get('states')).toBe('open,waiting_on_customer,resolved,spam');
+    expect(url.searchParams.get('states')).toBe('open,waiting_on_customer,waiting_on_team,resolved,spam');
     expect(url.searchParams.has('team_inbox')).toBe(false);
     expect(emailForwardingInboxHref(undefined, 'team')).toBeNull();
   });

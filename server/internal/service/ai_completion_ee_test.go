@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/helpin-ai/helpin/server/ee/pricing"
@@ -234,6 +236,46 @@ func (s *cancelAwareRewriteStore) Release(ctx context.Context, id, reason string
 		return err
 	}
 	return s.fakeAIUsageStore.Release(ctx, id, reason)
+}
+
+func TestImprovementFlashOpenRouterRequest(t *testing.T) {
+	var body struct {
+		Model          string              `json:"model"`
+		Provider       json.RawMessage     `json:"provider"`
+		Reasoning      llm.ReasoningConfig `json:"reasoning"`
+		ResponseFormat struct {
+			Type       string `json:"type"`
+			JSONSchema struct {
+				Strict bool `json:"strict"`
+			} `json:"json_schema"`
+		} `json:"response_format"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"deepseek/deepseek-v4.1-flash-1214","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":35,"completion_tokens":12}}`))
+	}))
+	defer server.Close()
+	store := &fakeAIUsageStore{}
+	audit := &gatewayFakeAudit{}
+	provider := llm.NewOpenAIProvider("test", server.URL, "")
+	judge := improvementJudge{provider: newTestAICompletionService(t, provider, store).SetGovernance(aipolicy.DefaultRegistry(), audit)}
+	usage, failure := judge.complete(context.Background(), "ws-1", improvementMatch, "key", "match", struct{}{}, map[string]any{"type": "object"}, 200, func(*llm.ChatResponse) error { return nil })
+	if failure != "" || len(usage) != 1 || usage[0].Input != 35 || usage[0].Output != 12 {
+		t.Fatalf("unexpected usage: %+v, %s", usage, failure)
+	}
+	if body.Model != "deepseek/deepseek-v4.1-flash-1214:nitro" || body.Reasoning.Enabled == nil || *body.Reasoning.Enabled ||
+		body.ResponseFormat.Type != "json_schema" || !body.ResponseFormat.JSONSchema.Strict {
+		t.Fatalf("unexpected improvement model or schema: %+v", body)
+	}
+	assertFlashProviderOptions(t, body.Provider)
+	if len(audit.started) != 1 || audit.started[0].Model != body.Model || store.reconcile.Entry.CanonicalModel != "deepseek-v4.1-flash-1214" || store.reconcile.Entry.ModelTier != "small" {
+		t.Fatalf("unexpected audit or billing: %+v, %+v", audit.started, store.reconcile.Entry)
+	}
 }
 
 func TestImprovementBudgetStopsBeforeProviderAndMetersActualUsage(t *testing.T) {

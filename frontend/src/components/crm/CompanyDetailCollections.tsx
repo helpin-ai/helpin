@@ -620,7 +620,8 @@ export function CompanySupportView({
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="waiting_on_customer">Waiting</SelectItem>
+            <SelectItem value="waiting_on_customer">Waiting on customer</SelectItem>
+            <SelectItem value="waiting_on_team">Waiting on team</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
             <SelectItem value="spam">Spam</SelectItem>
           </SelectContent>
@@ -953,7 +954,8 @@ export function ContactSupportView({
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
             <SelectItem value="open">Open</SelectItem>
-            <SelectItem value="waiting_on_customer">Waiting</SelectItem>
+            <SelectItem value="waiting_on_customer">Waiting on customer</SelectItem>
+            <SelectItem value="waiting_on_team">Waiting on team</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
             <SelectItem value="spam">Spam</SelectItem>
           </SelectContent>

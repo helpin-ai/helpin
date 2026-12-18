@@ -54,6 +54,7 @@ import { toast } from 'sonner'
 const STATUS_LABELS: Record<ConversationStatus, string> = {
   open: 'Open',
   waiting_on_customer: 'Waiting on customer',
+  waiting_on_team: 'Waiting on team',
   resolved: 'Resolved',
   spam: 'Spam',
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -23,7 +24,7 @@ const (
 	improvementAdjudicate = aiusage.ImprovementAdjudicate
 	improvementPropose    = aiusage.ImprovementPropose
 	improvementEnrich     = aiusage.ImprovementEnrich
-	improvementFlash      = "deepseek/deepseek-v4.1-flash-1214"
+	improvementFlash      = aimodel.DeepSeekFlash1214Nitro
 	improvementSol        = "openai/gpt-6.2-sol"
 )
 
@@ -32,7 +33,7 @@ func improvementPolicy(feature, operation, model string, limit int) AICompletion
 		ProviderOptions: coverageStrictSchemaProviderOptions, AttemptTimeout: 40 * time.Second}
 	if model == improvementFlash {
 		route.DisableReasoning = true
-		route.ProviderOptions = `{"require_parameters":true,"ignore":["relace/prime"],"max_price":{"prompt":0.1,"completion":0.9}}`
+		route.ProviderOptions = openRouterDeepSeekFlashRoute.ProviderOptions
 	}
 	return AICompletionRoutePolicy{FeatureKey: feature, OperationKey: operation, Primary: route, MaximumOutputTokens: limit}
 }
@@ -214,7 +215,7 @@ func normalizeCompletionRouteProvider(provider string) string {
 		return "anthropic"
 	case "openai_direct":
 		return "openai"
-	case "openrouter-responses":
+	case "openrouter-responses", "openrouter_responses":
 		return "openrouter"
 	default:
 		return strings.ToLower(strings.TrimSpace(provider))
@@ -316,12 +317,23 @@ func (r AICompletionRouteRegistry) ValidateAvailability(validate func(AICompleti
 	return issues
 }
 
+// OpenRouter accepts prompt and completion ceilings in USD per million tokens.
+// Apply the same ceiling when the exact route is selected through a profile.
+const deepSeekFlashMaxPrice = `{"prompt":0.3,"completion":1.2}`
+
+func openRouterMaxPrice(provider, name string) json.RawMessage {
+	if normalizeCompletionRouteProvider(provider) == "openrouter" && strings.TrimSpace(name) == aimodel.DeepSeekFlash1214Nitro {
+		return json.RawMessage(deepSeekFlashMaxPrice)
+	}
+	return nil
+}
+
 // Use compatible high-precision endpoints within the Small tier cost ceiling.
 var openRouterDeepSeekFlashRoute = AICompletionRoute{
 	Provider:        "openrouter",
 	Model:           defaultFastOpenRouterAgentModel,
 	ServiceTier:     defaultAICompletionServiceTier,
-	ProviderOptions: `{"quantizations":["fp8","fp16","bf16","fp32"],"require_parameters":true,"max_price":{"prompt":0.3,"completion":1.2}}`,
+	ProviderOptions: `{"quantizations":["fp8","fp16","bf16","fp32"],"require_parameters":true,"max_price":` + deepSeekFlashMaxPrice + `}`,
 }
 
 var openRouterDeepSeekTranslationRoute = func() AICompletionRoute {

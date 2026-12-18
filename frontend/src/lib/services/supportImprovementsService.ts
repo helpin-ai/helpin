@@ -6,12 +6,57 @@ import type {
   SupportCoverageGapListResponse,
 } from '../supportCoverageTypes'
 
-export type ImprovementView = 'review' | 'following'
+export type ImprovementView =
+  | 'needs_action'
+  | 'resolved'
+  | 'ignored'
+  | 'following'
 export type ImprovementLocation = {
   replay?: 1
-  view?: 'following'
+  view?: Exclude<ImprovementView, 'needs_action'>
   item?: string
   page?: number
+  q?: string
+  category?: string[]
+  work?: string[]
+  sort?: string
+}
+export const categories = {
+  knowledge: 'Knowledge',
+  bug: 'Bug',
+  data: 'AI and account data',
+  action: 'AI actions',
+  policy: 'Policy',
+  other: 'Other',
+}
+export const workStatuses = {
+  review: 'Proposal ready',
+  draft: 'Draft saved',
+  unpublished_changes: 'Unpublished changes',
+  published: 'Article published',
+  task: 'Any linked task',
+  backlog: 'Task in backlog',
+  started: 'Task in progress',
+  done: 'Task completed',
+  none: 'No linked work',
+}
+export const sortOptions = {
+  priority: 'Priority',
+  newest: 'Most recent',
+  oldest: 'Oldest first',
+  alpha: 'Title A–Z',
+}
+export function improvementOptions(
+  input: unknown,
+  choices: Record<string, string>,
+) {
+  const keys = (Array.isArray(input) ? input : [input]).filter(
+    (v): v is string => typeof v === 'string' && Object.hasOwn(choices, v),
+  )
+  return keys.length ? [...new Set(keys)] : undefined
+}
+export type ImprovementListResponse = SupportCoverageGapListResponse & {
+  counts?: Record<string, number>
 }
 export type FollowDecision = 'watch' | 'kept_answer'
 export const improvementPageSize = 20
@@ -22,6 +67,7 @@ export const supportImprovementsService = {
     view: ImprovementView,
     page: number,
     item?: string,
+    filters: ImprovementLocation = {},
   ) {
     const query = new URLSearchParams({
       workspace_id: workspaceId,
@@ -29,10 +75,13 @@ export const supportImprovementsService = {
       page: String(page),
     })
     if (item) query.set('item', item)
+    if (filters.q?.trim()) query.set('q', filters.q.trim())
+    if (filters.sort) query.set('sort', filters.sort)
+    for (const key of ['category', 'work'] as const) {
+      for (const value of filters[key] ?? []) query.append(key, value)
+    }
     return unwrapRequired(
-      await api.get<SupportCoverageGapListResponse>(
-        `/support/improvements?${query}`,
-      ),
+      await api.get<ImprovementListResponse>(`/support/improvements?${query}`),
       'Improvements',
     )
   },
@@ -61,6 +110,26 @@ export const supportImprovementsService = {
       await api.put(
         `/support/improvements/${gapId}/resolution?workspace_id=${encodeURIComponent(workspaceId)}`,
         {},
+      ),
+    )
+  },
+  async ignore(workspaceId: string, gapId: string, reason: string) {
+    unwrap(
+      await api.put(
+        `/support/improvements/${gapId}/ignore?workspace_id=${encodeURIComponent(workspaceId)}`,
+        { reason },
+      ),
+    )
+  },
+  async restore(
+    workspaceId: string,
+    gapId: string,
+    status: 'done' | 'rejected',
+  ) {
+    const decision = status === 'done' ? 'resolution' : 'ignore'
+    unwrap(
+      await api.del(
+        `/support/improvements/${gapId}/${decision}?workspace_id=${encodeURIComponent(workspaceId)}`,
       ),
     )
   },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts';
+import { SupportShortcutTooltip } from './SupportShortcutTooltip';
+import { onSupportShortcut } from '@/lib/supportShortcuts';
 import { ArrowLeft02Icon, Delete01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, Settings02Icon, Tag01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -514,18 +515,19 @@ export function SupportTagPicker({
       ))}
 
       <Popover open={open} onOpenChange={(value) => { if (!readOnly) setOpen(value); if (!value) setSearch(''); }}>
-        <PopoverTrigger asChild>
-          <button
-            ref={shortcutTriggerRef}
-            type="button"
-            disabled={readOnly}
-            title={openOnShortcut ? `Tags (${supportShortcutLabel('tags')})` : undefined}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
-          >
-            <Tag01Icon className="h-3 w-3" />
-            {selectedTags.length === 0 ? 'Add tag' : 'Add'}
-          </button>
-        </PopoverTrigger>
+        <SupportShortcutTooltip label="Tags" action={openOnShortcut && conversationId && !readOnly ? 'tags' : undefined} menuOpen={open}>
+          <PopoverTrigger asChild>
+            <button
+              ref={shortcutTriggerRef}
+              type="button"
+              disabled={readOnly}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
+            >
+              <Tag01Icon className="h-3 w-3" />
+              {selectedTags.length === 0 ? 'Add tag' : 'Add'}
+            </button>
+          </PopoverTrigger>
+        </SupportShortcutTooltip>
         <PopoverContent align="start" className="w-[240px] p-0">
           <Command shouldFilter>
             <CommandInput placeholder="Search tags..." className="h-8 text-xs" value={search} onValueChange={setSearch} />

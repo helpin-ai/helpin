@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'next-themes';
+import { KeyboardShortcutsContext } from '../../workspaceShortcuts';
 import { SidebarAccountMenu } from '../SidebarAccountMenu';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -80,18 +81,32 @@ describe('SidebarAccountMenu', () => {
     expect(stored.get('theme')).toBe('system');
   });
 
-  it('opens Helpin from Get Help immediately above Sign out', async () => {
+  it('keeps Get Help between Keyboard shortcuts and Sign out with independent actions', async () => {
     const onGetHelp = vi.fn();
-    await act(async () => root.render(<SidebarAccountMenu {...accountProps} onGetHelp={onGetHelp} />));
+    const showShortcuts = vi.fn();
+    await act(async () => root.render(
+      <KeyboardShortcutsContext.Provider value={{ open: false, show: showShortcuts }}>
+        <SidebarAccountMenu {...accountProps} onGetHelp={onGetHelp} />
+      </KeyboardShortcutsContext.Provider>,
+    ));
     await openMenu();
 
     const items = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const shortcutsIndex = items.findIndex((item) => item.textContent?.includes('Keyboard shortcuts'));
     const getHelpIndex = items.findIndex((item) => item.textContent?.includes('Get Help'));
     const signOutIndex = items.findIndex((item) => item.textContent?.includes('Sign out'));
-    expect(getHelpIndex).toBeGreaterThanOrEqual(0);
+    expect(shortcutsIndex).toBeGreaterThanOrEqual(0);
+    expect(getHelpIndex).toBe(shortcutsIndex + 1);
     expect(signOutIndex).toBe(getHelpIndex + 1);
 
     await act(async () => items[getHelpIndex]?.click());
+    expect(onGetHelp).toHaveBeenCalledOnce();
+    expect(showShortcuts).not.toHaveBeenCalled();
+
+    await openMenu();
+    const shortcutsItem = document.querySelector<HTMLElement>('[role="menuitem"][aria-keyshortcuts="?"]');
+    await act(async () => shortcutsItem?.click());
+    expect(showShortcuts).toHaveBeenCalledOnce();
     expect(onGetHelp).toHaveBeenCalledOnce();
   });
 });

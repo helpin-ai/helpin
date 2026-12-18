@@ -12,14 +12,15 @@ import (
 )
 
 type improvementMessage struct {
-	at        time.Time
-	thread    string
-	MessageID string `json:"-"`
-	Ref       string `json:"ref,omitempty"`
-	Focus     bool   `json:"focus,omitempty"`
-	Role      string `json:"role"`
-	Channel   string `json:"channel"`
-	Text      string `json:"text"`
+	automatedMail bool // independent delivery evidence, never sent to the model
+	at            time.Time
+	thread        string
+	MessageID     string `json:"-"`
+	Ref           string `json:"ref,omitempty"`
+	Focus         bool   `json:"focus,omitempty"`
+	Role          string `json:"role"`
+	Channel       string `json:"channel"`
+	Text          string `json:"text"`
 }
 
 // MessageIDs are resolved from temporary references after validation. The
@@ -215,7 +216,7 @@ func applyImprovementExtraction(row *ImprovementPreviewItem, result ImprovementE
 	case "automated", "irrelevant":
 		// Never suppress a reported error or a mixed exchange on a model's
 		// say-so. Require the independent channel and delivery indicators.
-		if onlyAutomatedReports(row.messages, len(row.Sources)) {
+		if result.Status == "automated" && onlyAutomatedReports(row.messages, len(row.Sources)) {
 			row.Exclusion = result.Reason
 		} else {
 			row.Hold = "Confirm whether this is a support request"
@@ -236,7 +237,7 @@ func onlyAutomatedReports(messages []improvementMessage, sources int) bool {
 		return false
 	}
 	for _, m := range messages {
-		if m.Channel != "email" || m.Role != "customer" || !obviousAutomatedMail("", m.Text) {
+		if m.Channel != "email" || m.Role != "customer" || (!m.automatedMail && !obviousAutomatedMail("", m.Text)) {
 			return false
 		}
 	}

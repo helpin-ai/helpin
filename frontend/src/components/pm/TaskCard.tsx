@@ -441,7 +441,8 @@ function TaskCardComponent({
         }
       }}
       className={cn(
-        'group/card relative shrink-0 rounded-lg border border-border/60 bg-card shadow-sm transition-all overflow-hidden',
+        // isolate: without it, each column scroll step caused 85-330 ms paint long tasks in Chrome on large boards.
+        'group/card relative isolate shrink-0 rounded-lg border border-border/60 bg-card shadow-sm transition-all overflow-hidden',
         !isOverlay && 'cursor-grab touch-none select-none active:cursor-grabbing',
         'hover:border-border hover:shadow-md',
         isDragging && 'opacity-50',

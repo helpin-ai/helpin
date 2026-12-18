@@ -1257,8 +1257,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 
 	normalizedStatus := model.NormalizeSupportConversationStatus(conv.Status)
 	wasResolved := normalizedStatus == model.SupportConversationStatusResolved
-	shouldReopenCustomerReply := !isTeammateReply && !isNotice && (wasResolved || normalizedStatus == model.SupportConversationStatusWaitingOnCustomer)
-	shouldMoveTeammateReplyToWaiting := isTeammateReply && !internalTeammateReply && !isNotice && wasResolved
+	shouldReopenCustomerReply := !isTeammateReply && !isNotice && (wasResolved || model.IsSupportWaitingStatus(normalizedStatus))
+	shouldReopenTeammateReply := isTeammateReply && !internalTeammateReply && !isNotice && wasResolved
 
 	var createdMsg *model.SupportMessage
 	var recipientsUpdated *model.SupportMessage
@@ -1287,8 +1287,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 			conv = active
 			normalizedStatus = model.NormalizeSupportConversationStatus(conv.Status)
 			wasResolved = normalizedStatus == model.SupportConversationStatusResolved
-			shouldReopenCustomerReply = !isTeammateReply && !isNotice && (wasResolved || normalizedStatus == model.SupportConversationStatusWaitingOnCustomer)
-			shouldMoveTeammateReplyToWaiting = isTeammateReply && !isNotice && wasResolved
+			shouldReopenCustomerReply = !isTeammateReply && !isNotice && (wasResolved || model.IsSupportWaitingStatus(normalizedStatus))
+			shouldReopenTeammateReply = isTeammateReply && !isNotice && wasResolved
 		}
 		// Add newly introduced visible recipients, but do not restore recipients
 		// already seen on the thread and explicitly removed by a teammate.
@@ -1436,8 +1436,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 				"human_takeover":    true,
 				"updated_at":        s.now(),
 			}
-			if shouldMoveTeammateReplyToWaiting {
-				updates["status"] = model.SupportConversationStatusWaitingOnCustomer
+			if shouldReopenTeammateReply {
+				updates["status"] = model.SupportConversationStatusOpen
 				updates["resolved_at"] = nil
 				updates["closed_at"] = nil
 			}
@@ -1448,8 +1448,8 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 			conv.FlowState = &flowState
 			conv.OpenedByUserID = teammate.UserID
 			conv.HumanTakeover = boolPtr(true)
-			if shouldMoveTeammateReplyToWaiting {
-				conv.Status = model.SupportConversationStatusWaitingOnCustomer
+			if shouldReopenTeammateReply {
+				conv.Status = model.SupportConversationStatusOpen
 				conv.ResolvedAt = nil
 				conv.ClosedAt = nil
 			}
@@ -2163,14 +2163,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	}
 	if s.attachmentService != nil {
 		if err := s.attachmentService.HydrateMessages(ctx, pending); err != nil {
-			if opts.recovery != nil {
-				return err
-			}
-			s.logger.ErrorContext(ctx, "hydrate fallback email attachments",
-				"error", err,
-				"workspace_id", conv.WorkspaceID,
-				"conversation_id", conversationID,
-			)
+			return fmt.Errorf("load support email attachments: %w", err)
 		}
 	}
 
@@ -2274,6 +2267,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	preparedPending, emailAttachments := s.prepareEmailAttachments(ctx, pending)
 	if opts.recovery != nil && len(emailAttachments) != len(pending[0].Attachments) {
 		return ErrDeliveryUnavailable
+	}
+	if err := s.attachmentService.setEmailDownloadLinks(preparedPending, logID); err != nil {
+		return err
 	}
 	teamReplyURL := ""
 	if s.teamReplyLinks != nil && aiOnly && settings.ShowTalkToHuman && !model.SupportAIConversationBlocked(conv) {
@@ -3081,6 +3077,9 @@ func renderAttachmentTextList(attachments []model.SupportAttachmentPayload) stri
 		if url := strings.TrimSpace(attachment.URL); url != "" {
 			text.WriteString(": ")
 			text.WriteString(url)
+			if notice := supportEmailDownloadNotice(attachment); notice != "" {
+				text.WriteString("\n  " + notice)
+			}
 		}
 	}
 	return text.String()
@@ -3105,6 +3104,9 @@ func renderAttachmentHTMLList(attachments []model.SupportAttachmentPayload) stri
 			htmlBody.WriteString(`">`)
 			htmlBody.WriteString(html.EscapeString(name))
 			htmlBody.WriteString("</a>")
+			if notice := supportEmailDownloadNotice(attachment); notice != "" {
+				htmlBody.WriteString(" <small>" + html.EscapeString(notice) + "</small>")
+			}
 		} else {
 			htmlBody.WriteString(html.EscapeString(name))
 		}

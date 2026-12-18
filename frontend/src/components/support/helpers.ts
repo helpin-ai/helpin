@@ -172,7 +172,7 @@ export function isHumanQueueConversation(conversation: Pick<SupportConversation,
 export function isHumanInboxConversation(
   conversation: Pick<SupportConversation, 'status' | 'flow_state' | 'ai_state' | 'human_takeover' | 'customer_requested_human_at'>,
 ): boolean {
-  return (conversation.status === 'open' || conversation.status === 'waiting_on_customer') && (
+  return conversation.status === 'open' && (
     isHumanQueueConversation(conversation) ||
     conversation.ai_state === 'escalated' ||
     Boolean(conversation.customer_requested_human_at)
@@ -198,7 +198,7 @@ export function isMineActionableConversation(
   userId?: string,
 ): boolean {
   if (!isUserOwnedConversation(conversation, userId)) return false;
-  return isHumanInboxConversation(conversation) || conversation.status === 'waiting_on_customer';
+  return isHumanInboxConversation(conversation);
 }
 
 export function getConversationStateBadges(

@@ -6774,7 +6774,7 @@
     },
     "/support/conversations": {
       "get": {
-        "description": "List support conversations with optional inbox, assignment, reply, status, priority, tag and search filters.\n\n**Required scope:** `helpin.support.read`.",
+        "description": "List support conversations by queue, mailbox, assignment, reply, status, priority, tag or search text.\n\n**Required scope:** `helpin.support.read`.",
         "operationId": "listSupportConversations",
         "parameters": [
           {
@@ -6784,6 +6784,20 @@
             "required": false,
             "schema": {
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use inbox for open conversations in the human queue, waiting for both waiting reasons, or snoozed for conversations hidden until they wake. Omit for all accessible unsnoozed conversations. Combine with inbox_id to select a mailbox.",
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "enum": [
+                "inbox",
+                "waiting",
+                "snoozed"
+              ],
               "type": "string"
             }
           },
@@ -6851,6 +6865,7 @@
             }
           },
           {
+            "description": "Match one status within the selected queue. Use open, waiting_on_customer, waiting_on_team, resolved or spam. The legacy status waiting means waiting_on_customer. Use filter=waiting for both reasons.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -6876,7 +6891,7 @@
             "style": "form"
           },
           {
-            "description": "Use summary for compact triage rows. Defaults to full.",
+            "description": "Use summary for compact triage rows with waiting_since and snoozed_until timestamps. Defaults to full.",
             "in": "query",
             "name": "view",
             "required": false,
@@ -8112,7 +8127,7 @@
     },
     "/support/conversations/{conversation_id}/status": {
       "put": {
-        "description": "Change a support conversation's status: open, waiting_on_customer, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.\n\n**Required scope:** `helpin.support.write`. Write operations are unavailable to read-only tokens.",
+        "description": "Change a support conversation's status: open, waiting_on_customer, waiting_on_team, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.\n\n**Required scope:** `helpin.support.write`. Write operations are unavailable to read-only tokens.",
         "operationId": "setSupportConversationStatus",
         "parameters": [
           {
@@ -8139,6 +8154,7 @@
                     "enum": [
                       "open",
                       "waiting_on_customer",
+                      "waiting_on_team",
                       "resolved",
                       "spam"
                     ],

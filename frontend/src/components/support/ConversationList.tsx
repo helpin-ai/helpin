@@ -1,6 +1,7 @@
 import { useMemo, useCallback, useState, memo, useEffect, useRef, type UIEvent } from 'react';
 import { useRequestTypes } from '@/hooks/queries/useCustomFields';
 import {
+  ArrowDown01Icon,
   CheckmarkCircle02Icon,
   FilterHorizontalIcon,
   Message01Icon,
@@ -37,6 +38,7 @@ import {
 } from '@/lib/supportInboxFilters';
 import type { SupportConversation, SupportInboxScope, SupportInboxView } from '@/lib/pmTypes';
 import { cn } from '@/lib/utils';
+import { waitingOptions } from './conversationWaiting';
 import { SupportViewFilters } from './SupportViewFilters';
 import { useSLAPolicies } from '@/hooks/queries/useSupportOperations';
 import { SupportInboxPanelHeader } from './SupportInboxPanelHeader';
@@ -76,7 +78,7 @@ function emptyCopyForNavFilter(navFilter: string, searchQuery: string): { title:
     case 'waiting':
       return {
         title: 'No waiting conversations',
-        subtitle: 'Conversations waiting on a customer will appear here.',
+        subtitle: 'Conversations you mark as waiting on a customer or your team will appear here.',
       };
     case 'snoozed':
       return {
@@ -194,7 +196,7 @@ export function ConversationList({
   const { data: supportTags = [] } = useSupportTags(workspaceId);
   const { data: slaPolicies } = useSLAPolicies(workspaceId);
 
-  const handleSelect = useCallback((id: string, _unreadCount?: number) => {
+  const handleSelect = useCallback((id: string) => {
     if (onConversationOpen) {
       onConversationOpen(id);
     } else {
@@ -214,19 +216,26 @@ export function ConversationList({
   if (actionScope !== null && actionScope !== selectionScope) setActionScope(null);
   const bulkActionPending = actionScope === selectionScope;
   const selectionActive = selection.items.size > 0 || selection.loading;
-  const {
-    data: response,
-    isLoading,
-    isFetching,
-    isFetchingNextPage,
-    hasNextPage,
-    fetchNextPage,
-    error,
-  } = useInfiniteConversations(workspaceId, filters);
-  const conversations = useMemo(
-    () => response?.pages.flatMap((page) => page.data ?? []) ?? [],
-    [response],
-  );
+  // Each waiting reason has an independent cursor and total. Both groups
+  // are reachable even if the first one contains hundreds of conversations.
+  const grouped = navFilter === 'waiting';
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const primary = useInfiniteConversations(workspaceId,
+    grouped ? { ...filters, statuses: 'waiting_on_customer' } : filters);
+  const team = useInfiniteConversations(workspaceId, { ...filters, statuses: 'waiting_on_team' }, grouped);
+  const { data: response, fetchNextPage } = primary;
+  const teamResponse = grouped ? team.data : undefined;
+  const isLoading = primary.isLoading || (grouped && team.isLoading);
+  const isFetching = primary.isFetching || (grouped && team.isFetching);
+  const isFetchingNextPage = primary.isFetchingNextPage || (grouped && team.isFetchingNextPage);
+  const hasNextPage = primary.hasNextPage || (grouped && team.hasNextPage);
+  const error = primary.error || (grouped && team.error);
+  const conversations = useMemo(() => {
+    const rows = response?.pages.flatMap(page => page.data ?? []) ?? [];
+    if (!teamResponse) return rows;
+    const combined = [...rows, ...teamResponse.pages.flatMap(page => page.data ?? [])];
+    return [...new Map(combined.map(row => [row.id, row])).values()];
+  }, [response, teamResponse]);
 
   const filterConversations = useCallback((items: SupportConversation[]) => {
     const hasExplicitStateFilters = !statesEqual(conversationListFilters.states, defaultStatesForNav(navFilter));
@@ -240,13 +249,18 @@ export function ConversationList({
       searchQuery: '',
       sortOrder: conversationListFilters.sort,
       skipViewFilter: shouldSkipSidebarViewFilter,
+      states: conversationListFilters.states,
       aiStates: conversationListFilters.aiStates,
       sla: conversationListFilters.sla,
       priorities: conversationListFilters.priorities,
       requestTypeIds: conversationListFilters.requestTypeIds,
     });
   }, [conversationListFilters.requestTypeIds, conversationListFilters.priorities, conversationListFilters.aiStates, conversationListFilters.mailboxIds, conversationListFilters.sla, conversationListFilters.sort, conversationListFilters.states, navFilter, selectedMailboxId, userId]);
-  const filteredConversations = useMemo(() => filterConversations(conversations), [conversations, filterConversations]);
+  const matches = useMemo(() => filterConversations(conversations), [conversations, filterConversations]);
+  const filteredConversations = useMemo(
+    () => grouped ? matches.filter(row => !collapsed[row.status]) : matches,
+    [matches, grouped, collapsed],
+  );
 
   // J and K move through the list in its current order. The previous order
   // tells where to continue after the open conversation leaves the list.
@@ -277,7 +291,7 @@ export function ConversationList({
     });
   }), [filteredConversations, handleSelect]);
   const allLoadedSelected = filteredConversations.length > 0 && filteredConversations.every((conversation) => selection.items.has(conversation.id));
-  const totalMatches = response?.pages[0]?.total;
+  const totalMatches = (response?.pages[0]?.total ?? 0) + (teamResponse?.pages[0]?.total ?? 0);
   const handleToggleSelection = useCallback((id: string) => {
     if (bulkActionPending || selection.loading) return;
     const conversation = filteredConversations.find((item) => item.id === id);
@@ -353,7 +367,7 @@ export function ConversationList({
   if (!isFetching && !isLoading && loadedListViewKey !== listViewKey) setLoadedListViewKey(listViewKey);
   const isSwitchingEmptyList = loadedListViewKey !== listViewKey && !!isFetching && !isFetchingNextPage && filteredConversations.length === 0;
   const shouldShowListSkeleton = isLoading || isSwitchingEmptyList;
-  const shouldShowEmptyState = !shouldShowListSkeleton && filteredConversations.length === 0 && !error && !hasNextPage;
+  const shouldShowEmptyState = !shouldShowListSkeleton && matches.length === 0 && !error && !hasNextPage;
   const isDefaultInboxEmpty =
     shouldShowEmptyState &&
     navFilter === 'inbox' &&
@@ -413,7 +427,7 @@ export function ConversationList({
   }, [filteredConversations, wsConnected, wsSend]);
 
   const handleListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
-    if (!hasNextPage || isFetchingNextPage) {
+    if (grouped || !hasNextPage || isFetchingNextPage) {
       return;
     }
     const target = event.currentTarget;
@@ -421,7 +435,7 @@ export function ConversationList({
     if (distanceFromBottom <= 80) {
       fetchNextPage();
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [grouped, fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   const handleSaveView = useCallback(() => {
     const name = saveViewName.trim();
@@ -520,6 +534,22 @@ export function ConversationList({
     selectedMailboxId,
     syncRouteState,
   ]);
+
+  const renderRow = (conversation: SupportConversation) => (
+    <ConversationRow
+      key={conversation.id}
+      workspaceId={workspaceId}
+      conversation={conversation}
+      moveOptions={mailboxMoveOptions}
+      onSelectConversation={handleSelect}
+      isTransitioningOut={handoffConversationId === conversation.id}
+      onToggleSelection={handleToggleSelection}
+      isBulkSelected={selection.items.has(conversation.id)}
+      selectionActive={selectionActive}
+      selectionDisabled={bulkActionPending || selection.loading}
+      requestTypeName={conversation.request_type_id ? requestTypeNames.get(conversation.request_type_id) : undefined}
+    />
+  );
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-muted/30 md:border-r dark:border-sidebar-border dark:bg-background"
@@ -794,22 +824,33 @@ export function ConversationList({
             actionsClassName="w-full md:hidden"
           />
         )}
-        {filteredConversations.map((conversation) => (
-          <ConversationRow
-            key={conversation.id}
-            workspaceId={workspaceId}
-            conversation={conversation}
-            moveOptions={mailboxMoveOptions}
-            onSelectConversation={handleSelect}
-            isTransitioningOut={handoffConversationId === conversation.id}
-            onToggleSelection={handleToggleSelection}
-            isBulkSelected={selection.items.has(conversation.id)}
-            selectionActive={selectionActive}
-            selectionDisabled={bulkActionPending || selection.loading}
-            requestTypeName={conversation.request_type_id ? requestTypeNames.get(conversation.request_type_id) : undefined}
-          />
-        ))}
-        {hasNextPage && (
+        {grouped ? waitingOptions.map(({ status, label, icon: Icon, color }) => {
+          const query = status === 'waiting_on_customer' ? primary : team;
+          const rows = matches.filter(row => row.status === status);
+          if (!rows.length && !query.hasNextPage) return null;
+          return (
+            <section key={status} aria-label={label}>
+              <button
+                type="button" aria-expanded={!collapsed[status]}
+                className="sticky top-0 z-20 flex min-h-9 w-full items-center gap-1.5 border-b border-quiet-divider-strong bg-muted px-3 text-left text-xs font-semibold text-quiet-text-secondary hover:bg-quiet-hover focus-visible:outline-2 focus-visible:outline-ring dark:bg-card"
+                onClick={() => setCollapsed(previous => ({ ...previous, [status]: !previous[status] }))}
+              >
+                <ArrowDown01Icon className={cn('size-4 shrink-0 text-quiet-text-tertiary transition-transform', collapsed[status] && '-rotate-90')} />
+                <Icon className={cn('size-3.5 shrink-0', color)} aria-hidden="true" />
+                {label}
+                <span className="font-normal tabular-nums text-quiet-text-tertiary">{query.data?.pages[0]?.total ?? rows.length}</span>
+              </button>
+              {!collapsed[status] && rows.map(renderRow)}
+              {!collapsed[status] && query.hasNextPage && (
+                <Button variant="ghost" size="sm" className="w-full text-xs" disabled={query.isFetchingNextPage}
+                  onClick={() => void query.fetchNextPage()}>
+                  {query.isFetchingNextPage ? 'Loading...' : 'Load more'}
+                </Button>
+              )}
+            </section>
+          );
+        }) : filteredConversations.map(renderRow)}
+        {!grouped && hasNextPage && (
           <div className="flex justify-center px-3 py-3">
             <Button
               variant="ghost"

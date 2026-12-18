@@ -1,4 +1,4 @@
-export type ConversationStatus = 'open' | 'waiting_on_customer' | 'resolved' | 'spam'
+export type ConversationStatus = 'open' | 'waiting_on_customer' | 'waiting_on_team' | 'resolved' | 'spam'
 export type ConversationPriority = 'low' | 'medium' | 'high' | 'urgent'
 export type TicketSource = 'widget' | 'internal' | 'email' | 'api'
 export type MessageSenderType = 'customer' | 'user' | 'agent' | 'ai'
@@ -298,6 +298,9 @@ export interface SupportConversation {
   last_message_sender_type?: string | null
   last_message_sender_display_name?: string | null
   /** True when the latest inbound message is still awaiting a team reply. */
+  waiting_since?: string | null
+  needs_human_reply?: boolean
+  snoozed_until?: string | null
   awaiting_reply?: boolean
   /** Product-owned system tags on the conversation, e.g. 'ai_handoff', 'ai_resolved'. */
   system_tags?: string[]
@@ -329,6 +332,7 @@ export interface UnreadStats {
   inbox_total: number
   mine_total: number
   waiting_total: number
+  snoozed_total?: number
   ai_active_total: number
 }
 

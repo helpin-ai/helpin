@@ -96,7 +96,14 @@ export function SupportRailNav({
   const isOnSearch = pathname.startsWith(`/w/${wsSlug}/support/search`);
   const isOnReports = pathname.startsWith(`/w/${wsSlug}/support/reports`);
   const mailboxes = inboxScopes?.mailboxes ?? [];
-  const aiStats = selectedMailboxId === 'all' ? (globalUnreadStats ?? unreadStats) : globalUnreadStats;
+  const globalStats = globalUnreadStats ?? unreadStats;
+  const viewCounts: Partial<Record<SupportNavFilter, { total?: number; unread?: number }>> = {
+    inbox: { total: inboxUnreadStats?.inbox_needs_human_reply ?? inboxUnreadStats?.inbox_total, unread: inboxUnreadStats?.inbox },
+    mine: { total: globalStats?.mine_needs_human_reply ?? globalStats?.mine_total, unread: globalStats?.mine },
+    waiting: { total: globalStats?.waiting_total, unread: globalStats?.waiting },
+    snoozed: { total: globalStats?.snoozed_total },
+  };
+  const aiStats = selectedMailboxId === 'all' ? globalStats : globalUnreadStats;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const handleSettingsNavigate = (section: string) => {
@@ -141,28 +148,17 @@ export function SupportRailNav({
       <SidebarGroup className="p-0 pb-3">
         <SidebarMenu>
           {supportFilterItems.map((item) => {
-            const unread =
-              item.key === 'inbox'
-                ? inboxUnreadStats?.inbox
-                : item.key === 'mine'
-                  ? (globalUnreadStats ?? unreadStats)?.mine
-                  : item.key === 'waiting'
-                    ? (globalUnreadStats ?? unreadStats)?.waiting
-                    : undefined;
-            const total =
-              item.key === 'inbox'
-                ? inboxUnreadStats?.inbox_total
-                : item.key === 'mine'
-                  ? (globalUnreadStats ?? unreadStats)?.mine_total
-                  : item.key === 'waiting'
-                    ? (globalUnreadStats ?? unreadStats)?.waiting_total
-                    : undefined;
+            const { unread, total } = viewCounts[item.key] ?? {};
+            const replyHint = item.key === 'inbox' && total && inboxUnreadStats?.inbox_needs_human_reply != null
+              ? (total === 1 ? '1 conversation needs a reply' : `${total} conversations need a reply`)
+              : undefined;
 
             return (
               <SidebarMenuItem key={item.key}>
                 <SidebarMenuButton
                   isActive={!isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && !activeCustomViewId && navFilter === item.key && (item.key !== 'inbox' || selectedMailboxId === 'all')}
                   className={supportMenuRowClassName}
+                  aria-description={replyHint}
                   onClick={() => onNavFilterChange(item.key)}
                 >
                   <item.icon className="h-4 w-4" />
@@ -170,7 +166,12 @@ export function SupportRailNav({
                     <span className="truncate">{item.label}</span>
                     {renderUnreadDot(unread)}
                   </span>
-                  {renderCounts(total)}
+                  {replyHint ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>{renderCounts(total)}</TooltipTrigger>
+                      <TooltipContent side="right">{replyHint}</TooltipContent>
+                    </Tooltip>
+                  ) : renderCounts(total)}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );
@@ -244,7 +245,7 @@ export function SupportRailNav({
                   </span>
                   <span className={trailingSlotClassName}>
                     {renderCounts(
-                      mailbox.total_count,
+                      mailbox.needs_human_reply_count ?? mailbox.total_count,
                       `transition-opacity ${canManageSettings && !isMenuOpen ? 'group-hover/mailbox:opacity-0' : ''} ${isMenuOpen ? 'opacity-0' : 'opacity-100'}`,
                       false,
                     )}

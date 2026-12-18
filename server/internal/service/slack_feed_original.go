@@ -24,6 +24,9 @@ func feedTicketStatus(c *model.SupportConversation, now time.Time) string {
 	if c.SnoozedUntil != nil && c.SnoozedUntil.After(now) {
 		return "⚪ Snoozed until " + c.SnoozedUntil.UTC().Format(time.RFC822)
 	}
+	if c.Status == model.SupportConversationStatusWaitingOnTeam {
+		return "🟣 Waiting on team"
+	}
 	if c.Status == model.SupportConversationStatusWaitingOnCustomer {
 		return "🟡 Waiting on customer"
 	}

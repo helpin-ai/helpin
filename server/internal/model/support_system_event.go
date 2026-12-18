@@ -95,6 +95,10 @@ const (
 	// Admin-only.
 	SystemEventPriorityChanged SupportSystemEventType = "priority_changed"
 
+	// Waiting changes are visible only to teammates.
+	SystemEventWaitingMarked  SupportSystemEventType = "waiting_marked"
+	SystemEventWaitingStopped SupportSystemEventType = "waiting_stopped"
+
 	// SystemEventSnoozed / SystemEventUnsnoozed — a teammate snoozed the
 	// conversation, or the snooze ended. Admin-only.
 	SystemEventSnoozed   SupportSystemEventType = "snoozed"
@@ -149,6 +153,8 @@ var allSupportSystemEventTypes = map[SupportSystemEventType]struct{}{
 	SystemEventTaskCreated:            {},
 	SystemEventCSATRated:              {},
 	SystemEventPriorityChanged:        {},
+	SystemEventWaitingMarked:          {},
+	SystemEventWaitingStopped:         {},
 	SystemEventSnoozed:                {},
 	SystemEventUnsnoozed:              {},
 	SystemEventSLABreached:            {},

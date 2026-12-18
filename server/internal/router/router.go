@@ -377,6 +377,16 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		}
 
 		// ---- Public routes ----
+		if h.SupportAttachment != nil {
+			r.Route("/support/email-attachments", func(r chi.Router) {
+				r.Use(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz))
+				if h.WidgetRateLimit != nil {
+					r.Use(h.WidgetRateLimit)
+				}
+				r.Get("/download", h.SupportAttachment.EmailDownload)
+				r.Post("/renew", h.SupportAttachment.RenewEmailDownload)
+			})
+		}
 		if h.SupportTeamReply != nil {
 			// The "Ask our team to reply" page from AI emails; the token is the credential.
 			r.Route("/public/support/team-reply/{token}", func(r chi.Router) {
@@ -1537,9 +1547,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/replay", h.SupportCoverage.PreviewImprovements)
 						r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit)).Post("/replay/check", h.SupportCoverage.CheckImprovement)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
-						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit), h.SupportCoverage.RequireImprovementSource).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/resolution", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusDone))
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/ignore", h.SupportCoverage.IgnoreImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/ignore", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusRejected))
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
 					})

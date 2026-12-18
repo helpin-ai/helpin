@@ -809,9 +809,10 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.list_conversations",
 		Alias:       "list_support_conversations",
 		Category:    "Support / Discovery",
-		Description: "List a bounded set of support conversations with optional status, priority, inbox, and search filters.",
+		Description: "List support conversations by queue, status, priority, mailbox or search text.",
 		InputSchema: operationalListSchema(map[string]any{
-			"status":   map[string]any{"type": "string"},
+			"filter":   SupportQueueFilterSchema(),
+			"status":   SupportStatusFilterSchema(),
 			"priority": map[string]any{"type": "string"},
 			"inbox_id": optionalIDSchema("Optional inbox or mailbox ID filter."),
 			"query":    map[string]any{"type": "string", "maxLength": 500},
@@ -940,10 +941,10 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.set_conversation_status",
 		Alias:       "set_support_conversation_status",
 		Category:    "Support / Triage",
-		Description: "Change a support conversation's status: open, waiting_on_customer, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.",
+		Description: "Change a support conversation's status: open, waiting_on_customer, waiting_on_team, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.",
 		InputSchema: closedObjectSchema(map[string]any{
 			"conversation_id": optionalIDSchema("Support conversation ID."),
-			"status":          map[string]any{"type": "string", "enum": []string{"open", "waiting_on_customer", "resolved", "spam"}},
+			"status":          map[string]any{"type": "string", "enum": []string{"open", "waiting_on_customer", "waiting_on_team", "resolved", "spam"}},
 		}, []string{"conversation_id", "status"}),
 	},
 	{

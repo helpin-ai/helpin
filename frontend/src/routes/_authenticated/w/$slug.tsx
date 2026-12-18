@@ -18,6 +18,7 @@ import { useWorkspaceStore } from "@/stores/workspaceStore";
 import { useOrganizationStore } from "@/stores/organizationStore";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { WorkspaceKeyboardShortcuts } from "@/components/layout/WorkspaceKeyboardShortcuts";
 import { WorkspaceCommandSearch } from "@/components/layout/WorkspaceCommandSearch";
 import { WorkspaceMainContent } from "@/components/layout/WorkspaceSidebarToggle";
 import { GlobalCreateModals } from "@/components/pm/GlobalCreateModals";
@@ -194,27 +195,29 @@ function WorkspaceLayout() {
             className="!min-h-0 h-full"
             style={{ "--sidebar-width-icon": "3rem" } as CSSProperties}
           >
-            <Sidebar />
-            <SidebarInset className="relative min-w-0 overflow-hidden bg-transparent before:absolute before:top-3 before:left-0 before:bottom-3 before:z-10 before:w-px before:bg-border/70 before:[mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-24px),transparent)] dark:before:bg-border/60">
-              <PageContextProvider>
-                <WorkspaceCommandSearch />
-                <WorkspaceBillingNotice
-                  billing={billing}
-                  slug={slug}
-                  isOwner={isOwner}
-                />
-                <div className="flex min-h-0 flex-1 overflow-hidden">
-                  <WorkspaceMainContent>
-                    <Outlet />
-                    {access?.can_use_ask_agents && <RouteAwareAskAgentsDock />}
-                  </WorkspaceMainContent>
-                </div>
-                <MemoizedGlobalCreateModals workspaceId={currentWorkspace.id} />
-                <MemoizedGlobalTaskPanel workspaceId={currentWorkspace.id} />
-                <MemoizedGlobalEpicPanel workspaceId={currentWorkspace.id} />
-                <MemoizedGlobalDealPanel workspaceId={currentWorkspace.id} />
-              </PageContextProvider>
-            </SidebarInset>
+            <WorkspaceKeyboardShortcuts modules={accessibleModules} currentModule={surface} canUseAskAgents={access?.can_use_ask_agents}>
+              <Sidebar />
+              <SidebarInset className="relative min-w-0 overflow-hidden bg-transparent before:absolute before:top-3 before:left-0 before:bottom-3 before:z-10 before:w-px before:bg-border/70 before:[mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-24px),transparent)] dark:before:bg-border/60">
+                <PageContextProvider>
+                  <WorkspaceCommandSearch />
+                  <WorkspaceBillingNotice
+                    billing={billing}
+                    slug={slug}
+                    isOwner={isOwner}
+                  />
+                  <div className="flex min-h-0 flex-1 overflow-hidden">
+                    <WorkspaceMainContent>
+                      <Outlet />
+                      {access?.can_use_ask_agents && <RouteAwareAskAgentsDock />}
+                    </WorkspaceMainContent>
+                  </div>
+                  <MemoizedGlobalCreateModals workspaceId={currentWorkspace.id} />
+                  <MemoizedGlobalTaskPanel workspaceId={currentWorkspace.id} />
+                  <MemoizedGlobalEpicPanel workspaceId={currentWorkspace.id} />
+                  <MemoizedGlobalDealPanel workspaceId={currentWorkspace.id} />
+                </PageContextProvider>
+              </SidebarInset>
+            </WorkspaceKeyboardShortcuts>
           </SidebarProvider>
         </div>
       </div>

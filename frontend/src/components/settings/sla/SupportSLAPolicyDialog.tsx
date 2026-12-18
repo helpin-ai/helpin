@@ -248,7 +248,7 @@ function SupportSLAPolicyForm({
         <div className="flex items-start justify-between gap-4">
           <div>
             <Label htmlFor="sla-pause" className="text-sm">Pause resolution while waiting on the customer</Label>
-            <p className="text-xs text-muted-foreground">The resolution clock stops while the team has replied last, the status is waiting, or the conversation is snoozed.</p>
+            <p className="text-xs text-muted-foreground">Pause after a teammate replies and marks Waiting on customer. Team waits and snoozing alone keep the clock running.</p>
           </div>
           <Switch id="sla-pause" checked={draft.pauseWhileWaiting} onCheckedChange={(pauseWhileWaiting) => update({ pauseWhileWaiting })} />
         </div>
