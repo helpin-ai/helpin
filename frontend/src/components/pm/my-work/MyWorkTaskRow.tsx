@@ -25,7 +25,7 @@ function agentLabel(task: Task) {
   return ({human_approval:'Agent needs approval', authentication:'Agent needs auth', awaiting_user_message:'Agent awaiting reply'} as Record<string,string>)[task.latest_run_pause_reason || ''] || 'Agent needs input';
 }
 export function MyWorkTaskRow({ task, workspaceId, teamName, teamColor, owners, compact, canEdit, needsInput, now, onOpen, onChanged }: {
-  task: Task; workspaceId: string; teamName?: string; teamColor?: string | null; owners: Pick<MemberWithUser, 'id' | 'full_name' | 'avatar_url' | 'avatar_style' | 'avatar_seed' | 'avatar_background_mode' | 'avatar_background_color'>[]; compact: boolean; canEdit: boolean; needsInput: boolean; now: Date; onOpen: () => void; onChanged: () => void;
+  task: Task; workspaceId: string; teamName?: string; teamColor?: string | null; owners: (Pick<MemberWithUser, 'id' | 'full_name' | 'avatar_url' | 'avatar_style' | 'avatar_seed' | 'avatar_background_mode' | 'avatar_background_color'> & { deactivated?: boolean })[]; compact: boolean; canEdit: boolean; needsInput: boolean; now: Date; onOpen: () => void; onChanged: () => void;
 }) {
   const [saving,setSaving] = useState(false);
   const [states,setStates] = useState<WorkflowState[]>([]);
@@ -71,7 +71,7 @@ export function MyWorkTaskRow({ task, workspaceId, teamName, teamColor, owners, 
           <span>Assigned to</span>
           {owners.map(owner => <span key={owner.id} className="inline-flex min-w-0 items-center gap-1">
             <UserAvatar name={owner.full_name} avatarUrl={owner.avatar_url} avatarStyle={owner.avatar_style} avatarSeed={owner.avatar_seed} avatarBackgroundMode={owner.avatar_background_mode} avatarBackgroundColor={owner.avatar_background_color} className="size-4" fallbackClassName="text-[8px]" />
-            <span className="min-w-0 break-words">{owner.full_name}</span>
+            <span className="min-w-0 break-words">{owner.full_name}{owner.deactivated && ' (Deactivated)'}</span>
           </span>)}
         </span> : <span>Unassigned</span>}
         {task.blocked && <QuickTooltip label={task.blocker || 'Waiting on another dependency'}><span tabIndex={0} className="rounded-sm font-medium text-quiet-accent">Blocked</span></QuickTooltip>}

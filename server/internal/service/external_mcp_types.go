@@ -76,8 +76,10 @@ type ExternalMCPRunTool = agentruntime.RunMCPTool
 type ExternalMCPRunCredential = agentruntime.RunMCPCredential
 
 type ExternalMCPResolvedRun struct {
-	Servers  []ExternalMCPRunServer
-	Bindings []model.AgentRunExternalMCPBinding
+	Servers        []ExternalMCPRunServer
+	Bindings       []model.AgentRunExternalMCPBinding
+	skipped        []string
+	omittedAliases map[string]bool
 }
 
 type ExternalMCPRunCredentialUpdate struct {

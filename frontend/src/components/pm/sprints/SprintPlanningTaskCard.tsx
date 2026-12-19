@@ -8,6 +8,7 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { PRIORITY_BORDER_COLOR, PriorityIcon, StateTypeIcon, TASK_TYPE_CONFIG, TaskTypeIcon } from '@/lib/pmConstants';
 import type { AssignableMember } from '@/lib/types';
 import type { SprintPlanningTaskPreview } from '@/lib/pmTypes';
+import { formatAssignableMemberName, isDeactivatedMember } from '@/lib/assignableMembers';
 import { cn } from '@/lib/utils';
 
 const pillBase = 'flex h-5 items-center gap-1 rounded-sm border-[0.5px] px-2 text-[11px] font-medium';
@@ -119,7 +120,7 @@ export const SprintPlanningTaskCard = memo(function SprintPlanningTaskCard({
                     avatarSeed={owner.avatar_seed}
                     avatarBackgroundMode={owner.avatar_background_mode}
                     avatarBackgroundColor={owner.avatar_background_color}
-                    className="h-5 w-5"
+                    className={cn('h-5 w-5', isDeactivatedMember(owner) && 'grayscale')}
                   />
                 ) : (
                   <span className="flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground">
@@ -128,7 +129,7 @@ export const SprintPlanningTaskCard = memo(function SprintPlanningTaskCard({
                 )}
               </span>
             </TooltipTrigger>
-            <TooltipContent side="top">{owner?.display_name || 'Unassigned'}</TooltipContent>
+            <TooltipContent side="top">{owner ? formatAssignableMemberName(owner) : 'Unassigned'}</TooltipContent>
           </Tooltip>
         </div>
       </div>

@@ -966,3 +966,19 @@ func TestEnsureSupportRuntimeDeliveryContractReplacesPreviousRules(t *testing.T)
 		}
 	}
 }
+
+func TestSupportSavedRulesGetNeutralGreetingAndIncidentChecks(t *testing.T) {
+	old, err := supportRulesHistory.ReadFile("support_rules_history/2026-11-16.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "Use plain language.\n\n"+string(old))
+	if !strings.HasPrefix(got, "Use plain language.") || strings.Contains(got, "Hi Sarah,") || strings.Count(got, "## Required support rules") != 1 {
+		t.Fatal("saved workspace instructions should contain one current set of rules")
+	}
+	for _, rule := range []string{"neutral greeting", "customer_requested_human", "Omit customer_update", "Do not append a theory or fix to a clarification"} {
+		if !strings.Contains(got, rule) {
+			t.Errorf("missing rule %q", rule)
+		}
+	}
+}

@@ -71,6 +71,9 @@ export function PublicSharedContent({ resource }: { resource: PublicSharedResour
 				) : message.role === 'assistant' ? (
 					<article key={message.id} className="min-w-0"><MarkdownContent content={message.content} className="text-[15px] leading-7" /></article>
 				) : null)}
+				{resource.dock_chat.last_run_failed && (
+					<p role="alert" className="text-sm text-quiet-text-secondary">The agent couldn’t complete the last request.</p>
+				)}
 			</div>
 		</section>;
 	}

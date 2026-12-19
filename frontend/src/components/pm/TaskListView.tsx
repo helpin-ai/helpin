@@ -148,7 +148,8 @@ import {
   type TableSummaryColumnSpec,
 } from '@/components/ui/data-table-primitives';
 import type { BoardFilters } from '@/stores/pmBoardStore';
-import { buildAssignableMemberNameMap, buildAssignableMemberOptions } from '@/lib/assignableMembers';
+import { buildAssignableMemberNameMap, isDeactivatedMember } from '@/lib/assignableMembers';
+import { taskMemberFilterOptions, taskOwnerFilterOptions } from './task-detail/taskFilterMembers';
 import { getTaskListPinnedOffsets, type TaskListPinnedOffsets } from '@/components/pm/task-detail/taskListPinnedOffsets';
 import {
   getVisibleTaskListGroupOptions,
@@ -326,11 +327,13 @@ export type LocalTaskFilterKey =
 export type LocalTaskFilterValues = Record<LocalTaskFilterKey, string>;
 
 interface LocalTaskFilterOption {
+  deactivated?: boolean;
   value: string;
   label: string;
 }
 
 interface LocalTaskFilterDefinition {
+  missingLabel?: string;
   key: LocalTaskFilterKey;
   label: string;
   options: LocalTaskFilterOption[];
@@ -351,24 +354,31 @@ export function filterTaskListLocalTasks(
     filters,
     query,
     ownerNameMap,
+    members = [],
     sprintNameMap,
     stateNameMap,
   }: {
     filters: LocalTaskFilterValues;
     query: string;
+    members?: AssignableMember[];
     ownerNameMap: Map<string, string>;
     sprintNameMap: Map<string, string>;
     stateNameMap: Map<string, string>;
   },
 ): Task[] {
   const normalizedQuery = query.trim().toLowerCase();
+  const former = new Set(members.filter(isDeactivatedMember).map(member => member.id));
+  const matchesOwner = (owners: string[]) => {
+    switch (filters.owner) {
+      case TASK_LIST_FILTER_ALL: return true;
+      case TASK_LIST_FILTER_UNASSIGNED: return owners.length === 0;
+      case 'no_active_owner': return owners.every(id => former.has(id));
+      case 'has_deactivated_owner': return owners.some(id => former.has(id));
+      default: return owners.includes(filters.owner);
+    }
+  };
   return tasks.filter((task) => {
-    if (
-      filters.owner !== TASK_LIST_FILTER_ALL &&
-      (filters.owner === TASK_LIST_FILTER_UNASSIGNED
-        ? (task.owner_member_ids ?? []).length > 0
-        : !(task.owner_member_ids ?? []).includes(filters.owner))
-    ) return false;
+    if (!matchesOwner(task.owner_member_ids ?? [])) return false;
     if (filters.requester !== TASK_LIST_FILTER_ALL && task.requester_member_id !== filters.requester) return false;
     if (filters.state !== TASK_LIST_FILTER_ALL && task.workflow_state_id !== filters.state) return false;
     if (filters.task_type !== TASK_LIST_FILTER_ALL && task.task_type !== filters.task_type) return false;
@@ -656,17 +666,6 @@ export function TaskListView({
     return map;
   }, [teamEstimateSettings]);
 
-  const taskListOwnerOptions = useMemo(() => {
-    const memberOptions = buildAssignableMemberOptions(assignableMembers)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return [{ id: TASK_LIST_FILTER_UNASSIGNED, name: 'Unassigned' }, ...memberOptions];
-  }, [assignableMembers]);
-
-  const taskListRequesterOptions = useMemo(() => {
-    return buildAssignableMemberOptions(assignableMembers)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [assignableMembers]);
-
   const taskListStateOptions = useMemo(() => {
     return workflow.states
       .map((state) => ({
@@ -709,13 +708,15 @@ export function TaskListView({
       {
         key: 'owner',
         label: 'Owner',
-        options: taskListOwnerOptions.map((owner) => ({ value: owner.id, label: owner.name })),
+        options: taskOwnerFilterOptions(assignableMembers, TASK_LIST_FILTER_UNASSIGNED),
+        missingLabel: 'Unknown owner',
         searchableValues: true,
       },
       {
         key: 'requester',
         label: 'Requester',
-        options: taskListRequesterOptions.map((requester) => ({ value: requester.id, label: requester.name })),
+        options: taskMemberFilterOptions(assignableMembers),
+        missingLabel: 'Unknown requester',
         searchableValues: true,
       },
       {
@@ -770,9 +771,8 @@ export function TaskListView({
     ];
   }, [
     taskListLabelOptions,
-    taskListOwnerOptions,
+    assignableMembers,
     taskListPriorityOptions,
-    taskListRequesterOptions,
     taskListSeverityOptions,
     taskListSprintOptions,
     taskListStateOptions,
@@ -832,12 +832,13 @@ export function TaskListView({
     if (!showLocalTaskControls || !hasLocalTaskFilters) return tasks;
     return filterTaskListLocalTasks(tasks, {
       filters: localTaskFilterValues,
+      members: assignableMembers,
       query: taskSearchQuery,
       ownerNameMap,
       sprintNameMap: sprintMap,
       stateNameMap,
     });
-  }, [hasLocalTaskFilters, localTaskFilterValues, ownerNameMap, showLocalTaskControls, sprintMap, stateNameMap, taskSearchQuery, tasks]);
+  }, [assignableMembers, hasLocalTaskFilters, localTaskFilterValues, ownerNameMap, showLocalTaskControls, sprintMap, stateNameMap, taskSearchQuery, tasks]);
 
   const clearLocalTaskFieldFilters = useCallback(() => {
     setOwnerFilter(TASK_LIST_FILTER_ALL);
@@ -968,11 +969,14 @@ export function TaskListView({
   // Fetch on mount and when dependencies change
   useEffect(() => {
     if (isExternal) return;
-    if (isPerGroupMode) {
-      fetchTasksByState();
-    } else {
-      fetchTasksFlat(1, false);
-    }
+    const refresh = () => {
+      if (isPerGroupMode) void fetchTasksByState();
+      else void fetchTasksFlat(1, false);
+    };
+    refresh();
+    // A handoff can change many assignments and the results of owner filters.
+    window.addEventListener('workspace_member-updated', refresh);
+    return () => window.removeEventListener('workspace_member-updated', refresh);
   }, [isExternal, isPerGroupMode, fetchTasksByState, fetchTasksFlat]);
 
   // Sync external tasks when they change
@@ -2550,7 +2554,7 @@ function InlineOwnerCell({
   const ownerMemberIds = task.owner_member_ids ?? [];
 
   return (
-    <MultiMemberPickerPopover
+    <MultiMemberPickerPopover allowRemoveUnavailable
       values={ownerMemberIds}
       members={assignableMembers}
       lazyMount
@@ -2565,6 +2569,8 @@ function InlineOwnerCell({
             nameMap={ownerNameMap}
             members={assignableMembers}
             size="sm"
+            singleAvatarClassName="h-4 w-4"
+            singleFallbackClassName="text-[7px]"
             max={3}
           />
         ) : (

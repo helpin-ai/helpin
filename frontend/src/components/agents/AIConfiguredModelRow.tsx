@@ -1,5 +1,5 @@
 import type { AIProfile } from "@/lib/services/aiProfileService";
-import { catalogLabel, modelNameWithThinking } from "@/lib/aiProviders";
+import { modelNameWithThinking } from "@/lib/aiProviders";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
@@ -37,21 +37,13 @@ export function AIConfiguredModelRow({
   onRemove: () => void;
   onVisibility: (shown: boolean) => void;
 }) {
-  const modelID = profile.primary.model.model;
-  const modelName =
-    catalogLabel(profile.primary.model.provider, modelID) ?? modelID;
-  const detail = [
-    profile.name !== modelName ? modelName : null,
-    profile.fallback ? "Fallback configured" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const displayName = modelNameWithThinking(profile.name, profile.primary.model.controls.reasoning_effort);
   return (
     <div className="flex items-center gap-3 border-b py-3 last:border-0">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="break-words text-sm font-medium">
-            {modelNameWithThinking(profile.name, profile.primary.model.controls.reasoning_effort)}
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm font-medium" title={displayName}>
+            {displayName}
           </span>
           {isNew && <AIModelNewBadge />}
           {isDefault && <Badge variant="secondary">Default</Badge>}
@@ -66,10 +58,10 @@ export function AIConfiguredModelRow({
             </QuickTooltip>
           )}
         </div>
-        {detail && (
-          <p className="truncate text-xs text-muted-foreground">{detail}</p>
+        {profile.fallback && (
+          <p className="truncate text-xs text-muted-foreground">Fallback configured</p>
         )}
-        <AIConnectionPolicyNotice policy={profile.primary_policy} hideManagedPricing />
+        <AIConnectionPolicyNotice policy={profile.primary_policy} inModelChooser />
       </div>
       <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label={`Added ${profile.name}`}>
         <Tick01Icon className="size-3.5" />Added{profile.hidden_from_ask_agent && " · Hidden"}

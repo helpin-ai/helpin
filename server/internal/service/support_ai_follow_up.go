@@ -247,7 +247,7 @@ func supportFollowUpInstructions(channel string, separateClosure bool) string {
 		closure = "closure_notice: one sentence, with no greeting or sign-off, that the server adds after the question: we will close the conversation shortly if we do not hear back, and the customer can reply anytime to reopen it."
 	}
 	return supportFollowUpBaseInstructions + "\n" + `This conversation is by email. Write follow-up messages as emails in the customer's language, not chat lines.
-question: a short email that greets the customer by first name when known (for example "Hi Sarah,"), reminds them of their issue in one sentence without new facts, asks the check-in question, and ends with a short closing line and a sign-off such as "Best regards,". Put the greeting, body and sign-off in separate paragraphs.
+question: a short email that uses a neutral greeting without a name (for example "Hi,"), reminds them of their issue in one sentence without new facts, asks the check-in question, and ends with a short closing line and a sign-off such as "Best regards,". Put the greeting, body and sign-off in separate paragraphs.
 ` + closure + `
 Do not add a name or signature after the sign-off; the email footer adds it. Do not use chat phrases or emoji. Never use time words such as day, week or today anywhere, including sign-offs like "Have a great day".`
 }

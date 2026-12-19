@@ -96,9 +96,10 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 		return nil, fmt.Errorf("support message repository is not configured")
 	}
 	var req struct {
-		ConversationID string `json:"conversation_id"`
-		Limit          int    `json:"limit"`
-		Offset         int    `json:"offset"`
+		ConversationID            string `json:"conversation_id"`
+		Limit                     int    `json:"limit"`
+		Offset                    int    `json:"offset"`
+		IncludeAttachmentAnalysis *bool  `json:"include_attachment_analysis"`
 	}
 	if len(input) > 0 {
 		if err := json.Unmarshal(input, &req); err != nil {
@@ -148,18 +149,13 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 	if err != nil {
 		return nil, fmt.Errorf("list ticket messages: %w", err)
 	}
-	if len(messages) > 0 {
-		var attachments *SupportAttachmentService
-		if s.supportInboxService != nil {
-			attachments = s.supportInboxService.attachmentService
-		}
-		if attachments == nil && s.supportAttachmentRepo != nil {
-			attachments = NewSupportAttachmentService(s.supportAttachmentRepo, nil)
-		}
-		if attachments != nil {
-			if err := attachments.HydrateMessages(ctx, messages); err != nil {
-				return nil, fmt.Errorf("load ticket attachments: %w", err)
-			}
+	fileService := s.supportAttachmentService
+	if fileService == nil && s.supportInboxService != nil {
+		fileService = s.supportInboxService.attachmentService
+	}
+	if fileService != nil && len(messages) > 0 {
+		if err := fileService.HydrateMessages(ctx, messages); err != nil {
+			return nil, fmt.Errorf("load ticket attachments: %w", err)
 		}
 	}
 
@@ -196,9 +192,21 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 	}
 	response := commandPaginationOutput(total, req.Offset, req.Limit, len(resultWithAttachments))
 	response["messages"] = resultWithAttachments
-	analysis, err := s.analyzeSupportMessageMedia(ctx, meta, messages)
+	// Live turns get attachment hints up front. A plain history read should
+	// never start a second model call. Keep the existing default for other runs.
+	explicitAnalysis := req.IncludeAttachmentAnalysis != nil && *req.IncludeAttachmentAnalysis
+	legacyMedia := !meta.LiveSupportChat && req.IncludeAttachmentAnalysis == nil
+	if !explicitAnalysis && !legacyMedia {
+		return mustJSON(response), nil
+	}
+	// Legacy automatic media reads must never opt a conversation into document analysis.
+	analysis, notices, err := s.analyzeSupportMessageMedia(ctx, meta, messages, fileService, explicitAnalysis)
+	if len(notices) > 0 {
+		response["attachment_analysis_notices"] = notices
+	}
 	if err != nil {
-		slog.WarnContext(ctx, "support attachment analysis unavailable", "workspace_id", meta.WorkspaceID, "conversation_id", conversationID, "error", err)
+		// Provider errors can echo document text and temporary URLs.
+		slog.WarnContext(ctx, "support attachment analysis unavailable", "workspace_id", meta.WorkspaceID, "conversation_id", conversationID, "failure_class", aiActionFailureClass(err))
 		response["attachment_analysis_error"] = "Attachment analysis is unavailable. The conversation text is available below; do not claim the attachments were read or that earlier messages were never received."
 	}
 	if analysis != "" {

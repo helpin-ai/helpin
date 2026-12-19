@@ -36,8 +36,20 @@ func positiveChoices() map[string]string {
 	return map[string]string{"actionable": "yes", "task_type": "bug", "team": "payments", "label_0": "yes", "candidate_0": "duplicates", "candidate_1": "relates_to"}
 }
 
+func TestBuildBudgetsCompletePMEvidence(t *testing.T) {
+	input := testInput()
+	input.Text = strings.Repeat("abc", 10_000) + "last sentence"
+	request, err := Build(input, 16_000)
+	if err != nil || !strings.Contains(request.State, input.Text) {
+		t.Fatalf("complete source should fit: %v", err)
+	}
+	if _, err := Build(input, decision.EstimateTokens(input.Text)); err == nil {
+		t.Fatal("candidates and options must share the source budget")
+	}
+}
+
 func TestAssessmentKeepsRelationshipsDistinct(t *testing.T) {
-	request, err := Build(testInput())
+	request, err := Build(testInput(), 16_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +72,7 @@ func TestAssessmentKeepsRelationshipsDistinct(t *testing.T) {
 	}
 }
 func TestAssessmentAbstainsDespiteProviderConfidence(t *testing.T) {
-	request, err := Build(testInput())
+	request, err := Build(testInput(), 16_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +89,7 @@ func TestAssessmentAbstainsDespiteProviderConfidence(t *testing.T) {
 	}
 }
 func TestNonActionableSourceHasNoSuggestions(t *testing.T) {
-	request, err := Build(testInput())
+	request, err := Build(testInput(), 16_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +112,8 @@ func TestBuildRejectsInvalidContext(t *testing.T) {
 	}{
 		{"unknown source", func(i *Input) { i.SourceKind = "email" }},
 		{"empty evidence", func(i *Input) { i.Text = " " }},
-		{"oversized evidence", func(i *Input) { i.Text = strings.Repeat("x", 8001) }},
-		{"oversized context", func(i *Input) { i.Candidates[0].Description = strings.Repeat("x", 16000) }},
+		{"oversized evidence", func(i *Input) { i.Text = strings.Repeat("x", 48_001) }},
+		{"oversized context", func(i *Input) { i.Candidates[0].Description = strings.Repeat("x", 48_000) }},
 		{"duplicate candidate", func(i *Input) { i.Candidates = append(i.Candidates, i.Candidates[0]) }},
 		{"self candidate", func(i *Input) { i.Candidates[0].ID = i.SourceID }},
 		{"reserved team", func(i *Input) { i.Teams[0].ID = "unknown" }},
@@ -111,7 +123,7 @@ func TestBuildRejectsInvalidContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input := testInput()
 			tc.change(&input)
-			if _, err := Build(input); err == nil {
+			if _, err := Build(input, 16_000); err == nil {
 				t.Fatal("accepted invalid context")
 			}
 		})
@@ -131,7 +143,7 @@ func TestAssessmentRejectsMalformedProviderResults(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			request, err := Build(testInput())
+			request, err := Build(testInput(), 16_000)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +159,7 @@ func TestAssessmentRejectsMalformedProviderResults(t *testing.T) {
 	}
 }
 func TestAssessmentProviderFailure(t *testing.T) {
-	request, err := Build(testInput())
+	request, err := Build(testInput(), 16_000)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,6 @@ import {
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
 import { ArrowDown01Icon, MoreHorizontalIcon } from "@/lib/icons";
 import {
-  catalogLabel,
   modelNameWithThinking,
   connectionStatusInfo,
   providerLabel,
@@ -89,10 +88,7 @@ export function AIModelTableRow({
       : profile.hidden_from_ask_agent
         ? "text-muted-foreground"
         : "text-quiet-positive";
-  const modelName =
-    catalogLabel(profile.primary.model.provider, profile.primary.model.model) ??
-    profile.primary.model.model;
-  const displayName = modelNameWithThinking(modelName, profile.primary.model.controls.reasoning_effort);
+  const displayName = modelNameWithThinking(profile.name, profile.primary.model.controls.reasoning_effort);
   async function update(action: () => Promise<unknown>, message: string) {
     try {
       await action();
@@ -106,10 +102,7 @@ export function AIModelTableRow({
   return (
     <TableRow>
       <TableCell className="min-w-[180px] max-w-[300px] py-4">
-        <p className="truncate text-sm font-medium" title={profile.name}>{profile.name}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground" title={profile.primary.model.model}>
-          {displayName}
-        </p>
+        <p className="truncate text-sm font-medium" title={displayName}>{displayName}</p>
         {profile.fallback && (
           <span className="sr-only">Fallback configured</span>
         )}

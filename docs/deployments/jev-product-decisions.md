@@ -1,12 +1,12 @@
 # Jev product decisions
 
-This extends the existing direct Jev provider with five independent, operator-funded classifiers. CRM signal classification is excluded. A configured `JEV_API_KEY` enables these classifiers by default; explicit feature modes and the workspace allowlist still take precedence.
+The direct Jev provider supports six independent, operator-funded product classifiers. CRM signal classification is excluded. A configured `JEV_API_KEY` enables these classifiers by default. Explicit feature modes and the workspace allowlist still take precedence.
 
 ## Controls and rollout
 
 Apply SQL migrations through `202609170004_flow_condition_activity` before enabling the code. The first migration owns `jev_decision_attempts`; the second allows Flow condition history without an agent and adds outcome/provenance columns. Both are idempotent. API and Temporal worker need the same settings.
 
-All five modes default to **primary**, thresholds to **0.95**, and daily limits to **1000 attempted calls per workspace per feature**:
+All six modes default to **primary**, thresholds to **0.95**, and daily limits to **1000 attempted calls per workspace per feature**.
 
 | Environment prefix | Purpose |
 | --- | --- |
@@ -15,8 +15,9 @@ All five modes default to **primary**, thresholds to **0.95**, and daily limits 
 | `JEV_COVERAGE_TOPIC_MATCHING` | Same-need versus related/distinct topic candidates |
 | `JEV_AUTOMATION_CONDITION` | Optional semantic filters on event-triggered Flows |
 | `JEV_ANSWER_EVIDENCE` | Support of a question by each returned knowledge excerpt |
+| `JEV_ICON_SELECTION` | Icon suggestions for new collections and inboxes |
 
-Each prefix accepts `_MODE=off|shadow|primary`, `_THRESHOLD`, and `_DAILY_LIMIT`. `JEV_API_KEY` and `JEV_WORKSPACE_IDS` are shared with the existing support integration. Without a key, no provider is constructed. Use a limited workspace allowlist for an initial pilot. Thresholds are provider probabilities, not locally calibrated accuracy estimates.
+Each prefix accepts `_MODE=off|shadow|primary`, `_THRESHOLD`, `_DAILY_LIMIT`, and `_CONTEXT_TOKENS`. `JEV_API_KEY` and `JEV_WORKSPACE_IDS` are shared with the existing support integration. Without a key, no provider is constructed. Use a limited workspace allowlist for an initial pilot. Thresholds are provider probabilities, not locally calibrated accuracy estimates.
 
 Translation and language detection use the configured translation provider. They
 have no Jev dependency. Retired `JEV_TRANSLATION_REVIEW_*` and
@@ -38,14 +39,16 @@ Returning a mode to `off` stops new calls and restores existing behavior for mee
 
 ## Operational details
 
-The pinned direct provider receives at most 16,000 encoded bytes per assessment with closed choices and a two-second provider deadline. Inputs are not silently truncated except the already bounded, explicitly labeled excerpts returned by the support knowledge tool. Failed/abandoned calls consume admission budget. Repeated pending/failed inputs have a one-minute cooldown. Identical ready results are cached by feature/version/model/evidence/questions/policy.
+The [context budgets](jev-production.md#context-budgets) allow 24,000 estimated evidence tokens for meetings and both Coverage classifiers, and 8,000 for the other product classifiers. Helpin checks the complete questions and request before reserving an attempt. Oversized evidence follows the feature's fallback. Answer evidence uses the excerpts returned by the support knowledge tool.
+
+The direct provider deadline is at most two seconds. Failed or abandoned calls consume admission budget. Repeated pending or failed inputs have a one-minute cooldown. Identical ready results are cached by feature, version, model, evidence, questions and policy.
 
 `jev_decision_attempts` stores evidence hashes, identity and structured outcomes, not raw evidence. Usage is recorded in `ai_execution_usage` with `jev_<feature>` and attempt-specific idempotency keys, without customer credit debits. Topic memberships, new meeting projections, Flow condition Activity and answer-tool labels carry assessment provenance. Provider/usage/audit errors cannot yield an actionable primary decision.
 
 The API and Temporal worker expose `/metrics` when `METRICS_ADDR` is configured
 for that process. Use separate addresses when running both on the same host and
 scrape both processes. `helpin_ai_decisions_total` and
-`helpin_ai_duration_seconds` label the five features by their lowercase
+`helpin_ai_duration_seconds` label the six features by their lowercase
 names above; PM assessments use `pm_triage`. Outcomes include `ready`, `shadow`,
 `cached`, `pending`, `failed`, `daily_limit`, `input_limit` and `error` as applicable.
 Duration measures decision service time, including admission, persistence and

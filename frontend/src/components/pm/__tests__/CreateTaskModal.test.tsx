@@ -180,6 +180,7 @@ vi.mock('@/hooks/useAccessibleTeams', () => ({
 vi.mock('@/hooks/useAssignableWorkspaceMembers', () => ({
   useAssignableWorkspaceMembers: () => ({
     members: [],
+    directory: [{ id: 'former', display_name: 'Former owner', status: 'revoked' }],
   }),
 }))
 
@@ -1335,6 +1336,7 @@ describe('CreateTaskModal', () => {
           estimate: 3,
           label_ids: JSON.stringify(['label-1', 'label-2']),
           owner_member_id: 'owner-1',
+          owner_member_ids: '["owner-1","former"]',
           epic_id: 'epic-1',
           sprint_id: 'sprint-1',
           workflow_state_id: 'support-state-triage',

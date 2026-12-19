@@ -51,18 +51,10 @@
     flex-wrap: wrap;
     gap: 8px 18px;
   }
-  .impr-header > div > div:last-child {
-    max-width: 100%;
-  }
-  .impr-header:has(.analysis-notice) > div > div:last-child {
-    width: 100%;
-  }
-  .impr-analysis:has(.analysis-notice) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
+  /* Let the trigger share the title row and only the notice span the header. */
+  .impr-header :has(> .impr-analysis),
+  .impr-analysis {
+    display: contents;
   }
   [data-tone='good'] {
     --analysis-tone: var(--quiet-positive);
@@ -81,8 +73,10 @@
   }
   .analysis-trigger {
     display: inline-flex;
+    margin-inline-start: auto;
+    max-width: 100%;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     flex-wrap: wrap;
     gap: 7px;
     padding: 5px 7px;
@@ -987,13 +981,6 @@
   @container improvements (max-width:740px) {
     .issue {
       padding: 14px 16px 38px;
-    }
-    .impr-header > div {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-    .impr-header .analysis-trigger {
-      padding-left: 0;
     }
     .queue {
       --gutter: 16px;

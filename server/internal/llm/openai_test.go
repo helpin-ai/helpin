@@ -10,20 +10,31 @@ import (
 	"testing"
 )
 
-func TestOpenRouterSolKeepsStrictOutputWithoutTemperature(t *testing.T) {
+func TestOpenRouterStrictSchemaTemperatureSupport(t *testing.T) {
 	provider := NewOpenAIProvider("test-key", "https://example.invalid", "")
-	for _, name := range []string{"openai/gpt-6.2-sol", "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6-luna"} {
-		body := provider.buildChatCompletionBody(name, nil, 3200, 0, true,
-			map[string]any{"type": "object"}, true, nil, json.RawMessage(`{"require_parameters":true}`))
-		_, temperature := body["temperature"]
-		if temperature != (name != "openai/gpt-6.2-sol") || body["max_tokens"] != 3200 || body["response_format"] == nil || body["provider"] == nil {
-			t.Fatalf("unexpected request controls for %s: %v", name, body)
-		}
+	for _, tt := range []struct {
+		model           string
+		temperature     float64
+		wantTemperature bool
+	}{
+		{model: "openai/gpt-6.2-sol"},
+		{model: "openai/gpt-6.3-astra", temperature: 0.1},
+		{model: "openai/gpt-6-luna", temperature: 0.1},
+		{model: "deepseek/deepseek-v4.1-flash-1214:nitro", temperature: 0.1, wantTemperature: true},
+	} {
+		t.Run(tt.model, func(t *testing.T) {
+			body := provider.buildChatCompletionBody(tt.model, nil, 3200, tt.temperature, true,
+				map[string]any{"type": "object"}, true, nil, json.RawMessage(`{"require_parameters":true}`))
+			_, temperature := body["temperature"]
+			if temperature != tt.wantTemperature || body["max_tokens"] != 3200 || body["response_format"] == nil || body["provider"] == nil {
+				t.Fatalf("unexpected request controls: %v", body)
+			}
+		})
 	}
 }
 
-func TestOpenAIProviderBuildChatCompletionBodyOmitsTemperatureForGPT5(t *testing.T) {
-	models := []string{"gpt-5.6-luna", "gpt-5.6-terra"}
+func TestOpenAIProviderBuildChatCompletionBodyOmitsTemperatureForReasoningModels(t *testing.T) {
+	models := []string{"gpt-5.6-luna", "gpt-5.6-terra", "gpt-6.3-astra", "gpt-6.2-sol"}
 	schema := map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,

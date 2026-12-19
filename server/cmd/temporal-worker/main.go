@@ -617,7 +617,7 @@ func main() {
 	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, conversationRepo, wsPublisher)
-	commandService.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	commandService.SetSupportAttachmentService(service.NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), s3Client))
 	commandService.SetCRMReadServices(
 		service.NewCRMContactService(crmContactRepo).SetNotificationService(notificationService),
 		crmSignalService,
@@ -690,7 +690,7 @@ func main() {
 		}
 		jevProvider = client
 	}
-	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, strings.Split(cfg.JevWorkspaceIDs, ","))
+	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, cfg.JevContextBudgets, strings.Split(cfg.JevWorkspaceIDs, ","))
 	if err != nil {
 		fatalWithSentry("configure product decisions", err)
 	}
@@ -913,7 +913,11 @@ func newTemporalWorker(client tclient.Client, taskQueue string, concurrency int,
 	w.RegisterWorkflow(temporalapp.CoverageDailyAnalysisWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageAnalysisPageWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageWorkspaceAnalysisWorkflow)
+	w.RegisterWorkflow(temporalapp.ImprovementRebuildWorkflow)
 	if coverageAnalysisActivities != nil {
+		w.RegisterActivityWithOptions(coverageAnalysisActivities.RebuildImprovements, activity.RegisterOptions{
+			Name: temporalapp.ImprovementRebuildActivity,
+		})
 		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacePageActivity, activity.RegisterOptions{
 			Name: temporalapp.CoverageListWorkspacePageActivity,
 		})

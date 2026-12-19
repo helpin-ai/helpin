@@ -168,6 +168,25 @@ func TestJevFollowUpRechecksAfterProvider(t *testing.T) {
 	}
 }
 
+func TestJevHandoffBudgetRetainsCompleteHistory(t *testing.T) {
+	svc, db, _, _, _ := setupFollowUpTest(t)
+	provider := &lifecycleJev{choice: "action_unavailable", probability: .99}
+	jev := attachLifecycleJev(t, db, svc.chat, provider)
+	conv := readControlConversation(t, db)
+	msg := model.SupportMessage{ID: "source", WorkspaceID: "ws", ConversationID: "conv", SenderType: "customer", MessageType: "reply", Content: "Still waiting", CreatedAt: time.Now()}
+	old := model.SupportMessage{ID: "old", WorkspaceID: "ws", ConversationID: "conv", SenderType: "ai", MessageType: "reply", Content: "I will investigate " + strings.Repeat("abc", 12_000)}
+	evaluate := func() (string, error) {
+		return jev.classifyHandoff(t.Context(), conv, &msg, []model.SupportMessage{old, msg})
+	}
+	if got, err := evaluate(); err != nil || got != "action_unavailable" || provider.calls != 1 || !strings.Contains(provider.states[0], old.Content) {
+		t.Fatalf("missing complete history: %q, %v", got, err)
+	}
+	old.Content += strings.Repeat("abc", 4_000)
+	if got, err := evaluate(); err != nil || got != "" || provider.calls != 1 {
+		t.Fatalf("oversized history should fall back: %q, %v", got, err)
+	}
+}
+
 func TestJevLifecycleContext(t *testing.T) {
 	now := time.Now()
 	msg := model.SupportMessage{ID: "source", WorkspaceID: "ws", ConversationID: "conv", SenderType: "customer", MessageType: "reply", Content: "Still broken", CreatedAt: now, SenderDisplayName: strPtr("PRIVATE NAME"), Metadata: `{"secret":"PRIVATE METADATA"}`}
@@ -184,7 +203,7 @@ func TestJevLifecycleContext(t *testing.T) {
 		change func([]model.SupportMessage) []model.SupportMessage
 	}{
 		{"oversized earlier obligation", func(h []model.SupportMessage) []model.SupportMessage {
-			h[0].Content = strings.Repeat("x", 16000)
+			h[0].Content = strings.Repeat("x", 100_000)
 			return h
 		}},
 		{"empty latest message", func(h []model.SupportMessage) []model.SupportMessage { h[2].Content = ""; return h }},

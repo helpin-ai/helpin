@@ -243,9 +243,10 @@ func TestSupportCoverageDailyAnalyzer_AnalyzeConversationParsesGapTypes(t *testi
 			}
 			// OpenRouter routes drop a non-strict schema, so the model would
 			// guess field names and fail the contract on every retry.
-			if !req.JSONSchemaStrict || string(req.ProviderOptions) != coverageStrictSchemaProviderOptions {
+			if !req.JSONSchemaStrict || req.Model != improvementFlash {
 				t.Fatalf("expected a strict schema on schema-enforcing providers: strict=%v options=%s", req.JSONSchemaStrict, req.ProviderOptions)
 			}
+			assertFlashProviderOptions(t, req.ProviderOptions)
 		})
 	}
 }

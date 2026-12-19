@@ -186,9 +186,12 @@ use the existing human approval flow. The seventh `external_send_requested` scor
 is diagnostic only. High hazards escalate routine calls and appear in the approval
 summary. The reviewer does not enforce network isolation or package-name safety.
 
-`AGENT_RUNTIME_TYPESAFE_MODEL` defaults to `jev-latest`, but prompt suppression
-requires the response to match `AGENT_RUNTIME_TYPESAFE_EVALUATED_MODEL` (default
-`jev-1.13.0`). Reevaluate each version before changing that setting. The supplied
+Community Compose requests `jev-1.16.0` by default for optional command review.
+If your existing `.env` sets `AGENT_RUNTIME_TYPESAFE_MODEL=jev-latest`, replace
+the alias with `jev-1.16.0` to pin the same version. Prompt suppression requires
+the response to match `AGENT_RUNTIME_TYPESAFE_EVALUATED_MODEL`, which remains
+`jev-1.13.0` by default. Keep automatic approval disabled until the new model
+passes the runtime's command review evaluations. The supplied
 ad hoc trial reported 22/34 benign approvals and 0/44 false approvals at 0.75/0.25;
 these are not guarantees or fresh measurements. The runtime release suite contains
 39 reconstructed scenarios, each run twice when live evaluation is enabled.

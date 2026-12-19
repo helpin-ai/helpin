@@ -179,8 +179,8 @@ const (
 // Default email handoff messages. Email customers expect a reply later, so the
 // message says who will reply rather than who is online right now.
 const (
-	DefaultEmailHandoffMessage           = "Thanks for getting in touch. I've passed your message to our support team, and someone from the team will reply to this email as soon as they can.\n\nIf there's anything you'd like to add in the meantime, just reply here."
-	DefaultEmailHandoffMessageAfterHours = "Thanks for getting in touch. I've passed your message to our support team.\n\nThe team is away right now and back {next_open}. Someone will reply to this email once they're back.\n\nIf there's anything you'd like to add in the meantime, just reply here."
+	DefaultEmailHandoffMessage           = "We've received your message and passed it along to our support team. A member of our team will reply to this email as soon as possible."
+	DefaultEmailHandoffMessageAfterHours = "Our support team has received your message. We'll reply to this email after we reopen {next_open}."
 )
 
 const (

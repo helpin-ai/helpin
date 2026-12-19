@@ -18,14 +18,15 @@ const defaultAICompletionServiceTier = "standard"
 // Version the operations independently of the broad coverage and Docs
 // defaults. A provider failure must not silently change the model under test.
 const (
-	improvementAnalyze    = aiusage.ImprovementAnalyze
-	improvementRefine     = aiusage.ImprovementRefine
-	improvementMatch      = aiusage.ImprovementMatch
-	improvementAdjudicate = aiusage.ImprovementAdjudicate
-	improvementPropose    = aiusage.ImprovementPropose
-	improvementEnrich     = aiusage.ImprovementEnrich
-	improvementFlash      = aimodel.DeepSeekFlash1214Nitro
-	improvementSol        = "openai/gpt-6.2-sol"
+	improvementAnalyze         = aiusage.ImprovementAnalyze
+	improvementAnalyzeFallback = aiusage.ImprovementAnalyzeFallback
+	improvementRefine          = aiusage.ImprovementRefine
+	improvementMatch           = aiusage.ImprovementMatch
+	improvementAdjudicate      = aiusage.ImprovementAdjudicate
+	improvementPropose         = aiusage.ImprovementPropose
+	improvementEnrich          = aiusage.ImprovementEnrich
+	improvementFlash           = aimodel.DeepSeekFlash1214Nitro
+	improvementSol             = "openai/gpt-6.2-sol"
 )
 
 func improvementPolicy(feature, operation, model string, limit int) AICompletionRoutePolicy {
@@ -120,7 +121,8 @@ func NewAICompletionRouteRegistry(crmConfig CRMCompletionRouteConfig) AICompleti
 		{FeatureKey: BillingFeatureSupportTranslation, Primary: AICompletionRoute{Provider: "openrouter", Model: "openai/gpt-oss-120b", OpenRouterProvider: "cerebras/fp16", ServiceTier: defaultAICompletionServiceTier}, Fallbacks: []AICompletionRoute{openRouterDeepSeekTranslationRoute}, MaximumOutputTokens: 4000},
 		common(BillingFeatureAIRouting, 400),
 		common(BillingFeatureCoverageGapAnalysis, 4000),
-		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAnalyze, improvementFlash, 4000),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAnalyze, improvementFlash, coverageAnalyzeMaxTokens),
+		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAnalyzeFallback, openRouterLunaRoute.Model, coverageAnalyzeMaxTokens),
 		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementRefine, improvementFlash, 3000),
 		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementMatch, improvementFlash, improvementOutputLimit(improvementMatch, improvement.Limit)),
 		improvementPolicy(BillingFeatureCoverageGapAnalysis, improvementAdjudicate, improvementSol, improvementOutputLimit(improvementAdjudicate, improvement.Limit)),

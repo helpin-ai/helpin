@@ -58,7 +58,7 @@ func TestIconSuggestionFallbacks(t *testing.T) {
 
 func TestIconSuggestionPolicySupported(t *testing.T) {
 	svc, provider, usage, _ := setupJevDecisionTest(t, "primary")
-	_, err := NewJevDecisionService(provider, svc.store, usage, map[string]decision.Policy{JevIconSelection: {Mode: "primary", Threshold: .95, DailyLimit: 10}}, nil)
+	_, err := NewJevDecisionService(provider, svc.store, usage, map[string]decision.Policy{JevIconSelection: {Mode: "primary", Threshold: .95, DailyLimit: 10}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

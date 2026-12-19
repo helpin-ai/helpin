@@ -82,6 +82,57 @@ execution_enabled boolean NOT NULL DEFAULT false,
 	}
 }
 
+func TestPublicShareSourceFailedChatAndRetry(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:failed_chat_%d?mode=memory&cache=shared", time.Now().UnixNano())), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		`CREATE TABLE workspaces (id TEXT PRIMARY KEY, slug TEXT)`,
+		`CREATE TABLE dock_chats (id TEXT PRIMARY KEY, workspace_id TEXT, user_id TEXT, active_run_id TEXT)`,
+		`CREATE TABLE agent_runs (id TEXT PRIMARY KEY, workspace_id TEXT, status TEXT, error_message TEXT, created_at DATETIME)`,
+		`CREATE TABLE agent_run_messages (id TEXT PRIMARY KEY, workspace_id TEXT, run_id TEXT, dock_chat_id TEXT, dock_chat_sequence INTEGER, client_message_id TEXT, delivery_status TEXT, role TEXT, content TEXT, message_type TEXT)`,
+		`INSERT INTO workspaces VALUES ('ws','demo')`,
+		`INSERT INTO dock_chats VALUES ('chat','ws','user','current')`,
+		`INSERT INTO agent_runs VALUES ('current','ws','failed','private diagnostic',CURRENT_TIMESTAMP)`,
+		`INSERT INTO agent_run_messages VALUES ('message','ws','current','chat',1,'ea41483d-1741-40f7-ab6f-4bb88cfd37b1','sent','user','Show changes','prompt')`,
+	} {
+		if err := db.Exec(query).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	dock := &DockChatService{
+		chatRepo: repository.NewDockChatRepository(db), runRepo: repository.NewAgentRunRepository(db),
+		runMessageRepo: repository.NewAgentRunMessageRepository(db),
+	}
+	source := NewPublicShareSource(dock, nil, dock.chatRepo, dock.runMessageRepo, repository.NewWorkspaceRepository(db))
+	shared, err := source.PublicDockChat(ctx, "ws", "chat")
+	if err != nil || !shared.LastRunFailed || len(shared.Messages) != 1 {
+		t.Fatalf("shared chat: %#v %v", shared, err)
+	}
+	encoded, err := json.Marshal(shared)
+	if err != nil || strings.Contains(string(encoded), "private diagnostic") || strings.Contains(string(encoded), "current") {
+		t.Fatalf("public failure leaked run details: %s %v", encoded, err)
+	}
+	req := model.SendDockChatMessageRequest{Content: "Show changes", RetryOfRunID: "previous"}
+	if _, err := dock.sendMessageLocked(ctx, "ws", "user", "chat", req, nil); err == nil || !strings.Contains(err.Error(), "moved on") {
+		t.Fatalf("stale retry: %v", err)
+	}
+	req.ClientMessageID = "ea41483d-1741-40f7-ab6f-4bb88cfd37b1"
+	detail, err := dock.sendMessageLocked(ctx, "ws", "user", "chat", req, nil)
+	if err != nil || detail.AcceptedMessage == nil || detail.AcceptedMessage.ID != "message" {
+		t.Fatalf("lost acknowledgement: %#v %v", detail, err)
+	}
+	if err := db.Exec("UPDATE agent_runs SET status='completed'").Error; err != nil {
+		t.Fatal(err)
+	}
+	shared, err = source.PublicDockChat(ctx, "ws", "chat")
+	if err != nil || shared.LastRunFailed {
+		t.Fatalf("stale public failure: %#v %v", shared, err)
+	}
+}
+
 func TestPublicDockMessagesExcludeInternalData(t *testing.T) {
 	actor := "private-user"
 	messages := []model.AgentRunMessage{

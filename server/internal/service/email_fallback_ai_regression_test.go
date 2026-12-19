@@ -104,17 +104,21 @@ func TestFollowUpEmailUsesActualWorkspaceDisplayName(t *testing.T) {
 		{"first followup", `{"ai_reply_kind":"inactivity_follow_up"}`, "Acme Support"},
 		{"second followup", `{"ai_reply_kind":"inactivity_follow_up","follow_up_number":2}`, "Acme Support"},
 		{"ordinary reply", `{}`, "Helpin AI - Configured Brand"},
+		{"handoff", `{"ai_reply_kind":"handoff_acknowledgment","delivery_mode":"email_only"}`, "Acme Support"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			settings := model.DefaultSupportInboxSettings()
 			settings.EmailFallbackEnabled = true
 			settings.EmailFallbackFromName = "Configured Brand"
-			env := setupEmailFallbackInboundTestEnv(t, settings)
+			env := setupEmailFallbackTestEnvWithRedis(t, settings, tt.name == "handoff")
 			conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Status: "open", CustomerEmail: strPtr("customer@example.com")}
 			if err := env.convRepo.Create(context.Background(), conv); err != nil {
 				t.Fatal(err)
 			}
 			msg := &model.SupportMessage{WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "ai", SenderDisplayName: strPtr("Helpin AI"), MessageType: "reply", Content: "Do you still need help?", Metadata: tt.metadata}
+			if tt.name == "handoff" {
+				msg.Content = composeHandoffEmail("", model.DefaultEmailHandoffMessage)
+			}
 			if err := env.messageRepo.Create(context.Background(), msg); err != nil {
 				t.Fatal(err)
 			}
@@ -144,6 +148,21 @@ func TestFollowUpEmailUsesActualWorkspaceDisplayName(t *testing.T) {
 			}
 			if captured.From != tt.want+" <noreply+conv-"+conv.ID+"@example.com>" {
 				t.Fatalf("From = %q", captured.From)
+			}
+			if tt.name == "handoff" {
+				for _, body := range []string{captured.HtmlBody, captured.TextBody} {
+					if strings.Count(body, "Sent automatically via ") != 1 || strings.Contains(body, "Powered by") || strings.Contains(body, "Helpin AI via") || strings.Contains(body, "Prefer a person") {
+						t.Fatalf("unexpected handoff credit: %q", body)
+					}
+				}
+				if !strings.Contains(captured.HtmlBody, "Best regards,<br>Acme Support</p>") || !strings.Contains(captured.TextBody, "Best regards,\nAcme Support\n\nSent automatically via Helpin AI") {
+					t.Fatalf("handoff signature: %s / %s", captured.HtmlBody, captured.TextBody)
+				}
+				if !strings.Contains(captured.HtmlBody, `href="https://helpin.ai/?utm_source=acme-11111111&amp;utm_medium=email`) || !strings.Contains(captured.TextBody, buildHelpinEmailAttributionURL("Acme", conv.WorkspaceID)) {
+					t.Fatalf("missing handoff link: %s / %s", captured.HtmlBody, captured.TextBody)
+				}
+			} else if !strings.Contains(captured.TextBody, "Helpin AI via Configured Brand") || !strings.Contains(captured.TextBody, "Powered by Helpin AI") {
+				t.Fatalf("ordinary footer changed: %q", captured.TextBody)
 			}
 			if !strings.Contains(captured.ReplyTo, "conv-"+conv.ID+"@replies.helpin.ai") {
 				t.Fatalf("Reply-To = %q", captured.ReplyTo)

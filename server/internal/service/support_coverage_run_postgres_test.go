@@ -28,7 +28,7 @@ import (
 type conversationScriptedLLM struct {
 	mu      sync.Mutex
 	failing map[string]bool
-	calls   int
+	models  []string
 }
 
 func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -43,7 +43,7 @@ func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.Ch
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls++
+	f.models = append(f.models, req.Model)
 	if f.failing[input.ConversationID] {
 		return &llm.ChatResponse{Content: ""}, nil
 	}
@@ -224,18 +224,18 @@ func TestCoverageRetriesPostgresBoundedAcrossOverlappingWindows(t *testing.T) {
 		SetEmbeddingProvider(fixedCoverageEmbeddings{}, "").
 		SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db))
 	svc := NewSupportCoverageV2Service(repo)
+	wantModels := []string{improvementFlash, improvementFlash, "openai/gpt-6-luna"}
 	for step, budget := range []int{1, 1, 2, 3, 3} {
 		if step == 2 || step == 3 {
 			if err := db.Exec("UPDATE coverage_analysis_attempts SET retry_at = ? WHERE workspace_id = ?", now.Add(-time.Minute), ws).Error; err != nil {
 				t.Fatal(err)
 			}
 		}
-		previous := provider.calls
 		if err := analyzer.RunWorkspaceDailyAnalysis(ctx, ws, now.Add(-24*time.Hour), now.Add(time.Duration(step)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		if (step == 1 || step == 4) && provider.calls != previous {
-			t.Fatalf("run %d called the model during backoff or after exhaustion", step)
+		if !slices.Equal(provider.models, wantModels[:budget]) {
+			t.Fatalf("run %d used %v, want %v", step, provider.models, wantModels[:budget])
 		}
 		health, err := svc.PipelineHealth(ctx, ws)
 		if err != nil {

@@ -25,6 +25,7 @@ Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn
 Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
 
 const mocks = vi.hoisted(() => ({
+  useWorkspaceAccess: vi.fn(),
   useAskAgentDefaults: vi.fn(),
   useDockPins: vi.fn(),
   aiPicker: vi.fn(() => null),
@@ -70,7 +71,14 @@ const mocks = vi.hoisted(() => ({
 // focused on transcript, message correlation, and composer behavior.
 vi.mock('@/components/agents/AIConnectionPicker', () => ({ AIConnectionPicker: mocks.aiPicker }));
 vi.mock('@/hooks/queries/useAskAgentDefaults', () => ({ useAskAgentDefaults: mocks.useAskAgentDefaults }));
+vi.mock('@/hooks/queries/useSession', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/hooks/queries/useSession')>(),
+  useWorkspaceAccess: mocks.useWorkspaceAccess,
+}));
 vi.mock('@/hooks/queries/useAIProfiles', () => ({ useAIProfiles: () => ({ data: [] }) }));
+vi.mock('@/hooks/useWorkspaceMembers', () => ({
+  useWorkspaceMembers: () => ({ members: [], loading: false }),
+}));
 // Voice capture is covered by the provider-backed DockInput voice tests.
 vi.mock('@/hooks/useVoiceComposer', () => ({
   useVoiceComposer: () => ({ busy: false, microphone: null, feedback: null, cancel: vi.fn() }),
@@ -199,6 +207,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  mocks.useWorkspaceAccess.mockReturnValue({ data: { modules: ['agents'], permissions: ['settings.read', 'settings.manage'] } });
   mocks.chatRunSteering.mockReset().mockResolvedValue({ data: [], error: null });
   mocks.steerChatRun.mockReset().mockImplementation(async (_ws, _chat, _run, command) => ({ data: { ...command, revision: 1, state: 'accepted' }, error: null }));
   mocks.useDockPins.mockReturnValue({ chats: [], runs: [], loading: false, pending: false, unavailable: false, togglePin: vi.fn(), removeArchivedChat: vi.fn() });
@@ -207,6 +216,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   localStorage.clear();
+  sessionStorage.removeItem('helpin:agent-dock-drafts:ws-1');
   localStorage.setItem('helpin:agent-dock-selection:ws-1', JSON.stringify({ tab: 'chats', chatId: 'chat-1' }));
   useDockStore.setState({ transcriptView: 'timeline', collapsed: false, view: 'chat', tab: 'chats', workspaceId: null, activeChatId: null, activeRunId: null, chats: [], transcripts: {}, drafts: {}, lastAttentionIds: [] });
   useWorkspaceStore.setState({
@@ -416,6 +426,94 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
 }
 
 describe('AskAgentsDock', () => {
+  it('explains a denied connection and retries the delivered question without sending the current draft', async () => {
+    useWorkspaceStore.setState({ currentWorkspace: { id: 'ws-1', slug: 'acme' } as never });
+    const run = { ...DOCK_RUN.run, status: 'failed' as const, pause_reason: 'none' as const,
+      error_message: 'connect MCP server "logs": calling "initialize": Forbidden https://private.invalid' };
+    const prompt = {
+      id: 'question', role: 'user', actor_user_id: 'user-1', client_message_id: 'original', delivery_status: 'sent',
+      workspace_id: 'ws-1', run_id: run.id, dock_chat_id: CHAT.id, created_at: CHAT.created_at,
+      content: 'List merged PRs\n\n<page_context>{"entity_type":"task","entity_id":"t1"}</page_context>',
+      message_type: 'prompt', sequence_no: 1, dock_chat_sequence: 1,
+    };
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ run }), error: null });
+    mocks.listMessages.mockResolvedValue({ data: { next_before: null, messages: [prompt] }, error: null });
+    await renderDock();
+    await waitForText('The logs connection denied access');
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).not.toContain('private.invalid');
+    expect(alert.querySelector('a')?.getAttribute('href')).toBe('/w/acme/settings/external-tools?tab=mcp');
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    await act(async () => setTextareaValue(dockTextarea(), 'My next question'));
+    const next = chatDetail({ run: { ...run, id: 'next', status: 'running' } });
+    mocks.getChat.mockResolvedValue({ data: next, error: null });
+    mocks.sendMessage.mockResolvedValue({ data: next, error: null });
+    await act(async () => alert.querySelector('button')!.click());
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    const [workspaceId, chatId, request] = mocks.sendMessage.mock.calls[0];
+    expect([workspaceId, chatId]).toEqual(['ws-1', 'chat-1']);
+    expect(request).toMatchObject({
+      retry_of_run_id: run.id, content: 'List merged PRs', page_context: { entity_type: 'task', entity_id: 't1' },
+    });
+    expect(request.client_message_id).toBeTruthy();
+    expect(request.client_message_id).not.toBe('original');
+    expect(dockTextarea().value).toBe('My next question');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('replaces live progress with a failure and recovers a delayed delivery acknowledgement', async () => {
+    const run = { ...DOCK_RUN.run, status: 'running' as const, pause_reason: 'none' as const };
+    const prompt = {
+      id: 'question', role: 'user', actor_user_id: 'user-1', delivery_status: 'pending', run_id: run.id,
+      content: 'Find recent changes', message_type: 'prompt', sequence_no: 1, dock_chat_sequence: 1, created_at: CHAT.created_at,
+    };
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ run }), error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [prompt] }, error: null });
+    await renderDock();
+    await waitForText('Find recent changes');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ run: { ...run, status: 'failed', error_message: 'context deadline exceeded' } }), error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [{ ...prompt, delivery_status: 'sent' }] }, error: null });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('agent_run-updated', { detail: { entity_id: run.id } }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    await waitForCondition(() => !!document.querySelector('[role="alert"] button'), 'Retry did not appear');
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('The request timed out');
+    expect(document.querySelector('[data-agent-live-status-region]')).toBeNull();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows a private failure without exposing the diagnostic or replaying another person’s prompt', async () => {
+    const run = { ...DOCK_RUN.run, status: 'failed' as const, error_message: 'unknown failure with private diagnostic' };
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ run }), error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [{
+      id: 'question', role: 'user', actor_user_id: 'user-2', delivery_status: 'sent', run_id: run.id, content: 'What changed?',
+      message_type: 'prompt', sequence_no: 1, dock_chat_sequence: 1, created_at: CHAT.created_at,
+    }] }, error: null });
+    await renderDock();
+    await waitForText('The agent stopped before answering');
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).not.toContain('private diagnostic');
+    expect(alert.textContent).toContain('Try sending your message again');
+    expect(alert.querySelector('button')).toBeNull();
+  });
+
+  it('shows skipped tools without calling a successful answer a failure or linking restricted settings', async () => {
+    useWorkspaceStore.setState({ currentWorkspace: { id: 'ws-1', slug: 'acme' } as never });
+    mocks.useWorkspaceAccess.mockReturnValue({ data: { modules: ['agents'], permissions: ['settings.read'] } });
+    const run = { ...DOCK_RUN.run, status: 'completed' as const, output_summary: {
+      agent_runtime_omitted_mcp_servers: ['calendar'], agent_runtime_unavailable_mcp_servers: ['logs', 'calendar', 'https://private.invalid'],
+    } };
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ run }), error: null });
+    await renderDock();
+    await waitForText('Ask a workspace admin to check the connection');
+    expect(document.body.textContent).toContain('The agent couldn’t use calendar, logs.');
+    expect(document.body.textContent).not.toContain('private.invalid');
+    expect(document.body.textContent).not.toContain('Review connection');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('shows a private Slack chat with its source, parent quote, and normal timeline', async () => {
     const permalink = 'https://example.slack.com/archives/C123/p1710000000000001';
     const chat: DockChat = {

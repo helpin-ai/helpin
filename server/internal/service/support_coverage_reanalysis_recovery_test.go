@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -31,10 +33,8 @@ func setupCoverageRecoveryDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestCoverageRunCannotAdvancePastUndurableAttempt(t *testing.T) {
-	db := setupCoverageRecoveryDB(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
+func seedCoverageRecoveryConversation(t *testing.T, db *gorm.DB, now time.Time) model.SupportConversation {
+	t.Helper()
 	at := now.Add(-time.Hour)
 	if err := db.Exec(`INSERT INTO support_conversations VALUES ('one','ws','Contact details','resolved',?,?,?)`, at, at, at).Error; err != nil {
 		t.Fatal(err)
@@ -42,6 +42,169 @@ func TestCoverageRunCannotAdvancePastUndurableAttempt(t *testing.T) {
 	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at) VALUES ('msg','ws','one','customer','reply','How can I change my contact details?',?)`, at).Error; err != nil {
 		t.Fatal(err)
 	}
+	return model.SupportConversation{ID: "one", WorkspaceID: "ws", Status: "resolved", UpdatedAt: at}
+}
+
+func TestCoverageScheduledProviderRecoveryUsesFreshFlashAttempts(t *testing.T) {
+	db := setupCoverageRecoveryDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	conversation := seedCoverageRecoveryConversation(t, db, now)
+	v2 := repository.NewCoverageV2Repository(db)
+	audit := &gatewayFakeAudit{}
+	base := &scriptedAICompletionProvider{errors: map[string]error{
+		improvementFlash: &llm.ProviderError{Provider: "openrouter", StatusCode: 503},
+	}}
+	completion := NewAICompletionService(base, NewCommunityAIUsage(&recordingCommunityUsage{}),
+		DefaultAICompletionRouteRegistry()).SetGovernance(aipolicy.DefaultRegistry(), audit)
+	analyzer := NewSupportCoverageDailyAnalyzer(completion, "", "").
+		SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repository.NewSupportCoverageAnalysisRepository(db)).
+		SetCoverageV2Repository(v2).
+		SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db))
+	if err := analyzer.RunWorkspaceDailyAnalysis(ctx, "ws", now.Add(-12*time.Hour), now); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := v2.ListFailedAttempts(ctx, "ws", 5)
+	if err != nil || len(failed) != 1 || failed[0].Status != model.CoverageAttemptRetryable ||
+		failed[0].FailureClass != model.CoverageFailureLLMProvider || failed[0].RetryBudgetUsed != 1 {
+		t.Fatalf("want one retryable provider failure, got %+v, %v", failed, err)
+	}
+	base.errors = nil
+	base.responses = map[string]*llm.ChatResponse{
+		improvementFlash: {Content: `{"conversation_type":"support_query","has_gap":false}`},
+	}
+	due := now.Add(5 * time.Minute)
+	claimed, err := v2.ClaimAttemptsForWorkspace(ctx, "ws", "next-worker", due, 15*time.Minute, 1)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claiming the due retry: %+v %v", claimed, err)
+	}
+	batch := claimed[0].BatchID
+	if _, err := analyzer.runConversationCoverageAnalysis(ctx, "ws", batch, batch, conversation, &claimed[0], due); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err = v2.ListFailedAttempts(ctx, "ws", 5); err != nil || len(failed) != 0 {
+		t.Fatalf("recovered conversation still marked failed: %+v, %v", failed, err)
+	}
+	if len(audit.started) != 2 || audit.started[0].Model != improvementFlash ||
+		audit.started[1].Model != improvementFlash || audit.started[0].IdempotencyKey == audit.started[1].IdempotencyKey {
+		t.Fatal("a scheduled retry must have its own Flash usage and audit record")
+	}
+}
+
+func TestCoverageScheduledLunaFallback(t *testing.T) {
+	const luna = "openai/gpt-6-luna"
+	const valid = `{"conversation_type":"support_query","has_gap":false}`
+	for _, tt := range []struct {
+		name        string
+		rescan      bool
+		changeText  bool
+		replay      bool
+		malformed   bool
+		secondError error
+		lastModel   string
+		lunaReply   string
+		wantFailure bool
+	}{
+		{name: "another worker claims the retry", lastModel: luna, lunaReply: valid},
+		{name: "overlapping scan takes the final lease", rescan: true, lastModel: luna, lunaReply: valid},
+		{name: "invalid replies get a single Flash repair", malformed: true, lastModel: luna, lunaReply: valid},
+		{name: "a billing failure breaks the sequence", secondError: &llm.ProviderError{StatusCode: 402, Err: llm.ErrInsufficientCredits}, lastModel: improvementFlash},
+		{name: "manual replay resets the sequence", replay: true, lastModel: improvementFlash},
+		{name: "new evidence starts on Flash", changeText: true, lastModel: improvementFlash},
+		{name: "bad Luna output exhausts the existing budget", lastModel: luna, lunaReply: "{}", wantFailure: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupCoverageRecoveryDB(t)
+			ctx := context.Background()
+			now := time.Now().UTC()
+			conversation := seedCoverageRecoveryConversation(t, db, now)
+			v2 := repository.NewCoverageV2Repository(db)
+			base := &scriptedAICompletionProvider{errors: map[string]error{
+				improvementFlash: &llm.ProviderError{Provider: "openrouter", StatusCode: 503},
+			}}
+			if tt.malformed {
+				base.errors = nil
+				base.responses = map[string]*llm.ChatResponse{improvementFlash: {Content: "{}"}}
+			}
+			audit := &gatewayFakeAudit{}
+			newWorker := func() *SupportCoverageDailyAnalyzer {
+				completion := NewAICompletionService(base, NewCommunityAIUsage(&recordingCommunityUsage{}),
+					DefaultAICompletionRouteRegistry()).SetGovernance(aipolicy.DefaultRegistry(), audit)
+				return NewSupportCoverageDailyAnalyzer(completion, "", "").
+					SetCoverageRepositories(repository.NewSupportCoverageRepository(db), repository.NewSupportCoverageAnalysisRepository(db)).
+					SetCoverageV2Repository(v2).
+					SetConversationRepositories(repository.NewSupportConversationRepository(db), repository.NewSupportMessageRepository(db))
+			}
+			if err := newWorker().RunWorkspaceDailyAnalysis(ctx, "ws", now.Add(-12*time.Hour), now); err != nil {
+				t.Fatal(err)
+			}
+			due := now.Add(5 * time.Minute)
+			claim := func(owner string) *model.CoverageAnalysisAttempt {
+				t.Helper()
+				claims, err := v2.ClaimAttemptsForWorkspace(ctx, "ws", owner, due, 15*time.Minute, 1)
+				if err != nil || len(claims) != 1 {
+					t.Fatalf("claiming %s: %+v %v", owner, claims, err)
+				}
+				return &claims[0]
+			}
+			retry := claim("retry")
+			batch := retry.BatchID
+			if tt.secondError != nil {
+				base.errors[improvementFlash] = tt.secondError
+			}
+			if _, err := newWorker().runConversationCoverageAnalysis(ctx, "ws", batch, batch, conversation, retry, due); err == nil {
+				t.Fatal("expected a failed Flash retry")
+			}
+			if len(base.requests) != 2 || strings.Contains(base.requests[1].SystemPrompt, "Your previous answer was incomplete") != tt.malformed {
+				t.Fatal("only a malformed response should trigger a corrective prompt on the next lease")
+			}
+			if tt.replay {
+				if err := v2.ReplayAttempt(ctx, "ws", retry.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.changeText {
+				if err := db.Exec("UPDATE support_messages SET content = ? WHERE id = 'msg'", "How can I change my invoice address?").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			base.errors = nil
+			base.responses = map[string]*llm.ChatResponse{
+				luna: {Content: tt.lunaReply}, improvementFlash: {Content: valid},
+			}
+			var last *model.CoverageAnalysisAttempt
+			if !tt.rescan {
+				last = claim("final")
+			}
+			_, err := newWorker().runConversationCoverageAnalysis(ctx, "ws", batch, batch, conversation, last, due)
+			if (err != nil) != tt.wantFailure {
+				t.Fatalf("final attempt: %v", err)
+			}
+			if len(audit.started) != 3 || audit.started[0].Model != improvementFlash ||
+				audit.started[1].Model != improvementFlash || audit.started[2].Model != tt.lastModel {
+				t.Fatalf("unexpected sequence of model calls: %+v", audit.started)
+			}
+			failed, err := v2.ListFailedAttempts(ctx, "ws", 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantFailure {
+				if len(failed) != 1 || failed[0].Status != model.CoverageAttemptDeadLetter ||
+					failed[0].RetryBudgetUsed != 3 || failed[0].FailureClass != model.CoverageFailureLLMContract {
+					t.Fatalf("expected a terminal contract failure: %+v", failed)
+				}
+			} else if len(failed) != 0 {
+				t.Fatalf("successful recovery still marked unhealthy: %+v", failed)
+			}
+		})
+	}
+}
+
+func TestCoverageRunCannotAdvancePastUndurableAttempt(t *testing.T) {
+	db := setupCoverageRecoveryDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	seedCoverageRecoveryConversation(t, db, now)
 	if err := db.Exec(`CREATE TRIGGER reject_attempt BEFORE INSERT ON coverage_analysis_attempts BEGIN SELECT RAISE(FAIL, 'storage unavailable'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +230,9 @@ func TestCoverageRunCannotAdvancePastUndurableAttempt(t *testing.T) {
 	}
 	if err := run(); err != nil || len(provider.requests) != 1 {
 		t.Fatalf("recovered window: %v, calls=%d", err, len(provider.requests))
+	}
+	if got := provider.requests[0].Model; got != improvementFlash {
+		t.Fatalf("scheduled analysis used %q, want Flash", got)
 	}
 	if cursor, err := repo.LastSuccessfulCursor(ctx, "ws", coverageAnalyzerVersion); err != nil || cursor == nil || !cursor.Equal(now.Add(-coverageAnalysisSettleDelay)) {
 		t.Fatalf("recovered cursor: %v, %v", cursor, err)
@@ -141,6 +307,9 @@ func TestCoverageReanalysisRecoversTerminalFailureOutsideTheWindow(t *testing.T)
 	}
 	if len(provider.requests) != 1 {
 		t.Fatalf("model calls = %d, want one fresh reassessment", len(provider.requests))
+	}
+	if got := provider.requests[0].Model; got != improvementFlash {
+		t.Fatalf("manual reanalysis used %q, want Flash", got)
 	}
 	var recovered model.SupportCoverageConversationAnalysis
 	if err := db.Where("conversation_id = ?", "c-1").First(&recovered).Error; err != nil {

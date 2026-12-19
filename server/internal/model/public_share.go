@@ -39,10 +39,11 @@ type PublicSharedMessage struct {
 
 // PublicSharedDockChat is the live, public projection of an Ask chat.
 type PublicSharedDockChat struct {
-	Title     string                `json:"title"`
-	OpenPath  string                `json:"open_path,omitempty"`
-	Messages  []PublicSharedMessage `json:"messages"`
-	UpdatedAt time.Time             `json:"updated_at"`
+	LastRunFailed bool                  `json:"last_run_failed,omitempty"`
+	Title         string                `json:"title"`
+	OpenPath      string                `json:"open_path,omitempty"`
+	Messages      []PublicSharedMessage `json:"messages"`
+	UpdatedAt     time.Time             `json:"updated_at"`
 }
 
 // PublicSharedAgentRun is the live, public projection of an agent run.

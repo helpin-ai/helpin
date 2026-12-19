@@ -42,6 +42,15 @@ it('renders a shared Ask conversation as a read-only transcript', async () => {
 });
 
 
+it('explains a failed last request without exposing controls to shared viewers', async () => {
+  await act(async () => root.render(<PublicSharedContent resource={{
+    resource_type: 'dock_chat',
+    dock_chat: { title: 'Help', last_run_failed: true, updated_at: '2026-08-18T00:00:00Z', messages: [] },
+  }} />));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('couldn’t complete the last request');
+  expect(container.querySelector('a,button')).toBeNull();
+});
+
 it('puts Open in Helpin after Sign in in the header, without repeating it by the title', async () => {
   useAuthStore.setState({ user: { id: 'viewer' } as never });
   vi.spyOn(workspacesService, 'getBySlug').mockResolvedValue({ data: { id: 'ws-1' } as never, error: null });

@@ -248,7 +248,7 @@ func (r *SupportCoverageAnalysisRepository) SetConversationAnalysisGap(ctx conte
 // attached. A conversation may have become spam or merged since extraction.
 func (r *SupportCoverageAnalysisRepository) unmaterializedGapAnalyses(ctx context.Context, minConfidence float64) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.SupportCoverageConversationAnalysis{}).
-		Where("has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ?",
+		Where("has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ? AND analyzer_version NOT LIKE '%:before:%'",
 			true, model.SupportCoverageConversationAnalysisStatusAnalyzed, minConfidence)
 	if r.db.Dialector.Name() == "postgres" {
 		sources := r.db.WithContext(ctx).Table("support_conversations sc").Select("1").

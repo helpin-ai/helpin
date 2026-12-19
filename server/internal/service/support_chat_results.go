@@ -194,24 +194,12 @@ func (s *SupportChatService) drainDeferredMessages(ctx context.Context, run *mod
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	rows = s.filterChatDeferredMessages(ctx, rows)
-	if len(rows) == 0 {
+	turn, rows, err := s.deferredChatTurn(ctx, rows)
+	if err != nil {
+		slog.WarnContext(ctx, "support chat: load deferred turn failed", "error", err, "conversation_id", conversationID)
 		return
 	}
-	contents := make([]string, 0, len(rows))
-	for _, row := range rows {
-		message, msgErr := s.messageRepo.GetByID(ctx, row.SourceMessageID)
-		if msgErr != nil || message == nil {
-			continue
-		}
-		if content := strings.TrimSpace(message.Content); content != "" {
-			contents = append(contents, content)
-		}
-	}
-	if len(contents) == 0 {
-		for _, row := range rows {
-			_ = s.processingRepo.MarkCompleted(ctx, row.ID, nil, 0)
-		}
+	if len(rows) == 0 {
 		return
 	}
 	// The newest row becomes the turn being settled; older ones are folded in.
@@ -222,11 +210,7 @@ func (s *SupportChatService) drainDeferredMessages(ctx context.Context, run *mod
 		slog.WarnContext(ctx, "support chat: reclaim deferred row failed", "error", err, "conversation_id", conversationID)
 	}
 
-	composed := contents[0]
-	if len(contents) > 1 {
-		composed = "The visitor sent several messages:\n- " + strings.Join(contents, "\n- ")
-	}
-	if _, err := s.agentService.SendRunMessage(ctx, run.WorkspaceID, run.ID, "", model.SendAgentRunMessageRequest{Content: composed}); err != nil {
+	if _, err := s.agentService.SendRunMessage(ctx, run.WorkspaceID, run.ID, "", model.SendAgentRunMessageRequest{Content: turn.resumeContent()}); err != nil {
 		slog.WarnContext(ctx, "support chat: coalesced resume failed", "error", err, "conversation_id", conversationID)
 		// Re-park so the sweep retries.
 		_ = s.processingRepo.MarkDeferred(ctx, rows[len(rows)-1].ID)
@@ -327,28 +311,16 @@ func (s *SupportChatService) reviveDeferredConversation(ctx context.Context, con
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	rows = s.filterChatDeferredMessages(ctx, rows)
+	turn, rows, err := s.deferredChatTurn(ctx, rows)
+	if err != nil {
+		slog.WarnContext(ctx, "support chat: load deferred successor failed", "error", err, "conversation_id", conv.ID)
+		return
+	}
 	if len(rows) == 0 {
 		return
 	}
-	contents := make([]string, 0, len(rows))
-	for _, row := range rows {
-		message, msgErr := s.messageRepo.GetByID(ctx, row.SourceMessageID)
-		if msgErr != nil || message == nil {
-			continue
-		}
-		if content := strings.TrimSpace(message.Content); content != "" {
-			contents = append(contents, content)
-		}
-	}
-	for _, row := range rows[:max(len(rows)-1, 0)] {
+	for _, row := range rows[:len(rows)-1] {
 		_ = s.processingRepo.MarkCompleted(ctx, row.ID, nil, 0)
-	}
-	if len(contents) == 0 {
-		if len(rows) > 0 {
-			_ = s.processingRepo.MarkCompleted(ctx, rows[len(rows)-1].ID, nil, 0)
-		}
-		return
 	}
 	_ = s.processingRepo.MarkProcessing(ctx, rows[len(rows)-1].ID)
 
@@ -365,11 +337,7 @@ func (s *SupportChatService) reviveDeferredConversation(ctx context.Context, con
 	if err != nil || agent == nil {
 		return
 	}
-	composed := contents[0]
-	if len(contents) > 1 {
-		composed = "The visitor sent several messages:\n- " + strings.Join(contents, "\n- ")
-	}
-	if err := s.startSupportChatRun(ctx, conv, agent, composed, previousRun, nil); err != nil {
+	if err := s.startSupportChatRun(ctx, conv, agent, turn, previousRun, nil); err != nil {
 		slog.WarnContext(ctx, "support chat: revive successor failed", "error", err, "conversation_id", conv.ID)
 		_ = s.processingRepo.MarkDeferred(ctx, rows[len(rows)-1].ID)
 	}
@@ -417,27 +385,56 @@ func (s *SupportChatService) StartSupportChatSweep(ctx context.Context, interval
 	}
 }
 
-func (s *SupportChatService) filterChatDeferredMessages(ctx context.Context, rows []model.AIMessageProcessing) []model.AIMessageProcessing {
-	var eligible []model.AIMessageProcessing
-	for _, row := range rows {
-		message, err := s.messageRepo.GetByID(ctx, row.SourceMessageID)
-		if err != nil {
-			continue
-		}
-		settings, err := s.supportAIService.loadSettings(ctx, row.WorkspaceID)
-		if err != nil {
-			continue
-		}
-		conv, err := s.conversationRepo.GetByID(ctx, row.WorkspaceID, row.ConversationID, "", model.RoleOwner)
-		if err != nil {
-			continue
-		}
-		*settings = effectiveSupportAISettings(*settings, conv)
-		if message == nil || model.SupportAIConversationBlocked(conv) || !model.SupportAIReplyAllowed(*settings, conv, message) {
-			_ = s.processingRepo.MarkCompleted(ctx, row.ID, nil, 0)
-			continue
-		}
-		eligible = append(eligible, row)
+// Deferred inputs are a single new customer turn. Use the same public,
+// merge-aware transcript for their bodies and the preceding history.
+func (s *SupportChatService) deferredChatTurn(ctx context.Context, rows []model.AIMessageProcessing) (supportChatTurn, []model.AIMessageProcessing, error) {
+	if len(rows) == 0 {
+		return supportChatTurn{}, nil, nil
 	}
-	return eligible
+	workspaceID, conversationID := rows[0].WorkspaceID, rows[0].ConversationID
+	settings, err := s.supportAIService.loadSettings(ctx, workspaceID)
+	if err != nil {
+		return supportChatTurn{}, nil, err
+	}
+	conv, err := s.conversationRepo.GetByID(ctx, workspaceID, conversationID, "", model.RoleOwner)
+	if err != nil {
+		return supportChatTurn{}, nil, err
+	}
+	*settings = effectiveSupportAISettings(*settings, conv)
+	history, err := s.messageRepo.ListForSupportAI(ctx, workspaceID, conversationID, false)
+	if err != nil {
+		return supportChatTurn{}, nil, err
+	}
+	indices := make(map[string]int, len(history))
+	for i := range history {
+		indices[history[i].ID] = i
+	}
+	first := len(history)
+	var eligible []model.AIMessageProcessing
+	var current []model.SupportMessage
+	for _, row := range rows {
+		i, visible := indices[row.SourceMessageID]
+		if !visible || model.SupportAIConversationBlocked(conv) || !model.SupportAIReplyAllowed(*settings, conv, &history[i]) {
+			if err := s.processingRepo.MarkCompleted(ctx, row.ID, nil, 0); err != nil {
+				return supportChatTurn{}, nil, err
+			}
+			continue
+		}
+		first = min(first, i)
+		eligible = append(eligible, row)
+		current = append(current, history[i])
+	}
+	if err := s.supportAIService.hydrateSupportMessageAttachments(ctx, current); err != nil {
+		return supportChatTurn{}, nil, err
+	}
+	turn := newSupportChatTurn(history[:first], current...)
+	if turn.content == "" {
+		for _, row := range eligible {
+			if err := s.processingRepo.MarkCompleted(ctx, row.ID, nil, 0); err != nil {
+				return supportChatTurn{}, nil, err
+			}
+		}
+		return supportChatTurn{}, nil, nil
+	}
+	return turn, eligible, nil
 }

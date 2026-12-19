@@ -317,6 +317,14 @@ function ImprovementWorkspace({
             <ImprovementAnalysis
               wsId={wsId}
               userId={access.membership.user_id}
+              canRebuild={
+                access.permissions.includes('support.edit') &&
+                ['admin', 'owner'].includes(access.membership.role)
+              }
+              onRebuilt={() => {
+                onNavigate({})
+                void refresh()
+              }}
             />
           }
         />

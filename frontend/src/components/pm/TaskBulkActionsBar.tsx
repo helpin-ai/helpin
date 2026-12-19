@@ -725,7 +725,7 @@ export function TaskBulkActionsBar({
                     state={state}
                     nameMap={ownerNameMap}
                     member={memberById.get(id)}
-                    onClick={state === 'partial' ? () => promoteOwner(id) : undefined}
+                    onClick={state === 'partial' && memberById.get(id)?.status === 'active' ? () => promoteOwner(id) : undefined}
                     onRemove={() => removeOwnerChip(id, state)}
                   />
                 ))}
@@ -1038,12 +1038,12 @@ function OwnerChip({
   onClick?: () => void;
   onRemove: () => void;
 }) {
-  const name = member?.display_name || member?.email || nameMap.get(memberId) || 'Owner';
+  const name = nameMap.get(memberId) || member?.display_name || member?.email || 'Owner';
   return (
     <span className="group/owner relative inline-flex">
       <button
         type="button"
-        title={state === 'partial' ? `${name} (some tasks) — click to add to all` : name}
+        title={onClick ? `${name} (some tasks) — click to add to all` : name}
         onClick={onClick}
         disabled={!onClick}
         className={cn(
@@ -1055,7 +1055,7 @@ function OwnerChip({
         )}
       >
         <UserAvatar
-          name={name}
+          name={member?.display_name || name}
           avatarUrl={member?.avatar_url}
           avatarStyle={member?.avatar_style}
           avatarSeed={member?.avatar_seed}
@@ -1071,7 +1071,7 @@ function OwnerChip({
           event.stopPropagation();
           onRemove();
         }}
-        className="absolute -top-1 -right-1 hidden h-3.5 w-3.5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm group-hover/owner:flex hover:text-foreground"
+        className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm opacity-0 group-hover/owner:opacity-100 focus-visible:opacity-100 hover:text-foreground"
         aria-label={`Remove ${name}`}
       >
         <Cancel01Icon className="h-2.5 w-2.5" />

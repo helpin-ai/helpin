@@ -77,7 +77,17 @@ func (s *PublicShareSource) PublicDockChat(ctx context.Context, workspaceID, cha
 	if workspace, workspaceErr := s.workspaceRepo.GetByID(ctx, workspaceID); workspaceErr == nil && workspace != nil {
 		openPath = "/w/" + workspace.Slug + "?ask_chat=" + chat.ID
 	}
-	return &model.PublicSharedDockChat{Title: chat.Title, OpenPath: openPath, Messages: publicDockMessages(messages), UpdatedAt: chat.UpdatedAt}, nil
+	// Anonymous readers only need to know why the transcript ends here.
+	chats := []model.DockChat{*chat}
+	if s.dockChatService != nil {
+		if err := s.dockChatService.hydrateActiveRunStatuses(ctx, workspaceID, chats); err != nil {
+			return nil, err
+		}
+	}
+	return &model.PublicSharedDockChat{
+		Title: chat.Title, OpenPath: openPath, Messages: publicDockMessages(messages), UpdatedAt: chat.UpdatedAt,
+		LastRunFailed: chats[0].ActiveRunStatus == model.AgentRunStatusFailed,
+	}, nil
 }
 
 // PublicAgentRun returns the latest authenticated run projection with private fields removed.

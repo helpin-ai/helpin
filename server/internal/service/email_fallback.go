@@ -393,7 +393,7 @@ const (
 const (
 	supportEmailAttachmentMaxFileBytes     = 5 * 1024 * 1024
 	supportEmailAttachmentMaxTotalRawBytes = 7 * 1024 * 1024
-	supportEmailReplyDelimiter             = "-- Please type your reply above this line --"
+	supportEmailReplyDelimiter             = inboundhtml.ReplyDelimiter
 	supportEmailPreviewMaxRunes            = 160
 )
 
@@ -2219,8 +2219,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	var replyMetadata struct {
 		Kind string `json:"ai_reply_kind"`
 	}
-	if json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &replyMetadata) == nil && replyMetadata.Kind == "inactivity_follow_up" && workspace != nil && strings.TrimSpace(workspace.Name) != "" {
-		fromDisplayName = strings.TrimSpace(workspace.Name) + " Support"
+	var handoffName string
+	if json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &replyMetadata) == nil {
+		switch replyMetadata.Kind {
+		case "inactivity_follow_up":
+			if workspace != nil && strings.TrimSpace(workspace.Name) != "" {
+				fromDisplayName = strings.TrimSpace(workspace.Name) + " Support"
+			}
+		case supportReplyKindHandoff:
+			// A batch containing a teammate's message is not an automated receipt.
+			if len(pending) == 1 && pending[0].SenderType == "ai" && pending[0].MessageType == "reply" {
+				if workspace != nil && strings.TrimSpace(workspace.Name) != "" {
+					workspaceName = strings.TrimSpace(workspace.Name)
+				}
+				handoffName = supportHandoffTeamName(workspaceName)
+				fromDisplayName = handoffName
+			}
+		}
 	}
 	from := fmt.Sprintf("%s <%s>", fromDisplayName, fromAddress)
 
@@ -2243,7 +2258,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		headers = append(headers, email.EmailHeader{Name: "Auto-Submitted", Value: "auto-replied"})
 	}
 	replyTo := s.resolveConversationReplyTo(ctx, conv, workspaceName)
-	unsubscribeEmail := s.unsubscribeAddress(conversationID)
 
 	subject, err := s.buildSubject(ctx, conv, pending)
 	if err != nil {
@@ -2272,10 +2286,10 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		return err
 	}
 	teamReplyURL := ""
-	if s.teamReplyLinks != nil && aiOnly && settings.ShowTalkToHuman && !model.SupportAIConversationBlocked(conv) {
+	if handoffName == "" && s.teamReplyLinks != nil && aiOnly && settings.ShowTalkToHuman && !model.SupportAIConversationBlocked(conv) {
 		teamReplyURL = s.teamReplyLinks.TeamReplyURL(conv.WorkspaceID, conv.ID)
 	}
-	htmlBody, textBody := s.renderBodiesWithTeamReply(preparedPending, agentName, workspaceName, chatLink, unsubscribeEmail, teamReplyURL)
+	htmlBody, textBody := s.renderBodiesWithTeamReply(preparedPending, agentName, workspaceName, chatLink, handoffName, teamReplyURL)
 	// The portal link is advisory: signing in claims eligible email conversations
 	// (see CustomerPortalRepository.AssociateVerifiedEmail), so sending never
 	// changes visibility or creates identities for an unverified address.
@@ -2851,8 +2865,19 @@ func (s *EmailFallbackService) buildChatLink(ctx context.Context, conv *model.Su
 	return parsed.String(), nil
 }
 
-func (s *EmailFallbackService) renderBodies(messages []model.SupportMessage, agentName, workspaceName, chatLink, unsubscribeEmail string) (string, string) {
-	return s.renderBodiesWithTeamReply(messages, agentName, workspaceName, chatLink, unsubscribeEmail, "")
+func supportHandoffTeamName(workspaceName string) string {
+	name := strings.Join(strings.Fields(workspaceName), " ")
+	if name == "" {
+		return "Support"
+	}
+	if strings.EqualFold(name, "Support") || strings.HasSuffix(strings.ToLower(name), " support") {
+		return name
+	}
+	return name + " Support"
+}
+
+func (s *EmailFallbackService) renderBodies(messages []model.SupportMessage, agentName, workspaceName, chatLink, _ string) (string, string) {
+	return s.renderBodiesWithTeamReply(messages, agentName, workspaceName, chatLink, "", "")
 }
 
 // supportTeamReplyLinkLead and supportTeamReplyLinkText make up the footer line
@@ -2864,7 +2889,7 @@ const (
 
 // renderBodiesWithTeamReply renders the email; a non-empty teamReplyURL adds
 // the "Ask our team to reply" line under the signature.
-func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.SupportMessage, agentName, workspaceName, chatLink, unsubscribeEmail, teamReplyURL string) (string, string) {
+func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.SupportMessage, agentName, workspaceName, chatLink, handoffName, teamReplyURL string) (string, string) {
 	htmlChunks := make([]string, 0, len(messages))
 	textChunks := make([]string, 0, len(messages))
 	for _, msg := range messages {
@@ -2903,6 +2928,22 @@ func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.Suppor
 		}
 	}
 	attributionURL := buildHelpinEmailAttributionURL(workspaceName, workspaceID)
+	attributionLead := "Powered by "
+	signatureHTML := "<p>--<br>" + html.EscapeString(agentName) + " via " + html.EscapeString(workspaceName) + "</p>"
+	signatureText := "\n\n--\n" + agentName + " via " + workspaceName
+	if handoffName != "" {
+		attributionLead = "Sent automatically via "
+		signatureText = "\n" + handoffName
+		// Keep the translated sign-off and team on adjacent lines. The team
+		// name is plain text, never interpreted as customer-facing Markdown.
+		signatureHTML = "<p>" + html.EscapeString(handoffName) + "</p>"
+		if last := len(htmlChunks) - 1; last >= 0 {
+			if body, ok := strings.CutSuffix(htmlChunks[last], "</p>"); ok {
+				htmlChunks[last] = body
+				signatureHTML = "<br>" + html.EscapeString(handoffName) + "</p>"
+			}
+		}
+	}
 	htmlBody.WriteString(renderSupportEmailHiddenPreheader(messages, workspaceName))
 	htmlBody.WriteString(`<p style="margin:0 0 16px;color:#9ca3af;font-size:12px;line-height:18px;">`)
 	htmlBody.WriteString(html.EscapeString(supportEmailReplyDelimiter))
@@ -2910,11 +2951,7 @@ func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.Suppor
 	for _, chunk := range htmlChunks {
 		htmlBody.WriteString(chunk)
 	}
-	htmlBody.WriteString("<p>--<br>")
-	htmlBody.WriteString(html.EscapeString(agentName))
-	htmlBody.WriteString(" via ")
-	htmlBody.WriteString(html.EscapeString(workspaceName))
-	htmlBody.WriteString("</p>")
+	htmlBody.WriteString(signatureHTML)
 	if teamReplyURL != "" {
 		htmlBody.WriteString(`<p style="color:#6b7280;font-size:13px;line-height:20px;">`)
 		htmlBody.WriteString(html.EscapeString(supportTeamReplyLinkLead))
@@ -2929,22 +2966,20 @@ func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.Suppor
 		htmlBody.WriteString(html.EscapeString(chatLink))
 		htmlBody.WriteString(`">View conversation in browser</a></p>`)
 	}
-	htmlBody.WriteString(`<p style="border-top:1px solid #e5e7eb;margin-top:20px;padding-top:12px;color:#6b7280;font-size:12px;line-height:18px;">Powered by <a href="`)
+	htmlBody.WriteString(`<p style="border-top:1px solid #e5e7eb;margin-top:20px;padding-top:12px;color:#6b7280;font-size:12px;line-height:18px;">`)
+	htmlBody.WriteString(attributionLead)
+	htmlBody.WriteString(`<a href="`)
 	htmlBody.WriteString(html.EscapeString(attributionURL))
 	htmlBody.WriteString(`" style="color:#6b7280;text-decoration:none;"><strong>Helpin AI</strong></a></p>`)
 
-	textBody := supportEmailReplyDelimiter + "\n\n" + strings.Join(textChunks, "\n\n")
-	if strings.TrimSpace(strings.Join(textChunks, "")) != "" {
-		textBody += "\n\n"
-	}
-	textBody += "--\n" + agentName + " via " + workspaceName
+	textBody := supportEmailReplyDelimiter + "\n\n" + strings.Join(textChunks, "\n\n") + signatureText
 	if teamReplyURL != "" {
 		textBody += "\n\n" + supportTeamReplyLinkLead + " " + supportTeamReplyLinkText + ":\n" + teamReplyURL
 	}
 	if chatLink != "" {
 		textBody += "\n\nView conversation in browser:\n" + chatLink
 	}
-	textBody += "\n\nPowered by Helpin AI: " + attributionURL
+	textBody += "\n\n" + attributionLead + "Helpin AI: " + attributionURL
 	return htmlBody.String(), textBody
 }
 
@@ -3271,17 +3306,6 @@ func (s *EmailFallbackService) ListQueue(ctx context.Context) (*model.EmailQueue
 		Entries: result,
 		Total:   len(result),
 	}, nil
-}
-
-func (s *EmailFallbackService) unsubscribeAddress(conversationID string) string {
-	domain := strings.TrimSpace(s.replyDomain)
-	if domain == "" {
-		domain = deployment.DefaultReplyDomain
-	}
-	if domain == "" {
-		return ""
-	}
-	return fmt.Sprintf("unsubscribe-%s@%s", conversationID, domain)
 }
 
 func (s *EmailFallbackService) sendFallbackEmailWithSenderFallback(

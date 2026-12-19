@@ -162,7 +162,7 @@ func TestListConversationMessagesCommandReturnsOlderPagesAndSafeAttachments(t *t
 
 	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.SetSupportDependencies(repository.NewSupportMessageRepository(db), repository.NewSupportConversationRepository(db), nil)
-	svc.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	svc.SetSupportAttachmentService(NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), nil))
 
 	output, err := svc.Execute(context.Background(), model.InternalCommandContext{
 		WorkspaceID: "ws-1", TargetType: "workspace", TargetID: "ws-1",

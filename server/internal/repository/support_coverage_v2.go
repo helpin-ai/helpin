@@ -205,6 +205,10 @@ func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID
 			Status: model.CoverageAttemptLeased, Stage: model.CoverageFailureLLMPreflight, RetryBudgetUsed: latest.RetryBudgetUsed,
 			LeaseOwner: owner, LeaseExpiresAt: &expiresAt, Metadata: []byte("{}"), StartedAt: &now,
 		}
+		// Overlapping scans must inherit the same retry history as queue claims.
+		if len(latest.Metadata) > 0 {
+			started.Metadata = latest.Metadata
+		}
 		return tx.Create(&started).Error
 	})
 	if err != nil {
@@ -375,17 +379,26 @@ func (r *CoverageV2Repository) MarkRetryable(ctx context.Context, id, owner, fai
 	if failureClass == model.CoverageFailureConfiguration {
 		status = model.CoverageAttemptPausedConfiguration
 	}
-	return r.FailAttempt(ctx, id, owner, status, failureClass, failureMessage, &retryAt, retryBudgetUsed)
+	return r.FailAttempt(ctx, id, owner, status, failureClass, failureMessage, &retryAt, retryBudgetUsed, nil)
 }
 
-func (r *CoverageV2Repository) FailAttempt(ctx context.Context, id, owner, status, failureClass, failureMessage string, retryAt *time.Time, retryBudgetUsed int) error {
+// FailAttempt releases a failed lease and records its retry state atomically.
+func (r *CoverageV2Repository) FailAttempt(ctx context.Context, id, owner, status, failureClass, failureMessage string, retryAt *time.Time, retryBudgetUsed int, metadata json.RawMessage) error {
 	if status != model.CoverageAttemptRetryable && status != model.CoverageAttemptDeadLetter && status != model.CoverageAttemptPausedConfiguration {
 		return fmt.Errorf("unsupported coverage failure status %q", status)
 	}
 	now := time.Now().UTC()
+	updates := map[string]interface{}{
+		"status": status, "lease_owner": "", "lease_expires_at": nil, "retry_at": retryAt,
+		"retry_budget_used": retryBudgetUsed, "stage": failureClass,
+		"failure_class": failureClass, "failure_message": failureMessage,
+	}
+	if len(metadata) > 0 {
+		updates["metadata"] = metadata
+	}
 	result := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).
 		Where("id = ? AND status = ? AND lease_owner = ? AND lease_expires_at > ?", id, model.CoverageAttemptLeased, owner, now).
-		Updates(map[string]interface{}{"status": status, "lease_owner": "", "lease_expires_at": nil, "retry_at": retryAt, "retry_budget_used": retryBudgetUsed, "stage": failureClass, "failure_class": failureClass, "failure_message": failureMessage})
+		Updates(updates)
 	return coverageLeaseResult(result)
 }
 

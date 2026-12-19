@@ -60,6 +60,40 @@ func TestSupportConversationApplyMessageProjection(t *testing.T) {
 	})
 }
 
+func TestSupportConversationAIReplyAtHandoff(t *testing.T) {
+	now := time.Now()
+	before, after := now.Add(-time.Hour), now.Add(time.Hour)
+	for _, tt := range []struct {
+		name     string
+		status   string
+		aiState  string
+		takeover bool
+		resumed  *time.Time
+		want     bool
+	}{
+		{"active handoff", "open", "escalated", true, nil, true},
+		{"new handoff after return", "open", "escalated", true, &before, true},
+		{"AI resumed", "open", "pending", false, &after, false},
+		{"earlier handoff", "open", "escalated", true, &after, false},
+		{"resolved", "resolved", "escalated", true, nil, false},
+		{"spam", "spam", "escalated", true, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			conv := SupportConversation{
+				Status: tt.status, AIState: &tt.aiState, HumanTakeover: &tt.takeover,
+				AIEscalatedAt: &now, AIResumedAt: tt.resumed,
+			}
+			conv.ApplyMessageProjection(SupportMessage{
+				ID: "ack", SenderType: "ai", MessageType: "reply", CreatedAt: now,
+			})
+			if conv.CustomerAwaitingResponse != tt.want || conv.NeedsHumanReply != tt.want {
+				t.Fatalf("awaiting %t, needs reply %t, want both %t",
+					conv.CustomerAwaitingResponse, conv.NeedsHumanReply, tt.want)
+			}
+		})
+	}
+}
+
 func TestSupportConversationRecomputeHumanAttention(t *testing.T) {
 	conversation := SupportConversation{Status: SupportConversationStatusOpen, CustomerAwaitingResponse: true}
 	conversation.RecomputeHumanAttention()

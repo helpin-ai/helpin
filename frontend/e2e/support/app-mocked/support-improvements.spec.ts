@@ -86,6 +86,7 @@ async function setup(
     async (route) => {
       const url = new URL(route.request().url())
       const method = route.request().method()
+      if (url.pathname.endsWith('/rebuild')) return route.fallback()
       if (method !== 'GET') {
         writes.push(method + ' ' + url.pathname)
         const ignore = url.pathname.endsWith('/ignore')
@@ -1338,4 +1339,204 @@ test('refreshes the queue when a check completes without starting a new analysis
   await expect(page.getByRole('link', { name: /#42/ })).toBeVisible()
   expect(requests.length).toBeGreaterThan(1)
   expect(requests.every((method) => method === 'GET')).toBe(true)
+})
+test('rebuild is a resumable preview and approval targets the reviewed generation', async ({
+  page,
+}) => {
+  const writes: string[] = []
+  let status = ''
+  const open = async () => {
+    await page.getByRole('button', { name: /Workspace analysis/ }).click()
+    await page.getByRole('button', { name: 'Rebuild improvements' }).click()
+  }
+  await setup(page, item, async () => {
+    await page.route('**/api/support/improvements/rebuild**', (route) => {
+      const req = route.request()
+      expect(new URL(req.url()).searchParams.get('workspace_id')).toBe('ws-1')
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON()
+        writes.push(body.action)
+        if (body.action === 'start') {
+          expect(body).toEqual({ action: 'start' })
+          status = 'analyzing'
+        } else {
+          expect(body).toEqual({
+            action: body.action,
+            id: 'preview',
+            generation: 2,
+          })
+          status = body.action === 'apply' ? 'applied' : ''
+        }
+        return route.fulfill({ json: { ok: true } })
+      }
+      return route.fulfill({
+        json: {
+          run: status
+            ? {
+                id: 'preview',
+                generation: 2,
+                status,
+                total: 15,
+                processed: status === 'analyzing' ? 4 : 15,
+                groups: 1,
+                compared: 1,
+                excluded: 0,
+                added: 1,
+                preserved: 0,
+                retired: 1,
+                updated_at: new Date().toISOString(),
+              }
+            : null,
+          items:
+            status === 'ready'
+              ? [
+                  {
+                    id: 'rebuilt',
+                    action: 'add',
+                    title: 'Correct the invitation instructions',
+                    reason: 'AI sent an outdated link.',
+                    conversations: 2,
+                  },
+                  {
+                    id: item.id,
+                    action: 'archive',
+                    title: item.title,
+                    conversations: 1,
+                  },
+                ]
+              : [],
+          total: 2,
+        },
+      })
+    })
+  })
+  await open()
+  await expect(page.getByText(/oldest to newest/)).toBeVisible()
+  expect(writes).toEqual([])
+  await page.getByRole('button', { name: 'Start preview' }).click()
+  await expect(page.getByText(/4 exchanges processed/)).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: 'Rebuilding improvements' })
+  await dialog
+    .getByRole('button', { name: 'Close', exact: true })
+    .filter({ hasText: 'Close' })
+    .last()
+    .click()
+  status = 'ready'
+  await page.reload()
+  await open()
+  await expect(
+    page.getByText('Correct the invitation instructions'),
+  ).toBeVisible()
+  await expect(page.getByText('Archive old item')).toBeVisible()
+  await page.getByRole('button', { name: 'Apply rebuild' }).click()
+  await expect(page.getByText(/Existing tasks, drafts/)).toBeVisible()
+  expect(writes).toEqual(['start'])
+  await page.getByRole('button', { name: 'Confirm replacement' }).click()
+  await page.getByRole('button', { name: 'Undo rebuild' }).click()
+  expect(writes).toEqual(['start', 'apply'])
+  await page.getByRole('button', { name: 'Restore queue' }).click()
+  await expect(page.getByText('Previous queue restored')).toBeVisible()
+  expect(writes).toEqual(['start', 'apply', 'undo'])
+})
+
+test('rebuild controls are hidden for a reviewer without an admin role', async ({
+  page,
+}) => {
+  await setup(page, item, async () => {
+    await page.route('**/api/workspaces/ws-1/me', (route) =>
+      route.fulfill({
+        json: {
+          workspace_id: 'ws-1',
+          membership: { user_id: 'user-b', role: 'member', status: 'active' },
+          modules: ['support'],
+          permissions: ['support.read', 'support.edit'],
+          can_review_support_improvements: true,
+          can_use_ask_agents: true,
+          team_memberships: [],
+        },
+      }),
+    )
+  })
+  await page.getByRole('button', { name: /Workspace analysis/ }).click()
+  await expect(page.getByText('Last completed')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Rebuild improvements' }),
+  ).toHaveCount(0)
+})
+test('mobile rebuild preview filters old items and refreshes a stale comparison', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  let generation = 1
+  const actions: string[] = []
+  await setup(page, item, async () => {
+    await page.route('**/api/support/improvements/rebuild**', (route) => {
+      const req = route.request()
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON()
+        actions.push(body.action)
+        expect(body.generation).toBe(generation)
+        if (body.action === 'apply')
+          return route.fulfill({
+            status: 409,
+            json: {
+              error:
+                'The queue has changed. Refresh the comparison before applying.',
+            },
+          })
+        if (body.action === 'refresh') generation++
+        return route.fulfill({ json: { ok: true } })
+      }
+      const params = new URL(req.url()).searchParams
+      const archived = params.get('section') === 'archive'
+      const second = params.get('page') === '2'
+      return route.fulfill({
+        json: {
+          run: {
+            id: 'preview',
+            generation,
+            status: 'ready',
+            total: 45,
+            processed: 45,
+            groups: 3,
+            compared: 3,
+            excluded: 0,
+            added: 3,
+            preserved: 1,
+            retired: 21,
+            updated_at: new Date().toISOString(),
+          },
+          items: Array.from({ length: second ? 1 : 20 }, (_, i) => ({
+            id: String(i),
+            action: archived ? 'archive' : 'add',
+            title: archived
+              ? 'Old invitation issue ' + (second ? 21 : i + 1)
+              : 'Help customers update their invitations ' + (i + 1),
+            reason: archived
+              ? ''
+              : 'The AI linked an older version of the team management settings.',
+            conversations: 2,
+          })),
+          total: archived ? 21 : 25,
+        },
+      })
+    })
+  })
+  await page.getByRole('button', { name: /Workspace analysis/ }).click()
+  await page.getByRole('button', { name: 'Rebuild improvements' }).click()
+  await page.getByRole('button', { name: 'All changes' }).click()
+  await page.getByText('Items to archive', { exact: true }).click()
+  await expect(
+    page.getByText('Old invitation issue 1', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(
+    page.getByText('Old invitation issue 21', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Apply rebuild' }).click()
+  await page.getByRole('button', { name: 'Confirm replacement' }).click()
+  await expect(page.getByText(/The queue has changed/)).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh comparison' }).click()
+  await expect(page.getByRole('button', { name: 'All changes' })).toBeVisible()
+  expect(actions).toEqual(['apply', 'refresh'])
 })

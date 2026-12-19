@@ -141,6 +141,25 @@ func TestAuthorizationURLUsesPKCES256AndResourceAudience(t *testing.T) {
 	}
 }
 
+func TestTokenEndpointFailureExcludesInvalidConfiguration(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusForbidden)
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, []string{"127.0.0.1"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.RefreshToken(context.Background(), server.URL, "client", "", "none", "refresh", server.URL)
+	if !IsTokenEndpointFailure(err) || !IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("missed remote rejection: %v", err)
+	}
+	_, err = client.RefreshToken(context.Background(), server.URL, "", "", "none", "refresh", server.URL)
+	if err == nil || IsTokenEndpointFailure(err) {
+		t.Fatalf("invalid client configuration treated as a remote failure: %v", err)
+	}
+}
+
 func TestTokenRequestSupportsClientSecretPost(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {

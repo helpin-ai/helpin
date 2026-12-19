@@ -278,7 +278,10 @@ func TestSupportAIControlDropsDeferredMessagesBeforeReturn(t *testing.T) {
 		rows = append(rows, model.AIMessageProcessing{ID: id, WorkspaceID: "ws", ConversationID: "conv", SourceMessageID: id})
 	}
 	chat := &SupportChatService{conversationRepo: svc.conversationRepo, messageRepo: svc.messageRepo, processingRepo: repository.NewAIMessageProcessingRepository(db), supportAIService: &SupportAIService{installationRepo: repository.NewSupportInboxInstallationRepository(db)}}
-	eligible := chat.filterChatDeferredMessages(ctx, rows)
+	_, eligible, err := chat.deferredChatTurn(ctx, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(eligible) != 1 || eligible[0].ID != "fresh" {
 		t.Fatalf("eligible = %+v", eligible)
 	}

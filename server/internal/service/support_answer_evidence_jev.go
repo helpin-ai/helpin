@@ -49,7 +49,7 @@ func (s *InternalCommandService) assessAnswerEvidence(ctx context.Context, works
 		Query    string    `json:"query"`
 		Excerpts []excerpt `json:"excerpts"`
 	}{Query: query, Excerpts: excerpts})
-	if err != nil || len(state) > 16000 {
+	if err != nil {
 		return nil
 	}
 	result, err := s.jevDecisions.Decide(ctx, JevDecisionRequest{WorkspaceID: workspaceID, Feature: JevAnswerEvidence, SourceID: sourceID, Version: "answer-evidence-v1", State: string(state), Questions: questions})

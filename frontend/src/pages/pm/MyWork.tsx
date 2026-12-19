@@ -12,7 +12,7 @@ import { AISuggestions } from '@/components/pm/my-work/AISuggestions';
 import { usePermissions, useWorkspaceAccess } from '@/hooks/queries/useSession';
 import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 import type { Task } from '@/lib/pmTypes';
-import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
+import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
 import { MyWorkTaskList } from '@/components/pm/my-work/MyWorkTaskList';
 import { loadMyWorkTasks } from '@/components/pm/my-work/myWorkModel';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
@@ -50,7 +50,7 @@ export function MyWorkPage() {
   const { teams, hasTeams, isAdmin, findTeamName, loading: teamsLoading } = useAccessibleTeams(workspaceId);
 
   const [mode, setMode] = useState<Mode>('assigned');
-  const membersQuery = useWorkspaceMembers(mode === 'suggestions' ? '' : workspaceId);
+  const { directory } = useAssignableWorkspaceMembers(mode === 'suggestions' ? '' : workspaceId, { history: true });
   const [tasks, setTasks] = useState<Task[]>([]);
   const loadScope = `${workspaceId}:${memberId}:${mode}`;
   const [loadedMode, setLoadedMode] = useState<string | null>(null);
@@ -205,7 +205,7 @@ export function MyWorkPage() {
           ) : tasks.length === 0 ? (
             <MyWorkEmptyState mode={mode} />
           ) : (
-            <MyWorkTaskList key={`${workspaceId}:${memberId}:${mode}`} tasks={tasks} workspaceId={workspaceId} memberId={memberId || ''} assigned={mode === 'assigned'} members={membersQuery.data || []} teams={teams} findTeamName={findTeamName} canEdit={has('pm.edit')} onOpen={openTask} onChanged={() => setRefreshKey(key => key + 1)} />
+            <MyWorkTaskList key={`${workspaceId}:${memberId}:${mode}`} tasks={tasks} workspaceId={workspaceId} memberId={memberId || ''} assigned={mode === 'assigned'} members={directory} teams={teams} findTeamName={findTeamName} canEdit={has('pm.edit')} onOpen={openTask} onChanged={() => setRefreshKey(key => key + 1)} />
           )}
         </QuietPageViewport>
         </TabsContent>

@@ -21,9 +21,12 @@ import {
 } from '@/components/ui/tooltip';
 import { UserAvatar } from '@/components/pm/UserAvatar';
 import {
+  findAssignableMember,
+  isDeactivatedMember,
   formatAssignableMemberName,
   matchesAssignableMemberValue,
 } from '@/lib/assignableMembers';
+import { Cancel01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import type { AssignableMember } from '@/lib/types';
 
@@ -58,6 +61,7 @@ interface MultiMemberPickerPopoverProps extends BaseMemberPickerProps {
   onChange: (memberIds: string[]) => void;
   /** IDs that appear on some but not all items in the selection (rendered italic + muted). */
   partialIds?: string[];
+  allowRemoveUnavailable?: boolean;
 }
 
 const DEFAULT_TRIGGER_CLASSNAME =
@@ -87,11 +91,74 @@ function defaultGetMemberValue(member: AssignableMember) {
   return member.id;
 }
 
-function getSelectableMembers(members: AssignableMember[]) {
-  return members.filter((member) => member.status === 'active');
+type MemberRow = { value: string; member?: AssignableMember };
+
+function memberRows(members: AssignableMember[], getMemberValue: MemberValueGetter, assigned?: string[]) {
+  const rows: MemberRow[] = members
+    .filter(member => member.status === 'active')
+    .map(member => ({ member, value: getMemberValue(member) }));
+
+  const activeCount = rows.length;
+  for (const value of assigned ?? []) {
+    const member = findAssignableMember(members, value, getMemberValue);
+    if (member?.status !== 'active') rows.push({ member, value });
+  }
+
+  // The historical directory is appended separately. Merge existing owners back
+  // into the same alphabetical list without changing other pickers' ordering.
+  if (rows.length > activeCount) {
+    const name = ({ member }: MemberRow) => member?.display_name || member?.email || 'Unknown owner';
+    rows.sort((a, b) => name(a).localeCompare(name(b)));
+  }
+  return rows;
+}
+
+function UnavailableOwnerRow({ value, member, onRemove }: MemberRow & { onRemove: (value: string) => void }) {
+  const name = member?.display_name || member?.email || 'Unknown owner';
+  const status = isDeactivatedMember(member) ? 'Deactivated' : 'Unavailable';
+
+  // Let the disabled option participate in search. Its sibling button is the
+  // only removal action, so Enter in the search field cannot remove an owner.
+  return (
+    <div className="group/owner relative rounded-md hover:bg-accent focus-within:bg-accent" title={name}>
+      <QuietDropdownItem
+        value={value}
+        keywords={[name, status]}
+        disabled
+        data-checked
+        className="text-ui text-muted-foreground data-[disabled=true]:opacity-100"
+      >
+        <UserAvatar
+          name={name}
+          avatarUrl={member?.avatar_url}
+          avatarStyle={member?.avatar_style}
+          avatarSeed={member?.avatar_seed}
+          avatarBackgroundMode={member?.avatar_background_mode}
+          avatarBackgroundColor={member?.avatar_background_color}
+          className="h-5 w-5 grayscale"
+          fallbackClassName="text-[8px]"
+        />
+        <span className="flex min-w-0 flex-1 items-baseline gap-1">
+          <span className="truncate">{name}</span>
+          <span className="shrink-0 text-xs"> ({status})</span>
+        </span>
+      </QuietDropdownItem>
+      <button
+        type="button"
+        aria-label={`Remove ${name}`}
+        title="Remove from task"
+        className="absolute right-1 top-1/2 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-accent text-muted-foreground opacity-0 only:hidden group-hover/owner:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring [@media(hover:none)]:opacity-100"
+        onKeyDown={event => event.stopPropagation()}
+        onClick={() => onRemove(value)}
+      >
+        <Cancel01Icon className="size-4" />
+      </button>
+    </div>
+  );
 }
 
 function MemberList({
+  allowRemoveUnavailable,
   members,
   selectedValues,
   partialValues,
@@ -101,6 +168,7 @@ function MemberList({
   getMemberValue,
   getDisabledReason,
 }: {
+  allowRemoveUnavailable?: boolean;
   members: AssignableMember[];
   selectedValues: string[];
   partialValues?: string[];
@@ -110,6 +178,8 @@ function MemberList({
   getMemberValue: MemberValueGetter;
   getDisabledReason?: (member: AssignableMember) => string | null | undefined;
 }) {
+  const assigned = allowRemoveUnavailable ? selectedValues : undefined;
+  const rows = useMemo(() => memberRows(members, getMemberValue, assigned), [members, getMemberValue, assigned]);
   return (
     <QuietDropdownOptions searchPlaceholder="Search members...">
       <QuietDropdownEmpty className="py-3 text-center text-ui text-muted-foreground">
@@ -132,9 +202,11 @@ function MemberList({
           </QuietDropdownItem>
         ) : null}
 
-        {members.map((member) => {
+        {rows.map(({ member, value: memberId }) => {
+          if (member?.status !== 'active') {
+            return <UnavailableOwnerRow key={memberId} value={memberId} member={member} onRemove={onToggle} />;
+          }
           const optionValue = `${formatAssignableMemberName(member)} ${member.email}`;
-          const memberId = getMemberValue(member);
           const isSelected = selectedValues.some((value) =>
             matchesAssignableMemberValue(member, value, getMemberValue),
           );
@@ -210,11 +282,6 @@ export function MemberPickerPopover({
   const triggerRef = useQuietDropdownFocusReturn(isOpen, lazyMount);
   const setOpen = onOpenChange ?? setUncontrolledOpen;
 
-  const selectableMembers = useMemo(
-    () => getSelectableMembers(members),
-    [members],
-  );
-
   const handleToggle = (selectedValue: string) => {
     onChange(selectedValue);
     setOpen(false);
@@ -266,7 +333,7 @@ export function MemberPickerPopover({
           onKeyDown={(event) => event.stopPropagation()}
         >
           <MemberList
-            members={selectableMembers}
+            members={members}
             selectedValues={[value || '__none__']}
             onToggle={handleToggle}
             noneLabel={noneLabel}
@@ -295,22 +362,19 @@ export function MultiMemberPickerPopover({
   disabled = false,
   lazyMount = false,
   partialIds,
+  allowRemoveUnavailable = false,
 }: MultiMemberPickerPopoverProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isOpen = open ?? uncontrolledOpen;
   const triggerRef = useQuietDropdownFocusReturn(isOpen, lazyMount);
   const setOpen = onOpenChange ?? setUncontrolledOpen;
 
-  const selectableMembers = useMemo(
-    () => getSelectableMembers(members),
-    [members],
-  );
-
   const handleToggle = (selectedValue: string) => {
-    const nextValues = values.includes(selectedValue)
-      ? values.filter((value) => value !== selectedValue)
-      : [...values, selectedValue];
-    onChange(nextValues);
+    const member = findAssignableMember(members, selectedValue, getMemberValue);
+    const remaining = values.filter(value => member
+      ? !matchesAssignableMemberValue(member, value, getMemberValue)
+      : value !== selectedValue);
+    onChange(remaining.length < values.length ? remaining : [...values, selectedValue]);
   };
 
   const trigger = (
@@ -353,13 +417,14 @@ export function MultiMemberPickerPopover({
       </TooltipWrappedTrigger>
       {!disabled ? (
         <PMDropdownContent
-          className={cn('z-[60] w-[240px] p-0', contentClassName)}
+          className={cn('z-[60] w-[240px] p-0', allowRemoveUnavailable && 'w-72', contentClassName)}
           align={align}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
           <MemberList
-            members={selectableMembers}
+            allowRemoveUnavailable={allowRemoveUnavailable}
+            members={members}
             selectedValues={values}
             partialValues={partialIds}
             onToggle={handleToggle}

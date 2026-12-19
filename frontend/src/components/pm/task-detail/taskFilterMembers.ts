@@ -1,3 +1,4 @@
+import { formatAssignableMemberName, isDeactivatedMember } from '@/lib/assignableMembers';
 import type { AssignableMember, TeamUserMembership } from '@/lib/types';
 
 export function filterAssignableMembersForTeam(
@@ -18,4 +19,21 @@ export function filterAssignableMembersForTeam(
   );
 
   return activeMembers.filter((member) => member.user_id && allowedUserIds.has(member.user_id));
+}
+
+export function taskMemberFilterOptions(members: AssignableMember[]) {
+  return members.filter(member => member.status !== 'pending').map(member => ({
+    value: member.id,
+    label: formatAssignableMemberName(member),
+    deactivated: isDeactivatedMember(member),
+  })).sort((a, b) => Number(a.deactivated) - Number(b.deactivated) || a.label.localeCompare(b.label));
+}
+
+export function taskOwnerFilterOptions(members: AssignableMember[], unassigned = 'unassigned') {
+  return [
+    { value: unassigned, label: 'Unassigned' },
+    { value: 'no_active_owner', label: 'No active owner' },
+    { value: 'has_deactivated_owner', label: 'Has deactivated owner' },
+    ...taskMemberFilterOptions(members),
+  ];
 }

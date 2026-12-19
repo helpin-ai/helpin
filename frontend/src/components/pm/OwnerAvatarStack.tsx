@@ -1,5 +1,6 @@
 import { UserAvatar } from './UserAvatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatAssignableMemberName, isDeactivatedMember } from '@/lib/assignableMembers'
 import { cn } from '@/lib/utils'
 import type { AssignableMember } from '@/lib/types'
 
@@ -17,7 +18,7 @@ interface OwnerAvatarStackProps {
 }
 
 function memberName(member: AssignableMember | undefined, fallback: string) {
-  return member?.display_name || member?.email || fallback
+  return member ? formatAssignableMemberName(member) || fallback : fallback
 }
 
 function ownerTooltipContent(ids: string[], memberById: Map<string, AssignableMember>, nameMap?: Map<string, string>) {
@@ -29,13 +30,13 @@ function ownerTooltipContent(ids: string[], memberById: Map<string, AssignableMe
         return (
           <div key={id} className="flex min-w-0 items-center gap-2">
             <UserAvatar
-              name={name}
+              name={member?.display_name || name}
               avatarUrl={member?.avatar_url}
               avatarStyle={member?.avatar_style}
               avatarSeed={member?.avatar_seed}
               avatarBackgroundMode={member?.avatar_background_mode}
               avatarBackgroundColor={member?.avatar_background_color}
-              className="h-5 w-5"
+              className={cn('h-5 w-5', isDeactivatedMember(member) && 'grayscale')}
               fallbackClassName="text-[8px]"
             />
             <span className="truncate text-xs">{name}</span>
@@ -72,26 +73,28 @@ export function OwnerAvatarStack({
 
   if (ids.length === 1 && showSingleName) {
     const member = memberById.get(ids[0])
+    const deactivated = isDeactivatedMember(member)
     return (
       <div
         data-owner-avatar-stack
-        className={cn('inline-flex min-w-0 items-center gap-1.5', className)}
+        className={cn('inline-flex min-w-0 items-center gap-1.5', deactivated && 'text-muted-foreground', className)}
         aria-label={singleName}
       >
         <span data-owner-avatar className="inline-flex shrink-0">
           <UserAvatar
-            name={singleName}
+            name={member?.display_name || singleName}
             avatarUrl={member?.avatar_url}
             avatarStyle={member?.avatar_style}
             avatarSeed={member?.avatar_seed}
             avatarBackgroundMode={member?.avatar_background_mode}
             avatarBackgroundColor={member?.avatar_background_color}
-            className={singleAvatarClassName ?? avatarSize}
+            className={cn(singleAvatarClassName ?? avatarSize, deactivated && 'grayscale')}
             fallbackClassName={singleFallbackClassName}
           />
         </span>
-        <span data-owner-single-name className="min-w-0 truncate">
-          {singleName}
+        <span data-owner-single-name title={singleName} className="flex min-w-0 items-baseline gap-0.5">
+          <span className="truncate">{deactivated ? member?.display_name || member?.email : singleName}</span>
+          {deactivated && <span className="shrink-0 text-[11px] tracking-tight"> (Deactivated)</span>}
         </span>
       </div>
     )
@@ -106,13 +109,13 @@ export function OwnerAvatarStack({
       {visibleIds.map((id, index) => (
         <span key={id} data-owner-avatar className={cn('inline-flex', index > 0 && '-ml-1.5')}>
           <UserAvatar
-            name={memberName(memberById.get(id), nameMap?.get(id) ?? 'Unknown owner')}
+            name={memberById.get(id)?.display_name || names[index]}
             avatarUrl={memberById.get(id)?.avatar_url}
             avatarStyle={memberById.get(id)?.avatar_style}
             avatarSeed={memberById.get(id)?.avatar_seed}
             avatarBackgroundMode={memberById.get(id)?.avatar_background_mode}
             avatarBackgroundColor={memberById.get(id)?.avatar_background_color}
-            className={cn(avatarSize, 'border-border/30')}
+            className={cn(avatarSize, 'border-border/30', isDeactivatedMember(memberById.get(id)) && 'grayscale')}
           />
         </span>
       ))}

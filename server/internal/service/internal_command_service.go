@@ -85,7 +85,7 @@ type InternalCommandService struct {
 	crmPlaybookActions    *CRMPlaybookActionService
 
 	supportMessageRepo        *repository.SupportMessageRepository
-	supportAttachmentRepo     *repository.SupportAttachmentRepository
+	supportAttachmentService  *SupportAttachmentService
 	attachmentMediaProvider   dockChatMediaLLM
 	supportConversationRepo   *repository.SupportConversationRepository
 	supportEventPublisher     websocket.EventPublisher
@@ -122,11 +122,12 @@ func (s *InternalCommandService) SetAttachmentMediaAnalyzer(provider dockChatMed
 	s.attachmentMediaProvider = provider
 }
 
-func (s *InternalCommandService) SetSupportAttachmentRepository(repo *repository.SupportAttachmentRepository) {
+// SetSupportAttachmentService supplies the same authorized attachment reader to the API and worker.
+func (s *InternalCommandService) SetSupportAttachmentService(attachments *SupportAttachmentService) {
 	if s == nil {
 		return
 	}
-	s.supportAttachmentRepo = repo
+	s.supportAttachmentService = attachments
 }
 
 func (s *InternalCommandService) withAgentCommentAttribution(ctx context.Context, meta model.InternalCommandContext, req model.CreateCommentRequest) model.CreateCommentRequest {
@@ -430,6 +431,9 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 			return nil, err
 		}
 		commandRun = run
+		if def.Name == "support.list_conversation_messages" && run.TargetType == "support_conversation" {
+			meta.LiveSupportChat = runInputTriggerType(run) == supportChatTriggerType
+		}
 		if isSlackDockRun(run) {
 			var saved model.AgentRunInputPayload
 			if json.Unmarshal(run.Input, &saved) != nil || saved.Trigger == nil || saved.Trigger.ActorID == nil || *saved.Trigger.ActorID != meta.ActorID || !slices.Contains(saved.AllowedTools, def.toolAlias()) || meta.WorkspaceID != run.WorkspaceID || meta.AgentID != run.AgentID {

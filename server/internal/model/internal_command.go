@@ -17,6 +17,9 @@ type InternalCommandContext struct {
 	TargetType string `json:"target_type,omitempty"`
 	TargetID   string `json:"target_id,omitempty"`
 
+	// LiveSupportChat identifies customer turns from the persisted run.
+	LiveSupportChat bool `json:"-"`
+
 	// PreserveConversationTask protects existing conversation task links during public handoffs.
 	PreserveConversationTask bool `json:"-"`
 }

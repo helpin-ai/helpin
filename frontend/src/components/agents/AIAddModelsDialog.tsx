@@ -1,4 +1,10 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { useEnableAIModel, useSetAIModelVisibility } from "@/hooks/queries/useAIProfiles";
+import type { AIProfile } from "@/lib/services/aiProfileService";
+import { cn } from "@/lib/utils";
+import { AIConnectionForm, type AIConnectionDialogMode } from "./AIConnectionDialog";
+import { AIConnectionModelsPanel } from "./AIConnectionModelsDialog";
+import { QuietIconAction } from "@/components/design-system/quiet";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,9 +21,8 @@ import {
 import {
   PROVIDER_ORDER,
   providerMeta,
-  providerShortLabel,
+  connectionDisplayName,
   chatGPTAccountLabel,
-  type AIProviderKey,
 } from "@/lib/aiProviders";
 import type {
   AIConnection,
@@ -25,32 +30,66 @@ import type {
 } from "@/lib/services/aiConnectionService";
 import { ProviderIcon } from "./ProviderIcon";
 import { AIConnectionStatusBadge } from "./AIConnectionStatusBadge";
-import { ArrowLeft01Icon, MoreHorizontalIcon, PlusSignIcon } from "@/lib/icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, MoreHorizontalIcon, PlusSignIcon } from "@/lib/icons";
+
+type Step =
+  | { kind: "connections" }
+  | { kind: "providers" }
+  | { kind: "models"; connection: AIConnection }
+  | AIConnectionDialogMode;
 
 export function AIAddModelsDialog({
+  workspaceId,
   connections,
   models,
   canManageWorkspace,
-  startWithProviders,
+  initialReconnect,
   onClose,
-  onModels,
-  onConnect,
-  onReconnect,
+  onRemove,
   onDisconnect,
 }: {
+  workspaceId: string;
   connections: AIConnection[];
   models: AIConnectionModel[];
   canManageWorkspace: boolean;
-  startWithProviders: boolean;
+  initialReconnect?: AIConnection;
   onClose: () => void;
-  onModels: (connection: AIConnection) => void;
-  onConnect: (provider: AIProviderKey) => void;
-  onReconnect: (connection: AIConnection) => void;
+  onRemove: (profile: AIProfile) => void;
   onDisconnect: (connection: AIConnection) => void;
 }) {
-  const [chooseProvider, setChooseProvider] = useState(
-    startWithProviders || !connections.length,
-  );
+  const [{ step, direction, returnTo }, setNavigation] = useState<{
+    step: Step;
+    direction?: "forward" | "back";
+    returnTo?: string;
+  }>({
+    step: initialReconnect
+      ? { kind: "reconnect", connection: initialReconnect }
+      : { kind: connections.length ? "connections" : "providers" },
+  });
+  const forward = (step: Step) => setNavigation({ step, direction: "forward" });
+  const back = (step: Step, returnTo?: string) => setNavigation({ step, direction: "back", returnTo });
+  const save = useEnableAIModel(workspaceId);
+  const visibility = useSetAIModelVisibility(workspaceId);
+  const selected = step.kind === "models"
+    ? connections.find((c) => c.id === step.connection.id) ?? step.connection
+    : null;
+
+  // Keep the dialog and focus trap mounted. Only the current step is interactive.
+  const [height, setHeight] = useState<number>();
+  const measureStep = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel) return;
+    const measure = () => setHeight(panel.offsetHeight || undefined);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    if (direction) {
+      const previous = Array.from(panel.querySelectorAll<HTMLElement>("[data-entry]"))
+        .find((entry) => entry.dataset.entry === returnTo);
+      (previous ?? panel.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
+    }
+    return () => observer.disconnect();
+  }, [direction, returnTo]);
+
   const providers = PROVIDER_ORDER.filter(
     (key) =>
       key === "openai_compatible" ||
@@ -69,10 +108,7 @@ export function AIAddModelsDialog({
       : editable && connection.status === "connected"
         ? "Choose models"
         : "View models";
-    const name =
-      managed && connection.name === connection.provider + " (managed)"
-        ? providerShortLabel(connection.provider)
-        : connection.name;
+    const name = connectionDisplayName(connection);
     const detail = chatGPTAccountLabel(connection);
     return (
       <div
@@ -81,10 +117,12 @@ export function AIAddModelsDialog({
       >
         <button
           type="button"
+          data-entry={connection.id}
           aria-label={repair ? action + " for " + name : "Models for " + name}
-          className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-3 text-left hover:bg-muted focus-visible:outline-ring sm:grid-cols-[minmax(0,1fr)_9rem_7rem]"
+          aria-description={detail}
+          className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-3 text-left outline-none hover:bg-quiet-hover focus-visible:bg-quiet-hover focus-visible:ring-2 focus-visible:ring-quiet-field sm:grid-cols-[minmax(0,1fr)_auto_auto]"
           onClick={() =>
-            repair ? onReconnect(connection) : onModels(connection)
+            forward(repair ? { kind: "reconnect", connection } : { kind: "models", connection })
           }
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -108,26 +146,24 @@ export function AIAddModelsDialog({
             verificationError={connection.last_verification_error}
             className="col-start-1 row-start-2 justify-self-start sm:col-auto sm:row-auto"
           />
-          <span className="col-start-2 row-start-1 whitespace-nowrap text-right text-sm sm:col-auto sm:row-auto">
-            {action} ›
+          <span className="col-start-2 row-start-1 flex items-center justify-end gap-1 whitespace-nowrap text-sm sm:col-auto sm:row-auto">
+            <span className={repair ? undefined : "sr-only"}>{action}</span>
+            <ArrowRight01Icon className="size-4 text-muted-foreground" />
           </span>
         </button>
         <div className="w-8 shrink-0">
           {editable && !managed && connection.status !== "disconnected" && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
+                <QuietIconAction
                   aria-label={`Connection actions for ${name}`}
                 >
                   <MoreHorizontalIcon className="size-4" />
-                </Button>
+                </QuietIconAction>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {connection.status === "connected" && connection.endpoint?.auth_mode !== "none" && (
-                  <DropdownMenuItem onSelect={() => onReconnect(connection)}>
+                  <DropdownMenuItem onSelect={() => forward({ kind: "reconnect", connection })}>
                     {connection.provider === "openai_chatgpt" ? "Reconnect" : "Replace API key"}
                   </DropdownMenuItem>
                 )}
@@ -149,70 +185,103 @@ export function AIAddModelsDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !save.isPending && !visibility.isPending) onClose();
       }}
     >
-      <DialogContent
-        aria-describedby={undefined}
-        className="max-h-[85vh] overflow-y-auto sm:max-w-xl"
-      >
-        <DialogHeader className="text-left">
-          <DialogTitle>
-            {chooseProvider ? "Connect a provider" : "Add models"}
-          </DialogTitle>
-        </DialogHeader>
-        {chooseProvider ? (
-          <>
-            {!!connections.length && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-fit"
-                onClick={() => setChooseProvider(false)}
-              >
-                <ArrowLeft01Icon className="size-4" />
-                Connections
-              </Button>
+      <DialogContent variant="flush" aria-describedby={undefined} className="block overflow-hidden sm:max-w-xl">
+        <div className="motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out" style={{ height }}>
+          <div
+            key={step.kind}
+            ref={measureStep}
+            className={cn(
+              "flex max-h-[85dvh] flex-col overflow-y-auto",
+              direction && "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200 motion-safe:ease-out",
+              direction === "forward" && "motion-safe:slide-in-from-right-5",
+              direction === "back" && "motion-safe:slide-in-from-left-5",
             )}
-            <div className="divide-y">
-              {providers.map((key) => (
-                <button
-                  type="button"
-                  key={key}
-                  className="flex w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-muted"
-                  onClick={() => onConnect(key)}
-                >
-                  <ProviderIcon provider={key} className="size-5" />
-                  {key === "openai_compatible"
-                    ? "Custom endpoint"
-                    : providerMeta[key].label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            {[true, false].map((managed) => {
-              const group = connections.filter(
-                (c) => (c.funding === "managed") === managed,
-              );
-              return (
-                group.length > 0 && (
-                  <section key={String(managed)}>
-                    <h3 className="bg-muted/50 px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                      {managed ? "Helpin-managed" : "Your connections"}
-                    </h3>
-                    {group.map(connectionRow)}
-                  </section>
-                )
-              );
-            })}
-            <Button variant="outline" size="sm" className="w-fit" onClick={() => setChooseProvider(true)}>
-              <PlusSignIcon className="size-4" />
-              Connect a provider
-            </Button>
-          </>
-        )}
+          >
+            {step.kind === "connections" && (
+              <div className="space-y-4 p-6">
+                <DialogHeader className="text-left">
+                  <DialogTitle>Add models</DialogTitle>
+                </DialogHeader>
+                {[true, false].map((managed) => {
+                  const group = connections.filter(
+                    (c) => (c.funding === "managed") === managed,
+                  );
+                  return (
+                    group.length > 0 && (
+                      <section key={String(managed)}>
+                        <h3 className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                          {managed ? "Helpin-managed" : "Your connections"}
+                        </h3>
+                        {group.map(connectionRow)}
+                      </section>
+                    )
+                  );
+                })}
+                <Button variant="outline" size="sm" data-entry="providers" onClick={() => forward({ kind: "providers" })}>
+                  <PlusSignIcon className="size-4" />
+                  Connect a provider
+                </Button>
+              </div>
+            )}
+            {step.kind === "providers" && (
+              <div className="space-y-4 p-6">
+                <DialogHeader className="flex-row items-center gap-2 pr-8 text-left">
+                  {!!connections.length && (
+                    <QuietIconAction aria-label="Back to connections" onClick={() => back({ kind: "connections" }, "providers")}>
+                      <ArrowLeft01Icon className="size-4" />
+                    </QuietIconAction>
+                  )}
+                  <DialogTitle>Connect a provider</DialogTitle>
+                </DialogHeader>
+                <div className="divide-y">
+                  {providers.map((provider) => (
+                    <button
+                      type="button"
+                      key={provider}
+                      data-entry={provider}
+                      className="flex w-full items-center gap-3 rounded-md px-2 py-3 text-left outline-none hover:bg-quiet-hover focus-visible:bg-quiet-hover focus-visible:ring-2 focus-visible:ring-quiet-field"
+                      onClick={() => forward({ kind: "add", provider })}
+                    >
+                      <ProviderIcon provider={provider} className="size-5" />
+                      {provider === "openai_compatible" ? "Custom endpoint" : providerMeta[provider].label}
+                      <ArrowRight01Icon className="ml-auto size-4 text-muted-foreground" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {(step.kind === "add" || step.kind === "reconnect") && (
+              <AIConnectionForm
+                workspaceId={workspaceId}
+                scope={step.kind === "reconnect" ? step.connection.scope : "personal"}
+                canChooseScope={canManageWorkspace}
+                mode={step}
+                models={models}
+                onOpenChange={(open) => { if (!open) onClose(); }}
+                onBack={() => step.kind === "reconnect"
+                  ? back({ kind: "connections" }, step.connection.id)
+                  : back({ kind: "providers" }, step.provider)}
+                onConnected={(connection) => forward({ kind: "models", connection })}
+              />
+            )}
+            {selected && (
+              <AIConnectionModelsPanel
+                workspaceId={workspaceId}
+                connection={selected}
+                connections={connections}
+                canManage={selected.scope === "personal" || canManageWorkspace}
+                save={save}
+                visibility={visibility}
+                onRemove={onRemove}
+                onBack={() => back({ kind: "connections" }, selected.id)}
+                onClose={onClose}
+              />
+            )}
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );

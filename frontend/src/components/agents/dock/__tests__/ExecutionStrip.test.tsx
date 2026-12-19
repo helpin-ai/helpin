@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   streamState: null as CodingSessionStreamState | null,
 }));
 
+vi.mock('@/hooks/useWorkspaceMembers', () => ({
+  useWorkspaceMembers: () => ({ members: [], loading: false }),
+}));
+
 vi.mock('../useAgentRunStream', () => ({
   useAgentRunStream: () => ({
     streamState: mocks.streamState,

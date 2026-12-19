@@ -134,6 +134,10 @@ func (s *AgentService) projectEnabledExternalMCPTools(ctx context.Context, works
 // ResolveRunAttachments turns selected catalog aliases into the exact runtime
 // server/tool allowlist and an in-memory current credential.
 func (s *ExternalMCPService) ResolveRunAttachments(ctx context.Context, workspaceID string, aliases []string) (*ExternalMCPResolvedRun, error) {
+	return s.resolveRunAttachments(ctx, workspaceID, aliases, false)
+}
+
+func (s *ExternalMCPService) resolveRunAttachments(ctx context.Context, workspaceID string, aliases []string, optional bool) (*ExternalMCPResolvedRun, error) {
 	selected := make([]string, 0, len(aliases))
 	seen := map[string]bool{}
 	for _, alias := range aliases {
@@ -175,6 +179,10 @@ func (s *ExternalMCPService) ResolveRunAttachments(ctx context.Context, workspac
 		if server == nil || !server.Enabled {
 			return nil, fmt.Errorf("selected external MCP server is unavailable")
 		}
+		if optional && server.Status != model.ExternalMCPStatusConnected {
+			resolved.omitServer(server.ServerName, byServer[serverID])
+			continue
+		}
 		if server.Status == model.ExternalMCPStatusReauthorizationNeeded || server.Status == model.ExternalMCPStatusPendingOAuth {
 			return nil, fmt.Errorf("%s: %w", server.Name, ErrExternalMCPReauthorize)
 		}
@@ -182,6 +190,10 @@ func (s *ExternalMCPService) ResolveRunAttachments(ctx context.Context, workspac
 			return nil, fmt.Errorf("external MCP server %s is not connected", server.Name)
 		}
 		credential, err := s.ensureFreshCredential(ctx, server)
+		if optional && ctx.Err() == nil && (errors.Is(err, ErrExternalMCPReauthorize) || externalmcp.IsTokenEndpointFailure(err)) {
+			resolved.omitServer(server.ServerName, byServer[serverID])
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", server.Name, err)
 		}

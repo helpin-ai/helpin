@@ -178,6 +178,7 @@ export function patchConversationDetailPersonalRead(
 type SupportMessageActivityPatch = {
   conversationId: string;
   messageId?: string;
+  isAIHandoff?: boolean;
   timestamp: string;
   message?: {
     content?: unknown;
@@ -246,6 +247,11 @@ function patchConversationForMessageActivity(
   }
 
   const senderType = patch.message?.sender_type as MessageSenderType;
+  // The handoff reply can arrive before the conversation ownership refresh.
+  const handoff = senderType === 'ai' && patch.isAIHandoff === true && conversation.status === 'open';
+  const awaitingReply = senderType === 'customer' || handoff;
+  const needsHumanReply = awaitingReply && conversation.status !== 'resolved' && conversation.status !== 'spam'
+    && (handoff || !conversationAIControlsResponse(conversation));
   const content = typeof patch.message?.content === 'string' ? patch.message.content : '';
   // Realtime carries the full body, not the server's cleaned snippet. Use the
   // subject until the immediately following list refetch resolves rich content.
@@ -266,11 +272,9 @@ function patchConversationForMessageActivity(
     last_public_message_at: patch.timestamp,
     last_public_sender_type: senderType,
     last_message_sender_display_name: senderDisplayName,
-    awaiting_reply: senderType === 'customer',
-    customer_awaiting_response: senderType === 'customer',
-    needs_human_reply: senderType === 'customer'
-      ? conversation.status !== 'resolved' && conversation.status !== 'spam' && !conversationAIControlsResponse(conversation)
-      : false,
+    awaiting_reply: awaitingReply,
+    customer_awaiting_response: awaitingReply,
+    needs_human_reply: needsHumanReply,
     last_customer_message_id: senderType === 'customer' && patch.messageId
       ? patch.messageId
       : conversation.last_customer_message_id,

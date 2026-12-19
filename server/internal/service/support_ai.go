@@ -129,6 +129,7 @@ const (
 	supportReplyKindClarify  = "clarify"
 	supportReplyKindGreeting = "greeting"
 	supportReplyKindConfirm  = "confirmation"
+	supportReplyKindHandoff  = "handoff_acknowledgment"
 
 	supportStateProgressing = "progressing"
 

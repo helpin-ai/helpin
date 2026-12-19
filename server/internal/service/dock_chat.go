@@ -467,6 +467,11 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 		}
 	}
 
+	// Check after delivery deduplication so a lost retry acknowledgement can
+	// still be recovered. A second tab must not repeat a superseded request.
+	if req.RetryOfRunID != "" && derefString(chat.ActiveRunID) != req.RetryOfRunID {
+		return nil, fmt.Errorf("this chat has moved on. Refresh it before trying again")
+	}
 	references, err := normalizeDockChatReferences(req.References)
 	if err != nil {
 		return nil, err
@@ -504,6 +509,9 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 		}
 	}
 
+	if req.RetryOfRunID != "" && (currentRun == nil || currentRun.Status != model.AgentRunStatusFailed) {
+		return nil, fmt.Errorf("this chat has moved on. Refresh it before trying again")
+	}
 	if currentRun != nil {
 		if err := requireAIConnectionRunOwner(currentRun, userID); err != nil {
 			return nil, err
@@ -635,7 +643,11 @@ func (s *DockChatService) runUsesCurrentScopedTools(ctx context.Context, chat *m
 	if err := json.Unmarshal(run.Input, &input); err != nil {
 		return false, nil
 	}
-	return input.ExecutionEnabled == s.effectiveChatExecution(ctx, chat, userID) && sameNormalizedToolSet(input.AllowedTools, current), nil
+	if input.ExecutionEnabled != s.effectiveChatExecution(ctx, chat, userID) || !sameNormalizedToolSet(input.AllowedTools, current) {
+		return false, nil
+	}
+	restored, err := s.agentService.askConnectionRestored(ctx, run)
+	return !restored, err
 }
 
 func sameNormalizedToolSet(left, right []string) bool {

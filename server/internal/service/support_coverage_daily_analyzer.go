@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -46,10 +45,8 @@ const (
 	coverageAnalysisWorkspaceLimit          = 1000
 	coverageAnalysisConversationConcurrency = 4
 	coverageAnalysisCandidatePageSize       = 25
-	// Leave room for models that reason before answering; a reply cut short
-	// by the limit is unreadable JSON.
-	coverageAnalyzeMaxTokens = 4000
-	coverageRefineMaxTokens  = 3000
+	coverageAnalyzeMaxTokens                = 4000
+	coverageRefineMaxTokens                 = 3000
 	// Coverage routes run on OpenRouter, where a schema is only sent in strict
 	// mode. Without it models guessed field names and every retry failed the
 	// contract; require_parameters keeps requests on providers that enforce it.
@@ -301,12 +298,12 @@ func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx conte
 				semaphore <- struct{}{}
 				defer func() { <-semaphore }()
 				if attempt.SourceKind != "conversation" {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
 					return
 				}
 				conversation, loadErr := s.conversationRepo.GetByID(ctx, workspaceID, attempt.SourceID, "", model.RoleOwner)
 				if loadErr != nil {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, loadErr)
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, loadErr)
 					return
 				}
 				if conversation == nil {
@@ -555,6 +552,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	// Every error after acquiring a lease must release it and consume exactly
 	// one failure. Otherwise a storage or retrieval fault can retry forever.
 	failureClass := model.CoverageFailurePersistence
+	var input CoverageConversationAnalysisInput
 	defer func() {
 		if analysisErr == nil || v2BatchID == "" {
 			return
@@ -564,7 +562,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			return
 		}
 		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner == attemptOwner {
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, failureClass, analysisErr)
+			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, input.TranscriptHash, failureClass, analysisErr)
 		}
 	}()
 	messages, err := s.messageRepo.ListByConversation(ctx, workspaceID, conversation.ID, true)
@@ -575,7 +573,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if err != nil {
 		return false, err
 	}
-	input, err := BuildCoverageConversationAnalysisInput(conversation, messages, traces)
+	input, err = BuildCoverageConversationAnalysisInput(conversation, messages, traces)
 	if err != nil {
 		if errors.Is(err, errCoverageNoPublicSegment) {
 			s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
@@ -632,7 +630,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
-	result, raw, err := s.AnalyzeConversation(ctx, input)
+	result, raw, err := s.analyzeConversation(ctx, input, v2Attempt)
 	if err != nil {
 		message := err.Error()
 		recordErr := s.recordCoverageConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
@@ -656,12 +654,38 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
+	analysis, err := s.buildCoverageAnalysis(ctx, runID, input, result, raw, v2Attempt)
+	if err != nil {
+		if errors.Is(err, errCoverageKnowledgeRetrieval) {
+			failureClass = model.CoverageFailureKnowledgeRetrieval
+		}
+		return false, err
+	}
+	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
+		return false, err
+	}
+	if result.HasGap && v2Attempt != nil {
+		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
+			return false, err
+		}
+	}
+	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
+	return result.HasGap, nil
+}
+
+var errCoverageKnowledgeRetrieval = errors.New("coverage knowledge retrieval failed")
+
+// The daily worker and the isolated rebuild use identical knowledge, reply
+// and recommendation rules. Only the caller decides where to save the result.
+func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context, runID string, input CoverageConversationAnalysisInput, result *CoverageConversationAnalysisResult, raw json.RawMessage, v2Attempt *model.CoverageAnalysisAttempt) (*model.SupportCoverageConversationAnalysis, error) {
+	workspaceID := input.WorkspaceID
+	var err error
 	// Defense-in-depth: override speculative human_resolution when no human actually replied.
 	if !input.HasHumanReply && result.HumanResolution != "No human response observed" {
 		result.HumanResolution = "No human response observed"
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal overridden analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal overridden analyzer result: %w", err)
 		}
 	}
 
@@ -676,17 +700,16 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap && (result.ShouldRunRetrieval || coverageReanalysisRequest(ctx) != "") {
 		currentMatches, err := s.matchCurrentKnowledgeForAnalysis(ctx, workspaceID, *result)
 		if err != nil {
-			failureClass = model.CoverageFailureKnowledgeRetrieval
-			return false, err
+			return nil, fmt.Errorf("%w: %w", errCoverageKnowledgeRetrieval, err)
 		}
 		if len(currentMatches) > 0 {
 			matchedKnowledge = currentMatches
 			refined, err := s.RefineFixBundleWithKnowledge(WithAIUsageMetering(ctx, AIUsageMeteringContext{
 				WorkspaceID:    workspaceID,
 				FeatureKey:     BillingFeatureCoverageGapAnalysis,
-				IdempotencyKey: aiUsageIdempotencyKey(workspaceID, BillingFeatureCoverageGapAnalysis, "refine", conversation.ID, input.TranscriptHash, coverageReanalysisRequest(ctx)),
+				IdempotencyKey: coverageGenerationKey(ctx, input, "refine", v2Attempt),
 				Metadata: map[string]interface{}{
-					"conversation_id": conversation.ID,
+					"conversation_id": input.ConversationID,
 					"action":          "refine",
 				},
 			}), *result, currentMatches)
@@ -694,7 +717,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 				slog.WarnContext(ctx, "coverage fix-bundle refinement failed; using analyzer recommendations",
 					"error", err,
 					"workspace_id", workspaceID,
-					"conversation_id", conversation.ID,
+					"conversation_id", input.ConversationID,
 				)
 			} else if refined != nil {
 				result.RecommendedFixes = refined.RecommendedFixes
@@ -710,7 +733,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap {
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal final analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal final analyzer result: %w", err)
 		}
 	}
 	materializationMetadata := json.RawMessage(`{}`)
@@ -737,7 +760,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			"has_human_reply":                input.HasHumanReply,
 		})
 		if err != nil {
-			return false, fmt.Errorf("marshal materialization metadata: %w", err)
+			return nil, fmt.Errorf("marshal materialization metadata: %w", err)
 		}
 		materializationMetadata = payload
 	}
@@ -745,7 +768,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	analysis := &model.SupportCoverageConversationAnalysis{
 		WorkspaceID:               workspaceID,
 		RunID:                     runID,
-		ConversationID:            conversation.ID,
+		ConversationID:            input.ConversationID,
 		Status:                    analysisStatus,
 		HasGap:                    result.HasGap,
 		GapKind:                   result.GapKind,
@@ -765,16 +788,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		RawOutput:                 raw,
 		MaterializationMetadata:   materializationMetadata,
 	}
-	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
-		return false, err
-	}
-	if result.HasGap && v2Attempt != nil {
-		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
-			return false, err
-		}
-	}
-	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
-	return result.HasGap, nil
+	return analysis, nil
 }
 
 func coverageAnalysisFailureClass(err error) string {
@@ -1039,7 +1053,12 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 	return CoverageLocalClassification{}, false
 }
 
+// AnalyzeConversation analyzes one conversation outside a scheduled attempt.
 func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
+	return s.analyzeConversation(ctx, input, nil)
+}
+
+func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput, attempt *model.CoverageAnalysisAttempt) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
 	if s == nil || s.llmProvider == nil {
 		return nil, nil, fmt.Errorf("coverage analyzer llm provider is not configured")
 	}
@@ -1047,25 +1066,20 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal analyzer input: %w", err)
 	}
-	classification := s.classifyCoverageWithJev(ctx, input)
+	state := string(inputJSON)
+	classification := s.classifyCoverageWithJev(ctx, input.WorkspaceID, input.ConversationID, state)
 	schema, prompt := classification.constrain(coverageConversationAnalysisJSONSchema(), coverageConversationAnalysisSystemPrompt())
-	generationKey := aiUsageIdempotencyKey(input.WorkspaceID, BillingFeatureCoverageGapAnalysis, "analyze", input.ConversationID, input.TranscriptHash, coverageReanalysisRequest(ctx))
+	generationKey := coverageGenerationKey(ctx, input, "analyze", attempt)
 	if classification != nil {
 		generationKey = aiUsageIdempotencyKey(generationKey, classification.assessmentID)
 	}
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
+	resp, err := completeCoverageAnalysis(ctx, s.llmProvider, attempt, input.TranscriptHash, AICompletionRequest{
 		WorkspaceID:    input.WorkspaceID,
-		ActionKey:      aipolicy.ActionSupportCoverageAnalyze,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
 		IdempotencyKey: generationKey,
 		Metadata: map[string]interface{}{
 			"conversation_id": input.ConversationID,
 			"action":          "analyze",
 		},
-		// Validate the complete contract inside the completion boundary so an
-		// incomplete recommendation also tries the fallback model.
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageAnalysisResponse(response, classification)
 			return err
@@ -1074,14 +1088,11 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 			SystemPrompt: prompt,
 			Messages: []llm.Message{{
 				Role:    "user",
-				Content: string(inputJSON),
+				Content: state,
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageAnalyzeMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       schema,
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageAnalyzeMaxTokens,
+			JSONSchema:  schema,
 		},
 	})
 	if err != nil {
@@ -1098,15 +1109,6 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 		return nil, nil, fmt.Errorf("marshal normalized analyzer result: %w", err)
 	}
 	return result, raw, nil
-}
-
-// validateCoverageJSONResponse validates decisions with no actionable-fix contract.
-func validateCoverageJSONResponse[T any](response *llm.ChatResponse) error {
-	var decoded T
-	if err := llm.UnmarshalResponse(response.Content, &decoded); err != nil {
-		return fmt.Errorf("unreadable model output: %w", err)
-	}
-	return nil
 }
 
 // Decode and normalize identically during provider validation and persistence.
@@ -1185,7 +1187,7 @@ func (s *SupportCoverageDailyAnalyzer) completeCoverageV2Attempt(ctx context.Con
 	}
 }
 
-func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, failureClass string, attemptErr error) {
+func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, transcriptHash, failureClass string, attemptErr error) {
 	if s == nil || s.coverageV2Repo == nil || attempt == nil || attempt.Status == model.CoverageAttemptSucceeded {
 		return
 	}
@@ -1193,7 +1195,7 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		Status:          model.CoverageAttemptLeased,
 		RetryBudgetUsed: attempt.RetryBudgetUsed,
 		FailureClass:    attempt.FailureClass,
-	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: 3})
+	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: coverageAnalysisAttemptLimit})
 	if transitionErr != nil {
 		slog.WarnContext(ctx, "failed to transition coverage v2 attempt", "attempt_id", attempt.ID, "error", transitionErr)
 		return
@@ -1203,7 +1205,8 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		at := time.Now().UTC().Add(time.Minute)
 		retryAt = &at
 	}
-	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
+	metadata := coverageRetryMetadata(attempt, transcriptHash, failureClass, attemptErr)
+	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed, metadata); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
 		slog.WarnContext(ctx, "failed to mark coverage v2 attempt retryable", "attempt_id", attempt.ID, "error", err)
 	}
 }
@@ -1275,12 +1278,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 		return nil, fmt.Errorf("marshal fix bundle refinement input: %w", err)
 	}
 	metering, _ := AIUsageMeteringFromContext(ctx)
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
-		WorkspaceID: metering.WorkspaceID, ActionKey: aipolicy.ActionSupportCoverageRefine,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
+	resp, err := completeCoverage(ctx, s.llmProvider, improvementRefine, AICompletionRequest{
+		WorkspaceID:    metering.WorkspaceID,
 		IdempotencyKey: metering.IdempotencyKey, Metadata: metering.Metadata,
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageFixBundleResponse(response)
 			return err
@@ -1291,12 +1291,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 				Role:    "user",
 				Content: string(payloadJSON),
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageRefineMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       coverageFixBundleDecisionJSONSchema(),
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageRefineMaxTokens,
+			JSONSchema:  coverageFixBundleDecisionJSONSchema(),
 		},
 	})
 	if err != nil {
@@ -1663,6 +1660,14 @@ func coverageFixBundleDecisionJSONSchema() map[string]any {
 // resolved event starts a new segment — this handles the email reopen edge
 // case where the customer reply is written before the reopened system event.
 func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *CoverageConversationSegment {
+	segments := coverageConversationSegments(messages)
+	if len(segments) == 0 {
+		return nil
+	}
+	return &segments[len(segments)-1]
+}
+
+func coverageConversationSegments(messages []model.SupportMessage) []CoverageConversationSegment {
 	ordered := sortedCoverageMessages(messages)
 	var segments []CoverageConversationSegment
 	var current *CoverageConversationSegment
@@ -1708,18 +1713,10 @@ func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *Co
 	if current != nil && len(current.PublicMessages) > 0 {
 		segments = append(segments, *current)
 	}
-	if len(segments) == 0 {
-		return nil
+	for i := range segments {
+		segments[i].ID = coverageSegmentID(segments[i])
 	}
-	segment := segments[len(segments)-1]
-	if segment.PublicMessageID == nil {
-		segment.PublicMessageID = map[string]bool{}
-		for _, message := range segment.PublicMessages {
-			segment.PublicMessageID[message.ID] = true
-		}
-	}
-	segment.ID = coverageSegmentID(segment)
-	return &segment
+	return segments
 }
 
 func isCoverageResolvedSystemMessage(message model.SupportMessage) bool {

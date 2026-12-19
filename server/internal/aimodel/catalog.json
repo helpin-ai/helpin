@@ -334,6 +334,23 @@
       ],
       "tier": "flagship",
       "enabled": true
+    },
+    {
+      "provider": "openai",
+      "canonical_model": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "tier": "flagship",
+      "enabled": true
+    },
+    {
+      "provider": "openrouter",
+      "canonical_model": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "aliases": [
+        "openai/gpt-6.3-astra"
+      ],
+      "tier": "flagship",
+      "enabled": true
     }
   ],
   "routes": [
@@ -785,6 +802,30 @@
       "provider": "openrouter",
       "canonical_model": "gpt-6.2-astra",
       "route": "openai/gpt-6.2-astra",
+      "service_tier": "standard",
+      "tier": "flagship",
+      "cache_read_support": true,
+      "cache_write_support": true,
+      "context_window": 1050000,
+      "maximum_output": 128000,
+      "enabled": true
+    },
+    {
+      "provider": "openai",
+      "canonical_model": "gpt-6.3-astra",
+      "route": "gpt-6.3-astra",
+      "service_tier": "standard",
+      "tier": "flagship",
+      "cache_read_support": true,
+      "cache_write_support": true,
+      "context_window": 1050000,
+      "maximum_output": 128000,
+      "enabled": true
+    },
+    {
+      "provider": "openrouter",
+      "canonical_model": "gpt-6.3-astra",
+      "route": "openai/gpt-6.3-astra",
       "service_tier": "standard",
       "tier": "flagship",
       "cache_read_support": true,

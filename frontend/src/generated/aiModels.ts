@@ -318,6 +318,22 @@ export const AI_MODELS = {
       "label": "GPT-6.2 Astra",
       "tier": "flagship",
       "enabled": true
+    },
+    {
+      "provider": "openai",
+      "canonical_model": "gpt-6.3-astra",
+      "selection_model": "gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "tier": "flagship",
+      "enabled": true
+    },
+    {
+      "provider": "openrouter",
+      "canonical_model": "gpt-6.3-astra",
+      "selection_model": "openai/gpt-6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "tier": "flagship",
+      "enabled": true
     }
   ],
   "tiers": [

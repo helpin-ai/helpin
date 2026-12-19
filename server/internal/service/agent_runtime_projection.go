@@ -760,6 +760,7 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		}
 	case agentruntime.EventRunResumed:
 		if !suppressLifecycle {
+			changed = setUnavailableAskConnections(run, nil) || changed
 			run.CompletedAt = nil
 			changed = setRunStatus(run, model.AgentRunStatusRunning, model.AgentRunPauseReasonNone) || changed
 			changed = clearRuntimeResumeStage(run) || changed
@@ -815,6 +816,10 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		}
 		changed = setRunStatus(run, model.AgentRunStatusCancelled, model.AgentRunPauseReasonNone) || changed
 	case agentruntime.EventUsageCheckpoint:
+	case "mcp.tools_unavailable":
+		if !wasTerminal {
+			changed = projectUnavailableAskConnections(run, event) || changed
+		}
 	case "workspace.prepared":
 		if applyRuntimeWorkspacePrepared(run, event) {
 			changed = true

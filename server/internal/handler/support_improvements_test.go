@@ -193,3 +193,38 @@ func TestImprovementFilters(t *testing.T) {
 		}
 	}
 }
+func TestImprovementRebuildAccess(t *testing.T) {
+	db, h := newImprovementDecisionHandler(t)
+	if err := db.AutoMigrate(&model.ImprovementRebuild{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		role, body string
+		scoped     bool
+		want       int
+	}{
+		{model.RoleOwner, "", false, 200},
+		{model.RoleAdmin, "", false, 200},
+		{"member", "", false, 404},
+		{"member", `{"action":"start"}`, false, 404},
+		{model.RoleOwner, `{"action":"start"}`, true, 404},
+		{model.RoleAdmin, `{"action":"apply"}`, false, 400},
+		{model.RoleAdmin, `{"action":"start","workspace_id":"another"}`, false, 400},
+		{model.RoleOwner, `{"action":"apply","id":"a49c13cb-3a4c-4c17-bc63-0ac9042dbedd","generation":2}{}`, false, 400},
+	} {
+		ctx := middleware.WithWorkspaceID(middleware.WithUserID(context.Background(), "u"), "w")
+		ctx = authorization.WithActor(ctx, &authorization.Actor{WorkspaceID: "w", WorkspaceMemberID: "m", UserID: "u", Role: tc.role})
+		if tc.scoped {
+			ctx = authorization.WithSupportAgentScope(ctx, authorization.SupportAgentScope{WorkspaceID: "w", AgentID: "scoped-agent"})
+		}
+		method := "GET"
+		if tc.body != "" {
+			method = "POST"
+		}
+		response := httptest.NewRecorder()
+		h.RebuildImprovements(response, httptest.NewRequest(method, "/rebuild", strings.NewReader(tc.body)).WithContext(ctx))
+		if response.Code != tc.want || response.Header().Get("Cache-Control") != "private, no-store" {
+			t.Errorf("case %+v returned %d %s", tc, response.Code, response.Body.String())
+		}
+	}
+}

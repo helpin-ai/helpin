@@ -1,11 +1,6 @@
 import { AIModelsPricingContext, sharedAIModelsPricing } from "@/components/agents/AIModelsPricingContext";
 import { aiUsagePricingText } from "@edition/ai";
 import { useState } from "react";
-import {
-  AIConnectionDialog,
-  type AIConnectionDialogMode,
-} from "@/components/agents/AIConnectionDialog";
-import { AIConnectionModelsDialog } from "@/components/agents/AIConnectionModelsDialog";
 import { AIAddModelsDialog } from "@/components/agents/AIAddModelsDialog";
 import { RemoveAIModelDialog } from "@/components/agents/RemoveAIModelDialog";
 import { AIModelTableRow } from "@/components/agents/AIModelTableRow";
@@ -31,7 +26,7 @@ import { AiNetworkIcon, PlusSignIcon } from "@/lib/icons";
 import { SettingsPageFrame } from "./SettingsPageFrame";
 
 // Retain legacy routes; both now land on the same model list.
-export function AISettingsPage(_props: { scope?: "personal" | "workspace" }) {
+export const AISettingsPage: React.FC<{ scope?: "personal" | "workspace" }> = () => {
   return (
     <SettingsPageFrame section="ai">
       {({ workspaceId, permissions }) => (
@@ -43,7 +38,7 @@ export function AISettingsPage(_props: { scope?: "personal" | "workspace" }) {
       )}
     </SettingsPageFrame>
   );
-}
+};
 
 function AISettingsContent({
   workspaceId,
@@ -52,9 +47,7 @@ function AISettingsContent({
   workspaceId: string;
   canManageWorkspace: boolean;
 }) {
-  const [adding, setAdding] = useState<"connections" | "providers" | null>(null);
-  const [dialog, setDialog] = useState<AIConnectionDialogMode | null>(null);
-  const [modelsFor, setModelsFor] = useState<AIConnection | null>(null);
+  const [adding, setAdding] = useState<"connections" | AIConnection | null>(null);
   const [removing, setRemoving] = useState<AIProfile | null>(null);
   const [editing, setEditing] = useState<AIProfile | null>(null);
   const connections = useAIConnections(workspaceId);
@@ -67,24 +60,9 @@ function AISettingsContent({
   const all = connections.data?.connections ?? [];
   const models = profiles.data ?? [];
   const { requestDisconnect } = useConfirmAIConnectionDisconnect(workspaceId, models);
-  const editable = (scope: string) =>
-    scope === "personal" || canManageWorkspace;
-  const selected = all.find((c) => c.id === modelsFor?.id) ?? modelsFor;
   function openAddModels() {
     setAdding("connections");
     if (connections.isStale && !connections.isFetching) void connections.refetch();
-  }
-  function openModels(connection: AIConnection) {
-    setAdding(null);
-    setModelsFor(connection);
-  }
-  function reconnect(connection: AIConnection) {
-    setAdding(null);
-    setDialog({
-      kind: "reconnect",
-      connection,
-      autoPoll: connection.status === "pending",
-    });
   }
   if (connections.isPending) return <Skeleton className="h-40 w-full" />;
   if (connections.isError)
@@ -217,7 +195,7 @@ function AISettingsContent({
                     const connection = all.find(
                       (c) => c.id === profile.primary.connection_id,
                     );
-                    if (connection) reconnect(connection);
+                    if (connection) setAdding(connection);
                   }}
                 />
               ))}
@@ -252,52 +230,14 @@ function AISettingsContent({
       )}
       {adding && (
         <AIAddModelsDialog
+          workspaceId={workspaceId}
           connections={all}
           models={connections.data.models}
           canManageWorkspace={canManageWorkspace}
-          startWithProviders={adding === "providers"}
+          initialReconnect={adding === "connections" ? undefined : adding}
           onDisconnect={requestDisconnect}
-          onClose={() => setAdding(null)}
-          onModels={openModels}
-          onReconnect={reconnect}
-          onConnect={(provider) => {
-            setAdding(null);
-            setDialog({ kind: "add", provider });
-          }}
-        />
-      )}
-      {dialog && (
-        <AIConnectionDialog
-          workspaceId={workspaceId}
-          scope={
-            dialog.kind === "reconnect" ? dialog.connection.scope : "personal"
-          }
-          canChooseScope={canManageWorkspace}
-          open
-          mode={dialog}
-          models={connections.data.models}
-          onOpenChange={(open) => {
-            if (!open) setDialog(null);
-          }}
-          onBack={() => { setDialog(null); setAdding("providers"); }}
-          onConnected={(connection) => {
-            setDialog(null);
-            setModelsFor(connection);
-          }}
-        />
-      )}
-      {selected && (
-        <AIConnectionModelsDialog
-          workspaceId={workspaceId}
-          connection={selected}
-          connections={all}
-          canManage={editable(selected.scope)}
           onRemove={setRemoving}
-          onBack={() => {
-            setModelsFor(null);
-            setAdding("connections");
-          }}
-          onClose={() => setModelsFor(null)}
+          onClose={() => setAdding(null)}
         />
       )}
       {removing && <RemoveAIModelDialog workspaceId={workspaceId} profile={removing} onClose={() => setRemoving(null)} />}

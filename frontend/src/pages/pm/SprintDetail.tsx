@@ -152,10 +152,10 @@ export function SprintDetailPage() {
   const closeoutQuery = useSprintCloseout(workspaceId ?? '', sprintId);
 
   const { teams, findTeamName, getTeamMembers } = useAccessibleTeams(workspaceId ?? '');
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { members: assignableMembers, directory: taskMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const assignableMemberNames = useMemo(
-    () => buildAssignableMemberNameMap(assignableMembers),
-    [assignableMembers],
+    () => buildAssignableMemberNameMap(taskMembers),
+    [taskMembers],
   );
   const mentionTeams = useMemo(
     () => filterMentionTeams(teams, form?.team_id ? [form.team_id] : []),
@@ -310,7 +310,7 @@ export function SprintDetailPage() {
     const personMap = new Map<string, { id: string; name: string; email: string }>();
 
     for (const task of tasks) {
-      const ownerKey = task.owner_member_ids?.[0];
+      const ownerKey = task.owner_member_ids?.find(id => findAssignableMember(assignableMembers, id)?.status === 'active');
       if (ownerKey) {
         const assignable = findAssignableMember(assignableMembers, ownerKey);
         if (assignable) {
@@ -591,7 +591,7 @@ export function SprintDetailPage() {
                   workflow={workflow}
                   workflows={workflows}
                   teams={teams}
-                  assignableMembers={assignableMembers}
+                  assignableMembers={taskMembers}
                   epics={allEpics}
                   sprints={allSprints}
                   teamId={sprint.sprint.team_id ?? null}

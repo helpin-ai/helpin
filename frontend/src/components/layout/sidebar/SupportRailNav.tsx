@@ -98,8 +98,8 @@ export function SupportRailNav({
   const mailboxes = inboxScopes?.mailboxes ?? [];
   const globalStats = globalUnreadStats ?? unreadStats;
   const viewCounts: Partial<Record<SupportNavFilter, { total?: number; unread?: number }>> = {
-    inbox: { total: inboxUnreadStats?.inbox_needs_human_reply ?? inboxUnreadStats?.inbox_total, unread: inboxUnreadStats?.inbox },
-    mine: { total: globalStats?.mine_needs_human_reply ?? globalStats?.mine_total, unread: globalStats?.mine },
+    inbox: { total: inboxUnreadStats?.inbox_total, unread: inboxUnreadStats?.inbox },
+    mine: { total: globalStats?.mine_total, unread: globalStats?.mine },
     waiting: { total: globalStats?.waiting_total, unread: globalStats?.waiting },
     snoozed: { total: globalStats?.snoozed_total },
   };
@@ -149,16 +149,12 @@ export function SupportRailNav({
         <SidebarMenu>
           {supportFilterItems.map((item) => {
             const { unread, total } = viewCounts[item.key] ?? {};
-            const replyHint = item.key === 'inbox' && total && inboxUnreadStats?.inbox_needs_human_reply != null
-              ? (total === 1 ? '1 conversation needs a reply' : `${total} conversations need a reply`)
-              : undefined;
 
             return (
               <SidebarMenuItem key={item.key}>
                 <SidebarMenuButton
                   isActive={!isOnSearch && !isOnCoverage && !isOnImprovements && !isOnReports && !activeCustomViewId && navFilter === item.key && (item.key !== 'inbox' || selectedMailboxId === 'all')}
                   className={supportMenuRowClassName}
-                  aria-description={replyHint}
                   onClick={() => onNavFilterChange(item.key)}
                 >
                   <item.icon className="h-4 w-4" />
@@ -166,12 +162,7 @@ export function SupportRailNav({
                     <span className="truncate">{item.label}</span>
                     {renderUnreadDot(unread)}
                   </span>
-                  {replyHint ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>{renderCounts(total)}</TooltipTrigger>
-                      <TooltipContent side="right">{replyHint}</TooltipContent>
-                    </Tooltip>
-                  ) : renderCounts(total)}
+                  {renderCounts(total)}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );
@@ -245,7 +236,7 @@ export function SupportRailNav({
                   </span>
                   <span className={trailingSlotClassName}>
                     {renderCounts(
-                      mailbox.needs_human_reply_count ?? mailbox.total_count,
+                      mailbox.total_count,
                       `transition-opacity ${canManageSettings && !isMenuOpen ? 'group-hover/mailbox:opacity-0' : ''} ${isMenuOpen ? 'opacity-0' : 'opacity-100'}`,
                       false,
                     )}
@@ -259,9 +250,7 @@ export function SupportRailNav({
                             className={`${trailingMenuButtonClassName} ${
                               isMenuOpen
                                 ? 'opacity-100'
-                                : (mailbox.needs_human_reply_count ?? 0) > 0
-                                  ? 'opacity-0 group-hover/mailbox:opacity-100'
-                                  : 'opacity-0 group-hover/mailbox:opacity-100'
+                                : 'opacity-0 group-hover/mailbox:opacity-100'
                             }`}
                           >
                             <MoreVerticalIcon className="h-3.5 w-3.5" />
