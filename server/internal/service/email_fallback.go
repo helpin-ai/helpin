@@ -393,7 +393,7 @@ const (
 const (
 	supportEmailAttachmentMaxFileBytes     = 5 * 1024 * 1024
 	supportEmailAttachmentMaxTotalRawBytes = 7 * 1024 * 1024
-	supportEmailReplyDelimiter             = "-- Please type your reply above this line --"
+	supportEmailReplyDelimiter             = inboundhtml.ReplyDelimiter
 	supportEmailPreviewMaxRunes            = 160
 )
 

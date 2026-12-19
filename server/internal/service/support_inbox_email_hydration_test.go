@@ -205,6 +205,69 @@ func TestHydrateEmailBodiesRepairsSavedOutlookQuotes(t *testing.T) {
 	}
 }
 
+func TestHydrateEmailBodiesRepairsStoredReplyBlocks(t *testing.T) {
+	const stored = `<div>New answer</div><div>On 5 May 2026, Team wrote:</div>` +
+		`<blockquote><div>Preview</div><p>-- Please type your reply above this line --</p><p>Old reply</p></blockquote>`
+	messages := []model.SupportMessage{{ID: "incoming", ViaChannel: strPtr("email")}}
+	logs := []model.SupportEmailLog{{
+		Direction: "inbound", MessageIDs: model.DocsStringArray{"incoming"},
+		HTMLBody: stored, EmailVisibleText: "New answer\nPreview", EmailQuotedText: "Old reply",
+		EmailHasQuotedContent: true, EmailProjectionVersion: 2,
+	}}
+	hydrateEmailBodiesFromLogs(messages, logs)
+
+	got := messages[0]
+	if got.EmailVisibleText != "New answer" || got.EmailHasQuotedContent == nil || !*got.EmailHasQuotedContent ||
+		!strings.Contains(got.EmailQuotedText, "Preview") || !strings.Contains(got.EmailQuotedText, "Old reply") {
+		t.Errorf("incorrectly reprojected reply: %#v", got)
+	}
+	if got.EmailProjectionVersion != inboundhtml.CurrentProjectionVersion ||
+		strings.Count(got.HTMLBody, `data-helpin-quote="true"`) != 2 {
+		t.Errorf("missing quote markers: %q", got.HTMLBody)
+	}
+	if logs[0].HTMLBody != stored || logs[0].EmailProjectionVersion != 2 {
+		t.Error("reading an old email changed the stored source")
+	}
+}
+
+func TestHydrateEmailBodiesKeepsProviderSplitWithUnrecognizedHTML(t *testing.T) {
+	messages := []model.SupportMessage{{ID: "incoming", ViaChannel: strPtr("email")}}
+	logs := []model.SupportEmailLog{{
+		Direction: "inbound", MessageIDs: model.DocsStringArray{"incoming"},
+		HTMLBody: `<div>New answer</div><div>Old reply</div>`, StrippedText: "New answer",
+		EmailVisibleText: "New answer", EmailQuotedText: "Old reply", EmailHasQuotedContent: true,
+		EmailProjectionConfidence: inboundhtml.ProjectionConfidenceHigh, EmailProjectionVersion: 2,
+	}}
+	hydrateEmailBodiesFromLogs(messages, logs)
+
+	got := messages[0]
+	if got.EmailVisibleText != "New answer" || got.EmailQuotedText != "Old reply" ||
+		got.EmailHasQuotedContent == nil || !*got.EmailHasQuotedContent ||
+		got.EmailProjectionConfidence != inboundhtml.ProjectionConfidenceHigh {
+		t.Errorf("lost provider split: %#v", got)
+	}
+}
+
+func TestHydrateEmailBodiesPreservesForwardedRequest(t *testing.T) {
+	messages := []model.SupportMessage{{
+		ID: "incoming", ViaChannel: strPtr("email"),
+		Metadata: `{"forwarded_by_email":"sender@example.org","original_sender_email":"reader@example.net"}`,
+		Content:  "Forwarded message\nFrom: Reader <reader@example.net>\n\nCustomer request",
+	}}
+	logs := []model.SupportEmailLog{{
+		Direction: "inbound", MessageIDs: model.DocsStringArray{"incoming"},
+		HTMLBody:         `<div>Please help</div><div>On 5 May 2026, Reader wrote:</div><blockquote>Customer request</blockquote>`,
+		EmailVisibleText: "Customer request", EmailProjectionVersion: 2,
+	}}
+	hydrateEmailBodiesFromLogs(messages, logs)
+
+	got := messages[0]
+	if got.EmailVisibleText != "Customer request" || got.EmailQuotedText != "" ||
+		got.EmailHasQuotedContent == nil || *got.EmailHasQuotedContent || strings.Contains(got.HTMLBody, inboundhtml.QuotedAttr) {
+		t.Errorf("forwarded request hidden or replaced: %#v", got)
+	}
+}
+
 func TestHydrateEmailBodiesKeepsSavedPlainTextQuoteSplit(t *testing.T) {
 	messages := []model.SupportMessage{{ID: "plain", ViaChannel: strPtr("email")}}
 	logs := []model.SupportEmailLog{{

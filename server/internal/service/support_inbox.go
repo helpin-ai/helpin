@@ -2221,25 +2221,29 @@ func hydrateReceivedEmailBody(message *model.SupportMessage, log *model.SupportE
 		ProjectionConfidence: log.EmailProjectionConfidence,
 		ProjectionVersion:    log.EmailProjectionVersion,
 	}
-	if log.EmailProjectionVersion != inboundhtml.CurrentProjectionVersion {
-		// HTML quote rules may change between versions. Rebuild from the
-		// stored body, but preserve an existing plain-text-only split: its
-		// quoted history cannot be reconstructed from StrippedText alone.
-		if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
-			projection = inboundhtml.Project(inboundhtml.ProjectionInput{
-				HTML:              log.HTMLBody,
-				TextBody:          log.StrippedText,
-				StrippedTextReply: log.StrippedText,
-			})
-		}
-		projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
+	if log.EmailProjectionVersion < inboundhtml.CurrentProjectionVersion {
 		var metadata map[string]any
 		if json.Unmarshal([]byte(message.Metadata), &metadata) == nil && forwardedAttributionFromMetadata(metadata) != nil {
-			projection.Markdown = message.Content
+			// A forwarded request is the customer's message, even when the
+			// sender's client wrapped it like a quoted reply.
+			if projection.Markdown == "" {
+				projection.Markdown = message.Content
+			}
 			projection.QuotedMarkdown = ""
 			projection.HasQuotedContent = false
 			projection.ProjectionConfidence = inboundhtml.ProjectionConfidenceNone
+		} else if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
+			rebuilt := inboundhtml.Project(inboundhtml.ProjectionInput{
+				HTML:     log.HTMLBody,
+				TextBody: log.StrippedText,
+			})
+			// StrippedText lacks the provider's quoted remainder. Keep a
+			// saved text split when neither HTML version has quote markers.
+			if rebuilt.HasQuotedContent || !log.EmailHasQuotedContent || strings.Contains(log.HTMLBody, inboundhtml.QuotedAttr) {
+				projection = rebuilt
+			}
 		}
+		projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
 	}
 
 	cidURLs := map[string]string{}

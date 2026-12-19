@@ -61,7 +61,7 @@ const (
 	// CurrentProjectionVersion identifies the parser behavior used to derive
 	// visible and quoted email text. Persisted projections with an older
 	// version can be recomputed from their canonical stored bodies.
-	CurrentProjectionVersion = 2
+	CurrentProjectionVersion = 3
 
 	ProjectionConfidenceNone   = "none"
 	ProjectionConfidenceMedium = "medium"
@@ -444,7 +444,7 @@ func markQuotedHistory(doc *goquery.Document) string {
 		}
 	})
 
-	return confidence
+	return markReplyBlocks(doc, confidence)
 }
 
 func hasWordHeaderRoles(candidate *goquery.Selection) bool {
