@@ -383,6 +383,7 @@ export async function installSupportAppMocks(page: Page, options: MockOptions = 
       return fulfillJSON(route, [])
     }
     if (method === 'GET' && path === '/api/support/improvements/rebuild') {
+      if (url.searchParams.get('section') === 'sources') return fulfillJSON(route, [])
       return fulfillJSON(route, { run: null, items: [], total: 0 })
     }
     if (method === 'GET' && path === '/api/support/coverage/summary') {

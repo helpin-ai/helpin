@@ -9,12 +9,19 @@ import (
 	"slices"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/temporalapp"
 	tclient "go.temporal.io/sdk/client"
 )
 
+// RebuildSources loads a page of evidence for the reviewed generation.
+func (s *SupportCoverageService) RebuildSources(ctx context.Context, actor authorization.Actor, id string, generation int, entry string, page int) ([]model.ImprovementRebuildSource, error) {
+	return s.coverageRepo.RebuildSources(ctx, actor, id, generation, entry, page)
+}
+
+// RebuildPreview returns a page of changes without modifying the queue.
 func (s *SupportCoverageService) RebuildPreview(ctx context.Context, ws string, page int, section string) (*model.ImprovementRebuildPreview, error) {
 	return s.coverageRepo.RebuildPreview(ctx, ws, page, section)
 }
@@ -218,35 +225,22 @@ func (s *SupportCoverageDailyAnalyzer) rebuildExchange(ctx context.Context, run 
 	return repo.SaveRebuildSource(ctx, run, item, &write, search.NormalizedNeed, false)
 }
 
-// A shared topic alone is insufficient. Supply the actual failure and
-// proposed change to the same judge used for live observation attachment.
-func rebuildNeed(a model.SupportCoverageConversationAnalysis) string {
-	text := improvementExcerpt(a.CustomerNeed, 180) + " | " + improvementExcerpt(a.AIFailure, 120)
-	issue, _ := ignoredIssueDetails(a)
-	if len(issue.Corrections) > 0 {
-		text += " | " + improvementExcerpt(issue.Corrections[0].Change, 135)
-	}
-	return text
-}
-
 func (s *SupportCoverageDailyAnalyzer) matchRebuildCandidate(ctx context.Context, item repository.RebuildSource, finding coverageMaterializedFinding, search repository.CoverageObservationSearch) (string, error) {
 	a := finding.Analysis
-	rows, err := s.coverageRepo.RebuildCandidates(ctx, item, search, a.GapKind, a.GapCategory, a.PrimaryRecommendationType)
+	rows, err := s.coverageRepo.RebuildCandidates(ctx, item, search, a.PrimaryRecommendationType)
 	if err != nil {
 		return "", err
 	}
-	_, targets := ignoredIssueDetails(a)
 	options := make([]coverageNeedCandidate, 0, coverageJudgeMaxCandidates)
 	for _, row := range rows {
 		var other model.SupportCoverageConversationAnalysis
 		if err := json.Unmarshal(row.Analysis, &other); err != nil {
 			return "", err
 		}
-		_, otherTargets := ignoredIssueDetails(other)
-		if !slices.Equal(targets, otherTargets) || !coverageClusterCompatible(coverageMaterializedFindingCandidate(finding), coverageMaterializedFindingCandidate(coverageMaterializedFinding{Analysis: other})) {
+		if !compatibleCoverageFixes(a, other) || !coverageClusterCompatible(coverageMaterializedFindingCandidate(finding), coverageMaterializedFindingCandidate(coverageMaterializedFinding{Analysis: other})) {
 			continue
 		}
-		options = append(options, coverageNeedCandidate{ID: row.GroupID, Need: rebuildNeed(other)})
+		options = append(options, coverageNeedCandidate{ID: row.GroupID, Need: coverageFixDescription(other)})
 		if len(options) == coverageJudgeMaxCandidates {
 			break
 		}
@@ -254,7 +248,7 @@ func (s *SupportCoverageDailyAnalyzer) matchRebuildCandidate(ctx context.Context
 	if len(options) == 0 {
 		return "", nil
 	}
-	verdict, err := s.needJudge().Match(ctx, item.WorkspaceID, item.ID, rebuildNeed(a), options)
+	verdict, err := s.needJudge().Match(ctx, item.WorkspaceID, item.ID, coverageFixDescription(a), options)
 	if err != nil || !verdict.Decided {
 		return "", err
 	}

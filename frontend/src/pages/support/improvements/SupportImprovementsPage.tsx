@@ -315,6 +315,7 @@ function ImprovementWorkspace({
           className="impr-header"
           actions={
             <ImprovementAnalysis
+              slug={slug}
               wsId={wsId}
               userId={access.membership.user_id}
               canRebuild={

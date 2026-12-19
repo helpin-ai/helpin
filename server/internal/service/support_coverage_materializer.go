@@ -230,6 +230,8 @@ func coverageObservationSearch(finding coverageMaterializedFinding, embeddingMod
 	return repository.CoverageObservationSearch{
 		ConversationID:    finding.Analysis.ConversationID,
 		NormalizedNeed:    coverageNormalizeEmbeddingText(finding.Analysis.CustomerNeed),
+		NormalizedTitle:   coverageNormalizeEmbeddingText(coverageTruncate(finding.Analysis.CanonicalTitle, 160)),
+		CorrectionKey:     coverageCorrectionKey(finding.Analysis),
 		Embedding:         coverageVectorLiteral(finding.Vector),
 		Dimensions:        len(finding.Vector),
 		Provider:          coverageEmbeddingProviderName,
@@ -253,6 +255,11 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 		return nil, nil
 	}
 	incoming := coverageMaterializedFindingCandidate(finding)
+	limit := coverageJudgeMaxCandidates
+	if !search.Ignored && search.ClosedSince == nil {
+		// Check correction compatibility before reducing the shortlist for the model.
+		limit = 24
+	}
 	var near []scoredCoverageGap
 	for after := ""; ; {
 		candidates, next, err := s.coverageRepo.ListObservationCandidatesPage(ctx, workspaceID, search, after)
@@ -266,7 +273,10 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 			if search.Ignored && !compatibleIgnoredIssue(finding.Analysis, candidate) {
 				continue
 			}
-			if search.RebuildID != "" && candidate.V1GapType != "" && candidate.V1GapType != finding.Analysis.PrimaryRecommendationType {
+			knownFixes := coverageFixTargetTypes[candidate.V1GapType] != "" &&
+				coverageFixTargetTypes[finding.Analysis.PrimaryRecommendationType] != ""
+			if (search.RebuildID != "" || knownFixes) && candidate.V1GapType != "" &&
+				candidate.V1GapType != finding.Analysis.PrimaryRecommendationType {
 				continue
 			}
 			score := search.MinimumSimilarity
@@ -275,6 +285,11 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 					return &candidate, nil
 				}
 				score = 1
+			} else if !search.Ignored && search.ClosedSince == nil && search.NormalizedTitle != "" &&
+				search.NormalizedTitle == coverageNormalizeEmbeddingText(candidate.Title) {
+				score = 0.99
+			} else if !search.Ignored && search.ClosedSince == nil && sameProposedCorrection(search.CorrectionKey, candidate.Metadata) {
+				score = 0.98
 			} else if !search.SameThread {
 				if search.Dimensions == 0 || candidate.Embedding == "" ||
 					candidate.EmbeddingProvider != search.Provider ||
@@ -296,9 +311,9 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 			}
 			return near[i].score > near[j].score
 		})
-		if len(near) > coverageJudgeMaxCandidates {
-			clear(near[coverageJudgeMaxCandidates:])
-			near = near[:coverageJudgeMaxCandidates]
+		if len(near) > limit {
+			clear(near[limit:])
+			near = near[:limit]
 		}
 		if next == "" {
 			break
@@ -311,11 +326,11 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 	if search.Ignored {
 		return s.confirmIgnoredRepeat(ctx, workspaceID, finding.Analysis, near, search.RebuildID != "")
 	}
-	options := make([]coverageNeedCandidate, 0, coverageJudgeMaxCandidates)
-	for _, candidate := range near {
-		options = append(options, coverageNeedCandidate{ID: candidate.gap.ID, Need: coverageGapNeedText(candidate.gap)})
+	options, err := s.coverageFixCandidates(ctx, workspaceID, finding.Analysis, near)
+	if err != nil || len(options) == 0 {
+		return nil, err
 	}
-	verdict, err := judge.Match(ctx, workspaceID, finding.Analysis.ID, coverageFindingNeedText(finding), options)
+	verdict, err := judge.Match(ctx, workspaceID, finding.Analysis.ID, coverageFixDescription(finding.Analysis), options)
 	if err != nil {
 		if search.RebuildID != "" {
 			return nil, err
@@ -371,10 +386,6 @@ func sameCoverageObservation(a model.SupportCoverageConversationAnalysis, gap mo
 		return false
 	}
 	return meta.Signature == coverageObservationSignature(a)
-}
-
-func coverageFindingNeedText(finding coverageMaterializedFinding) string {
-	return firstNonEmptyCoverageString(finding.Analysis.CustomerNeed, finding.Analysis.CanonicalTitle)
 }
 
 func coverageGapNeedText(gap model.SupportCoverageGapListItem) string {
@@ -503,6 +514,7 @@ func (s *SupportCoverageDailyAnalyzer) newMaterializedGap(workspaceID string, pr
 	dedupeKey := "semantic:" + primary.Analysis.ID
 	metadata, _ := json.Marshal(map[string]any{
 		"observation_signature":      coverageObservationSignature(primary.Analysis),
+		"correction_key":             coverageCorrectionKey(primary.Analysis),
 		"source":                     "daily_conversation_analysis",
 		"primary_analysis_id":        primary.Analysis.ID,
 		"primary_evidence_key":       evidenceKey,

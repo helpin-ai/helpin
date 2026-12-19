@@ -72,6 +72,8 @@ type CoverageConversationMessage struct {
 }
 
 type CoverageConversationAnalysisInput struct {
+	// Local only. Never send the sender address to the analyzer.
+	reportSender          bool
 	Channel               string                        `json:"channel,omitempty"`
 	WorkspaceID           string                        `json:"workspace_id"`
 	ConversationID        string                        `json:"conversation_id"`
@@ -758,6 +760,7 @@ func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context
 			"segment_end_message_id":         input.SegmentEndMessageID,
 			"segment_resolved":               input.SegmentResolved,
 			"has_human_reply":                input.HasHumanReply,
+			"human_after_ai_at":              lastHumanReplyAfterAI(input.Messages),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("marshal materialization metadata: %w", err)
@@ -880,6 +883,7 @@ func BuildCoverageConversationAnalysisInputForSegment(conversation model.Support
 	}
 
 	return CoverageConversationAnalysisInput{
+		reportSender:          automatedReportSender(conversation.CustomerEmail),
 		WorkspaceID:           conversation.WorkspaceID,
 		Channel:               conversation.Channel,
 		ConversationID:        conversation.ID,
@@ -1032,6 +1036,15 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 	}
 	subject := strings.ToLower(strings.TrimSpace(input.Subject))
 	body := strings.ToLower(strings.TrimSpace(input.Messages[0].Content))
+	if hasMailRequest(subject, body) {
+		return CoverageLocalClassification{}, false
+	}
+	if isMachineReport(input.reportSender, subject, body) {
+		return CoverageLocalClassification{ConversationType: "transactional", ClassificationReason: "Automated email report without a support request"}, true
+	}
+	if isUnsolicitedPitch(body) {
+		return CoverageLocalClassification{ConversationType: "cold_outreach", ClassificationReason: "Unsolicited placement offer without a product or support request"}, true
+	}
 	if strings.ContainsAny(body+subject, "?？") {
 		return CoverageLocalClassification{}, false
 	}
@@ -1505,6 +1518,7 @@ Use segment_id and segment boundary fields only as analysis context.
 First classify whether the conversation contains a genuine customer or prospect need. Set conversation_type=support_query for customer/prospect questions, support issues, account or billing requests, setup/troubleshooting requests, and product-evaluation questions such as pricing, migration, integration, security, or comparisons.
 
 Set is_support_query=false for newsletters, cold outreach, auto-replies, bounces, transactional notifications with no support request, spam/phishing, internal messages, and emails that are not from someone seeking help or product information. Explain the classification briefly in classification_reason.
+An automated report, unsolicited offer to sell services, or editorial placement pitch alone is not a request for support, even when someone replied. Preserve real requests to use, evaluate or troubleshoot the workspace's own services, including requests about reports or publishing.
 
 If is_support_query=false, set has_gap=false, should_run_retrieval=false, recommended_fixes=[], and leave gap details empty.
 
@@ -1513,6 +1527,7 @@ If is_support_query=true, proceed with gap analysis:
 Visitor feedback is a satisfaction signal attached to a specific AI answer. A thumbs-down alone is not proof of missing or incorrect knowledge: distinguish answer quality, retrieval, account context, unavailable actions, policy, and product limitations using the transcript and traces. A thumbs-up is not proof of factual correctness or resolution. Never create or close a gap solely because of a vote.
 
 Decide from the full conversation outcome, not one message. Treat human replies as the best evidence of what was missing. Use live retrieval traces to diagnose what AI actually searched and saw during the conversation.
+An appropriate handoff, required approval, or a request specifically for a human is not itself a gap. Identify the specific mistake or missing capability that a reusable correction would address. Describe the correction consistently across equivalent requests, independent of customer names, dates or ticket numbers.
 
 Do not create a gap if the AI correctly resolved the issue. Set should_run_retrieval=true only when current docs, website, or customer-facing content search can materially improve the recommendation.
 

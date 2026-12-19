@@ -22,11 +22,13 @@ import { Button } from '@/components/ui/button'
 
 export function ImprovementAnalysis({
   wsId,
+  slug,
   userId,
   canRebuild,
   onRebuilt,
 }: {
   wsId: string
+  slug: string
   userId: string
   canRebuild: boolean
   onRebuilt: () => void
@@ -148,6 +150,7 @@ export function ImprovementAnalysis({
         <ImprovementRebuild
           key={wsId + userId}
           wsId={wsId}
+          slug={slug}
           userId={userId}
           onClose={() => setOpen(false)}
           onRebuilt={onRebuilt}

@@ -41,10 +41,21 @@ type ImprovementRebuildEntry struct {
 	Action        string `json:"action"`
 	Reason        string `json:"reason"`
 	Conversations int    `json:"conversations"`
+	HumanAfterAI  int    `json:"human_after_ai,omitempty"`
+	MatchedID     string `json:"matched_id,omitempty"`
+	MatchedTitle  string `json:"matched_title,omitempty"`
 }
 
 type ImprovementRebuildPreview struct {
-	Run   *ImprovementRebuild       `json:"run"`
-	Items []ImprovementRebuildEntry `json:"items"`
-	Total int                       `json:"total"`
+	Outdated bool                      `json:"outdated"`
+	Run      *ImprovementRebuild       `json:"run"`
+	Items    []ImprovementRebuildEntry `json:"items"`
+	Total    int                       `json:"total"`
+}
+
+// ImprovementRebuildSource is a link to a readable conversation, without transcript data.
+type ImprovementRebuildSource struct {
+	ID      string `json:"id"`
+	Number  int    `json:"number"`
+	Subject string `json:"subject"`
 }
