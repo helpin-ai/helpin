@@ -76,6 +76,9 @@ vi.mock('@/hooks/queries/useSession', async (importOriginal) => ({
   useWorkspaceAccess: mocks.useWorkspaceAccess,
 }));
 vi.mock('@/hooks/queries/useAIProfiles', () => ({ useAIProfiles: () => ({ data: [] }) }));
+vi.mock('@/hooks/useWorkspaceMembers', () => ({
+  useWorkspaceMembers: () => ({ members: [], loading: false }),
+}));
 // Voice capture is covered by the provider-backed DockInput voice tests.
 vi.mock('@/hooks/useVoiceComposer', () => ({
   useVoiceComposer: () => ({ busy: false, microphone: null, feedback: null, cancel: vi.fn() }),
