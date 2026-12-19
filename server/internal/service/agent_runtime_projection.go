@@ -109,16 +109,17 @@ type AgentRuntimeProjectionService struct {
 	playbookExecution   atomic.Pointer[CRMPlaybookExecutionService]
 	// a2aProjector is attached after the NATS consumer may already run.
 	a2aProjector atomic.Pointer[ExternalA2AService]
-	// supportChatRunHook is set after the NATS consumer may already be
-	// running, so access is atomic.
+	// Both hooks can be installed after the NATS consumer starts.
 	supportChatRunHook atomic.Pointer[supportChatRunHookFunc]
-	wsPublisher          websocket.EventPublisher
-	appID                string
-	eventProtocol        string
-	now                  func() time.Time
-	v2ReplayMu           sync.Mutex
-	v2ReplayThrough      map[string]int64
-	projectionLocks      [128]sync.Mutex
+	slackAnswerHook    atomic.Pointer[slackAnswerHookFunc]
+
+	wsPublisher     websocket.EventPublisher
+	appID           string
+	eventProtocol   string
+	now             func() time.Time
+	v2ReplayMu      sync.Mutex
+	v2ReplayThrough map[string]int64
+	projectionLocks [128]sync.Mutex
 }
 
 // agentRuntimeEventA2ATask reports an external A2A agent's task state.
@@ -215,6 +216,15 @@ func (s *AgentRuntimeProjectionService) SetSupportChatRunHook(hook supportChatRu
 		s.supportChatRunHook.Store(&hook)
 	}
 	return s
+}
+
+type slackAnswerHookFunc func(context.Context, *model.AgentRunMessage)
+
+// SetSlackAnswerHook can be called after the runtime consumer has started.
+func (s *AgentRuntimeProjectionService) SetSlackAnswerHook(hook slackAnswerHookFunc) {
+	if hook != nil {
+		s.slackAnswerHook.Store(&hook)
+	}
 }
 
 func (s *AgentRuntimeProjectionService) SetRunFinalizers(finalizers *AgentRunFinalizerService) *AgentRuntimeProjectionService {
@@ -1551,7 +1561,7 @@ func (s *AgentRuntimeProjectionService) mirrorAssistantMessageCompleted(ctx cont
 			"answer_bytes", len(content), "answer_sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(content))),
 			"runtime_revision", eventDataString(event.Data, "runtime_revision"), "event_sequence", event.SequenceNo)
 	}
-	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	s.notifyMessageChange(ctx, run, message)
 	return nil
 }
 
@@ -1834,7 +1844,7 @@ func (s *AgentRuntimeProjectionService) createRuntimeMessage(ctx context.Context
 			if err := s.runMessageRepo.Update(ctx, &message); err != nil {
 				return err
 			}
-			s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+			s.notifyMessageChange(ctx, run, &message)
 			return nil
 		}
 		if agentRunMessageMatchesRuntimeMessage(message, runtimeMessage, runtimeMessageID) {
@@ -1875,7 +1885,7 @@ func (s *AgentRuntimeProjectionService) createRuntimeMessage(ctx context.Context
 	if err := s.runMessageRepo.Create(ctx, message); err != nil {
 		return err
 	}
-	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	s.notifyMessageChange(ctx, run, message)
 	return nil
 }
 
@@ -3094,6 +3104,16 @@ func clampInt64(value int64) int {
 		return int(maxIntValue)
 	}
 	return int(value)
+}
+
+// Both live events and transcript reconciliation can persist the final answer.
+func (s *AgentRuntimeProjectionService) notifyMessageChange(ctx context.Context, run *model.AgentRun, message *model.AgentRunMessage) {
+	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	if message.Role == "assistant" && message.MessageType == "assistant_final" && message.DockChatSequence != nil && isSlackDockRun(run) {
+		if hook := s.slackAnswerHook.Load(); hook != nil {
+			(*hook)(ctx, message)
+		}
+	}
 }
 
 // notifyRunChange preserves compatibility with repository adapters that only

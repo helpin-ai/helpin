@@ -19,7 +19,7 @@ type Editor = { kind: 'add' } | { kind: 'edit' | 'disconnect' | 'stop'; thread: 
 const modes = [
   { value: 'linked', title: 'Link only', description: 'Keep a shortcut to Slack. No messages are copied.' },
   { value: 'import', title: 'Import replies', description: 'Bring new Slack replies into this task. Helpin replies stay here.' },
-  { value: 'two_way', title: 'Two-way sync', description: 'Share replies in both directions. Only replies in this discussion go to Slack.' },
+  { value: 'two_way', title: 'Two-way sync', description: 'Share replies in this discussion with Slack. Other task comments stay in Helpin.' },
 ] as const
 
 type LinkChoices = { mode: SlackSyncMode; history: boolean }
@@ -218,8 +218,12 @@ function ThreadDialog({ workspaceId, taskId, editor, preferenceKey, close, saved
                   </label>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     Only replies from linked task editors are imported. Everyone who can view the task can read them.
-                    {mode === 'two_way' && ' Task title and status are also shared. Everyone in the private channel needs task access.'}
                   </p>
+                  {mode === 'two_way' && (
+                    <p role="status" className="text-xs leading-relaxed text-foreground">
+                      Anyone who can read {thread ? name : 'this Slack channel'} can see the task title, status and replies in this discussion, even without a Helpin account.
+                    </p>
+                  )}
                 </div>
               )}
             </fieldset>

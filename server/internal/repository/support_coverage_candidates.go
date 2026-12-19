@@ -64,6 +64,8 @@ type CoverageObservationSearch struct {
 	Ignored                             bool
 	ClosedSince                         *time.Time
 	NormalizedNeed                      string
+	NormalizedTitle                     string
+	CorrectionKey                       string
 	Embedding, Provider, Model, Version string
 	Dimensions                          int
 	MinimumSimilarity                   float64
@@ -138,15 +140,41 @@ func filterPossibleObservationMatches(q *gorm.DB, search CoverageObservationSear
 	// This is only a prefilter. Keep non-ASCII needs for the Go normalizer
 	// since database locales differ on case folding and Unicode whitespace.
 	const need = "COALESCE(latest_evidence.metadata ->> 'customer_need', '')"
-	const exact = `(octet_length(` + need + `) <> length(` + need + `) OR
+	exact := `(octet_length(` + need + `) <> length(` + need + `) OR
 		lower(btrim(regexp_replace(` + need + ` COLLATE "C", '[[:space:]]+', ' ', 'g'))) = ?)`
+	args := []any{search.NormalizedNeed}
+	// A title is only a way to find an open candidate for comparison.
+	// It must never extend the scope of a resolution or an ignore decision.
+	if !search.Ignored && search.ClosedSince == nil && search.NormalizedTitle != "" {
+		exact = "(" + exact + " OR lower(btrim(regexp_replace(g.title, '[[:space:]]+', ' ', 'g'))) = ?)"
+		args = append(args, search.NormalizedTitle)
+	}
+	if !search.Ignored && search.ClosedSince == nil && search.CorrectionKey != "" {
+		exact = "(" + exact + " OR g.metadata->>'correction_key'=?)"
+		args = append(args, search.CorrectionKey)
+	}
 	if search.Embedding == "" || search.Dimensions == 0 {
-		return q.Where(exact, search.NormalizedNeed)
+		return q.Where(exact, args...)
 	}
 	// pgvector uses float32. Leave a small margin around the threshold
 	// and recheck with the same float64 calculation as the SQLite path.
 	return q.Where(`(`+exact+` OR (g.embedding IS NOT NULL AND g.embedding_provider = ? AND
 		g.embedding_model = ? AND g.embedding_version = ? AND g.embedding_dimensions = ? AND
 		(g.embedding <=> CAST(? AS vector)) <= ?))`,
-		search.NormalizedNeed, search.Provider, search.Model, search.Version, search.Dimensions, search.Embedding, 1-search.MinimumSimilarity+1e-5)
+		append(args, search.Provider, search.Model, search.Version, search.Dimensions, search.Embedding, 1-search.MinimumSimilarity+1e-5)...)
+}
+
+// ObservationOrigins gets the original proposed corrections in a single bounded
+// query, after mailbox checks. Never substitute the most recent reporter's fix.
+func (r *SupportCoverageRepository) ObservationOrigins(ctx context.Context, ws string, ids []string) ([]model.SupportCoverageConversationAnalysis, error) {
+	var origins []model.SupportCoverageConversationAnalysis
+	err := r.db.WithContext(ctx).Table("support_coverage_gaps g").
+		Joins(`JOIN support_coverage_conversation_analyses a ON a.workspace_id=g.workspace_id AND a.gap_id=g.id
+			AND CAST(a.id AS TEXT)=(g.metadata->>'primary_analysis_id')`).
+		Where(`g.workspace_id=? AND g.id IN ? AND a.has_gap AND EXISTS (
+			SELECT 1 FROM support_gap_evidence e WHERE e.workspace_id=a.workspace_id
+			AND e.gap_id=a.gap_id AND e.conversation_id=a.conversation_id)`, ws, ids).
+		Select(`a.gap_id,a.customer_need,a.canonical_title,a.ai_failure,a.primary_recommendation_type,a.raw_output`).
+		Scan(&origins).Error
+	return origins, err
 }

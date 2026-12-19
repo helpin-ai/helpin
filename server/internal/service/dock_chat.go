@@ -489,6 +489,9 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 	if err != nil {
 		return nil, err
 	}
+	if req.AttachmentAnalysis != "" {
+		analysis = strings.TrimSpace(analysis + "\n\n" + req.AttachmentAnalysis)
+	}
 	composed := composeDockChatTurn(content, req.PageContext, references, attachments, sourceAttachments, analysis)
 	if chat.FlowBuilder != nil {
 		composed += "\n\n" + flowBuilderInstructions

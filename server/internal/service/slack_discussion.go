@@ -28,7 +28,8 @@ func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChanne
 		return err
 	}
 	if actor == nil {
-		return s.promptLink(ctx, a, token, m)
+		// Ordinary replies from unlinked people stay in Slack without a bot prompt.
+		return nil
 	}
 	ok, err := s.authz.CanAccessModule(ctx, actor, model.ModulePM)
 	if err != nil {
@@ -41,6 +42,10 @@ func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChanne
 	task, err := s.tasks.GetByID(ctx, d.TaskID)
 	if err != nil || task == nil || task.Task.WorkspaceID != a.WorkspaceID {
 		return nil
+	}
+	ok, err = s.taskChannelAvailable(ctx, token, m.Destination())
+	if err != nil || !ok {
+		return err
 	}
 	ctx = model.WithSlackSource(ctx, s.sourceURL(ctx, token, m.Destination(), m.TS))
 	key := a.ID + ":" + m.Channel + ":" + m.TS
@@ -81,8 +86,7 @@ func (s *SlackService) channelAudience(ctx context.Context, a *model.SupportChan
 	return s.checkChannelMembers(ctx, a, token, channel, "", canRead)
 }
 
-// When only importing, only the requester needs to be a channel member.
-// Sharing out also requires every member to have access to the target.
+// Task links check only the requesting editor. Support feeds also check every reader.
 func (s *SlackService) checkChannelMembers(ctx context.Context, a *model.SupportChannelAccount, token, channel, requester string, canRead func(*authorization.Actor) (bool, error)) (bool, error) {
 	found, nonempty := requester == "", false
 	cursor := ""
@@ -132,6 +136,15 @@ func (s *SlackService) checkChannelMembers(ctx context.Context, a *model.Support
 	}
 }
 
+// Recheck Slack because channels can be archived or converted to Slack Connect after linking.
+func (s *SlackService) taskChannelAvailable(ctx context.Context, token, channel string) (bool, error) {
+	var info struct{ Channel SlackChannel }
+	if err := s.api.Get(ctx, token, "conversations.info", url.Values{"channel": {channel}}, &info); err != nil {
+		return false, err
+	}
+	return info.Channel.internalTaskChannel(channel), nil
+}
+
 func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportInboundJob) error {
 	var p struct {
 		Channel, Root, Task, Comment, Support, Inbox string
@@ -150,8 +163,8 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 	if p.Support != "" {
 		return s.notifySupportOwner(ctx, a, p.Support, p.Task)
 	}
-	route, err := s.repo.Route(ctx, a.ID, p.Channel)
-	if err != nil || route == nil || route.Purpose != "pm" {
+	route, err := s.repo.EffectiveRoute(ctx, a.ID, p.Channel)
+	if err != nil || !route.AllowsTaskThreads() {
 		return err
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, p.Channel, p.Root)
@@ -166,7 +179,7 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 	if err != nil {
 		return err
 	}
-	ok, err := s.audienceCanRead(ctx, a, token, route.CurrentChannelID, task)
+	ok, err := s.taskChannelAvailable(ctx, token, route.CurrentChannelID)
 	if err != nil {
 		return err
 	}
@@ -184,7 +197,7 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 		}
 		return s.tasks.notificationService.Emit(ctx, model.NotificationEventInput{
 			WorkspaceID: a.WorkspaceID, EventType: "task.comment_delivery_failed", EntityType: "task", EntityID: p.Task,
-			Title: "Slack reply stayed in Helpin", Body: "The channel audience could not be verified. Review the channel membership before sharing.",
+			Title: "Slack reply stayed in Helpin", Body: "Check that the Slack channel is internal, active and still includes @Helpin.",
 			Category: model.NotifCategoryComments, ExplicitRecipients: []string{comment.AuthorID}, SkipFollowers: true,
 		})
 	}

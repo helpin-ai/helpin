@@ -19,6 +19,19 @@ type SupportCoverageAnalysisRepository struct {
 	db *gorm.DB
 }
 
+// Keep the database default for legacy writers. GORM replaces a false bool
+// tagged default:true during Create, so write our explicit classification
+// through a field without that default, including for skipped messages.
+type coverageAnalysisInsert struct {
+	*model.SupportCoverageConversationAnalysis
+	IsSupportQuery bool
+}
+
+// TableName also works on the zero value GORM uses for schema discovery.
+func (coverageAnalysisInsert) TableName() string {
+	return model.SupportCoverageConversationAnalysis{}.TableName()
+}
+
 func NewSupportCoverageAnalysisRepository(db *gorm.DB) *SupportCoverageAnalysisRepository {
 	return &SupportCoverageAnalysisRepository{db: db}
 }
@@ -207,7 +220,11 @@ func (r *SupportCoverageAnalysisRepository) RecordConversationAnalysis(ctx conte
 	if strings.TrimSpace(analysis.Embedding) == "" {
 		insert = insert.Omit("Embedding")
 	}
-	if err := insert.Create(analysis).Error; err != nil {
+	row := coverageAnalysisInsert{
+		SupportCoverageConversationAnalysis: analysis,
+		IsSupportQuery:                      analysis.IsSupportQuery,
+	}
+	if err := insert.Create(&row).Error; err != nil {
 		var raceExisting model.SupportCoverageConversationAnalysis
 		if findErr := r.db.WithContext(ctx).
 			Where("workspace_id = ? AND conversation_id = ? AND transcript_hash = ? AND analyzer_version = ?",

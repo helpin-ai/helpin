@@ -409,6 +409,7 @@ type SupportCoverageGapFilter struct {
 
 // SupportCoverageGapListItem is a row in the gap inbox table.
 type SupportCoverageGapListItem struct {
+	HumanAfterAI30d     int        `json:"human_after_ai_30d,omitempty" gorm:"column:human_after_ai_30d"`
 	ImprovementCategory string     `json:"improvement_category,omitempty" gorm:"column:improvement_category"`
 	WorkStatuses        []string   `json:"work_statuses,omitempty" gorm:"-"`
 	HasAgentChat        bool       `json:"has_agent_chat,omitempty" gorm:"-"`

@@ -228,58 +228,83 @@ func (r *SupportCoverageRepository) SaveRebuildSource(ctx context.Context, run m
 	})
 }
 
-// Shortlist only earlier, compatible origins in the same mailbox. Use the
-// same embedding floor and exact normalized fallback as incremental matching.
-func (r *SupportCoverageRepository) RebuildCandidates(ctx context.Context, item RebuildSource, search CoverageObservationSearch, kind, category, fix string) ([]RebuildSource, error) {
+// RebuildCandidates shortlists earlier seeds in the same mailbox. The title
+// can recover a match when paraphrases have distant vectors. The service
+// still checks semantic family, action targets and an independent verdict.
+func (r *SupportCoverageRepository) RebuildCandidates(ctx context.Context, item RebuildSource, search CoverageObservationSearch, fix string) ([]RebuildSource, error) {
+	const title = "lower(btrim(regexp_replace(proposal->>'title', '[[:space:]]+', ' ', 'g')))"
 	q := r.db.WithContext(ctx).Table(rebuildSources).Select("group_id,analysis").
 		Where("workspace_id=? AND rebuild_id=? AND mailbox_id IS NOT DISTINCT FROM ? AND seq<? AND is_seed AND NOT excluded", item.WorkspaceID, item.RebuildID, item.MailboxID, item.Seq).
-		Where("analysis->>'gap_kind'=? AND analysis->>'gap_category'=? AND analysis->>'primary_recommendation_type'=?", kind, category, fix)
+		Where("analysis->>'primary_recommendation_type'=?", fix)
+	predicate := "normalized_need=?"
+	order := "normalized_need=? DESC"
+	args := []any{search.NormalizedNeed}
+	if search.NormalizedTitle != "" {
+		predicate += " OR " + title + "=?"
+		order += ", " + title + "=? DESC"
+		args = append(args, search.NormalizedTitle)
+	}
+	if search.CorrectionKey != "" {
+		const correction = "proposal->'metadata'->>'correction_key'=?"
+		predicate += " OR " + correction
+		order += ", " + correction + " DESC NULLS LAST"
+		args = append(args, search.CorrectionKey)
+	}
+	orderArgs := append([]any{}, args...)
 	if search.Dimensions > 0 {
-		q = q.Where("(normalized_need=? OR (embedding <=> ?::vector)<=?)", search.NormalizedNeed, search.Embedding, 1-search.MinimumSimilarity).
-			Clauses(clause.OrderBy{Expression: clause.Expr{SQL: "normalized_need = ? DESC, embedding <=> ?::vector, seq", Vars: []any{search.NormalizedNeed, search.Embedding}}})
-	} else {
-		q = q.Where("normalized_need=?", search.NormalizedNeed).Order("seq")
+		predicate += " OR (embedding <=> ?::vector)<=?"
+		args = append(args, search.Embedding, 1-search.MinimumSimilarity+1e-5)
+		order += ", embedding <=> ?::vector"
+		orderArgs = append(orderArgs, search.Embedding)
 	}
 	var rows []RebuildSource
-	err := q.Limit(24).Find(&rows).Error
+	err := q.Where("("+predicate+")", args...).Clauses(clause.OrderBy{Expression: clause.Expr{
+		SQL: order + ", seq", Vars: orderArgs,
+	}}).Limit(24).Find(&rows).Error
 	return rows, err
 }
 
 // This query is used both when planning and under the approval lock.
 // Require a complete replay of every source. A missing, active or moved
 // thread cannot provide evidence for retiring a live item.
-const rebuildProtection = `
-  g.status <> 'open' OR g.status_changed_by IS NOT NULL OR g.closed_at IS NOT NULL
-  OR g.result_document_id IS NOT NULL OR g.issue_resolved IS NOT NULL
-  OR EXISTS (SELECT 1 FROM support_coverage_gap_articles ga WHERE ga.workspace_id=g.workspace_id AND ga.gap_id=g.id
-     AND ga.document_id IS DISTINCT FROM g.nearest_content_document_id)
-  OR EXISTS (SELECT 1 FROM support_coverage_recommendations cr WHERE cr.workspace_id=g.workspace_id AND cr.gap_id=g.id AND cr.status <> 'open')
-  OR EXISTS (SELECT 1 FROM support_gap_suggestions s WHERE s.workspace_id=g.workspace_id AND s.gap_id=g.id)
-  OR EXISTS (SELECT 1 FROM support_improvement_follows f WHERE f.workspace_id=g.workspace_id AND f.gap_id=g.id)
-  OR EXISTS (SELECT 1 FROM dock_chats d WHERE d.workspace_id=g.workspace_id AND d.coverage_gap_id=g.id)
-  OR EXISTS (SELECT 1 FROM agent_runs r WHERE r.workspace_id=g.workspace_id AND r.target_type='support_coverage_gap' AND r.target_id=g.id)
-  OR EXISTS (SELECT 1 FROM support_coverage_gap_pair_decisions p WHERE p.workspace_id=g.workspace_id AND p.decided_by IS NOT NULL AND g.id IN (p.gap_a_id,p.gap_b_id))
-  OR NOT EXISTS (SELECT 1 FROM support_gap_evidence e WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id)
-  OR EXISTS (
+const rebuildProtection = `CASE
+  WHEN g.status <> 'open' OR g.status_changed_by IS NOT NULL OR g.closed_at IS NOT NULL THEN 'A previous status decision is preserved.'
+  WHEN g.result_document_id IS NOT NULL OR g.issue_resolved IS NOT NULL THEN 'This item has a recorded outcome or document.'
+  WHEN EXISTS (SELECT 1 FROM support_coverage_gap_articles ga WHERE ga.workspace_id=g.workspace_id AND ga.gap_id=g.id
+     AND ga.document_id IS DISTINCT FROM g.nearest_content_document_id) THEN 'There are additional articles linked to this item.'
+  WHEN EXISTS (SELECT 1 FROM support_coverage_recommendations cr WHERE cr.workspace_id=g.workspace_id AND cr.gap_id=g.id AND cr.status <> 'open') THEN 'Work has started on a recommendation.'
+  WHEN EXISTS (SELECT 1 FROM support_gap_suggestions s WHERE s.workspace_id=g.workspace_id AND s.gap_id=g.id) THEN 'This item has a saved suggestion or draft.'
+  WHEN EXISTS (SELECT 1 FROM support_improvement_follows f WHERE f.workspace_id=g.workspace_id AND f.gap_id=g.id) THEN 'Someone is following this item.'
+  WHEN EXISTS (SELECT 1 FROM dock_chats d WHERE d.workspace_id=g.workspace_id AND d.coverage_gap_id=g.id) THEN 'An Ask Agent chat is linked to this item.'
+  WHEN EXISTS (SELECT 1 FROM agent_runs r WHERE r.workspace_id=g.workspace_id AND r.target_type='support_coverage_gap' AND r.target_id=g.id) THEN 'An agent has worked on this item.'
+  WHEN EXISTS (SELECT 1 FROM support_coverage_gap_pair_decisions p WHERE p.workspace_id=g.workspace_id AND p.decided_by IS NOT NULL AND g.id IN (p.gap_a_id,p.gap_b_id)) THEN 'A previous grouping decision is preserved.'
+  WHEN NOT EXISTS (SELECT 1 FROM support_gap_evidence e WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id) THEN 'There is no source evidence to recheck.'
+  WHEN EXISTS (
     SELECT 1 FROM support_gap_evidence e LEFT JOIN support_conversations c ON c.workspace_id=e.workspace_id AND c.id=e.conversation_id
     WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id AND (
-      c.id IS NULL OR c.linked_task_id IS NOT NULL OR c.status='spam' OR c.merged_into_id IS NOT NULL
+      c.linked_task_id IS NOT NULL
       OR EXISTS (SELECT 1 FROM crm_associations a WHERE a.workspace_id=c.workspace_id AND (
          (a.from_object_type='support_conversation' AND a.from_object_id=c.id AND a.to_object_type='task')
          OR (a.to_object_type='support_conversation' AND a.to_object_id=c.id AND a.from_object_type='task')))
+ )) THEN 'A source conversation is linked to a task.'
+  WHEN EXISTS (
+    SELECT 1 FROM support_gap_evidence e LEFT JOIN support_conversations c ON c.workspace_id=e.workspace_id AND c.id=e.conversation_id
+    WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id AND (
+      c.id IS NULL OR c.status='spam' OR c.merged_into_id IS NOT NULL
       OR NOT EXISTS (SELECT 1 FROM support_improvement_rebuild_sources i
          WHERE i.workspace_id=c.workspace_id AND i.rebuild_id=? AND i.conversation_id=c.id AND NOT i.excluded)
       OR EXISTS (SELECT 1 FROM support_improvement_rebuild_sources i
          WHERE i.workspace_id=c.workspace_id AND i.rebuild_id=? AND i.conversation_id=c.id AND i.excluded)
     )
-  )`
+  ) THEN 'Some evidence is unavailable or could not be rechecked.'
+END`
 
 func rebuildInventory(tx *gorm.DB, run model.ImprovementRebuild) *gorm.DB {
 	q := tx.Table("support_coverage_gaps g").
 		Where("g.workspace_id=? AND g.status IN ('open','done','rejected')", run.WorkspaceID).
 		Where(`NOT EXISTS (SELECT 1 FROM support_gap_evidence e LEFT JOIN support_conversations c ON c.id=e.conversation_id AND c.workspace_id=e.workspace_id
    WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id AND e.conversation_id IS NOT NULL AND (c.id IS NULL OR c.status='spam' OR c.merged_into_id IS NOT NULL))`)
-	return applyHideRawEventDetectionGaps(q, "g").Select("g.id,g.status,g.xmin::text AS version, NOT ("+rebuildProtection+") AS retire", run.ID, run.ID)
+	return applyHideRawEventDetectionGaps(q, "g").Select("g.id,g.status,g.xmin::text AS version, ("+rebuildProtection+") IS NULL AS retire", run.ID, run.ID)
 }
 
 const invalidRebuildSource = `NOT EXISTS (
@@ -376,53 +401,4 @@ func (r *SupportCoverageRepository) FinishRebuildReview(ctx context.Context, run
 		}
 		return updateRebuild(tx, run, map[string]any{"status": model.RebuildReady, "added": counts.Added, "groups": counts.Groups, "compared": counts.Groups})
 	})
-}
-
-func (r *SupportCoverageRepository) RebuildPreview(ctx context.Context, ws string, page int, section string) (*model.ImprovementRebuildPreview, error) {
-	out := &model.ImprovementRebuildPreview{Items: []model.ImprovementRebuildEntry{}}
-	run, err := r.ImprovementRebuild(ctx, ws, "")
-	if err != nil {
-		return nil, err
-	}
-	if run == nil {
-		return out, nil
-	}
-	out.Run = run
-	if run.Status != model.RebuildReady {
-		return out, nil
-	}
-	out.Total = run.Groups + run.Retired + run.Preserved
-	priority := 0
-	switch section {
-	case "findings":
-		priority = 1
-		out.Total = run.Groups
-	case "archive":
-		priority = 2
-		out.Total = run.Retired
-	case "keep":
-		priority = 3
-		out.Total = run.Preserved
-	}
-	// Use the original issue titles only while the source remains available.
-	err = r.db.WithContext(ctx).Raw(`WITH entries AS (
-    SELECT p.group_id AS id,p.proposal->>'title' AS title,
-      CASE WHEN p.matched_id IS NULL THEN 'add' WHEN g.status='rejected' THEN 'ignored' WHEN g.status='done' THEN 'resolved' ELSE 'attach' END AS action,
-      p.analysis->>'decision_reason' AS reason,
-      (SELECT count(DISTINCT i.conversation_id) FROM support_improvement_rebuild_sources i WHERE i.rebuild_id=p.rebuild_id AND i.group_id=p.group_id AND NOT i.excluded) AS conversations,
-      1 AS priority,p.seq AS seq
-    FROM support_improvement_rebuild_sources p
-    LEFT JOIN support_coverage_gaps g ON g.id=p.matched_id AND g.workspace_id=p.workspace_id
-    WHERE p.workspace_id=? AND p.rebuild_id=? AND p.is_seed AND NOT p.excluded
-    AND NOT EXISTS (SELECT 1 FROM support_improvement_rebuild_sources i WHERE i.rebuild_id=p.rebuild_id AND i.group_id=p.group_id AND NOT i.excluded AND `+invalidRebuildSource+`)
-    UNION ALL
-    SELECT g.id,g.title,CASE WHEN b.retire THEN 'archive' ELSE 'keep' END,'',
-      (SELECT count(DISTINCT e.conversation_id) FROM support_gap_evidence e WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id),
-      CASE WHEN b.retire THEN 2 ELSE 3 END,0
-    FROM support_improvement_rebuild_previous b JOIN support_coverage_gaps g ON g.id=b.gap_id AND g.workspace_id=b.workspace_id
-    WHERE b.workspace_id=? AND b.rebuild_id=? AND NOT EXISTS(
-       SELECT 1 FROM support_gap_evidence e LEFT JOIN support_conversations c ON c.workspace_id=e.workspace_id AND c.id=e.conversation_id
-       WHERE e.workspace_id=g.workspace_id AND e.gap_id=g.id AND e.conversation_id IS NOT NULL AND (c.id IS NULL OR c.merged_into_id IS NOT NULL OR c.status='spam'))
- ) SELECT id,title,action,reason,conversations FROM entries WHERE (?=0 OR priority=?) ORDER BY priority,seq,id LIMIT 20 OFFSET ?`, ws, run.ID, ws, run.ID, priority, priority, (page-1)*20).Scan(&out.Items).Error
-	return out, err
 }

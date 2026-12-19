@@ -24,6 +24,7 @@ export type SupportCoverageGapStatus =
 // --- DTOs ---
 
 export interface SupportCoverageGapListItem {
+  human_after_ai_30d?: number
   improvement_category?: string
   work_statuses?: string[]
   has_agent_chat?: boolean

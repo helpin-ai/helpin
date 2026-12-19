@@ -79,7 +79,7 @@ export const slackService = {
     api.post(path(ws, 'complete'), { code, state }).then(unwrap),
   link: (ws: string, token: string) =>
     api.post(path(ws, 'link'), { token }).then(unwrap),
-  save: (ws: string, route: SlackRoute) =>
+  save: (ws: string, route: SlackRoute & { create_only?: boolean }) =>
     api.put(path(ws, 'routes'), route).then(unwrap),
   remove: (ws: string, id: string) =>
     api.del(path(ws, 'routes/' + encodeURIComponent(id))).then(unwrap),

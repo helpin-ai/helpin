@@ -22,6 +22,8 @@ import {
   type RebuildRun,
 } from '@/lib/services/supportImprovementsService'
 import { Stamp } from './ImprovementTime'
+import { RebuildEvidence } from './RebuildEvidence'
+import { RecordLink } from './ImprovementEvidence'
 
 const actionLabels = {
   add: 'Add to Needs action',
@@ -112,11 +114,13 @@ const sections: Record<string, string> = {
 
 export function ImprovementRebuild({
   wsId,
+  slug,
   userId,
   onClose,
   onRebuilt,
 }: {
   wsId: string
+  slug: string
   userId: string
   onClose: () => void
   onRebuilt: () => void
@@ -131,7 +135,14 @@ export function ImprovementRebuild({
     queryKey: [...prefix, section, page],
     queryFn: () =>
       service.rebuildPreview(wsId, page, section === 'all' ? '' : section),
-    refetchInterval: (q) => (isRunning(q.state.data?.run) ? 4000 : false),
+    refetchInterval: (q) => {
+      const current = q.state.data
+      if (isRunning(current?.run)) return 4000
+      return current?.run?.status === 'ready' && !current.outdated
+        ? 30_000
+        : false
+    },
+    staleTime: 0,
     enabled: !confirming,
     retry: 1,
     gcTime: 0,
@@ -174,6 +185,7 @@ export function ImprovementRebuild({
     change.mutate({ action, current: run })
   const initial = !run || startAgain
   const ready = run?.status === 'ready'
+  const outdated = ready && preview.data?.outdated
   const failed = run?.status === 'failed'
   const running = isRunning(run)
   const checking =
@@ -184,6 +196,18 @@ export function ImprovementRebuild({
   const total = run && (checking ? run.groups : run.total)
   const hasChanges = run && run.groups + run.retired > 0
   const [title, description] = rebuildHeader(initial ? null : run, confirming)
+  async function reviewBeforeApproval() {
+    const refreshed = await preview.refetch()
+    const current = refreshed.data?.run
+    if (
+      refreshed.isSuccess &&
+      !refreshed.data.outdated &&
+      current?.status === 'ready' &&
+      current.id === run?.id &&
+      current.generation === run.generation
+    )
+      setConfirming('apply')
+  }
   return (
     <Dialog
       open
@@ -191,7 +215,7 @@ export function ImprovementRebuild({
         if (!open && !change.isPending) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-y-auto sm:max-w-[580px]">
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-4 overflow-y-auto sm:max-w-[640px]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -199,7 +223,9 @@ export function ImprovementRebuild({
               ? 'Checking for a previous rebuild…'
               : preview.isError
                 ? 'Couldn’t load the rebuild status.'
-                : description}
+                : outdated && !confirming
+                  ? 'The queue or its source conversations changed after this comparison.'
+                  : description}
           </DialogDescription>
         </DialogHeader>
         {preview.isError ? (
@@ -219,6 +245,17 @@ export function ImprovementRebuild({
                 This uses AI and can take time. Resolved conversations and
                 conversations quiet for seven days are eligible. You’ll review
                 the results before applying them.
+              </p>
+            </div>
+          ) : outdated ? (
+            <div role="alert" className="space-y-1 border-y py-4 text-sm">
+              <p className="font-medium text-quiet-accent">
+                This preview is out of date
+              </p>
+              <p className="leading-relaxed text-quiet-text-secondary">
+                Refresh the comparison to see current totals and review the
+                changes. This reuses the saved analysis and leaves Needs action
+                unchanged.
               </p>
             </div>
           ) : running || failed ? (
@@ -258,14 +295,17 @@ export function ImprovementRebuild({
             </div>
           ) : (
             <>
-              <div className="shrink-0 rounded-lg border bg-muted/30 px-4 py-3 text-sm">
+              <div className="shrink-0 border-y py-3 text-sm tabular-nums">
                 <p className="font-medium">
-                  {ready ? 'After approval' : 'After rebuilding'} ·{' '}
-                  {count(run.preserved + run.added, 'item')} in Needs action
+                  {ready
+                    ? 'Needs action after approval'
+                    : 'Needs action after rebuilding'}{' '}
+                  · {count(run.preserved + run.added, 'item')}
                 </p>
                 <p className="mt-1 text-muted-foreground">
-                  {run.added} new · {run.preserved} kept · {run.retired}{' '}
-                  archived
+                  {run.added.toLocaleString()} new ·{' '}
+                  {run.preserved.toLocaleString()} kept ·{' '}
+                  {run.retired.toLocaleString()} archived
                 </p>
                 {run.groups > run.added && (
                   <p className="mt-1 text-xs">
@@ -313,17 +353,24 @@ export function ImprovementRebuild({
                     <ul
                       className="min-h-24 divide-y overflow-y-auto"
                       aria-label="Proposed changes"
-                      key={section + page}
+                      key={`${run.id}-${run.generation}-${section}-${page}`}
                     >
                       {preview.data.items.map((item) => (
-                        <li key={item.id} className="py-3 first:pt-0">
+                        <li
+                          key={item.id}
+                          className="py-3 first:pt-0 [overflow-wrap:anywhere]"
+                        >
                           <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs">
                             <span className="font-medium">
                               {actionLabels[item.action]}
                             </span>
-                            <span className="text-muted-foreground">
-                              {count(item.conversations, 'conversation')}
-                            </span>
+                            {item.matched_id && (
+                              <RecordLink
+                                href={`/w/${slug}/support/improvements?item=${item.matched_id}${item.action === 'resolved' || item.action === 'ignored' ? '&view=' + item.action : ''}`}
+                              >
+                                {item.matched_title || 'Open improvement'}
+                              </RecordLink>
+                            )}
                           </div>
                           <p className="break-words text-sm font-medium">
                             {item.title}
@@ -333,6 +380,13 @@ export function ImprovementRebuild({
                               {item.reason}
                             </p>
                           )}
+                          <RebuildEvidence
+                            wsId={wsId}
+                            userId={userId}
+                            slug={slug}
+                            run={run}
+                            item={item}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -439,7 +493,7 @@ export function ImprovementRebuild({
                 >
                   Discard
                 </QuietTextAction>
-                {ready && (
+                {ready && !outdated && (
                   <Button
                     variant="outline"
                     disabled={busy}
@@ -448,10 +502,17 @@ export function ImprovementRebuild({
                     Refresh comparison
                   </Button>
                 )}
-                {ready && hasChanges ? (
+                {outdated ? (
                   <QuietPrimaryAction
                     disabled={busy}
-                    onClick={() => setConfirming('apply')}
+                    onClick={() => send('refresh')}
+                  >
+                    Refresh comparison
+                  </QuietPrimaryAction>
+                ) : ready && hasChanges ? (
+                  <QuietPrimaryAction
+                    disabled={busy}
+                    onClick={() => void reviewBeforeApproval()}
                   >
                     Apply rebuild
                   </QuietPrimaryAction>

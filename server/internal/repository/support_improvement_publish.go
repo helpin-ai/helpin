@@ -41,20 +41,8 @@ func (r *SupportCoverageRepository) PublishImprovementRebuild(ctx context.Contex
     (SELECT gap_id FROM support_improvement_rebuild_previous WHERE rebuild_id=? AND retire)) ORDER BY id FOR UPDATE`, ws, id).Error; err != nil {
 			return err
 		}
-		snapshot, err := rebuildSnapshot(tx, run)
-		if err != nil {
+		if err := validateRebuildSnapshot(tx, run); err != nil {
 			return err
-		}
-		if snapshot != run.Snapshot {
-			return ErrRebuildOutdated
-		}
-		var invalid bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM support_improvement_rebuild_sources i
-    WHERE i.workspace_id=? AND i.rebuild_id=? AND NOT excluded AND `+invalidRebuildSource+`)`, ws, id).Scan(&invalid).Error; err != nil {
-			return err
-		}
-		if invalid {
-			return ErrRebuildOutdated
 		}
 		if undo {
 			return undoRebuild(tx, run)
@@ -65,7 +53,7 @@ func (r *SupportCoverageRepository) PublishImprovementRebuild(ctx context.Contex
 		if err := publishRebuild(tx, run); err != nil {
 			return err
 		}
-		snapshot, err = rebuildSnapshot(tx, run)
+		snapshot, err := rebuildSnapshot(tx, run)
 		if err != nil {
 			return err
 		}
@@ -225,4 +213,24 @@ func undoRebuild(tx *gorm.DB, run model.ImprovementRebuild) error {
 		return err
 	}
 	return updateRebuild(tx, run, map[string]any{"status": model.RebuildUndone})
+}
+
+// The preview and the final locked approval must agree on what invalidates a run.
+func validateRebuildSnapshot(tx *gorm.DB, run model.ImprovementRebuild) error {
+	snapshot, err := rebuildSnapshot(tx, run)
+	if err != nil {
+		return err
+	}
+	if snapshot != run.Snapshot {
+		return ErrRebuildOutdated
+	}
+	var invalid bool
+	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM support_improvement_rebuild_sources i
+    WHERE i.workspace_id=? AND i.rebuild_id=? AND NOT excluded AND `+invalidRebuildSource+`)`, run.WorkspaceID, run.ID).Scan(&invalid).Error; err != nil {
+		return err
+	}
+	if invalid {
+		return ErrRebuildOutdated
+	}
+	return nil
 }

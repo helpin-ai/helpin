@@ -90,6 +90,7 @@ export type RebuildRun = {
   updated_at: string
 }
 export type RebuildPreview = {
+  outdated?: boolean
   run: RebuildRun | null
   items: {
     id: string
@@ -97,11 +98,35 @@ export type RebuildPreview = {
     action: 'add' | 'archive' | 'keep' | 'attach' | 'resolved' | 'ignored'
     reason: string
     conversations: number
+    human_after_ai?: number
+    matched_id?: string
+    matched_title?: string
   }[]
   total: number
 }
 
 export const supportImprovementsService = {
+  async rebuildSources(
+    workspaceId: string,
+    run: RebuildRun,
+    entry: string,
+    page: number,
+  ) {
+    const params = new URLSearchParams({
+      workspace_id: workspaceId,
+      section: 'sources',
+      id: run.id,
+      generation: String(run.generation),
+      entry,
+      page: String(page),
+    })
+    return unwrapRequired(
+      await api.get<{ id: string; number: number; subject: string }[]>(
+        `/support/improvements/rebuild?${params}`,
+      ),
+      'Source conversations',
+    )
+  },
   async rebuildPreview(workspaceId: string, page: number, section: string) {
     return unwrapRequired(
       await api.get<RebuildPreview>(

@@ -136,11 +136,13 @@ func (s *PMAttachmentService) CreateImported(ctx context.Context, req model.Crea
 
 // AgentAttachmentUpload is a server-side upload of a file delivered by an agent.
 type AgentAttachmentUpload struct {
-	WorkspaceID string
-	TaskID      string
-	FileName    string
-	ContentType string
-	Size        int64
+	// Stable for retried imports from the same authorized source.
+	attachmentID string
+	WorkspaceID  string
+	TaskID       string
+	FileName     string
+	ContentType  string
+	Size         int64
 	// MaxSize replaces the interactive upload limit for agent deliverables.
 	MaxSize int64
 	// UserID is the member accountable for the file (uploaded_by_id).
@@ -163,7 +165,7 @@ func (s *PMAttachmentService) CreateAgentTaskAttachment(ctx context.Context, upl
 	attachment, err := s.prepareAttachmentWithLimit(ctx, model.CreateAttachmentRequest{
 		EntityType: "task", EntityID: upload.TaskID, FileName: upload.FileName,
 		FileSize: upload.Size, ContentType: upload.ContentType, Private: true,
-	}, upload.WorkspaceID, upload.UserID, agentIDPtr, max(upload.MaxSize, maxFileSize))
+	}, upload.WorkspaceID, upload.UserID, agentIDPtr, max(upload.MaxSize, maxFileSize), upload.attachmentID)
 	if err != nil {
 		return nil, err
 	}
@@ -184,10 +186,10 @@ func (s *PMAttachmentService) CreateAgentTaskAttachment(ctx context.Context, upl
 }
 
 func (s *PMAttachmentService) prepareAttachment(ctx context.Context, req model.CreateAttachmentRequest, workspaceID, userID string) (*model.PMAttachment, error) {
-	return s.prepareAttachmentWithLimit(ctx, req, workspaceID, userID, nil, maxFileSize)
+	return s.prepareAttachmentWithLimit(ctx, req, workspaceID, userID, nil, maxFileSize, "")
 }
 
-func (s *PMAttachmentService) prepareAttachmentWithLimit(ctx context.Context, req model.CreateAttachmentRequest, workspaceID, userID string, agentID *string, sizeLimit int64) (*model.PMAttachment, error) {
+func (s *PMAttachmentService) prepareAttachmentWithLimit(ctx context.Context, req model.CreateAttachmentRequest, workspaceID, userID string, agentID *string, sizeLimit int64, attachmentID string) (*model.PMAttachment, error) {
 	if s.s3Client == nil {
 		return nil, fmt.Errorf("file storage is not configured")
 	}
@@ -214,6 +216,7 @@ func (s *PMAttachmentService) prepareAttachmentWithLimit(ctx context.Context, re
 	}
 
 	attachment := &model.PMAttachment{
+		ID:                attachmentID,
 		WorkspaceID:       workspaceID,
 		EntityType:        req.EntityType,
 		EntityID:          req.EntityID,

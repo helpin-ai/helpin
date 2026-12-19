@@ -37,6 +37,25 @@ func (h *SupportCoverageHandler) RebuildImprovements(w http.ResponseWriter, r *h
 		}
 		section := r.URL.Query().Get("section")
 		switch section {
+		case "sources":
+			q := r.URL.Query()
+			id, entry := q.Get("id"), q.Get("entry")
+			generation, err := strconv.Atoi(q.Get("generation"))
+			if err != nil || generation < 1 || uuid.Validate(id) != nil || uuid.Validate(entry) != nil {
+				writeError(w, 400, "A reviewed preview and item are required")
+				return
+			}
+			sources, err := h.coverageSvc.RebuildSources(r.Context(), *a, id, generation, entry, page)
+			if errors.Is(err, repository.ErrRebuildChanged) || errors.Is(err, repository.ErrRebuildOutdated) {
+				writeError(w, 409, "This preview has changed. Check the latest comparison.")
+				return
+			}
+			if err != nil {
+				writeError(w, 500, "Could not load source conversations")
+				return
+			}
+			writeJSON(w, http.StatusOK, sources)
+			return
 		case "", "findings", "archive", "keep":
 		default:
 			writeError(w, 400, "Invalid preview section")

@@ -99,7 +99,11 @@ const fixtures = new Map(Object.entries({
   '/api/settings': { settings: { id: 'settings', workspace_id: ws, notifications_enabled: true }, teams: [team], people: [], memberships: [], user_memberships: [], managers: [], job_role_criteria: [], invitation_team_preassignments: [], team_estimate_settings: [], team_field_visibility: [], team_repo_defaults: [] },
   '/api/slack/': { configured: true, connected: true, ai_enabled: true, workspace_name: workspace.name, routes },
   '/api/crm/companies/acme': { id: 'acme', name: 'Acme', domain: 'acme.example' },
-  '/api/slack/channels': routes.map(r => ({ id: r.channel_id, name: r.channel_name, is_ext_shared: ['support', 'mixed'].includes(r.purpose), is_private: true, is_member: true })).concat([{ id: 'C4', name: 'customer-support', is_private: false, is_member: false, is_ext_shared: false }]),
+  '/api/slack/channels': routes.map(r => ({ id: r.channel_id, name: r.channel_name, is_ext_shared: ['support', 'mixed'].includes(r.purpose), is_private: true, is_member: true })).concat([
+    { id: 'C7', name: 'checkout-qa', is_private: true, is_member: true, is_ext_shared: false },
+    { id: 'C8', name: 'releases', is_private: false, is_member: true, is_ext_shared: false },
+    { id: 'C4', name: 'customer-support', is_private: false, is_member: false, is_ext_shared: false },
+  ]),
   '/api/support/channels': [{ provider: 'telegram', id: 'telegram-1', workspace_id: ws, handle: 'northstar_support_bot', display_name: 'Northstar Support', status: 'active', mailbox_id: mailbox.id, ai_replies_disabled: true, last_event_at: time('09:54') }],
   '/api/settings/module-access': { modules: [], grants: [] }, [inbox + '/mailboxes']: [mailbox, billingMailbox], [inbox + '/routing-usage']: { triage_enabled: false, exhausted: false },
   [inbox + '/attachments/policy']: { max_bytes: 10485760, content_types: ['image/png', 'application/pdf'] },

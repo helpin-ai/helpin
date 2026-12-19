@@ -21,6 +21,23 @@ func (s *SupportChannelService) SetInboxService(inbox *SupportInboxService) *Sup
 	return s
 }
 
+// Persist first. A single buffered signal covers a burst because the worker
+// drains all due jobs. Polling still picks up missed signals and retries.
+func (s *SupportChannelService) enqueueJob(ctx context.Context, job *model.SupportInboundJob) error {
+	if err := s.jobs.Create(ctx, job); err != nil {
+		return err
+	}
+	s.wakeWorker(job.Kind)
+	return nil
+}
+
+func (s *SupportChannelService) wakeWorker(kind string) {
+	select {
+	case s.jobReady[kind] <- struct{}{}:
+	default:
+	}
+}
+
 // StartWorker processes inbound jobs of one channel kind until ctx ends.
 func (s *SupportChannelService) StartWorker(ctx context.Context, kind string) {
 	ticker := time.NewTicker(time.Second)
@@ -29,16 +46,16 @@ func (s *SupportChannelService) StartWorker(ctx context.Context, kind string) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.jobReady[kind]:
 		case <-ticker.C:
-			// Drain what is due before waiting again.
-			for {
-				processed, err := s.processNextJob(ctx, kind)
-				if err != nil {
-					s.logger.ErrorContext(ctx, "channel worker failed", "kind", kind, "error", err)
-				}
-				if !processed || ctx.Err() != nil {
-					break
-				}
+		}
+		for ctx.Err() == nil {
+			processed, err := s.processNextJob(ctx, kind)
+			if err != nil {
+				s.logger.ErrorContext(ctx, "channel worker failed", "kind", kind, "error", err)
+			}
+			if !processed {
+				break
 			}
 		}
 	}

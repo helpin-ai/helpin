@@ -139,6 +139,13 @@ export function ImprovementRow({ item }: { item: SupportCoverageGapListItem }) {
         ) : item.has_agent_chat ? (
           <span className="stage">Agent chat</span>
         ) : null}
+        {!!item.human_after_ai_30d && (
+          <span className="text-xs text-muted-foreground">
+            Team replied after AI in {item.human_after_ai_30d.toLocaleString()}{' '}
+            {item.human_after_ai_30d === 1 ? 'conversation' : 'conversations'}{' '}
+            in the last 30 days
+          </span>
+        )}
       </span>
     </>
   )

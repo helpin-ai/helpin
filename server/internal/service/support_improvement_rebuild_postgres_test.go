@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -92,6 +94,23 @@ func TestImprovementRebuildPostgres(t *testing.T) {
 	archived, err := repo.RebuildPreview(ctx, ws, 1, "archive")
 	if err != nil || archived.Total != 1 || len(archived.Items) != 1 || archived.Items[0].ID != original.ID {
 		t.Fatalf("archived view %+v %v", archived, err)
+	}
+	if archived.Items[0].Reason == "" || archived.Outdated {
+		t.Fatal("expected current archive decision with a reason")
+	}
+	owner := authorization.Actor{WorkspaceID: ws, Role: model.RoleOwner, UserID: uuid.NewString(), WorkspaceMemberID: uuid.NewString()}
+	for _, entry := range page.Items {
+		sources, err := repo.RebuildSources(ctx, owner, run.ID, 2, entry.ID, 1)
+		if err != nil || len(sources) != entry.Conversations || sources[0].ID != newer || sources[0].Number != 2 || sources[0].Subject == "" {
+			t.Fatalf("incorrect source conversations %+v %v", sources, err)
+		}
+	}
+	if _, err := repo.RebuildSources(ctx, owner, run.ID, 1, page.Items[0].ID, 1); !errors.Is(err, repository.ErrRebuildChanged) {
+		t.Fatalf("wrong generation could read evidence: %v", err)
+	}
+	owner.WorkspaceID = uuid.NewString()
+	if _, err := repo.RebuildSources(ctx, owner, run.ID, 2, page.Items[0].ID, 1); !errors.Is(err, repository.ErrRebuildChanged) {
+		t.Fatalf("wrong workspace could read evidence: %v", err)
 	}
 	var live []model.SupportCoverageGap
 	check := func(id string, expected int) {
@@ -182,6 +201,10 @@ func TestImprovementRebuildStaleAndProtectedPostgres(t *testing.T) {
 	if err := db.Exec("UPDATE support_conversations SET linked_task_id=? WHERE workspace_id=? AND id=?", uuid.NewString(), ws, thread).Error; err != nil {
 		t.Fatal(err)
 	}
+	stale, err := repo.RebuildPreview(ctx, ws, 1, "archive")
+	if err != nil || !stale.Outdated || len(stale.Items) != 0 || stale.Total != 0 {
+		t.Fatalf("old totals shown for changed work %+v %v", stale, err)
+	}
 	if err := repo.PublishImprovementRebuild(ctx, ws, run.ID, 1, false); !errors.Is(err, repository.ErrRebuildOutdated) {
 		t.Fatalf("accepted stale approval %v", err)
 	}
@@ -193,6 +216,13 @@ func TestImprovementRebuildStaleAndProtectedPostgres(t *testing.T) {
 	page = completeTestRebuild(t, a, run)
 	if page.Run.Status != "ready" || page.Run.Added != 0 || page.Run.Preserved != 1 || page.Run.Retired != 0 || len(provider.models) != calls {
 		t.Fatalf("protected %+v %+v", page.Run, page.Items)
+	}
+	if len(page.Items) == 0 || page.Items[0].MatchedID != original.ID || page.Items[0].MatchedTitle != original.Title {
+		t.Fatal("review must identify the existing improvement receiving the evidence")
+	}
+	kept, err := repo.RebuildPreview(ctx, ws, 1, "keep")
+	if err != nil || kept.Outdated || len(kept.Items) != 1 || !strings.Contains(kept.Items[0].Reason, "task") {
+		t.Fatalf("missing linked task reason %+v %v", kept, err)
 	}
 	if err := repo.PublishImprovementRebuild(ctx, ws, run.ID, 2, false); err != nil {
 		t.Fatal(err)
@@ -390,6 +420,13 @@ func TestImprovementRebuildIsolationAndChangedMessagesPostgres(t *testing.T) {
   (SELECT id FROM support_conversations WHERE workspace_id=? AND display_id=1)`, ws, ws).Error; err != nil {
 		t.Fatal(err)
 	}
+	stale, err := repo.RebuildPreview(ctx, ws, 1, "findings")
+	if err != nil || !stale.Outdated || stale.Total != 0 || len(stale.Items) != 0 {
+		t.Fatalf("stale source shown in preview %+v %v", stale, err)
+	}
+	if _, err := repo.RebuildSources(ctx, authorization.Actor{WorkspaceID: ws, Role: model.RoleOwner}, run.ID, 1, page.Items[0].ID, 1); !errors.Is(err, repository.ErrRebuildOutdated) {
+		t.Fatalf("source links exposed on obsolete run %v", err)
+	}
 	if err := repo.PublishImprovementRebuild(ctx, ws, run.ID, 1, false); !errors.Is(err, repository.ErrRebuildOutdated) {
 		t.Fatalf("stale transcript published %v", err)
 	}
@@ -454,4 +491,178 @@ func TestImprovementRebuildConfirmedRepeatsStayIgnoredPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkIgnored(4)
+}
+
+func TestImprovementRebuildAutomatedReportPostgres(t *testing.T) {
+	db, ws, a, provider := rebuildFixture(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-2 * time.Hour)
+	id := uuid.NewString()
+	if err := db.Exec(`INSERT INTO support_conversations (id,workspace_id,display_id,subject,channel,customer_email,status,updated_at,created_at,resolved_at)
+	VALUES (?,?,1,'Report Domain: example.org Submitter: example.net Report-ID: 9','email','dmarc-noreply@example.net','resolved',?,?,?)`, id, ws, at, at, at).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at)
+	VALUES (gen_random_uuid(),?,?,'customer','reply','DMARC data is attached',?)`, ws, id, at).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunWorkspaceDailyAnalysis(ctx, ws, at.Add(-time.Hour), at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var analysis model.SupportCoverageConversationAnalysis
+	if err := db.Where("workspace_id=? AND conversation_id=?", ws, id).Take(&analysis).Error; err != nil || analysis.IsSupportQuery || analysis.ConversationType != "transactional" {
+		t.Fatalf("daily report classification %s %v", analysis.ConversationType, err)
+	}
+	run, err := a.coverageRepo.StartImprovementRebuild(ctx, ws, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := completeTestRebuild(t, a, run)
+	if preview.Run.Processed != 1 || preview.Run.Groups != 0 || preview.Total != 0 || preview.Outdated || len(provider.models) != 0 {
+		t.Fatalf("report reached analysis %+v calls %d", preview.Run, len(provider.models))
+	}
+}
+
+func TestImprovementRebuildObservedHandoffPostgres(t *testing.T) {
+	db, ws, a, _ := rebuildFixture(t)
+	ctx := context.Background()
+	repo := a.coverageRepo
+	now := time.Now().UTC().Truncate(time.Second)
+	// Separate inboxes force separate improvements despite equivalent scripted findings.
+	id := uuid.NewString()
+	at := now.Add(-4 * time.Hour)
+	seedCoverageRunConversation(t, db, ws, id, 1, at)
+	if err := db.Exec("UPDATE support_conversations SET mailbox_id=gen_random_uuid() WHERE id=?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE support_messages SET sender_type='ai' WHERE conversation_id=? AND sender_type='agent'", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at)
+	VALUES (gen_random_uuid(),?,?,'user','reply','Open the settings page and update the billing address.',?)`, ws, id, at).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 2; i <= 22; i++ {
+		seedCoverageRunConversation(t, db, ws, uuid.NewString(), i, now.Add(-time.Hour))
+	}
+	run, err := repo.StartImprovementRebuild(ctx, ws, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := completeTestRebuild(t, a, run)
+	if page.Outdated || len(page.Items) != 2 || page.Items[0].HumanAfterAI != 1 || page.Items[1].HumanAfterAI != 0 || page.Items[1].Conversations != 21 {
+		t.Fatalf("incorrect grouping or handoffs %+v", page.Items)
+	}
+	owner := authorization.Actor{WorkspaceID: ws, Role: model.RoleOwner, UserID: uuid.NewString(), WorkspaceMemberID: uuid.NewString()}
+	sources, err := repo.RebuildSources(ctx, owner, run.ID, run.Generation, page.Items[1].ID, 2)
+	if err != nil || len(sources) != 1 || sources[0].Number != 2 {
+		t.Fatalf("unexpected second source page %+v %v", sources, err)
+	}
+	if err := repo.PublishImprovementRebuild(ctx, ws, run.ID, run.Generation, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, sort := range []string{"priority", "newest"} {
+		results, err := repo.ImprovementList(ctx, owner, model.ImprovementFilter{View: "needs_action", Sort: sort, Page: 1}, repository.ImprovementMatches{})
+		if err != nil || len(results.Items) != 2 {
+			t.Fatalf("priority results %+v %v", results, err)
+		}
+		want := 0
+		if sort == "newest" {
+			want = 1
+		}
+		if results.Items[want].ID != page.Items[0].ID || results.Items[want].HumanAfterAI30d != 1 || results.Items[1-want].HumanAfterAI30d != 0 {
+			t.Fatalf("incorrect ordering for %s: %s %d", sort, results.Items[0].ID, results.Items[0].HumanAfterAI30d)
+		}
+	}
+	// A new analysis of an old exchange must not count as a recent handoff.
+	if err := db.Exec(`UPDATE support_coverage_conversation_analyses SET created_at=now(),
+		materialization_metadata=jsonb_set(materialization_metadata,'{human_after_ai_at}',to_jsonb(?::text))
+		WHERE workspace_id=? AND conversation_id=?`, at.AddDate(0, 0, -31).Format(time.RFC3339), ws, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	historical, err := repo.ImprovementList(ctx, owner, model.ImprovementFilter{View: "needs_action", Sort: "priority", Page: 1}, repository.ImprovementMatches{})
+	if err != nil || len(historical.Items) != 2 || historical.Items[0].HumanAfterAI30d != 0 || historical.Items[1].HumanAfterAI30d != 0 {
+		t.Fatalf("historic handoff counted today: %v", err)
+	}
+}
+
+func TestImprovementRebuildFixRetrievalPostgres(t *testing.T) {
+	db, ws, a, _ := rebuildFixture(t)
+	repo := a.coverageRepo
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-3 * time.Hour)
+	seedCoverageRunConversation(t, db, ws, uuid.NewString(), 1, at)
+	run, err := repo.StartImprovementRebuild(ctx, ws, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := completeTestRebuild(t, a, run)
+	if page.Outdated || len(page.Items) != 1 {
+		t.Fatalf("expected one seed, got %+v", page)
+	}
+	var seed repository.RebuildSource
+	if err := db.Table("support_improvement_rebuild_sources").Where("rebuild_id=? AND is_seed", run.ID).Take(&seed).Error; err != nil {
+		t.Fatal(err)
+	}
+	var original model.SupportCoverageConversationAnalysis
+	if err := json.Unmarshal(seed.Analysis, &original); err != nil {
+		t.Fatal(err)
+	}
+	newID := uuid.NewString()
+	item := repository.RebuildSource{WorkspaceID: ws, RebuildID: run.ID, Seq: 2, ConversationID: newID, ID: uuid.NewString()}
+	seedCoverageRunConversation(t, db, ws, newID, 2, at.Add(time.Hour))
+	for _, phase := range []string{"rebuild", "daily"} {
+		if phase == "daily" {
+			if err := repo.PublishImprovementRebuild(ctx, ws, run.ID, 1, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, test := range []struct {
+			name                string
+			title, change, kind string
+			accept, ask         bool
+		}{
+			{"same correction", "Change payment settings", "CREATE a billing update article", "create_article", true, true},
+			{"same title", "BILLING UPDATE STEPS", "Describe the billing flow", "create_article", true, true},
+			{"different fix", "Billing update steps", "Provide account details", "add_data", true, false},
+			{"negative judgment", "Billing update steps", "Describe a distinct billing exception", "create_article", false, true},
+			{"no signal", "Unrelated title", "Another correction", "create_article", true, false},
+		} {
+			t.Run(phase+"/"+test.name, func(t *testing.T) {
+				incoming := original
+				incoming.ID = item.ID
+				incoming.ConversationID = newID
+				incoming.CustomerNeed = "Where can I edit my details?"
+				incoming.CanonicalTitle = test.title
+				incoming.PrimaryRecommendationType = test.kind
+				incoming.RawOutput, err = json.Marshal(CoverageConversationAnalysisResult{RecommendedFixes: []CoverageRecommendedFix{{
+					Type: test.kind, Priority: "primary", TargetType: coverageFixTargetTypes[test.kind], SuggestedChange: test.change,
+				}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				judge := &needMatchLLM{match: test.accept}
+				a.llmProvider = judge
+				finding := coverageMaterializedFinding{Analysis: incoming}
+				search := coverageObservationSearch(finding, "")
+				var matched string
+				if phase == "rebuild" {
+					matched, err = a.matchRebuildCandidate(ctx, item, finding, search)
+				} else {
+					var gap *model.SupportCoverageGapListItem
+					gap, err = a.matchMaterializedGap(ctx, ws, finding, search)
+					if gap != nil {
+						matched = gap.ID
+					}
+				}
+				want := ""
+				if test.ask && test.accept {
+					want = page.Items[0].ID
+				}
+				if err != nil || matched != want || (judge.calls > 0) != test.ask {
+					t.Fatalf("matched %q expected %q calls %d err %v", matched, want, judge.calls, err)
+				}
+			})
+		}
+	}
 }

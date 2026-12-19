@@ -1540,3 +1540,145 @@ test('mobile rebuild preview filters old items and refreshes a stale comparison'
   await expect(page.getByRole('button', { name: 'All changes' })).toBeVisible()
   expect(actions).toEqual(['apply', 'refresh'])
 })
+
+test('review opens individual sources and stops approval when the comparison is stale', async ({
+  page,
+}, testInfo) => {
+  await page.clock.install()
+  let outdated = false
+  let lookups = 0
+  const actions: string[] = []
+  await setup(page, item, async () => {
+    await page.route('**/api/support/improvements/rebuild**', (route) => {
+      const request = route.request()
+      const params = new URL(request.url()).searchParams
+      if (request.method() === 'POST') {
+        actions.push(request.postDataJSON().action)
+        outdated = false
+        return route.fulfill({ json: { ok: true } })
+      }
+      if (params.get('section') === 'sources') {
+        expect(params.get('entry')).toBe('proposal')
+        expect(params.get('id')).toBe('preview')
+        expect(params.get('generation')).toBe('2')
+        lookups++
+        if (lookups === 1)
+          return route.fulfill({ status: 500, json: { error: 'Unavailable' } })
+        const last = params.get('page') === '2'
+        return route.fulfill({
+          json: Array.from({ length: last ? 1 : 20 }, (_, i) => ({
+            number: last ? 21 : i + 1,
+            id: 'conv-' + (last ? 21 : i + 1),
+            subject: last ? '' : 'Invite expired',
+          })),
+        })
+      }
+      return route.fulfill({
+        json: {
+          run: {
+            id: 'preview',
+            generation: 2,
+            status: 'ready',
+            total: 21,
+            processed: 21,
+            excluded: 0,
+            groups: 2,
+            compared: 2,
+            added: 1,
+            retired: 0,
+            preserved: 1,
+            updated_at: new Date().toISOString(),
+          },
+          outdated,
+          total: outdated ? 0 : 3,
+          items: outdated
+            ? []
+            : [
+                {
+                  id: 'proposal',
+                  action: 'add',
+                  title: 'Explain invitation expiry',
+                  reason: 'AI missed the expiry limit.',
+                  conversations: 21,
+                  human_after_ai: 2,
+                },
+                {
+                  id: 'keep',
+                  action: 'keep',
+                  title: 'Share a new invite',
+                  reason: 'A source conversation is linked to a task.',
+                  conversations: 1,
+                },
+                {
+                  id: 'report',
+                  action: 'ignored',
+                  title: 'Send invitations outside the organization',
+                  matched_id: 'prior',
+                  matched_title: 'External invitation policy',
+                  reason:
+                    'This request matches a previously ignored policy exception.',
+                  conversations: 1,
+                },
+              ],
+        },
+      })
+    })
+  })
+  await page.getByRole('button', { name: /Workspace analysis/ }).click()
+  await page.getByRole('button', { name: 'Rebuild improvements' }).click()
+  const modal = page.getByRole('dialog', { name: 'Review the rebuilt queue' })
+  await expect(
+    modal.getByText('A source conversation is linked to a task.'),
+  ).toBeVisible()
+  await expect(
+    modal.getByText('A teammate replied after AI in 2 conversations'),
+  ).toBeVisible()
+  await expect(
+    modal.getByRole('link', { name: /External invitation policy/ }),
+  ).toHaveAttribute('href', path + '?item=prior&view=ignored')
+  expect(lookups).toBe(0)
+  const show = modal.getByRole('button', { name: '21 conversations' })
+  await show.focus()
+  await page.keyboard.press('Enter')
+  await expect(modal.getByText('Couldn’t load conversations.')).toBeVisible()
+  await modal.getByRole('button', { name: 'Retry' }).click()
+  const list = modal.getByRole('list', { name: 'Source conversations' })
+  await expect(list.getByRole('link')).toHaveCount(20)
+  const source = list.getByRole('link', { name: /#2 · Invite expired/ })
+  await expect(source).toHaveAttribute('target', '_blank')
+  await expect(source).toHaveAttribute(
+    'href',
+    `/w/${WORKSPACE_SLUG}/support/conv-2`,
+  )
+  await modal.getByRole('button', { name: 'Next conversations' }).click()
+  await expect(
+    list.getByRole('link', { name: /#21 · Untitled conversation/ }),
+  ).toBeVisible()
+  await modal.screenshot({ path: testInfo.outputPath('review.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await expect
+    .poll(() => modal.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true)
+  await modal.screenshot({
+    animations: 'disabled',
+    path: testInfo.outputPath('review-mobile.png'),
+  })
+  await show.click()
+  outdated = true
+  await modal.getByRole('button', { name: 'Apply rebuild' }).click()
+  await expect(modal.getByText('This preview is out of date')).toBeVisible()
+  await expect(
+    modal.getByRole('button', { name: /Apply rebuild|Confirm replacement/ }),
+  ).toHaveCount(0)
+  await expect(modal.getByText(/Needs action after approval/)).toHaveCount(0)
+  await expect(modal.getByText('Explain invitation expiry')).toHaveCount(0)
+  expect(actions).toEqual([])
+  await modal.getByRole('button', { name: 'Refresh comparison' }).click()
+  await expect(modal.getByText('Explain invitation expiry')).toBeVisible()
+  outdated = true
+  await page.clock.fastForward(31_000)
+  await expect(modal.getByText('This preview is out of date')).toBeVisible()
+  await modal.screenshot({ path: testInfo.outputPath('review-outdated.png') })
+  expect(actions).toEqual(['refresh'])
+})

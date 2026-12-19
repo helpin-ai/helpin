@@ -22,6 +22,7 @@ import (
 )
 
 type slackTestAsk struct {
+	analysis     string
 	chat, client string
 	pageContext  map[string]any
 	calls        int
@@ -31,6 +32,7 @@ type slackTestAsk struct {
 func (f *slackTestAsk) SendMessage(_ context.Context, workspace, user, chat string, req model.SendDockChatMessageRequest) (*model.DockChatDetail, error) {
 	f.calls++
 	f.chat = chat
+	f.analysis = req.AttachmentAnalysis
 	f.client = req.ClientMessageID
 	f.pageContext = req.PageContext
 	if req.Content != "Which tasks are blocked?" || workspace == "" || user != "helpin-member" {
@@ -56,6 +58,7 @@ func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, f.db, "INSERT INTO ai_workspace_settings(workspace_id,default_profile_id) VALUES (?,?)", f.workspace, "shared-model")
+	mustExec(t, f.db, "CREATE TABLE slack_task_threads(account_id text,sync_mode text,can_send boolean)")
 	mustExec(t, f.db, "CREATE TABLE slack_install_states(state_hash text PRIMARY KEY,workspace_id text,user_id text,expires_at datetime)")
 	for _, table := range []string{"slack_channel_routes", "slack_task_drafts", "slack_link_grants", "slack_members"} {
 		mustExec(t, f.db, "CREATE TABLE "+table+"(account_id text)")
@@ -92,10 +95,15 @@ func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 		install(ws, !initial)
+		mustExec(t, f.db, "INSERT INTO slack_task_threads VALUES (?, 'two_way', true)", a.ID)
 		if err := s.channels.accounts.Disconnect(ctx, ws, a.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		install(ws, !initial)
+		var mode string
+		if err := f.db.Table("slack_task_threads").Select("sync_mode").Where("account_id=?", a.ID).Scan(&mode).Error; err != nil || mode != "linked" {
+			t.Fatalf("reinstall left an active sync: %q, %v", mode, err)
+		}
 	}
 }
 
@@ -161,6 +169,9 @@ func TestSlackAgentChatSavesThreadSource(t *testing.T) {
 	if parentReads != 1 || agent.pageContext["slack_parent_excerpt"] != parent {
 		t.Fatal("wrong parent context for the accepted turn", parentReads, agent.pageContext)
 	}
+	if p := agent.pageContext; p["source"] != "slack" || p["slack_conversation_type"] != "channel" || p["slack_channel_label"] != "#team" || p["slack_thread_reply"] != true {
+		t.Fatal("missing channel and thread context", p)
+	}
 	mustExec(t, f.db, "UPDATE dock_chats SET title='Renamed' WHERE id=?", agent.chat)
 	if err := s.repo.EnsureAgentChat(ctx, &model.DockChat{ID: agent.chat, WorkspaceID: f.workspace, UserID: actor.UserID, Title: "Later question", SlackParentExcerpt: "Later context"}); err != nil {
 		t.Fatal(err)
@@ -171,6 +182,23 @@ func TestSlackAgentChatSavesThreadSource(t *testing.T) {
 	}
 	if !chat.SlackThread || chat.Visibility != model.DockChatVisibilityPrivate || chat.SlackPermalink != permalink || chat.SlackChannelLabel != "#team" || chat.SlackParentExcerpt != parent || chat.SlackParentAuthor != "Alex" || chat.Title != "Renamed" {
 		t.Fatalf("wrong private chat source after a later delivery: %+v", chat)
+	}
+}
+
+func TestSlackTurnContextIsPerMessage(t *testing.T) {
+	m := slack.Message{Type: "app_mention", Channel: "C1", TS: "10.1"}
+	first := slackTurnContext(m, "#engineering")
+	unknown := slackTurnContext(m, "")
+	if _, ok := unknown["slack_channel_label"]; ok || unknown["slack_conversation_type"] != "channel" {
+		t.Fatal("invented a channel name", unknown)
+	}
+	m.Type, m.ChannelType, m.Channel, m.ThreadTS = "message", "im", "D1", "9.2"
+	dm := slackTurnContext(m, "#engineering")
+	if _, ok := dm["slack_channel_label"]; ok || dm["slack_conversation_type"] != "dm" || dm["slack_thread_reply"] != true {
+		t.Fatal("channel leaked into direct message", dm)
+	}
+	if first["slack_channel_label"] != "#engineering" || first["slack_thread_reply"] != false {
+		t.Fatal("turn metadata changed", first)
 	}
 }
 
@@ -274,16 +302,29 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	work(SlackEventJob, true)
 	work(SlackEventJob, false)
-	if len(delivered) != 1 || !strings.Contains(fmt.Sprint(delivered[0]["text"]), "Which tasks are blocked on my team?") {
-		t.Fatalf("welcome: %v", delivered)
+	if len(delivered) != 1 {
+		t.Fatalf("expected one welcome, got %v", delivered)
+	}
+	for _, text := range []string{"Which tasks are blocked on my team?", "sync both ways", "support ticket", "*Reply*", "publish", "Notifications → Workspace"} {
+		if !strings.Contains(fmt.Sprint(delivered[0]["text"]), text) {
+			t.Fatalf("welcome missing %q in %v", text, delivered[0])
+		}
 	}
 	for range 2 {
 		accept(`{"type":"message","channel_type":"im","channel":"D1","user":"U1","text":"Which tasks are blocked?","ts":"20.1"}`)
+	}
+	select {
+	case <-f.svc.jobReady[SlackEventJob]:
+	default:
+		t.Fatal("no wake-up for incoming Slack event")
 	}
 	work(SlackEventJob, true)
 	work(SlackEventJob, false)
 	if agent.calls != 1 || agent.chat == "" {
 		t.Fatal("agent was not invoked once")
+	}
+	if p := agent.pageContext; p["source"] != "slack" || p["slack_conversation_type"] != "dm" || p["slack_thread_reply"] != false {
+		t.Fatal("missing Slack DM context", p)
 	}
 	var chat model.DockChat
 	if err := f.db.First(&chat, "id = ?", agent.chat).Error; err != nil || !chat.SlackThread || chat.SlackChannelLabel != "DM" || chat.SlackPermalink != "" || chat.SlackParentExcerpt != "" {
@@ -304,7 +345,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	due := func() {
 		t.Helper()
-		if err := f.db.Exec("UPDATE support_inbound_jobs SET available_at=? WHERE kind=?", time.Now().Add(-time.Minute), SlackAgentReplyJob).Error; err != nil {
+		if err := f.db.Exec("UPDATE support_inbound_jobs SET available_at=? WHERE kind=?", f.svc.now().Add(-time.Minute), SlackAgentReplyJob).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -336,7 +377,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	if outcome == "worker failure" {
 		mustExec(t, f.db, "DROP TABLE agent_run_messages")
-		mustExec(t, f.db, "UPDATE support_inbound_jobs SET attempts=1,created_at=? WHERE kind=?", time.Now().Add(-2*time.Minute), SlackAgentReplyJob)
+		mustExec(t, f.db, "UPDATE support_inbound_jobs SET attempts=1,created_at=? WHERE kind=?", f.svc.now().Add(-2*time.Minute), SlackAgentReplyJob)
 		due()
 		work(SlackAgentReplyJob, true)
 		var status string
@@ -355,7 +396,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 		insert("next", "user", "prompt", "another question", "[]", 4)
 		insert("other", "assistant", "assistant_final", "Another answer.", "[]", 5)
 	} else if outcome == "timeout" {
-		if err := f.db.Exec("UPDATE support_inbound_jobs SET created_at=? WHERE kind=?", time.Now().Add(-6*time.Minute), SlackAgentReplyJob).Error; err != nil {
+		if err := f.db.Exec("UPDATE support_inbound_jobs SET created_at=? WHERE kind=?", f.svc.now().Add(-6*time.Minute), SlackAgentReplyJob).Error; err != nil {
 			t.Fatal(err)
 		}
 		expected = "I didn’t receive a final answer within five minutes. If you requested a change, check the record in Helpin before retrying."
@@ -370,8 +411,46 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 			expected = "Publish the selected article. Reply approve in this Slack thread."
 		}
 	}
-	due()
+	var replay func()
+	if outcome == "answer" {
+		// The first poll found no answer. A projected final should release the
+		// scheduled poll for this turn even though a newer turn already exists.
+		select {
+		case <-f.svc.jobReady[SlackAgentReplyJob]:
+		default:
+			t.Fatal("no wake-up for initial reply check")
+		}
+		mustExec(t, f.db, "ALTER TABLE agent_run_messages ADD COLUMN client_message_id text")
+		mustExec(t, f.db, "UPDATE agent_run_messages SET client_message_id=? WHERE id='turn'", agent.client)
+		projection := &AgentRuntimeProjectionService{runRepo: &fakeAgentRuntimeProjectionRunRepo{}}
+		projection.SetSlackAnswerHook(svc.WakeAgentReply)
+		input, err := json.Marshal(model.AgentRunInputPayload{AllowedTools: []string{"list_tasks"}, Trigger: &model.AgentRunTriggerContext{
+			TriggerType: dockChatTriggerType, Context: json.RawMessage(fmt.Sprintf(`{"dock_chat_id":%q,"slack_thread":true}`, agent.chat)),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := &model.AgentRun{ID: "run", WorkspaceID: f.workspace, TargetType: "workspace", TargetID: f.workspace, DockChatID: &agent.chat, Input: input}
+		seq := int64(3)
+		reply := &model.AgentRunMessage{WorkspaceID: f.workspace, RunID: run.ID, DockChatID: run.DockChatID, DockChatSequence: &seq, Role: "assistant", MessageType: "assistant_progress"}
+		projection.notifyMessageChange(ctx, run, reply)
+		work(SlackAgentReplyJob, false)
+		reply.MessageType = "assistant_final"
+		replay = func() { projection.notifyMessageChange(ctx, run, reply) }
+		replay()
+		select {
+		case <-f.svc.jobReady[SlackAgentReplyJob]:
+		default:
+			t.Fatal("no wake-up for completed Slack answer")
+		}
+	} else {
+		due()
+	}
 	work(SlackAgentReplyJob, true)
+	if replay != nil {
+		replay()
+		work(SlackAgentReplyJob, false)
+	}
 	if len(delivered) != expectedMessages+1 {
 		t.Fatalf("unexpected deliveries: %v", delivered)
 	}
@@ -388,6 +467,31 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	if strings.Join(statuses, ",") != "processing,active" {
 		t.Fatalf("wrong lifecycle %v", statuses)
+	}
+}
+
+func TestSlackAnswerWakeRespectsLeaseAndRetry(t *testing.T) {
+	ctx := context.Background()
+	f := newChannelFixture(t)
+	now := f.svc.now()
+	for _, tc := range []struct {
+		status   string
+		attempts int
+	}{{"pending", 1}, {"processing", 1}, {"completed", 0}, {"failed", 1}} {
+		job := &model.SupportInboundJob{
+			WorkspaceID: &f.workspace, ID: slackReplyJobID(tc.status), Kind: SlackAgentReplyJob,
+			Status: tc.status, Attempts: tc.attempts, AvailableAt: now.Add(time.Minute),
+		}
+		if err := f.svc.jobs.Create(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.jobs.MakeResultDue(ctx, f.workspace, job.Kind, job.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		var saved model.SupportInboundJob
+		if err := f.db.First(&saved, "id=?", job.ID).Error; err != nil || !saved.AvailableAt.Equal(job.AvailableAt) || saved.Status != job.Status {
+			t.Fatalf("changed scheduled %s job: %v, %v", tc.status, saved.AvailableAt, err)
+		}
 	}
 }
 
@@ -421,13 +525,60 @@ func TestSlackAgentScopeAndHistory(t *testing.T) {
 }
 
 func TestSlackHelpRespectsAccessAndAI(t *testing.T) {
-	pm := (slackAccess{PM: true}).help(false, false)
-	if !strings.Contains(pm, "task’s key") || strings.Contains(pm, "blocked") || strings.Contains(pm, "Create a task") || strings.Contains(pm, "support conversation") {
-		t.Fatalf("PM reader guide: %s", pm)
-	}
-	support := (slackAccess{Support: true}).help(true, true)
-	if !strings.Contains(support, "customer report") || strings.Contains(support, "ENG-123") || strings.Contains(support, "Create a task") {
-		t.Fatalf("Support guide: %s", support)
+	for _, tc := range []struct {
+		name       string
+		access     slackAccess
+		ai         bool
+		want, omit []string
+	}{
+		{
+			name: "task reader without AI", access: slackAccess{PM: true},
+			want: []string{"task key", "ENG-123"}, omit: []string{"blocked", "*Create*", "*Threads*", "*Files*", "*Support*"},
+		},
+		{
+			name: "task editor without AI", access: slackAccess{PM: true, PMEdit: true},
+			want: []string{"task or bug", "sync both ways", "Attach these files"},
+			omit: []string{"Assign", "support ticket", "screen recording", "Summarize"},
+		},
+		{
+			name: "support reader", access: slackAccess{Support: true}, ai: true,
+			want: []string{"customer report", "PDF"}, omit: []string{"ENG-123", "*Create*", "assign", "*Reply*"},
+		},
+		{
+			name: "support editor without AI", access: slackAccess{Support: true, SupportEdit: true},
+			want: []string{"assign", "internal notes", "*Reply*"}, omit: []string{"summarize", "prioritize", "*Tasks*"},
+		},
+		{
+			name: "task editor with read-only support", access: slackAccess{PM: true, PMEdit: true, Support: true}, ai: true,
+			want: []string{"Assign ENG-123", "screenshot", "screen recording", "customer report"},
+			omit: []string{"support ticket", "*Reply*"},
+		},
+		{
+			name: "docs editor", access: slackAccess{Docs: true, DocsEdit: true}, ai: true,
+			want: []string{"draft or edit", "Help Center"}, omit: []string{"publish", "*Tasks*", "*Support*"},
+		},
+		{
+			name: "docs only without AI", access: slackAccess{Docs: true},
+			want: []string{"turn on AI replies"}, omit: []string{"Help Center", "PDF"},
+		},
+		{
+			name: "no modules", ai: true,
+			want: []string{"admin for access"}, omit: []string{"PDF", "ENG-123"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guide := tc.access.help(tc.ai)
+			for _, text := range tc.want {
+				if !strings.Contains(guide, text) {
+					t.Errorf("missing %q in %s", text, guide)
+				}
+			}
+			for _, text := range tc.omit {
+				if strings.Contains(guide, text) {
+					t.Errorf("unexpected %q in %s", text, guide)
+				}
+			}
+		})
 	}
 }
 
@@ -599,7 +750,7 @@ func TestSlackFirstMentionWithoutChannelRule(t *testing.T) {
 		case "/chat.postMessage", "/chat.postEphemeral":
 			methods = append(methods, r.URL.Path)
 			var msg map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg["thread_ts"] == nil || !strings.Contains(fmt.Sprint(msg["text"]), "Catch up on tasks") {
+			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg["thread_ts"] == nil || !strings.Contains(fmt.Sprint(msg["text"]), "*Tasks*") {
 				t.Error("missing threaded help reply")
 			}
 			fmt.Fprint(w, `{"ok":true}`)

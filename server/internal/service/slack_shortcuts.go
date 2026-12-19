@@ -12,6 +12,7 @@ import (
 
 type slackShortcutJob struct {
 	Command, Requester string
+	FileDraft          string             `json:",omitempty"`
 	ThreadAction       *slackThreadAction `json:",omitempty"`
 	Message            slack.Message
 	Inbox              *inboxCreateInteraction `json:",omitempty"`
@@ -58,7 +59,7 @@ func (s *SlackService) acceptShortcut(ctx context.Context, v SlackAction) (any, 
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, m.User)
 	job := model.SupportInboundJob{ID: inboundStableID("slack_shortcut:" + v.Trigger + ":" + v.Callback), Kind: "slack_shortcut", WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, SubjectKey: &subject, Payload: string(payload), Status: "pending", AvailableAt: s.channels.now()}
-	return map[string]any{}, s.channels.jobs.Create(ctx, &job)
+	return map[string]any{}, s.channels.enqueueJob(ctx, &job)
 }
 
 func (s *SlackService) shortcutJob(ctx context.Context, job *model.SupportInboundJob) error {
@@ -85,6 +86,9 @@ func (s *SlackService) shortcutJob(ctx context.Context, job *model.SupportInboun
 	m.Channel, m.CurrentChannelID = route.ChannelID, route.CurrentChannelID
 	request := m
 	request.User = payload.Requester
+	if payload.Command == "attach_task_files" {
+		return s.applyFileAttachment(ctx, a, token, route, request, payload.FileDraft)
+	}
 	if payload.ThreadAction != nil {
 		return s.applyThreadAction(ctx, a, token, request, *payload.ThreadAction)
 	}
@@ -157,7 +161,15 @@ func (s *SlackService) linkView(ctx context.Context, a *model.SupportChannelAcco
 	if err != nil {
 		return nil, err
 	}
-	view := threadLinkView(string(meta), inputBlock("key", "Task title, key or Helpin link", "", false), route.Purpose == "pm", "")
+	allowSync := route.AllowsTaskThreads()
+	if allowSync {
+		support, err := s.repo.SupportThreadOrigin(ctx, a, route.ChannelID+":"+m.Root())
+		if err != nil {
+			return nil, err
+		}
+		allowSync = support == nil
+	}
+	view := threadLinkView(string(meta), inputBlock("key", "Task title, key or Helpin link", "", false), allowSync, "")
 	return map[string]any{}, s.api.Call(ctx, token, "views.open", map[string]any{"trigger_id": v.Trigger, "view": view}, nil)
 }
 
@@ -202,22 +214,27 @@ func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, erro
 	if route == nil || route.Purpose == "inbox" {
 		return invalid("This channel is no longer connected.")
 	}
-	task, next, err := s.resolveLinkSelection(ctx, a, v, route.Purpose == "pm")
+	c, err := s.repo.SupportThread(ctx, a, thread.Channel+":"+thread.Root)
+	if err != nil {
+		return nil, err
+	}
+	allowSync := c == nil && route.AllowsTaskThreads()
+	mode := v.View.State.Values["mode"]["value"].Selected.Value
+	if !allowSync && mode != "" && mode != model.SlackLinked {
+		return invalid("This thread is reserved for Support. Choose another thread to sync task replies.")
+	}
+	task, next, err := s.resolveLinkSelection(ctx, a, v, allowSync)
 	if err != nil || next != nil {
 		return next, err
 	}
 	if task == nil {
 		return invalid("No accessible tasks matched. Try a different title, key or Helpin link.")
 	}
-	c, err := s.repo.SupportThread(ctx, a, thread.Channel+":"+thread.Root)
-	if err != nil {
-		return nil, err
-	}
 	token, err := s.channels.decryptToken(a)
 	if err != nil {
 		return nil, err
 	}
-	if c == nil && (route.Purpose == "pm" || route.Purpose == "on_request") {
+	if allowSync {
 		d, err := s.repo.Discussion(ctx, a.ID, thread.Channel, thread.Root)
 		if err != nil {
 			return nil, err
@@ -225,7 +242,6 @@ func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, erro
 		if d.TaskID != "" && d.TaskID != task.Task.ID {
 			return invalid("This thread is already linked to a different task.")
 		}
-		mode := v.View.State.Values["mode"]["value"].Selected.Value
 		if mode == "" {
 			mode = model.SlackLinked
 		}
@@ -245,7 +261,7 @@ func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, erro
 			return invalid("This thread is already linked to a different task.")
 		}
 		if current == "" {
-			if err := s.repo.LinkTask(ctx, a.ID, thread.Channel, thread.Root, task.Task.ID, actor.UserID); err != nil {
+			if err := s.repo.LinkTask(ctx, thread, task.Task.ID, actor.UserID); err != nil {
 				return nil, err
 			}
 		}

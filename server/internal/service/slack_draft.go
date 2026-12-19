@@ -92,7 +92,24 @@ func (s *SlackService) prepareTaskDraft(ctx context.Context, a *model.SupportCha
 		_, d.SourceHash = supportPMTriageEvidence(conv, history)
 		d.Title = conv.Subject
 	} else {
+		if d.TeamID != nil && !canAccessTeam(ctx, d.TeamID) {
+			d.TeamID, d.EpicID = nil, nil
+		}
+		if !d.Direct && route.AllowsTaskThreads() {
+			var info struct{ Channel SlackChannel }
+			if err := s.api.Get(ctx, token, "conversations.info", url.Values{"channel": {m.Destination()}}, &info); err == nil && info.Channel.internalTaskChannel(m.Destination()) {
+				d.Thread.ChannelLabel = info.Channel.Name
+			}
+		}
 		history, d.HistoryNotice = s.draftThreadHistory(ctx, token, m)
+		if len(m.Files) > 0 {
+			observations, err := s.analyzeSlackFiles(ctx, a, token, route, m)
+			if err != nil {
+				return s.inboxCreateNotice(ctx, token, m, view, err.Error())
+			}
+			history = append(history, model.SupportMessage{SenderType: "customer", MessageType: "reply", Content: observations})
+			d.HistoryNotice = strings.TrimSpace(d.HistoryNotice + " This draft uses the Slack files. The originals stay in Slack.")
+		}
 		if len(history) > 0 {
 			d.Title = truncate(history[0].Content, 120)
 		}
@@ -116,6 +133,11 @@ func (s *SlackService) prepareTaskDraft(ctx context.Context, a *model.SupportCha
 		if err == nil && generated != nil {
 			d.Title, d.Description, d.TaskType, d.Priority = generated.Title, generated.Description, generated.TaskType, generated.Priority
 			manualExcerpt = false
+		}
+	}
+	if conv == nil && len(m.Files) != 0 {
+		if match := slackFileDraft.FindStringSubmatch(m.Text); len(match) > 2 && strings.EqualFold(match[2], "bug") {
+			d.TaskType = "bug"
 		}
 	}
 	if conv == nil && manualExcerpt && d.HistoryNotice == "" {

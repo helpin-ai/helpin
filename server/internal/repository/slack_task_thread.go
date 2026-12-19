@@ -15,8 +15,8 @@ var ErrSlackThreadChanged = errors.New("the Slack discussion changed")
 func (r *SlackRepository) TaskThreads(ctx context.Context, account, task string) ([]model.SlackTaskThread, error) {
 	rows := make([]model.SlackTaskThread, 0)
 	err := r.db.WithContext(ctx).Table("slack_task_threads l").Select(`l.link_id,l.channel_id,l.thread_ts,
- coalesce(r.channel_name,l.channel_label,l.channel_id) AS channel_label, l.source_url, l.sync_mode, l.comment_id,
- coalesce(r.purpose='pm',false) AS project,l.can_send,
+ coalesce(r.channel_name,nullif(l.channel_label,''),l.channel_id) AS channel_label, l.source_url, l.sync_mode, l.comment_id,
+ coalesce(r.purpose='pm',true) AS project,l.can_send,
  (SELECT count(*) FROM pm_comments c WHERE c.parent_id=l.comment_id) AS replies`).
 		Joins("LEFT JOIN slack_channel_routes r ON r.account_id=l.account_id AND r.channel_id=l.channel_id").
 		Where("l.account_id=? AND l.task_id=? AND l.sync_mode IS NOT NULL", account, task).
@@ -42,7 +42,7 @@ func (r *SlackRepository) SaveTaskThread(ctx context.Context, thread model.Slack
 		if err != nil {
 			return err
 		}
-		if route.ChannelID != thread.Channel || strings.HasPrefix(thread.Channel, "D") || (route.Purpose != "pm" && !(mode == model.SlackLinked && route.Purpose == "on_request")) {
+		if route.ChannelID != thread.Channel || strings.HasPrefix(thread.Channel, "D") || !route.AllowsTaskThreads() {
 			return ErrSlackThreadChanged
 		}
 		var feeds int64
@@ -56,7 +56,7 @@ func (r *SlackRepository) SaveTaskThread(ctx context.Context, thread model.Slack
 		if err != nil {
 			return err
 		}
-		// A legacy link made before Project work was enabled has no controls.
+		// Some legacy links predate thread controls.
 		// An explicit re-link of the same task may claim it after route checks.
 		legacy := d.TaskID == task && d.CommentID == "" && d.SyncMode == "" && expectedID == ""
 		if (!legacy && d.LinkID != expectedID) || (d.TaskID != "" && d.TaskID != task) {
@@ -67,11 +67,11 @@ func (r *SlackRepository) SaveTaskThread(ctx context.Context, thread model.Slack
 				return err
 			}
 		}
-		return saveProjectThread(tx, thread, task, actor, name, mode, d, history)
+		return saveThreadMode(tx, thread, task, actor, name, mode, d, history)
 	})
 }
 
-func saveProjectThread(tx *gorm.DB, thread model.SlackThread, task, actor, name, mode string, d SlackDiscussion, history []model.PMComment) error {
+func saveThreadMode(tx *gorm.DB, thread model.SlackThread, task, actor, name, mode string, d SlackDiscussion, history []model.PMComment) error {
 	if mode != model.SlackLinked && mode != model.SlackImport && mode != model.SlackTwoWay {
 		return ErrSlackThreadChanged
 	}
@@ -143,7 +143,7 @@ func (r *SlackRepository) RemoveTaskThread(ctx context.Context, account, task, i
 // Recheck the link and route after the potentially slow Slack membership lookup.
 func (r *SlackRepository) RecordTaskAudience(ctx context.Context, account, link string, allowed bool) (bool, error) {
 	result := r.db.WithContext(ctx).Exec(`UPDATE slack_task_threads l SET can_send=?
- FROM slack_channel_routes r WHERE l.account_id=? AND l.link_id=? AND l.sync_mode='two_way'
- AND l.comment_id IS NOT NULL AND r.account_id=l.account_id AND r.channel_id=l.channel_id AND r.purpose='pm'`, allowed, account, link)
+ WHERE l.account_id=? AND l.link_id=? AND l.sync_mode='two_way' AND l.comment_id IS NOT NULL
+ AND slack_allows_task_threads(l.account_id,l.channel_id)`, allowed, account, link)
 	return result.RowsAffected == 1, result.Error
 }

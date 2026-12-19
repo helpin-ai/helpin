@@ -149,6 +149,7 @@ describe('Task Slack threads', () => {
     const { container } = await render([])
     const dialog = await openLinkDialog(container)
     await act(async () => dialog.querySelector<HTMLInputElement>('input[value="two_way"]')!.click())
+    expect(dialog.querySelector('[role=status]')?.textContent).toContain('even without a Helpin account')
     await act(async () => dialog.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click())
     for (const scope of [{ currentUserId: 'ana' }, { workspaceId: 'another' }]) {
       unmount()

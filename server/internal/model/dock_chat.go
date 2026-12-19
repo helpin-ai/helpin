@@ -104,6 +104,8 @@ type SendDockChatMessageRequest struct {
 	PageContext       map[string]interface{} `json:"page_context,omitempty"`
 	References        []DockEntityReference  `json:"references,omitempty"`
 	AttachmentIDs     []string               `json:"attachment_ids,omitempty"`
+	// AttachmentAnalysis is supplied only by trusted adapters after reading source files.
+	AttachmentAnalysis string `json:"-"`
 }
 
 // DockEntityReference identifies supplemental workspace context attached to a dock turn.

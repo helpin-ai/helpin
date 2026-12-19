@@ -11,8 +11,8 @@ vi.mock('@/hooks/queries/useSupport', () => ({
     { id: 'a', name: 'Billing' }, { id: 'b', name: 'Returns' }, { id: 'c', name: 'Orders' },
   ] } }),
 }))
-vi.mock('@/hooks/useAccessibleTeams', () => ({ useAccessibleTeams: () => ({ teams: [] }) }))
-vi.mock('@/hooks/queries/useEpics', () => ({ useEpics: () => ({}) }))
+vi.mock('@/hooks/useAccessibleTeams', () => ({ useAccessibleTeams: () => ({ teams: [{ id: 'engineering', name: 'Engineering' }] }) }))
+vi.mock('@/hooks/queries/useEpics', () => ({ useEpics: () => ({ data: [{ epic: { id: 'release', name: 'Release checklist', team_id: 'engineering' } }] }) }))
 vi.mock('@/hooks/queries/useCRM', () => ({ useCompany: () => ({}) }))
 vi.mock('@/components/automation/CRMRecordPicker', () => ({ CRMRecordPicker: () => null }))
 vi.mock('@/lib/services/slackService', () => ({
@@ -53,5 +53,60 @@ it.each([
     container.remove()
     client.clear()
     vi.clearAllMocks()
+  }
+})
+it('applies task defaults to multiple internal channels and retries only failed saves', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+  const settings = { connected: true, configured: true, routes: [
+    { channel_id: 'C0', channel_name: 'billing', purpose: 'support' as const, mailbox_id: null, epic_id: null, team_id: null },
+  ] }
+  client.setQueryData(['slack', 'ws'], settings)
+  client.setQueryData(['slackChannels', 'ws'], [
+    { id: 'C0', name: 'billing' }, { id: 'C1', name: 'product' },
+    { id: 'C2', name: 'design', is_private: true }, { id: 'C3', name: 'customer', is_ext_shared: true },
+  ])
+  vi.mocked(slackService.settings).mockResolvedValue(settings)
+  vi.mocked(slackService.save).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('Invite Helpin first')).mockResolvedValueOnce({})
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const click = async (label: string) => {
+    const el = Array.from(document.querySelectorAll<HTMLElement>('button, [role=option]')).find(el => el.textContent === label)
+    expect(el, label).toBeDefined()
+    await act(async () => el!.click())
+  }
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <SlackChannels workspaceId="ws" slug="test" hasSupport={false} canManageFeed={false} hasPM />
+    </QueryClientProvider>))
+    await click('Add rule')
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('Task defaults')
+    await click('Choose channels')
+    const list = document.querySelector('[role=listbox]')!
+    expect(list.textContent).not.toContain('customer')
+    expect(list.textContent).toContain('Already configured')
+    await click('#product')
+    await click('#design')
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Slack channels:"]')!.click())
+    await click('None')
+    await click('Release checklist')
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('Engineering')
+    await click('Save 2 rules')
+    expect(vi.mocked(slackService.save).mock.calls.every(([, r]) => r.create_only)).toBe(true)
+    expect(vi.mocked(slackService.save).mock.calls.map(([, r]) => [r.channel_id, r.purpose, r.team_id, r.epic_id]))
+      .toEqual([['C1', 'pm', 'engineering', 'release'], ['C2', 'pm', 'engineering', 'release']])
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('Saved 1 of 2')
+    await click('Save rule')
+    expect(vi.mocked(slackService.save).mock.calls.map(([, r]) => r.channel_id)).toEqual(['C1', 'C2', 'C2'])
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    client.clear()
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
   }
 })
