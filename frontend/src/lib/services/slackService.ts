@@ -39,7 +39,32 @@ export interface SlackChannel {
 
 const path = (ws: string, suffix = '') =>
   `/slack/${suffix}?workspace_id=${encodeURIComponent(ws)}`
+export type SlackSyncMode = 'linked' | 'import' | 'two_way'
+
+export interface SlackTaskThread {
+  id: string
+  channel: string
+  mode: SlackSyncMode
+  permalink?: string
+  comment_id?: string
+  replies: number
+  project: boolean
+  can_send: boolean | null
+}
+
+type ThreadSettings = { mode: SlackSyncMode; permalink?: string; import_history?: boolean }
+
+const taskThreadsPath = (ws: string, task: string, id?: string) =>
+  `/pm/tasks/${encodeURIComponent(task)}/slack-threads${id ? '/' + encodeURIComponent(id) : ''}?workspace_id=${encodeURIComponent(ws)}`
+
 export const slackService = {
+  taskThreads: (ws: string, task: string) =>
+    api.get<{ connected: boolean; threads: SlackTaskThread[] }>(taskThreadsPath(ws, task)).then(unwrap),
+  saveTaskThread: (ws: string, task: string, settings: ThreadSettings, id?: string) => id
+    ? api.patch(taskThreadsPath(ws, task, id), settings).then(unwrap)
+    : api.post(taskThreadsPath(ws, task), settings).then(unwrap),
+  disconnectTaskThread: (ws: string, task: string, id: string) =>
+    api.del(taskThreadsPath(ws, task, id)).then(unwrap),
   notificationPreferences: (ws: string) =>
     api.get<SlackNotificationPreferences>(path(ws, 'notifications')).then(unwrap),
   updateNotificationPreferences: (ws: string, patch: Partial<Pick<SlackNotificationPreferences, 'categories' | 'assignments' | 'mentions'>>) =>

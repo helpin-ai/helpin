@@ -75,6 +75,14 @@ export function TaskUpdatesView(props: TaskUpdatesViewProps) {
     }
   }, []);
   const [filter, setFilter] = useState<TaskUpdateFilter>('all');
+  useEffect(() => {
+    if (filter !== 'changes') return;
+    const revealDiscussion = () => {
+      if (window.location.hash.startsWith('#comment-')) setFilter('discussion');
+    };
+    window.addEventListener('hashchange', revealDiscussion);
+    return () => window.removeEventListener('hashchange', revealDiscussion);
+  }, [filter]);
   const updatesQuery = useTaskUpdates(props.workspaceId, props.taskId, filter);
   const markRead = useMarkTaskUpdatesRead(props.workspaceId, props.taskId);
   const pages = updatesQuery.data?.pages;

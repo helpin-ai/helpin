@@ -298,21 +298,7 @@ func bindSlackTask(ctx context.Context, tx *gorm.DB, thread model.SlackThread, i
 	if route.Purpose != "pm" {
 		return nil
 	}
-	root := model.PMComment{EntityType: "task", EntityID: id, AuthorID: actor, Body: "Replies in this discussion are shared with #" + route.ChannelName + "."}
-	if thread.Permalink != "" {
-		root.SlackPermalink = &thread.Permalink
-	}
-	if err := tx.Create(&root).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec("UPDATE pm_comments SET slack_discussion_channel=? WHERE id=?", route.ChannelName, root.ID).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec("UPDATE slack_task_threads SET comment_id=? WHERE account_id=? AND channel_id=? AND thread_ts=?", root.ID, thread.AccountID, thread.Channel, thread.Root).Error; err != nil {
-		return err
-	}
-	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
- SELECT gen_random_uuid(),'slack_pm_delivery',workspace_id,?,json_build_object('task',?::text,'channel',?::text,'root',?::text)::text,'pending',now() FROM pm_tasks WHERE id=?`, thread.AccountID, id, thread.Channel, thread.Root, id).Error
+	return saveProjectThread(tx, thread, id, actor, route.ChannelName, model.SlackTwoWay, SlackDiscussion{}, nil)
 }
 
 // BindSlackTask links the discussion inside the task creation transaction.
@@ -379,12 +365,12 @@ func (r *SlackRepository) RecordUpdateRequest(ctx context.Context, c, key string
 }
 
 // SlackDiscussion holds the PM comment and Slack card for one thread.
-type SlackDiscussion struct{ TaskID, CommentID, CardTS string }
+type SlackDiscussion struct{ TaskID, CommentID, CardTS, SyncMode, LinkID string }
 
 // Discussion looks up the current task binding.
 func (r *SlackRepository) Discussion(ctx context.Context, a, channel, root string) (SlackDiscussion, error) {
 	var d SlackDiscussion
-	err := r.db.WithContext(ctx).Table("slack_task_threads").Select("task_id,coalesce(comment_id::text,'') AS comment_id,coalesce(card_ts,'') AS card_ts").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).Scan(&d).Error
+	err := r.db.WithContext(ctx).Table("slack_task_threads").Select("task_id,link_id,coalesce(sync_mode,'') as sync_mode,coalesce(comment_id::text,'') AS comment_id,coalesce(card_ts,'') AS card_ts").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).Scan(&d).Error
 	return d, err
 }
 

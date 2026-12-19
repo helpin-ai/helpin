@@ -20,7 +20,7 @@ func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChanne
 		return nil
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, m.Channel, m.Root())
-	if err != nil || d.CommentID == "" {
+	if err != nil || d.CommentID == "" || (d.SyncMode != model.SlackImport && d.SyncMode != model.SlackTwoWay) {
 		return err
 	}
 	actor, err := s.linkedActor(ctx, a, m.User)
@@ -52,10 +52,14 @@ func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChanne
 }
 
 func (s *SlackService) audienceCanRead(ctx context.Context, a *model.SupportChannelAccount, token, channel string, task *model.TaskDetail) (bool, error) {
-	return s.channelAudience(ctx, a, token, channel, func(actor *authorization.Actor) (bool, error) {
+	return s.channelAudience(ctx, a, token, channel, s.canReadTask(ctx, task))
+}
+
+func (s *SlackService) canReadTask(ctx context.Context, task *model.TaskDetail) func(*authorization.Actor) (bool, error) {
+	return func(actor *authorization.Actor) (bool, error) {
 		ok, err := s.authz.CanAccessModule(ctx, actor, model.ModulePM)
 		return ok && s.authz.Can(actor, authorization.PermPMRead) && canAccessTeam(authorization.WithActor(ctx, actor), task.Task.TeamID), err
-	})
+	}
 }
 
 // Public channel history is readable by people outside the current membership list.
@@ -74,6 +78,13 @@ func (s *SlackService) channelAudience(ctx context.Context, a *model.SupportChan
 	if info.Channel.IsShared || info.Channel.Pending || !info.Channel.Member || !info.Channel.Private {
 		return false, nil
 	}
+	return s.checkChannelMembers(ctx, a, token, channel, "", canRead)
+}
+
+// When only importing, only the requester needs to be a channel member.
+// Sharing out also requires every member to have access to the target.
+func (s *SlackService) checkChannelMembers(ctx context.Context, a *model.SupportChannelAccount, token, channel, requester string, canRead func(*authorization.Actor) (bool, error)) (bool, error) {
+	found, nonempty := requester == "", false
 	cursor := ""
 	for {
 		var page struct {
@@ -86,6 +97,16 @@ func (s *SlackService) channelAudience(ctx context.Context, a *model.SupportChan
 			return false, err
 		}
 		for _, id := range page.Members {
+			nonempty = true
+			if id == requester {
+				found = true
+			}
+			if canRead == nil {
+				if found {
+					return true, nil
+				}
+				continue
+			}
 			if id == a.Handle {
 				continue
 			}
@@ -102,7 +123,10 @@ func (s *SlackService) channelAudience(ctx context.Context, a *model.SupportChan
 			}
 		}
 		if page.Metadata.Next == "" {
-			return len(page.Members) > 0, nil
+			return found && nonempty, nil
+		}
+		if page.Metadata.Next == cursor {
+			return false, ErrChannelProviderUnavailable
 		}
 		cursor = page.Metadata.Next
 	}
@@ -131,7 +155,7 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 		return err
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, p.Channel, p.Root)
-	if err != nil || d.TaskID != p.Task {
+	if err != nil || d.TaskID != p.Task || d.CommentID == "" || d.SyncMode != model.SlackTwoWay {
 		return err
 	}
 	task, err := s.tasks.taskRepo.GetByID(ctx, p.Task)
@@ -144,6 +168,10 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 	}
 	ok, err := s.audienceCanRead(ctx, a, token, route.CurrentChannelID, task)
 	if err != nil {
+		return err
+	}
+	active, err := s.repo.RecordTaskAudience(ctx, a.ID, d.LinkID, ok)
+	if err != nil || !active {
 		return err
 	}
 	if !ok {

@@ -67,6 +67,7 @@ import { TaskDescriptionContent } from '@/components/pm/TaskDescriptionContent';
 import { Attachments } from '@/components/pm/Attachments';
 import { ChecklistItems } from '@/components/pm/ChecklistItems';
 import { ExternalLinks } from '@/components/pm/ExternalLinks';
+import { TaskSlackThreads } from '@/components/pm/task-detail/TaskSlackThreads';
 import {
   diffRemovedInlineAttachmentIds,
   extractInlineAttachmentIds,
@@ -1890,6 +1891,18 @@ function TaskDetailPanelBody({
                 objectId={taskDetail.task.id}
                 workspaceId={workspaceId}
                 section="docs"
+              />
+
+              <TaskSlackThreads
+                key={taskDetail.task.id}
+                workspaceId={workspaceId}
+                taskId={taskDetail.task.id}
+                canEdit={canEdit}
+                onChange={reloadComments}
+                onOpenDiscussion={id => {
+                  selectView('overview');
+                  if (!comments.some(entry => entry.comment.id === id)) void reloadComments();
+                }}
               />
 
               <div className="my-2 h-px bg-border/60" />

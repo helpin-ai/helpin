@@ -271,16 +271,50 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		if key != nil && !strings.EqualFold(key[0], task.Task.TaskKey) {
 			return s.private(ctx, token, m, "The task key and link refer to different tasks. Which one do you mean?")
 		}
-		if slackCommand(m.Text) == "link" && (len(key) > 0 || len(links) > 0) && s.authz.Can(actor, authorization.PermPMEdit) {
+		cmd := slackCommand(m.Text)
+		stop := strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(m.Text, "<@"+a.Handle+">")), "stop syncing") || cmd == "unsync"
+		if !slackDirect(m) && (cmd == "link" || cmd == "sync" || stop) {
+			if !s.authz.Can(actor, authorization.PermPMEdit) {
+				return s.private(ctx, token, m, "You need permission to edit this task.")
+			}
 			if linked != "" && linked != task.Task.ID {
 				return s.private(ctx, token, m, "This thread is already linked to another task.")
 			}
-			if linked == "" {
+			if route.Purpose == "pm" || route.Purpose == "on_request" {
+				d, err := s.repo.Discussion(ctx, a.ID, m.Channel, m.Root())
+				if err != nil {
+					return err
+				}
+				mode := model.SlackTwoWay
+				if stop {
+					if d.TaskID == "" {
+						return s.private(ctx, token, m, "This thread is not synced.")
+					}
+					mode = model.SlackLinked
+				} else if cmd == "link" {
+					if d.SyncMode == model.SlackTwoWay {
+						return s.taskPrompt(ctx, token, m, "Two-way sync is already on for "+task.Task.TaskKey+".")
+					}
+					if d.SyncMode != "" {
+						return s.private(ctx, token, m, "This thread is already linked to "+task.Task.TaskKey+". Use @Helpin sync to enable two-way replies.")
+					}
+					if route.Purpose != "pm" {
+						mode = model.SlackLinked
+					} else {
+						// Existing Project work links import replies in public channels.
+						// Never enable outbound sharing there.
+						mode = slackProjectDefault
+					}
+				}
+				return s.changeThreadFromSlack(ctx, a, token, m, task, d.LinkID, mode)
+			}
+			if linked == "" && cmd == "link" {
 				ctx = model.WithSlackSource(ctx, s.sourceURL(ctx, token, m.Destination(), m.Root()))
-				if err = s.repo.LinkTask(ctx, a.ID, m.Channel, m.Root(), task.Task.ID, actor.UserID); err != nil {
+				if err := s.repo.LinkTask(ctx, a.ID, m.Channel, m.Root(), task.Task.ID, actor.UserID); err != nil {
 					return err
 				}
 			}
+			return s.private(ctx, token, m, "Linked to "+task.Task.TaskKey+". Replies are not shared.")
 		}
 		ws, err := s.tasks.workspaceRepo.GetByID(ctx, a.WorkspaceID)
 		if err != nil {
@@ -322,10 +356,13 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 			}
 		}
 		blocks = append(blocks, slackButtons(map[string]any{"type": "button", "text": slackText("Open " + task.Task.TaskKey), "url": s.appURL + "/w/" + ws.Slug + "/pm/tasks/" + task.Task.ID, "action_id": "open_task"}))
-		return s.reply(ctx, token, m, info, false, blocks...)
+		return s.private(ctx, token, m, info, blocks...)
 	}
 	if !s.authz.Can(actor, authorization.PermPMEdit) {
 		return s.agentQuestion(ctx, a, token, route, m, actor)
+	}
+	if slackCommand(m.Text) == "link" && !slackDirect(m) && (route.Purpose == "pm" || route.Purpose == "on_request") {
+		return s.offerThreadMatches(ctx, a, token, m)
 	}
 	if !slackDraftRequest(m.Text, a.Handle) {
 		if !a.AIRepliesDisabled && s.channels.inbox.supportAIService != nil {
@@ -408,6 +445,9 @@ func (s *SlackService) Action(ctx context.Context, stamp, sig string, raw []byte
 			return map[string]any{}, nil
 		}
 		action := v.Actions[0]
+		if strings.HasPrefix(action.ID, "task_thread_") {
+			return s.queueThreadAction(ctx, v)
+		}
 		if isFeedOriginalToggle(action.ID) {
 			return s.feedOriginalAction(ctx, v)
 		}

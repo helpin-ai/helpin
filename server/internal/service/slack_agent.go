@@ -371,7 +371,14 @@ func (s *SlackService) deliverAgentAnswer(ctx context.Context, job *model.Suppor
 			return err
 		}
 		progressCtx := context.WithValue(ctx, slackProgressKey{}, &slackProgress{TS: p.ProgressTS})
-		if err = s.reply(progressCtx, token, p.Message, truncate(answer, 3900), false, blocks...); err != nil {
+		deliver := s.reply
+		for _, record := range p.Records {
+			if record.Kind == "task" || record.Kind == "task_created_or_linked_in_thread" {
+				deliver = s.sendPrivate
+				break
+			}
+		}
+		if err = deliver(progressCtx, token, p.Message, truncate(answer, 3900), false, blocks...); err != nil {
 			return err
 		}
 		s.sessionStatus(ctx, token, p.Message, "active")
