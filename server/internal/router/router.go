@@ -1701,6 +1701,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/counts", h.PMTask.CountByState)
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/display/{displayID}", h.PMTask.GetByDisplayID)
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/{id}", h.PMTask.Get)
+				if h.Slack != nil {
+					r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/{id}/slack-threads", h.Slack.TaskThreads)
+					r.With(requirePerm(authorization.PermPMEdit)).Post("/tasks/{id}/slack-threads", h.Slack.SaveTaskThread)
+					r.With(requirePerm(authorization.PermPMEdit)).Patch("/tasks/{id}/slack-threads/{link}", h.Slack.SaveTaskThread)
+					r.With(requirePerm(authorization.PermPMEdit)).Delete("/tasks/{id}/slack-threads/{link}", h.Slack.RemoveTaskThread)
+				}
 				if h.PMTriage != nil {
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/task-drafts/triage", h.PMTriage.AnalyzeDraft)
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/tasks/{id}/triage", h.PMTriage.AnalyzeTask)

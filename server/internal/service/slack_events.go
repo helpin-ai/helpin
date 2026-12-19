@@ -21,6 +21,7 @@ const SlackEventJob = "slack_event"
 type queuedSlackEvent struct {
 	slack.Message
 	Inbox        bool   `json:"helpin_inbox,omitempty"`
+	TaskShare    bool   `json:"helpin_task_share,omitempty"`
 	NoteThreadID string `json:"helpin_note_thread,omitempty"`
 }
 
@@ -57,12 +58,23 @@ func (s *SlackService) AcceptEvent(ctx context.Context, stamp, signature string,
 		return "", nil
 	}
 	inbox := false
+	share := false
 	if !welcome && !slackDirect(env.Event) {
 		route, err := s.repo.EffectiveRoute(ctx, a.ID, env.Event.Channel)
 		if err != nil || route == nil {
 			return "", err
 		}
-		if route.Purpose == "on_request" && env.Event.Type != "app_mention" && !s.mentionsBot(env.Event.Text, a.Handle) {
+		if (route.Purpose == "pm" || route.Purpose == "on_request") && env.Event.Type == "message" && !s.mentionsBot(env.Event.Text, a.Handle) && s.sharedTask(env.Event.Text).Kind == "task" {
+			share = true
+			if env.Event.ThreadTS != "" {
+				existing, err := s.repo.SupportThreadOrigin(ctx, a, route.ChannelID+":"+env.Event.Root())
+				if err != nil {
+					return "", err
+				}
+				share = existing == nil
+			}
+		}
+		if !share && route.Purpose == "on_request" && env.Event.Type != "app_mention" && !s.mentionsBot(env.Event.Text, a.Handle) {
 			if env.Event.ThreadTS == "" {
 				return "", nil
 			}
@@ -79,7 +91,7 @@ func (s *SlackService) AcceptEvent(ctx context.Context, stamp, signature string,
 		eventKey = "welcome:" + env.Event.User
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, env.Event.User)
-	data, err := json.Marshal(queuedSlackEvent{Message: env.Event, Inbox: inbox})
+	data, err := json.Marshal(queuedSlackEvent{Message: env.Event, Inbox: inbox, TaskShare: share})
 	if err != nil {
 		return "", err
 	}
@@ -118,6 +130,9 @@ func (s *SlackService) process(ctx context.Context, job *model.SupportInboundJob
 		return err
 	}
 	m.Channel, m.CurrentChannelID = route.ChannelID, route.CurrentChannelID
+	if queued.TaskShare && route.Purpose != "pm" && route.Purpose != "on_request" {
+		return nil
+	}
 	if route.Purpose == "inbox" {
 		if kind, details := inboxCreateCommand(m.Text, a.Handle); kind != "" && queued.NoteThreadID == "" {
 			return s.beginInboxCreate(ctx, a, token, route, m, kind, details, "")
@@ -130,6 +145,14 @@ func (s *SlackService) process(ctx context.Context, job *model.SupportInboundJob
 		if err != nil || thread != nil {
 			return err
 		}
+	}
+	if queued.TaskShare {
+		if route.Purpose == "pm" {
+			if err := s.ingestComment(ctx, a, token, m); err != nil {
+				return err
+			}
+		}
+		return s.offerThreadActions(ctx, a, token, route, m, s.sharedTask(m.Text))
 	}
 	if route.Purpose == "pm" {
 		return s.processPM(ctx, a, token, route, m)

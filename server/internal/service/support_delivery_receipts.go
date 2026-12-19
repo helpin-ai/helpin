@@ -17,6 +17,7 @@ import (
 // The provider uses Email on bounces and Recipient on deliveries. Never apply
 // an ambiguous failure to the primary contact of a multi-recipient envelope.
 type deliveryReceipt struct {
+	RecordType                                                             string
 	MessageID, MessageStream, Recipient, Email, Type, Description, Details string
 	ReceivedAt, DeliveredAt, BouncedAt                                     string
 	ID, ServerID                                                           json.Number
@@ -162,19 +163,14 @@ func (p deliveryReceipt) address(log *model.SupportEmailLog) (string, bool) {
 	}
 	return "", false
 }
-func (s *EmailFallbackService) applyDeliveryReceipt(ctx context.Context, l *model.SupportEmailLog, kind string, p deliveryReceipt, at *time.Time, historical bool) error {
-	if l.Direction != "outbound" || len(l.MessageIDs) == 0 {
-		return nil
+
+// Use the same event identity for receipt processing and historical diagnostics.
+func (p deliveryReceipt) event(l *model.SupportEmailLog, address, kind string) model.SupportDeliveryEvent {
+	event := model.SupportDeliveryEvent{
+		WorkspaceID: l.WorkspaceID, ConversationID: l.ConversationID, LogID: l.ID,
+		Address: address, Kind: kind, Source: "postmark", ProviderID: p.MessageID,
+		Stream: p.MessageStream,
 	}
-	address, ok := p.address(l)
-	if !ok {
-		return nil
-	} // Raw webhook is retained for operator review.
-	timestamp := s.now()
-	if at != nil {
-		timestamp = *at
-	}
-	event := model.SupportDeliveryEvent{ID: deliveryID(l.WorkspaceID, l.ID, address, kind), WorkspaceID: l.WorkspaceID, ConversationID: l.ConversationID, LogID: l.ID, Address: address, Kind: kind, Source: "postmark", ProviderID: p.MessageID, Stream: p.MessageStream, OccurredAt: timestamp}
 	event.BounceID, _ = p.ID.Int64()
 	event.ServerID, _ = p.ServerID.Int64()
 	switch kind {
@@ -194,7 +190,26 @@ func (s *EmailFallbackService) applyDeliveryReceipt(ctx context.Context, l *mode
 	}
 	if kind == "bounce" {
 		event.ID = deliveryID(l.WorkspaceID, l.ID, address, kind, event.Reason)
+	} else {
+		event.ID = deliveryID(l.WorkspaceID, l.ID, address, kind)
 	}
+	return event
+}
+
+func (s *EmailFallbackService) applyDeliveryReceipt(ctx context.Context, l *model.SupportEmailLog, kind string, p deliveryReceipt, at *time.Time, historical bool) error {
+	if l.Direction != "outbound" || len(l.MessageIDs) == 0 {
+		return nil
+	}
+	address, ok := p.address(l)
+	if !ok {
+		return nil
+	} // Raw webhook is retained for operator review.
+	timestamp := s.now()
+	if at != nil {
+		timestamp = *at
+	}
+	event := p.event(l, address, kind)
+	event.OccurredAt = timestamp
 	changed := false
 	err := s.convRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := repository.LockSupportRouting(tx, l.WorkspaceID); err != nil {

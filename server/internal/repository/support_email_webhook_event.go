@@ -39,6 +39,23 @@ func (r *SupportEmailWebhookEventRepository) ListByConversation(ctx context.Cont
 	return events, nil
 }
 
+// ConversationBounces loads linked bounce receipts in one query. Do not fetch
+// inbound mail or other webhook payloads for the conversation activity view.
+func (r *SupportEmailWebhookEventRepository) ConversationBounces(ctx context.Context, workspaceID, conversationID string) ([]model.SupportEmailWebhookEvent, error) {
+	var rows []model.SupportEmailWebhookEvent
+	err := r.db.WithContext(ctx).
+		Select("email_log_id, postmark_message_id, message_stream, raw_payload").
+		Where("workspace_id = ? AND conversation_id = ?", workspaceID, conversationID).
+		Where("provider = 'postmark' AND event_type = 'bounce' AND projection_state <> 'quarantined'").
+		Where("email_log_id IS NOT NULL AND postmark_message_id IS NOT NULL").
+		Order("created_at ASC, id ASC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("load conversation bounce receipts: %w", err)
+	}
+	return rows, nil
+}
+
 // LinkedBounces returns only receipts linked to the exact outbound message in
 // this workspace. The service validates the provider fields and recipient.
 func (r *SupportEmailWebhookEventRepository) LinkedBounces(ctx context.Context, workspaceID, logID, messageID string) ([]model.SupportEmailWebhookEvent, error) {

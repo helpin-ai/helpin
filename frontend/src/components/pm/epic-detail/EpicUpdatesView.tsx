@@ -82,23 +82,19 @@ function EpicActivityRow({ entry }: { entry: ActivityLogEntry }) {
   const humanActor = presentation.agent?.automated ? undefined : entry.actor;
 
   return (
-    <div>
-      <UpdateActivityRow
-        label={presentation.title}
-        occurredAt={entry.activity.created_at}
-        emphasizedValues={presentation.emphasizedValues}
-        detail={presentation.detail}
-        clientName={entry.activity.metadata?.mcp_client_name}
-        humanActor={humanActor}
-        agent={presentation.agent ? {
-          name: presentation.agent.agentName,
-          presetKey: presentation.agent.agentPresetKey,
-        } : undefined}
-      />
-      {entry.activity.metadata?.via === "slack" && (
-        <div className="-mt-2 mb-2 pl-11"><SlackSourceLabel href={entry.activity.metadata.slack_permalink} /></div>
-      )}
-    </div>
+    <UpdateActivityRow
+      label={presentation.title}
+      occurredAt={entry.activity.created_at}
+      emphasizedValues={presentation.emphasizedValues}
+      detail={presentation.detail}
+      clientName={entry.activity.metadata?.mcp_client_name}
+      source={entry.activity.metadata?.via === "slack" && <SlackSourceLabel href={entry.activity.metadata.slack_permalink} />}
+      humanActor={humanActor}
+      agent={presentation.agent ? {
+        name: presentation.agent.agentName,
+        presetKey: presentation.agent.agentPresetKey,
+      } : undefined}
+    />
   );
 }
 

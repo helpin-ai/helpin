@@ -28,6 +28,7 @@ interface UpdateActivityRowProps {
   emphasizedValues?: string[];
   detail?: string;
   clientName?: unknown;
+  source?: ReactNode;
   humanActor?: UpdateActivityActor;
   agent?: UpdateActivityAgent;
   fallbackIcon?: ReactNode;
@@ -64,6 +65,7 @@ export function UpdateActivityRow({
   emphasizedValues = [],
   detail,
   clientName,
+  source,
   humanActor,
   agent,
   fallbackIcon,
@@ -103,6 +105,7 @@ export function UpdateActivityRow({
         <EmphasizedActivityLabel label={label} values={emphasizedValues} />
         {detail ? <span className="text-muted-foreground"> — {detail}</span> : null}
         {typeof clientName === 'string' && clientName && <> <ClientSourceLabel name={clientName} /></>}
+        {source && <span className="relative ml-1.5 inline-flex items-center align-middle whitespace-nowrap">{source}</span>}
       </span>
       {actionLabel ? <span className="shrink-0 text-xs text-muted-foreground">{actionLabel}</span> : null}
       <time dateTime={occurredAt} title={new Date(occurredAt).toLocaleString()} className="w-16 shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
@@ -111,6 +114,16 @@ export function UpdateActivityRow({
     </>
   );
 
+  // Keep the source link and the row's action as separate keyboard targets.
+  if (onClick && source) {
+    return (
+      <div className={`${rowClassName} relative hover:bg-muted/30`}>
+        <button type="button" className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-ring"
+          aria-label={actionLabel ? `${label} ${actionLabel}` : label} onClick={onClick} />
+        {content}
+      </div>
+    );
+  }
   return onClick ? (
     <button type="button" className={`${rowClassName} hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-ring`} onClick={onClick}>
       {content}

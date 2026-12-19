@@ -371,6 +371,7 @@
 /api/pm/tasks/{id}/delivery-target
 /api/pm/tasks/{id}/git-links
 /api/pm/tasks/{id}/links
+/api/pm/tasks/{id}/slack-threads
 /api/pm/tasks/{id}/standing-brief
 /api/pm/tasks/{id}/updates
 /api/pm/tasks/{taskId}/recurring-template

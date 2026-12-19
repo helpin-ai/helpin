@@ -45,4 +45,18 @@ describe('UpdateActivityRow', () => {
     expect(text).toContain(' — Heartbeat timeout');
     expect(markup).toContain('h-5 w-5 rounded-none border-0 bg-transparent shadow-none');
   });
+
+  it('places the source after the activity and outside the button that opens a run', () => {
+    const markup = renderToStaticMarkup(
+      <UpdateActivityRow
+        label="Sam started a run"
+        occurredAt="2026-08-14T12:00:00Z"
+        source={<a href="https://example.slack.com/archives/C1/p1730000000000001">via Slack</a>}
+        actionLabel="View run"
+        onClick={() => {}}
+      />,
+    );
+    expect(markup).toMatch(/>Sam started a run.*via Slack.*>View run.*<time/);
+    expect(markup).toMatch(/<\/button>.*<a /);
+  });
 });
