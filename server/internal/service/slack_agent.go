@@ -47,18 +47,27 @@ func slackHelp(text, handle string) bool {
 	return q == "" || q == "help" || q == "what can you do" || q == "how can you help"
 }
 
-type slackAccess struct{ PM, Support, Docs, DocsEdit, DocsPublish bool }
+type slackAccess struct {
+	PM, PMEdit                  bool
+	Support, SupportEdit        bool
+	Docs, DocsEdit, DocsPublish bool
+}
 
 func slackMemberAccess(ctx context.Context, authz *authorization.AuthzService, actor *authorization.Actor) (slackAccess, error) {
 	modules, err := authz.AccessibleModules(ctx, actor)
 	if err != nil {
 		return slackAccess{}, err
 	}
+	pm := slices.Contains(modules, model.ModulePM) && authz.Can(actor, authorization.PermPMRead)
+	support := slices.Contains(modules, model.ModuleSupport) && authz.Can(actor, authorization.PermSupportRead)
 	docs := slices.Contains(modules, model.ModuleDocs) && authz.Can(actor, authorization.PermDocsRead)
 	return slackAccess{
-		PM:      slices.Contains(modules, model.ModulePM) && authz.Can(actor, authorization.PermPMRead),
-		Support: slices.Contains(modules, model.ModuleSupport) && authz.Can(actor, authorization.PermSupportRead),
-		Docs:    docs, DocsEdit: docs && authz.Can(actor, authorization.PermDocsEdit),
+		PM:          pm,
+		PMEdit:      pm && authz.Can(actor, authorization.PermPMEdit),
+		Support:     support,
+		SupportEdit: support && authz.Can(actor, authorization.PermSupportEdit),
+		Docs:        docs,
+		DocsEdit:    docs && authz.Can(actor, authorization.PermDocsEdit),
 		DocsPublish: docs && authz.Can(actor, authorization.PermDocsPublish),
 	}, nil
 }
@@ -75,53 +84,87 @@ func (access slackAccess) chatID(account string, m slack.Message, actor *authori
 	return inboundStableID(key)
 }
 
-func (access slackAccess) help(edit, ai bool) string {
-	var sections []string
+func (access slackAccess) help(ai bool) string {
+	if access == (slackAccess{}) {
+		return "Ask your Helpin admin for access to tasks, support or docs."
+	}
+	if !ai && !access.PM && !access.Support {
+		return "To use docs in Slack, ask your Helpin admin to turn on AI replies."
+	}
+
+	var lines []string
 	if access.PM {
-		tasks := "*Catch up on tasks*\n• “What’s the latest on ENG-123?” (Use your task’s key.)"
+		tasks := "Send a task key like ENG-123 or a task link to check its status, owner and due date."
 		if ai {
-			tasks += "\n• “Which tasks are blocked on my team?”"
+			tasks = "“Which tasks are blocked on my team?”"
+			if access.PMEdit {
+				tasks += " or “Assign ENG-123 to me.”"
+			}
 		}
-		sections = append(sections, tasks)
+		lines = append(lines, "• *Tasks* · "+tasks)
+	}
+	if access.PMEdit {
+		sources := "a thread"
+		switch {
+		case ai && access.SupportEdit:
+			sources = "a thread, support ticket, screenshot or screen recording"
+		case ai:
+			sources = "a thread, screenshot or screen recording"
+		case access.SupportEdit:
+			sources = "a thread or support ticket"
+		}
+		lines = append(lines,
+			"• *Create* · Turn "+sources+" into a task or bug.",
+			"• *Threads* · Share a task link in a channel. Link only, import new replies or sync both ways.",
+		)
+	}
+	switch {
+	case ai && access.PMEdit:
+		lines = append(lines, "• *Files* · “Summarize this PDF” or “Attach these files to ENG-123.”")
+	case ai:
+		lines = append(lines, "• *Files* · Ask me to summarize a PDF or explain a screenshot or screen recording.")
+	case access.PMEdit:
+		lines = append(lines, "• *Files* · “Attach these files to ENG-123.”")
 	}
 	if access.Support {
-		example := "Paste a Helpin support conversation link and ask for its status."
-		if ai {
-			example = "Paste a Helpin support conversation link and ask, “What did the customer report, and what’s the next step?”"
+		tickets := "Send a ticket link to check its status."
+		switch {
+		case access.SupportEdit && ai:
+			tickets = "Create, summarize, assign, prioritize or resolve tickets."
+		case access.SupportEdit:
+			tickets = "Create, assign or resolve tickets in connected channels."
+		case ai:
+			tickets = "Send a ticket link and ask “What did the customer report?”"
 		}
-		sections = append(sections, "*Get support context*\n"+example)
-	}
-	if access.PM && edit {
-		where := "In a channel with @Helpin"
-		if access.Support {
-			where = "In a channel with @Helpin or a linked support thread"
+		lines = append(lines, "• *Support* · "+tickets)
+		if access.SupportEdit {
+			lines = append(lines, "• *Inbox channels* · Thread replies are internal notes. Use *Reply* to message customers.")
 		}
-		if ai {
-			sections = append(sections, "*Work with files*\nInclude a screenshot or recording and ask me to draft a bug, or send a PDF and ask for a summary.")
-		}
-		sections = append(sections, "To copy files to a task, send them with “Attach these files to ENG-123” and confirm the task.")
-		sections = append(sections, "*Turn a discussion into a task*\n"+where+", mention @Helpin and say, “Create a task from this thread.” Review the draft before saving.")
 	}
 	if access.Docs && ai {
-		docs := "*Find documents*\nAsk me to find a space, collection, or article by name."
-		if access.DocsEdit {
-			docs += "\nAsk me to draft an internal document or update a Help Center article."
+		action := "Find"
+		switch {
+		case access.DocsEdit && access.DocsPublish:
+			action = "Find, draft, edit or publish"
+		case access.DocsEdit:
+			action = "Find, draft or edit"
+		case access.DocsPublish:
+			action = "Find or publish"
 		}
-		sections = append(sections, docs)
+		lines = append(lines, "• *Docs* · "+action+" docs and Help Center articles.")
 	}
-	if len(sections) == 0 {
-		return "Your Helpin account needs access to Docs, PM, or Support to ask about workspace records."
-	}
-	if ai {
-		sections = append(sections, "For a follow-up, mention @Helpin in the same channel thread or reply directly in a DM.")
-	}
-	return strings.Join(sections, "\n\n")
+	return "DM me or mention @Helpin in a channel. Tag me again for follow-ups in the thread.\n\n" + strings.Join(lines, "\n")
 }
 
+const slackWelcomeTitle = "👋 *Welcome to Helpin!*\n"
+
 func slackUnlinkedWelcome(ai bool) string {
-	const intro = "👋 *Welcome to Helpin!*\nHere are a few things you can try, depending on your workspace access."
-	const pairing = "Send your first request here and I’ll help you link your account."
-	return strings.Join([]string{intro, (slackAccess{PM: true, Support: true, Docs: true, DocsEdit: true}).help(true, ai), pairing}, "\n\n")
+	preview := slackAccess{
+		PM: true, PMEdit: true,
+		Support: true, SupportEdit: true,
+		Docs: true, DocsEdit: true, DocsPublish: true,
+	}
+	return slackWelcomeTitle + preview.help(ai) + "\n\nSend your first request here to link your account. Features depend on your Helpin access."
 }
 
 func (s *SlackService) welcome(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message) error {
@@ -136,7 +179,9 @@ func (s *SlackService) welcome(ctx context.Context, a *model.SupportChannelAccou
 	if err != nil {
 		return err
 	}
-	return s.sendPrivate(ctx, token, m, "👋 *Welcome to Helpin!*\n\n"+access.help(s.authz.Can(actor, authorization.PermPMEdit), !a.AIRepliesDisabled), true)
+	message := slackWelcomeTitle + access.help(!a.AIRepliesDisabled)
+	message += "\n\nChoose Slack alerts in Helpin under *Notifications → Workspace*."
+	return s.sendPrivate(ctx, token, m, message, true)
 }
 
 func isSlackDockRun(run *model.AgentRun) bool {
@@ -272,7 +317,7 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 		return err
 	}
 	if slackHelp(m.Text, a.Handle) || access == (slackAccess{}) {
-		return s.reply(ctx, token, m, access.help(s.authz.Can(actor, authorization.PermPMEdit), !a.AIRepliesDisabled), true)
+		return s.reply(ctx, token, m, access.help(!a.AIRepliesDisabled), true)
 	}
 	if a.AIRepliesDisabled {
 		return s.private(ctx, token, m, "AI replies are turned off for Slack. Ask a workspace admin to turn on “AI questions, drafts, and summaries” in Helpin’s Slack settings.")

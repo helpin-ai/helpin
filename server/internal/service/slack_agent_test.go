@@ -302,8 +302,13 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	work(SlackEventJob, true)
 	work(SlackEventJob, false)
-	if len(delivered) != 1 || !strings.Contains(fmt.Sprint(delivered[0]["text"]), "Which tasks are blocked on my team?") {
-		t.Fatalf("welcome: %v", delivered)
+	if len(delivered) != 1 {
+		t.Fatalf("expected one welcome, got %v", delivered)
+	}
+	for _, text := range []string{"Which tasks are blocked on my team?", "sync both ways", "support ticket", "*Reply*", "publish", "Notifications → Workspace"} {
+		if !strings.Contains(fmt.Sprint(delivered[0]["text"]), text) {
+			t.Fatalf("welcome missing %q in %v", text, delivered[0])
+		}
 	}
 	for range 2 {
 		accept(`{"type":"message","channel_type":"im","channel":"D1","user":"U1","text":"Which tasks are blocked?","ts":"20.1"}`)
@@ -520,13 +525,60 @@ func TestSlackAgentScopeAndHistory(t *testing.T) {
 }
 
 func TestSlackHelpRespectsAccessAndAI(t *testing.T) {
-	pm := (slackAccess{PM: true}).help(false, false)
-	if !strings.Contains(pm, "task’s key") || strings.Contains(pm, "blocked") || strings.Contains(pm, "Create a task") || strings.Contains(pm, "support conversation") {
-		t.Fatalf("PM reader guide: %s", pm)
-	}
-	support := (slackAccess{Support: true}).help(true, true)
-	if !strings.Contains(support, "customer report") || strings.Contains(support, "ENG-123") || strings.Contains(support, "Create a task") {
-		t.Fatalf("Support guide: %s", support)
+	for _, tc := range []struct {
+		name       string
+		access     slackAccess
+		ai         bool
+		want, omit []string
+	}{
+		{
+			name: "task reader without AI", access: slackAccess{PM: true},
+			want: []string{"task key", "ENG-123"}, omit: []string{"blocked", "*Create*", "*Threads*", "*Files*", "*Support*"},
+		},
+		{
+			name: "task editor without AI", access: slackAccess{PM: true, PMEdit: true},
+			want: []string{"task or bug", "sync both ways", "Attach these files"},
+			omit: []string{"Assign", "support ticket", "screen recording", "Summarize"},
+		},
+		{
+			name: "support reader", access: slackAccess{Support: true}, ai: true,
+			want: []string{"customer report", "PDF"}, omit: []string{"ENG-123", "*Create*", "assign", "*Reply*"},
+		},
+		{
+			name: "support editor without AI", access: slackAccess{Support: true, SupportEdit: true},
+			want: []string{"assign", "internal notes", "*Reply*"}, omit: []string{"summarize", "prioritize", "*Tasks*"},
+		},
+		{
+			name: "task editor with read-only support", access: slackAccess{PM: true, PMEdit: true, Support: true}, ai: true,
+			want: []string{"Assign ENG-123", "screenshot", "screen recording", "customer report"},
+			omit: []string{"support ticket", "*Reply*"},
+		},
+		{
+			name: "docs editor", access: slackAccess{Docs: true, DocsEdit: true}, ai: true,
+			want: []string{"draft or edit", "Help Center"}, omit: []string{"publish", "*Tasks*", "*Support*"},
+		},
+		{
+			name: "docs only without AI", access: slackAccess{Docs: true},
+			want: []string{"turn on AI replies"}, omit: []string{"Help Center", "PDF"},
+		},
+		{
+			name: "no modules", ai: true,
+			want: []string{"admin for access"}, omit: []string{"PDF", "ENG-123"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guide := tc.access.help(tc.ai)
+			for _, text := range tc.want {
+				if !strings.Contains(guide, text) {
+					t.Errorf("missing %q in %s", text, guide)
+				}
+			}
+			for _, text := range tc.omit {
+				if strings.Contains(guide, text) {
+					t.Errorf("unexpected %q in %s", text, guide)
+				}
+			}
+		})
 	}
 }
 
@@ -698,7 +750,7 @@ func TestSlackFirstMentionWithoutChannelRule(t *testing.T) {
 		case "/chat.postMessage", "/chat.postEphemeral":
 			methods = append(methods, r.URL.Path)
 			var msg map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg["thread_ts"] == nil || !strings.Contains(fmt.Sprint(msg["text"]), "Catch up on tasks") {
+			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg["thread_ts"] == nil || !strings.Contains(fmt.Sprint(msg["text"]), "*Tasks*") {
 				t.Error("missing threaded help reply")
 			}
 			fmt.Fprint(w, `{"ok":true}`)
