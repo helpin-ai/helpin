@@ -57,6 +57,8 @@ func (r *SupportCoverageRepository) gapCandidateContextColumns() string {
 // CoverageObservationSearch limits the database query to possible matches.
 // The service scores the survivors after checking their inbox and issue type.
 type CoverageObservationSearch struct {
+	// A rebuild must only reconcile against work that survives approval.
+	RebuildID                           string
 	ConversationID                      string
 	SameThread                          bool
 	Ignored                             bool
@@ -89,6 +91,10 @@ func (r *SupportCoverageRepository) ListObservationCandidatesPage(ctx context.Co
 			q = q.Where(`NOT EXISTS (SELECT 1 FROM support_gap_evidence ce
 				WHERE ce.gap_id = g.id AND ce.workspace_id = g.workspace_id AND ce.conversation_id = ?)`, search.ConversationID)
 		}
+	}
+	if search.RebuildID != "" && search.ClosedSince == nil && !search.Ignored {
+		q = q.Where(`EXISTS (SELECT 1 FROM support_improvement_rebuild_previous b
+			WHERE b.workspace_id=g.workspace_id AND b.rebuild_id=? AND b.gap_id=g.id AND NOT b.retire)`, search.RebuildID)
 	}
 	q = applyHideRawEventDetectionGaps(q, "g").Select(r.gapCandidateColumns())
 	if !search.SameThread && r.db.Dialector.Name() == "postgres" {

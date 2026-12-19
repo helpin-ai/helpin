@@ -122,7 +122,7 @@ func readableImprovements(q *gorm.DB, alias string, actor authorization.Actor) *
 }
 
 func (r *SupportCoverageRepository) CanReadImprovement(ctx context.Context, actor authorization.Actor, gapID, suggestionID string) (bool, error) {
-	q := r.db.WithContext(ctx).Table("support_coverage_gaps g").Where("g.status <> ?", model.SupportCoverageGapStatusMerged)
+	q := r.db.WithContext(ctx).Table("support_coverage_gaps g").Where("g.status NOT IN ?", []string{model.SupportCoverageGapStatusMerged, model.SupportCoverageGapStatusArchivedV1})
 	switch {
 	case gapID != "" && suggestionID == "":
 		q = q.Where("g.id=?", gapID)

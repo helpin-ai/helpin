@@ -281,3 +281,34 @@ func TestCoverageWorkspaceAnalysisWorkflow_LongRunWithHeartbeat(t *testing.T) {
 		t.Fatalf("workspace analysis budget = %s, want at least an hour", budget)
 	}
 }
+
+type testRebuildAnalyzer struct {
+	*fakeCoverageDailyAnalyzer
+	calls []ImprovementRebuildInput
+}
+
+func (a *testRebuildAnalyzer) RebuildImprovementBatch(_ context.Context, input ImprovementRebuildInput) (bool, error) {
+	a.calls = append(a.calls, input)
+	return len(a.calls) == 3, nil
+}
+
+func TestImprovementRebuildWorkflow(t *testing.T) {
+	suite := testsuite.WorkflowTestSuite{}
+	env := suite.NewTestWorkflowEnvironment()
+	analyzer := &testRebuildAnalyzer{fakeCoverageDailyAnalyzer: &fakeCoverageDailyAnalyzer{}}
+	activities := NewCoverageAnalysisActivities(analyzer)
+	env.RegisterActivityWithOptions(activities.RebuildImprovements, activity.RegisterOptions{Name: ImprovementRebuildActivity})
+	input := ImprovementRebuildInput{WorkspaceID: "workspace", ID: "preview", Generation: 2}
+	env.ExecuteWorkflow(ImprovementRebuildWorkflow, input)
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	if len(analyzer.calls) != 3 {
+		t.Fatalf("batches %d", len(analyzer.calls))
+	}
+	for _, got := range analyzer.calls {
+		if got != input {
+			t.Fatal("rebuild identity changed")
+		}
+	}
+}

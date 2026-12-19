@@ -913,7 +913,11 @@ func newTemporalWorker(client tclient.Client, taskQueue string, concurrency int,
 	w.RegisterWorkflow(temporalapp.CoverageDailyAnalysisWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageAnalysisPageWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageWorkspaceAnalysisWorkflow)
+	w.RegisterWorkflow(temporalapp.ImprovementRebuildWorkflow)
 	if coverageAnalysisActivities != nil {
+		w.RegisterActivityWithOptions(coverageAnalysisActivities.RebuildImprovements, activity.RegisterOptions{
+			Name: temporalapp.ImprovementRebuildActivity,
+		})
 		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacePageActivity, activity.RegisterOptions{
 			Name: temporalapp.CoverageListWorkspacePageActivity,
 		})

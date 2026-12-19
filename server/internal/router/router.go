@@ -1544,6 +1544,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				if h.SupportCoverage != nil {
 					r.Route("/improvements", func(r chi.Router) {
 						r.Use(h.SupportCoverage.ImprovementsPreview.Require)
+						rebuild := r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit))
+						rebuild.Get("/rebuild", h.SupportCoverage.RebuildImprovements)
+						rebuild.Post("/rebuild", h.SupportCoverage.RebuildImprovements)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/replay", h.SupportCoverage.PreviewImprovements)
 						r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit)).Post("/replay/check", h.SupportCoverage.CheckImprovement)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)

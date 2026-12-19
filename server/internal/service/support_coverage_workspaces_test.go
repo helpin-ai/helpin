@@ -29,11 +29,12 @@ func TestCoverageDiscoveryIncludesNewAndQueuedWorkspacesBeyondFirstPage(t *testi
 		"CREATE TABLE support_conversations (id TEXT, workspace_id TEXT, status TEXT, updated_at DATETIME, resolved_at DATETIME)",
 		"CREATE TABLE coverage_analysis_attempts (id TEXT, logical_work_key TEXT, lease_expires_at DATETIME, workspace_id TEXT, source_kind TEXT, source_id TEXT, status TEXT, retry_at DATETIME, created_at DATETIME, attempt INT)",
 		"CREATE TABLE coverage_findings (workspace_id TEXT, is_current BOOLEAN, assignment_status TEXT)",
-		"CREATE TABLE support_coverage_conversation_analyses (workspace_id TEXT, status TEXT, has_gap BOOLEAN, gap_id TEXT, confidence REAL)",
+		"CREATE TABLE support_coverage_conversation_analyses (workspace_id TEXT, status TEXT, has_gap BOOLEAN, gap_id TEXT, confidence REAL, analyzer_version TEXT NOT NULL DEFAULT 'v4')",
 		"CREATE TABLE support_coverage_gap_merge_suggestions (workspace_id TEXT, status TEXT, review_required BOOLEAN DEFAULT 0, available_at DATETIME, lease_until DATETIME)",
 		"INSERT INTO coverage_findings VALUES ('ws-0010',1,'pending'), ('zz-backlog',1,'retryable'), ('zz-obsolete',0,'pending')",
 		"INSERT INTO coverage_analysis_attempts (workspace_id,status) VALUES ('zz-retry','queued')",
-		`INSERT INTO support_coverage_conversation_analyses VALUES
+		"INSERT INTO support_coverage_conversation_analyses VALUES ('zz-superseded','analyzed',1,NULL,0.9,'v4:before:rebuild')",
+		`INSERT INTO support_coverage_conversation_analyses (workspace_id,status,has_gap,gap_id,confidence) VALUES
 			('ws-0001','analyzed',1,NULL,0.9), ('ws-0010','analyzed',1,NULL,0.9),
 			('zz-unlinked','analyzed',1,NULL,0.9), ('zz-unlinked','analyzed',1,NULL,0.7),
 			('zz-linked','analyzed',1,'completed',0.9), ('zz-low','analyzed',1,NULL,0.1),

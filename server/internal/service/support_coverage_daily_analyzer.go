@@ -654,12 +654,38 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
+	analysis, err := s.buildCoverageAnalysis(ctx, runID, input, result, raw, v2Attempt)
+	if err != nil {
+		if errors.Is(err, errCoverageKnowledgeRetrieval) {
+			failureClass = model.CoverageFailureKnowledgeRetrieval
+		}
+		return false, err
+	}
+	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
+		return false, err
+	}
+	if result.HasGap && v2Attempt != nil {
+		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
+			return false, err
+		}
+	}
+	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
+	return result.HasGap, nil
+}
+
+var errCoverageKnowledgeRetrieval = errors.New("coverage knowledge retrieval failed")
+
+// The daily worker and the isolated rebuild use identical knowledge, reply
+// and recommendation rules. Only the caller decides where to save the result.
+func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context, runID string, input CoverageConversationAnalysisInput, result *CoverageConversationAnalysisResult, raw json.RawMessage, v2Attempt *model.CoverageAnalysisAttempt) (*model.SupportCoverageConversationAnalysis, error) {
+	workspaceID := input.WorkspaceID
+	var err error
 	// Defense-in-depth: override speculative human_resolution when no human actually replied.
 	if !input.HasHumanReply && result.HumanResolution != "No human response observed" {
 		result.HumanResolution = "No human response observed"
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal overridden analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal overridden analyzer result: %w", err)
 		}
 	}
 
@@ -674,8 +700,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap && (result.ShouldRunRetrieval || coverageReanalysisRequest(ctx) != "") {
 		currentMatches, err := s.matchCurrentKnowledgeForAnalysis(ctx, workspaceID, *result)
 		if err != nil {
-			failureClass = model.CoverageFailureKnowledgeRetrieval
-			return false, err
+			return nil, fmt.Errorf("%w: %w", errCoverageKnowledgeRetrieval, err)
 		}
 		if len(currentMatches) > 0 {
 			matchedKnowledge = currentMatches
@@ -684,7 +709,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 				FeatureKey:     BillingFeatureCoverageGapAnalysis,
 				IdempotencyKey: coverageGenerationKey(ctx, input, "refine", v2Attempt),
 				Metadata: map[string]interface{}{
-					"conversation_id": conversation.ID,
+					"conversation_id": input.ConversationID,
 					"action":          "refine",
 				},
 			}), *result, currentMatches)
@@ -692,7 +717,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 				slog.WarnContext(ctx, "coverage fix-bundle refinement failed; using analyzer recommendations",
 					"error", err,
 					"workspace_id", workspaceID,
-					"conversation_id", conversation.ID,
+					"conversation_id", input.ConversationID,
 				)
 			} else if refined != nil {
 				result.RecommendedFixes = refined.RecommendedFixes
@@ -708,7 +733,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap {
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal final analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal final analyzer result: %w", err)
 		}
 	}
 	materializationMetadata := json.RawMessage(`{}`)
@@ -735,7 +760,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			"has_human_reply":                input.HasHumanReply,
 		})
 		if err != nil {
-			return false, fmt.Errorf("marshal materialization metadata: %w", err)
+			return nil, fmt.Errorf("marshal materialization metadata: %w", err)
 		}
 		materializationMetadata = payload
 	}
@@ -743,7 +768,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	analysis := &model.SupportCoverageConversationAnalysis{
 		WorkspaceID:               workspaceID,
 		RunID:                     runID,
-		ConversationID:            conversation.ID,
+		ConversationID:            input.ConversationID,
 		Status:                    analysisStatus,
 		HasGap:                    result.HasGap,
 		GapKind:                   result.GapKind,
@@ -763,16 +788,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		RawOutput:                 raw,
 		MaterializationMetadata:   materializationMetadata,
 	}
-	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
-		return false, err
-	}
-	if result.HasGap && v2Attempt != nil {
-		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
-			return false, err
-		}
-	}
-	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
-	return result.HasGap, nil
+	return analysis, nil
 }
 
 func coverageAnalysisFailureClass(err error) string {
@@ -1644,6 +1660,14 @@ func coverageFixBundleDecisionJSONSchema() map[string]any {
 // resolved event starts a new segment — this handles the email reopen edge
 // case where the customer reply is written before the reopened system event.
 func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *CoverageConversationSegment {
+	segments := coverageConversationSegments(messages)
+	if len(segments) == 0 {
+		return nil
+	}
+	return &segments[len(segments)-1]
+}
+
+func coverageConversationSegments(messages []model.SupportMessage) []CoverageConversationSegment {
 	ordered := sortedCoverageMessages(messages)
 	var segments []CoverageConversationSegment
 	var current *CoverageConversationSegment
@@ -1689,18 +1713,10 @@ func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *Co
 	if current != nil && len(current.PublicMessages) > 0 {
 		segments = append(segments, *current)
 	}
-	if len(segments) == 0 {
-		return nil
+	for i := range segments {
+		segments[i].ID = coverageSegmentID(segments[i])
 	}
-	segment := segments[len(segments)-1]
-	if segment.PublicMessageID == nil {
-		segment.PublicMessageID = map[string]bool{}
-		for _, message := range segment.PublicMessages {
-			segment.PublicMessageID[message.ID] = true
-		}
-	}
-	segment.ID = coverageSegmentID(segment)
-	return &segment
+	return segments
 }
 
 func isCoverageResolvedSystemMessage(message model.SupportMessage) bool {

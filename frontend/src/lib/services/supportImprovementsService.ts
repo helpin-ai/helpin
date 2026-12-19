@@ -61,7 +61,69 @@ export type ImprovementListResponse = SupportCoverageGapListResponse & {
 export type FollowDecision = 'watch' | 'kept_answer'
 export const improvementPageSize = 20
 
+export type RebuildAction =
+  | 'start'
+  | 'discard'
+  | 'resume'
+  | 'refresh'
+  | 'apply'
+  | 'undo'
+export type RebuildRun = {
+  id: string
+  generation: number
+  status:
+    | 'queued'
+    | 'analyzing'
+    | 'reconciling'
+    | 'ready'
+    | 'failed'
+    | 'applied'
+  total: number
+  processed: number
+  excluded: number
+  groups: number
+  compared: number
+  added: number
+  retired: number
+  preserved: number
+  failure?: string
+  updated_at: string
+}
+export type RebuildPreview = {
+  run: RebuildRun | null
+  items: {
+    id: string
+    title: string
+    action: 'add' | 'archive' | 'keep' | 'attach' | 'resolved' | 'ignored'
+    reason: string
+    conversations: number
+  }[]
+  total: number
+}
+
 export const supportImprovementsService = {
+  async rebuildPreview(workspaceId: string, page: number, section: string) {
+    return unwrapRequired(
+      await api.get<RebuildPreview>(
+        `/support/improvements/rebuild?workspace_id=${encodeURIComponent(workspaceId)}&page=${page}&section=${encodeURIComponent(section)}`,
+      ),
+      'Rebuild preview',
+    )
+  },
+  async changeRebuild(
+    workspaceId: string,
+    action: RebuildAction,
+    run?: RebuildRun | null,
+  ) {
+    unwrap(
+      await api.post(
+        `/support/improvements/rebuild?workspace_id=${encodeURIComponent(workspaceId)}`,
+        action === 'start'
+          ? { action }
+          : { action, id: run?.id, generation: run?.generation },
+      ),
+    )
+  },
   async list(
     workspaceId: string,
     view: ImprovementView,

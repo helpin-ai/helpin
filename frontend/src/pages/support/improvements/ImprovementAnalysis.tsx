@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircleIcon,
@@ -17,14 +17,22 @@ import { unwrapRequired } from '@/lib/queryUtils'
 import { Stamp } from './ImprovementTime'
 import { Clock, relativeTime } from './improvementClock'
 import { analysisState } from './analysisState'
+import { ImprovementRebuild } from './ImprovementRebuild'
+import { Button } from '@/components/ui/button'
 
 export function ImprovementAnalysis({
   wsId,
   userId,
+  canRebuild,
+  onRebuilt,
 }: {
   wsId: string
   userId: string
+  canRebuild: boolean
+  onRebuilt: () => void
 }) {
+  const [menu, setMenu] = useState(false)
+  const [open, setOpen] = useState(false)
   const client = useQueryClient()
   const now = useContext(Clock)
   const health = useQuery({
@@ -62,7 +70,7 @@ export function ImprovementAnalysis({
   const warning = tone === 'warning' || tone === 'error'
   return (
     <div className="impr-analysis" data-tone={tone}>
-      <Popover>
+      <Popover open={menu} onOpenChange={setMenu}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -119,8 +127,32 @@ export function ImprovementAnalysis({
             <dd>{next ? <Stamp at={next} upcoming /> : nextLabel}</dd>
           </dl>
           <p className="leading-relaxed text-quiet-text-secondary">{detail}</p>
+          {canRebuild && (
+            <div className="mt-3 border-t pt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMenu(false)
+                  setOpen(true)
+                }}
+              >
+                <ArrowReloadHorizontalIcon aria-hidden="true" />
+                Rebuild improvements
+              </Button>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
+      {canRebuild && open && (
+        <ImprovementRebuild
+          key={wsId + userId}
+          wsId={wsId}
+          userId={userId}
+          onClose={() => setOpen(false)}
+          onRebuilt={onRebuilt}
+        />
+      )}
       {warning && (
         <div className="analysis-notice" role="status">
           <Icon aria-hidden="true" />

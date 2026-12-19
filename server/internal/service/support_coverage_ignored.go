@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -86,7 +87,7 @@ func ignoredIssueDetails(a model.SupportCoverageConversationAnalysis) (ignoredIs
 	return issue, targets
 }
 
-func (s *SupportCoverageDailyAnalyzer) confirmIgnoredRepeat(ctx context.Context, ws string, a model.SupportCoverageConversationAnalysis, near []scoredCoverageGap) (*model.SupportCoverageGapListItem, error) {
+func (s *SupportCoverageDailyAnalyzer) confirmIgnoredRepeat(ctx context.Context, ws string, a model.SupportCoverageConversationAnalysis, near []scoredCoverageGap, requireDecision bool) (*model.SupportCoverageGapListItem, error) {
 	source, targets := ignoredIssueDetails(a)
 	if len(targets) == 0 {
 		return nil, nil
@@ -128,7 +129,10 @@ func (s *SupportCoverageDailyAnalyzer) confirmIgnoredRepeat(ctx context.Context,
 		return nil, nil
 	}
 	judge := improvementJudge{provider: s.llmProvider, live: true}
-	id := judge.ignoredRepeat(ctx, ws, a.ID, question)
+	id, err := judge.ignoredRepeat(ctx, ws, a.ID, question)
+	if err != nil && requireDecision {
+		return nil, err
+	}
 	return choices[id], nil
 }
 
@@ -146,7 +150,7 @@ type ignoredDecision struct {
 
 // Require a complete, unambiguous comparison in one batch. An unavailable
 // provider or invalid, weak or competing matches leave the issue actionable.
-func (j improvementJudge) ignoredRepeat(ctx context.Context, ws, sourceID string, q ignoredQuestion) string {
+func (j improvementJudge) ignoredRepeat(ctx context.Context, ws, sourceID string, q ignoredQuestion) (string, error) {
 	aliases := make([]improvement.Candidate, 0, len(q.Candidates))
 	for _, choice := range q.Candidates {
 		aliases = append(aliases, improvement.Candidate{ID: choice.ID})
@@ -173,16 +177,16 @@ func (j improvementJudge) ignoredRepeat(ctx context.Context, ws, sourceID string
 		improvementComparisonSchema(aliases, true), improvementOutputLimit(improvementMatch, len(aliases)), validate)
 	if failure != "" {
 		slog.WarnContext(ctx, "ignored improvement comparison unavailable", "failure", failure)
-		return ""
+		return "", errors.New("ignored improvement comparison unavailable")
 	}
 	if judgment.Ambiguous() {
-		return ""
+		return "", nil
 	}
 	for i, verdict := range judgment.Decisions {
 		check := decisions.Decisions[i]
 		if verdict.Verdict == improvement.Same && check.SameFailure && check.ReasonApplies {
-			return verdict.ID
+			return verdict.ID, nil
 		}
 	}
-	return ""
+	return "", nil
 }

@@ -122,29 +122,14 @@ func (s *SupportCoverageDailyAnalyzer) materializeFinding(ctx context.Context, w
 	if err != nil {
 		return none, err
 	}
-	var source struct {
-		MessageIDs []string   `json:"customer_message_ids"`
-		CustomerAt *time.Time `json:"customer_at"`
-	}
-	if len(a.MaterializationMetadata) > 0 {
-		if err := json.Unmarshal(a.MaterializationMetadata, &source); err != nil {
-			return none, fmt.Errorf("invalid coverage source: %w", err)
-		}
-	}
-	evidence, err := materializedEvidence(workspaceID, finding, now)
+	write, err := buildObservationWrite(workspaceID, finding, now)
 	if err != nil {
 		return none, err
 	}
-	if len(source.MessageIDs) > 0 {
-		evidence.MessageID = &source.MessageIDs[0]
-	}
-	prior, priorFingerprint, err := s.coverageRepo.ObservationTarget(ctx, workspaceID, a.ID, "primary", evidence.SourceKey)
+	write.Version = version
+	prior, priorFingerprint, err := s.coverageRepo.ObservationTarget(ctx, workspaceID, a.ID, "primary", write.Evidence.SourceKey)
 	if err != nil {
 		return none, err
-	}
-	write := repository.CoverageObservationWrite{
-		Version: version, Analysis: a, Evidence: *evidence, IssueKey: "primary", CustomerAt: source.CustomerAt, MessageIDs: source.MessageIDs,
-		Fingerprint: coverageEmbeddingTextHash(strings.Join([]string{a.TranscriptHash, a.AnalyzerVersion, string(a.RawOutput), string(evidence.Metadata)}, "\x00")),
 	}
 	if prior != nil && prior.Status == model.SupportCoverageGapStatusRejected {
 		if priorFingerprint == write.Fingerprint {
@@ -168,8 +153,8 @@ func (s *SupportCoverageDailyAnalyzer) materializeFinding(ctx context.Context, w
 			write.IgnoredMatch = match.Status == model.SupportCoverageGapStatusRejected
 		} else {
 			seen := a.CreatedAt
-			if source.CustomerAt != nil {
-				seen = *source.CustomerAt
+			if write.CustomerAt != nil {
+				seen = *write.CustomerAt
 			}
 			if seen.IsZero() {
 				seen = now
@@ -179,6 +164,32 @@ func (s *SupportCoverageDailyAnalyzer) materializeFinding(ctx context.Context, w
 		}
 	}
 	return s.coverageRepo.LinkObservation(ctx, write)
+}
+
+func buildObservationWrite(workspaceID string, finding coverageMaterializedFinding, now time.Time) (repository.CoverageObservationWrite, error) {
+	var none repository.CoverageObservationWrite
+	a := finding.Analysis
+	var source struct {
+		MessageIDs []string   `json:"customer_message_ids"`
+		CustomerAt *time.Time `json:"customer_at"`
+	}
+	if len(a.MaterializationMetadata) > 0 {
+		if err := json.Unmarshal(a.MaterializationMetadata, &source); err != nil {
+			return none, fmt.Errorf("invalid coverage source: %w", err)
+		}
+	}
+	evidence, err := materializedEvidence(workspaceID, finding, now)
+	if err != nil {
+		return none, err
+	}
+	if len(source.MessageIDs) > 0 {
+		evidence.MessageID = &source.MessageIDs[0]
+	}
+	write := repository.CoverageObservationWrite{
+		Analysis: a, Evidence: *evidence, IssueKey: "primary", CustomerAt: source.CustomerAt, MessageIDs: source.MessageIDs,
+		Fingerprint: coverageEmbeddingTextHash(strings.Join([]string{a.TranscriptHash, a.AnalyzerVersion, string(a.RawOutput), string(evidence.Metadata)}, "\x00")),
+	}
+	return write, nil
 }
 
 // Preserve existing open work and resolution history. Only a finding that
@@ -255,6 +266,9 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 			if search.Ignored && !compatibleIgnoredIssue(finding.Analysis, candidate) {
 				continue
 			}
+			if search.RebuildID != "" && candidate.V1GapType != "" && candidate.V1GapType != finding.Analysis.PrimaryRecommendationType {
+				continue
+			}
 			score := search.MinimumSimilarity
 			if search.NormalizedNeed != "" && search.NormalizedNeed == coverageNormalizeEmbeddingText(candidate.CustomerNeedText) {
 				if search.SameThread && sameCoverageObservation(finding.Analysis, candidate) {
@@ -295,7 +309,7 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 		return nil, nil
 	}
 	if search.Ignored {
-		return s.confirmIgnoredRepeat(ctx, workspaceID, finding.Analysis, near)
+		return s.confirmIgnoredRepeat(ctx, workspaceID, finding.Analysis, near, search.RebuildID != "")
 	}
 	options := make([]coverageNeedCandidate, 0, coverageJudgeMaxCandidates)
 	for _, candidate := range near {
@@ -303,6 +317,9 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 	}
 	verdict, err := judge.Match(ctx, workspaceID, finding.Analysis.ID, coverageFindingNeedText(finding), options)
 	if err != nil {
+		if search.RebuildID != "" {
+			return nil, err
+		}
 		slog.WarnContext(ctx, "coverage gap match deferred to a new gap", "workspace_id", workspaceID, "analysis_id", finding.Analysis.ID)
 		return nil, nil
 	}
@@ -403,6 +420,10 @@ func coverageAnalysisTargetDocumentID(analysis model.SupportCoverageConversation
 }
 
 func (s *SupportCoverageDailyAnalyzer) embedMaterializationFindings(ctx context.Context, analyses []model.SupportCoverageConversationAnalysis, result *CoverageMaterializationResult) ([]coverageMaterializedFinding, error) {
+	return s.embedCoverageFindings(ctx, analyses, result, true)
+}
+
+func (s *SupportCoverageDailyAnalyzer) embedCoverageFindings(ctx context.Context, analyses []model.SupportCoverageConversationAnalysis, result *CoverageMaterializationResult, persist bool) ([]coverageMaterializedFinding, error) {
 	if s.embeddingProvider == nil {
 		result.MissingEmbeddings = len(analyses)
 		return degradedCoverageMaterializationFindings(analyses), nil
@@ -445,8 +466,10 @@ func (s *SupportCoverageDailyAnalyzer) embedMaterializationFindings(ctx context.
 		}
 		vectorLiteral := coverageVectorLiteral(vector)
 		textHash := coverageEmbeddingTextHash(text)
-		if err := s.analysisRepo.UpdateAnalysisEmbedding(ctx, analysis.WorkspaceID, analysis.ID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageFindingEmbeddingVersion, len(vector), textHash, now); err != nil {
-			return nil, err
+		if persist {
+			if err := s.analysisRepo.UpdateAnalysisEmbedding(ctx, analysis.WorkspaceID, analysis.ID, vectorLiteral, coverageEmbeddingProviderName, modelName, coverageFindingEmbeddingVersion, len(vector), textHash, now); err != nil {
+				return nil, err
+			}
 		}
 		analysis.Embedding = vectorLiteral
 		analysis.EmbeddingProvider = coverageEmbeddingProviderName
@@ -517,46 +540,63 @@ func (s *SupportCoverageDailyAnalyzer) applyMaterializedGapKnowledgeMatch(ctx co
 	if s == nil || s.knowledgeMatcher == nil || gapID == "" {
 		return nil
 	}
+	match, err := s.materializedKnowledge(ctx, workspaceID, finding, now)
+	if err != nil || match == nil {
+		return err
+	}
+	if err := s.coverageRepo.UpdateGapKnowledgeMatch(ctx, workspaceID, gapID, match.failure, match.score, match.document, match.title, match.checked); err != nil {
+		return err
+	}
+	if match.document != nil {
+		return s.coverageRepo.LinkGapArticle(ctx, gapID, *match.document, workspaceID)
+	}
+	return nil
+}
+
+type gapKnowledgeMatch struct {
+	failure  string
+	score    float64
+	document *string
+	title    string
+	checked  time.Time
+}
+
+func (s *SupportCoverageDailyAnalyzer) materializedKnowledge(ctx context.Context, workspaceID string, finding coverageMaterializedFinding, now time.Time) (*gapKnowledgeMatch, error) {
+	if s.knowledgeMatcher == nil {
+		return nil, nil
+	}
 	spaceIDs, err := s.externalDocsSpaceIDs(ctx, workspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	contentSourceIDs, err := s.supportContentSourceIDs(ctx, workspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(spaceIDs) == 0 && len(contentSourceIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	query := firstNonEmptyCoverageString(finding.Text, finding.Analysis.CustomerNeed, finding.Analysis.CanonicalTitle)
 	if query == "" {
-		return nil
+		return nil, nil
 	}
 	candidates, err := s.knowledgeMatcher.MatchGapKnowledge(ctx, workspaceID, spaceIDs, contentSourceIDs, query, coverageVectorLiteral(finding.Vector), 5)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(candidates) == 0 {
-		return s.coverageRepo.UpdateGapKnowledgeMatch(ctx, workspaceID, gapID, model.SupportCoverageFailureMissingContent, 0, nil, "", now)
+		return &gapKnowledgeMatch{model.SupportCoverageFailureMissingContent, 0, nil, "", now}, nil
 	}
 	best := candidates[0]
 	if best.CombinedScore < coverageKnowledgeMinRelevanceScore {
-		return s.coverageRepo.UpdateGapKnowledgeMatch(ctx, workspaceID, gapID, model.SupportCoverageFailureMissingContent, best.CombinedScore, nil, best.Title, now)
+		return &gapKnowledgeMatch{model.SupportCoverageFailureMissingContent, best.CombinedScore, nil, best.Title, now}, nil
 	}
 	documentID := emptyToNil(best.DocumentID)
 	failureMode := model.SupportCoverageFailureWeakRetrieval
 	if documentID != nil {
 		failureMode = model.SupportCoverageFailureNoRetrieval
 	}
-	if err := s.coverageRepo.UpdateGapKnowledgeMatch(ctx, workspaceID, gapID, failureMode, best.CombinedScore, documentID, best.Title, now); err != nil {
-		return err
-	}
-	if documentID != nil {
-		if err := s.coverageRepo.LinkGapArticle(ctx, gapID, *documentID, workspaceID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return &gapKnowledgeMatch{failureMode, best.CombinedScore, documentID, best.Title, now}, nil
 }
 
 func materializedEvidence(workspaceID string, finding coverageMaterializedFinding, now time.Time) (*model.SupportGapEvidence, error) {
