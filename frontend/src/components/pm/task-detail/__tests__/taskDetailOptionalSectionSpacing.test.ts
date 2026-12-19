@@ -37,7 +37,8 @@ describe('TaskDetailPanel optional section spacing', () => {
     expect(crmIndex).toBeGreaterThan(supportIndex);
     expect(panelSource).not.toContain('<TabsList variant="line"');
     expect(panelSource).not.toContain('<details id="task-related-section"');
-    expect(panelSource).toContain('<div className="my-2 h-px bg-border/60" />');
+    expect(panelSource.slice(relatedIndex, relationshipsIndex)).toContain('divide-y divide-border/50');
+    expect(panelSource.slice(relationshipsIndex, crmIndex)).not.toContain('my-2 h-px');
     expect(panelSource).toContain('hideDocs');
     expect(panelSource).toContain('flat');
     expect(panelSource).toContain('excludeDocs');

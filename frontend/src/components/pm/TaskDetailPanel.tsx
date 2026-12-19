@@ -1857,7 +1857,7 @@ function TaskDetailPanelBody({
             />
           ) : null}
 
-          <div id="task-related-section" className="-mx-4 mt-4 border-t border-border/60 px-4 pt-3">
+          <div id="task-related-section" className="-mx-4 mt-4 divide-y divide-border/50 border-t border-border/60">
             <TaskRelationshipsSection
               workspaceId={workspaceId}
               taskId={taskDetail.task.id}
@@ -1881,7 +1881,6 @@ function TaskDetailPanelBody({
               visible
             />
 
-            <div className="my-2 h-px bg-border/60" />
             <AssociationsPanel
               objectType="task"
               objectId={taskDetail.task.id}
@@ -1902,7 +1901,6 @@ function TaskDetailPanelBody({
               }}
             />
 
-            <div className="my-2 h-px bg-border/60" />
             <ExternalLinks
               workspaceId={workspaceId}
               entityType="task"
@@ -1910,7 +1908,6 @@ function TaskDetailPanelBody({
               flat
             />
 
-            <div className="my-2 h-px bg-border/60" />
             <AssociationsPanel
               objectType="task"
               objectId={taskDetail.task.id}
@@ -1919,7 +1916,6 @@ function TaskDetailPanelBody({
               section="support"
             />
 
-            <div className="my-2 h-px bg-border/60" />
             <AssociationsPanel
               objectType="task"
               objectId={taskDetail.task.id}
@@ -2047,6 +2043,12 @@ export function TaskDetailPanel({
         className="h-dvh overflow-hidden p-0 data-[side=right]:w-screen data-[side=right]:!max-w-none lg:data-[side=right]:w-[80vw] lg:data-[side=right]:!max-w-[1200px]"
         showCloseButton={false}
         onOpenAutoFocus={(e) => e.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          // The sheet listens during capture, before the inline editor can handle Escape.
+          if (event.target instanceof HTMLElement && event.target.hasAttribute('data-task-inline-escape')) {
+            event.preventDefault();
+          }
+        }}
         onPointerDownOutside={(event) => {
           if (isInsideSonnerToast(event.target)) {
             event.preventDefault();

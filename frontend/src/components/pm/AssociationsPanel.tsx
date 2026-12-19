@@ -31,6 +31,7 @@ import type {
   SupportConversation,
 } from '@/lib/pmTypes';
 import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { DocumentPreviewDialog } from '@/components/docs/DocumentPreviewDialog';
@@ -44,6 +45,11 @@ import {
 type AssociationsObjectType = 'task' | 'epic';
 type SectionKey = 'support' | 'crm' | 'docs';
 const SECTION_PREVIEW_LIMIT = 3;
+const sectionLinkLabels: Record<SectionKey, string> = {
+  docs: 'Link a document',
+  support: 'Link a conversation',
+  crm: 'Link a CRM record',
+};
 
 const crmIconMap = {
   contact: UserGroupIcon,
@@ -69,6 +75,7 @@ function AssociationsRailSection({
   title,
   count,
   emptyState,
+  taskSection,
   expanded,
   onToggle,
   onAdd,
@@ -77,6 +84,7 @@ function AssociationsRailSection({
   title: string;
   count: number;
   emptyState: string;
+  taskSection?: SectionKey;
   expanded: boolean;
   onToggle: () => void;
   onAdd: () => void;
@@ -85,27 +93,41 @@ function AssociationsRailSection({
   const canToggle = count > SECTION_PREVIEW_LIMIT;
   const hiddenCount = Math.max(count - SECTION_PREVIEW_LIMIT, 0);
 
+  const content = count > 0 ? (
+    <>
+      <div className="mt-1 space-y-0.5">{children}</div>
+      {canToggle && (
+        <button
+          type="button"
+          className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+          onClick={onToggle}
+        >
+          <ArrowRight01Icon className={cn('h-3 w-3 transition-transform', expanded && 'rotate-90')} />
+          {expanded ? 'Show less' : `Show ${hiddenCount} more`}
+        </button>
+      )}
+    </>
+  ) : null;
+
+  if (taskSection) {
+    return (
+      <CollapsibleSection
+        title={title}
+        count={count}
+        autoOpenWhenPopulated
+        persistKey={`task-details.${taskSection}`}
+        onAdd={onAdd}
+        emptyAddLabel={sectionLinkLabels[taskSection]}
+      >
+        {content}
+      </CollapsibleSection>
+    );
+  }
+
   return (
     <>
       <SidebarSectionHeader title={title} count={count} onAdd={onAdd} />
-
-      {count === 0 ? (
-        <p className="mt-1 py-0.5 text-xs italic text-muted-foreground">{emptyState}</p>
-      ) : (
-        <>
-          <div className="mt-1 space-y-0.5">{children}</div>
-          {canToggle && (
-            <button
-              type="button"
-              className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-              onClick={onToggle}
-            >
-              <ArrowRight01Icon className={cn('h-3 w-3 transition-transform', expanded && 'rotate-90')} />
-              {expanded ? 'Show less' : `Show ${hiddenCount} more`}
-            </button>
-          )}
-        </>
-      )}
+      {content ?? <p className="mt-1 py-0.5 text-xs italic text-muted-foreground">{emptyState}</p>}
     </>
   );
 }
@@ -287,12 +309,14 @@ export function AssociationsPanel({
     pickerSection === 'crm' ? 'Search contacts, companies, or deals' :
     'Search documents';
 
+  const taskSection = objectType === 'task' ? section : undefined;
   return (
-    <div className={cn(section ? 'py-1' : 'px-3 py-4', className)}>
+    <div className={cn(!taskSection && (section ? 'py-1' : 'px-3 py-4'), className)}>
       {(!section || section === 'support') && (
       <AssociationsRailSection
         title="Support"
         count={supportConversations.length}
+        taskSection={taskSection}
         emptyState="No linked support conversations"
         expanded={expandedSections.support}
         onToggle={() => setExpandedSections((current) => ({ ...current, support: !current.support }))}
@@ -347,6 +371,7 @@ export function AssociationsPanel({
       <AssociationsRailSection
         title="CRM"
         count={crmRecords.length}
+        taskSection={taskSection}
         emptyState="No linked CRM records"
         expanded={expandedSections.crm}
         onToggle={() => setExpandedSections((current) => ({ ...current, crm: !current.crm }))}
@@ -402,6 +427,7 @@ export function AssociationsPanel({
           <AssociationsRailSection
             title="Docs"
             count={docs.length}
+            taskSection={taskSection}
             emptyState="No linked docs"
             expanded={expandedSections.docs}
             onToggle={() => setExpandedSections((current) => ({ ...current, docs: !current.docs }))}

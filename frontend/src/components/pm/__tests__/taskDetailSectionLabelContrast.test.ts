@@ -19,8 +19,9 @@ describe('task detail optional section labels', () => {
     };
 
     expect(files.checklist).toContain('className="text-xs font-semibold text-foreground/70 uppercase tracking-wide"');
-    for (const section of [files.relationships, files.externalLinks, files.associations, files.threads, files.supportSection]) {
-      expect(section).toContain('<SidebarSectionHeader');
+    expect(files.supportSection).toContain('<SidebarSectionHeader');
+    for (const section of [files.relationships, files.externalLinks, files.associations, files.threads]) {
+      expect(section).toContain('<CollapsibleSection');
     }
     expect(files.attachments).toContain('className="text-xs font-semibold text-foreground/70 uppercase tracking-wide"');
     expect(files.agentRuns).toContain('className="text-xs font-semibold uppercase tracking-wide text-foreground/70"');

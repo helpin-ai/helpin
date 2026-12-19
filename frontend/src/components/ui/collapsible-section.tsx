@@ -1,18 +1,19 @@
 import { useState } from 'react';
-import { ArrowRight01Icon } from '@/lib/icons';
-import { SidebarSectionHeader } from './sidebar-section-header';
+import { ArrowRight01Icon, PlusSignIcon } from '@/lib/icons';
+import { SidebarSectionHeader, type SidebarSectionHeaderProps } from './sidebar-section-header';
 import { cn } from '@/lib/utils';
 
-interface CollapsibleSectionProps {
-  title: string;
+interface CollapsibleSectionProps extends SidebarSectionHeaderProps {
   icon?: React.ElementType;
-  count?: number;
   defaultOpen?: boolean;
   /** Follow item availability until the user explicitly toggles this section. */
   autoOpenWhenPopulated?: boolean;
-  /** Remembers this person's open/closed choice for the section across conversations. */
+  /** Remembers the open/closed choice for this section across views. */
   persistKey?: string;
-  onAdd?: () => void;
+  /** Gives an expanded empty section the same action as the header +. */
+  emptyAddLabel?: string;
+  /** Reveal an inline editor when + is clicked on a collapsed section. */
+  expandOnAdd?: boolean;
   /** Quiet header control beside the chevron; its clicks and keys never toggle the section. */
   action?: React.ReactNode;
   children: React.ReactNode;
@@ -44,6 +45,10 @@ export function CollapsibleSection({
   autoOpenWhenPopulated = false,
   persistKey,
   onAdd,
+  addLabel,
+  beforeAdd,
+  emptyAddLabel,
+  expandOnAdd,
   action,
   children,
 }: CollapsibleSectionProps) {
@@ -57,6 +62,10 @@ export function CollapsibleSection({
     setUserOpen(!open);
     if (persistKey) writeSectionPreference(persistKey, !open);
   };
+  const add = onAdd && (() => {
+    if (expandOnAdd && !open) setUserOpen(true);
+    onAdd();
+  });
 
   return (
     <div
@@ -66,42 +75,39 @@ export function CollapsibleSection({
       )}
     >
       <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={toggle}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            toggle();
-          }
-        }}
         className={cn(
-          'group flex cursor-pointer items-center gap-1.5 px-4 py-2.5 transition-colors hover:bg-muted/30 dark:hover:bg-white/[0.035]',
+          'group relative flex cursor-pointer items-center gap-1.5 px-4 py-2.5 transition-colors hover:bg-muted/30 dark:hover:bg-white/[0.035]',
           open && 'hover:bg-muted/50 dark:hover:bg-white/[0.045]',
         )}
       >
-        <SidebarSectionHeader title={title} count={count} onAdd={onAdd} />
-        {action && (
-          // Also stops events from dialogs the action portals, which bubble through React.
-          <span
-            className="flex shrink-0 items-center"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            {action}
-          </span>
-        )}
+        <SidebarSectionHeader
+          title={title}
+          count={count}
+          disclosure={{ open, toggle }}
+          onAdd={add}
+          addLabel={addLabel}
+          beforeAdd={beforeAdd}
+        />
+        {action && <span className="relative flex shrink-0 items-center">{action}</span>}
         <ArrowRight01Icon
           className={cn(
-            'h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-hover:text-foreground',
+            'pointer-events-none h-3.5 w-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-hover:text-foreground',
             open && 'rotate-90',
           )}
         />
       </div>
       {open && (
         <div className="px-4 pb-3 pt-0.5 space-y-2">
-          {children}
+          {count === 0 && emptyAddLabel && onAdd ? (
+            <button
+              type="button"
+              onClick={onAdd}
+              className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
+            >
+              <PlusSignIcon className="h-3.5 w-3.5" />
+              {emptyAddLabel}
+            </button>
+          ) : children}
         </div>
       )}
     </div>

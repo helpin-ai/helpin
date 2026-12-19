@@ -76,6 +76,22 @@ describe('Task Slack threads', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('keeps the link action available when threads are collapsed and remembers the choice across tasks', async () => {
+    const { container } = await render([payments])
+    const toggle = container.querySelector<HTMLElement>('[aria-expanded]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    act(() => toggle.click())
+    expect(container.querySelector('ul')).toBeNull()
+    const dialog = await openLinkDialog(container)
+    expect(dialog.textContent).toContain('Link a Slack thread')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    unmount()
+
+    const next = await render([payments], true, true, { taskId: 'another-task' })
+    expect(next.container.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(next.container.querySelector('[aria-label="Link a Slack thread"]')).toBeTruthy()
+  })
+
   it('keeps sending status, discussion links and edit controls separate for each thread', async () => {
     const { container, onOpenDiscussion } = await render([payments, qa], false)
     expect(container.textContent).toContain('Reply synced to #payments')

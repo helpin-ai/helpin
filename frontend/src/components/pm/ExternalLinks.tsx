@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight01Icon, LinkSquare01Icon, Link01Icon, PlusSignIcon, Delete01Icon, Cancel01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { quietRelatedItemTitleClassName } from '@/components/design-system/quiet';
 import { Favicon } from '@/components/ui/favicon';
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -42,7 +43,6 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
   const [newUrl, setNewUrl] = useState('');
   const [adding, setAdding] = useState(false);
   const [addingLink, setAddingLink] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
     const { data } = await pmExternalLinkService.listByEntity(workspaceId, entityType, entityId);
@@ -67,10 +67,6 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
     onContentChange?.(links.length > 0);
     onCountChange?.(links.length);
   }, [links.length, onContentChange, onCountChange]);
-
-  useEffect(() => {
-    if (addingLink) inputRef.current?.focus();
-  }, [addingLink]);
 
   // Re-fetch when another client changes external links
   useEffect(() => {
@@ -111,6 +107,123 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
     [workspaceId],
   );
 
+  const content = (
+    <>
+      {links.length > 0 ? (
+        <div className="divide-y divide-border/40">
+          {links.map((link) => (
+            <div
+              key={link.id}
+              data-testid="external-link-row"
+              className={flat ? 'group flex items-center gap-2 px-1 py-1.5 transition-colors hover:bg-muted/30' : 'group flex items-center gap-2 px-3 py-2 transition-colors hover:bg-muted/30'}
+            >
+              <Favicon
+                url={link.url}
+                name={link.title || getHostname(link.url)}
+                size={14}
+                className="h-3.5 w-3.5 shrink-0 rounded-sm border-none bg-transparent"
+                fallbackClassName="text-[7px]"
+              />
+              <div className="min-w-0 flex-1">
+                <ExternalLinkTooltip>
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open ${link.title || getHostname(link.url)} in a new tab`}
+                    className={`${quietRelatedItemTitleClassName} inline-flex max-w-full items-center gap-1 transition-colors hover:text-foreground hover:underline hover:decoration-muted-foreground/60 hover:underline-offset-2`}
+                  >
+                    <span className="min-w-0 truncate">{link.title || getHostname(link.url)}</span>
+                    <ArrowUpRight01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                  </a>
+                </ExternalLinkTooltip>
+              </div>
+              <QuickTooltip label="Remove link">
+                <button
+                  type="button"
+                  aria-label={`Remove ${link.title || getHostname(link.url)}`}
+                  className="h-6 w-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-muted hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 cursor-pointer"
+                  onClick={() => handleDelete(link.id)}
+                >
+                  <Delete01Icon className="h-3.5 w-3.5" />
+                </button>
+              </QuickTooltip>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {addingLink ? (
+        <div className={flat ? 'flex items-center gap-2 px-1 py-1.5' : 'flex items-center gap-2 border-t border-border/40 px-3 py-2'}>
+          <LinkSquare01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+          <input
+            autoFocus
+            type="url"
+            aria-label="External link URL"
+            data-task-inline-escape=""
+            value={newUrl}
+            placeholder="https://..."
+            className="min-w-0 flex-1 bg-transparent py-1 text-sm placeholder:text-muted-foreground/50 focus:outline-none"
+            disabled={adding}
+            onChange={(e) => setNewUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeAddLinkInput();
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAdd();
+              }
+            }}
+          />
+          <QuickTooltip label="Close">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Close external link input"
+              onClick={closeAddLinkInput}
+            >
+              <Cancel01Icon />
+            </Button>
+          </QuickTooltip>
+          {newUrl.trim() && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={adding}
+              onClick={handleAdd}
+            >
+              <PlusSignIcon />
+              Add link
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (flat && entityType === 'task') {
+    return (
+      <div>
+        <CollapsibleSection
+          title="External links"
+          count={links.length}
+          autoOpenWhenPopulated
+          persistKey="task-details.external-links"
+          addLabel="Add external link"
+          emptyAddLabel={addingLink ? undefined : 'Add a link'}
+          expandOnAdd
+          onAdd={() => setAddingLink(true)}
+        >
+          {content}
+        </CollapsibleSection>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className={flat ? undefined : 'rounded-lg border border-border/60 bg-card'}>
@@ -143,103 +256,12 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
           </div>
         )}
 
-        {links.length > 0 ? (
-          <div className="divide-y divide-border/40">
-            {links.map((link) => (
-              <div
-                key={link.id}
-                data-testid="external-link-row"
-                className={flat ? 'group flex items-center gap-2 px-1 py-1.5 transition-colors hover:bg-muted/30' : 'group flex items-center gap-2 px-3 py-2 transition-colors hover:bg-muted/30'}
-              >
-                <Favicon
-                  url={link.url}
-                  name={link.title || getHostname(link.url)}
-                  size={14}
-                  className="h-3.5 w-3.5 shrink-0 rounded-sm border-none bg-transparent"
-                  fallbackClassName="text-[7px]"
-                />
-                <div className="min-w-0 flex-1">
-                  <ExternalLinkTooltip>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open ${link.title || getHostname(link.url)} in a new tab`}
-                      className={`${quietRelatedItemTitleClassName} inline-flex max-w-full items-center gap-1 transition-colors hover:text-foreground hover:underline hover:decoration-muted-foreground/60 hover:underline-offset-2`}
-                    >
-                      <span className="min-w-0 truncate">{link.title || getHostname(link.url)}</span>
-                      <ArrowUpRight01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-                    </a>
-                  </ExternalLinkTooltip>
-                </div>
-                <QuickTooltip label="Remove link">
-                  <button
-                    type="button"
-                    aria-label={`Remove ${link.title || getHostname(link.url)}`}
-                    className="h-6 w-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-muted hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 cursor-pointer"
-                    onClick={() => handleDelete(link.id)}
-                  >
-                    <Delete01Icon className="h-3.5 w-3.5" />
-                  </button>
-                </QuickTooltip>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
         {links.length === 0 && !addingLink ? (
           <p className={flat ? 'mt-1 py-0.5 text-xs italic text-muted-foreground' : 'px-3 py-2 text-xs italic text-muted-foreground'}>
             No external links
           </p>
         ) : null}
-
-        {addingLink ? (
-          <div className={flat ? 'flex items-center gap-2 px-1 py-1.5' : 'flex items-center gap-2 border-t border-border/40 px-3 py-2'}>
-            <LinkSquare01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
-            <input
-              ref={inputRef}
-              type="url"
-              value={newUrl}
-              placeholder="https://..."
-              className="min-w-0 flex-1 bg-transparent py-1 text-sm placeholder:text-muted-foreground/50 focus:outline-none"
-              disabled={adding}
-              onChange={(e) => setNewUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  closeAddLinkInput();
-                }
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAdd();
-                }
-              }}
-            />
-            <QuickTooltip label="Close">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Close external link input"
-                onClick={closeAddLinkInput}
-              >
-                <Cancel01Icon />
-              </Button>
-            </QuickTooltip>
-            {newUrl.trim() && (
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={adding}
-                onClick={handleAdd}
-              >
-                <PlusSignIcon />
-                Add link
-              </Button>
-            )}
-          </div>
-        ) : null}
+        {content}
       </div>
     </div>
   );

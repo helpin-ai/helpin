@@ -182,39 +182,19 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
         count={tasks.length}
         autoOpenWhenPopulated
         persistKey="support-details.tasks"
+        emptyAddLabel="Link a task"
         onAdd={() => setPickerSection('tasks')}
       >
-        {tasks.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => setPickerSection('tasks')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
-          >
-            <PlusSignIcon className="h-3.5 w-3.5" />
-            Link a task
-          </button>
-        ) : (
-          <div className="space-y-0.5">
-            {visibleTasks.map((item) => (
-              <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  onClick={() => handleNavigateTask(item.object_id)}
-                >
-                  {item.status ? (
-                    <QuickTooltip label={item.status}>
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
-                        style={{
-                          backgroundColor:
-                            workflowStateColorById.get(item.workflow_state_id ?? '') ??
-                            (item.completed ? 'rgb(34 197 94)' : undefined),
-                        }}
-                        aria-label={item.status}
-                      />
-                    </QuickTooltip>
-                  ) : (
+        <div className="space-y-0.5">
+          {visibleTasks.map((item) => (
+            <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={() => handleNavigateTask(item.object_id)}
+              >
+                {item.status ? (
+                  <QuickTooltip label={item.status}>
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
                       style={{
@@ -222,29 +202,39 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
                           workflowStateColorById.get(item.workflow_state_id ?? '') ??
                           (item.completed ? 'rgb(34 197 94)' : undefined),
                       }}
-                      aria-hidden="true"
+                      aria-label={item.status}
                     />
-                  )}
-                  <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
-                  {item.display_id && (
-                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                      {item.display_id}
-                    </span>
-                  )}
-                </button>
-              </div>
-            ))}
-            {tasks.length > SIDEBAR_PREVIEW_LIMIT && (
-              <button
-                type="button"
-                onClick={() => setTasksExpanded((current) => !current)}
-                className="px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {tasksExpanded ? 'Show less' : `Show ${tasks.length - SIDEBAR_PREVIEW_LIMIT} more`}
+                  </QuickTooltip>
+                ) : (
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
+                    style={{
+                      backgroundColor:
+                        workflowStateColorById.get(item.workflow_state_id ?? '') ??
+                        (item.completed ? 'rgb(34 197 94)' : undefined),
+                    }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
+                {item.display_id && (
+                  <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                    {item.display_id}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ))}
+          {tasks.length > SIDEBAR_PREVIEW_LIMIT && (
+            <button
+              type="button"
+              onClick={() => setTasksExpanded((current) => !current)}
+              className="px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {tasksExpanded ? 'Show less' : `Show ${tasks.length - SIDEBAR_PREVIEW_LIMIT} more`}
+            </button>
+          )}
+        </div>
       </CollapsibleSection>}
 
       <CollapsibleSection
@@ -253,38 +243,28 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
         count={deals.length}
         autoOpenWhenPopulated
         persistKey="support-details.deals"
+        emptyAddLabel="Link a deal"
         onAdd={() => setPickerSection('deals')}
       >
-        {deals.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => setPickerSection('deals')}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-border/60 px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
-          >
-            <PlusSignIcon className="h-3.5 w-3.5" />
-            Link a deal
-          </button>
-        ) : (
-          <div className="space-y-0.5">
-            {deals.map((item) => (
-              <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  onClick={() => openDealRoute(navigate as never, location, slug, item.object_id)}
-                >
-                  <DollarCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
-                  {item.context_label && (
-                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                      {item.context_label}
-                    </span>
-                  )}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="space-y-0.5">
+          {deals.map((item) => (
+            <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={() => openDealRoute(navigate as never, location, slug, item.object_id)}
+              >
+                <DollarCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
+                {item.context_label && (
+                  <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                    {item.context_label}
+                  </span>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
       </CollapsibleSection>
 
       {sharedItems.length > 0 && (

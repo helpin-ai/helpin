@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput, quietRelatedItemTitleClassName } from '@/components/design-system/quiet'
 import { SlackSourceLabel, slackMessageOrigin } from '@/components/support/SlackMessageSource'
-import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header'
+import { CollapsibleSection } from '@/components/ui/collapsible-section'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -68,15 +68,16 @@ export function TaskSlackThreads({ workspaceId, taskId, currentUserId, canEdit, 
     : undefined
 
   return (
-    <>
-      <div className="my-2 h-px bg-border/60" />
-      <section aria-label="Slack threads">
-        <SidebarSectionHeader
-          title="Slack threads"
-          count={data.threads.length}
-          addLabel="Link a Slack thread"
-          onAdd={canEdit ? () => setEditor({ kind: 'add' }) : undefined}
-        />
+    <section aria-label="Slack threads">
+      <CollapsibleSection
+        title="Slack threads"
+        count={data.threads.length}
+        autoOpenWhenPopulated
+        persistKey="task-details.slack-threads"
+        addLabel="Link a Slack thread"
+        emptyAddLabel="Link a thread"
+        onAdd={canEdit ? () => setEditor({ kind: 'add' }) : undefined}
+      >
         <ul className="divide-y divide-border/40">
           {data.threads.map(thread => {
             const name = slackChannelLabel(thread.channel)
@@ -134,13 +135,13 @@ export function TaskSlackThreads({ workspaceId, taskId, currentUserId, canEdit, 
             )
           })}
         </ul>
-        {canEdit && editor && (
-          <ThreadDialog key={preferenceKey} preferenceKey={preferenceKey} workspaceId={workspaceId} taskId={taskId}
-            editor={editor} close={() => setEditor(undefined)}
-            saved={() => { void refetch(); onChange() }} />
-        )}
-      </section>
-    </>
+      </CollapsibleSection>
+      {canEdit && editor && (
+        <ThreadDialog key={preferenceKey} preferenceKey={preferenceKey} workspaceId={workspaceId} taskId={taskId}
+          editor={editor} close={() => setEditor(undefined)}
+          saved={() => { void refetch(); onChange() }} />
+      )}
+    </section>
   )
 }
 
