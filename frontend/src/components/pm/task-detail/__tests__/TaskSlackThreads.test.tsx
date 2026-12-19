@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { slackService, type SlackTaskThread } from '@/lib/services/slackService'
 import { TaskDiscussionLabel, TaskSlackThreads } from '../TaskSlackThreads'
 
@@ -24,9 +24,11 @@ const qa: SlackTaskThread = {
 
 let unmount: () => void
 
-async function render(threads: SlackTaskThread[], canEdit = true, connected = true) {
+async function render(threads: SlackTaskThread[], canEdit = true, connected = true, {
+  currentUserId = 'sam', workspaceId = 'ws', taskId = 'task',
+} = {}) {
   const client = new QueryClient()
-  const ref = { workspaceId: 'ws', taskId: 'task' }
+  const ref = { workspaceId, taskId }
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
@@ -35,18 +37,32 @@ async function render(threads: SlackTaskThread[], canEdit = true, connected = tr
     client.clear()
     container.remove()
   }
-  client.setQueryData(['pm', 'ws', 'tasks', 'task', 'slack-threads'], { connected, threads })
+  client.setQueryData(['pm', workspaceId, 'tasks', taskId, 'slack-threads'], { connected, threads })
   vi.mocked(slackService.taskThreads).mockResolvedValue({ connected, threads })
   const onChange = vi.fn()
   const onOpenDiscussion = vi.fn()
   await act(async () => root.render(
     <QueryClientProvider client={client}><TooltipProvider>
-      <TaskSlackThreads {...ref} canEdit={canEdit} onChange={onChange} onOpenDiscussion={onOpenDiscussion} />
+      <TaskSlackThreads {...ref} currentUserId={currentUserId} canEdit={canEdit} onChange={onChange} onOpenDiscussion={onOpenDiscussion} />
       {threads.map(thread => <TaskDiscussionLabel {...ref} key={thread.id} channel={thread.channel} commentId={thread.comment_id!} />)}
     </TooltipProvider></QueryClientProvider>,
   ))
   return { container, onChange, onOpenDiscussion }
 }
+
+async function openLinkDialog(container: HTMLElement) {
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Link a Slack thread"]')!.click())
+  return document.querySelector<HTMLElement>('[role="dialog"]')!
+}
+
+beforeEach(() => {
+  const values = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: vi.fn((key: string, value: string) => values.set(key, value)),
+  })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+})
 
 afterEach(() => {
   unmount()
@@ -62,13 +78,18 @@ describe('Task Slack threads', () => {
 
   it('keeps sending status, discussion links and edit controls separate for each thread', async () => {
     const { container, onOpenDiscussion } = await render([payments, qa], false)
-    expect(container.textContent).toContain('Replies sync to #payments')
+    expect(container.textContent).toContain('Reply synced to #payments')
     expect(container.textContent).toContain('#qa · Importing replies · Replies stay in Helpin')
-    expect(container.querySelectorAll('button')).toHaveLength(0)
+    expect(container.querySelector('[aria-label="Link a Slack thread"]')).toBeNull()
     expect(container.querySelectorAll('a[target="_blank"]')).toHaveLength(1)
-    expect(container.querySelector('a[target="_blank"]')?.getAttribute('href')).toBe(payments.permalink)
+    const external = container.querySelector('a[target="_blank"]')!
+    expect(external.getAttribute('href')).toBe(payments.permalink)
+    expect(external.textContent).toContain('#payments')
+    expect(external.textContent).toContain('Two-way sync')
+    expect(external.querySelector('button')).toBeNull()
+    // A missing or untrusted Slack URL falls back to the in-app discussion.
     const link = container.querySelector<HTMLAnchorElement>('a[href="#comment-b"]')!
-    expect(link.textContent).toBe('4 replies')
+    expect(link.textContent).toContain('#qa')
     link.click()
     expect(onOpenDiscussion).toHaveBeenCalledWith('b')
   })
@@ -77,14 +98,12 @@ describe('Task Slack threads', () => {
     const { container } = await render([{ ...payments, can_send: false }, { ...qa, mode: 'linked' }])
     expect(container.textContent).toContain('Sending paused')
     expect(container.textContent).toContain('Linked only')
-    expect(container.textContent).not.toContain('Replies sync to')
+    expect(container.textContent).not.toContain('Reply synced to')
   })
 
-  it('defaults to link only and requires a separate opt-in for history', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  it('remembers sharing and history across tasks but always starts with a blank Slack link', async () => {
     const { container } = await render([])
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Link a Slack thread"]')!.click())
-    const dialog = document.querySelector('[role="dialog"]')!
+    const dialog = await openLinkDialog(container)
     expect(dialog.querySelector<HTMLInputElement>('input:checked')?.value).toBe('linked')
     expect(dialog.querySelector('[role="checkbox"]')).toBeNull()
     await act(async () => dialog.querySelector<HTMLInputElement>('input[value="import"]')!.click())
@@ -100,5 +119,44 @@ describe('Task Slack threads', () => {
     expect(slackService.saveTaskThread).toHaveBeenCalledWith('ws', 'task', {
       mode: 'import', import_history: true, permalink: payments.permalink,
     }, undefined)
+
+    unmount()
+    const other = await render([], true, true, { taskId: 'other' })
+    const reopened = await openLinkDialog(other.container)
+    expect(reopened.querySelector<HTMLInputElement>('input:checked')?.value).toBe('import')
+    expect(reopened.querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(reopened.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe('')
+    expect(localStorage.setItem).toHaveBeenLastCalledWith(expect.any(String), JSON.stringify({ mode: 'import', history: true }))
+  })
+
+  it('keeps new thread choices private to the current user and workspace', async () => {
+    const { container } = await render([])
+    const dialog = await openLinkDialog(container)
+    await act(async () => dialog.querySelector<HTMLInputElement>('input[value="two_way"]')!.click())
+    await act(async () => dialog.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click())
+    for (const scope of [{ currentUserId: 'ana' }, { workspaceId: 'another' }]) {
+      unmount()
+      const other = await render([], true, true, scope)
+      const fresh = await openLinkDialog(other.container)
+      expect(fresh.querySelector<HTMLInputElement>('input:checked')?.value).toBe('linked')
+      await act(async () => fresh.querySelector<HTMLInputElement>('input[value="import"]')!.click())
+      expect(fresh.querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('false')
+    }
+    unmount()
+    const original = await render([])
+    const restored = await openLinkDialog(original.container)
+    expect(restored.querySelector<HTMLInputElement>('input:checked')?.value).toBe('two_way')
+    expect(restored.querySelector('[role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(slackService.saveTaskThread).not.toHaveBeenCalled()
+  })
+
+  it('falls back to link only and stays usable if storage is blocked', async () => {
+    const { container } = await render([])
+    const blocked = () => { throw new Error('Storage disabled') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
+    const dialog = await openLinkDialog(container)
+    expect(dialog.querySelector<HTMLInputElement>('input:checked')?.value).toBe('linked')
+    await act(async () => dialog.querySelector<HTMLInputElement>('input[value="import"]')!.click())
+    expect(dialog.querySelector<HTMLInputElement>('input:checked')?.value).toBe('import')
   })
 })

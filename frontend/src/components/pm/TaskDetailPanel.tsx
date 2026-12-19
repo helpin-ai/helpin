@@ -1857,81 +1857,77 @@ function TaskDetailPanelBody({
             />
           ) : null}
 
-          <details id="task-related-section" className="-mx-4 mt-4 border-t border-border/60 px-4 pt-4" open>
-            <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-foreground/70">
-              Related
-            </summary>
-            <div className="mt-3 space-y-0">
-              <TaskRelationshipsSection
-                workspaceId={workspaceId}
-                taskId={taskDetail.task.id}
-                taskName={taskDetail.task.name}
-                taskDisplayId={taskDetail.task.display_id}
-                workflowId={taskDetail.task.workflow_id}
-                workflowStateId={taskDetail.task.workflow_state_id}
-                epicId={taskDetail.task.epic_id}
-                sprintId={taskDetail.task.sprint_id}
-                teamId={taskDetail.task.team_id}
-                taskType={taskDetail.task.task_type}
-                priority={taskDetail.task.priority}
-                severity={taskDetail.task.severity}
-                externalBlocker={form.blocker}
-                onExternalBlockerChange={(value) => updateField('blocker', value, { blocker: value || undefined })}
-                composerOpen={relationshipComposerOpen}
-                onComposerOpenChange={setRelationshipComposerOpen}
-                hideDocs
-                flat
-                showExternalBlocker={false}
-                visible
-              />
+          <div id="task-related-section" className="-mx-4 mt-4 border-t border-border/60 px-4 pt-3">
+            <TaskRelationshipsSection
+              workspaceId={workspaceId}
+              taskId={taskDetail.task.id}
+              taskName={taskDetail.task.name}
+              taskDisplayId={taskDetail.task.display_id}
+              workflowId={taskDetail.task.workflow_id}
+              workflowStateId={taskDetail.task.workflow_state_id}
+              epicId={taskDetail.task.epic_id}
+              sprintId={taskDetail.task.sprint_id}
+              teamId={taskDetail.task.team_id}
+              taskType={taskDetail.task.task_type}
+              priority={taskDetail.task.priority}
+              severity={taskDetail.task.severity}
+              externalBlocker={form.blocker}
+              onExternalBlockerChange={(value) => updateField('blocker', value, { blocker: value || undefined })}
+              composerOpen={relationshipComposerOpen}
+              onComposerOpenChange={setRelationshipComposerOpen}
+              hideDocs
+              flat
+              showExternalBlocker={false}
+              visible
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                section="docs"
-              />
+            <div className="my-2 h-px bg-border/60" />
+            <AssociationsPanel
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              section="docs"
+            />
 
-              <TaskSlackThreads
-                key={taskDetail.task.id}
-                workspaceId={workspaceId}
-                taskId={taskDetail.task.id}
-                canEdit={canEdit}
-                onChange={reloadComments}
-                onOpenDiscussion={id => {
-                  selectView('overview');
-                  if (!comments.some(entry => entry.comment.id === id)) void reloadComments();
-                }}
-              />
+            <TaskSlackThreads
+              key={taskDetail.task.id}
+              workspaceId={workspaceId}
+              taskId={taskDetail.task.id}
+              currentUserId={currentUser?.id}
+              canEdit={canEdit}
+              onChange={reloadComments}
+              onOpenDiscussion={id => {
+                selectView('overview');
+                if (!comments.some(entry => entry.comment.id === id)) void reloadComments();
+              }}
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <ExternalLinks
-                workspaceId={workspaceId}
-                entityType="task"
-                entityId={taskDetail.task.id}
-                flat
-              />
+            <div className="my-2 h-px bg-border/60" />
+            <ExternalLinks
+              workspaceId={workspaceId}
+              entityType="task"
+              entityId={taskDetail.task.id}
+              flat
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                excludeDocs
-                section="support"
-              />
+            <div className="my-2 h-px bg-border/60" />
+            <AssociationsPanel
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              excludeDocs
+              section="support"
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                excludeDocs
-                section="crm"
-              />
-            </div>
-          </details>
+            <div className="my-2 h-px bg-border/60" />
+            <AssociationsPanel
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              excludeDocs
+              section="crm"
+            />
+          </div>
         </aside>
       </div>
 

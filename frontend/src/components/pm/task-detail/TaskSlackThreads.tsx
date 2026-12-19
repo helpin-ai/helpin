@@ -1,13 +1,14 @@
 import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
+import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput, quietRelatedItemTitleClassName } from '@/components/design-system/quiet'
 import { SlackSourceLabel, slackMessageOrigin } from '@/components/support/SlackMessageSource'
+import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import { useTaskSlackThreads } from '@/hooks/queries/useTaskSlackThreads'
-import { ArrowUpRight01Icon, MoreHorizontalIcon, PlusSignIcon, SlackIcon } from '@/lib/icons'
+import { ArrowUpRight01Icon, MoreHorizontalIcon, SlackIcon } from '@/lib/icons'
 import { slackService, type SlackSyncMode, type SlackTaskThread } from '@/lib/services/slackService'
 import { slackChannelLabel } from '@/lib/supportChannels'
 
@@ -19,6 +20,19 @@ const modes = [
   { value: 'import', title: 'Import replies', description: 'Bring new Slack replies into this task. Helpin replies stay here.' },
   { value: 'two_way', title: 'Two-way sync', description: 'Share replies in both directions. Only replies in this discussion go to Slack.' },
 ] as const
+
+type LinkChoices = { mode: SlackSyncMode; history: boolean }
+
+function readLinkChoices(key?: string): LinkChoices {
+  if (key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+      const mode = modes.find(option => option.value === saved?.mode)?.value
+      if (mode) return { mode, history: saved.history === true }
+    } catch { /* Storage may be unavailable or contain invalid data. */ }
+  }
+  return { mode: 'linked', history: false }
+}
 
 function status(thread: SlackTaskThread) {
   if (thread.mode === 'linked') return 'Linked only'
@@ -36,72 +50,83 @@ export function TaskDiscussionLabel({ workspaceId, taskId, commentId, channel, h
   const name = slackChannelLabel(channel)
   let label = name
   if (thread?.project && thread.mode === 'two_way') {
-    label = thread.can_send ? `Replies sync to ${name}` : `${name} · ${status(thread)}`
+    label = thread.can_send ? `Reply synced to ${name}` : `${name} · ${status(thread)}`
   } else if (thread) {
     label = `${name} · ${status(thread)} · Replies stay in Helpin`
   }
   return <SlackSourceLabel href={href} label={label} />
 }
 
-export function TaskSlackThreads({ workspaceId, taskId, canEdit, onChange, onOpenDiscussion }: TaskRef & {
-  canEdit: boolean; onChange: () => void; onOpenDiscussion: (id: string) => void
+export function TaskSlackThreads({ workspaceId, taskId, currentUserId, canEdit, onChange, onOpenDiscussion }: TaskRef & {
+  currentUserId?: string; canEdit: boolean; onChange: () => void; onOpenDiscussion: (id: string) => void
 }) {
   const { data, refetch } = useTaskSlackThreads(workspaceId, taskId, true)
   const [editor, setEditor] = useState<Editor>()
   if (!data?.connected || (!canEdit && !data.threads.length)) return null
+  const preferenceKey = currentUserId && editor?.kind === 'add'
+    ? `helpin:slack-thread-link:${workspaceId}:${currentUserId}`
+    : undefined
 
   return (
     <>
       <div className="my-2 h-px bg-border/60" />
       <section aria-label="Slack threads">
-        <div className="flex items-center justify-between gap-1.5">
-          <h3 className="text-[12.5px] font-semibold uppercase tracking-wide text-foreground/70">Slack threads</h3>
-          {data.threads.length > 0 && <span className="text-xs text-muted-foreground">({data.threads.length})</span>}
-          <div className="flex-1" />
-          {canEdit && (
-            <QuickTooltip label="Link a Slack thread">
-              <QuietIconAction aria-label="Link a Slack thread" className="size-6" onClick={() => setEditor({ kind: 'add' })}>
-                <PlusSignIcon className="size-3.5" />
-              </QuietIconAction>
-            </QuickTooltip>
-          )}
-        </div>
+        <SidebarSectionHeader
+          title="Slack threads"
+          count={data.threads.length}
+          addLabel="Link a Slack thread"
+          onAdd={canEdit ? () => setEditor({ kind: 'add' }) : undefined}
+        />
         <ul className="divide-y divide-border/40">
           {data.threads.map(thread => {
             const name = slackChannelLabel(thread.channel)
             const label = status(thread)
+            const slackUrl = slackMessageOrigin(thread.permalink) ? thread.permalink : undefined
+            const discussion = thread.comment_id ? `#comment-${thread.comment_id}` : undefined
+            const openDiscussion = () => { if (thread.comment_id) onOpenDiscussion(thread.comment_id) }
+            const action = slackUrl ? `Open ${name} in Slack` : `View ${name} discussion in Helpin`
+            const showDiscussion = slackUrl && discussion
+            const row = (
+              <>
+                <SlackIcon className="size-3.5 shrink-0" />
+                <span className={`min-w-0 truncate ${quietRelatedItemTitleClassName}`}>{name}</span>
+                {slackUrl && <ArrowUpRight01Icon className="size-3 shrink-0 text-muted-foreground" />}
+                <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-muted-foreground">{label}</span>
+              </>
+            )
             return (
-              <li key={thread.id} className="flex items-center gap-2 py-2">
-                <SlackIcon className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  {slackMessageOrigin(thread.permalink) ? (
-                    <a className="flex w-fit max-w-full items-center gap-1 text-[13px] font-medium hover:underline" href={thread.permalink}
-                      target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} in Slack`}>
-                      <span className="truncate">{name}</span>
-                      <ArrowUpRight01Icon className="size-3 shrink-0 text-muted-foreground" />
+              <li key={thread.id} className="flex min-w-0 items-center">
+                {slackUrl || discussion ? (
+                  <QuickTooltip label={action}>
+                    <a className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 pr-1.5 hover:bg-quiet-hover focus-visible:outline-2 focus-visible:outline-quiet-field"
+                      href={slackUrl ?? discussion} target={slackUrl ? '_blank' : undefined} rel={slackUrl ? 'noopener noreferrer' : undefined}
+                      aria-label={`${action} · ${label}`} onClick={slackUrl ? undefined : openDiscussion}>
+                      {row}
                     </a>
-                  ) : <div className="truncate text-[13px] font-medium">{name}</div>}
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                    <span>{label}</span>
-                    {thread.comment_id && <>
-                      <span aria-hidden="true">·</span>
-                      <a className="hover:text-foreground hover:underline" href={`#comment-${thread.comment_id}`}
-                        onClick={() => { if (thread.comment_id) onOpenDiscussion(thread.comment_id) }}>
-                        {thread.replies === 0 ? 'View discussion' : `${thread.replies} ${thread.replies === 1 ? 'reply' : 'replies'}`}
-                      </a>
-                    </>}
-                  </div>
-                </div>
-                {canEdit && (
+                  </QuickTooltip>
+                ) : <span className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pr-1.5">{row}</span>}
+                {(canEdit || showDiscussion) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <QuietIconAction aria-label={`Manage ${name} thread`} className="size-6"><MoreHorizontalIcon /></QuietIconAction>
+                      <QuietIconAction aria-label={`Manage ${name} thread`} className="size-6 shrink-0"><MoreHorizontalIcon /></QuietIconAction>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => setEditor({ kind: 'edit', thread })}>Sync settings</DropdownMenuItem>
-                      {thread.mode !== 'linked' && <DropdownMenuItem onSelect={() => setEditor({ kind: 'stop', thread })}>Stop syncing</DropdownMenuItem>}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onSelect={() => setEditor({ kind: 'disconnect', thread })}>Disconnect thread</DropdownMenuItem>
+                      {showDiscussion && (
+                        <DropdownMenuItem asChild>
+                          <a href={discussion} onClick={openDiscussion}>
+                            View discussion in Helpin
+                            {thread.replies > 0 && <span className="ml-auto text-xs text-muted-foreground">
+                              {thread.replies} {thread.replies === 1 ? 'reply' : 'replies'}
+                            </span>}
+                          </a>
+                        </DropdownMenuItem>
+                      )}
+                      {canEdit && <>
+                        <DropdownMenuItem onSelect={() => setEditor({ kind: 'edit', thread })}>Sync settings</DropdownMenuItem>
+                        {thread.mode !== 'linked' && <DropdownMenuItem onSelect={() => setEditor({ kind: 'stop', thread })}>Stop syncing</DropdownMenuItem>}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onSelect={() => setEditor({ kind: 'disconnect', thread })}>Disconnect thread</DropdownMenuItem>
+                      </>}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
@@ -110,7 +135,8 @@ export function TaskSlackThreads({ workspaceId, taskId, canEdit, onChange, onOpe
           })}
         </ul>
         {canEdit && editor && (
-          <ThreadDialog workspaceId={workspaceId} taskId={taskId} editor={editor} close={() => setEditor(undefined)}
+          <ThreadDialog key={preferenceKey} preferenceKey={preferenceKey} workspaceId={workspaceId} taskId={taskId}
+            editor={editor} close={() => setEditor(undefined)}
             saved={() => { void refetch(); onChange() }} />
         )}
       </section>
@@ -118,16 +144,17 @@ export function TaskSlackThreads({ workspaceId, taskId, canEdit, onChange, onOpe
   )
 }
 
-function ThreadDialog({ workspaceId, taskId, editor, close, saved }: TaskRef & {
-  editor: Editor; close: () => void; saved: () => void
+function ThreadDialog({ workspaceId, taskId, editor, preferenceKey, close, saved }: TaskRef & {
+  editor: Editor; preferenceKey?: string; close: () => void; saved: () => void
 }) {
   const thread = editor.kind === 'add' ? undefined : editor.thread
   const stop = editor.kind === 'stop'
   const disconnect = editor.kind === 'disconnect'
   const name = thread && slackChannelLabel(thread.channel)
-  const [mode, setMode] = useState<SlackSyncMode>(thread?.mode ?? 'linked')
+  const [{ mode, history }, setChoices] = useState<LinkChoices>(() =>
+    thread ? { mode: thread.mode, history: false } : readLinkChoices(preferenceKey),
+  )
   const [permalink, setPermalink] = useState('')
-  const [history, setHistory] = useState(false)
   const urlId = useId()
   const mutation = useMutation({
     mutationFn: () => {
@@ -140,6 +167,13 @@ function ThreadDialog({ workspaceId, taskId, editor, close, saved }: TaskRef & {
     },
     onSuccess: () => { saved(); close() },
   })
+  function choose(next: LinkChoices) {
+    setChoices(next)
+    mutation.reset()
+    if (preferenceKey) {
+      try { localStorage.setItem(preferenceKey, JSON.stringify(next)) } catch { /* Keep the form usable without storage. */ }
+    }
+  }
   const title = disconnect ? `Disconnect ${name}?` : stop ? `Stop syncing ${name}?` : thread ? `Sync settings for ${name}` : 'Link a Slack thread'
   const submit = disconnect ? 'Disconnect' : stop ? 'Stop syncing' : thread ? 'Save changes' : 'Link thread'
 
@@ -163,12 +197,12 @@ function ThreadDialog({ workspaceId, taskId, editor, close, saved }: TaskRef & {
             </div>
           )}
           {!disconnect && !stop && (
-            <fieldset className="space-y-3">
+            <fieldset className="space-y-3" disabled={mutation.isPending}>
               <legend className="sr-only">Thread sharing</legend>
               {modes.map(option => (
                 <label key={option.value} className="flex cursor-pointer items-start gap-2.5">
                   <input type="radio" name="sharing" className="mt-1 size-3.5 shrink-0 accent-foreground" value={option.value}
-                    checked={mode === option.value} onChange={() => { setMode(option.value); mutation.reset() }} />
+                    checked={mode === option.value} onChange={() => choose({ mode: option.value, history })} />
                   <span>
                     <span className="block text-sm font-medium">{option.title}</span>
                     <span className="block text-xs leading-relaxed text-muted-foreground">{option.description}</span>
@@ -178,7 +212,7 @@ function ThreadDialog({ workspaceId, taskId, editor, close, saved }: TaskRef & {
               {mode !== 'linked' && (
                 <div className="space-y-2 border-t border-border/60 pt-3">
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox checked={history} onCheckedChange={checked => setHistory(checked === true)} />
+                    <Checkbox checked={history} onCheckedChange={checked => choose({ mode, history: checked === true })} />
                     Include earlier Slack replies
                   </label>
                   <p className="text-xs leading-relaxed text-muted-foreground">

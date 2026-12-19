@@ -122,7 +122,8 @@ describe('TaskRelationshipsSection', () => {
 
   it('opens the relationship modal from the heading action', async () => {
     const onComposerOpenChange = vi.fn();
-    renderSection({ onComposerOpenChange });
+    renderSection({ flat: true, onComposerOpenChange });
+    expect(container.querySelector('h3')?.textContent).toBe('Related tasks');
 
     const addButton = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Add task relationship"]',

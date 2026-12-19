@@ -13,6 +13,7 @@ import {
   Alert01Icon,
 } from '@/lib/icons';
 
+import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentPreviewDialog } from '@/components/docs/DocumentPreviewDialog';
@@ -472,30 +473,40 @@ export function TaskRelationshipsSection({
   return (
     <section id="task-relationships-section" className={className}>
       <div className={cn(!flat && 'rounded-lg border border-border/60 bg-card')}>
-        <div className={cn('flex items-center justify-between', !flat && 'border-b border-border/40 px-3 py-2')}>
-          <div className="flex items-center gap-1.5">
-            {!flat && <ArrowLeftRightIcon className="h-3.5 w-3.5 text-muted-foreground" />}
-            <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
-              {flat ? 'Tasks' : 'Task Relationships'}
-            </span>
-            {relationshipContentCount > 0 ? (
-              <span className="text-xs font-normal text-muted-foreground">
-                ({relationshipContentCount})
+        {flat ? (
+          <SidebarSectionHeader
+            title="Related tasks"
+            count={relationshipContentCount}
+            addLabel="Add task relationship"
+            onAdd={() => onComposerOpenChange(true)}
+            beforeAdd={busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+          />
+        ) : (
+          <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
+            <div className="flex items-center gap-1.5">
+              <ArrowLeftRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
+                Task Relationships
               </span>
-            ) : null}
+              {relationshipContentCount > 0 ? (
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({relationshipContentCount})
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-1">
+              {busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+              <button
+                type="button"
+                className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => onComposerOpenChange(true)}
+                aria-label="Add task relationship"
+              >
+                <span className="text-sm leading-none">+</span>
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-1">
-            {busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
-            <button
-              type="button"
-              className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              onClick={() => onComposerOpenChange(true)}
-              aria-label="Add task relationship"
-            >
-              <span className="text-sm leading-none">+</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         {associationsQuery.error ? (
           <div className="border-b border-border/40 px-3 py-2.5 text-sm text-destructive">

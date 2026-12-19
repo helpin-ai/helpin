@@ -31,6 +31,7 @@ import type {
   SupportConversation,
 } from '@/lib/pmTypes';
 import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
+import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { DocumentPreviewDialog } from '@/components/docs/DocumentPreviewDialog';
 import { QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchInput, quietRelatedItemTitleClassName, quietRelationshipResultRowClassName } from '@/components/design-system/quiet';
@@ -86,20 +87,7 @@ function AssociationsRailSection({
 
   return (
     <>
-      <div className="flex items-center justify-between">
-        <h3 className="text-[12.5px] font-semibold uppercase tracking-wide text-foreground/70">
-          {title}
-          {count > 0 && <span className="ml-1.5 font-normal">{count}</span>}
-        </h3>
-        <button
-          type="button"
-          className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          onClick={onAdd}
-          aria-label={`Add ${title.toLowerCase()}`}
-        >
-          <span className="text-sm leading-none">+</span>
-        </button>
-      </div>
+      <SidebarSectionHeader title={title} count={count} onAdd={onAdd} />
 
       {count === 0 ? (
         <p className="mt-1 py-0.5 text-xs italic text-muted-foreground">{emptyState}</p>

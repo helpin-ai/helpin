@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowRight01Icon, PlusSignIcon } from '@/lib/icons';
+import { ArrowRight01Icon } from '@/lib/icons';
+import { SidebarSectionHeader } from './sidebar-section-header';
 import { cn } from '@/lib/utils';
 
 interface CollapsibleSectionProps {
@@ -80,26 +81,7 @@ export function CollapsibleSection({
           open && 'hover:bg-muted/50 dark:hover:bg-white/[0.045]',
         )}
       >
-        <span className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</span>
-        {count > 0 && (
-          <span className="inline-flex h-[18px] min-w-5 shrink-0 items-center justify-center rounded-full bg-foreground/[0.08] px-1.5 text-[11px] font-semibold tabular-nums text-foreground/80">
-            {count}
-          </span>
-        )}
-        <span className="flex-1" />
-        {onAdd && (
-          <button
-            type="button"
-            className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-            onClick={(event) => {
-              event.stopPropagation();
-              onAdd();
-            }}
-            aria-label={`Add ${title.toLowerCase()}`}
-          >
-            <PlusSignIcon className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <SidebarSectionHeader title={title} count={count} onAdd={onAdd} />
         {action && (
           // Also stops events from dialogs the action portals, which bubble through React.
           <span

@@ -124,7 +124,7 @@ const fixtures = new Map(Object.entries({
   [taskPath + '/slack-threads']: { connected: true, threads: [
     { id: 'payments', channel: 'payments', mode: 'two_way', can_send: true, project: true, replies: 0, comment_id: 'comment-1', permalink: comments[0].comment.slack_permalink },
     { id: 'qa', channel: 'checkout-qa', mode: 'import', can_send: null, project: true, replies: 2, comment_id: 'comment-2', permalink: 'https://northstar-example.slack.com/archives/C4/p1795169080000000' },
-    { id: 'release', channel: 'release-planning', mode: 'linked', can_send: null, project: false, replies: 0, permalink: 'https://northstar-example.slack.com/archives/C6/p1795168020000000' },
+    { id: 'release', channel: 'release-planning-and-coordination', mode: 'linked', can_send: null, project: false, replies: 0, permalink: 'https://northstar-example.slack.com/archives/C6/p1795168020000000' },
   ] },
   [taskPath + '/checklist']: ['Reproduce checkout with FALL20', 'Verify the fix on a fresh cart'].map((text, position) => ({
     ...timestamps, id: 'check-' + position, task_id: task.id, text, position, completed: true,

@@ -50,21 +50,19 @@ function TaskSystemUpdateRow({
   const humanActor = agentActivity && !agentActivity.automated && entry.kind === 'change' ? entry.actor : change?.humanActor;
   const humanActorName = humanActor?.full_name?.trim() || humanActor?.email?.trim() || '';
   return (
-    <div>
-      <UpdateActivityRow
-        label={label}
-        occurredAt={entry.occurred_at}
-        emphasizedValues={change?.emphasizedValues ?? [humanActorName, agentActivity?.agentName ?? '', entry.git_link?.branch ?? '', entry.git_link?.pr_number ? `#${entry.git_link.pr_number}` : '']}
-        detail={agentActivity?.detail}
-        clientName={clientName}
-        humanActor={humanActor}
-        agent={agentActivity ? { name: agentActivity.agentName, presetKey: agentActivity.agentPresetKey } : undefined}
-        fallbackIcon={entry.kind === 'git' ? <GitBranchIcon className="h-3.5 w-3.5" /> : undefined}
-        actionLabel={agentActivity?.runId ? 'View run →' : undefined}
-        onClick={agentActivity?.runId ? () => onOpenDelivery(agentActivity.runId) : undefined}
-      />
-      {fromSlack && <div className="-mt-2 mb-2 pl-11"><SlackSourceLabel href={entry.activity?.metadata?.slack_permalink} /></div>}
-    </div>
+    <UpdateActivityRow
+      label={label}
+      occurredAt={entry.occurred_at}
+      emphasizedValues={change?.emphasizedValues ?? [humanActorName, agentActivity?.agentName ?? '', entry.git_link?.branch ?? '', entry.git_link?.pr_number ? `#${entry.git_link.pr_number}` : '']}
+      detail={agentActivity?.detail}
+      clientName={clientName}
+      source={fromSlack && <SlackSourceLabel href={entry.activity?.metadata?.slack_permalink} />}
+      humanActor={humanActor}
+      agent={agentActivity ? { name: agentActivity.agentName, presetKey: agentActivity.agentPresetKey } : undefined}
+      fallbackIcon={entry.kind === 'git' ? <GitBranchIcon className="h-3.5 w-3.5" /> : undefined}
+      actionLabel={agentActivity?.runId ? 'View run →' : undefined}
+      onClick={agentActivity?.runId ? () => onOpenDelivery(agentActivity.runId) : undefined}
+    />
   );
 }
 

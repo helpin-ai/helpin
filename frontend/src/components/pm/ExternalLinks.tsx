@@ -3,6 +3,7 @@ import { ArrowUpRight01Icon, LinkSquare01Icon, Link01Icon, PlusSignIcon, Delete0
 import { Button } from '@/components/ui/button';
 import { quietRelatedItemTitleClassName } from '@/components/design-system/quiet';
 import { Favicon } from '@/components/ui/favicon';
+import { SidebarSectionHeader } from '@/components/ui/sidebar-section-header';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { pmExternalLinkService } from '@/lib/services/pmExternalLinkService';
@@ -113,25 +114,34 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
   return (
     <div className="space-y-3">
       <div className={flat ? undefined : 'rounded-lg border border-border/60 bg-card'}>
-        <div className={flat ? 'flex items-center justify-between' : 'flex items-center justify-between border-b border-border/40 px-3 py-2'}>
-          <div className="flex items-center gap-1.5">
-            {!flat && <Link01Icon className="h-3.5 w-3.5 text-muted-foreground" />}
-            <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
-              External Links
-            </span>
-            {links.length > 0 ? (
-              <span className="text-xs font-normal text-muted-foreground">({links.length})</span>
-            ) : null}
+        {flat ? (
+          <SidebarSectionHeader
+            title="External links"
+            count={links.length}
+            addLabel="Add external link"
+            onAdd={() => setAddingLink(true)}
+          />
+        ) : (
+          <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
+            <div className="flex items-center gap-1.5">
+              <Link01Icon className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
+                External Links
+              </span>
+              {links.length > 0 ? (
+                <span className="text-xs font-normal text-muted-foreground">({links.length})</span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              onClick={() => setAddingLink(true)}
+              aria-label="Add external link"
+            >
+              <span className="text-sm leading-none">+</span>
+            </button>
           </div>
-          <button
-            type="button"
-            className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={() => setAddingLink(true)}
-            aria-label="Add external link"
-          >
-            <span className="text-sm leading-none">+</span>
-          </button>
-        </div>
+        )}
 
         {links.length > 0 ? (
           <div className="divide-y divide-border/40">
