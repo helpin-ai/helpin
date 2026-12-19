@@ -20,6 +20,8 @@ func (s *SlackService) searchThreadTasks(ctx context.Context, a *model.SupportCh
 	return tasks, err
 }
 
+const slackSyncNotice = "With two-way sync, anyone who can read this channel can see the task title, status and replies in this discussion, even without a Helpin account. Other task comments stay in Helpin."
+
 func threadLinkView(meta string, choose any, pm bool, mode string) map[string]any {
 	blocks := []any{choose}
 	if pm {
@@ -30,7 +32,8 @@ func threadLinkView(meta string, choose any, pm bool, mode string) map[string]an
 		for _, choice := range [][2]string{{model.SlackTwoWay, "Two-way sync"}, {model.SlackImport, "Import new Slack replies"}, {model.SlackLinked, "Link only"}} {
 			opts = append(opts, map[string]any{"text": slackText(choice[1]), "value": choice[0]})
 		}
-		blocks = append(blocks, selectBlock("mode", "Thread sharing", opts, mode, false))
+		blocks = append(blocks, selectBlock("mode", "Thread sharing", opts, mode, false),
+			map[string]any{"type": "context", "elements": []any{slackText(slackSyncNotice)}})
 	}
 	return map[string]any{"type": "modal", "callback_id": "helpin_link_task", "private_metadata": meta, "title": slackText("Link task"), "submit": slackText("Continue"), "close": slackText("Cancel"), "blocks": blocks}
 }

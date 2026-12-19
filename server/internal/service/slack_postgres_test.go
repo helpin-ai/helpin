@@ -349,10 +349,17 @@ func TestSlackMergedThreadAndTaskHandoffPostgres(t *testing.T) {
 	if err = repo.SetRoute(ctx, model.SlackRoute{AccountID: a.ID, ChannelID: "C2", ChannelName: "payments", Purpose: "pm"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err = repo.LinkTask(ctx, a.ID, "C2", "1", task.ID, f.userID); err != nil {
+	if err = repo.LinkTask(ctx, model.SlackThread{AccountID: a.ID, Channel: "C2", Root: "1", ChannelLabel: "payments"}, task.ID, f.userID); err != nil {
 		t.Fatal(err)
 	}
 	d, err := repo.Discussion(ctx, a.ID, "C2", "1")
+	if err != nil || d.SyncMode != model.SlackLinked || d.CommentID != "" {
+		t.Fatalf("task defaults enabled sharing: %+v %v", d, err)
+	}
+	if err = repo.SaveTaskThread(ctx, model.SlackThread{AccountID: a.ID, Channel: "C2", Root: "1"}, task.ID, f.userID, "payments", model.SlackTwoWay, d.LinkID, nil); err != nil {
+		t.Fatal(err)
+	}
+	d, err = repo.Discussion(ctx, a.ID, "C2", "1")
 	if err != nil || d.CommentID == "" {
 		t.Fatalf("missing linked discussion: %+v %v", d, err)
 	}

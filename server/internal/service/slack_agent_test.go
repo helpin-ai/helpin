@@ -22,6 +22,7 @@ import (
 )
 
 type slackTestAsk struct {
+	analysis     string
 	chat, client string
 	pageContext  map[string]any
 	calls        int
@@ -31,6 +32,7 @@ type slackTestAsk struct {
 func (f *slackTestAsk) SendMessage(_ context.Context, workspace, user, chat string, req model.SendDockChatMessageRequest) (*model.DockChatDetail, error) {
 	f.calls++
 	f.chat = chat
+	f.analysis = req.AttachmentAnalysis
 	f.client = req.ClientMessageID
 	f.pageContext = req.PageContext
 	if req.Content != "Which tasks are blocked?" || workspace == "" || user != "helpin-member" {
@@ -56,6 +58,7 @@ func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, f.db, "INSERT INTO ai_workspace_settings(workspace_id,default_profile_id) VALUES (?,?)", f.workspace, "shared-model")
+	mustExec(t, f.db, "CREATE TABLE slack_task_threads(account_id text,sync_mode text,can_send boolean)")
 	mustExec(t, f.db, "CREATE TABLE slack_install_states(state_hash text PRIMARY KEY,workspace_id text,user_id text,expires_at datetime)")
 	for _, table := range []string{"slack_channel_routes", "slack_task_drafts", "slack_link_grants", "slack_members"} {
 		mustExec(t, f.db, "CREATE TABLE "+table+"(account_id text)")
@@ -92,10 +95,15 @@ func TestSlackInstallAIDefaultAndReconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 		install(ws, !initial)
+		mustExec(t, f.db, "INSERT INTO slack_task_threads VALUES (?, 'two_way', true)", a.ID)
 		if err := s.channels.accounts.Disconnect(ctx, ws, a.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		install(ws, !initial)
+		var mode string
+		if err := f.db.Table("slack_task_threads").Select("sync_mode").Where("account_id=?", a.ID).Scan(&mode).Error; err != nil || mode != "linked" {
+			t.Fatalf("reinstall left an active sync: %q, %v", mode, err)
+		}
 	}
 }
 

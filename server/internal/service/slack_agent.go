@@ -96,6 +96,10 @@ func (access slackAccess) help(edit, ai bool) string {
 		if access.Support {
 			where = "In a channel with @Helpin or a linked support thread"
 		}
+		if ai {
+			sections = append(sections, "*Work with files*\nInclude a screenshot or recording and ask me to draft a bug, or send a PDF and ask for a summary.")
+		}
+		sections = append(sections, "To copy files to a task, send them with “Attach these files to ENG-123” and confirm the task.")
 		sections = append(sections, "*Turn a discussion into a task*\n"+where+", mention @Helpin and say, “Create a task from this thread.” Review the draft before saving.")
 	}
 	if access.Docs && ai {
@@ -225,7 +229,7 @@ func (s *SlackService) directAgent(ctx context.Context, a *model.SupportChannelA
 	ctx = authorization.WithActor(ctx, actor)
 	route := &model.SlackRoute{Purpose: "pm", ChannelID: m.Channel, CurrentChannelID: m.Channel}
 
-	if !slackHelp(m.Text, a.Handle) && (m.ThreadTS != "" || slackSupportLink.MatchString(m.Text) || slackTaskLink.MatchString(m.Text) || slackTaskKey.MatchString(m.Text)) {
+	if len(m.Files) > 0 || !slackHelp(m.Text, a.Handle) && (m.ThreadTS != "" || slackSupportLink.MatchString(m.Text) || slackTaskLink.MatchString(m.Text) || slackTaskKey.MatchString(m.Text)) {
 		return s.processPM(ctx, a, token, route, m)
 	}
 	if slackDraftRequest(m.Text, a.Handle) {
@@ -238,6 +242,7 @@ type slackAgentResult struct {
 	Message                slack.Message
 	ChatID, UserID, TurnID string
 	NativeProgress         bool
+	Files                  bool `json:",omitempty"`
 	ProgressTS             string
 	LastPhase              string
 	Records                []slackRecord `json:",omitempty"`
@@ -291,6 +296,12 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 	}
 	clientID := inboundStableID("slack-turn:" + chatID + ":" + m.TS)
 	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content, PageContext: slackTurnContext(m, chat.SlackChannelLabel)}
+	if len(m.Files) > 0 {
+		req.AttachmentAnalysis, err = s.analyzeSlackFiles(ctx, a, token, route, m)
+		if err != nil {
+			return s.private(ctx, token, m, err.Error())
+		}
+	}
 	if chat.SlackParentExcerpt != "" {
 		req.PageContext["slack_parent_excerpt"] = chat.SlackParentExcerpt
 	}
@@ -324,7 +335,7 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 	}
 	m.Text = ""
 	m.Files = nil
-	p, err := json.Marshal(slackAgentResult{Message: m, ChatID: chatID, UserID: actor.UserID, TurnID: detail.AcceptedMessage.ID, ProgressTS: progress.TS, NativeProgress: progress.Native, Records: records})
+	p, err := json.Marshal(slackAgentResult{Message: m, ChatID: chatID, UserID: actor.UserID, TurnID: detail.AcceptedMessage.ID, ProgressTS: progress.TS, NativeProgress: progress.Native, Records: records, Files: req.AttachmentAnalysis != ""})
 	if err != nil {
 		return err
 	}
@@ -409,6 +420,9 @@ func (s *SlackService) deliverAgentAnswer(ctx context.Context, job *model.Suppor
 		}
 		progressCtx := context.WithValue(ctx, slackProgressKey{}, &slackProgress{TS: p.ProgressTS})
 		deliver := s.reply
+		if p.Files {
+			deliver = s.sendPrivate
+		}
 		for _, record := range p.Records {
 			if record.Kind == "task" || record.Kind == "task_created_or_linked_in_thread" {
 				deliver = s.sendPrivate

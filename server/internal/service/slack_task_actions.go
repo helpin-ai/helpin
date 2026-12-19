@@ -90,6 +90,23 @@ func (s *SlackService) taskPrompt(ctx context.Context, token string, m slack.Mes
 	return s.api.Call(ctx, token, "chat.postEphemeral", p, nil)
 }
 
+func (s *SlackService) threadActionButton(a *model.SupportChannelAccount, m slack.Message, task, link, mode, label string) (map[string]any, error) {
+	data, err := json.Marshal(slackThreadAction{Account: a.ID, Channel: m.Channel, Root: m.Root(), Task: task, User: m.User, Link: link, Mode: mode, Issued: s.channels.now().Unix()})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"type": "button", "text": slackText(label), "action_id": "task_thread_" + mode, "value": string(data)}, nil
+}
+
+func (s *SlackService) confirmThreadSync(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message, task *model.TaskDetail, link string) error {
+	button, err := s.threadActionButton(a, m, task.Task.ID, link, model.SlackTwoWay, "Enable two-way sync")
+	if err != nil {
+		return err
+	}
+	text := task.Task.TaskKey + " · " + slackSyncNotice
+	return s.taskPrompt(ctx, token, m, text, map[string]any{"type": "section", "text": slackText(text)}, slackButtons(button))
+}
+
 func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportChannelAccount, token string, route *model.SlackRoute, m slack.Message, t linkpreview.Target) error {
 	actor, err := s.linkedActor(ctx, a, m.User)
 	if err != nil || actor == nil {
@@ -113,7 +130,7 @@ func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportC
 		return err
 	}
 	c := info.Channel
-	if c.ID != m.Destination() || c.IsShared || c.PendingShared || !c.IsMember || c.IsArchived {
+	if !c.internalTaskChannel(m.Destination()) {
 		return nil
 	}
 	taskURL := s.appURL + "/w/" + url.PathEscape(t.Slug) + "/pm/tasks/" + task.Task.ID
@@ -122,15 +139,14 @@ func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportC
 		buttons = append(buttons, map[string]any{"type": "button", "text": slackText("View discussion"), "action_id": "open_task_discussion", "url": taskURL + "#comment-" + d.CommentID})
 	}
 	add := func(mode, label string) error {
-		data, err := json.Marshal(slackThreadAction{Account: a.ID, Channel: m.Channel, Root: m.Root(), Task: task.Task.ID, User: m.User, Link: d.LinkID, Mode: mode, Issued: s.channels.now().Unix()})
+		button, err := s.threadActionButton(a, m, task.Task.ID, d.LinkID, mode, label)
 		if err != nil {
 			return err
 		}
-		button := map[string]any{"type": "button", "text": slackText(label), "action_id": "task_thread_" + mode, "value": string(data)}
 		if mode == model.SlackTwoWay || mode == model.SlackImport {
 			notice := "New replies from linked task editors will be visible to everyone who can view the task."
 			if mode == model.SlackTwoWay {
-				notice += " Helpin will post the task title, status and replies from this discussion to this thread."
+				notice += " " + slackSyncNotice
 			}
 			button["confirm"] = map[string]any{"title": slackText(label + "?"), "text": slackText(notice), "confirm": slackText(label), "deny": slackText("Cancel")}
 		}
@@ -138,8 +154,8 @@ func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportC
 		return nil
 	}
 	if s.authz.Can(actor, authorization.PermPMEdit) {
-		if route.Purpose == "pm" {
-			if c.IsPrivate && d.SyncMode != model.SlackTwoWay {
+		if route.AllowsTaskThreads() {
+			if d.SyncMode != model.SlackTwoWay {
 				if err := add(model.SlackTwoWay, "Sync thread"); err != nil {
 					return err
 				}

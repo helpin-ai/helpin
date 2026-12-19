@@ -24,6 +24,8 @@ type SlackConfig struct{ ClientID, ClientSecret, SigningSecret, RedirectURL stri
 type SlackService struct {
 	notifications *NotificationService
 	dock          slackAskAgent
+	mediaLLM      dockChatMediaLLM
+	attachments   *PMAttachmentService
 	triage        *PMTriageService
 	insights      *PMTaskInsightsService
 	tasks         *PMTaskService
@@ -41,6 +43,10 @@ func NewSlackService(channels *SupportChannelService, repo *repository.SlackRepo
 	s := &SlackService{channels: channels, repo: repo, api: slack.NewClient(), cfg: cfg}
 	channels.slack = s
 	return s
+}
+
+func (s *SlackService) SetFiles(attachments *PMAttachmentService, provider dockChatMediaLLM) {
+	s.attachments, s.mediaLLM = attachments, provider
 }
 
 func (s *SlackService) SetAskAgent(dock *DockChatService) { s.dock = dock }
@@ -161,6 +167,12 @@ type SlackChannel struct {
 	PendingShared bool   `json:"is_pending_ext_shared"`
 	IsArchived    bool   `json:"is_archived"`
 	IsMember      bool   `json:"is_member"`
+	IsIM          bool   `json:"is_im"`
+	IsMPIM        bool   `json:"is_mpim"`
+}
+
+func (c SlackChannel) internalTaskChannel(id string) bool {
+	return c.ID == id && c.Name != "" && c.IsMember && !c.IsArchived && !c.IsShared && !c.PendingShared && !c.IsIM && !c.IsMPIM
 }
 
 // AvailableChannels lists public channels and the bot's private channels across Slack's paged response.
@@ -269,7 +281,7 @@ func (s *SlackService) Configure(ctx context.Context, workspace string, row mode
 		row.MailboxID, err = s.channels.mailboxSelection(ctx, workspace, row.MailboxID)
 	case "pm":
 		if info.Channel.IsShared || info.Channel.PendingShared {
-			return fmt.Errorf("%w: choose an internal channel for PM", ErrChannelInvalid)
+			return fmt.Errorf("%w: choose an internal channel for task defaults", ErrChannelInvalid)
 		}
 		row.CRMCompanyID = nil
 		row.MailboxID = nil
@@ -301,7 +313,7 @@ func (s *SlackService) Configure(ctx context.Context, workspace string, row mode
 	row.AccountID = a.ID
 	row.ChannelName = info.Channel.Name
 	err = s.repo.SetRoute(ctx, row, preserveCompany)
-	if errors.Is(err, repository.ErrSlackInboxAlreadyShared) {
+	if errors.Is(err, repository.ErrSlackInboxAlreadyShared) || errors.Is(err, repository.ErrSlackRuleExists) {
 		return fmt.Errorf("%w: %v", ErrChannelInvalid, err)
 	}
 	return err

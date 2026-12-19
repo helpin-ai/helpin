@@ -86,9 +86,6 @@ func (s *SlackService) SaveTaskThread(ctx context.Context, workspace, task, id s
 	if err != nil {
 		return err
 	}
-	if in.Mode == slackProjectDefault {
-		return ErrChannelInvalid
-	}
 	// Editors must always be able to stop sharing, even if the bot lost access.
 	if id != "" && in.Mode == model.SlackLinked && !in.ImportHistory {
 		return s.stopOrRemoveTaskThread(ctx, workspace, task, id, false)
@@ -156,8 +153,6 @@ func (s *SlackService) stopOrRemoveTaskThread(ctx context.Context, workspace, ta
 	return s.repo.RemoveTaskThread(ctx, a.ID, task, id)
 }
 
-const slackProjectDefault = "project_default" // Legacy @Helpin link command only.
-
 type threadSettings struct {
 	user, link, host, mode string
 	history                bool
@@ -171,10 +166,6 @@ func (s *SlackService) setThreadMode(ctx context.Context, a *model.SupportChanne
 		if opts.history {
 			return "", threadInputError("Choose a sync mode to include earlier replies.")
 		}
-	case slackProjectDefault:
-		if opts.host != "" || opts.history {
-			return "", ErrChannelInvalid
-		}
 	default:
 		return "", threadInputError("Select how to connect this thread.")
 	}
@@ -182,8 +173,8 @@ func (s *SlackService) setThreadMode(ctx context.Context, a *model.SupportChanne
 	if err != nil {
 		return "", err
 	}
-	if route.Purpose != "pm" && !(route.Purpose == "on_request" && mode == model.SlackLinked) {
-		return "", threadInputError("Choose an internal channel configured for Project work to sync replies.")
+	if !route.AllowsTaskThreads() {
+		return "", threadInputError("Choose an internal channel that isn’t used for Support.")
 	}
 	if ref.AccountID != a.ID || route.ChannelID != ref.Channel || !slackThreadTimestamp.MatchString(ref.Root) || strings.HasPrefix(ref.Channel, "D") {
 		return "", ErrChannelInvalid
@@ -199,30 +190,14 @@ func (s *SlackService) setThreadMode(ctx context.Context, a *model.SupportChanne
 		return "", threadInputError("Invite @Helpin to this channel first.")
 	}
 	c := info.Channel
-	if c.ID != ch || c.IsShared || c.PendingShared || c.IsArchived || !c.IsMember || c.Name == "" {
+	if !c.internalTaskChannel(ch) {
 		return "", threadInputError("Choose an internal channel that includes @Helpin.")
 	}
-	if mode == slackProjectDefault {
-		mode = model.SlackImport
-		if c.IsPrivate {
-			mode = model.SlackTwoWay
-		}
-	}
-	if mode == model.SlackTwoWay && !c.IsPrivate {
-		return "", threadInputError("Two-way sync requires a private channel. Choose Import replies instead.")
-	}
-	var access func(*authorization.Actor) (bool, error)
-	if mode == model.SlackTwoWay {
-		access = s.canReadTask(ctx, detail)
-	}
-	ok, err := s.checkChannelMembers(ctx, a, token, ch, opts.user, access)
+	ok, err := s.checkChannelMembers(ctx, a, token, ch, opts.user, nil)
 	if err != nil {
 		return "", err
 	}
 	if !ok {
-		if mode == model.SlackTwoWay {
-			return "", threadInputError("Join the channel and check that all members have linked accounts and task access, or choose Import replies.")
-		}
 		return "", threadInputError("Join the Slack channel with your linked account first.")
 	}
 	ref.Permalink, err = s.api.MessagePermalink(ctx, token, ch, ref.Root)

@@ -49,7 +49,38 @@ try {
     console.log('Captured', file)
   }
   try {
-    if (process.env.TASK_THREADS_REVIEW) {
+    if (process.env.TASK_DEFAULTS_REVIEW) {
+      await go('settings/external-tools?tab=apps')
+      await page.getByRole('button', { name: 'Edit rule for #payments' }).waitFor()
+      await shot('channel-rules')
+      await page.getByRole('button', { name: 'Add rule' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('combobox', { name: 'Channel purpose' }).click()
+      await page.getByRole('option', { name: 'Task defaults' }).click()
+      await dialog.getByRole('button', { name: /^Slack channels:/ }).click()
+      await page.getByRole('option', { name: '#checkout-qa' }).click()
+      await page.getByRole('option', { name: '#releases' }).click()
+      await shot('channel-selection')
+      await page.keyboard.press('Escape')
+      await dialog.getByRole('combobox', { name: 'Default team' }).click()
+      await page.getByRole('option', { name: 'Payments' }).click()
+      await dialog.getByRole('combobox', { name: 'Default epic' }).click()
+      await page.getByRole('option', { name: 'Checkout reliability' }).click()
+      await expect(dialog.getByRole('button', { name: 'Save 2 rules' })).toBeEnabled()
+      await shot('task-defaults')
+      await dialog.screenshot({path: resolve(output, 'task-defaults-detail.png')})
+      await page.setViewportSize({ width: 390, height: 844 })
+      await shot('task-defaults-mobile')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await go('pm/tasks/' + taskId)
+      await page.getByRole('button', { name: 'Link a Slack thread', exact: true }).click()
+      await page.getByLabel('Slack message link').fill('https://northstar-example.slack.com/archives/C8/p1795170040000000')
+      await page.getByRole('radio', { name: /^Two-way sync/ }).check()
+      const linkDialog = page.getByRole('dialog', { name: 'Link a Slack thread' })
+      await expect(linkDialog.getByRole('status').filter({ hasText: 'even without a Helpin account' })).toBeVisible()
+      await shot('two-way-sync')
+      await linkDialog.screenshot({path: resolve(output, 'two-way-sync-detail.png')})
+    } else if (process.env.TASK_THREADS_REVIEW) {
       await go('pm/tasks/' + taskId)
       const add = page.getByRole('button', { name: 'Link a Slack thread', exact: true })
       await add.waitFor()
@@ -216,7 +247,7 @@ try {
       await go('settings/external-tools?tab=apps&slack_inbox=shared')
       await dialog.getByRole('button', {name:'Cancel'}).click()
       await page.getByRole('button', {name:'Add rule'}).click()
-      await dialog.getByRole('button', {name:/^Slack channel:/}).click()
+      await dialog.getByRole('button', {name:/^Slack channels:/}).click()
       await page.getByText('#customer-support', {exact:true}).waitFor()
       await Promise.all([
         page.waitForResponse(res => new URL(res.url()).pathname === '/api/slack/channels'),

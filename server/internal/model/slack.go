@@ -4,6 +4,8 @@ import "context"
 
 // SlackRoute maps an opted-in Slack channel to its Helpin destination.
 type SlackRoute struct {
+	// CreateOnly protects bulk setup from a rule added after the channel picker opened.
+	CreateOnly        bool     `json:"create_only,omitempty" gorm:"-"`
 	MailboxIDs        []string `json:"mailbox_ids,omitempty" gorm:"column:mailbox_ids;serializer:json;->;-:migration"`
 	PublicTeamInboxes bool     `json:"public_team_inboxes,omitempty" gorm:"not null;default:false"`
 	AccountID         string   `json:"-" gorm:"primaryKey"`
@@ -19,8 +21,14 @@ type SlackRoute struct {
 
 func (SlackRoute) TableName() string { return "slack_channel_routes" }
 
+// AllowsTaskThreads keeps task defaults optional while reserving Support destinations.
+func (r *SlackRoute) AllowsTaskThreads() bool {
+	return r != nil && (r.Purpose == "pm" || r.Purpose == "on_request")
+}
+
 // SlackThread identifies the intended original thread for an explicitly linked task.
 type SlackThread struct {
+	ChannelLabel        string `json:"channel_label,omitempty"`
 	InboxConversationID string `json:"-"`
 	AccountID           string `json:"account"`
 	Channel             string `json:"channel"`
