@@ -428,6 +428,7 @@
 /api/support/email/image-proxy
 /api/support/imports
 /api/support/improvements/
+/api/support/improvements/rebuild
 /api/support/improvements/replay
 /api/support/improvements/{gapId}
 /api/support/inbox/attachments/policy
@@ -519,7 +520,9 @@
 /api/workspaces/{id}/key-history
 /api/workspaces/{id}/me
 /api/workspaces/{id}/members
+/api/workspaces/{id}/members/deactivated
 /api/workspaces/{id}/members/presence
+/api/workspaces/{id}/members/{memberId}/task-impact
 /api/workspaces/{id}/my-membership
 /api/workspaces/{id}/my-role
 /api/workspaces/{id}/sample-data
