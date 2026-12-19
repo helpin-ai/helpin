@@ -138,8 +138,10 @@ function UnavailableOwnerRow({ value, member, onRemove }: MemberRow & { onRemove
           className="h-5 w-5 grayscale"
           fallbackClassName="text-[8px]"
         />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        <span className="text-xs">{status}</span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-1">
+          <span className="truncate">{name}</span>
+          <span className="shrink-0 text-xs"> ({status})</span>
+        </span>
       </QuietDropdownItem>
       <button
         type="button"
