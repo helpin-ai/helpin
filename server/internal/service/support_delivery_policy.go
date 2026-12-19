@@ -33,14 +33,15 @@ func (e *BlockedRecipientsError) Error() string { return ErrEmailRecipientBlocke
 func (e *BlockedRecipientsError) Unwrap() error { return ErrEmailRecipientBlocked }
 
 type EmailHistoryItem struct {
-	ID             string    `json:"id"`
-	Kind           string    `json:"kind"`
-	Reason         string    `json:"reason,omitempty"`
-	At             time.Time `json:"at"`
-	Address        string    `json:"address,omitempty"`
-	Actor          string    `json:"actor,omitempty"`
-	Source         string    `json:"source,omitempty"`
-	ConversationID string    `json:"conversation_id,omitempty"`
+	ID             string              `json:"id"`
+	Kind           string              `json:"kind"`
+	Reason         string              `json:"reason,omitempty"`
+	At             time.Time           `json:"at"`
+	Address        string              `json:"address,omitempty"`
+	Actor          string              `json:"actor,omitempty"`
+	Source         string              `json:"source,omitempty"`
+	ConversationID string              `json:"conversation_id,omitempty"`
+	BounceDetails  *EmailBounceDetails `json:"bounce_details,omitempty"`
 }
 type EmailEligibility struct {
 	Address               string     `json:"address"`

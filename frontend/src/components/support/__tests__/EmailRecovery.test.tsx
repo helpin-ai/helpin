@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { EmailRecovery, EmailWarning } from '../emailDeliveryHistory'
+import { DeliveryActivity, EmailRecovery, EmailWarning } from '../emailDeliveryHistory'
 import type { EmailAddressState } from '../emailDeliveryState'
 
 const post = vi.hoisted(() => vi.fn())
@@ -15,6 +15,43 @@ const edition = vi.hoisted(() => ({ defaultSupportWidgetKey: 'cloud' }))
 vi.mock('@edition/config', () => edition)
 vi.mock('@/lib/api', () => ({ api: { post } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+it('keeps SMTP diagnostics out of the visible activity and its attributes', () => {
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const address = 'customer@example.com'
+  try {
+    act(() =>
+      root.render(
+        <DeliveryActivity
+          scope={{ workspaceId: 'ws', id: 'thread' }}
+          messageId="message"
+          activity={{
+            recipients: [{ address, role: 'To', status: 'bounced', attempt: 'log', can_resend: false }],
+            history: [
+              {
+                id: 'bounce',
+                kind: 'bounce',
+                reason: 'soft_bounce',
+                at: '2026-03-20T13:15:00Z',
+                address,
+                bounce_details: {
+                  type: 'SoftBounce',
+                  description: 'Provider description',
+                  details: '452 4.2.2 Mailbox full',
+                },
+              },
+            ],
+          }}
+        />,
+      ),
+    )
+    expect(host.textContent).toContain('Temporary delivery failure')
+    expect(host.innerHTML).not.toMatch(/SoftBounce|Provider description|452|Mailbox full/)
+  } finally {
+    act(() => root.unmount())
+  }
+})
 
 it('shows sidebar guidance for the current address, edition and bounce history only while blocked', () => {
   const host = document.createElement('div')

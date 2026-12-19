@@ -9,6 +9,8 @@ type DeliveryEvent = {
   kind: string;
   at: string;
   reason?: string;
+  // Network diagnostics only. Visible activity uses the generic reason.
+  bounce_details?: { type?: string; description?: string; details?: string };
   actor?: string;
   address?: string;
   conversation_id?: string;
