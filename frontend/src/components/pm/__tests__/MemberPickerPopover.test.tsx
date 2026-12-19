@@ -53,7 +53,9 @@ describe('MemberPickerPopover', () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     const directory: AssignableMember[] = [
-      ...members, { ...members[0], id: 'old', user_id: 'old-user', display_name: 'Kim Guest', status: 'revoked' },
+      ...members,
+      { ...members[0], id: 'old', user_id: 'old-user', display_name: 'Kim Guest', status: 'revoked' },
+      { ...members[0], id: 'other', user_id: 'other-user', display_name: 'Former member', status: 'inactive' },
     ]
     act(() => root.render(
       <MemberPickerModule.MultiMemberPickerPopover allowRemoveUnavailable open
@@ -62,17 +64,29 @@ describe('MemberPickerPopover', () => {
     ))
     const click = (selector: string) => act(() => document.querySelector<HTMLElement>(selector)!.click())
     expect(document.body.textContent).toContain('Deactivated')
-    expect(document.querySelector('[cmdk-item][data-value="old"]')).toBeNull()
+    const list = document.querySelector('[cmdk-list]')!
+    expect(Array.from(list.querySelectorAll('[cmdk-item]'), row => row.getAttribute('data-value')))
+      .toEqual(['member-1', 'old', 'member-3'])
+    expect(list.querySelector('[data-value="old"]')?.getAttribute('aria-disabled')).toBe('true')
+    expect(list.querySelector('[aria-label="Remove Kim Guest"]')).not.toBeNull()
+    click('[cmdk-item][data-value="old"]')
+    expect(onChange).not.toHaveBeenCalled()
     click('[cmdk-item][data-value="member-3"]')
     expect(onChange).toHaveBeenLastCalledWith(['old', 'user-1', 'member-3'])
     click('[cmdk-item][data-value="member-1"]')
     expect(onChange).toHaveBeenLastCalledWith(['old'])
     click('[aria-label="Remove Kim Guest"]')
     expect(onChange).toHaveBeenLastCalledWith(['user-1'])
+    act(() => root.render(
+      <MemberPickerModule.MultiMemberPickerPopover allowRemoveUnavailable open
+        values={['user-1']} members={directory} onChange={onChange}
+        renderTrigger={() => <span>Owners</span>} />,
+    ))
+    expect(document.querySelector('[data-value="old"]')).toBeNull()
+    expect(document.querySelector('[aria-label="Remove Kim Guest"]')).toBeNull()
     act(() => root.unmount())
     container.remove()
   })
-
 
   it('shows active members with avatars and hides pending invites in the single-select picker', () => {
     const handleChange = vi.fn()
