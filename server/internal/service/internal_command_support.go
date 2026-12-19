@@ -96,9 +96,10 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 		return nil, fmt.Errorf("support message repository is not configured")
 	}
 	var req struct {
-		ConversationID string `json:"conversation_id"`
-		Limit          int    `json:"limit"`
-		Offset         int    `json:"offset"`
+		ConversationID            string `json:"conversation_id"`
+		Limit                     int    `json:"limit"`
+		Offset                    int    `json:"offset"`
+		IncludeAttachmentAnalysis *bool  `json:"include_attachment_analysis"`
 	}
 	if len(input) > 0 {
 		if err := json.Unmarshal(input, &req); err != nil {
@@ -196,6 +197,15 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 	}
 	response := commandPaginationOutput(total, req.Offset, req.Limit, len(resultWithAttachments))
 	response["messages"] = resultWithAttachments
+	// Live turns get attachment hints up front. A plain history read should
+	// never start a second model call. Keep the existing default for other runs.
+	analyze := !meta.LiveSupportChat
+	if req.IncludeAttachmentAnalysis != nil {
+		analyze = *req.IncludeAttachmentAnalysis
+	}
+	if !analyze {
+		return mustJSON(response), nil
+	}
 	analysis, err := s.analyzeSupportMessageMedia(ctx, meta, messages)
 	if err != nil {
 		slog.WarnContext(ctx, "support attachment analysis unavailable", "workspace_id", meta.WorkspaceID, "conversation_id", conversationID, "error", err)

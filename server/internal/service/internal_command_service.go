@@ -430,6 +430,9 @@ func (s *InternalCommandService) Execute(ctx context.Context, meta model.Interna
 			return nil, err
 		}
 		commandRun = run
+		if def.Name == "support.list_conversation_messages" && run.TargetType == "support_conversation" {
+			meta.LiveSupportChat = runInputTriggerType(run) == supportChatTriggerType
+		}
 		if isSlackDockRun(run) {
 			var saved model.AgentRunInputPayload
 			if json.Unmarshal(run.Input, &saved) != nil || saved.Trigger == nil || saved.Trigger.ActorID == nil || *saved.Trigger.ActorID != meta.ActorID || !slices.Contains(saved.AllowedTools, def.toolAlias()) || meta.WorkspaceID != run.WorkspaceID || meta.AgentID != run.AgentID {

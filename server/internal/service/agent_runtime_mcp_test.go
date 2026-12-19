@@ -38,6 +38,7 @@ func TestAgentRuntimeProviderCatalogIncludesAllCommandTools(t *testing.T) {
 	for _, tc := range []struct{ name, field, legacy string }{
 		{"get_task", "task_id", "task_key"},
 		{"get_document_blocks", "format", "include_content"},
+		{"list_conversation_messages", "include_attachment_analysis", "attachment_analysis"},
 	} {
 		var schema struct{ Properties map[string]json.RawMessage }
 		if err := json.Unmarshal(byName[tc.name].InputSchema, &schema); err != nil || schema.Properties[tc.field] == nil || schema.Properties[tc.legacy] != nil {

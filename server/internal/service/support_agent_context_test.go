@@ -101,6 +101,47 @@ func TestSupportMessageToolReadsScreenshot(t *testing.T) {
 	}
 }
 
+func TestSupportChatHistoryOnlyReadsMediaOnRequest(t *testing.T) {
+	db := newTestDB(t)
+	seedProductToolConversation(t, db)
+	createSupportAttachmentTestTable(t, db)
+	createProductToolAgentRunTables(t, db)
+	mustExec(t, db, `INSERT INTO agent_runs(id,workspace_id,agent_id,target_type,target_id,input,output_summary)
+	    VALUES ('live','ws-1','agent','support_conversation','conv-1',?,?)`,
+		[]byte(`{"trigger":{"source":"system","trigger_type":"support_chat"}}`), []byte(`{}`))
+	mustExec(t, db, `INSERT INTO support_attachments(id,workspace_id,conversation_id,message_id,file_name,file_size,content_type,public_url,is_uploaded,uploaded_by_type)
+	    VALUES ('image','ws-1','conv-1','msg-1','error.png',20000,'image/png','https://storage.test/image.png',true,'customer')`)
+	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	svc.SetAgentRunDependencies(repository.NewAgentRunRepository(db), nil)
+	svc.SetSupportDependencies(repository.NewSupportMessageRepository(db), repository.NewSupportConversationRepository(db), nil)
+	svc.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	calls := 0
+	svc.SetAttachmentMediaAnalyzer(dockMediaCompletionFunc(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		calls++
+		return &llm.ChatResponse{Content: "Screenshot shows HTTP 403"}, nil
+	}))
+	meta := model.InternalCommandContext{
+		WorkspaceID: "ws-1", TargetType: "support_conversation", TargetID: "conv-1",
+		RunID: "live", AgentID: "agent", AgentScopeResolved: true,
+	}
+	read := func(input string) string {
+		t.Helper()
+		out, err := svc.Execute(context.Background(), meta, "support.list_conversation_messages", json.RawMessage(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	out := read(`{}`)
+	if calls != 0 || strings.Contains(out, "attachment_analysis") || !strings.Contains(out, "The widget will not load.") {
+		t.Errorf("plain history triggered analysis or lost text: %s", out)
+	}
+	out = read(`{"include_attachment_analysis":true}`)
+	if calls != 1 || !strings.Contains(out, "Screenshot shows HTTP 403") {
+		t.Errorf("explicit media lookup missing: %s", out)
+	}
+}
+
 func TestSupportAgentDiscoveryRespectsWorkspaceAndMailboxTeams(t *testing.T) {
 	f := newSupportTriageTestFixture(t, nil, nil)
 	a := f.createMailbox(t, "Allowed", "allowed", false)

@@ -216,12 +216,13 @@ func (s *SupportAIService) hydrateSupportMessageAttachments(ctx context.Context,
 			continue
 		}
 		byMessageID[*attachment.MessageID] = append(byMessageID[*attachment.MessageID], model.SupportAttachmentPayload{
-			ID:       attachment.ID,
-			FileKey:  attachment.StorageKey,
-			FileName: attachment.FileName,
-			FileType: attachment.ContentType,
-			FileSize: attachment.FileSize,
-			URL:      attachment.PublicURL,
+			ID:        attachment.ID,
+			ContentID: attachment.ContentID,
+			FileKey:   attachment.StorageKey,
+			FileName:  attachment.FileName,
+			FileType:  attachment.ContentType,
+			FileSize:  attachment.FileSize,
+			URL:       attachment.PublicURL,
 		})
 	}
 

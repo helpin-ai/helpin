@@ -9,6 +9,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 
@@ -186,7 +187,12 @@ func (s *SupportChatService) deliverPlanResultViaSuccessor(ctx context.Context, 
 			return err
 		}
 	}
-	if err := s.startSupportChatRun(ctx, conv, agent, block, previousRun, evidence); err != nil {
+	history, err := s.messageRepo.ListForSupportAI(ctx, conv.WorkspaceID, conv.ID, false)
+	if err != nil {
+		return fmt.Errorf("load support history for child result: %w", err)
+	}
+	turn := supportChatTurn{previous: history, content: block}
+	if err := s.startSupportChatRun(ctx, conv, agent, turn, previousRun, evidence); err != nil {
 		return err
 	}
 	s.supportAIService.publishTypingIndicator(ctx, conv.WorkspaceID, conv.ID, true)
