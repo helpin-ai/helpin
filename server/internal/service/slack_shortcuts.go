@@ -58,7 +58,7 @@ func (s *SlackService) acceptShortcut(ctx context.Context, v SlackAction) (any, 
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, m.User)
 	job := model.SupportInboundJob{ID: inboundStableID("slack_shortcut:" + v.Trigger + ":" + v.Callback), Kind: "slack_shortcut", WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, SubjectKey: &subject, Payload: string(payload), Status: "pending", AvailableAt: s.channels.now()}
-	return map[string]any{}, s.channels.jobs.Create(ctx, &job)
+	return map[string]any{}, s.channels.enqueueJob(ctx, &job)
 }
 
 func (s *SlackService) shortcutJob(ctx context.Context, job *model.SupportInboundJob) error {

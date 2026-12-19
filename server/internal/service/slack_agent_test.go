@@ -300,6 +300,11 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	for range 2 {
 		accept(`{"type":"message","channel_type":"im","channel":"D1","user":"U1","text":"Which tasks are blocked?","ts":"20.1"}`)
 	}
+	select {
+	case <-f.svc.jobReady[SlackEventJob]:
+	default:
+		t.Fatal("no wake-up for incoming Slack event")
+	}
 	work(SlackEventJob, true)
 	work(SlackEventJob, false)
 	if agent.calls != 1 || agent.chat == "" {
@@ -327,7 +332,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	due := func() {
 		t.Helper()
-		if err := f.db.Exec("UPDATE support_inbound_jobs SET available_at=? WHERE kind=?", time.Now().Add(-time.Minute), SlackAgentReplyJob).Error; err != nil {
+		if err := f.db.Exec("UPDATE support_inbound_jobs SET available_at=? WHERE kind=?", f.svc.now().Add(-time.Minute), SlackAgentReplyJob).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -359,7 +364,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	if outcome == "worker failure" {
 		mustExec(t, f.db, "DROP TABLE agent_run_messages")
-		mustExec(t, f.db, "UPDATE support_inbound_jobs SET attempts=1,created_at=? WHERE kind=?", time.Now().Add(-2*time.Minute), SlackAgentReplyJob)
+		mustExec(t, f.db, "UPDATE support_inbound_jobs SET attempts=1,created_at=? WHERE kind=?", f.svc.now().Add(-2*time.Minute), SlackAgentReplyJob)
 		due()
 		work(SlackAgentReplyJob, true)
 		var status string
@@ -378,7 +383,7 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 		insert("next", "user", "prompt", "another question", "[]", 4)
 		insert("other", "assistant", "assistant_final", "Another answer.", "[]", 5)
 	} else if outcome == "timeout" {
-		if err := f.db.Exec("UPDATE support_inbound_jobs SET created_at=? WHERE kind=?", time.Now().Add(-6*time.Minute), SlackAgentReplyJob).Error; err != nil {
+		if err := f.db.Exec("UPDATE support_inbound_jobs SET created_at=? WHERE kind=?", f.svc.now().Add(-6*time.Minute), SlackAgentReplyJob).Error; err != nil {
 			t.Fatal(err)
 		}
 		expected = "I didn’t receive a final answer within five minutes. If you requested a change, check the record in Helpin before retrying."
@@ -393,8 +398,46 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 			expected = "Publish the selected article. Reply approve in this Slack thread."
 		}
 	}
-	due()
+	var replay func()
+	if outcome == "answer" {
+		// The first poll found no answer. A projected final should release the
+		// scheduled poll for this turn even though a newer turn already exists.
+		select {
+		case <-f.svc.jobReady[SlackAgentReplyJob]:
+		default:
+			t.Fatal("no wake-up for initial reply check")
+		}
+		mustExec(t, f.db, "ALTER TABLE agent_run_messages ADD COLUMN client_message_id text")
+		mustExec(t, f.db, "UPDATE agent_run_messages SET client_message_id=? WHERE id='turn'", agent.client)
+		projection := &AgentRuntimeProjectionService{runRepo: &fakeAgentRuntimeProjectionRunRepo{}}
+		projection.SetSlackAnswerHook(svc.WakeAgentReply)
+		input, err := json.Marshal(model.AgentRunInputPayload{AllowedTools: []string{"list_tasks"}, Trigger: &model.AgentRunTriggerContext{
+			TriggerType: dockChatTriggerType, Context: json.RawMessage(fmt.Sprintf(`{"dock_chat_id":%q,"slack_thread":true}`, agent.chat)),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := &model.AgentRun{ID: "run", WorkspaceID: f.workspace, TargetType: "workspace", TargetID: f.workspace, DockChatID: &agent.chat, Input: input}
+		seq := int64(3)
+		reply := &model.AgentRunMessage{WorkspaceID: f.workspace, RunID: run.ID, DockChatID: run.DockChatID, DockChatSequence: &seq, Role: "assistant", MessageType: "assistant_progress"}
+		projection.notifyMessageChange(ctx, run, reply)
+		work(SlackAgentReplyJob, false)
+		reply.MessageType = "assistant_final"
+		replay = func() { projection.notifyMessageChange(ctx, run, reply) }
+		replay()
+		select {
+		case <-f.svc.jobReady[SlackAgentReplyJob]:
+		default:
+			t.Fatal("no wake-up for completed Slack answer")
+		}
+	} else {
+		due()
+	}
 	work(SlackAgentReplyJob, true)
+	if replay != nil {
+		replay()
+		work(SlackAgentReplyJob, false)
+	}
 	if len(delivered) != expectedMessages+1 {
 		t.Fatalf("unexpected deliveries: %v", delivered)
 	}
@@ -411,6 +454,31 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	}
 	if strings.Join(statuses, ",") != "processing,active" {
 		t.Fatalf("wrong lifecycle %v", statuses)
+	}
+}
+
+func TestSlackAnswerWakeRespectsLeaseAndRetry(t *testing.T) {
+	ctx := context.Background()
+	f := newChannelFixture(t)
+	now := f.svc.now()
+	for _, tc := range []struct {
+		status   string
+		attempts int
+	}{{"pending", 1}, {"processing", 1}, {"completed", 0}, {"failed", 1}} {
+		job := &model.SupportInboundJob{
+			WorkspaceID: &f.workspace, ID: slackReplyJobID(tc.status), Kind: SlackAgentReplyJob,
+			Status: tc.status, Attempts: tc.attempts, AvailableAt: now.Add(time.Minute),
+		}
+		if err := f.svc.jobs.Create(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.jobs.MakeResultDue(ctx, f.workspace, job.Kind, job.ID, now); err != nil {
+			t.Fatal(err)
+		}
+		var saved model.SupportInboundJob
+		if err := f.db.First(&saved, "id=?", job.ID).Error; err != nil || !saved.AvailableAt.Equal(job.AvailableAt) || saved.Status != job.Status {
+			t.Fatalf("changed scheduled %s job: %v, %v", tc.status, saved.AvailableAt, err)
+		}
 	}
 }
 

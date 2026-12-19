@@ -187,7 +187,7 @@ func (s *SlackService) queueThreadAction(ctx context.Context, v SlackAction) (an
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, p.User)
 	job := model.SupportInboundJob{ID: inboundStableID("slack-task-action:" + a.ID + ":" + v.Trigger), Kind: "slack_shortcut", WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, SubjectKey: &subject, Payload: string(payload), Status: "pending", AvailableAt: s.channels.now()}
-	return map[string]any{}, s.channels.jobs.Create(ctx, &job)
+	return map[string]any{}, s.channels.enqueueJob(ctx, &job)
 }
 
 func (s *SlackService) applyThreadAction(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message, p slackThreadAction) error {

@@ -329,9 +329,30 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 		return err
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, m.User)
-	err = s.channels.jobs.Create(ctx, &model.SupportInboundJob{ID: inboundStableID("slack-result:" + clientID), WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, Kind: SlackAgentReplyJob, SubjectKey: &subject, Payload: string(p), Status: "pending", AvailableAt: s.channels.now()})
+	err = s.channels.enqueueJob(ctx, &model.SupportInboundJob{ID: slackReplyJobID(clientID), WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, Kind: SlackAgentReplyJob, SubjectKey: &subject, Payload: string(p), Status: "pending", AvailableAt: s.channels.now()})
 	queued = err == nil
 	return err
+}
+
+func slackReplyJobID(clientID string) string {
+	return inboundStableID("slack-result:" + clientID)
+}
+
+// WakeAgentReply is a best-effort hint. The normal worker still claims the job
+// and checks the linked member, current access and exact turn before sending.
+func (s *SlackService) WakeAgentReply(ctx context.Context, answer *model.AgentRunMessage) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	clientID, err := s.repo.AnswerClientID(ctx, answer)
+	if err == nil && clientID != "" {
+		err = s.channels.jobs.MakeResultDue(ctx, answer.WorkspaceID, SlackAgentReplyJob, slackReplyJobID(clientID), s.channels.now())
+		if err == nil {
+			s.channels.wakeWorker(SlackAgentReplyJob)
+		}
+	}
+	if err != nil {
+		s.channels.logger.WarnContext(ctx, "Slack answer will use scheduled delivery", "workspace_id", answer.WorkspaceID, "run_id", answer.RunID, "error", err)
+	}
 }
 
 func (s *SlackService) populateAgentChatSource(ctx context.Context, token string, route *model.SlackRoute, m slack.Message, chat *model.DockChat) {

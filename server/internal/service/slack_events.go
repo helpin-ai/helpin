@@ -95,7 +95,7 @@ func (s *SlackService) AcceptEvent(ctx context.Context, stamp, signature string,
 	if err != nil {
 		return "", err
 	}
-	return "", s.channels.jobs.Create(ctx, &model.SupportInboundJob{ID: inboundStableID("slack:" + a.ID + ":" + env.Event.Channel + ":" + eventKey), WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, Kind: SlackEventJob, SubjectKey: &subject, Payload: string(data), Status: "pending", AvailableAt: s.channels.now()})
+	return "", s.channels.enqueueJob(ctx, &model.SupportInboundJob{ID: inboundStableID("slack:" + a.ID + ":" + env.Event.Channel + ":" + eventKey), WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, Kind: SlackEventJob, SubjectKey: &subject, Payload: string(data), Status: "pending", AvailableAt: s.channels.now()})
 }
 
 func (s *SlackService) process(ctx context.Context, job *model.SupportInboundJob) error {

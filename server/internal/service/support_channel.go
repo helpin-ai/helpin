@@ -55,6 +55,7 @@ type SupportChannelService struct {
 	slack    *SlackService
 	accounts *repository.SupportChannelAccountRepository
 	jobs     *repository.SupportInboundJobRepository
+	jobReady map[string]chan struct{}
 	adapters *channels.Registry
 	inbox    *SupportInboxService
 	outbox   *repository.SupportChannelOutboxRepository
@@ -68,6 +69,11 @@ func NewSupportChannelService(accounts *repository.SupportChannelAccountReposito
 	cfg.PublicAPIBaseURL = strings.TrimRight(strings.TrimSpace(cfg.PublicAPIBaseURL), "/")
 	return &SupportChannelService{
 		accounts: accounts, jobs: jobs, adapters: adapters, cfg: cfg,
+		jobReady: map[string]chan struct{}{
+			SlackEventJob:      make(chan struct{}, 1),
+			SlackAgentReplyJob: make(chan struct{}, 1),
+			"slack_shortcut":   make(chan struct{}, 1),
+		},
 		now:    func() time.Time { return time.Now().UTC() },
 		logger: slog.Default().With("service", "support_channel"),
 	}
