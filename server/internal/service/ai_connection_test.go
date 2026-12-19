@@ -95,6 +95,28 @@ func TestChatGPTConnectionOffersGPT6Sol(t *testing.T) {
 	}
 }
 
+func TestAIConnectionAstraAndSolRoutes(t *testing.T) {
+	service, _ := setupAIConnectionTest(t)
+	for _, provider := range []string{"openai_chatgpt", "openai", "openrouter"} {
+		for id, want := range map[string]aimodel.Tier{"gpt-6.3-astra": aimodel.TierFlagship, "gpt-6.2-sol": aimodel.TierLarge} {
+			route := id
+			if provider == "openrouter" {
+				route = "openai/" + id
+			}
+			listed := 0
+			for _, m := range service.Models() {
+				if m.Provider == provider && m.SelectionModel == route {
+					listed++
+				}
+			}
+			selected, tier, err := service.ResolveModel(provider, route)
+			if listed != 1 || err != nil || selected == nil || selected.Provider != provider || selected.Model != route || tier != want {
+				t.Errorf("%s %s: listed %d times, resolved %+v, tier %v, error %v", provider, route, listed, selected, tier, err)
+			}
+		}
+	}
+}
+
 func TestAIConnectionOwnershipEncryptionRotationAndRevocation(t *testing.T) {
 	s, db := setupAIConnectionTest(t)
 	ctx := context.Background()

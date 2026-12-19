@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/helpin-ai/agent-runtime-go"
 	"github.com/helpin-ai/agent-runtime-go/chatgptauth"
+
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
@@ -25,7 +27,8 @@ func TestConnectionModelsRefreshCacheAndAuthorization(t *testing.T) {
 	fail := false
 	s.modelHTTP = &http.Client{Transport: modelListTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.String() != "https://api.openai.com/v1/models" || r.Header.Get("Authorization") != "Bearer Primary-key" {
+		if r.URL.String() != "https://api.openai.com/v1/models" ||
+			r.Header.Get("Authorization") != "Bearer Primary-key" || r.Header.Get("ChatGPT-Account-ID") != "" {
 			t.Fatalf("unexpected discovery request: %s", r.URL)
 		}
 		if fail {
@@ -77,14 +80,15 @@ func TestDiscoverModelsFiltersAndPaginates(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}
-	result, err := discoverProviderModels(context.Background(), client, "anthropic", "key")
+	credential := &sdk.ModelCredential{APIKey: "key"}
+	result, err := discoverProviderModels(context.Background(), client, "anthropic", credential)
 	if err != nil || len(result) != 2 || calls != 2 {
 		t.Fatalf("pagination: %+v %v", result, err)
 	}
 	client.Transport = modelListTransport(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"vendor/agent","name":"Agent","supported_parameters":["tools"],"architecture":{"output_modalities":["text"]}},{"id":"vendor/image","supported_parameters":[],"architecture":{"output_modalities":["image"]}}]}`)), Header: make(http.Header)}, nil
 	})
-	result, err = discoverProviderModels(context.Background(), client, "openrouter", "key")
+	result, err = discoverProviderModels(context.Background(), client, "openrouter", credential)
 	if err != nil || len(result) != 1 || result[0].ID != "vendor/agent" {
 		t.Fatalf("capability filter: %+v %v", result, err)
 	}
@@ -122,11 +126,17 @@ func TestChatGPTConnectionModelsRefreshAccountCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	body := `{"models":[{"slug":"gpt-6.1-sol","display_name":"GPT-6.1 Sol","visibility":"list"},{"slug":"a-model","display_name":"Another model","visibility":"list"},{"slug":"hidden-choice","visibility":"hidden"},{"slug":"gpt-6.1-sol","visibility":"list"}]}`
+	body := `{"models":[{"slug":"gpt-6.3-astra","display_name":"GPT-6.3 Astra","visibility":"list"},{"slug":"gpt-6.2-sol","display_name":"GPT-6.2 Sol","visibility":"list"},{"slug":"hidden-choice","visibility":"hidden"},{"slug":"gpt-6.3-astra","visibility":"list"}]}`
 	s.modelHTTP = &http.Client{Transport: modelListTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.String() != "https://api.openai.com/v1/models" || r.Header.Get("Authorization") != "Bearer test-oauth-access" {
-			t.Fatal("incorrect ChatGPT discovery endpoint or credential")
+		if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "chatgpt.com" ||
+			r.URL.Path != "/backend-api/codex/models" || r.URL.Query().Get("client_version") == "" ||
+			len(r.URL.Query()) != 1 {
+			t.Fatal("expected the versioned ChatGPT subscription catalog")
+		}
+		if r.Header.Get("Authorization") != "Bearer test-oauth-access" ||
+			r.Header.Get("ChatGPT-Account-ID") != "test-account" || r.Header.Get("x-api-key") != "" {
+			t.Fatal("incorrect ChatGPT account or credential")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}
@@ -135,21 +145,46 @@ func TestChatGPTConnectionModelsRefreshAccountCatalog(t *testing.T) {
 		t.Fatalf("lost fresh account cache: %+v %v", cached, err)
 	}
 	fresh, err := s.ConnectionModels(ctx, "workspace", "owner", c.ID, true)
-	if err != nil || len(fresh.Models) != 2 || fresh.Models[0].ID != "gpt-6.1-sol" || fresh.Models[0].Name != "GPT-6.1 Sol" || fresh.Models[1].ID != "a-model" || calls != 1 || fresh.Source != "provider" {
+	if err != nil || len(fresh.Models) != 2 || fresh.Models[0].ID != "gpt-6.3-astra" || fresh.Models[0].Name != "GPT-6.3 Astra" || fresh.Models[1].ID != "gpt-6.2-sol" || calls != 1 || fresh.Source != "provider" {
 		t.Fatalf("account discovery: %+v %v", fresh, err)
 	}
 	if _, err := s.ConnectionModels(ctx, "workspace", "teammate", c.ID, true); err == nil || calls != 1 {
 		t.Fatal("another member could refresh a personal catalog")
 	}
-	body = `{"error":"test-secret-must-not-be-returned"}`
-	stale, err := s.ConnectionModels(ctx, "workspace", "owner", c.ID, true)
-	if err != nil || len(stale.Models) != 2 || !stale.Stale || strings.Contains(stale.Warning, "secret") || stale.Warning == "" {
-		t.Fatalf("refresh failure lost the catalog or exposed upstream data: %+v %v", stale, err)
+	for _, invalid := range []string{
+		`{"error":"test-secret-must-not-be-returned"}`,
+		`{"object":"list","data":[{"id":"gpt-api-only"}]}`,
+	} {
+		body = invalid
+		stale, err := s.ConnectionModels(ctx, "workspace", "owner", c.ID, true)
+		if err != nil || len(stale.Models) != 2 || !stale.Stale || strings.Contains(stale.Warning, "secret") || stale.Warning == "" {
+			t.Fatalf("refresh failure lost the catalog or exposed upstream data: %+v %v", stale, err)
+		}
 	}
 	body = `{"models":[]}`
 	empty, err := s.ConnectionModels(ctx, "workspace", "owner", c.ID, true)
 	if err != nil || empty.Source != "provider" || len(empty.Models) != 0 || empty.Stale {
 		t.Fatalf("empty account catalog not respected: %+v %v", empty, err)
+	}
+}
+
+func TestChatGPTDiscoveryRequiresAccountCredentials(t *testing.T) {
+	client := &http.Client{Transport: modelListTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("sent a request without a ChatGPT account and access token")
+		return nil, nil
+	})}
+	for _, tt := range []struct {
+		name       string
+		credential sdk.ModelCredential
+	}{
+		{"missing account", sdk.ModelCredential{AccessToken: "test-access"}},
+		{"missing access token", sdk.ModelCredential{AccountID: "test-account", APIKey: "api-key"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := discoverProviderModels(context.Background(), client, "openai_chatgpt", &tt.credential); err == nil {
+				t.Fatal("accepted incomplete ChatGPT credentials")
+			}
+		})
 	}
 }
 

@@ -24,6 +24,14 @@ it("distinguishes explicit zero from missing and invalid rates", () => {
   expect(aiUsagePricingText({ mode: "ee", funding_mode: "customer_funded_flat" })).toContain("unavailable");
 });
 
+it("keeps charges and missing rates visible in model choosers without routine fee tips", () => {
+  const chooser = { inModelChooser: true };
+  expect(aiUsagePricingText(policy(0), chooser)).toBeNull();
+  expect(aiUsagePricingText({ mode: "ee", funding_mode: "helpin_hosted" }, chooser)).toBeNull();
+  expect(aiUsagePricingText(policy(1250000), chooser)).toContain("$1.25 per million tokens");
+  expect(aiUsagePricingText({ mode: "ee", funding_mode: "customer_funded_flat" }, chooser)).toContain("unavailable");
+});
+
 it("shows the actual accepted fallback and frozen fee without consulting a profile", () => {
   const input = { ai_selection: { route: { model: { provider: "openai", model: "custom-unpriced" } },
     connection_scope: "workspace", fallback_reason: "primary_connection_unavailable", policy: policy(1250000) } };

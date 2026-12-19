@@ -7,11 +7,11 @@ import { AISetupHelp } from "./AISetupHelp";
 export function AIConnectionPolicyNotice({
   policy,
   label,
-  hideManagedPricing = false,
+  inModelChooser = false,
 }: {
   policy?: AIConnectionPolicyView;
   label?: string;
-  hideManagedPricing?: boolean;
+  inModelChooser?: boolean;
 }) {
   const sharedPricing = useContext(AIModelsPricingContext);
   if (!policy) return null;
@@ -22,7 +22,6 @@ export function AIConnectionPolicyNotice({
         {policy.message || "Unavailable for new runs."}
       </span>
     );
-  if (hideManagedPricing && policy.pricing?.funding_mode === "helpin_hosted") return null;
-  const pricing = aiUsagePricingText(policy.pricing);
+  const pricing = aiUsagePricingText(policy.pricing, { inModelChooser });
   return pricing && pricing !== sharedPricing ? <AISetupHelp label={label ? `${label} usage details` : "Usage details"} description={pricing} /> : null;
 }

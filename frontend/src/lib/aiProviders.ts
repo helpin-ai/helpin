@@ -1,5 +1,5 @@
 import { AI_MODELS } from "@/generated/aiModels";
-import type { AIConnection } from "@/lib/services/aiConnectionService";
+import type { AIConnection, DiscoveredAIModel } from "@/lib/services/aiConnectionService";
 
 export type AIProviderKey =
   | "openai"
@@ -123,9 +123,15 @@ export const connectionStatusMeta: Record<
   disconnected: { label: "Disconnected", tone: "neutral" },
 };
 
+export function connectionDisplayName(connection: AIConnection) {
+  return connection.funding === "managed" && connection.name === connection.provider + " (managed)"
+    ? providerShortLabel(connection.provider)
+    : connection.name;
+}
+
 export function chatGPTAccountLabel(connection: AIConnection) {
-  if (connection.provider !== "openai_chatgpt") return undefined;
-  return connection.account_id ? `ChatGPT account ···· ${connection.account_id.slice(-8)}` : "ChatGPT subscription";
+  if (connection.provider !== "openai_chatgpt" || !connection.account_id) return undefined;
+  return `···· ${connection.account_id.slice(-8)}`;
 }
 
 export function connectionStatusInfo(status: string, verificationError?: string) {
@@ -145,30 +151,31 @@ export type AIModelSuggestionGroup = {
   models: Array<{ selectionModel: string; canonicalModel: string; label: string }>;
 };
 
-const GPT_6_2_ASTRA = { selectionModel: "gpt-6.2-astra", canonicalModel: "gpt-6.2-astra", label: "GPT-6.2 Astra" };
-const GPT_6_2_SOL = { selectionModel: "gpt-6.2-sol", canonicalModel: "gpt-6.2-sol", label: "GPT-6.2 Sol" };
+const LATEST_OPENAI_MODELS = [
+  { selectionModel: "gpt-6.3-astra", canonicalModel: "gpt-6.3-astra", label: "GPT-6.3 Astra" },
+  { selectionModel: "gpt-6.2-sol", canonicalModel: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+];
 
 const CHATGPT_MODELS = [
-  GPT_6_2_ASTRA,
-  GPT_6_2_SOL,
+  ...LATEST_OPENAI_MODELS,
+  { selectionModel: "gpt-6.2-astra", canonicalModel: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
   { selectionModel: "gpt-6.1-terra", canonicalModel: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
   { selectionModel: "gpt-6-luna", canonicalModel: "gpt-6-luna", label: "GPT-6 Luna" },
 ];
 
 // Profile suggestions are independent of Helpin-funded routing and pricing.
-// Verified 2026-11-20 against the provider catalogs:
+// Provider catalogs:
 // https://developers.openai.com/api/docs/models
 // https://platform.claude.com/docs/en/about-claude/models/overview
 // https://openrouter.ai/api/v1/models
 const LATEST_PROVIDER_MODELS: Record<string, AIModelSuggestionGroup["models"]> = {
-  openai: [GPT_6_2_ASTRA, GPT_6_2_SOL],
+  openai: LATEST_OPENAI_MODELS,
   anthropic: [
     { selectionModel: "claude-fable-5-2", canonicalModel: "claude-fable-5-2", label: "Claude Fable 5.2" },
     { selectionModel: "claude-opus-5-5", canonicalModel: "claude-opus-5-5", label: "Claude Opus 5.5" },
   ],
   openrouter: [
-    { selectionModel: "openai/gpt-6.2-astra", canonicalModel: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
-    { selectionModel: "openai/gpt-6.2-sol", canonicalModel: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+    ...LATEST_OPENAI_MODELS.map(model => ({ ...model, selectionModel: `openai/${model.selectionModel}` })),
     { selectionModel: "anthropic/claude-fable-5.2", canonicalModel: "claude-fable-5-2", label: "Claude Fable 5.2" },
     { selectionModel: "anthropic/claude-opus-5.5", canonicalModel: "claude-opus-5-5", label: "Claude Opus 5.5" },
   ],
@@ -180,8 +187,7 @@ const LATEST_PROVIDER_MODELS: Record<string, AIModelSuggestionGroup["models"]> =
  */
 export function modelCatalogFor(provider: string): AIModelSuggestionGroup[] {
   if (provider === "openai_chatgpt") return [{ key: "chatgpt", label: "", description: "", models: CHATGPT_MODELS }];
-  const catalogProvider = provider === "openai_chatgpt" ? "openai" : provider;
-  if (catalogProvider === "openai_compatible") return [];
+  if (provider === "openai_compatible") return [];
   const latest = LATEST_PROVIDER_MODELS[provider] ?? [];
   const latestIds = new Set(latest.map(model => model.selectionModel));
   const catalogGroups = AI_MODELS.tiers
@@ -190,7 +196,7 @@ export function modelCatalogFor(provider: string): AIModelSuggestionGroup[] {
       label: tier.label,
       description: tier.description,
       models: AI_MODELS.models
-        .filter((model) => model.enabled && !('legacy' in model && model.legacy) && model.provider === catalogProvider && model.tier === tier.key && !latestIds.has(model.selection_model))
+        .filter((model) => model.enabled && !('legacy' in model && model.legacy) && model.provider === provider && model.tier === tier.key && !latestIds.has(model.selection_model))
         .map((model) => ({
           selectionModel: model.selection_model,
           canonicalModel: model.canonical_model,
@@ -210,9 +216,18 @@ export function catalogLabel(provider: string, model: string): string | undefine
     if (suggested) return suggested.label;
   }
   const catalogProvider = provider === "openai_chatgpt" ? "openai" : provider;
-  return AI_MODELS.models.find(
-    (entry) => entry.provider === catalogProvider && entry.selection_model === model,
+  const nitro = provider === "openrouter" && model.endsWith(":nitro");
+  const id = nitro ? model.slice(0, -":nitro".length) : model;
+  const label = AI_MODELS.models.find(
+    (entry) => entry.provider === catalogProvider && entry.selection_model === id,
   )?.label;
+  return label && nitro ? `${label} (Nitro)` : label;
+}
+
+/** Some providers return only IDs. Use a known name without changing the saved route. */
+export function discoveredModelLabel(provider: string, model: DiscoveredAIModel) {
+  if (model.name && model.name !== model.id) return model.name;
+  return catalogLabel(provider, model.id) ?? model.id;
 }
 
 export function catalogTier(provider: string, model: string) {

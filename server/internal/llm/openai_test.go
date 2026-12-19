@@ -18,6 +18,7 @@ func TestOpenRouterStrictSchemaTemperatureSupport(t *testing.T) {
 		wantTemperature bool
 	}{
 		{model: "openai/gpt-6.2-sol"},
+		{model: "openai/gpt-6.3-astra", temperature: 0.1},
 		{model: "openai/gpt-6-luna", temperature: 0.1},
 		{model: "deepseek/deepseek-v4.1-flash-1214:nitro", temperature: 0.1, wantTemperature: true},
 	} {
@@ -32,8 +33,8 @@ func TestOpenRouterStrictSchemaTemperatureSupport(t *testing.T) {
 	}
 }
 
-func TestOpenAIProviderBuildChatCompletionBodyOmitsTemperatureForGPT5(t *testing.T) {
-	models := []string{"gpt-5.6-luna", "gpt-5.6-terra"}
+func TestOpenAIProviderBuildChatCompletionBodyOmitsTemperatureForReasoningModels(t *testing.T) {
+	models := []string{"gpt-5.6-luna", "gpt-5.6-terra", "gpt-6.3-astra", "gpt-6.2-sol"}
 	schema := map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,

@@ -164,8 +164,8 @@ func seededAction(seed featureSeed) Action {
 func defaultChatModels() map[string][]string {
 	return map[string][]string{
 		"anthropic":  {"claude-haiku-5-5", "claude-sonnet-4-6", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"},
-		"openai":     {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"},
-		"openrouter": {"openai/gpt-oss-120b", "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash-1017:nitro", aimodel.DeepSeekFlash1214Nitro, "z-ai/glm-5.3-flash:exacto", "deepseek/deepseek-v4-flash-0731", "openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.2-sol", "openai/gpt-6.2-astra"},
+		"openai":     {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"},
+		"openrouter": {"openai/gpt-oss-120b", "deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash-1017", "deepseek/deepseek-v4.1-flash-1017:nitro", aimodel.DeepSeekFlash1214Nitro, "z-ai/glm-5.3-flash:exacto", "deepseek/deepseek-v4-flash-0731", "openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-6.2-sol", "openai/gpt-6.2-astra", "openai/gpt-6.3-astra"},
 	}
 }
 

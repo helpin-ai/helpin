@@ -235,9 +235,8 @@ func (p *OpenAIProvider) buildChatCompletionBody(
 		body["max_completion_tokens"] = maxTokens
 	} else {
 		body["max_tokens"] = maxTokens
-		// Strict OpenRouter requests to Luna and Sol must omit temperature
-		// entirely. Even zero would exclude all compatible endpoints.
-		if modelName != "openai/gpt-6.2-sol" && !(strictSchema && modelName == "openai/gpt-6-luna") {
+		// Even a zero temperature excludes endpoints that don't support it.
+		if modelName != "openai/gpt-6.2-sol" && modelName != "openai/gpt-6.3-astra" && !(strictSchema && modelName == "openai/gpt-6-luna") {
 			body["temperature"] = temperature
 		}
 	}
@@ -319,7 +318,7 @@ func buildOpenAIMessage(message Message) map[string]any {
 
 func (p *OpenAIProvider) usesMaxCompletionTokens(modelName string) bool {
 	model := strings.ToLower(strings.TrimSpace(modelName))
-	return strings.HasPrefix(model, "gpt-5")
+	return strings.HasPrefix(model, "gpt-5") || model == "gpt-6.3-astra" || model == "gpt-6.2-sol"
 }
 
 func (p *OpenAIProvider) CreateEmbeddings(ctx context.Context, req EmbeddingRequest) (*EmbeddingResponse, error) {

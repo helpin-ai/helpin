@@ -67,6 +67,9 @@ func TestAIUsageServiceResolvesCataloguedRouteRegardlessOfTaskNature(t *testing.
 		{TaskNature: "support", Provider: "openai", Model: "gpt-5-mini", Route: "gpt-5-mini"},
 		{TaskNature: "support", Provider: "openai", Model: "gpt-5.6-terra", Route: "gpt-5.6-terra"},
 		{TaskNature: "support", Provider: "openai", Model: "gpt-5.5", Route: "gpt-5.5"},
+		{TaskNature: "custom", Provider: "openai", Model: "gpt-6.3-astra", Route: "gpt-6.3-astra"},
+		{TaskNature: "custom", Provider: "openrouter", Model: "gpt-6.3-astra", Route: "openai/gpt-6.3-astra"},
+		{TaskNature: "custom", Provider: "openrouter", Model: "gpt-6.2-sol", Route: "openai/gpt-6.2-sol"},
 	} {
 		if _, err := service.ResolveMeteringContext(request); err != nil {
 			t.Fatalf("ResolveMeteringContext(%s/%s) error = %v", request.Provider, request.Model, err)
