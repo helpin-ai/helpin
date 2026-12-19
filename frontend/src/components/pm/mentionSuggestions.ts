@@ -1,3 +1,4 @@
+import { isDeactivatedMember } from '@/lib/assignableMembers';
 import type { AssignableMember, WorkspaceTeam } from '@/lib/types';
 import type { Agent } from '@/lib/pmTypes';
 import type { DocsEntitySearchType } from '@/components/docs/entitySearch';
@@ -141,6 +142,7 @@ export function getMentionSuggestions(
   const normalizedQuery = normalizeMentionHandle(query ?? '');
   const items = [
     ...members
+      .filter(member => !isDeactivatedMember(member))
       .map(buildMemberSuggestion)
       .filter((item): item is MentionSuggestionItem => item !== null),
     ...teams

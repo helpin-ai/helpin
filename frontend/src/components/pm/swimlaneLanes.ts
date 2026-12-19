@@ -1,3 +1,4 @@
+import { formatAssignableMemberName } from '@/lib/assignableMembers';
 import type { BoardGridLayout } from '@/stores/pmBoardStore';
 import type { AssignableMember } from '@/lib/types';
 import type { EpicWithStats, Priority, Severity, SprintWithStats, StateType, TaskBoardGridCell, TaskType, WorkflowState } from '@/lib/pmTypes';
@@ -107,7 +108,7 @@ export function buildSwimlanes(
     switch (groupBy) {
       case 'owner':
         l.member = memberById.get(l.key);
-        l.label = l.member?.display_name ?? 'Former member';
+        l.label = l.member ? formatAssignableMemberName(l.member) : 'Former member';
         break;
       case 'priority':
         l.label = PRIORITY_LABELS[l.key as Priority] ?? l.key;

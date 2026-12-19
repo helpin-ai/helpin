@@ -108,41 +108,6 @@ func applyTaskStringFilter(q *gorm.DB, column string, value *string) *gorm.DB {
 	return q.Where(column+" IN ?", values)
 }
 
-// TaskOwnerUnassigned is the owner filter value for tasks without owners.
-const TaskOwnerUnassigned = "unassigned"
-
-func applyTaskOwnerMemberIDsFilter(q *gorm.DB, memberIDs []string) *gorm.DB {
-	if len(memberIDs) == 0 {
-		return q
-	}
-	ids := make([]string, 0, len(memberIDs))
-	unassigned := false
-	for _, id := range memberIDs {
-		if id == TaskOwnerUnassigned {
-			unassigned = true
-			continue
-		}
-		ids = append(ids, id)
-	}
-	ownerExists := `EXISTS (
-		SELECT 1
-		FROM pm_task_owners po
-		JOIN workspace_members wm ON wm.user_id = po.user_id
-		WHERE po.task_id = pm_tasks.id
-		  AND wm.workspace_id = pm_tasks.workspace_id
-		  AND wm.id IN ?
-	)`
-	noOwner := `NOT EXISTS (SELECT 1 FROM pm_task_owners po WHERE po.task_id = pm_tasks.id)`
-	switch {
-	case unassigned && len(ids) > 0:
-		return q.Where("("+ownerExists+" OR "+noOwner+")", ids)
-	case unassigned:
-		return q.Where(noOwner)
-	default:
-		return q.Where(ownerExists, ids)
-	}
-}
-
 // applyTaskStateTypeFilter keeps tasks whose workflow state has one of the
 // comma-separated state types.
 func applyTaskStateTypeFilter(q *gorm.DB, value *string) *gorm.DB {

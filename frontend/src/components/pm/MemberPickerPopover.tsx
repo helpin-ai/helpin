@@ -21,9 +21,12 @@ import {
 } from '@/components/ui/tooltip';
 import { UserAvatar } from '@/components/pm/UserAvatar';
 import {
+  findAssignableMember,
+  isDeactivatedMember,
   formatAssignableMemberName,
   matchesAssignableMemberValue,
 } from '@/lib/assignableMembers';
+import { Cancel01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import type { AssignableMember } from '@/lib/types';
 
@@ -58,6 +61,7 @@ interface MultiMemberPickerPopoverProps extends BaseMemberPickerProps {
   onChange: (memberIds: string[]) => void;
   /** IDs that appear on some but not all items in the selection (rendered italic + muted). */
   partialIds?: string[];
+  allowRemoveUnavailable?: boolean;
 }
 
 const DEFAULT_TRIGGER_CLASSNAME =
@@ -91,7 +95,45 @@ function getSelectableMembers(members: AssignableMember[]) {
   return members.filter((member) => member.status === 'active');
 }
 
+function UnavailableOwners({ values, members, onRemove, getMemberValue }: {
+  values: string[];
+  members: AssignableMember[];
+  onRemove: (value: string) => void;
+  getMemberValue: MemberValueGetter;
+}) {
+  const owners = values.map(value => ({
+    value,
+    member: findAssignableMember(members, value, getMemberValue),
+  })).filter(({ member }) => member?.status !== 'active');
+  if (!owners.length) return null;
+
+  // Separate buttons keep Enter in the search field from removing an owner.
+  return (
+    <div className="max-h-32 shrink-0 overflow-y-auto border-b border-border/60 p-1">
+      {owners.map(({ value, member }) => {
+        const name = member?.display_name || member?.email || 'Unknown owner';
+        return (
+          <div key={value} className="flex items-center gap-2 rounded-md py-1 pl-2 pr-1 text-ui text-muted-foreground">
+            <UserAvatar name={name} avatarUrl={member?.avatar_url} avatarStyle={member?.avatar_style}
+              avatarSeed={member?.avatar_seed} avatarBackgroundMode={member?.avatar_background_mode}
+              avatarBackgroundColor={member?.avatar_background_color} className="h-5 w-5 grayscale" fallbackClassName="text-[8px]" />
+            <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+            <span className="text-xs">{isDeactivatedMember(member) ? 'Deactivated' : 'Unavailable'}</span>
+            <button type="button" aria-label={`Remove ${name}`} title="Remove from task"
+              className="inline-flex size-6 items-center justify-center rounded-md hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              onKeyDown={event => event.stopPropagation()}
+              onClick={() => onRemove(value)}>
+              <Cancel01Icon className="size-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function MemberList({
+  header,
   members,
   selectedValues,
   partialValues,
@@ -101,6 +143,7 @@ function MemberList({
   getMemberValue,
   getDisabledReason,
 }: {
+  header?: ReactNode;
   members: AssignableMember[];
   selectedValues: string[];
   partialValues?: string[];
@@ -111,7 +154,7 @@ function MemberList({
   getDisabledReason?: (member: AssignableMember) => string | null | undefined;
 }) {
   return (
-    <QuietDropdownOptions searchPlaceholder="Search members...">
+    <QuietDropdownOptions header={header} searchPlaceholder="Search members...">
       <QuietDropdownEmpty className="py-3 text-center text-ui text-muted-foreground">
         No members found
       </QuietDropdownEmpty>
@@ -295,6 +338,7 @@ export function MultiMemberPickerPopover({
   disabled = false,
   lazyMount = false,
   partialIds,
+  allowRemoveUnavailable = false,
 }: MultiMemberPickerPopoverProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const isOpen = open ?? uncontrolledOpen;
@@ -307,10 +351,11 @@ export function MultiMemberPickerPopover({
   );
 
   const handleToggle = (selectedValue: string) => {
-    const nextValues = values.includes(selectedValue)
-      ? values.filter((value) => value !== selectedValue)
-      : [...values, selectedValue];
-    onChange(nextValues);
+    const member = findAssignableMember(members, selectedValue, getMemberValue);
+    const remaining = values.filter(value => member
+      ? !matchesAssignableMemberValue(member, value, getMemberValue)
+      : value !== selectedValue);
+    onChange(remaining.length < values.length ? remaining : [...values, selectedValue]);
   };
 
   const trigger = (
@@ -353,12 +398,15 @@ export function MultiMemberPickerPopover({
       </TooltipWrappedTrigger>
       {!disabled ? (
         <PMDropdownContent
-          className={cn('z-[60] w-[240px] p-0', contentClassName)}
+          className={cn('z-[60] w-[240px] p-0', allowRemoveUnavailable && 'w-72', contentClassName)}
           align={align}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
         >
           <MemberList
+            header={allowRemoveUnavailable && (
+              <UnavailableOwners values={values} members={members} getMemberValue={getMemberValue} onRemove={handleToggle} />
+            )}
             members={selectableMembers}
             selectedValues={values}
             partialValues={partialIds}

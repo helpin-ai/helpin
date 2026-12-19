@@ -47,6 +47,33 @@ const members: AssignableMember[] = [
 ]
 
 describe('MemberPickerPopover', () => {
+  it('keeps deactivated owners removable without offering them for assignment', () => {
+    const onChange = vi.fn()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const directory: AssignableMember[] = [
+      ...members, { ...members[0], id: 'old', user_id: 'old-user', display_name: 'Kim Guest', status: 'revoked' },
+    ]
+    act(() => root.render(
+      <MemberPickerModule.MultiMemberPickerPopover allowRemoveUnavailable open
+        values={['old', 'user-1']} members={directory} onChange={onChange}
+        renderTrigger={() => <span>Owners</span>} />,
+    ))
+    const click = (selector: string) => act(() => document.querySelector<HTMLElement>(selector)!.click())
+    expect(document.body.textContent).toContain('Deactivated')
+    expect(document.querySelector('[cmdk-item][data-value="old"]')).toBeNull()
+    click('[cmdk-item][data-value="member-3"]')
+    expect(onChange).toHaveBeenLastCalledWith(['old', 'user-1', 'member-3'])
+    click('[cmdk-item][data-value="member-1"]')
+    expect(onChange).toHaveBeenLastCalledWith(['old'])
+    click('[aria-label="Remove Kim Guest"]')
+    expect(onChange).toHaveBeenLastCalledWith(['user-1'])
+    act(() => root.unmount())
+    container.remove()
+  })
+
+
   it('shows active members with avatars and hides pending invites in the single-select picker', () => {
     const handleChange = vi.fn()
     const container = document.createElement('div')

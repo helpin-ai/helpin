@@ -69,7 +69,7 @@ export const SprintPlanningBacklogPanel = memo(function SprintPlanningBacklogPan
   const ownerOptions = useMemo(() => {
     const members = [...ownerByMemberId.values()];
     return members
-      .filter((member, index, arr) => arr.findIndex((candidate) => candidate.id === member.id) === index)
+      .filter((member, index, arr) => member.status === 'active' && arr.findIndex((candidate) => candidate.id === member.id) === index)
       .sort((a, b) => a.display_name.localeCompare(b.display_name));
   }, [ownerByMemberId]);
 

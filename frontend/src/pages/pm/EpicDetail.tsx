@@ -375,10 +375,10 @@ export function EpicDetailPage() {
   }, [beginDescriptionEditing, canEdit, resetDescriptionDrag]);
 
   const { teams, findTeamName } = useAccessibleTeams(workspaceId ?? '');
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { members: assignableMembers, directory: taskMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const assignableMemberNames = useMemo(
-    () => buildAssignableMemberNameMap(assignableMembers),
-    [assignableMembers],
+    () => buildAssignableMemberNameMap(taskMembers),
+    [taskMembers],
   );
   const mentionTeams = useMemo(
     () => filterMentionTeams(teams, form?.team_id ? [form.team_id] : []),
@@ -1015,7 +1015,7 @@ export function EpicDetailPage() {
 
           {/* Task ownership distribution */}
           <div className="mt-6">
-            <TaskOwnerDistribution tasks={tasks} members={assignableMembers} />
+            <TaskOwnerDistribution tasks={tasks} members={taskMembers} />
           </div>
 
           <Separator className="my-6" />
@@ -1061,7 +1061,7 @@ export function EpicDetailPage() {
                   workflow={workflow}
                   workflows={workflows}
                   teams={teams}
-                  assignableMembers={assignableMembers}
+                  assignableMembers={taskMembers}
                   epics={allEpics}
                   sprints={allSprints}
                   teamId={epic.epic.team_id ?? null}

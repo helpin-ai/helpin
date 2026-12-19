@@ -354,7 +354,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
   const currentMemberId = access?.membership?.id;
   const { teams, findTeamName, userMemberships } = useAccessibleTeams(workspaceId);
   const teamLabel = findTeamName(teamId);
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { directory: assignableMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const listFieldVis = useTeamFieldVisibilityForTeam(workspaceId, teamId);
   const ownerNameMap = useMemo(() => buildAssignableMemberNameMap(assignableMembers), [assignableMembers]);
   const showEmptyColumns = useBoardDisplayStore((s) => s.showEmptyColumns);
@@ -766,6 +766,12 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
           clearDragPreview();
           return;
         }
+        if (gridLayout.groupBy === 'owner' && target.lane && target.lane !== fromLane &&
+            !assignableMembers.some(member => member.id === target.lane && member.status === 'active')) {
+          clearDragPreview();
+          toast.error('Choose an active owner');
+          return;
+        }
         const fromStateId = findGridTask(gridCells, fromLane, dragged.taskId)?.workflow_state_id;
         await commitDropBeforeClearingPreview({
           commit: async () => {
@@ -880,7 +886,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
         });
       }
     },
-    [columns, gridCells, gridLayout, columnsMode, moveTask, moveGridTask, workspaceId, clearDragPreview, dragManager, notifyAgentAutoRunStateChange],
+    [columns, gridCells, gridLayout, assignableMembers, columnsMode, moveTask, moveGridTask, workspaceId, clearDragPreview, dragManager, notifyAgentAutoRunStateChange],
   );
 
   const handleCreate = useCallback(

@@ -373,7 +373,12 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
     }
 
     // Invalidate TanStack Query cache for the affected entity
-    if (event.entity === 'task') {
+    if (event.entity === 'workspace_member') {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.members(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.assignableMembers(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: ['pm', workspaceId] })
+      scheduleRefresh()
+    } else if (event.entity === 'task') {
       queryClient.invalidateQueries({ queryKey: queryKeys.pm.task(workspaceId, event.entity_id) })
       queryClient.invalidateQueries({ queryKey: ['pm', workspaceId, 'tasks'] })
       queryClient.invalidateQueries({ queryKey: queryKeys.pm.sprintPlanning(workspaceId) })

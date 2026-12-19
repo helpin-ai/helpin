@@ -640,10 +640,10 @@ function TaskDetailPanelBody({
   const [allLabels, setAllLabels] = useState<Label[]>([]);
   const [relationshipComposerOpen, setRelationshipComposerOpen] = useState(false);
   const { teams } = useAccessibleTeams(workspaceId);
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { members: assignableMembers, directory: taskMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const memberNameMap = useMemo(
-    () => buildAssignableMemberNameMap(assignableMembers),
-    [assignableMembers],
+    () => buildAssignableMemberNameMap(taskMembers),
+    [taskMembers],
   );
   const teamSprintsEnabled = useMemo(() => teams.find((t) => t.id === form.team_id)?.sprints_enabled !== false, [teams, form.team_id]);
   const mentionTeams = useMemo(
@@ -1597,9 +1597,9 @@ function TaskDetailPanelBody({
 
             {/* Owner */}
             <MetadataRow icon={UserIcon} label="Owners">
-              <MultiMemberPickerPopover
+              <MultiMemberPickerPopover allowRemoveUnavailable
                 values={form.owner_member_ids}
-                members={assignableMembers}
+                members={taskMembers}
                 onChange={(nextOwnerIds) => {
                   updateField('owner_member_ids', nextOwnerIds, { owner_member_ids: nextOwnerIds });
                 }}
@@ -1610,7 +1610,7 @@ function TaskDetailPanelBody({
                         <OwnerAvatarStack
                           memberIds={form.owner_member_ids}
                           nameMap={memberNameMap}
-                          members={assignableMembers}
+                          members={taskMembers}
                           size="sm"
                           max={3}
                           singleAvatarClassName="h-4 w-4"
@@ -1636,7 +1636,7 @@ function TaskDetailPanelBody({
                   updateField('requester_member_id', val, { requester_member_id: val });
                 }}
                 renderTrigger={() => {
-                  const selectedMember = findAssignableMember(assignableMembers, form.requester_member_id);
+                  const selectedMember = findAssignableMember(taskMembers, form.requester_member_id);
                   return (
                     <>
                       {selectedMember ? (

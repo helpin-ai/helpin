@@ -1702,6 +1702,7 @@ func main() {
 	workspaceService := service.NewWorkspaceService(workspaceRepo, pmAttachmentRepo, s3Client, compositeDefaults)
 	workspaceService.SetEmailVerificationRequired(cfg.EmailVerificationRequired)
 	workspaceService.SetSubscriptionGrantRevoker(aiConnectionService)
+	workspaceService.SetTaskService(pmTaskService)
 	workspaceService.SetProductAnalyticsService(productAnalytics)
 	workspaceService.SetWebsiteDefaultsApplier(supportInboxService)
 	workspaceService.SetOrganizationRoles(orgRepo)

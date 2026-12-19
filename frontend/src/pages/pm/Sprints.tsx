@@ -341,7 +341,7 @@ export function SprintsPage({ teamId }: SprintsPageProps) {
   const { data: access } = useWorkspaceAccess(workspaceId);
   const { canEdit, isAdmin, isTeamManager, teamMemberships } = usePermissions(access);
   const { teams } = useAccessibleTeams(workspaceId);
-  const { members } = useAssignableWorkspaceMembers(workspaceId);
+  const { directory: members } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const [backlogOpen, setBacklogOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<SprintStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');

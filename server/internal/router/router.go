@@ -953,6 +953,10 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Patch("/me/support-task-preferences", h.Workspace.UpdateSupportTaskPreferences)
 				r.Get("/members", h.Workspace.ListMembers)
 				r.Get("/members/presence", h.Workspace.ListMemberPresence)
+				r.With(requirePerm(authorization.PermWorkspaceRead)).Get("/members/deactivated", h.Workspace.ListDeactivatedMembers)
+				handoff := r.With(requirePerm(authorization.PermWorkspaceMembersManage), requireModule(model.ModulePM), requirePerm(authorization.PermPMEdit))
+				handoff.Get("/members/{memberId}/task-impact", h.Workspace.MemberTaskImpact)
+				handoff.Post("/members/{memberId}/offboard", h.Workspace.OffboardMember)
 				r.Get("/assignable-members", h.Workspace.ListAssignableMembers)
 				r.Get("/key-history", h.Workspace.GetKeyHistory)
 				if h.Setup != nil {

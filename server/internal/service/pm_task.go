@@ -398,13 +398,7 @@ func (s *PMTaskService) create(ctx context.Context, req model.CreateTaskRequest,
 	if err := validateSprintScope(ctx, s.sprintRepo, req.WorkspaceID, newTask.SprintID, newTask.TeamID); err != nil {
 		return nil, err
 	}
-	// Resolve and validate every referenced row before opening the mutation
-	// transaction. This prevents a late invalid owner/label/checklist assignee
-	// from leaving behind a partially-created task.
-	ownerIDs, err := s.resolveOwnerUserIDs(ctx, req.WorkspaceID, req.OwnerMemberIDs, req.OwnerIDs)
-	if err != nil {
-		return nil, err
-	}
+	var ownerIDs []string
 	labelIDs := dedupeIDs(req.LabelIDs)
 	if err := validateLabelScope(ctx, s.labelRepo, req.WorkspaceID, labelIDs, allowedTeamIDs(req.TeamID)); err != nil {
 		return nil, err
@@ -413,7 +407,6 @@ func (s *PMTaskService) create(ctx context.Context, req model.CreateTaskRequest,
 	if newTask.RequesterID != nil {
 		followerIDs = append(followerIDs, *newTask.RequesterID)
 	}
-	followerIDs = dedupeIDs(append(followerIDs, ownerIDs...))
 	checklistItems := make([]model.PMChecklistItem, 0, len(req.ChecklistItems))
 	for i, ci := range req.ChecklistItems {
 		text := strings.TrimSpace(ci.Text)
@@ -437,6 +430,15 @@ func (s *PMTaskService) create(ctx context.Context, req model.CreateTaskRequest,
 	}
 
 	if err := s.taskRepo.WithMutationTransaction(ctx, func(tasks *repository.PMTaskRepository, checklist *repository.PMChecklistItemRepository) error {
+		refs := ownerReferences(req.OwnerMemberIDs, req.OwnerIDs)
+		members, err := tasks.OwnerMembers(ctx, req.WorkspaceID, refs)
+		if err != nil {
+			return err
+		}
+		ownerIDs, err = resolveTaskOwners(members, refs, nil)
+		if err != nil {
+			return err
+		}
 		if supportReview != nil {
 			if err := tasks.RequireSupportEvidence(ctx, req.WorkspaceID, supportReview.conversationID, supportReview.validate); err != nil {
 				return err
@@ -445,10 +447,10 @@ func (s *PMTaskService) create(ctx context.Context, req model.CreateTaskRequest,
 		if err := tasks.CreateWithPosition(ctx, newTask, req.Position); err != nil {
 			return err
 		}
-		if err := tasks.ReplaceOwners(ctx, newTask.ID, ownerIDs); err != nil {
+		if err := tasks.ReplaceFollowers(ctx, newTask.ID, dedupeIDs(followerIDs)); err != nil {
 			return err
 		}
-		if err := tasks.ReplaceFollowers(ctx, newTask.ID, followerIDs); err != nil {
+		if err := applyTaskOwnerChanges(ctx, tasks, newTask, actorID, nil, ownerIDs); err != nil {
 			return err
 		}
 		if err := tasks.ReplaceLabels(ctx, newTask.ID, labelIDs); err != nil {
@@ -985,12 +987,15 @@ func (s *PMTaskService) applyTemplateDefaultsToCreateRequest(ctx context.Context
 		}
 		req.LabelIDs = labelIDs
 	}
-	if len(req.OwnerMemberIDs) == 0 {
+	if req.OwnerMemberIDs == nil && req.OwnerIDs == nil {
 		ownerMemberIDs, err := parseTaskTemplateOwnerMemberIDs(tmpl)
 		if err != nil {
 			return err
 		}
-		req.OwnerMemberIDs = ownerMemberIDs
+		req.OwnerMemberIDs, err = s.inheritedOwnerIDs(ctx, req.WorkspaceID, ownerMemberIDs)
+		if err != nil {
+			return err
+		}
 	}
 	if len(req.ChecklistItems) == 0 {
 		checklistItems, err := parseTaskTemplateChecklistItems(tmpl.ChecklistItems)
@@ -1123,6 +1128,10 @@ func (s *PMTaskService) Duplicate(ctx context.Context, taskID, actorID string) (
 	if strings.TrimSpace(source.Name) == "" {
 		duplicateName = "Untitled task (copy)"
 	}
+	owners, err := s.inheritedOwnerIDs(ctx, source.WorkspaceID, source.OwnerMemberIDs)
+	if err != nil {
+		return nil, err
+	}
 	duplicate, err := s.Create(ctx, model.CreateTaskRequest{
 		WorkspaceID:       source.WorkspaceID,
 		Name:              duplicateName,
@@ -1133,7 +1142,7 @@ func (s *PMTaskService) Duplicate(ctx context.Context, taskID, actorID string) (
 		EpicID:            source.EpicID,
 		SprintID:          source.SprintID,
 		TeamID:            source.TeamID,
-		OwnerMemberIDs:    dedupeIDs(source.OwnerMemberIDs),
+		OwnerMemberIDs:    owners,
 		RequesterID:       source.RequesterID,
 		RequesterMemberID: source.RequesterMemberID,
 		Estimate:          source.Estimate,
@@ -1513,16 +1522,6 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 	var nextOwnerIDs []string
 	var previousOwnerIDs []string
 	ownerChangeRequested := req.OwnerMemberIDs != nil || req.OwnerIDs != nil
-	if req.OwnerMemberIDs != nil || req.OwnerIDs != nil {
-		nextOwnerIDs, err = s.resolveOwnerUserIDs(ctx, current.WorkspaceID, req.OwnerMemberIDs, req.OwnerIDs)
-		if err != nil {
-			return nil, err
-		}
-		previousOwnerIDs, err = s.taskRepo.ListOwnerUserIDs(ctx, current.ID)
-		if err != nil {
-			return nil, err
-		}
-	}
 	var followers []string
 	if req.FollowerIDs != nil {
 		followers = dedupeIDs(req.FollowerIDs)
@@ -1539,6 +1538,12 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 		}
 	}
 	if err := s.taskRepo.WithMutationTransaction(ctx, func(tasks *repository.PMTaskRepository, _ *repository.PMChecklistItemRepository) error {
+		// Lock memberships before tasks, matching the order used during handoff.
+		refs := ownerReferences(req.OwnerMemberIDs, req.OwnerIDs)
+		members, err := tasks.OwnerMembers(ctx, current.WorkspaceID, refs)
+		if err != nil {
+			return err
+		}
 		if req.ExpectedUpdatedAt != nil {
 			if err := tasks.RequireRevision(ctx, current.ID, *req.ExpectedUpdatedAt); err != nil {
 				return err
@@ -1548,13 +1553,18 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 			return err
 		}
 		if ownerChangeRequested {
-			if err := tasks.ReplaceOwners(ctx, current.ID, nextOwnerIDs); err != nil {
+			// The task row is locked by Update. Compare against the persisted owners
+			// here so a stale picker cannot resurrect a removed assignment.
+			previousOwnerIDs, err = tasks.ListOwnerUserIDs(ctx, current.ID)
+			if err != nil {
 				return err
 			}
-			for _, ownerID := range nextOwnerIDs {
-				if err := tasks.AddFollower(ctx, current.ID, ownerID); err != nil {
-					return err
-				}
+			nextOwnerIDs, err = resolveTaskOwners(members, refs, previousOwnerIDs)
+			if err != nil {
+				return err
+			}
+			if err := applyTaskOwnerChanges(ctx, tasks, current, actorID, previousOwnerIDs, nextOwnerIDs); err != nil {
+				return err
 			}
 		}
 		if req.FollowerIDs != nil {
@@ -1590,33 +1600,12 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 	var addedOwnerIDs []string
 	if ownerChangeRequested {
 		previousSet := stringSet(previousOwnerIDs)
-		nextSet := stringSet(nextOwnerIDs)
 		for _, ownerID := range nextOwnerIDs {
 			if _, existed := previousSet[ownerID]; existed {
 				continue
 			}
 			addedOwnerIDs = append(addedOwnerIDs, ownerID)
-			if err := s.activityService.Log(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), "owner_added", stringPtr("owner"), nil, &ownerID, nil); err != nil {
-				s.logger.ErrorContext(ctx, "failed to log activity for task owner add", "error", err, "task_id", current.ID)
-			}
-			if s.followerService != nil {
-				if err := s.followerService.Follow(ctx, ownerID, "task", current.ID, current.WorkspaceID, "assigned"); err != nil {
-					s.logger.ErrorContext(ctx, "failed to auto-follow task for assigned owner", "error", err, "task_id", current.ID, "user_id", ownerID)
-				}
-			}
-			if s.notificationService != nil {
-				if err := s.notificationService.Emit(ctx, model.NotificationEventInput{WorkspaceID: current.WorkspaceID, ActorID: actorID, EventType: "task.assigned", EntityType: "task", EntityID: current.ID, Title: "assigned you to " + current.Name, Category: "assignment", Priority: "normal", TeamID: derefString(current.TeamID), ExplicitRecipients: []string{ownerID}}); err != nil {
-					s.logger.ErrorContext(ctx, "failed to emit notification for task assignment", "error", err, "task_id", current.ID, "user_id", ownerID)
-				}
-			}
-		}
-		for _, ownerID := range previousOwnerIDs {
-			if _, retained := nextSet[ownerID]; retained {
-				continue
-			}
-			if err := s.activityService.Log(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), "owner_removed", stringPtr("owner"), &ownerID, nil, nil); err != nil {
-				s.logger.ErrorContext(ctx, "failed to log activity for task owner remove", "error", err, "task_id", current.ID)
-			}
+			s.notifyAddedOwner(ctx, current, actorID, ownerID)
 		}
 	}
 	s.dispatchAssignmentRun(ctx, current.WorkspaceID, current.ID, newlyAssignedAgentID, actorID)
@@ -2055,82 +2044,12 @@ func (s *PMTaskService) Reorder(ctx context.Context, id string, req model.Reorde
 
 // AddOwner adds an owner and auto-follows them.
 func (s *PMTaskService) AddOwner(ctx context.Context, taskID, userID, actorID string) error {
-	current, err := s.taskRepo.GetRawByID(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	if current == nil {
-		return errCommandNotFound("task")
-	}
-	if err := s.requireCanEdit(ctx, current.WorkspaceID, actorID); err != nil {
-		return err
-	}
-	if userID == "" {
-		return errCommandInput("user_id is required")
-	}
-	added, err := s.taskRepo.AddOwner(ctx, taskID, userID)
-	if err != nil {
-		return err
-	}
-	if err := s.taskRepo.AddFollower(ctx, taskID, userID); err != nil {
-		return err
-	}
-	if err := s.activityService.Log(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), "owner_added", stringPtr("owner"), nil, &userID, nil); err != nil {
-		s.logger.ErrorContext(ctx, "failed to log activity for task owner add", "error", err, "task_id", taskID)
-	}
-	s.wsPublisher.Publish(websocket.Event{Action: "updated", Entity: "task", EntityID: taskID, WorkspaceID: current.WorkspaceID, ActorID: actorID, TaskKey: model.FormatTaskKey(s.getWorkspaceKey(ctx, current.WorkspaceID), current.DisplayID)})
-
-	// Auto-follow and notify the assigned user.
-	if s.followerService != nil {
-		if err := s.followerService.Follow(ctx, userID, "task", taskID, current.WorkspaceID, "assigned"); err != nil {
-			s.logger.ErrorContext(ctx, "failed to auto-follow task for assigned owner", "error", err, "task_id", taskID, "user_id", userID)
-		}
-	}
-	if added && s.notificationService != nil {
-		if err := s.notificationService.Emit(ctx, model.NotificationEventInput{
-			WorkspaceID:        current.WorkspaceID,
-			ActorID:            actorID,
-			EventType:          "task.assigned",
-			EntityType:         "task",
-			EntityID:           taskID,
-			Title:              "assigned you to " + current.Name,
-			Category:           "assignment",
-			Priority:           "normal",
-			TeamID:             derefString(current.TeamID),
-			ExplicitRecipients: []string{userID},
-			EntitySnapshot: model.JSONB{
-				"title":      current.Name,
-				"display_id": model.FormatTaskKey(s.getWorkspaceKey(ctx, current.WorkspaceID), current.DisplayID),
-				"type":       current.TaskType,
-			},
-		}); err != nil {
-			s.logger.ErrorContext(ctx, "failed to emit notification for task assignment", "error", err, "task_id", taskID, "user_id", userID)
-		}
-	}
-
-	return nil
+	return s.changeOwner(ctx, taskID, userID, actorID, true)
 }
 
 // RemoveOwner removes an owner.
 func (s *PMTaskService) RemoveOwner(ctx context.Context, taskID, userID, actorID string) error {
-	current, err := s.taskRepo.GetRawByID(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	if current == nil {
-		return errCommandNotFound("task")
-	}
-	if err := s.requireCanEdit(ctx, current.WorkspaceID, actorID); err != nil {
-		return err
-	}
-	if err := s.taskRepo.RemoveOwner(ctx, taskID, userID); err != nil {
-		return err
-	}
-	if err := s.activityService.Log(ctx, current.WorkspaceID, "task", current.ID, optionalActor(actorID), "owner_removed", stringPtr("owner"), &userID, nil, nil); err != nil {
-		s.logger.ErrorContext(ctx, "failed to log activity for task owner remove", "error", err, "task_id", taskID)
-	}
-	s.wsPublisher.Publish(websocket.Event{Action: "updated", Entity: "task", EntityID: taskID, WorkspaceID: current.WorkspaceID, ActorID: actorID, TaskKey: model.FormatTaskKey(s.getWorkspaceKey(ctx, current.WorkspaceID), current.DisplayID)})
-	return nil
+	return s.changeOwner(ctx, taskID, userID, actorID, false)
 }
 
 // AddFollower adds a follower.
@@ -2444,24 +2363,6 @@ func isIgnorableAutoRequesterResolutionError(err error) bool {
 	default:
 		return false
 	}
-}
-
-func (s *PMTaskService) resolveOwnerUserIDs(ctx context.Context, workspaceID string, ownerMemberIDs, ownerIDs []string) ([]string, error) {
-	members, err := resolveWorkspaceMemberReferences(ctx, s.workspaceRepo, workspaceID, ownerMemberIDs, ownerIDs)
-	if err != nil {
-		return nil, err
-	}
-	userIDs := make([]string, 0, len(members))
-	for _, member := range members {
-		if member == nil {
-			continue
-		}
-		if member.UserID == nil || strings.TrimSpace(*member.UserID) == "" {
-			return nil, fmt.Errorf("workspace member %s does not have an active user", member.ID)
-		}
-		userIDs = append(userIDs, *member.UserID)
-	}
-	return dedupeIDs(userIDs), nil
 }
 
 func stringSet(values []string) map[string]struct{} {

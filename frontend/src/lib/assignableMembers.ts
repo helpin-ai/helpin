@@ -2,8 +2,13 @@ import type { AssignableMember } from './types';
 
 type AssignableMemberValueGetter = (member: AssignableMember) => string;
 
+export function isDeactivatedMember(member?: AssignableMember) {
+  return member?.status === 'revoked' || member?.status === 'inactive';
+}
+
 export function formatAssignableMemberName(member: AssignableMember): string {
   const displayName = member.display_name?.trim() || member.email;
+  if (isDeactivatedMember(member)) return `${displayName} (Deactivated)`;
   if (member.status !== 'pending') {
     return displayName;
   }
