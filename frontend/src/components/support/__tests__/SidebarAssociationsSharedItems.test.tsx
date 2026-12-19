@@ -17,6 +17,7 @@ vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn(), useLocati
 vi.mock('@/hooks/queries', () => ({
   useConversationAssociations: () => ({ isLoading: false, data: { tasks: [], crm_records: [] } }),
   useCreatePMAssociation: () => ({ mutateAsync: vi.fn() }),
+  useDeletePMAssociation: () => ({ mutate: vi.fn() }),
   useWorkflows: () => ({ data: [] }),
   useWorkspaceAccess: () => ({ data: { modules: [] } }),
 }));

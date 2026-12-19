@@ -1859,6 +1859,7 @@ function TaskDetailPanelBody({
 
           <div id="task-related-section" className="-mx-4 mt-4 divide-y divide-border/50 border-t border-border/60">
             <TaskRelationshipsSection
+              canEdit={canEdit}
               workspaceId={workspaceId}
               taskId={taskDetail.task.id}
               taskName={taskDetail.task.name}
@@ -1882,6 +1883,7 @@ function TaskDetailPanelBody({
             />
 
             <AssociationsPanel
+              canEdit={canEdit}
               objectType="task"
               objectId={taskDetail.task.id}
               workspaceId={workspaceId}
@@ -1902,6 +1904,7 @@ function TaskDetailPanelBody({
             />
 
             <ExternalLinks
+              canEdit={canEdit}
               workspaceId={workspaceId}
               entityType="task"
               entityId={taskDetail.task.id}
@@ -1909,6 +1912,7 @@ function TaskDetailPanelBody({
             />
 
             <AssociationsPanel
+              canEdit={canEdit}
               objectType="task"
               objectId={taskDetail.task.id}
               workspaceId={workspaceId}
@@ -1917,6 +1921,7 @@ function TaskDetailPanelBody({
             />
 
             <AssociationsPanel
+              canEdit={canEdit}
               objectType="task"
               objectId={taskDetail.task.id}
               workspaceId={workspaceId}

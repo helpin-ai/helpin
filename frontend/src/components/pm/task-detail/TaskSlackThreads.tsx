@@ -1,14 +1,15 @@
 import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput, quietRelatedItemTitleClassName } from '@/components/design-system/quiet'
+import { QuietPrimaryAction, QuietTextAction, QuietUnderlineInput, quietRelatedItemTitleClassName } from '@/components/design-system/quiet'
 import { SlackSourceLabel, slackMessageOrigin } from '@/components/support/SlackMessageSource'
 import { CollapsibleSection } from '@/components/ui/collapsible-section'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { RowActionArea, RowActionMenu } from '@/components/ui/row-actions'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import { useTaskSlackThreads } from '@/hooks/queries/useTaskSlackThreads'
-import { ArrowUpRight01Icon, MoreHorizontalIcon, SlackIcon } from '@/lib/icons'
+import { ArrowUpRight01Icon, SlackIcon } from '@/lib/icons'
 import { slackService, type SlackSyncMode, type SlackTaskThread } from '@/lib/services/slackService'
 import { slackChannelLabel } from '@/lib/supportChannels'
 
@@ -96,22 +97,11 @@ export function TaskSlackThreads({ workspaceId, taskId, currentUserId, canEdit, 
               </>
             )
             return (
-              <li key={thread.id} className="flex min-w-0 items-center">
-                {slackUrl || discussion ? (
-                  <QuickTooltip label={action}>
-                    <a className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 pr-1.5 hover:bg-quiet-hover focus-visible:outline-2 focus-visible:outline-quiet-field"
-                      href={slackUrl ?? discussion} target={slackUrl ? '_blank' : undefined} rel={slackUrl ? 'noopener noreferrer' : undefined}
-                      aria-label={`${action} · ${label}`} onClick={slackUrl ? undefined : openDiscussion}>
-                      {row}
-                    </a>
-                  </QuickTooltip>
-                ) : <span className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pr-1.5">{row}</span>}
-                {(canEdit || showDiscussion) && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <QuietIconAction aria-label={`Manage ${name} thread`} className="size-6 shrink-0"><MoreHorizontalIcon /></QuietIconAction>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
+              <li key={thread.id}>
+                <RowActionArea
+                  className="rounded-md hover:bg-quiet-hover has-[:focus-visible]:bg-quiet-hover"
+                  actions={(canEdit || showDiscussion) && (
+                    <RowActionMenu label={`Manage ${name} thread`}>
                       {showDiscussion && (
                         <DropdownMenuItem asChild>
                           <a href={discussion} onClick={openDiscussion}>
@@ -128,9 +118,19 @@ export function TaskSlackThreads({ workspaceId, taskId, currentUserId, canEdit, 
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onSelect={() => setEditor({ kind: 'disconnect', thread })}>Disconnect thread</DropdownMenuItem>
                       </>}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
+                    </RowActionMenu>
+                  )}
+                >
+                  {slackUrl || discussion ? (
+                    <QuickTooltip label={action}>
+                      <a className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-2 pr-1.5 focus-visible:outline-2 focus-visible:outline-quiet-field"
+                        href={slackUrl ?? discussion} target={slackUrl ? '_blank' : undefined} rel={slackUrl ? 'noopener noreferrer' : undefined}
+                        aria-label={`${action} · ${label}`} onClick={slackUrl ? undefined : openDiscussion}>
+                        {row}
+                      </a>
+                    </QuickTooltip>
+                  ) : <span className="flex min-w-0 flex-1 items-center gap-1.5 py-2 pr-1.5">{row}</span>}
+                </RowActionArea>
               </li>
             )
           })}

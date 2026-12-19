@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight01Icon, LinkSquare01Icon, Link01Icon, PlusSignIcon, Delete01Icon, Cancel01Icon } from '@/lib/icons';
+import { toast } from 'sonner';
+import { RowActionArea, RowActionMenu } from '@/components/ui/row-actions';
+import { CopyLinkMenuItem, RemoveLinkMenuItem } from '@/components/ui/sidebar-linked-item';
 import { Button } from '@/components/ui/button';
 import { quietRelatedItemTitleClassName } from '@/components/design-system/quiet';
 import { Favicon } from '@/components/ui/favicon';
@@ -17,6 +20,7 @@ interface ExternalLinksProps {
   onContentChange?: (hasContent: boolean) => void;
   onCountChange?: (count: number) => void;
   flat?: boolean;
+  canEdit?: boolean;
 }
 
 function getHostname(url: string): string {
@@ -38,7 +42,8 @@ function ExternalLinkTooltip({ children }: { children: ReactNode }) {
   );
 }
 
-export function ExternalLinks({ workspaceId, entityType, entityId, onContentChange, onCountChange, flat = false }: ExternalLinksProps) {
+export function ExternalLinks({ workspaceId, entityType, entityId, onContentChange, onCountChange, flat = false, canEdit = true }: ExternalLinksProps) {
+  const taskSidebar = flat && entityType === 'task';
   const [links, setLinks] = useState<ExternalLink[]>([]);
   const [newUrl, setNewUrl] = useState('');
   const [adding, setAdding] = useState(false);
@@ -101,8 +106,12 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
 
   const handleDelete = useCallback(
     async (id: string) => {
+      const { error } = await pmExternalLinkService.remove(workspaceId, id);
+      if (error) {
+        toast.error('Could not remove link');
+        return;
+      }
       setLinks((prev) => prev.filter((l) => l.id !== id));
-      await pmExternalLinkService.remove(workspaceId, id);
     },
     [workspaceId],
   );
@@ -112,10 +121,23 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
       {links.length > 0 ? (
         <div className="divide-y divide-border/40">
           {links.map((link) => (
-            <div
+            <RowActionArea
               key={link.id}
               data-testid="external-link-row"
-              className={flat ? 'group flex items-center gap-2 px-1 py-1.5 transition-colors hover:bg-muted/30' : 'group flex items-center gap-2 px-3 py-2 transition-colors hover:bg-muted/30'}
+              className={taskSidebar ? 'group rounded-md transition-colors hover:bg-quiet-hover has-[:focus-visible]:bg-quiet-hover' : 'group transition-colors hover:bg-muted/30'}
+              contentClassName={flat ? 'gap-2 px-1 py-1.5' : 'gap-2 px-3 py-2'}
+              actions={taskSidebar && (
+                <RowActionMenu label={`Open actions for ${link.title || getHostname(link.url)}`}>
+                  <CopyLinkMenuItem href={link.url} />
+                  {canEdit && (
+                    <RemoveLinkMenuItem
+                      label="Remove link"
+                      description={`Remove “${link.title || link.url}” from this task?`}
+                      onRemove={() => void handleDelete(link.id)}
+                    />
+                  )}
+                </RowActionMenu>
+              )}
             >
               <Favicon
                 url={link.url}
@@ -138,17 +160,19 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
                   </a>
                 </ExternalLinkTooltip>
               </div>
-              <QuickTooltip label="Remove link">
-                <button
-                  type="button"
-                  aria-label={`Remove ${link.title || getHostname(link.url)}`}
-                  className="h-6 w-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-muted hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 cursor-pointer"
-                  onClick={() => handleDelete(link.id)}
-                >
-                  <Delete01Icon className="h-3.5 w-3.5" />
-                </button>
-              </QuickTooltip>
-            </div>
+              {!taskSidebar && (
+                <QuickTooltip label="Remove link">
+                  <button
+                    type="button"
+                    aria-label={`Remove ${link.title || getHostname(link.url)}`}
+                    className="h-6 w-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-muted hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 cursor-pointer"
+                    onClick={() => handleDelete(link.id)}
+                  >
+                    <Delete01Icon className="h-3.5 w-3.5" />
+                  </button>
+                </QuickTooltip>
+              )}
+            </RowActionArea>
           ))}
         </div>
       ) : null}
@@ -205,7 +229,7 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
     </>
   );
 
-  if (flat && entityType === 'task') {
+  if (taskSidebar) {
     return (
       <div>
         <CollapsibleSection

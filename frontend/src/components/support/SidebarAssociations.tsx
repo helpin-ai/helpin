@@ -20,6 +20,8 @@ import {
 } from '@/components/design-system/quiet';
 import { Badge } from '@/components/ui/badge';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
+import { SidebarLinkedItem } from '@/components/ui/sidebar-linked-item';
+import { buildTaskPath } from '@/lib/pmTaskLinks';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import {
   Dialog,
@@ -33,6 +35,7 @@ import { useSupportImageContent } from './useSupportImageContent';
 import {
   useConversationAssociations,
   useCreatePMAssociation,
+  useDeletePMAssociation,
   useWorkflows,
   useWorkspaceAccess,
 } from '@/hooks/queries';
@@ -89,6 +92,9 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
     .filter(isLightboxAttachment);
 
   const createAssociation = useCreatePMAssociation(workspaceId);
+  const deleteAssociation = useDeletePMAssociation(workspaceId);
+  const unlinkAction = (associationId?: string) =>
+    associationId && access?.permissions?.includes('pm.edit') ? () => deleteAssociation.mutate(associationId) : undefined;
 
   const handleNavigateTask = (taskId: string) => {
     if (!slug) return;
@@ -187,25 +193,17 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
       >
         <div className="space-y-0.5">
           {visibleTasks.map((item) => (
-            <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                onClick={() => handleNavigateTask(item.object_id)}
-              >
-                {item.status ? (
-                  <QuickTooltip label={item.status}>
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
-                      style={{
-                        backgroundColor:
-                          workflowStateColorById.get(item.workflow_state_id ?? '') ??
-                          (item.completed ? 'rgb(34 197 94)' : undefined),
-                      }}
-                      aria-label={item.status}
-                    />
-                  </QuickTooltip>
-                ) : (
+            <SidebarLinkedItem
+              key={`${item.object_type}-${item.object_id}`}
+              parent="conversation"
+              kind="task"
+              name={item.title}
+              href={slug ? buildTaskPath(slug, item.object_id) : undefined}
+              onOpen={() => handleNavigateTask(item.object_id)}
+              onUnlink={item.inferred ? undefined : unlinkAction(item.association_id)}
+            >
+              {item.status ? (
+                <QuickTooltip label={item.status}>
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
                     style={{
@@ -213,17 +211,27 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
                         workflowStateColorById.get(item.workflow_state_id ?? '') ??
                         (item.completed ? 'rgb(34 197 94)' : undefined),
                     }}
-                    aria-hidden="true"
+                    aria-label={item.status}
                   />
-                )}
-                <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
-                {item.display_id && (
-                  <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                    {item.display_id}
-                  </span>
-                )}
-              </button>
-            </div>
+                </QuickTooltip>
+              ) : (
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full bg-muted-foreground/30"
+                  style={{
+                    backgroundColor:
+                      workflowStateColorById.get(item.workflow_state_id ?? '') ??
+                      (item.completed ? 'rgb(34 197 94)' : undefined),
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
+              {item.display_id && (
+                <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                  {item.display_id}
+                </span>
+              )}
+            </SidebarLinkedItem>
           ))}
           {tasks.length > SIDEBAR_PREVIEW_LIMIT && (
             <button
@@ -248,21 +256,23 @@ export function SidebarAssociations({ workspaceId, conversationId }: SidebarAsso
       >
         <div className="space-y-0.5">
           {deals.map((item) => (
-            <div key={`${item.object_type}-${item.object_id}`} className={sidebarRowClassName}>
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                onClick={() => openDealRoute(navigate as never, location, slug, item.object_id)}
-              >
-                <DollarCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
-                {item.context_label && (
-                  <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                    {item.context_label}
-                  </span>
-                )}
-              </button>
-            </div>
+            <SidebarLinkedItem
+              key={`${item.object_type}-${item.object_id}`}
+              parent="conversation"
+              kind="deal"
+              name={item.title}
+              href={slug ? `/w/${encodeURIComponent(slug)}/crm/deals/${encodeURIComponent(item.object_id)}` : undefined}
+              onOpen={() => openDealRoute(navigate as never, location, slug, item.object_id)}
+              onUnlink={item.inferred ? undefined : unlinkAction(item.association_id)}
+            >
+              <DollarCircleIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span className={cn('truncate', quietRelatedItemTitleClassName)}>{item.title}</span>
+              {item.context_label && (
+                <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                  {item.context_label}
+                </span>
+              )}
+            </SidebarLinkedItem>
           ))}
         </div>
       </CollapsibleSection>
