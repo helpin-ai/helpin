@@ -75,6 +75,7 @@ export interface SendDockChatMessageRequest {
   model_connection_id?: string;
   model_name?: string;
   client_message_id: string
+  retry_of_run_id?: string
   content: string
   page_context?: CommandBarPageContext
   references?: DockEntityReference[]
@@ -179,6 +180,7 @@ interface PublicSharedMessage {
 }
 
 export interface PublicSharedDockChat {
+	last_run_failed?: boolean
 	title: string
 	open_path?: string
 	messages: PublicSharedMessage[]

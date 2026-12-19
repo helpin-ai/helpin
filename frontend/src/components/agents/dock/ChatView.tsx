@@ -29,6 +29,8 @@ import { DockExecutionPicker } from './DockExecutionPicker';
 import { resolveExecutionPickerDisabled } from './executionPickerState';
 import { DockArtifactDownloads } from './DockArtifactDownloads';
 import { DockTranscript, type DockMessageSubmission } from './DockTranscript';
+import { DockRunNotice } from './DockRunNotice';
+import { dockChatRetry, type DockChatRetry } from './dockChatRetry';
 import { DockPlanConfirmCard } from './DockPlanConfirmCard';
 import { ExecutionStrip } from './ExecutionStrip';
 import { PendingInteractionCard } from './PendingInteractionCard';
@@ -200,6 +202,7 @@ export function ChatView({
     content: string;
     references: DockEntityReference[];
     clientMessageId: string;
+    retry?: DockChatRetry;
   } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoFollowRef = useRef(true);
@@ -477,14 +480,15 @@ export function ChatView({
   const sendErrorDelivered = !!sendError && mergedStream?.transcript_messages.some((message) => (
     message.client_message_id === sendError.clientMessageId && message.delivery_status === 'sent'
   ));
-  const visibleSendError = sendErrorDelivered ? null : sendError;
+  const retrySuperseded = !!sendError?.retry && sendError.retry.runId !== run?.id;
+  const visibleSendError = sendErrorDelivered || retrySuperseded ? null : sendError;
   useEffect(() => {
-    if (!sendErrorDelivered) return;
+    if (!sendErrorDelivered && !retrySuperseded) return;
     const timer = window.setTimeout(() => setSendError((current) => (
       current?.clientMessageId === sendError?.clientMessageId ? null : current
     )), 0);
     return () => window.clearTimeout(timer);
-  }, [sendError, sendErrorDelivered]);
+  }, [sendError, sendErrorDelivered, retrySuperseded]);
   const initialTaskMessage = taskSurface?.initialMessage;
   const transformed = useMemo(
     () => {
@@ -496,6 +500,18 @@ export function ChatView({
     [mergedStream, initialTaskMessage],
   );
   const visibleTurn = resolveVisibleTurn(transformed?.stream ?? null, launchStartedAt);
+  const canRetry = run?.status === 'failed' && !visibleTurn.answered && !readOnly && !taskSurface && !slackChat && !coverageContext;
+  const retry = useMemo(() => canRetry && run ? dockChatRetry(run, persistedMessages, currentUserId) : null,
+    [canRetry, run, persistedMessages, currentUserId]);
+  // A run-only update can arrive while the accepted prompt still looks
+  // pending. Reconcile delivery once, without retrying the request itself.
+  const pendingFailedPrompt = canRetry && persistedMessages.some((message) => message.run_id === run.id
+    && message.role === 'user' && message.delivery_status === 'pending');
+  useEffect(() => {
+    if (!pendingFailedPrompt || !networkAvailable) return;
+    const timer = window.setTimeout(() => { void refreshMessages(true); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pendingFailedPrompt, networkAvailable, refreshMessages]);
   const answerRecoveryKey = visibleTurn.answerPending || visibleTurn.missingAnswer
     ? `${run?.id}:${transformed?.stream.turn_state?.turn_id}` : null;
   const [recoveredAnswerKey, setRecoveredAnswerKey] = useState<string | null>(null);
@@ -640,7 +656,7 @@ export function ChatView({
   useEffect(() => {
     const node = scrollRef.current;
     if (node && autoFollowRef.current) node.scrollTop = node.scrollHeight;
-  }, [transformed, currentPlan, visibleSendError]);
+  }, [transformed, currentPlan, visibleSendError, run?.status, run?.output_summary]);
 
   const steering = useRunSteering(workspaceId, run, active && !readOnly, 'dock', chatId);
   const [steeringError, setSteeringError] = useState<string | null>(null);
@@ -657,13 +673,14 @@ export function ChatView({
   );
 
   const sendContent = useCallback(
-    async (content: string, messageReferences: DockEntityReference[] = references, retryClientMessageID?: string) => {
+    async (content: string, messageReferences: DockEntityReference[] = references, options?: { clientMessageId?: string; retry?: DockChatRetry }) => {
       if (readOnly || !content || sending || agentDefaultUnavailable) return;
-      const clientMessageId = retryClientMessageID ?? newClientMessageID();
+      const { clientMessageId = newClientMessageID(), retry } = options ?? {};
       const needsTitle = !detail?.chat.title.trim();
       setSending(true);
-      const attachmentIDs = mediaAttachments.filter((attachment) => attachment.status === 'ready' && attachment.id).map((attachment) => attachment.id!);
-      const hasSourceContext = !!effectivePageContext || messageReferences.length > 0;
+      const attachmentIDs = retry?.attachmentIDs ?? mediaAttachments.filter((attachment) => attachment.status === 'ready' && attachment.id).map((attachment) => attachment.id!);
+      const submittedPage = retry ? retry.pageContext : effectivePageContext ?? undefined;
+      const hasSourceContext = !!submittedPage || messageReferences.length > 0;
       setAnalyzingMedia(attachmentIDs.length > 0 || hasSourceContext);
       setAnalyzingMediaLabel(
         attachmentIDs.length === 1
@@ -693,16 +710,17 @@ export function ChatView({
         }
 		const res = await dockChatService.sendMessage(workspaceId, targetChatId, {
           client_message_id: clientMessageId,
+          retry_of_run_id: retry?.runId,
           ...(!run ? aiConnection : {}),
           content,
-          page_context: effectivePageContext ?? undefined,
+          page_context: submittedPage,
           references: messageReferences.length > 0 ? messageReferences : undefined,
           attachment_ids: attachmentIDs.length > 0 ? attachmentIDs : undefined,
         });
         if (res.error || !res.data) {
           setFailedClientMessageIds((current) => new Set([...current, clientMessageId]));
           setPendingEcho(null);
-          if (!taskError?.(res.error)) setSendError({ message: res.error ?? 'Failed to send message', content, references: messageReferences, clientMessageId });
+          if (!taskError?.(res.error)) setSendError({ message: res.error ?? 'Failed to send message', content, references: messageReferences, clientMessageId, retry });
           return;
         }
 		if (res.data.accepted_message) {
@@ -719,13 +737,15 @@ export function ChatView({
 		    return next;
 		  });
 		}
-        setReferences([]);
-		setMediaAttachments((current) => {
-		  current.forEach((attachment) => {
-			if (attachment.preview_url) URL.revokeObjectURL(attachment.preview_url);
-		  });
-		  return [];
-		});
+        if (!retry) {
+          setReferences([]);
+          setMediaAttachments((current) => {
+            current.forEach((attachment) => {
+              if (attachment.preview_url) URL.revokeObjectURL(attachment.preview_url);
+            });
+            return [];
+          });
+        }
         acceptedSendVersion.current += 1;
         detailRefreshed.current = true;
         setDetail(res.data);
@@ -735,7 +755,7 @@ export function ChatView({
           void (async () => {
 			const titleResult = await dockChatService.generateTitle(workspaceId, targetChatId, {
               content,
-              page_context: effectivePageContext ?? undefined,
+              page_context: submittedPage,
             });
             if (!titleResult.data) return;
             setDetail((current) => current ? { ...current, chat: titleResult.data! } : current);
@@ -755,7 +775,7 @@ export function ChatView({
         setPendingEcho(null);
         setSendError({
           message: error instanceof Error ? error.message : 'Failed to send message',
-          content, references: messageReferences, clientMessageId,
+          content, references: messageReferences, clientMessageId, retry,
         });
       } finally {
 		setAnalyzingMedia(false);
@@ -936,7 +956,8 @@ export function ChatView({
     tone: 'working' as const,
     startedAt: launchStartedAt ?? new Date().toISOString(),
     completed: false,
-  } : answerRecoveryKey && recoveredAnswerKey === answerRecoveryKey && visibleTurn.answerPending
+  } : run?.status === 'failed' && !sending ? null
+    : answerRecoveryKey && recoveredAnswerKey === answerRecoveryKey && visibleTurn.answerPending
     ? { label: 'Could not load the final answer. Reload to retry.', tone: 'waiting' as const }
     : liveProgress;
 
@@ -1153,7 +1174,7 @@ export function ChatView({
                 <button
                   type="button"
                   className="font-medium text-foreground hover:underline"
-                  onClick={() => void sendContent(visibleSendError.content, visibleSendError.references, visibleSendError.clientMessageId)}
+                  onClick={() => void sendContent(visibleSendError.content, visibleSendError.references, visibleSendError)}
                 >
                   Retry
                 </button>
@@ -1161,16 +1182,27 @@ export function ChatView({
                   type="button"
                   className="text-muted-foreground hover:underline"
                   onClick={() => {
-                    setValue(visibleSendError.content);
-                    setReferences(visibleSendError.references);
+                    if (!visibleSendError.retry) {
+                      setValue(visibleSendError.content);
+                      setReferences(visibleSendError.references);
+                    }
                     setSendError(null);
                   }}
                 >
-                  Edit message
+                  {visibleSendError.retry ? 'Dismiss' : 'Edit message'}
                 </button>
               </div>
             </div>
           </div>
+        )}
+        {run && !slackChat && !taskSurface && !sending && !visibleSendError && (
+          <DockRunNotice
+            run={run}
+            workspaceId={workspaceId}
+            slug={workspaceSlug}
+            answered={visibleTurn.answered}
+            onRetry={retry ? () => void sendContent(retry.content, retry.references, { retry }) : undefined}
+          />
         )}
         {slackChat && run?.status === 'failed' && !sending && (
           <div role="alert" className="space-y-1 py-2 text-sm">

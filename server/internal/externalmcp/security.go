@@ -45,6 +45,13 @@ func IsStatus(err error, status int) bool {
 	return errors.As(err, &remoteErr) && remoteErr.Status == status || mcpauth.IsStatus(err, status)
 }
 
+// IsTokenEndpointFailure distinguishes a remote OAuth failure from invalid
+// endpoint configuration, local credential errors and persistence failures.
+func IsTokenEndpointFailure(err error) bool {
+	var remote *mcpauth.RemoteError
+	return errors.As(err, &remote) && (remote.Operation == "token request" || remote.Operation == "token response")
+}
+
 // RedirectTarget returns a sanitized redirect URL without query parameters,
 // fragments, or user information. Redirects are still blocked; callers can
 // use this only to produce a safe, actionable connection error.

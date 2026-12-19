@@ -11,7 +11,7 @@ import (
 // A late lifecycle event must not change the backing run or its controls after
 // a newer turn has started. Snapshot watermark checks alone only protect text.
 func (s *AgentRuntimeProjectionService) ignoreStaleTurnLifecycle(ctx context.Context, run *model.AgentRun, event AgentRuntimeEventEnvelope) (bool, error) {
-	if s.sessionSnapshotRepo == nil || !strings.HasPrefix(event.Type, "run.") || eventDataString(event.Data, "completion_mode") != "explicit" {
+	if s.sessionSnapshotRepo == nil || (!strings.HasPrefix(event.Type, "run.") && event.Type != "mcp.tools_unavailable") || eventDataString(event.Data, "completion_mode") != "explicit" {
 		return false, nil
 	}
 	record, err := s.sessionSnapshotRepo.GetByRun(ctx, run.WorkspaceID, run.ID)

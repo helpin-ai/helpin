@@ -99,6 +99,7 @@ type SendDockChatMessageRequest struct {
 	ModelConnectionID string                 `json:"model_connection_id,omitempty"`
 	ModelName         string                 `json:"model_name,omitempty"`
 	ClientMessageID   string                 `json:"client_message_id"`
+	RetryOfRunID      string                 `json:"retry_of_run_id,omitempty"`
 	Content           string                 `json:"content"`
 	PageContext       map[string]interface{} `json:"page_context,omitempty"`
 	References        []DockEntityReference  `json:"references,omitempty"`

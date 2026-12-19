@@ -21,6 +21,21 @@ func NewExternalMCPRepository(db *gorm.DB) *ExternalMCPRepository {
 	return &ExternalMCPRepository{db: db}
 }
 
+// NeedsRunRebind checks whether a previously unavailable connection can now
+// be attached, or whether the run's credentials need to be refreshed.
+func (r *ExternalMCPRepository) NeedsRunRebind(ctx context.Context, workspaceID string, omitted, unavailable []string, admittedAt time.Time) (bool, error) {
+	if len(omitted) == 0 && len(unavailable) == 0 {
+		return false, nil
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.ExternalMCPServer{}).
+		Where("workspace_id = ? AND enabled = ? AND status = ?", workspaceID, true, model.ExternalMCPStatusConnected).
+		Where("(server_name IN ? OR (server_name IN ? AND (updated_at > ? OR access_token_expires_at <= ?)))",
+			omitted, unavailable, admittedAt.UTC(), time.Now().UTC()).
+		Count(&count).Error
+	return count > 0, err
+}
+
 func (r *ExternalMCPRepository) CreateServer(ctx context.Context, server *model.ExternalMCPServer) error {
 	if len(server.OAuthScopes) == 0 {
 		server.OAuthScopes = []byte("[]")

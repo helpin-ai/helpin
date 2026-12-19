@@ -6838,12 +6838,19 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
 		}
-		resolvedMCP, err = s.externalMCPService.ResolveRunAttachments(ctx, params.workspaceID, selectedExternalTools)
+		optional := optionalAskConnections(run, params.agent)
+		resolvedMCP, err = s.externalMCPService.resolveRunAttachments(ctx, params.workspaceID, selectedExternalTools, optional)
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
 		}
 		startReq.MCPServers = resolvedMCP.Servers
+		if optional {
+			if err := s.configureAskConnections(ctx, run, &startReq, resolvedMCP); err != nil {
+				s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
+				return nil, err
+			}
+		}
 	}
 	// Registration and external tool resolution may involve network waits.
 	// Recheck revocation before submission; the post-bind check closes the
