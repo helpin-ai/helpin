@@ -17,16 +17,17 @@ import (
 )
 
 // Uses a disposable schema. Never run migrations against the supplied database's application schema.
-func TestSupportEmailNoticePostgresProjections(t *testing.T) {
-	dsn := os.Getenv("SUPPORT_EMAIL_NOTICE_TEST_DSN")
+func setupSupportInboxProjections(t *testing.T, env string) (*gorm.DB, func(string)) {
+	t.Helper()
+	dsn := os.Getenv(env)
 	if dsn == "" {
-		t.Skip("SUPPORT_EMAIL_NOTICE_TEST_DSN required")
+		t.Skip(env + " required")
 	}
 	base, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := "email_notice_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	schema := "support_inbox_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if err := base.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,10 @@ func TestSupportEmailNoticePostgresProjections(t *testing.T) {
 			}
 		}
 	})
-	db, err := gorm.Open(postgres.Open(dsn+" search_path="+schema), &gorm.Config{})
+	// Match the API's protocol for personal read events with JSON payloads.
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: dsn + " search_path=" + schema, PreferSimpleProtocol: true,
+	}), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +57,9 @@ func TestSupportEmailNoticePostgresProjections(t *testing.T) {
 			}
 		}
 	})
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if err := db.Exec(sql, args...).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`CREATE TABLE workspaces(id uuid PRIMARY KEY); CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE support_inbox_views(id uuid PRIMARY KEY)`)
+	mustExec(t, db, `CREATE TABLE workspaces(id uuid PRIMARY KEY);
+		CREATE TABLE users(id uuid PRIMARY KEY);
+		CREATE TABLE support_inbox_views(id uuid PRIMARY KEY, filters jsonb, view_type text)`)
 	if err := db.AutoMigrate(&model.SupportConversation{}, &model.SupportMessage{}); err != nil {
 		t.Fatal(err)
 	}
@@ -69,20 +69,25 @@ func TestSupportEmailNoticePostgresProjections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		exec(string(migration))
+		mustExec(t, db, string(migration))
 	}
 	migrate("202609020003_support_inbox_state_foundation.sql")
 	migrate("202609020005_support_inbox_state_projection_triggers.sql")
 	migrate("202609020007_support_inbox_core_counters.sql")
 	migrate("202609110002_support_waiting_view.sql")
+	return db, migrate
+}
+
+func TestSupportEmailNoticePostgresProjections(t *testing.T) {
+	db, migrate := setupSupportInboxProjections(t, "SUPPORT_EMAIL_NOTICE_TEST_DSN")
 	for range 2 {
 		migrate("202609150001_support_email_notices.sql")
 	}
 
 	ws, user, conv := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	exec(`INSERT INTO workspaces VALUES (?)`, ws)
-	exec(`INSERT INTO users VALUES (?)`, user)
-	exec(`INSERT INTO support_conversations(id,workspace_id,display_id,subject,status,assigned_user_id) VALUES (?,?,1,'Account help','open',?)`, conv, ws, user)
+	mustExec(t, db, `INSERT INTO workspaces VALUES (?)`, ws)
+	mustExec(t, db, `INSERT INTO users VALUES (?)`, user)
+	mustExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,status,assigned_user_id) VALUES (?,?,1,'Account help','open',?)`, conv, ws, user)
 	repo := repository.NewSupportMessageRepository(db)
 	ctx := context.Background()
 	for _, sender := range []string{"customer", "user"} {
@@ -100,7 +105,7 @@ func TestSupportEmailNoticePostgresProjections(t *testing.T) {
 		return value
 	}
 	for _, status := range []string{"open", "waiting_on_customer", "resolved"} {
-		exec(`UPDATE support_conversations SET status=? WHERE id=?`, status, conv)
+		mustExec(t, db, `UPDATE support_conversations SET status=? WHERE id=?`, status, conv)
 		before := snapshot()
 		notice := &model.SupportMessage{ID: uuid.NewString(), WorkspaceID: ws, ConversationID: conv, SenderType: "customer", MessageType: model.SupportMessageTypeEmailNotice, Content: "I am out of the office.", Metadata: `{"email_notice_kind":"out_of_office"}`}
 		if err := repo.Create(ctx, notice); err != nil {
@@ -111,7 +116,7 @@ func TestSupportEmailNoticePostgresProjections(t *testing.T) {
 		}
 	}
 	// The migration must not disable ordinary customer-reply projection.
-	exec(`UPDATE support_conversations SET status='open' WHERE id=?`, conv)
+	mustExec(t, db, `UPDATE support_conversations SET status='open' WHERE id=?`, conv)
 	real := &model.SupportMessage{ID: uuid.NewString(), WorkspaceID: ws, ConversationID: conv, SenderType: "customer", MessageType: "reply", Content: "I'm back, please help.", Metadata: "{}"}
 	if err := repo.Create(ctx, real); err != nil {
 		t.Fatal(err)

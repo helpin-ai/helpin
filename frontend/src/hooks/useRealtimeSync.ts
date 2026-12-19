@@ -777,6 +777,7 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
           (current) => moveConversationToTopForMessageActivity(current, {
             conversationId: parentId,
             messageId: event.entity_id,
+            isAIHandoff: event.actor_id === 'ai:escalation',
             timestamp: typeof event.data?.created_at === 'string' ? event.data.created_at : event.sent_at ?? new Date().toISOString(),
             message: event.data,
           }),

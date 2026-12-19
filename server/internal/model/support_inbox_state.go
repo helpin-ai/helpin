@@ -112,6 +112,7 @@ func (c *SupportConversation) ApplyMessageProjection(message SupportMessage) {
 	c.SupportStateVersion++
 }
 
+// RecomputeHumanAttention mirrors the Inbox workload projection in PostgreSQL.
 func (c *SupportConversation) RecomputeHumanAttention() {
 	if c == nil {
 		return
@@ -121,6 +122,13 @@ func (c *SupportConversation) RecomputeHumanAttention() {
 		c.NeedsHumanReply = false
 		c.UnansweredCustomerMessageCount = 0
 		return
+	}
+	// A handoff acknowledgment is public, but the team still owes a reply.
+	if derefModelString(c.LastPublicSenderType) == "ai" && c.AIEscalatedAt != nil {
+		c.CustomerAwaitingResponse = c.Status == SupportConversationStatusOpen &&
+			derefModelString(c.AIState) == "escalated" && c.HumanTakeover != nil && *c.HumanTakeover &&
+			(c.AIResumedAt == nil || c.AIEscalatedAt.After(*c.AIResumedAt)) &&
+			c.MergedIntoID == nil && c.AnonymizedAt == nil
 	}
 	c.NeedsHumanReply = c.CustomerAwaitingResponse && !c.AIOwnsResponse()
 }
