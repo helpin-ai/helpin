@@ -120,6 +120,12 @@ func parseSettings(raw string) model.SupportInboxSettings {
 		}
 	}
 	// Refresh saved copies of the original default while preserving custom messages.
+	if defaults.EmailHandoffMessage == "Thanks for getting in touch. I've passed your message to our support team, and someone from the team will reply to this email as soon as they can.\n\nIf there's anything you'd like to add in the meantime, just reply here." {
+		defaults.EmailHandoffMessage = model.DefaultEmailHandoffMessage
+	}
+	if defaults.EmailHandoffMessageAfterHours == "Thanks for getting in touch. I've passed your message to our support team.\n\nThe team is away right now and back {next_open}. Someone will reply to this email once they're back.\n\nIf there's anything you'd like to add in the meantime, just reply here." {
+		defaults.EmailHandoffMessageAfterHours = model.DefaultEmailHandoffMessageAfterHours
+	}
 	if defaults.DelayedTeamReplyMessage == "Our team hasn’t been able to reply yet. You don’t need to keep this chat open. We’ll email you when someone responds." {
 		defaults.DelayedTeamReplyMessage = model.DefaultSupportInboxSettings().DelayedTeamReplyMessage
 	}

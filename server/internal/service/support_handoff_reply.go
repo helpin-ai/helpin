@@ -29,8 +29,7 @@ func (s *SupportAIService) handoffReplyContent(
 	conv *model.SupportConversation,
 	settings model.SupportInboxSettings,
 	availability supportAvailabilitySnapshot,
-	handoffState, channel, transitionReply string,
-	briefs []SupportHandoffBrief,
+	handoffState, channel, update string,
 	now time.Time,
 ) string {
 	template := selectEscalationTemplate(settings, handoffState)
@@ -49,19 +48,11 @@ func (s *SupportAIService) handoffReplyContent(
 		nextOpenText = s.nextOpenForCustomer(ctx, conv, settings, now)
 	}
 	body := renderEscalationMessage(template, replyTime, nextOpenText)
-	if reply := strings.TrimSpace(transitionReply); reply != "" {
-		body = stripConversationPII(reply, conv.CustomerEmail, conv.CustomerPhone)
-	}
-	// A fact-checked account update goes first; the template keeps the
-	// reply-time and after-hours wording.
-	var update string
-	if len(briefs) > 0 {
-		if checked := strings.TrimSpace(briefs[0].CustomerUpdate); checked != "" {
-			update = stripConversationPII(checked, conv.CustomerEmail, conv.CustomerPhone)
-		}
+	if update = strings.TrimSpace(update); update != "" {
+		update = stripConversationPII(update, conv.CustomerEmail, conv.CustomerPhone)
 	}
 	if channel == "email" {
-		return composeHandoffEmail(derefString(conv.CustomerName), update, body)
+		return composeHandoffEmail(update, body)
 	}
 	if update != "" {
 		return update + "\n\n" + body
@@ -69,15 +60,10 @@ func (s *SupportAIService) handoffReplyContent(
 	return body
 }
 
-// composeHandoffEmail lays a handoff message out as an email: a greeting by
-// first name when it is known, the message, and a sign-off. The email footer
-// adds the sender's name after it.
-func composeHandoffEmail(customerName, update, body string) string {
-	greeting := "Hi,"
-	if first := supportSystemFirstName(customerName); first != "" && !strings.Contains(first, "@") {
-		greeting = "Hi " + first + ","
-	}
-	parts := []string{greeting}
+// A contact name may be an organization, handle or mailbox alias. Keep the
+// acknowledgment neutral. The outbound renderer adds the support team name.
+func composeHandoffEmail(update, body string) string {
+	parts := []string{"Hi,"}
 	if update != "" {
 		parts = append(parts, update)
 	}

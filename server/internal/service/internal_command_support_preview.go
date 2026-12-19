@@ -124,17 +124,19 @@ func (s *InternalCommandService) captureSupportPreviewReply(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	gate := evaluateSupportReplyGate(supportReplyGateInput{Kind: kind, Contract: contract, Evidence: supportEvidenceFromRows(rows), Threshold: snapshot.ConfidenceThreshold})
+	evidence := supportEvidenceFromRows(rows)
+	gate := evaluateSupportReplyGate(supportReplyGateInput{Kind: kind, Contract: contract, Evidence: evidence, Threshold: snapshot.ConfidenceThreshold})
 	if gate.OK {
 		// Preview has no side effects, so it cannot claim that an action happened.
-		actions, reviewErr := s.supportAIService.reviewSupportReplyActions(ctx, meta.WorkspaceID, run.ID, contract.Content, nil)
+		actions, reviewErr := s.supportAIService.reviewSupportReplyActions(ctx, meta.WorkspaceID, run.ID, newSupportReplyReview(snapshot.Message, contract, evidence))
 		if reviewErr != nil || !*actions.Allowed {
 			gate.OK = false
-			gate.ValidationOutcome = "unsupported_action"
-			gate.EscalationReason = "unsupported_action"
 			if reviewErr != nil {
 				gate.EscalationReason = "action_review_unavailable"
+			} else {
+				gate.EscalationReason = actions.Reason
 			}
+			gate.ValidationOutcome = gate.EscalationReason
 		}
 	}
 	response := supportPreviewResponse(run, snapshot)

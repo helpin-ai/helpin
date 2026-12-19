@@ -66,11 +66,16 @@ func TestSupportHandoffKeepsGroundedPublicWorkaround(t *testing.T) {
 }
 
 func TestSupportActionReviewRequiresExplicitVerdict(t *testing.T) {
-	for _, response := range []string{`{}`, `null`, `{"allowed":true,"unsupported_claims":["bad"]}`, `{"allowed":false,"unsupported_claims":[]}`, `not json`} {
+	for _, response := range []string{`{}`, `null`, `{"allowed":true,"unsupported_claims":["bad"]}`, `{"allowed":false,"unsupported_claims":[]}`, `not json`,
+		`{"allowed":true,"reason":"unsupported_diagnosis","unsupported_claims":[]}`,
+		`{"allowed":false,"reason":"unknown","unsupported_claims":["Thanks"]}`,
+		`{"allowed":false,"reason":"customer_requested_human","unsupported_claims":["Thanks"]}`,
+		`{"allowed":false,"reason":"unsupported_diagnosis","unsupported_claims":["made up"]}`,
+	} {
 		t.Run(response, func(t *testing.T) {
 			provider := &scriptedSupportRewriteLLM{response: llm.ChatResponse{Content: response}}
 			ai := &SupportAIService{llmProvider: provider}
-			if _, err := ai.reviewSupportReplyActions(context.Background(), "ws", "conv", "Thanks for the suggestion.", nil); err == nil {
+			if _, err := ai.reviewSupportReplyActions(context.Background(), "ws", "conv", supportReplyReviewInput{Reply: "Thanks for the suggestion."}); err == nil {
 				t.Fatal("invalid assessment accepted")
 			}
 		})

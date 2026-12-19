@@ -51,22 +51,18 @@ func (s *SupportAIService) PublishAIRequest(ctx context.Context, workspaceID, co
 
 // EscalateToHuman transitions a conversation from AI handling to human pickup.
 func (s *SupportAIService) EscalateToHuman(ctx context.Context, workspaceID, conversationID, reason string) error {
-	return s.escalateToHuman(ctx, workspaceID, conversationID, "", reason, "", "", "")
+	return s.EscalateToHumanForMessageWithIssue(ctx, workspaceID, conversationID, "", reason, "", "")
 }
 
 // EscalateToHumanForMessage transitions a conversation from AI handling to human pickup,
 // using the triggering customer message to reuse triage routing when available.
 func (s *SupportAIService) EscalateToHumanForMessage(ctx context.Context, workspaceID, conversationID, messageID, reason string) error {
-	return s.escalateToHuman(ctx, workspaceID, conversationID, messageID, reason, "", "", "")
+	return s.EscalateToHumanForMessageWithIssue(ctx, workspaceID, conversationID, messageID, reason, "", "")
 }
 
 // EscalateToHumanForMessageWithIssue transitions a conversation from AI handling to human pickup,
 // including the issue key and summary from the query plan for coverage tracking.
 func (s *SupportAIService) EscalateToHumanForMessageWithIssue(ctx context.Context, workspaceID, conversationID, messageID, reason, issueKey, issueSummary string, briefs ...SupportHandoffBrief) error {
-	return s.escalateToHuman(ctx, workspaceID, conversationID, messageID, reason, issueKey, issueSummary, "", briefs...)
-}
-
-func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, conversationID, messageID, reason, issueKey, issueSummary, transitionReply string, briefs ...SupportHandoffBrief) error {
 	escalationLockKey := "support:ai:escalation-lock:" + conversationID
 	if !s.acquireLock(ctx, escalationLockKey) {
 		slog.InfoContext(ctx, "support escalation skipped — escalation already in progress",
@@ -190,19 +186,17 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 
 	// 1. Create escalation messages — a customer-facing reply plus an
 	// internal-only system event describing why the escalation happened.
+	eventType := systemEventForEscalationReason(reason)
+	customerRequested := eventType == model.SystemEventCustomerRequestedHuman
 	if !escalationAlreadyMessaged {
-		createSystemEventFirst := systemEventForEscalationReason(reason) == model.SystemEventCustomerRequestedHuman
-		if createSystemEventFirst {
-			escalationSystemMsg = &model.SupportMessage{
-				WorkspaceID:       workspaceID,
-				ConversationID:    conversationID,
-				SenderType:        "agent",
-				MessageType:       "system",
-				SystemEventType:   model.SupportSystemEventTypeStrPtr(systemEventForEscalationReason(reason)),
-				SenderDisplayName: strPtr(helpinAIDisplayName),
-				Content:           "",
-				IsInternal:        true,
-			}
+		escalationSystemMsg = &model.SupportMessage{
+			WorkspaceID:       workspaceID,
+			ConversationID:    conversationID,
+			SenderType:        "agent",
+			MessageType:       "system",
+			SystemEventType:   model.SupportSystemEventTypeStrPtr(eventType),
+			SenderDisplayName: strPtr(helpinAIDisplayName),
+			IsInternal:        true,
 		}
 
 		sendPublicHandoff := model.SupportAIReplyAllowed(settings, conv, nil)
@@ -217,11 +211,17 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 				replyChannel = model.SupportAIReplyChannel(conv, source)
 			}
 		}
-		if len(briefs) > 0 && briefs[0].CustomerNotified {
+		if settings.AIResponseMode == supportAIResponseModeInternalNote || (len(briefs) > 0 && briefs[0].CustomerNotified) {
 			sendPublicHandoff = false
 		}
 		if sendPublicHandoff {
-			content := s.handoffReplyContent(ctx, conv, settings, availability, handoffState, replyChannel, transitionReply, briefs, now)
+			// Even a verified account update is unwanted when the customer
+			// explicitly asks for a person or declines automated replies.
+			var update string
+			if !customerRequested && len(briefs) > 0 {
+				update = briefs[0].CustomerUpdate
+			}
+			content := s.handoffReplyContent(ctx, conv, settings, availability, handoffState, replyChannel, update, now)
 			replyMsg = &model.SupportMessage{
 				WorkspaceID:       workspaceID,
 				ConversationID:    conversationID,
@@ -231,21 +231,8 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 				Content:           s.translateHandoffReply(ctx, conv, settings, content),
 			}
 			if replyChannel == "email" {
-				replyMsg.Metadata = `{"delivery_mode":"email_only"}`
+				replyMsg.Metadata = `{"delivery_mode":"email_only","ai_reply_kind":"` + supportReplyKindHandoff + `"}`
 				replyMsg.ViaChannel = strPtr("email")
-			}
-		}
-
-		if !createSystemEventFirst {
-			escalationSystemMsg = &model.SupportMessage{
-				WorkspaceID:       workspaceID,
-				ConversationID:    conversationID,
-				SenderType:        "agent",
-				MessageType:       "system",
-				SystemEventType:   model.SupportSystemEventTypeStrPtr(systemEventForEscalationReason(reason)),
-				SenderDisplayName: strPtr(helpinAIDisplayName),
-				Content:           "",
-				IsInternal:        true,
 			}
 		}
 	} else {
@@ -274,7 +261,7 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 	if selection != nil {
 		fields["assigned_user_id"] = selection.UserID
 	}
-	if reason == "customer_requested" || reason == "customer_requested_human" {
+	if customerRequested {
 		fields["customer_requested_human_at"] = now
 	}
 	if !availability.IsWithinOfficeHours && selection == nil {
@@ -311,7 +298,7 @@ func (s *SupportAIService) escalateToHuman(ctx context.Context, workspaceID, con
 		escalationSystemMsg.Metadata = string(raw)
 	}
 	messages := []*model.SupportMessage{replyMsg, escalationSystemMsg, note}
-	if systemEventForEscalationReason(reason) == model.SystemEventCustomerRequestedHuman {
+	if customerRequested {
 		messages = []*model.SupportMessage{escalationSystemMsg, note, replyMsg}
 	}
 	// Keep the handoff brief immediately after its event, including when the

@@ -12,17 +12,56 @@ import (
 
 func TestComposeHandoffEmail(t *testing.T) {
 	tests := []struct {
-		name, customer, update, want string
+		name, update, want string
 	}{
-		{name: "greets by first name", customer: "Sarah Lee", want: "Hi Sarah,\n\nWe have it.\n\nBest regards,"},
-		{name: "greets without a name", want: "Hi,\n\nWe have it.\n\nBest regards,"},
-		{name: "never greets by email address", customer: "sarah@example.com", want: "Hi,\n\nWe have it.\n\nBest regards,"},
-		{name: "puts the checked update first", customer: "Sarah", update: "Your posts failed on Monday.", want: "Hi Sarah,\n\nYour posts failed on Monday.\n\nWe have it.\n\nBest regards,"},
+		{name: "neutral greeting", want: "Hi,\n\nWe have it.\n\nBest regards,"},
+		{name: "puts the checked update first", update: "Your posts failed on Monday.", want: "Hi,\n\nYour posts failed on Monday.\n\nWe have it.\n\nBest regards,"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := composeHandoffEmail(tt.customer, tt.update, " We have it. "); got != tt.want {
+			if got := composeHandoffEmail(tt.update, " We have it. "); got != tt.want {
 				t.Fatalf("composeHandoffEmail() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHandoffTeamSignature(t *testing.T) {
+	for name, want := range map[string]string{"": "Support", "  Acme ": "Acme Support", "Acme Support": "Acme Support", "Support": "Support", "QuickSupport": "QuickSupport Support"} {
+		if got := supportHandoffTeamName(name); got != want {
+			t.Errorf("supportHandoffTeamName(%q) = %q, want %q", name, got, want)
+		}
+	}
+	html, text := (&EmailFallbackService{}).renderBodiesWithTeamReply([]model.SupportMessage{{Content: "Bonjour,\n\nBien cordialement,"}}, helpinAIDisplayName, "A & B", "", "A & B Support", "")
+	if !strings.Contains(html, "Bien cordialement,<br>A &amp; B Support") || !strings.Contains(text, "Bien cordialement,\nA & B Support") {
+		t.Fatalf("translated sign-off / escaped signature: %s / %s", html, text)
+	}
+}
+
+func TestHandoffSavedDefaultsRefreshIndependently(t *testing.T) {
+	legacy := parseSettings(`{"email_handoff_message":"Thanks for getting in touch. I've passed your message to our support team, and someone from the team will reply to this email as soon as they can.\n\nIf there's anything you'd like to add in the meantime, just reply here.","email_handoff_message_after_hours":"Our own message {next_open}."}`)
+	if legacy.EmailHandoffMessage != model.DefaultEmailHandoffMessage || legacy.EmailHandoffMessageAfterHours != "Our own message {next_open}." {
+		t.Fatal("only the unmodified old default should be refreshed")
+	}
+}
+
+func TestHandoffExplicitRequestOmitsTroubleshooting(t *testing.T) {
+	for _, name := range []string{"Hello Company", "mailbox-alias", "sales@example.com"} {
+		t.Run(name, func(t *testing.T) {
+			chat, db, source := setupJevChat(t, &lifecycleJev{})
+			useEmailSupportConversation(t, db)
+			mustExec(t, db, `UPDATE support_conversations SET customer_name=? WHERE id='conv'`, name)
+			ctx := context.Background()
+			ai := chat.supportAIService
+			brief := SupportHandoffBrief{CustomerUpdate: "Try reconnecting the account."}
+			for range 2 {
+				if err := ai.EscalateToHumanForMessageWithIssue(ctx, "ws", "conv", source.ID, "customer_requested_human", "", "Connection failed", brief); err != nil {
+					t.Fatal(err)
+				}
+			}
+			messages, err := ai.messageRepo.ListByConversation(ctx, "ws", "conv", false)
+			if err != nil || len(messages) != 2 || messages[1].Content != "Hi,\n\n"+model.DefaultEmailHandoffMessage+"\n\nBest regards," || !messages[1].ExplicitEmailDelivery() {
+				t.Fatalf("want exactly one neutral acknowledgment, got %+v, %v", messages, err)
 			}
 		})
 	}
@@ -93,9 +132,12 @@ func TestSupportAIServiceEscalateToHuman_EmailHandoffReadsAsEmail(t *testing.T) 
 	t.Run("during business hours it says the team will reply, whoever is online", func(t *testing.T) {
 		// Nobody is around, so a chat would get the busy message.
 		reply := escalateAndReadHandoffReply(t, emailConv, bothChannels, nil)
-		want := "Hi Sarah,\n\n" + model.DefaultEmailHandoffMessage + "\n\nBest regards,"
+		want := "Hi,\n\n" + model.DefaultEmailHandoffMessage + "\n\nBest regards,"
 		if reply.Content != want {
 			t.Fatalf("email handoff = %q, want %q", reply.Content, want)
+		}
+		if inferAIReplyKind(*reply) != supportReplyKindHandoff || derefString(reply.SenderDisplayName) != helpinAIDisplayName {
+			t.Fatalf("handoff identity = %q, %q", reply.Metadata, derefString(reply.SenderDisplayName))
 		}
 		if derefString(reply.ViaChannel) != "email" {
 			t.Fatalf("via_channel = %q, want email", derefString(reply.ViaChannel))
@@ -115,10 +157,10 @@ func TestSupportAIServiceEscalateToHuman_EmailHandoffReadsAsEmail(t *testing.T) 
 				settings.BusinessHoursSchedule[day] = hours
 			}
 		}, nil)
-		if !strings.HasPrefix(reply.Content, "Hi Sarah,\n\nThanks for getting in touch.") || !strings.HasSuffix(reply.Content, "\n\nBest regards,") {
+		if !strings.HasPrefix(reply.Content, "Hi,\n\nOur support team has received your message.") || !strings.HasSuffix(reply.Content, "\n\nBest regards,") {
 			t.Fatalf("after-hours email is not laid out as an email: %q", reply.Content)
 		}
-		if !strings.Contains(reply.Content, "The team is away right now and back on ") || !strings.Contains(reply.Content, "at 9:00 AM UTC.") {
+		if !strings.Contains(reply.Content, "after we reopen on ") || !strings.Contains(reply.Content, "at 9:00 AM UTC.") {
 			t.Fatalf("after-hours email does not say when the team is back: %q", reply.Content)
 		}
 	})
@@ -128,7 +170,7 @@ func TestSupportAIServiceEscalateToHuman_EmailHandoffReadsAsEmail(t *testing.T) 
 			bothChannels(settings)
 			settings.EmailHandoffMessage = "Our team has your email."
 		}, nil)
-		if reply.Content != "Hi Sarah,\n\nOur team has your email.\n\nBest regards," {
+		if reply.Content != "Hi,\n\nOur team has your email.\n\nBest regards," {
 			t.Fatalf("email handoff = %q", reply.Content)
 		}
 	})
