@@ -3308,17 +3308,6 @@ func (s *EmailFallbackService) ListQueue(ctx context.Context) (*model.EmailQueue
 	}, nil
 }
 
-func (s *EmailFallbackService) unsubscribeAddress(conversationID string) string {
-	domain := strings.TrimSpace(s.replyDomain)
-	if domain == "" {
-		domain = deployment.DefaultReplyDomain
-	}
-	if domain == "" {
-		return ""
-	}
-	return fmt.Sprintf("unsubscribe-%s@%s", conversationID, domain)
-}
-
 func (s *EmailFallbackService) sendFallbackEmailWithSenderFallback(
 	ctx context.Context,
 	workspaceID string,
