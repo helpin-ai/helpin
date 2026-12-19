@@ -52,7 +52,7 @@ func TestSupportMessageToolSignsPrivateAttachments(t *testing.T) {
 	attachments := NewSupportAttachmentService(repo, storage.NewS3Client("test", "test-secret", "bucket", "us-east-1", "https://storage.test", ""))
 	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.SetSupportDependencies(repository.NewSupportMessageRepository(db), repository.NewSupportConversationRepository(db), nil)
-	svc.SetSupportAttachmentRepository(repo)
+	svc.SetSupportAttachmentService(attachments)
 	svc.SetSupportOperationalServices(&SupportInboxService{attachmentService: attachments}, nil)
 	output, err := svc.Execute(context.Background(), model.InternalCommandContext{WorkspaceID: "ws-1", TargetType: "workspace", TargetID: "ws-1"}, "support.list_conversation_messages", json.RawMessage(`{"conversation_id":"conv-1"}`))
 	if err != nil {
@@ -114,7 +114,7 @@ func TestSupportChatHistoryOnlyReadsMediaOnRequest(t *testing.T) {
 	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.SetAgentRunDependencies(repository.NewAgentRunRepository(db), nil)
 	svc.SetSupportDependencies(repository.NewSupportMessageRepository(db), repository.NewSupportConversationRepository(db), nil)
-	svc.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	svc.SetSupportAttachmentService(NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), nil))
 	calls := 0
 	svc.SetAttachmentMediaAnalyzer(dockMediaCompletionFunc(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 		calls++
@@ -235,7 +235,7 @@ func TestSupportMessageToolPreservesHistoryWhenMediaUnavailable(t *testing.T) {
 	mustExec(t, db, `INSERT INTO support_attachments(id,workspace_id,conversation_id,message_id,file_name,file_size,content_type,storage_key,public_url,is_uploaded,uploaded_by_type) VALUES ('image','ws-1','conv-1','msg-1','error.png',20000,'image/png','','https://storage.test/image.png',true,'customer')`)
 	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.SetSupportDependencies(repository.NewSupportMessageRepository(db), repository.NewSupportConversationRepository(db), nil)
-	svc.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	svc.SetSupportAttachmentService(NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), nil))
 	svc.SetAttachmentMediaAnalyzer(dockMediaCompletionFunc(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 		return nil, fmt.Errorf("media unavailable")
 	}))

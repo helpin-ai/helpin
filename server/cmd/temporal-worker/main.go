@@ -617,7 +617,7 @@ func main() {
 	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, conversationRepo, wsPublisher)
-	commandService.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	commandService.SetSupportAttachmentService(service.NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), s3Client))
 	commandService.SetCRMReadServices(
 		service.NewCRMContactService(crmContactRepo).SetNotificationService(notificationService),
 		crmSignalService,

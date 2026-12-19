@@ -240,14 +240,14 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.list_conversation_messages",
 		Alias:       "list_conversation_messages",
 		Category:    "Support",
-		Description: "Fetch missing support history or attachments. Pages start at the newest messages and read chronologically. Request attachment_analysis only when image or video observations are needed.",
+		Description: "Fetch missing support history or attachments. Pages start at the newest messages and read chronologically. Request attachment_analysis only when file contents are needed.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"conversation_id":             map[string]any{"type": "string", "description": "Optional conversation ID. Defaults to the current conversation target."},
 				"limit":                       map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum messages to return. Defaults to the newest 20, max 100."},
 				"offset":                      map[string]any{"type": "integer", "minimum": 0, "description": "Number of newer messages to skip. Use next_offset to load the previous page."},
-				"include_attachment_analysis": map[string]any{"type": "boolean", "description": "Analyze relevant images and videos on this page. Defaults to false in live support chats."},
+				"include_attachment_analysis": map[string]any{"type": "boolean", "description": "Analyze images, videos, PDFs, Word documents, plain text, logs, Markdown, CSV and JSON on this page. Defaults to false in live support chats. Documents require true."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,

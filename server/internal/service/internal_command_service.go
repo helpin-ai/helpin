@@ -85,7 +85,7 @@ type InternalCommandService struct {
 	crmPlaybookActions    *CRMPlaybookActionService
 
 	supportMessageRepo        *repository.SupportMessageRepository
-	supportAttachmentRepo     *repository.SupportAttachmentRepository
+	supportAttachmentService  *SupportAttachmentService
 	attachmentMediaProvider   dockChatMediaLLM
 	supportConversationRepo   *repository.SupportConversationRepository
 	supportEventPublisher     websocket.EventPublisher
@@ -122,11 +122,12 @@ func (s *InternalCommandService) SetAttachmentMediaAnalyzer(provider dockChatMed
 	s.attachmentMediaProvider = provider
 }
 
-func (s *InternalCommandService) SetSupportAttachmentRepository(repo *repository.SupportAttachmentRepository) {
+// SetSupportAttachmentService supplies the same authorized attachment reader to the API and worker.
+func (s *InternalCommandService) SetSupportAttachmentService(attachments *SupportAttachmentService) {
 	if s == nil {
 		return
 	}
-	s.supportAttachmentRepo = repo
+	s.supportAttachmentService = attachments
 }
 
 func (s *InternalCommandService) withAgentCommentAttribution(ctx context.Context, meta model.InternalCommandContext, req model.CreateCommentRequest) model.CreateCommentRequest {

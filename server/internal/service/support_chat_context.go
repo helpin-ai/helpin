@@ -25,6 +25,7 @@ type supportChatTurn struct {
 type supportChatAttachmentHints struct {
 	HasAttachments bool `json:"has_attachments"`
 	HasMedia       bool `json:"has_media,omitempty"`
+	HasDocuments   bool `json:"has_documents,omitempty"`
 }
 
 type supportChatHistoryEntry struct {
@@ -32,6 +33,7 @@ type supportChatHistoryEntry struct {
 	Content        string `json:"content"`
 	HasAttachments bool   `json:"has_attachments,omitempty"`
 	HasMedia       bool   `json:"has_media,omitempty"`
+	HasDocuments   bool   `json:"has_documents,omitempty"`
 }
 
 type supportChatContext struct {
@@ -48,9 +50,10 @@ func supportChatAttachments(message *model.SupportMessage) supportChatAttachment
 			continue
 		}
 		hints.HasAttachments = true
-		if supportAttachmentCanBeAnalyzed(attachment) {
+		if isSupportMedia(attachment) {
 			hints.HasMedia = true
-			break
+		} else if supportDocumentType(attachment.FileType) != "" {
+			hints.HasDocuments = true
 		}
 	}
 	return hints
@@ -63,6 +66,7 @@ func newSupportChatTurn(previous []model.SupportMessage, current ...model.Suppor
 		hints := supportChatAttachments(&current[i])
 		turn.attachments.HasAttachments = turn.attachments.HasAttachments || hints.HasAttachments
 		turn.attachments.HasMedia = turn.attachments.HasMedia || hints.HasMedia
+		turn.attachments.HasDocuments = turn.attachments.HasDocuments || hints.HasDocuments
 		text := strings.TrimSpace(current[i].Content)
 		if text == "" && hints.HasAttachments {
 			text = "[Attachment only]"
@@ -132,7 +136,7 @@ func (s *SupportChatService) supportChatLaunchContent(ctx context.Context, turn 
 		}
 		entry := supportChatHistoryEntry{
 			Sender: m.SenderType, Content: m.Content,
-			HasAttachments: hints.HasAttachments, HasMedia: hints.HasMedia,
+			HasAttachments: hints.HasAttachments, HasMedia: hints.HasMedia, HasDocuments: hints.HasDocuments,
 		}
 		size += len(mustJSON(entry))
 		if len(header.RecentMessages) > 0 {

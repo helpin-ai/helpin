@@ -10,8 +10,12 @@ export interface AttachmentUploadOptions {
 export type UploadAttachment = (file: File, localId: string, options?: AttachmentUploadOptions) => Promise<{ attachmentId: string; url: string } | null>;
 export const MAX_SUPPORT_FILE_SIZE = 100 * 1024 * 1024;
 // Images are listed one by one: customers can't send SVG, which can carry script.
-export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,video/mp4,video/quicktime,video/webm,video/mpeg,video/x-msvideo,video/x-matroska,.mp4,.mov,.webm,.mpeg,.mpg,.avi,.mkv,application/pdf,.doc,.docx,.txt,.csv,.xls,.xlsx,.zip,.gz,.tar,.md';
-const videoTypes: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mpeg: 'video/mpeg', mpg: 'video/mpeg', avi: 'video/x-msvideo', mkv: 'video/x-matroska' };
+export const SUPPORT_FILE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.gif,.webp,.heic,.heif,video/mp4,video/quicktime,video/webm,video/mpeg,video/x-msvideo,video/x-matroska,.mp4,.mov,.webm,.mpeg,.mpg,.avi,.mkv,application/pdf,.pdf,.doc,.docx,.txt,.log,.csv,.xls,.xlsx,.zip,.gz,.tar,.md,.json';
+const inferredTypes: Record<string, string> = {
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mpeg: 'video/mpeg', mpg: 'video/mpeg', avi: 'video/x-msvideo', mkv: 'video/x-matroska',
+  pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain', log: 'text/plain', csv: 'text/csv', md: 'text/markdown', json: 'application/json',
+};
 
 export function useAttachmentUploads(scope: string, upload?: UploadAttachment) {
   const [pendingAttachments, setPending] = useState<PendingAttachment[]>([]);
@@ -68,9 +72,11 @@ export function useAttachmentUploads(scope: string, upload?: UploadAttachment) {
     for (let file of files) {
       if (file.size > MAX_SUPPORT_FILE_SIZE) { errors.push(`${file.name} exceeds the 100 MB limit. Choose a smaller file or share a link.`); continue; }
       if (!file.size) { errors.push(`${file.name} is empty. Choose a different file.`); continue; }
-      const extension = file.name.split('.').pop()?.toLowerCase() || '';
-      const videoType = videoTypes[extension];
-      if (videoType && (!file.type || file.type === 'application/octet-stream' || file.type === 'video/avi')) file = new File([file], file.name, { type: videoType, lastModified: file.lastModified });
+      const extension = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : undefined;
+      const inferred = extension && Object.prototype.hasOwnProperty.call(inferredTypes, extension) && inferredTypes[extension];
+      if (inferred && (!file.type || file.type === 'application/octet-stream' || (file.type === 'video/avi' && extension === 'avi'))) {
+        file = new File([file], file.name, { type: inferred, lastModified: file.lastModified });
+      }
       const id = `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const previewUrl = file.type.startsWith('image/') && file.type !== 'image/heic' && file.type !== 'image/heif' ? URL.createObjectURL(file) : undefined;
       entries.current.set(id, { file, previewUrl });

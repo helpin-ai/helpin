@@ -1421,7 +1421,7 @@ func main() {
 	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, supportConversationRepo, wsPublisher)
-	commandService.SetSupportAttachmentRepository(supportAttachmentRepo)
+	commandService.SetSupportAttachmentService(supportAttachmentService)
 	commandService.SetAttachmentMediaAnalyzer(supportLLMProvider)
 	commandService.SetSupportOperationalServices(supportInboxService, supportTagService)
 	commandService.SetCRMReadServices(crmContactService, crmSignalService)

@@ -108,21 +108,39 @@ func TestSupportChatAttachmentFlags(t *testing.T) {
 		{SenderType: "customer", MessageType: "reply", Metadata: `{"merge_public_text":"public"}`, Content: "public", Attachments: []model.SupportAttachmentPayload{image}},
 		{SenderType: "customer", MessageType: "reply", Attachments: []model.SupportAttachmentPayload{{FileType: "image/png", FileName: "signature.png", FileSize: 2048}}},
 	}
-	turn := newSupportChatTurn(previous, model.SupportMessage{Attachments: []model.SupportAttachmentPayload{image}})
+	turn := newSupportChatTurn(previous, model.SupportMessage{Attachments: []model.SupportAttachmentPayload{image, doc}})
 	input, err := (&SupportChatService{}).supportChatLaunchContent(context.Background(), turn, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	header, body := readSupportChatInput(t, input)
-	if len(header.RecentMessages) != 3 || !header.RecentMessages[0].HasAttachments || header.RecentMessages[0].HasMedia || header.RecentMessages[1].HasAttachments || header.RecentMessages[2].HasMedia {
+	if len(header.RecentMessages) != 3 || !header.RecentMessages[0].HasAttachments || !header.RecentMessages[0].HasDocuments || header.RecentMessages[0].HasMedia || header.RecentMessages[1].HasAttachments || header.RecentMessages[2].HasMedia {
 		t.Fatalf("unexpected attachment flags: %+v", header)
 	}
-	if !header.Current.HasMedia || !header.Current.HasAttachments || body == "" || strings.Contains(input, "private") {
+	if !header.Current.HasMedia || !header.Current.HasDocuments || !header.Current.HasAttachments || body == "" || strings.Contains(input, "private") {
 		t.Errorf("attachment-only turn lost or exposed private data: %s", input)
 	}
 	resume := turn.resumeContent()
-	if !strings.Contains(resume, `"has_media":true`) || strings.Contains(resume, "private") || strings.Contains(resume, "previous_conversation") {
+	if !strings.Contains(resume, `"has_media":true`) || !strings.Contains(resume, `"has_documents":true`) || strings.Contains(resume, "private") || strings.Contains(resume, "previous_conversation") {
 		t.Errorf("resume should carry only current media flags and body: %s", resume)
+	}
+}
+
+func TestSupportChatFirstMessageDocument(t *testing.T) {
+	for _, fileType := range []string{"application/pdf", "application/msword", taskDOCXType, "text/markdown", "text/plain", "text/csv", "application/json"} {
+		t.Run(fileType, func(t *testing.T) {
+			turn := newSupportChatTurn(nil, model.SupportMessage{Attachments: []model.SupportAttachmentPayload{
+				{FileType: fileType, FileName: "private-name", FileKey: "private-key", URL: "private-url"},
+			}})
+			input, err := (&SupportChatService{}).supportChatLaunchContent(context.Background(), turn, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			header, body := readSupportChatInput(t, input)
+			if len(header.RecentMessages) != 0 || header.HasOlderMessages || !header.Current.HasDocuments || header.Current.HasMedia || !header.Current.HasAttachments || body != "[Attachment only]" || strings.Contains(input, "private") {
+				t.Errorf("unexpected first document turn: %s", input)
+			}
+		})
 	}
 }
 
@@ -179,8 +197,10 @@ func TestSupportChatDeferredBatchStaysOutOfPriorHistory(t *testing.T) {
 	}
 }
 
-func TestSupportChatLaunchReusesVisibleHistoryAtSource(t *testing.T) {
+func setupSupportChatLaunch(t *testing.T, messages ...string) (*SupportChatService, *fakeAgentRuntimeSignalClient) {
+	t.Helper()
 	db := setupAgentRuntimeSupportRunTestDB(t)
+	createSupportAttachmentTestTable(t, db)
 	now := time.Now().UTC()
 	seedAgentRuntimeSupportAgent(t, db, model.InvocationModeInteractive, now)
 	seedAgentRuntimeSupportConversation(t, db, now)
@@ -196,14 +216,52 @@ func TestSupportChatLaunchReusesVisibleHistoryAtSource(t *testing.T) {
 	settings.AIResponseMode = "ai_first"
 	settings.AIAgentID = strPtr("agent-1")
 	mustExec(t, db, `INSERT INTO support_widget_installations(id, workspace_id, settings) VALUES ('inst','ws-1',?)`, string(mustJSON(settings)))
-	for i, content := range []string{"initial", "current question", "later arrival"} {
+	for i, content := range messages {
 		mustExec(t, db, `INSERT INTO support_messages(id, workspace_id,conversation_id,sender_type,content,created_at) VALUES (?,'ws-1','conv-1','customer',?,?)`, fmt.Sprint(i), content, now.Add(time.Duration(i)*time.Second))
 	}
 	runtime := &fakeAgentRuntimeSignalClient{}
 	agents := newDelegatedSupportRunService(t, db, runtime)
-	chat := NewSupportChatService(agents.conversationRepo, repository.NewSupportMessageRepository(db),
+	messageRepo := repository.NewSupportMessageRepository(db)
+	chat := NewSupportChatService(agents.conversationRepo, messageRepo,
 		repository.NewAIMessageProcessingRepository(db), agents.runRepo, nil, agents,
-		&SupportAIService{installationRepo: repository.NewSupportInboxInstallationRepository(db)})
+		&SupportAIService{installationRepo: repository.NewSupportInboxInstallationRepository(db),
+			messageRepo: messageRepo, attachmentRepo: repository.NewSupportAttachmentRepository(db)})
+	return chat, runtime
+}
+
+func TestSupportChatLaunchWithIncomingDocument(t *testing.T) {
+	for _, tc := range []struct{ name, question, mime, want string }{
+		{"PDF only", "", "application/pdf", "[Attachment only]"},
+		{"Word with question", "What caused the error?", taskDOCXType, "What caused the error?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat, runtime := setupSupportChatLaunch(t, tc.question)
+			mustExec(t, chat.conversationRepo.DB(), `INSERT INTO support_attachments(id,workspace_id,conversation_id,message_id,file_name,file_size,content_type,storage_key,is_uploaded,uploaded_by_type)
+				VALUES ('attachment','ws-1','conv-1','0','private-file',2500,?,'private-key',true,'customer')`, tc.mime)
+			ctx := context.Background()
+			event := AIRequestEvent{WorkspaceID: "ws-1", ConversationID: "conv-1", MessageID: "0"}
+			msg, err := chat.supportAIService.loadIncomingSupportMessage(ctx, event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := chat.HandleVisitorMessage(ctx, event.WorkspaceID, event.ConversationID, msg); err != nil {
+				t.Fatal(err)
+			}
+			if len(runtime.startRunCalls) != 1 {
+				t.Fatalf("expected one launch, got %d", len(runtime.startRunCalls))
+			}
+			input := runtime.startRunCalls[0].Instructions
+			header, body := readSupportChatInput(t, input)
+			if body != tc.want || !header.Current.HasDocuments || len(header.RecentMessages) != 0 || strings.Contains(input, "private") {
+				t.Errorf("unexpected incoming document turn: %s", input)
+			}
+		})
+	}
+}
+
+func TestSupportChatLaunchReusesVisibleHistoryAtSource(t *testing.T) {
+	chat, runtime := setupSupportChatLaunch(t, "initial", "current question", "later arrival")
+	db := chat.conversationRepo.DB()
 	msg := model.SupportMessage{ID: "1", WorkspaceID: "ws-1", ConversationID: "conv-1", SenderType: "customer", MessageType: "reply", Content: "unprojected event"}
 	if err := chat.HandleVisitorMessage(context.Background(), "ws-1", "conv-1", &msg); err != nil {
 		t.Fatal(err)
