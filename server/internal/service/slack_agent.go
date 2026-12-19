@@ -245,6 +245,22 @@ type slackAgentResult struct {
 
 type slackRecord struct{ Kind, ID, Label, URL string }
 
+// Keep source metadata on this turn. The registered Slack agent is shared by
+// many workspaces, and the same user may be in several channels at once.
+func slackTurnContext(m slack.Message, label string) map[string]any {
+	source := map[string]any{
+		"source":                  "slack",
+		"slack_conversation_type": "channel",
+		"slack_thread_reply":      m.ThreadTS != "" && m.ThreadTS != m.TS,
+	}
+	if slackDirect(m) {
+		source["slack_conversation_type"] = "dm"
+	} else if name := strings.TrimPrefix(strings.TrimSpace(label), "#"); name != "" {
+		source["slack_channel_label"] = "#" + name
+	}
+	return source
+}
+
 func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChannelAccount, token string, route *model.SlackRoute, m slack.Message, actor *authorization.Actor, records ...slackRecord) error {
 	access, err := slackMemberAccess(ctx, s.authz, actor)
 	if err != nil {
@@ -274,7 +290,7 @@ func (s *SlackService) agentQuestion(ctx context.Context, a *model.SupportChanne
 		return err
 	}
 	clientID := inboundStableID("slack-turn:" + chatID + ":" + m.TS)
-	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content, PageContext: map[string]any{}}
+	req := model.SendDockChatMessageRequest{ClientMessageID: clientID, Content: content, PageContext: slackTurnContext(m, chat.SlackChannelLabel)}
 	if chat.SlackParentExcerpt != "" {
 		req.PageContext["slack_parent_excerpt"] = chat.SlackParentExcerpt
 	}

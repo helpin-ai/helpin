@@ -346,7 +346,10 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		}
 		blocks := []any{map[string]any{"type": "section", "text": slackText(truncate(info, 2800))}}
 		if !a.AIRepliesDisabled && slackCommand(m.Text) != "link" && s.channels.inbox.supportAIService != nil {
-			evidence, err := json.Marshal(map[string]string{"question": m.Text, "task": info, "description": truncate(tiptap.RichTextToMarkdown(derefString(task.Task.Description)), 1800)})
+			evidence, err := json.Marshal(map[string]any{
+				"question": m.Text, "task": info, "description": truncate(tiptap.RichTextToMarkdown(derefString(task.Task.Description)), 1800),
+				"page_context": slackTurnContext(m, route.ChannelName),
+			})
 			if err != nil {
 				return err
 			}

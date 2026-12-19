@@ -161,6 +161,9 @@ func TestSlackAgentChatSavesThreadSource(t *testing.T) {
 	if parentReads != 1 || agent.pageContext["slack_parent_excerpt"] != parent {
 		t.Fatal("wrong parent context for the accepted turn", parentReads, agent.pageContext)
 	}
+	if p := agent.pageContext; p["source"] != "slack" || p["slack_conversation_type"] != "channel" || p["slack_channel_label"] != "#team" || p["slack_thread_reply"] != true {
+		t.Fatal("missing channel and thread context", p)
+	}
 	mustExec(t, f.db, "UPDATE dock_chats SET title='Renamed' WHERE id=?", agent.chat)
 	if err := s.repo.EnsureAgentChat(ctx, &model.DockChat{ID: agent.chat, WorkspaceID: f.workspace, UserID: actor.UserID, Title: "Later question", SlackParentExcerpt: "Later context"}); err != nil {
 		t.Fatal(err)
@@ -171,6 +174,23 @@ func TestSlackAgentChatSavesThreadSource(t *testing.T) {
 	}
 	if !chat.SlackThread || chat.Visibility != model.DockChatVisibilityPrivate || chat.SlackPermalink != permalink || chat.SlackChannelLabel != "#team" || chat.SlackParentExcerpt != parent || chat.SlackParentAuthor != "Alex" || chat.Title != "Renamed" {
 		t.Fatalf("wrong private chat source after a later delivery: %+v", chat)
+	}
+}
+
+func TestSlackTurnContextIsPerMessage(t *testing.T) {
+	m := slack.Message{Type: "app_mention", Channel: "C1", TS: "10.1"}
+	first := slackTurnContext(m, "#engineering")
+	unknown := slackTurnContext(m, "")
+	if _, ok := unknown["slack_channel_label"]; ok || unknown["slack_conversation_type"] != "channel" {
+		t.Fatal("invented a channel name", unknown)
+	}
+	m.Type, m.ChannelType, m.Channel, m.ThreadTS = "message", "im", "D1", "9.2"
+	dm := slackTurnContext(m, "#engineering")
+	if _, ok := dm["slack_channel_label"]; ok || dm["slack_conversation_type"] != "dm" || dm["slack_thread_reply"] != true {
+		t.Fatal("channel leaked into direct message", dm)
+	}
+	if first["slack_channel_label"] != "#engineering" || first["slack_thread_reply"] != false {
+		t.Fatal("turn metadata changed", first)
 	}
 }
 
@@ -284,6 +304,9 @@ func testSlackAgentDMDelivery(t *testing.T, outcome string) {
 	work(SlackEventJob, false)
 	if agent.calls != 1 || agent.chat == "" {
 		t.Fatal("agent was not invoked once")
+	}
+	if p := agent.pageContext; p["source"] != "slack" || p["slack_conversation_type"] != "dm" || p["slack_thread_reply"] != false {
+		t.Fatal("missing Slack DM context", p)
 	}
 	var chat model.DockChat
 	if err := f.db.First(&chat, "id = ?", agent.chat).Error; err != nil || !chat.SlackThread || chat.SlackChannelLabel != "DM" || chat.SlackPermalink != "" || chat.SlackParentExcerpt != "" {
