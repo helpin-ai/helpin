@@ -2464,6 +2464,8 @@ func (s *GitService) updateDeliveryStatusForPR(ctx context.Context, workspaceID,
 	return nil
 }
 
+const taskGitAutomationActor = "git"
+
 func (s *GitService) syncTaskWorkflowForPRStatus(ctx context.Context, taskID, prStatus string) error {
 	if s.taskRepo == nil || s.settingsRepo == nil {
 		return nil
@@ -2496,7 +2498,7 @@ func (s *GitService) syncTaskWorkflowForPRStatus(ctx context.Context, taskID, pr
 		return nil
 	}
 	task.WorkflowStateID = *nextStateID
-	if err := s.taskRepo.Update(ctx, task); err != nil {
+	if err := s.taskRepo.UpdateAs(ctx, task, taskGitAutomationActor); err != nil {
 		return fmt.Errorf("update task workflow state: %w", err)
 	}
 	return nil
@@ -2873,21 +2875,11 @@ func (s *GitService) processWebhookPR(ctx context.Context, workspaceID, provider
 		if err != nil {
 			return err
 		}
+		// updateDeliveryStatusForPR already applied the workflow transition.
+		// Read its result for the rule engine without saving the task again.
 		task, err = s.taskRepo.GetRawByID(ctx, link.TaskID)
 		if err != nil {
 			task = nil
-		}
-		if prStatus == "open" && task != nil && task.TeamID != nil && *task.TeamID != "" {
-			if teamDefault, cfgErr := s.settingsRepo.GetTeamRepoDefault(ctx, *task.TeamID); cfgErr == nil && teamDefault != nil && teamDefault.AutoSyncStates && teamDefault.ReviewStateID != nil {
-				task.WorkflowStateID = *teamDefault.ReviewStateID
-				_ = s.taskRepo.Update(ctx, task)
-			}
-		}
-		if prStatus == "closed" && task != nil && task.TeamID != nil && *task.TeamID != "" {
-			if teamDefault, cfgErr := s.settingsRepo.GetTeamRepoDefault(ctx, *task.TeamID); cfgErr == nil && teamDefault != nil && teamDefault.AutoSyncStates && teamDefault.ClosedStateID != nil {
-				task.WorkflowStateID = *teamDefault.ClosedStateID
-				_ = s.taskRepo.Update(ctx, task)
-			}
 		}
 	}
 

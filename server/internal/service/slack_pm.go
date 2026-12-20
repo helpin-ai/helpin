@@ -348,10 +348,22 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 		defer s.finishProgress(ctx, token, m, progress)
 		info := task.Task.TaskKey + " · " + task.Task.Name
 		if task.State != nil {
-			info += "\nStatus: " + task.State.Name
+			info += "\nStatus: " + slackStateIcon(derefString(task.State.Color), task.State.StateType) + " " + task.State.Name
 		}
-		if len(task.Owners) > 0 {
-			info += "\nOwner: " + task.Owners[0].FullName
+		if task.Task.Priority != "" && task.Task.Priority != "none" {
+			info += "\nPriority: " + slackTaskLevel(task.Task.Priority) + " " + slackTaskValue(task.Task.Priority)
+		}
+		if task.Task.Severity != "" && task.Task.Severity != model.PMTaskSeverityNone {
+			info += "\nSeverity: " + slackTaskLevel(task.Task.Severity) + " " + slackTaskValue(task.Task.Severity)
+		}
+		var owners []string
+		for _, owner := range task.Owners {
+			if name := feedOneLine(owner.FullName); name != "" {
+				owners = append(owners, name)
+			}
+		}
+		if len(owners) > 0 {
+			info += "\n👤 Assigned to " + strings.Join(owners, ", ")
 		}
 		if s.insights != nil && !a.AIRepliesDisabled {
 			brief, err := s.insights.GetStandingBrief(ctx, a.WorkspaceID, task.Task.ID)
@@ -360,10 +372,13 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 			}
 		}
 		if task.Task.Deadline != nil {
-			info += "\nDue: " + task.Task.Deadline.Format("2006-01-02")
+			info += "\n📅 Due " + task.Task.Deadline.Format("Jan 2, 2006")
 		}
 		if task.Task.Blocked {
-			info += "\nBlocked: " + derefString(task.Task.Blocker)
+			info += "\n⛔ Blocked"
+			if reason := derefString(task.Task.Blocker); reason != "" {
+				info += " · " + reason
+			}
 		}
 		blocks := []any{map[string]any{"type": "section", "text": slackText(truncate(info, 2800))}}
 		if !a.AIRepliesDisabled && slackCommand(m.Text) != "link" && s.channels.inbox.supportAIService != nil {
@@ -762,7 +777,7 @@ func (s *SlackService) openTask(ctx context.Context, token string, v SlackAction
 	if len(epicOpts) > 0 {
 		blocks = append(blocks, selectBlock("epic_"+derefString(draft.TeamID), "Epic", epicOpts, derefString(draft.EpicID), true))
 	}
-	blocks = append(blocks, selectBlock("type", "Type", enumOptions("feature", "bug", "chore"), draft.TaskType, false), selectBlock("priority", "Priority", enumOptions("none", "low", "medium", "high", "urgent"), draft.Priority, false))
+	blocks = append(blocks, selectBlock("type", "Type", slackTaskOptions(slackTaskTypeIcon, "feature", "bug", "chore"), draft.TaskType, false), selectBlock("priority", "Priority", slackTaskOptions(slackTaskLevel, "none", "low", "medium", "high", "urgent"), draft.Priority, false))
 	expanded := len(v.Actions) > 0 && v.Actions[0].ID == "draft_more"
 	for _, block := range v.View.Blocks {
 		if block.ID == "task_options_header" {

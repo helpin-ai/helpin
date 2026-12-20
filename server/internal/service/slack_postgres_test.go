@@ -455,7 +455,7 @@ func TestSlackTaskReviewOptionsPostgres(t *testing.T) {
 	if err := db.Create(&w).Error; err != nil {
 		t.Fatal(err)
 	}
-	state := model.PMWorkflowState{WorkflowID: w.ID, Name: "In review", StateType: "started"}
+	state := model.PMWorkflowState{WorkflowID: w.ID, Name: "In review", StateType: "started", Color: strPtr("#8b5cf6")}
 	if err := db.Create(&state).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,10 @@ func TestSlackTaskReviewOptionsPostgres(t *testing.T) {
 				Elements []struct{ Text string }
 				Element  struct {
 					Type    string
-					Options []struct{ Value string }
+					Options []struct {
+						Value string
+						Text  struct{ Text string }
+					}
 				}
 			}
 		}
@@ -499,7 +502,7 @@ func TestSlackTaskReviewOptionsPostgres(t *testing.T) {
 	if err := s.openTask(ctx, "token", action, slackDraft{Title: "Checkout fails", TeamID: &team.ID, HistoryNotice: notice}, actor, "draft-id"); err != nil {
 		t.Fatal(err)
 	}
-	var foundLabel, foundState, foundNotice bool
+	var foundLabel, foundState, foundNotice, foundPriority, foundType bool
 	for _, block := range rendered.View.Blocks {
 		if block.Type == "context" && len(block.Elements) == 1 && block.Elements[0].Text == notice {
 			foundNotice = true
@@ -509,12 +512,18 @@ func TestSlackTaskReviewOptionsPostgres(t *testing.T) {
 				foundLabel = true
 			}
 			if block.ID == "state_"+team.ID && opt.Value == state.ID {
-				foundState = true
+				foundState = opt.Text.Text == "🟣 In review"
+			}
+			if block.ID == "priority" && opt.Value == "urgent" {
+				foundPriority = opt.Text.Text == "🔴 Urgent"
+			}
+			if block.ID == "type" && opt.Value == "bug" {
+				foundType = opt.Text.Text == "🐞 Bug"
 			}
 		}
 	}
-	if !foundLabel || !foundState || !foundNotice {
-		t.Fatalf("missing draft review content: labels=%v status=%v history notice=%v", foundLabel, foundState, foundNotice)
+	if !foundLabel || !foundState || !foundNotice || !foundPriority || !foundType {
+		t.Fatalf("missing draft review content: labels=%v status=%v history notice=%v priority=%v type=%v", foundLabel, foundState, foundNotice, foundPriority, foundType)
 	}
 }
 

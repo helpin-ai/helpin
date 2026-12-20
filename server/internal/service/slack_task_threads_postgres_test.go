@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/channels/slack"
@@ -67,6 +68,28 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		ch := r.URL.Query().Get("channel")
 		switch r.URL.Path {
+		case "/users.info":
+			if r.URL.Query().Get("user") == "Ugone" {
+				io.WriteString(w, `{"ok":false,"error":"user_not_found"}`)
+				return
+			}
+			if r.URL.Query().Get("user") != "Uagent" {
+				t.Errorf("looked up wrong author")
+			}
+			fmt.Fprintf(w, `{"ok":true,"user":{"id":"Uagent","team_id":%q,"profile":{"display_name":"Sam Ellis","image_48":"https://avatars.slack-edge.com/sam.png"}}}`, a.ExternalAccountID)
+		case "/chat.update":
+			var card map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&card); err != nil || card["channel"] != "CA" || card["blocks"] == nil {
+				t.Errorf("incorrect card update %v %v", card, err)
+			}
+			if card["ts"] == "1730000020.000002" {
+				io.WriteString(w, `{"ok":false,"error":"message_not_found"}`)
+				return
+			}
+			if card["ts"] != "1730000020.000001" {
+				t.Error("updated the wrong message")
+			}
+			io.WriteString(w, `{"ok":true}`)
 		case "/agents.sessions.setStatus":
 			io.WriteString(w, `{"ok":true}`)
 		case "/files.info":
@@ -152,6 +175,10 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	buttons := prompt["blocks"].([]any)[1].(map[string]any)["elements"].([]any)
 	if len(buttons) != 4 || buttons[0].(map[string]any)["url"] != taskURL {
 		t.Fatalf("bad buttons: %v", buttons)
+	}
+	confirm := buttons[1].(map[string]any)["confirm"].(map[string]any)["text"].(map[string]any)["text"].(string)
+	if len([]rune(confirm)) > 300 || !strings.Contains(confirm, "replies") || !strings.Contains(confirm, "priority") {
+		t.Fatalf("invalid Slack sharing confirmation: %s", confirm)
 	}
 	action, err := json.Marshal(map[string]any{"type": "block_actions", "trigger_id": "TR", "team": map[string]string{"id": a.ExternalAccountID}, "user": map[string]string{"id": "Uagent"}, "channel": map[string]string{"id": "CA"}, "actions": buttons[1:2]})
 	check(err)
@@ -347,7 +374,102 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 			t.Fatalf("expected exactly two private files on this task, got %d", len(copied))
 		}
 	})
+	// Delivery uses the comment author even when there was no intervening
+	// channel rule and keeps the per-discussion link out of other threads.
+	check(s.deliverDiscussion(ctx, &replies[0]))
+	if len(sent) != 3 || sent[2]["thread_ts"] != root || sent[2]["client_msg_id"] != replies[0].ID {
+		t.Fatalf("wrong reply delivery: %+v", sent)
+	}
+	for _, want := range []string{"Sam Ellis", "In Helpin", "via Helpin", "https://avatars.slack-edge.com/sam.png", taskURL + "#comment-" + first.CommentID} {
+		if !strings.Contains(fmt.Sprint(sent[2]["blocks"]), want) {
+			t.Fatalf("reply missing %q in %v", want, sent[2])
+		}
+	}
+	if !strings.Contains(fmt.Sprint(sent[2]["text"]), "Sam Ellis") || strings.Contains(fmt.Sprint(sent[2]), "<@Uagent>") {
+		t.Fatalf("missing fallback author or unwanted ping: %v", sent[2])
+	}
+	changes := func() []model.SupportInboundJob {
+		t.Helper()
+		var jobs []model.SupportInboundJob
+		check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link' IS NOT NULL", a.ID).Order("created_at,id").Find(&jobs).Error)
+		return jobs
+	}
+	done := model.PMWorkflowState{WorkflowID: w.ID, Name: "Released", StateType: model.PMStateTypeDone, Color: strPtr("#22c55e")}
+	check(f.db.Create(&done).Error)
+	check(tr.MoveToState(ctx, task.ID, done.ID, nil, "", f.userID))
+	check(tr.UpdateStartedCompleted(ctx, task.ID))
+	jobs := changes()
+	if len(jobs) != 1 {
+		t.Fatalf("expected one transition, got %v", jobs)
+	}
+	check(s.deliverDiscussion(ctx, &jobs[0]))
+	if len(sent) != 4 {
+		t.Fatalf("expected one state reply: %+v", sent)
+	}
+	msg := fmt.Sprint(sent[3])
+	for _, want := range []string{"🟢", "Open →", "Released", "Sam Ellis", "ENG-142", "via Helpin"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("state change missing %q in %v", want, msg)
+		}
+	}
+	if strings.Contains(msg, "Completed:") || strings.Contains(msg, done.ID) {
+		t.Fatalf("generic status or id in reply: %v", msg)
+	}
+	mustExec(t, f.db, "DELETE FROM support_inbound_jobs WHERE id=?", jobs[0].ID)
+	mustExec(t, f.db, "UPDATE slack_members SET slack_user='Ugone' WHERE account_id=?", a.ID)
+	author, err := s.taskAuthor(ctx, a, "test", f.userID, nil)
+	check(err)
+	if author.name != "Agent" || author.avatar != "" {
+		t.Fatalf("profile lookup failure should use the Helpin name: %+v", author)
+	}
 	mustExec(t, f.db, "DELETE FROM slack_members WHERE account_id=?", a.ID)
+	updated, err := tr.GetRawByID(ctx, task.ID)
+	check(err)
+	updated.Priority = "urgent"
+	updated.Blocked = true
+	updated.Blocker = strPtr("Private blocker details")
+	updated.Severity = "major"
+	updated.TaskType = "bug"
+	deadline := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	updated.Deadline = &deadline
+	check(tr.WithMutationTransaction(ctx, func(tx *repository.PMTaskRepository, _ *repository.PMChecklistItemRepository) error {
+		return tx.UpdateAs(ctx, updated, f.userID)
+	}))
+	jobs = changes()
+	if len(jobs) != 1 || strings.Contains(jobs[0].Payload, "Private blocker") {
+		t.Fatalf("expected one limited change: %v", jobs)
+	}
+	check(s.deliverDiscussion(ctx, &jobs[0]))
+	if len(sent) != 5 {
+		t.Fatalf("expected one update for a multi-field edit: %v", sent)
+	}
+	msg = fmt.Sprint(sent[4])
+	for _, want := range []string{"🔴", "Urgent", "Agent", "⛔", "Blocked", "🟠", "Major", "🐞", "Bug", "📅", "Dec 24, 2026"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("edit missing %q in %v", want, msg)
+		}
+	}
+	if strings.Contains(msg, "Private blocker") || strings.Contains(msg, "Sam Ellis") {
+		t.Fatalf("wrong attribution or private content: %v", msg)
+	}
+	mustExec(t, f.db, "DELETE FROM support_inbound_jobs WHERE id=?", jobs[0].ID)
+	// A later write without an explicit editor cannot reuse the previous author.
+	mustExec(t, f.db, "UPDATE pm_tasks SET deadline=NULL WHERE id=?", task.ID)
+	jobs = changes()
+	if len(jobs) != 1 || strings.Contains(jobs[0].Payload, f.userID) {
+		t.Fatalf("unrelated edit inherited a previous actor: %v", jobs)
+	}
+	check(repo.RecordCard(ctx, a.ID, "CA", root, first.LinkID, "1730000020.000002"))
+	check(s.deliverDiscussion(ctx, &jobs[0]))
+	if len(sent) != 7 || sent[5]["ts"] != nil || sent[5]["thread_ts"] != root || !strings.Contains(fmt.Sprint(sent[6]["text"]), "Dec 24, 2026 → None") {
+		t.Fatalf("missing card replacement or date removal: %v", sent)
+	}
+	d, err = repo.Discussion(ctx, a.ID, "CA", root)
+	check(err)
+	if d.CardTS != "1730000020.000001" {
+		t.Fatalf("replacement card was not recorded: %+v", d)
+	}
+
 	check(set(first.LinkID, model.SlackLinked, false))
 	if active, err := repo.RecordTaskAudience(ctx, a.ID, first.LinkID, true); err != nil || active {
 		t.Fatalf("an in-flight membership check reactivated a stopped link: %v", err)
@@ -355,7 +477,8 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	incoming.TS = "1730000005.000006"
 	check(s.ingestComment(ctx, a, "test", incoming))
 	check(s.deliverDiscussion(ctx, &replies[0]))
-	if len(sent) != 2 {
+	check(s.deliverDiscussion(ctx, &jobs[0]))
+	if len(sent) != 7 {
 		t.Fatal("sent a queued reply after stopping")
 	}
 	check(s.RemoveTaskThread(ctx, f.workspace, task.ID, first.LinkID))

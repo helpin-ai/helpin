@@ -144,7 +144,7 @@ func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportC
 			return err
 		}
 		if mode == model.SlackTwoWay || mode == model.SlackImport {
-			notice := "New replies from linked task editors will be visible to everyone who can view the task."
+			notice := "Task viewers can read new replies from linked task editors."
 			if mode == model.SlackTwoWay {
 				notice += " " + slackSyncNotice
 			}

@@ -393,8 +393,8 @@ func (r *SlackRepository) Discussion(ctx context.Context, a, channel, root strin
 }
 
 // RecordCard remembers the provider timestamp so changes update the original card.
-func (r *SlackRepository) RecordCard(ctx context.Context, a, channel, root, ts string) error {
-	return r.db.WithContext(ctx).Table("slack_task_threads").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).UpdateColumn("card_ts", ts).Error
+func (r *SlackRepository) RecordCard(ctx context.Context, a, channel, root, linkID, ts string) error {
+	return r.db.WithContext(ctx).Table("slack_task_threads").Where("account_id=? AND channel_id=? AND thread_ts=? AND link_id=?", a, channel, root, linkID).UpdateColumn("card_ts", ts).Error
 }
 
 // EnsureAgentChat gives concurrent deliveries in one private thread a single Dock conversation.

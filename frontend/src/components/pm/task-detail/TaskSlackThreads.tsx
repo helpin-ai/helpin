@@ -221,7 +221,7 @@ function ThreadDialog({ workspaceId, taskId, editor, preferenceKey, close, saved
                   </p>
                   {mode === 'two_way' && (
                     <p role="status" className="text-xs leading-relaxed text-foreground">
-                      Anyone who can read {thread ? name : 'this Slack channel'} can see the task title, status and replies in this discussion, even without a Helpin account.
+                      Anyone who can read {thread ? name : 'this Slack channel'} can see the task title, status, priority, type, severity, due date, blocked status and replies in this discussion, even without a Helpin account. Replies and changes show who made them.
                     </p>
                   )}
                 </div>
