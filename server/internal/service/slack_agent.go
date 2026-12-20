@@ -181,6 +181,9 @@ func (s *SlackService) welcome(ctx context.Context, a *model.SupportChannelAccou
 	}
 	message := slackWelcomeTitle + access.help(!a.AIRepliesDisabled)
 	message += "\n\nChoose Slack alerts in Helpin under *Notifications → Workspace*."
+	if access.PMEdit {
+		message += s.personalReplyHint(ctx, a, actor.UserID)
+	}
 	return s.sendPrivate(ctx, token, m, message, true)
 }
 
@@ -269,7 +272,7 @@ func (s *SlackService) directAgent(ctx context.Context, a *model.SupportChannelA
 		return s.promptLink(ctx, a, token, m)
 	}
 	if strings.EqualFold(strings.TrimSpace(m.Text), "link account") {
-		return s.private(ctx, token, m, "Your account is linked. Open Notifications → Workspace in Helpin to choose your Slack direct messages.")
+		return s.sendPrivate(ctx, token, m, "Your account is linked. Open Notifications → Workspace in Helpin to choose your Slack direct messages."+s.personalReplyHint(ctx, a, actor.UserID), true)
 	}
 	ctx = authorization.WithActor(ctx, actor)
 	route := &model.SlackRoute{Purpose: "pm", ChannelID: m.Channel, CurrentChannelID: m.Channel}

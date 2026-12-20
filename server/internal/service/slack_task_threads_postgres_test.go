@@ -391,7 +391,7 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	changes := func() []model.SupportInboundJob {
 		t.Helper()
 		var jobs []model.SupportInboundJob
-		check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link' IS NOT NULL", a.ID).Order("created_at,id").Find(&jobs).Error)
+		check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link' IS NOT NULL AND payload::jsonb->>'comment' IS NULL", a.ID).Order("created_at,id").Find(&jobs).Error)
 		return jobs
 	}
 	done := model.PMWorkflowState{WorkflowID: w.ID, Name: "Released", StateType: model.PMStateTypeDone, Color: strPtr("#22c55e")}

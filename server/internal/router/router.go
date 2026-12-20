@@ -1158,6 +1158,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Use(middleware.RequireWorkspaceID)
 					r.Use(wsActive)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/link", h.Slack.Link)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/authorize", h.Slack.StartTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/complete", h.Slack.CompleteTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Delete("/task-replies", h.Slack.DisableTaskReplies)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Get("/notifications", h.Slack.NotificationPreferences)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Patch("/notifications", h.Slack.UpdateNotificationPreferences)
 					r.Group(func(r chi.Router) {

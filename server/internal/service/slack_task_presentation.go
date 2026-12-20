@@ -86,9 +86,9 @@ func slackTaskValue(value string) string {
 }
 
 type slackTaskDelivery struct {
-	Channel, Root, Task, Comment, Support, Inbox, Link, Actor string
-	State, Priority, Severity, Kind, Deadline                 [2]string
-	Blocked                                                   *bool
+	Channel, Root, Task, Comment, Support, Inbox, Link, Actor, Grant string
+	State, Priority, Severity, Kind, Deadline                        [2]string
+	Blocked                                                          *bool
 }
 
 type slackTaskChange struct{ icon, field, previous, current string }
@@ -165,7 +165,9 @@ func slackTaskFooter(author feedSpeaker, apiBase, href string) map[string]any {
 		elements = append(elements, map[string]any{"type": "image", "image_url": avatar, "alt_text": author.name})
 	}
 	// Keep names literal, including Slack formatting and mention syntax.
-	elements = append(elements, slackText(strings.TrimSpace(author.icon+" "+author.name)+" ·"))
+	if author.name != "" {
+		elements = append(elements, slackText(strings.TrimSpace(author.icon+" "+author.name)+" ·"))
+	}
 	if href != "" {
 		elements = append(elements, map[string]any{"type": "mrkdwn", "text": "<" + href + "|via Helpin>", "verbatim": true})
 	} else {

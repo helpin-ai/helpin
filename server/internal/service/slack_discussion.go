@@ -18,11 +18,15 @@ import (
 const SlackPMDeliveryJob = "slack_pm_delivery"
 
 func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message) error {
-	if m.ThreadTS == "" || m.Text == "" {
+	if m.ThreadTS == "" || m.Text == "" || m.IsTaskReply() {
 		return nil
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, m.Channel, m.Root())
 	if err != nil || d.CommentID == "" || (d.SyncMode != model.SlackImport && d.SyncMode != model.SlackTwoWay) {
+		return err
+	}
+	posted, err := s.repo.TaskReplyReceipts(ctx, a.ID, m.Channel, []string{m.TS})
+	if err != nil || posted[m.TS] {
 		return err
 	}
 	actor, err := s.linkedActor(ctx, a, m.User)
@@ -201,7 +205,7 @@ func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportCh
 		changes = p.changes(task)
 	}
 	var author feedSpeaker
-	if ok && (comment != nil || len(changes) > 0) {
+	if ok && (comment != nil && p.Grant == "" || len(changes) > 0) {
 		author, err = s.taskAuthor(ctx, a, token, p.Actor, comment)
 		if err != nil {
 			return err
@@ -249,13 +253,26 @@ func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportCh
 		}
 		text, blocks = slackChangeBlocks(changes)
 	}
-	key := model.FormatTaskKey(task.WorkspaceKey, task.DisplayID)
-	return s.api.Call(ctx, token, "chat.postMessage", map[string]any{
-		"channel": route.CurrentChannelID, "thread_ts": p.Root, "client_msg_id": jobID,
-		"mrkdwn": false, "unfurl_links": false, "unfurl_media": false,
-		"text":   author.name + " · " + key + " — " + truncate(text, 3600) + " — via Helpin",
-		"blocks": append(blocks, slackTaskFooter(author, s.channels.cfg.PublicAPIBaseURL, href)),
-	}, nil)
+	reply := slackThreadReply{
+		jobID: jobID, channel: route.CurrentChannelID, root: p.Root, href: href, text: text, blocks: blocks,
+		key: model.FormatTaskKey(task.WorkspaceKey, task.DisplayID),
+	}
+	if comment != nil && p.Grant != "" {
+		sent, err := s.postPersonalTaskReply(ctx, a, comment, p, reply)
+		if sent || err != nil {
+			return err
+		}
+		author, err = s.taskAuthor(ctx, a, token, comment.AuthorID, comment)
+		if err != nil {
+			return err
+		}
+		// Consent or channel access changed. Recheck sharing before fallback.
+		active, err := s.repo.RecordTaskAudience(ctx, a.ID, d.LinkID, true)
+		if err != nil || !active {
+			return err
+		}
+	}
+	return s.api.Call(ctx, token, "chat.postMessage", reply.message(author, s.channels.cfg.PublicAPIBaseURL), nil)
 }
 
 func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, channel string, p slackTaskDelivery, d repository.SlackDiscussion, task repository.SlackTaskSummary, href string) error {

@@ -38,6 +38,7 @@ type Envelope struct {
 	Challenge string  `json:"challenge"`
 	TeamID    string  `json:"team_id"`
 	EventID   string  `json:"event_id"`
+	EventTime int64   `json:"event_time"`
 	Event     Message `json:"event"`
 }
 
@@ -58,6 +59,12 @@ type Message struct {
 	ThreadTS         string `json:"thread_ts"`
 	Text             string `json:"text"`
 	Files            []File `json:"files"`
+	Tokens           *struct {
+		OAuth []string `json:"oauth"`
+	} `json:"tokens,omitempty"`
+	Blocks []struct {
+		BlockID string `json:"block_id"`
+	} `json:"blocks,omitempty"`
 
 	// Parent caches the exact thread root during routing of a single event.
 	Parent *Message `json:"-"`
@@ -87,9 +94,24 @@ func (m Message) Root() string {
 	return m.TS
 }
 
-// HumanMessage admits ordinary channel messages and file shares, excluding bot echoes.
+// TaskReplyEvent marks Helpin-originated posts, including posts made with
+// a user token that have no bot_id.
+const TaskReplyEvent = "helpin_task_reply"
+
+// IsTaskReply recognizes the footer even if Slack delivers the event before
+// its Web API response has returned a timestamp.
+func (m Message) IsTaskReply() bool {
+	for _, block := range m.Blocks {
+		if strings.HasPrefix(block.BlockID, TaskReplyEvent+"_") {
+			return true
+		}
+	}
+	return false
+}
+
+// HumanMessage admits ordinary channel messages and file shares, excluding echoes.
 func (m Message) HumanMessage() bool {
-	return (m.Type == "message" || m.Type == "app_mention") && (m.Subtype == "" || m.Subtype == "file_share") && m.BotID == "" && m.User != "" && m.TS != "" && m.Channel != ""
+	return (m.Type == "message" || m.Type == "app_mention") && (m.Subtype == "" || m.Subtype == "file_share") && m.BotID == "" && !m.IsTaskReply() && m.User != "" && m.TS != "" && m.Channel != ""
 }
 
 // Parse decodes an authenticated callback.

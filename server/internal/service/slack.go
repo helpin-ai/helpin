@@ -85,7 +85,7 @@ func (s *SlackService) StartInstall(ctx context.Context, workspace, user string)
 	if err = s.repo.SaveState(ctx, hash, workspace, user); err != nil {
 		return "", err
 	}
-	params := url.Values{"client_id": {s.cfg.ClientID}, "redirect_uri": {s.cfg.RedirectURL}, "state": {raw}, "scope": {"assistant:write,im:history,app_mentions:read,channels:read,channels:join,groups:read,channels:history,groups:history,chat:write,reactions:write,files:read,files:write,users:read,users:read.email,commands"}}
+	params := url.Values{"client_id": {s.cfg.ClientID}, "redirect_uri": {s.cfg.RedirectURL}, "state": {raw}, "user_scope": {slackTaskReplyScope}, "scope": {"assistant:write,im:history,app_mentions:read,channels:read,channels:join,groups:read,channels:history,groups:history,chat:write,reactions:write,files:read,files:write,users:read,users:read.email,commands"}}
 	return "https://slack.com/oauth/v2/authorize?" + params.Encode(), nil
 }
 
@@ -127,6 +127,23 @@ func (s *SlackService) CompleteInstall(ctx context.Context, workspace, user, raw
 	if err != nil {
 		return err
 	}
+	if err = s.saveSlackInstallation(ctx, a, user, token, grant, create); err != nil {
+		return err
+	}
+	// The installer can authorize only their own replies. An absent grant or
+	// an existing different account link must not break the bot connection.
+	if grant.User.Token != "" {
+		a.Handle = grant.BotUserID
+		if err := s.saveReplyGrant(ctx, a, user, grant.User); err != nil {
+			s.channels.logger.WarnContext(ctx, "Slack installed without personal task reply authorization", "workspace_id", workspace)
+		}
+	}
+	return nil
+}
+
+func (s *SlackService) saveSlackInstallation(ctx context.Context, a *model.SupportChannelAccount, user, token string, grant slack.Installation, create bool) error {
+	var err error
+	workspace := a.WorkspaceID
 	if !create && a.DisabledAt != nil {
 		err := s.repo.Reactivate(ctx, a, token, grant.BotUserID, grant.Team.Name, user)
 		if err != nil && isUniqueConstraintViolation(err) {

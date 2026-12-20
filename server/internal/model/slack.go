@@ -49,15 +49,17 @@ func SlackSource(ctx context.Context) (string, bool) {
 
 // SlackNotificationPreferences belong to the linked member of one installation.
 type SlackNotificationPreferences struct {
-	Overrides   JSONB           `json:"-" gorm:"column:notify_categories;type:jsonb"`
-	Categories  map[string]bool `json:"categories,omitempty" gorm:"-"`
-	AccountID   string          `json:"-"`
-	SlackUser   string          `json:"-"`
-	TeamID      string          `json:"team_id,omitempty"`
-	BotUserID   string          `json:"bot_user_id,omitempty"`
-	Linked      bool            `json:"linked"`
-	Assignments bool            `json:"assignments"`
-	Mentions    bool            `json:"mentions"`
+	Overrides               JSONB           `json:"-" gorm:"column:notify_categories;type:jsonb"`
+	Categories              map[string]bool `json:"categories,omitempty" gorm:"-"`
+	AccountID               string          `json:"-"`
+	SlackUser               string          `json:"-"`
+	TeamID                  string          `json:"team_id,omitempty"`
+	BotUserID               string          `json:"bot_user_id,omitempty"`
+	Linked                  bool            `json:"linked"`
+	TaskRepliesAsUser       bool            `json:"task_replies_as_user"`
+	CanAuthorizeTaskReplies bool            `json:"can_authorize_task_replies"`
+	Assignments             bool            `json:"assignments"`
+	Mentions                bool            `json:"mentions"`
 }
 
 type UpdateSlackNotificationPreferences struct {

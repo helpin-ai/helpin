@@ -1,6 +1,7 @@
 import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { SlackSourceLabel } from '@/components/support/SlackMessageSource';
 import { TaskDiscussionLabel } from './task-detail/TaskSlackThreads';
+import { SlackTaskReplySender } from './task-detail/SlackTaskReplySender';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ArrowReloadHorizontalIcon, Message01Icon, PencilEdit01Icon, ArrowTurnBackwardIcon, SmilePlusIcon, Delete01Icon, Cancel01Icon, PlayCircleIcon, CheckmarkCircle02Icon, MoreHorizontalIcon, AttachmentIcon, PlusSignCircleIcon, MinusSignIcon, BotIcon } from '@/lib/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -1340,6 +1341,9 @@ export function CommentThread({
                           {renderComment(reply, true)}
                         </div>
                       ))}
+                      {replyComposerOpen && entityType === 'task' && entry.comment.slack_discussion_channel && (
+                        <SlackTaskReplySender workspaceId={workspaceId} taskId={entityId} commentId={entry.comment.id} />
+                      )}
                       {replyComposerOpen && (
                         renderCommentComposer({
                           parentId: entry.comment.id,

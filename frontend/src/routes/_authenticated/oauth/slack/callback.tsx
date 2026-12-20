@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { beginSlackTaskReplies, finishSlackTaskReplies, pairedMessage } from '@/lib/slackTaskReplyAuthorization'
 import { slackService } from '@/lib/services/slackService'
 
 export const Route = createFileRoute('/_authenticated/oauth/slack/callback')({
@@ -20,6 +21,10 @@ function SlackCallback() {
     const query = new URLSearchParams(location.search)
     async function finish() {
       if (query.has('pair')) return
+      if (query.get('state')?.startsWith('reply-')) {
+        setMessage(await finishSlackTaskReplies(query))
+        return
+      }
       const pending = JSON.parse(
         sessionStorage.getItem('slack-install') || 'null',
       )
@@ -51,16 +56,16 @@ function SlackCallback() {
             e.preventDefault()
             setBusy(true)
             try {
-              await slackService.link(
-                params.get('workspace') ?? '',
-                code.trim(),
-              )
+              const workspaceId = params.get('workspace') ?? ''
+              const note = params.get('note') === '1'
+              await slackService.link(workspaceId, code.trim())
               setPairing(false)
-              setMessage(
-                params.get('note') === '1'
-                  ? 'Account linked. Helpin will save your original note. You can return to Slack.'
-                  : 'Account linked. Return to Slack and repeat your request.',
-              )
+              setMessage(pairedMessage(note))
+              try {
+                await beginSlackTaskReplies({ workspaceId, paired: true, note })
+              } catch {
+                setMessage(pairedMessage(note) + ' To post replies as yourself, open Notifications → Workspace in Helpin.')
+              }
             } catch {
               setMessage(
                 'This code expired or is invalid. Request a new code in Slack.',
@@ -80,7 +85,11 @@ function SlackCallback() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
-          <Button disabled={busy || !code.trim()}>Link accounts</Button>
+          <p className="text-sm text-quiet-text-secondary">
+            Slack will ask to post your replies in two-way synced task discussions as you.
+            If you decline, your account stays linked and Helpin posts with your name.
+          </p>
+          <Button disabled={busy || !code.trim()}>Link and continue to Slack</Button>
         </form>
         {message.startsWith('This code') && <p role="alert">{message}</p>}
       </main>
