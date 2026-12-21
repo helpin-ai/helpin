@@ -13,7 +13,7 @@ import (
 
 // advanceWaiting preserves legacy single-reminder episodes while new episodes
 // send a separate final notice before starting their closure clock.
-func (s *SupportFollowUpService) advanceWaiting(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation, e *model.SupportAIFollowUp, settings model.SupportInboxSettings, now time.Time) (*model.SupportMessage, error) {
+func (s *SupportFollowUpService) advanceWaiting(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation, e *model.SupportAIFollowUp, channel string, now time.Time) (*model.SupportMessage, error) {
 	if e.SequenceVersion < 2 {
 		return nil, s.closeIfDue(ctx, tx, conv, e, now)
 	}
@@ -61,11 +61,7 @@ func (s *SupportFollowUpService) advanceWaiting(ctx context.Context, tx *gorm.DB
 	agentID := derefString(conv.AssignedAgentID)
 	metadata, _ := json.Marshal(map[string]any{"ai_auto_reply": true, "ai_agent_id": agentID, "ai_model": "agent-runtime", "ai_reply_kind": "inactivity_follow_up", "support_follow_up_id": e.ID, "follow_up_number": 2})
 	msg := &model.SupportMessage{ID: id, WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "ai", SenderAgentID: &agentID, SenderDisplayName: strPtr(helpinAIDisplayName), Content: e.ClosingNotice, MessageType: "reply", Metadata: string(metadata), CreatedAt: now}
-	channel, err := supportFollowUpReplyChannel(ctx, tx, conv)
-	if err != nil {
-		return nil, err
-	}
-	setSupportFollowUpEmailDelivery(msg, channel)
+	setSupportFollowUpEmailDelivery(msg, conv, channel)
 	if err := s.chat.messageRepo.WithTx(tx).Create(ctx, msg); err != nil {
 		return nil, err
 	}
@@ -73,38 +69,6 @@ func (s *SupportFollowUpService) advanceWaiting(ctx context.Context, tx *gorm.DB
 		return nil, err
 	}
 	return msg, nil
-}
-
-func supportFollowUpDeliveryTime(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation, messageID string, sentAt time.Time) (time.Time, string, error) {
-	var logs []model.SupportEmailLog
-	if tx.Dialector.Name() == "postgres" {
-		if err := tx.WithContext(ctx).Where("workspace_id = ? AND conversation_id = ? AND direction = 'outbound' AND ? = ANY(message_ids)", conv.WorkspaceID, conv.ID, messageID).Find(&logs).Error; err != nil {
-			return sentAt, "", err
-		}
-	}
-	message, err := repository.NewSupportMessageRepository(tx).GetByID(ctx, messageID)
-	if err != nil {
-		return sentAt, "", err
-	}
-	accepted := message != nil && model.SupportAIReplyChannel(conv, message) == "chat" && message.DeliveryMode() != model.SupportDeliveryEmailOnly
-	for _, log := range logs {
-		if log.Status == "failed" || log.Status == "bounced" || log.Status == "spam_complaint" || log.BouncedAt != nil {
-			return sentAt, "follow_up_delivery_failed", nil
-		}
-		if log.Status == "sent" || log.Status == "delivered" || log.Status == "opened" {
-			accepted = true
-			if log.CreatedAt.After(sentAt) {
-				sentAt = log.CreatedAt
-			}
-			if log.DeliveredAt != nil && log.DeliveredAt.After(sentAt) {
-				sentAt = *log.DeliveredAt
-			}
-		}
-	}
-	if !accepted {
-		return sentAt, "follow_up_delivery_unconfirmed", nil
-	}
-	return sentAt, "", nil
 }
 
 // Failed assessments retry with a new run ID; stale callbacks cannot send.

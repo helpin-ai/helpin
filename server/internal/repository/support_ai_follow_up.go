@@ -54,19 +54,23 @@ func (r *SupportFollowUpRepository) Seed(ctx context.Context, workspaceID string
 		if count >= 25 {
 			return nil
 		}
-		var rows []model.SupportConversation
+		var rows []struct {
+			ID, LastPublicMessageID string
+			StartAt                 time.Time
+		}
 		err := supportFollowUpCandidates(tx, workspaceID, settings, now, true).
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Order("last_public_message_at, id").Limit(25 - int(count)).Find(&rows).Error
+			Select("c.id, c.last_public_message_id, greatest(c.last_public_message_at, delivery.accepted_at) AS start_at").
+			Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "c"}, Options: "SKIP LOCKED"}).
+			Order("c.last_public_message_at, c.id").Limit(25 - int(count)).Find(&rows).Error
 		if err != nil {
 			return err
 		}
 		for _, conv := range rows {
 			episode := model.SupportAIFollowUp{
 				ID: uuid.NewString(), WorkspaceID: workspaceID, ConversationID: conv.ID,
-				SourceMessageID: *conv.LastPublicMessageID, RunID: uuid.NewString(),
+				SourceMessageID: conv.LastPublicMessageID, RunID: uuid.NewString(),
 				Status: "scheduled", SequenceVersion: 2, AssessmentAttempts: 1,
-				DueAt:            conv.LastPublicMessageAt.Add(time.Duration(settings.AIFollowUpDelayHours) * time.Hour),
+				DueAt:            conv.StartAt.Add(time.Duration(settings.AIFollowUpDelayHours) * time.Hour),
 				SecondDelayHours: settings.AIFollowUpSecondDelayHours,
 				CloseHours:       settings.AIFollowUpCloseHours, CreatedAt: now, UpdatedAt: now,
 			}
@@ -215,19 +219,37 @@ func supportFollowUpCandidates(tx *gorm.DB, workspaceID string, settings model.S
 	if includeFuture {
 		cutoff = now
 	}
-	channels := SupportFollowUpChannels(settings)
-	return tx.Model(&model.SupportConversation{}).Where(`(CASE WHEN source = 'email' OR channel = 'email' OR EXISTS
- (SELECT 1 FROM support_messages m WHERE m.id = support_conversations.last_public_message_id AND m.workspace_id = support_conversations.workspace_id AND m.via_channel = 'email')
- THEN 'email' ELSE channel END) IN ?`, channels).Where(`workspace_id = ? AND flow_state = 'ai_handling' AND ai_state = 'pending'
-   AND status IN ('open','waiting_on_customer') AND merged_into_id IS NULL AND ai_paused_at IS NULL
-   AND NOT coalesce(human_takeover,false) AND assigned_user_id IS NULL AND opened_by_user_id IS NULL
-   AND customer_requested_human_at IS NULL AND linked_task_id IS NULL
-   AND last_public_message_id IS NOT NULL AND NOT email_unsubscribed
-   AND (ai_resumed_at IS NULL OR last_public_message_at > ai_resumed_at)
-   AND assigned_agent_id = ? AND last_public_sender_type = 'ai' AND last_public_message_at <= ? AND last_public_message_at >= ?
-   AND NOT customer_awaiting_response
-   AND NOT EXISTS (SELECT 1 FROM support_mailboxes mb WHERE mb.id = support_conversations.mailbox_id AND mb.workspace_id = support_conversations.workspace_id AND mb.ai_replies_disabled = true)
-   AND NOT EXISTS (SELECT 1 FROM support_ai_follow_ups f WHERE f.workspace_id = support_conversations.workspace_id AND f.conversation_id = support_conversations.id AND (f.source_message_id = support_conversations.last_public_message_id OR f.sent_message_id = support_conversations.last_public_message_id OR f.second_message_id = support_conversations.last_public_message_id OR f.status IN ('scheduled','assessing','waiting')))`, workspaceID, settings.AIAgentID, cutoff, now.Add(-30*24*time.Hour))
+	// Filter before the daily limit. No receipt means no episode, so a later
+	// acceptance can qualify on a subsequent sweep. Only the email route needs
+	// proof. A widget answer is already visible even if its offline copy fails.
+	return tx.Table("support_conversations AS c").
+		Joins(`JOIN support_messages m ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+ AND m.id = c.last_public_message_id AND m.sender_type = 'ai' AND NOT m.is_internal AND m.deleted_at IS NULL`).
+		Joins(`CROSS JOIN LATERAL (SELECT CASE WHEN c.source = 'email' OR c.channel = 'email'
+ OR m.via_channel = 'email' OR m.metadata->>'delivery_mode' = 'email_only'
+ THEN 'email' ELSE c.channel END AS channel) AS route`).
+		Joins(`LEFT JOIN LATERAL (
+ SELECT max(greatest(l.created_at, l.delivered_at)) FILTER (WHERE l.status IN ('sent','delivered','opened')
+   AND lower(trim(l.to_email)) = lower(trim(c.customer_email))) AS accepted_at
+ FROM support_email_logs l
+ WHERE route.channel = 'email' AND l.workspace_id = c.workspace_id AND l.conversation_id = c.id
+   AND l.direction = 'outbound' AND m.id::text = ANY(l.message_ids)
+ HAVING NOT bool_or(l.status IN ('blocked','failed','bounced','spam_complaint') OR l.bounced_at IS NOT NULL)
+) AS delivery ON true`).
+		Where("c.channel <> 'portal' AND route.channel IN ?", SupportFollowUpChannels(settings)).
+		Where(`route.channel <> 'email' OR (delivery.accepted_at <= ? AND ?
+   AND trim(c.customer_email) <> '' AND c.primary_recipient_state <> 'unconfirmed'
+   AND coalesce(m.metadata->>'email_delivery_status','') NOT IN ('blocked','checking','failed','bounced','spam_complaint'))`, cutoff, settings.EmailFallbackEnabled).
+		Where(`c.workspace_id = ? AND c.flow_state = 'ai_handling' AND c.ai_state = 'pending'
+   AND c.status IN ('open','waiting_on_customer') AND c.merged_into_id IS NULL AND c.ai_paused_at IS NULL AND c.anonymized_at IS NULL
+   AND NOT coalesce(c.human_takeover,false) AND c.assigned_user_id IS NULL AND c.opened_by_user_id IS NULL
+   AND c.customer_requested_human_at IS NULL AND c.linked_task_id IS NULL
+   AND c.last_public_message_id IS NOT NULL AND NOT c.email_unsubscribed
+   AND (c.ai_resumed_at IS NULL OR c.last_public_message_at > c.ai_resumed_at)
+   AND c.assigned_agent_id = ? AND c.last_public_sender_type = 'ai' AND c.last_public_message_at <= ? AND c.last_public_message_at >= ?
+   AND NOT c.customer_awaiting_response
+   AND NOT EXISTS (SELECT 1 FROM support_mailboxes mb WHERE mb.id = c.mailbox_id AND mb.workspace_id = c.workspace_id AND mb.ai_replies_disabled = true)
+   AND NOT EXISTS (SELECT 1 FROM support_ai_follow_ups f WHERE f.workspace_id = c.workspace_id AND f.conversation_id = c.id AND (f.source_message_id = c.last_public_message_id OR f.sent_message_id = c.last_public_message_id OR f.second_message_id = c.last_public_message_id OR f.status IN ('scheduled','assessing','waiting')))`, workspaceID, settings.AIAgentID, cutoff, now.Add(-30*24*time.Hour))
 }
 
 // Preview returns counts and a bounded sample without creating work or agent runs.
@@ -237,7 +259,7 @@ func (r *SupportFollowUpRepository) Preview(ctx context.Context, workspaceID str
 	if err := query.Count(&result.Candidates).Error; err != nil {
 		return nil, err
 	}
-	if err := query.Select("id,display_id,subject,last_public_message_at").Order("last_public_message_at,id").Limit(10).Find(&result.Sample).Error; err != nil {
+	if err := query.Select("c.id,c.display_id,c.subject,c.last_public_message_at").Order("c.last_public_message_at,c.id").Limit(10).Find(&result.Sample).Error; err != nil {
 		return nil, err
 	}
 	return result, nil

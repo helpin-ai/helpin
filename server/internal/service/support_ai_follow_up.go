@@ -125,7 +125,7 @@ func (s *SupportFollowUpService) process(ctx context.Context, row model.SupportA
 	var settings model.SupportInboxSettings
 	var replyChannel string
 	err := s.repo.WithEpisode(ctx, row.WorkspaceID, row.ID, func(tx *gorm.DB, inst *model.SupportWidgetInstallation, c *model.SupportConversation, e *model.SupportAIFollowUp) error {
-		if e.Status != "scheduled" && e.Status != "assessing" && e.Status != "waiting" {
+		if e.RunID != row.RunID || (e.Status != "scheduled" && e.Status != "assessing" && e.Status != "waiting") {
 			return nil
 		}
 		// Another worker may have postponed this episode after it was claimed.
@@ -133,17 +133,17 @@ func (s *SupportFollowUpService) process(ctx context.Context, row model.SupportA
 			return nil
 		}
 		settings = parseSettings(inst.Settings)
-		channel, err := supportFollowUpReplyChannel(ctx, tx, c)
-		if err != nil {
-			return err
-		}
-		if !inst.Active || !supportFollowUpEligible(c, e, settings, channel) {
+		if !inst.Active {
 			return finishFollowUpRow(tx, e, "cancelled", "conversation_changed", now)
+		}
+		channel, err := prepareSupportFollowUp(ctx, tx, c, e, settings, now)
+		if err != nil || channel == "" {
+			return err
 		}
 		replyChannel = channel
 		if e.Status == "waiting" {
 			var err error
-			sent, err = s.advanceWaiting(ctx, tx, c, e, settings, now)
+			sent, err = s.advanceWaiting(ctx, tx, c, e, channel, now)
 			return err
 		}
 		run, err := repository.NewAgentRunRepository(tx).GetByID(ctx, row.WorkspaceID, e.RunID)
@@ -278,15 +278,7 @@ func (s *SupportFollowUpService) publishFollowUpMessage(ctx context.Context, wor
 	publishSupportAIMessageStream(s.chat.supportAIService.wsPublisher, workspaceID, message, "ai:"+derefString(message.SenderAgentID))
 }
 
-func supportFollowUpReplyChannel(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation) (string, error) {
-	source, err := repository.NewSupportMessageRepository(tx).GetByID(ctx, derefString(conv.LastPublicMessageID))
-	if err != nil {
-		return "", err
-	}
-	return model.SupportAIReplyChannel(conv, source), nil
-}
-
-func setSupportFollowUpEmailDelivery(message *model.SupportMessage, channel string) {
+func setSupportFollowUpEmailDelivery(message *model.SupportMessage, conv *model.SupportConversation, channel string) {
 	if channel != "email" {
 		return
 	}
@@ -296,6 +288,8 @@ func setSupportFollowUpEmailDelivery(message *model.SupportMessage, channel stri
 		metadata = map[string]any{}
 	}
 	metadata["delivery_mode"] = "email_only"
+	metadata["delivery_to_email"] = strings.TrimSpace(derefString(conv.CustomerEmail))
+	metadata["email_audience"] = audienceVersion(conv)
 	encoded, _ := json.Marshal(metadata)
 	message.Metadata = string(encoded)
 	message.ViaChannel = strPtr("email")
