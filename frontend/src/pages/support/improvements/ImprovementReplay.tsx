@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { QuietPageTitle } from '@/components/design-system/quiet'
 import {
   checkImprovement,
   exportImprovementReplay,
@@ -182,7 +183,7 @@ export default function ImprovementReplay({
           </div>
         </div>
         <header>
-          <h1 className="text-2xl font-semibold tracking-tight">Improvement comparison</h1>
+          <QuietPageTitle>Improvement comparison</QuietPageTitle>
           <p className="mt-1 text-sm text-muted-foreground">
             Private preview for {slug}. No changes to the queue, articles or customer replies.
           </p>

@@ -38,6 +38,15 @@ export function QuietPageViewport({ children, className, contentClassName }: { c
   );
 }
 
+export function QuietPageTitle({ children, context }: { children: ReactNode; context?: ReactNode }) {
+  return (
+    <h1 className="text-[20px] font-semibold leading-6 tracking-[-0.018em] text-quiet-text-primary [overflow-wrap:anywhere]">
+      {children}
+      {context ? <span className="text-body font-medium leading-5 text-quiet-text-tertiary tabular-nums"> ({context})</span> : null}
+    </h1>
+  );
+}
+
 export function QuietPageHeader({
   title,
   context,
@@ -60,10 +69,7 @@ export function QuietPageHeader({
       {navigation ? <div className="mb-2 min-w-0">{navigation}</div> : null}
       <div className={cn('flex justify-between gap-3 sm:gap-6', variant === 'shell' ? 'items-center' : 'items-start')}>
         <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold leading-[1.18] tracking-[-0.018em] text-quiet-text-primary">
-            {title}
-            {context ? <span className="font-normal text-quiet-text-tertiary"> ({context})</span> : null}
-          </h1>
+          <QuietPageTitle context={context}>{title}</QuietPageTitle>
           {description ? <p className="mt-1.5 max-w-[760px] text-sm leading-[1.6] text-quiet-text-tertiary [text-wrap:pretty]">{description}</p> : null}
         </div>
         {actions ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">{actions}</div> : null}
