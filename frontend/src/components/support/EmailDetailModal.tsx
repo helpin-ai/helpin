@@ -48,7 +48,10 @@ export function EmailDetailModal({ workspaceId, message, open, onOpenChange }: E
   const to = parseAddress(data?.to_email ?? '');
   const cc = formatAddresses(data?.cc_emails);
   const bcc = formatAddresses(data?.bcc_emails);
-  const htmlBody = (data?.html_body && data.html_body.trim()) || '';
+  // Only the received message resolves inline Content-IDs to attachment URLs.
+  // The log remains the full sent copy for outbound email.
+  const receivedHtml = data?.direction === 'inbound' ? message.html_body?.trim() : undefined;
+  const htmlBody = receivedHtml || data?.html_body?.trim() || '';
   const linkSecurity = useMemo(() => parseSupportLinkSecurity(message.metadata), [message.metadata]);
   const textBody = (data?.stripped_text && data.stripped_text.trim()) || message.content || '';
   const timestamp = data?.created_at ?? message.created_at;
@@ -178,7 +181,7 @@ export function EmailDetailModal({ workspaceId, message, open, onOpenChange }: E
                 </div>
               )}
 
-              <div className="mt-6 min-h-0 border-t border-border/60 pt-6">
+              <div className="mt-6 shrink-0 border-t border-border/60 pt-6">
                 <div data-testid="email-body-scroll" className="max-h-[46vh] min-h-0 overflow-y-auto pb-8 pr-1">
                   {htmlBody ? (
                     <EmailBodyRenderer themeAware html={htmlBody} collapsedByDefault={false} constrainHeight={false} linkSecurity={linkSecurity} />
