@@ -84,7 +84,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     })
 
-    test('anonymous intake sends a request and points the sender to email', async ({ page }) => {
+    test('anonymous intake acknowledges the request without promising email delivery', async ({ page }) => {
       await mockPortal(page, { anonymous: true })
       await page.goto(`${root}/sign-in`)
       await page.getByLabel('Your email address').fill('public@example.com')
@@ -92,7 +92,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 
       await page.getByLabel('Subject').fill('A public request')
       await page.getByLabel('How can we help?').fill('Please help me')
       await page.getByRole('button', { name: 'Send request' }).click()
-      await expect(page.getByText('Request received. We’ve emailed you about next steps, and our team will reply by email.')).toBeVisible()
+      const confirmation = page.getByRole('status').filter({ hasText: 'Request received.' })
+      await expect(confirmation).toBeVisible()
+      await expect(confirmation).toHaveText('Request received. If you get a confirmation email, follow the link to view your request.')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await expect(page.getByText('Existing request')).toHaveCount(0)
     })
 
