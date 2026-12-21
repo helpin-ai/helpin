@@ -236,6 +236,27 @@ describe('TaskCard', () => {
     }
   })
 
+  it.each([
+    ['severity', (container: HTMLElement) => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Major')!, 'critical', { severity: 'critical' }],
+    ['priority', (container: HTMLElement) => container.querySelector<HTMLElement>('button[aria-label="Priority: High"]')!, 'low', { priority: 'low' }],
+  ] as const)('mounts the %s menu only when opened and saves the choice', async (_name, findTrigger, choice, patch) => {
+    const task = buildTask({ severity: 'major' })
+    const savedTask = { ...task, ...patch }
+    vi.mocked(pmTaskService.update).mockResolvedValue({ data: { task: savedTask }, error: null } as Awaited<ReturnType<typeof pmTaskService.update>>)
+    const { container, root, callbacks } = renderTaskCard(task)
+    try {
+      expect(document.querySelector('[role="option"]')).toBeNull()
+      await act(async () => findTrigger(container).click())
+      await act(async () => document.querySelector<HTMLElement>(`[role="option"][data-value="${choice}"]`)!.click())
+      expect(pmTaskService.update).toHaveBeenCalledWith('workspace-1', 'task-1', patch)
+      expect(callbacks.onTaskPatched).toHaveBeenCalledWith(savedTask)
+      expect(callbacks.onOpen).not.toHaveBeenCalled()
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+    }
+  })
+
   it('reports a failed epic save without changing the board task', async () => {
     const task = buildTask({ epic_id: 'epic-1', epic_name: 'Current epic' })
     const epics = [{ id: 'epic-1', name: 'Current epic', color: '#e2564a', team_id: 'team-1' }] as Epic[]

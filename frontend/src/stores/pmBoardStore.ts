@@ -330,6 +330,44 @@ const buildApiFilters = (teamId: string | null, filters: BoardFilters): Record<s
 const sortColumns = (data: TaskStateColumn[]) =>
   [...data].sort((a, b) => a.state.position - b.state.position);
 
+/** Trace IDs of drags made in this tab. Their websocket echoes need no board refresh: moveTask already reconciled them. */
+const localMoveTraceIDs = new Set<string>();
+const LOCAL_MOVE_TRACE_TTL_MS = 60_000;
+
+export function isLocalBoardMove(traceID: unknown) {
+  return typeof traceID === 'string' && localMoveTraceIDs.has(traceID);
+}
+
+function rememberLocalBoardMove(traceID: string) {
+  localMoveTraceIDs.add(traceID);
+  setTimeout(() => localMoveTraceIDs.delete(traceID), LOCAL_MOVE_TRACE_TTL_MS);
+}
+
+/** Upper bound for the per-column page a refresh requests to keep already loaded cards. */
+const MAX_REFRESH_PER_STATE_LIMIT = 250;
+
+/** Loaded card count per column, so a refresh does not drop cards the user scrolled to. */
+const getLoadedColumnDepths = (columns: TaskStateColumn[]) =>
+  new Map(columns.map((column) => [column.state.id, Math.max(PER_STATE_LIMIT, column.tasks.length)]));
+
+export const getRefreshPerStateLimit = (depths: Map<string, number>) =>
+  Math.min(MAX_REFRESH_PER_STATE_LIMIT, Math.max(PER_STATE_LIMIT, ...depths.values()));
+
+/** Trims a refreshed column back to its previous depth so other columns do not grow on refresh. */
+const trimColumnToDepth = (column: TaskStateColumn, depth = PER_STATE_LIMIT): TaskStateColumn => {
+  if (column.tasks.length <= depth) return column;
+  const tasks = column.tasks.slice(0, depth);
+  const kept = new Set(tasks.map((task) => task.id));
+  return {
+    ...column,
+    tasks,
+    has_more: true,
+    task_groups: column.task_groups
+      ?.map((group) => ({ ...group, tasks: group.tasks.filter((task) => kept.has(task.id)) }))
+      .filter((group) => group.tasks.length > 0),
+  };
+};
+
 export function resolveBoardTeamId(
   accessibleIds: string[],
   workflows: WorkflowWithStates[],
@@ -379,6 +417,8 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     options: {
       errorMessage: string;
       initial?: boolean;
+      /** Loaded card count per column to keep; filter changes and first loads start from one page. */
+      keepDepths?: Map<string, number>;
     },
   ) => {
     const requestId = ++latestBoardFetchRequest;
@@ -388,7 +428,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       args.workspaceId,
       args.workflowId,
       buildApiFilters(args.teamId, args.filters),
-      PER_STATE_LIMIT,
+      options.keepDepths ? getRefreshPerStateLimit(options.keepDepths) : PER_STATE_LIMIT,
     );
 
     if (requestId != latestBoardFetchRequest) {
@@ -403,7 +443,8 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       return null;
     }
 
-    const columns = sortColumns(boardRes.data);
+    const keepDepths = options.keepDepths;
+    const columns = sortColumns(boardRes.data).map((column) => (keepDepths ? trimColumnToDepth(column, keepDepths.get(column.state.id)) : column));
     set({
       columns,
       loading: false,
@@ -510,7 +551,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
 
   refreshBoard: async () => {
     cancelPendingFilterFetch();
-    const { workspaceId, workflow, teamId, filters } = get();
+    const { workspaceId, workflow, teamId, filters, columns } = get();
     const workflowId = workflow?.workflow.id;
     if (!workspaceId || !workflowId) return;
     await runBoardFetch(
@@ -520,7 +561,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
         teamId,
         filters,
       },
-      { errorMessage: 'Failed to refresh board' },
+      { errorMessage: 'Failed to refresh board', keepDepths: getLoadedColumnDepths(columns) },
     );
   },
 
@@ -735,6 +776,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     const moveCtx = { workflowId: get().workflow?.workflow.id, teamId: get().teamId };
     const targetStateType = snapshot.find((column) => column.state.id === toStateId)?.state.state_type;
     const traceID = debugTraceID ?? createPMDnDTraceID();
+    rememberLocalBoardMove(traceID);
     const contextChanged = () => {
       const s = get();
       return s.workflow?.workflow.id !== moveCtx.workflowId || s.teamId !== moveCtx.teamId;

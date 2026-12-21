@@ -32,6 +32,7 @@ vi.mock('../useWebSocket', () => ({
 vi.mock('@/lib/services/pmTaskService', () => ({
   pmTaskService: {
     get: vi.fn(),
+    move: vi.fn(async () => ({ data: null, error: 'offline', status: 0 })),
   },
 }))
 
@@ -222,6 +223,46 @@ describe('useRealtimeSync task ordering events', () => {
 
     expect(pmTaskService.get).not.toHaveBeenCalled()
     expect(patchTask).not.toHaveBeenCalled()
+    expect(refreshBoard).toHaveBeenCalledTimes(1)
+
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('skips the refresh for the echo of a drag made in this tab', async () => {
+    const refreshBoard = vi.fn()
+    usePMBoardStore.setState({ refreshBoard, patchTask: vi.fn(() => true) })
+    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'task-1', fromStateId: 'state-a', toStateId: 'state-b', toIndex: 0, debugTraceID: 'trace-local' })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <Harness workspaceId="ws-1" />
+        </QueryClientProvider>,
+      )
+    })
+
+    const moved = (traceID: string) => captured.onEvent?.({
+      action: 'moved', entity: 'task', entity_id: 'task-1', workspace_id: 'ws-1', actor_id: 'user-1',
+      data: { debug_trace_id: traceID },
+    })
+    await act(async () => {
+      moved('trace-local')
+      vi.advanceTimersByTime(250)
+      await Promise.resolve()
+    })
+    expect(refreshBoard).not.toHaveBeenCalled()
+
+    // The same user moving the card from another tab still refreshes this board.
+    await act(async () => {
+      moved('trace-other-tab')
+      vi.advanceTimersByTime(250)
+      await Promise.resolve()
+    })
     expect(refreshBoard).toHaveBeenCalledTimes(1)
 
     act(() => root.unmount())
