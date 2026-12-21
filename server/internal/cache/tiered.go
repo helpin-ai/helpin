@@ -79,8 +79,21 @@ func (t *Tiered) Close() {
 	t.closeOnce.Do(func() { close(t.closeCh) })
 }
 
+// GetWithTags preserves the caller's invalidation tags on L2-to-L1
+// backfills. An ordinary cache already knows its tags from Set.
+func GetWithTags(ctx context.Context, c Cache, key string, tags ...string) ([]byte, bool, error) {
+	if t, ok := c.(*Tiered); ok {
+		return t.get(ctx, key, tags...)
+	}
+	return c.Get(ctx, key)
+}
+
 // Get reads from L1, then L2; on an L2 hit it backfills L1.
 func (t *Tiered) Get(ctx context.Context, key string) ([]byte, bool, error) {
+	return t.get(ctx, key)
+}
+
+func (t *Tiered) get(ctx context.Context, key string, tags ...string) ([]byte, bool, error) {
 	if v, ok, err := t.l1.Get(ctx, key); err == nil && ok {
 		return v, true, nil
 	}
@@ -88,8 +101,7 @@ func (t *Tiered) Get(ctx context.Context, key string) ([]byte, bool, error) {
 	if err != nil || !ok {
 		return v, ok, err
 	}
-	// Backfill L1 without tags — L2 owns authoritative tag membership.
-	_ = t.l1.Set(ctx, key, v, t.l1TTL)
+	_ = t.l1.Set(ctx, key, v, t.l1TTL, tags...)
 	return v, true, nil
 }
 

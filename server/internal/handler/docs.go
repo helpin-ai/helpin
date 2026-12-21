@@ -124,9 +124,10 @@ type publicHelpcenterConfigResponse struct {
 }
 
 type publicHelpcenterBootstrapResponse struct {
-	Config publicHelpcenterConfigResponse `json:"config"`
-	Locale string                         `json:"locale"`
-	Spaces []model.PublicSpaceResponse    `json:"spaces"`
+	Config     publicHelpcenterConfigResponse `json:"config"`
+	Locale     string                         `json:"locale"`
+	Spaces     []model.PublicSpaceResponse    `json:"spaces"`
+	RedirectTo string                         `json:"redirect_to,omitempty"`
 }
 
 // NewDocsHandler creates a new DocsHandler.

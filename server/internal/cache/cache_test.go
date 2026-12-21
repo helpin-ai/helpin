@@ -103,6 +103,28 @@ func TestTiered_ReadThroughBackfillsL1(t *testing.T) {
 	}
 }
 
+func TestTieredInvalidatesTaggedBackfill(t *testing.T) {
+	ctx := context.Background()
+	l1, l2 := NewLRU(8), NewLRU(8)
+	tc := NewTiered(TieredConfig{L1: l1, L2: l2})
+	if err := l2.Set(ctx, "paths", []byte("old"), time.Minute, "ws:1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := GetWithTags(ctx, tc, "paths", "ws:1"); err != nil || !ok {
+		t.Fatalf("read-through = %v, %v", ok, err)
+	}
+	if _, ok, _ := l1.Get(ctx, "paths"); !ok {
+		t.Fatal("expected a local copy")
+	}
+	// A peer's invalidation message only carries tags.
+	if err := l1.InvalidateTags(ctx, "ws:1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := l1.Get(ctx, "paths"); ok {
+		t.Fatal("stale local copy after remote invalidation")
+	}
+}
+
 // TestTiered_InvalidateTagsDropsBothTiers ensures invalidation reaches both
 // the in-process L1 and the composed L2.
 func TestTiered_InvalidateTagsDropsBothTiers(t *testing.T) {

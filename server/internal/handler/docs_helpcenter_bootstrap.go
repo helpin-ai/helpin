@@ -38,6 +38,13 @@ func (h *DocsHandler) PublicGetBootstrap(w http.ResponseWriter, r *http.Request)
 		Locale: locale,
 		Spaces: spaces,
 	}
+	target, err := h.helpcenterSvc.PublicIDRedirect(r.Context(), cfg.WorkspaceID, requestPath)
+	if err != nil {
+		// A failed redirect lookup must not take a published page offline.
+		slog.WarnContext(r.Context(), "help center redirect lookup failed", "workspace_id", cfg.WorkspaceID, "error", err)
+	} else {
+		resp.RedirectTo = target
+	}
 	setHelpcenterCacheHeader(w, helpcenterCachePublicRead)
 	writeJSONWithETag(w, r, http.StatusOK, resp)
 }

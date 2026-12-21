@@ -308,6 +308,7 @@ export interface HelpCenterBootstrap {
   config: HelpCenterConfig
   locale: string
   spaces: Space[]
+  redirect_to?: string
 }
 
 
