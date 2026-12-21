@@ -426,6 +426,22 @@ func (r *DocsRedirectRepository) BulkCreate(ctx context.Context, redirects []mod
 	return nil
 }
 
+// PublicIDRedirectSources only loads candidate paths for the public page
+// override index. Never run the admin list's repair or hydrate every target
+// while serving a page. Generated slug aliases must not shadow live IDs.
+func (r *DocsRedirectRepository) PublicIDRedirectSources(ctx context.Context, workspaceID string) ([]string, error) {
+	var paths []string
+	err := r.db.WithContext(ctx).Model(&model.DocsRedirect{}).
+		Where("workspace_id = ? AND type IN (?, ?)", workspaceID, model.RedirectTypeManual, model.RedirectTypeImported).
+		Where("(source_path LIKE ? OR source_path LIKE ? OR source_path LIKE ? OR source_path LIKE ?)",
+			"/articles/%", "/c/%", "/%/articles/%", "/%/c/%").
+		Pluck("source_path", &paths).Error
+	if err != nil {
+		return nil, fmt.Errorf("list public ID redirect sources: %w", err)
+	}
+	return paths, nil
+}
+
 // GetBySourcePath returns the redirect matching the given workspace and source
 // path. Returns nil (no error) when no record is found.
 func (r *DocsRedirectRepository) GetBySourcePath(ctx context.Context, workspaceID, sourcePath string) (*model.DocsRedirect, error) {

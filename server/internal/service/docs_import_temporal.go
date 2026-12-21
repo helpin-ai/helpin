@@ -69,6 +69,11 @@ func (s *DocsImportService) executeStoredHelpScoutImport(ctx context.Context, im
 		s.failJob(ctx, job.ID, "Docs import target space is missing")
 		return nil
 	}
+	// Importers upsert redirect rows directly. Invalidate once at the end,
+	// including partial imports and jobs that didn't publish an article.
+	if s.helpcenterSvc != nil {
+		defer s.helpcenterSvc.InvalidateHelpcenterCacheForWorkspace(context.WithoutCancel(ctx), job.WorkspaceID)
+	}
 	heartbeat := func(processed int) { activity.RecordHeartbeat(ctx, processed) }
 	if isPublicImportSource(job.Source) {
 		if err := s.runPublicImport(ctx, job, req, *req.TargetSpaceID, heartbeat); err != nil {

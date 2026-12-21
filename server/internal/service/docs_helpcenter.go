@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -2734,7 +2735,10 @@ func (s *DocsHelpcenterService) requireRedirectInWorkspace(ctx context.Context, 
 	return nil
 }
 
-// ResolvePublicPath resolves a legacy or imported URL path to a redirect target.
+// Propagate invalid chains to the outermost lookup. A plain empty target on
+// a repeated path would make the caller fall back to the cycle's next hop.
+var errInvalidRedirectChain = errors.New("invalid help center redirect chain")
+
 func (s *DocsHelpcenterService) resolvePublicPathUncached(ctx context.Context, workspaceID, path string) (string, error) {
 	cfg, err := s.hcRepo.GetConfig(ctx, workspaceID)
 	if err != nil {
@@ -2744,7 +2748,11 @@ func (s *DocsHelpcenterService) resolvePublicPathUncached(ctx context.Context, w
 		return "", nil
 	}
 
-	return s.resolvePublicPathTarget(ctx, cfg, workspaceID, path, map[string]struct{}{}, 0)
+	target, err := s.resolvePublicPathTarget(ctx, cfg, workspaceID, path, map[string]struct{}{}, 0)
+	if errors.Is(err, errInvalidRedirectChain) {
+		return "", nil
+	}
+	return target, err
 }
 
 // SubmitFeedback records article feedback and updates counts.
@@ -2899,11 +2907,8 @@ func (s *DocsHelpcenterService) resolvePublicPathTarget(
 	if normalizedPath == "" {
 		return "", nil
 	}
-	if depth > 8 {
-		return "", nil
-	}
-	if _, exists := seen[normalizedPath]; exists {
-		return "", nil
+	if _, exists := seen[normalizedPath]; exists || depth > 8 {
+		return "", errInvalidRedirectChain
 	}
 	seen[normalizedPath] = struct{}{}
 
@@ -2919,11 +2924,13 @@ func (s *DocsHelpcenterService) resolvePublicPathTarget(
 			target = buildDocsRedirectPath(redirect.TargetCollectionSlug, redirect.TargetArticleSlug)
 		}
 		if target == "" || target == normalizedPath {
-			return "", nil
+			return "", errInvalidRedirectChain
 		}
 		if resolved, err := s.resolveDynamicPublicPath(ctx, cfg, workspaceID, target); err != nil {
 			return "", err
-		} else if resolved != "" && resolved != normalizedPath {
+		} else if _, repeats := seen[resolved]; repeats {
+			return "", errInvalidRedirectChain
+		} else if resolved != "" {
 			return resolved, nil
 		}
 		if resolved, err := s.resolvePublicPathTarget(ctx, cfg, workspaceID, target, seen, depth+1); err != nil {

@@ -311,7 +311,7 @@ func (s *DocsHelpcenterService) ResolvePublicPath(ctx context.Context, workspace
 	}
 	key := hcCacheKey("hc", "redirect", workspaceID, normalizedPath)
 	var out publicPathResolveCacheEntry
-	if s.getHelpcenterCachedJSON(ctx, key, &out) {
+	if s.getHelpcenterCachedJSON(ctx, key, &out, HelpcenterCacheTagWorkspace(workspaceID)) {
 		return out.Target, nil
 	}
 
@@ -445,8 +445,8 @@ func (s *DocsHelpcenterService) RecordPublicArticleView(ctx context.Context, wor
 	return s.hcRepo.IncrementViewCount(ctx, article.ID)
 }
 
-func (s *DocsHelpcenterService) getHelpcenterCachedJSON(ctx context.Context, key string, out any) bool {
-	raw, hit, err := s.hcCache.Get(ctx, key)
+func (s *DocsHelpcenterService) getHelpcenterCachedJSON(ctx context.Context, key string, out any, tags ...string) bool {
+	raw, hit, err := cache.GetWithTags(ctx, s.hcCache, key, tags...)
 	if err != nil || !hit {
 		if err != nil {
 			slog.WarnContext(ctx, "hc cache: get failed", "error", err, "key", key)

@@ -28,6 +28,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/cache"
 	"github.com/helpin-ai/helpin/server/internal/config"
 	"github.com/helpin-ai/helpin/server/internal/crawler"
 	"github.com/helpin-ai/helpin/server/internal/crmsignal"
@@ -504,6 +505,14 @@ func main() {
 	docsHelpcenterService.SetSearchRepository(docsHelpcenterSearchRepo)
 	docsHelpcenterService.SetPublicationArtifactDependencies(artifactRepo, s3Client)
 	docsHelpcenterService.SetPublicationAttachmentRepository(pmAttachmentRepo)
+	if redisClient != nil {
+		// Imports write redirects outside the API process. Use the same
+		// workspace tags and invalidation channel as the public servers.
+		docsHelpcenterService.SetHelpcenterCache(cache.NewTiered(cache.TieredConfig{
+			L1: cache.NewLRU(1), L2: cache.NewRedis(redisClient, "hc"), Redis: redisClient,
+			Channel: "cache:hc:invalidate", PodID: "docs-import-worker",
+		}))
+	}
 	docsDocumentService.SetHelpcenterService(docsHelpcenterService)
 	docsSpaceService.SetHelpcenterSync(docsHelpcenterService)
 	docsImportService := service.NewDocsImportService(

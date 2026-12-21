@@ -36,7 +36,7 @@ func newDocsHelpcenterPublicHandlerForTest(db *gorm.DB) *DocsHandler {
 		repository.NewDocsContentRepository(db),
 		repository.NewDocsSpaceRepository(db),
 		repository.NewDocsCollectionRepository(db, false),
-		nil,
+		repository.NewDocsRedirectRepository(db),
 		nil,
 		nil,
 	)
@@ -536,6 +536,9 @@ func TestDocsHelpcenterPublicBootstrap_ReturnsLocaleConfigAndSpaces(t *testing.T
 	if response.Locale != "fr" {
 		t.Fatalf("locale = %q, want fr", response.Locale)
 	}
+	if response.RedirectTo != "" || strings.Contains(rec.Body.String(), "redirect_to") {
+		t.Fatal("a page without an explicit rule must keep its original bootstrap response")
+	}
 	if response.Config.DocsHelpcenterConfig == nil {
 		t.Fatal("config is nil")
 	}
@@ -544,5 +547,33 @@ func TestDocsHelpcenterPublicBootstrap_ReturnsLocaleConfigAndSpaces(t *testing.T
 	}
 	if cacheControl := rec.Header().Get("Cache-Control"); cacheControl == "" {
 		t.Fatal("Cache-Control header is empty")
+	}
+}
+
+func TestDocsHelpcenterPublicBootstrapExplicitRedirect(t *testing.T) {
+	t.Parallel()
+	db := setupDocsHelpcenterTranslationHandlerTestDB(t)
+	seedDocsHelpcenterTranslationHandlerFixture(t, db, time.Now())
+	h := newDocsHelpcenterPublicHandlerForTest(db)
+	backfillHelpcenterMirrorsForHandlerTest(t, h)
+	if err := db.Exec("UPDATE docs_helpcenter_articles SET public_id = 'ab12cd34'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO docs_redirects (id, workspace_id, type, source_path, target_path)
+		VALUES ('r1','ws-handler-i18n','manual','/fr/articles/ancien-aabbccdd','/en/articles/start-here-ab12cd34'),
+		       ('r2','ws-handler-i18n','manual','/c/other-11223344','/en/articles/secret-11223344')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/hc/handler-i18n/bootstrap?path=%2Ffr%2Farticles%2Fancien-aabbccdd", nil)
+	req = withWorkspaceAndRoute(req, "ws-handler-i18n", map[string]string{"subdomain": "handler-i18n"})
+	rec := httptest.NewRecorder()
+	h.PublicGetBootstrap(rec, req)
+	var response publicHelpcenterBootstrapResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil ||
+		response.RedirectTo != "/en/articles/start-here-ab12cd34" || response.Locale != "fr" {
+		t.Fatalf("unexpected bootstrap: %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "11223344") {
+		t.Fatal("unrelated rules must not be sent to a visitor")
 	}
 }

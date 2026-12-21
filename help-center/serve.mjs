@@ -118,9 +118,13 @@ const redirectCache = new Map()
 
 function invalidateLocalRenderedPages(tags) {
   const invalidatedTags = new Set(tags)
-  for (const [key, cached] of htmlCache.entries()) {
-    if (invalidatedTags.has(helpcenterIdentifierTag(cached.identifier))) {
-      htmlCache.delete(key)
+  // Legacy resolver entries include negative hits. A newly created rule
+  // must evict those along with any previously rendered page.
+  for (const cache of [htmlCache, redirectCache]) {
+    for (const [key, cached] of cache) {
+      if (invalidatedTags.has(helpcenterIdentifierTag(cached.identifier))) {
+        cache.delete(key)
+      }
     }
   }
 }
@@ -314,8 +318,9 @@ function getCachedRedirect(key) {
   return { hit: true, redirect: cached.redirect }
 }
 
-function setCachedRedirect(key, redirect) {
+function setCachedRedirect(key, redirect, identifier) {
   redirectCache.set(key, {
+    identifier,
     redirect,
     expiresAt: Date.now() + REDIRECT_CACHE_TTL_MS,
   })
@@ -721,7 +726,7 @@ async function maybeResolvePublicRedirect(request, routeUrl, hcContext) {
       basepath: hcContext.basepath,
       search: routeUrl.search,
     })
-    setCachedRedirect(cacheKey, redirect)
+    setCachedRedirect(cacheKey, redirect, hcContext.subdomain)
     return redirect
   } catch (error) {
     console.error('help-center redirect resolution failed', {
@@ -761,6 +766,7 @@ async function handleRequest(request, response) {
     forwardedPrefix: request.headers['x-forwarded-prefix'],
   })
   const hcContext = {
+    method: request.method,
     host: normalizeHostname(host),
     rawHost: normalizeHostname(rawHost),
     protocol,
