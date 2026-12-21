@@ -3,7 +3,7 @@ import { BoardListViewToggle } from '@/components/design-system/board-list-view-
 import { QuietSegmentedToggle } from '@/components/design-system/quiet-segmented-toggle';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from '@tanstack/react-router';
 import {
   DndContext,
@@ -118,6 +118,9 @@ function VirtualColumnRows({
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
   const { findTeamName, findTeamColor } = useContext(BoardDataContext)!;
+  // Keep the row that holds keyboard focus mounted when it scrolls out of view, so focus does not fall to the page.
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusedIndex = focusedKey == null ? -1 : rows.findIndex((row) => row.key === focusedKey);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -132,6 +135,10 @@ function VirtualColumnRows({
     overscan: COLUMN_OVERSCAN_ROWS,
     // Let React batch scroll updates with the next frame instead of rendering inside each scroll event.
     useFlushSync: false,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      return focusedIndex < 0 || indexes.includes(focusedIndex) ? indexes : [...indexes, focusedIndex].sort((a, b) => a - b);
+    },
   });
 
   return (
@@ -144,6 +151,11 @@ function VirtualColumnRows({
             key={row.key}
             ref={virtualizer.measureElement}
             data-index={item.index}
+            onFocus={() => setFocusedKey(row.key)}
+            // Focus moving inside the row (card to its buttons) must not unmount the row mid-move.
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedKey(null);
+            }}
             className="absolute top-0 left-0 w-full"
             style={{ transform: `translateY(${item.start}px)` }}
           >

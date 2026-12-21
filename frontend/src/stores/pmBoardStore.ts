@@ -798,7 +798,8 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       // The server may still have applied the move, and its echo may already have been skipped.
       forgetLocalBoardMove(traceID);
       set({ columns: snapshot, error });
-      void get().refreshBoard();
+      // refreshBoard clears the error when it starts, so show it again once the reload finishes.
+      void get().refreshBoard().then(() => set({ error }));
     };
     const contextChanged = () => {
       const s = get();

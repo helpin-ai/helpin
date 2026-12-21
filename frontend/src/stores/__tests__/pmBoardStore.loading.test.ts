@@ -221,6 +221,8 @@ describe('board refresh after a drop', () => {
     expect(moved).toBe(false)
     expect(isLocalBoardMove('trace-failed')).toBe(false)
     expect(usePMBoardStore.getState().columns[0]?.tasks.map((task) => task.id)).toEqual(['backlog-0', 'backlog-1', 'backlog-2'])
+    // The reload clears the error when it starts; the failure must still be shown once it finishes.
+    await vi.waitFor(() => expect(usePMBoardStore.getState().error).toBe('Gateway timeout'))
     expect(mockedTaskService.listBoard).toHaveBeenCalledTimes(1)
   })
 })
