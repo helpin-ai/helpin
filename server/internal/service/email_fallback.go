@@ -2217,7 +2217,8 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	fromAddress := outboundFrom.Email
 	fromDisplayName := fmt.Sprintf("%s - %s", agentName, workspaceName)
 	var replyMetadata struct {
-		Kind string `json:"ai_reply_kind"`
+		Kind       string `json:"ai_reply_kind"`
+		FollowUpID string `json:"support_follow_up_id"`
 	}
 	var handoffName string
 	if json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &replyMetadata) == nil {
@@ -2383,6 +2384,19 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			if current.MergedIntoID != nil || message.MergeRevision != current.MergeRevision {
 				routingChanged = true
 				return s.messageRepo.WithTx(tx).UpdateExplicitEmailStatus(ctx, messageIDValues, "blocked", "The conversation changed. Review the recipients and send a new reply.")
+			}
+		}
+		if replyMetadata.FollowUpID != "" {
+			allowed, err := allowFollowUpDispatch(ctx, tx, &current, pending, replyMetadata.FollowUpID, s.now())
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				if opts.recovery != nil {
+					return ErrDeliveryUnavailable
+				}
+				routingChanged = true
+				return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", "This follow-up is no longer current.")
 			}
 		}
 		if mergeAudience.Shared {

@@ -494,3 +494,78 @@ func TestSupportFollowUpPostgresSchedulesBeforeDue(t *testing.T) {
 		t.Fatal("stopped follow-up claimed when due")
 	}
 }
+
+// Use an email continuation on a widget thread. The answer's transport, not
+// the channel on which the customer first contacted us, governs the reminder.
+func TestSupportFollowUpPostgresOriginalDelivery(t *testing.T) {
+	svc, db, _, e, _ := setupFollowUpPostgres(t)
+	ctx := context.Background()
+	now := svc.now()
+	mustExec(t, db, `DELETE FROM support_ai_follow_ups`)
+	mustExec(t, db, `UPDATE support_widget_installations SET settings=settings || '{"ai_reply_channels":"both"}'::jsonb`)
+	mustExec(t, db, `UPDATE support_conversations SET customer_email='person@example.com'`)
+	mustExec(t, db, `UPDATE support_messages SET via_channel='email',metadata='{"delivery_mode":"email_only"}'`)
+	var inst model.SupportWidgetInstallation
+	if err := db.First(&inst).Error; err != nil {
+		t.Fatal(err)
+	}
+	settings := parseSettings(inst.Settings)
+	check := func(want int) {
+		t.Helper()
+		preview, err := svc.repo.Preview(ctx, e.WorkspaceID, settings, now)
+		if err != nil || preview.Candidates != int64(want) || len(preview.Sample) != want {
+			t.Fatalf("unexpected preview for expected count %d, err=%v", want, err)
+		}
+		rows, err := svc.repo.Seed(ctx, e.WorkspaceID, settings, now)
+		if err != nil || len(rows) != want {
+			t.Fatalf("seed=%+v want=%d err=%v", rows, want, err)
+		}
+	}
+	// Neither a pending email nor a receipt for a different message proves delivery.
+	check(0)
+	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: e.WorkspaceID, ConversationID: e.ConversationID, Direction: "outbound", MessageIDs: model.DocsStringArray{uuid.NewString()}, ToEmail: "person@example.com", Status: "sent", CreatedAt: now.Add(-25 * time.Hour)}
+	if err := db.Create(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET message_ids=array[?,?]::text[],direction='inbound'`, uuid.NewString(), e.SourceMessageID)
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET direction='outbound',workspace_id=?`, uuid.NewString())
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET workspace_id=?,conversation_id=?`, e.WorkspaceID, uuid.NewString())
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET conversation_id=?,to_email='other@example.com'`, e.ConversationID)
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET to_email='person@example.com'`)
+	for _, status := range []string{"blocked", "failed", "bounced", "spam_complaint", "pending"} {
+		mustExec(t, db, `UPDATE support_email_logs SET status=?`, status)
+		check(0)
+	}
+	mustExec(t, db, `UPDATE support_email_logs SET status='sent',bounced_at=now()`)
+	check(0)
+	mustExec(t, db, `UPDATE support_email_logs SET bounced_at=NULL`)
+	mustExec(t, db, `UPDATE support_messages SET metadata='{"delivery_mode":"email_only","email_delivery_status":"blocked"}',via_channel=NULL`)
+	check(0)
+	mustExec(t, db, `UPDATE support_messages SET metadata='{"delivery_mode":"email_only"}'`)
+	// Even a successful row cannot overrule another known failure.
+	log.ID, log.Status, log.MessageIDs = uuid.NewString(), "failed", model.DocsStringArray{e.SourceMessageID}
+	if err := db.Create(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	mustExec(t, db, `DELETE FROM support_email_logs WHERE id=?`, log.ID)
+	check(1)
+	check(0)
+	// A delayed receipt must start a full wait, even for an old answer.
+	mustExec(t, db, `DELETE FROM support_ai_follow_ups`)
+	accepted := now.Add(-5 * time.Minute).Truncate(time.Microsecond)
+	mustExec(t, db, `UPDATE support_email_logs SET status='delivered',delivered_at=?`, accepted)
+	preview, err := svc.repo.Preview(ctx, e.WorkspaceID, settings, now)
+	if err != nil || preview.Candidates != 0 {
+		t.Fatalf("premature preview=%+v err=%v", preview, err)
+	}
+	rows, err := svc.repo.Seed(ctx, e.WorkspaceID, settings, now)
+	if err != nil || len(rows) != 1 || !rows[0].DueAt.Equal(accepted.Add(24*time.Hour)) {
+		t.Fatalf("delayed acceptance seed=%+v err=%v", rows, err)
+	}
+}
