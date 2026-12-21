@@ -10,6 +10,7 @@ import {
 } from '@/lib/icons';
 
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { AutomationShell } from '@/components/automation/AutomationShell';
 import { QuietEmptyState, QuietPrimaryAction, QuietSearchInput, QuietTextAction } from '@/components/design-system/quiet';
 import { MarkdownContent } from '@/components/pm/CodingSession/MarkdownContent';
@@ -402,14 +403,14 @@ function CreateSkillDialog({
               />
             </div>
           </div>
-          <DialogFooter className="border-t border-border/60 px-6 py-3">
-            <DialogClose asChild>
-              <Button variant="outline" size="sm">Cancel</Button>
-            </DialogClose>
-            <Button size="sm" onClick={handleCreate} disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            className="px-6"
+            onCancel={() => onOpenChange(false)}
+            onClick={handleCreate}
+            pending={createMutation.isPending}
+          >
+            Create skill
+          </FormActions>
         </DialogContent>
       </Dialog>
     </TooltipProvider>

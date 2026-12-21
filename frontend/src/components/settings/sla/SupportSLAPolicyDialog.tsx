@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { FormActions } from '@/components/design-system/form-actions'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -267,10 +267,14 @@ function SupportSLAPolicyForm({
         </ul>
       ) : null}
 
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : policy ? 'Save policy' : 'Create policy'}</Button>
-      </DialogFooter>
+      <FormActions
+        type="submit"
+        onCancel={onCancel}
+        pending={saving}
+        pendingLabel={policy ? 'Saving…' : 'Creating…'}
+      >
+        {policy ? 'Save policy' : 'Create policy'}
+      </FormActions>
     </form>
   )
 }

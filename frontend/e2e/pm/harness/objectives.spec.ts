@@ -60,7 +60,7 @@ test('quarter creation prefills the real dialog and sends editable calendar date
   await expect(dialog.getByText('Oct 1, 2026', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Dec 31, 2026', { exact: true })).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Objective title' }).fill('Quarterly test objective');
-  await dialog.getByRole('button', { name: 'Create Objective', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create objective', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual([expect.objectContaining({ name: 'Quarterly test objective', planned_start_date: '2026-10-01T00:00:00Z', deadline: '2026-12-31T00:00:00Z' })]);
   await page.getByRole('button', { name: 'Add objective to Unscheduled' }).click();

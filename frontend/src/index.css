@@ -238,6 +238,27 @@
     padding-block: calc(var(--spacing) * 5);
     border-bottom: 1px solid var(--quiet-divider-strong);
   }
+
+  [data-form-body="scroll"] ~ [data-form-footer] {
+    flex-shrink: 0;
+    padding-block: calc(var(--spacing) * 3);
+    border-top: 1px solid var(--quiet-divider-strong);
+  }
+
+  [data-form-action]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+    box-shadow: none;
+  }
+
+  /* Add touch space around the 32px controls without moving the labels. */
+  @media (pointer: coarse) {
+    [data-form-action]::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+    }
+  }
 }
 
 @layer components {
@@ -715,6 +736,9 @@
   --color-quiet-action: var(--quiet-action);
   --color-quiet-action-hover: var(--quiet-action-hover);
   --color-quiet-action-ink: var(--quiet-action-ink);
+  --color-quiet-danger-action: var(--quiet-danger-action);
+  --color-quiet-danger-hover: var(--quiet-danger-hover);
+  --color-quiet-danger-ink: var(--quiet-danger-ink);
 }
 
 :root {
@@ -780,6 +804,9 @@
   --quiet-action: #1c1a17;
   --quiet-action-hover: #3b3733;
   --quiet-action-ink: #ffffff;
+  --quiet-danger-action: #bf2d33;
+  --quiet-danger-hover: #a51e26;
+  --quiet-danger-ink: #ffffff;
   /* Table surface & grid tokens */
   --table-surface: var(--card);
   --table-header-bg: #f6f7f8;
@@ -1704,6 +1731,9 @@
   --quiet-action: #ffffff;
   --quiet-action-hover: #dce0e5;
   --quiet-action-ink: #16171d;
+  --quiet-danger-action: #ff999c;
+  --quiet-danger-hover: #ffb5b7;
+  --quiet-danger-ink: #411014;
   --shadow-menu-item-hover: 0px 0px 0px 0.5px rgba(0, 0, 0, 0.25), 0px 1px 2px 0px rgba(0, 0, 0, 0.18), inset 0px 0.5px 0px rgba(255, 255, 255, 0.05), inset 0px 1px 1px 0px rgba(255, 255, 255, 0.08);
   /* Table surface & grid tokens (exact gray-900 / gray-850 / gray-800 / gray-750 ramp) */
   --table-surface: #1a1b23;

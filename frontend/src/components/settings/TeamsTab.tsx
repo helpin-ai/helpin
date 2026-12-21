@@ -18,11 +18,12 @@ import { TeamColorField } from './TeamColorField';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { randomTeamColor } from '@/lib/teamColor';
@@ -733,10 +734,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                   </div>
                 </div>
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={() => setDialogOpen(false)}
+                pending={saving}
+                pendingLabel={editTeam ? 'Saving…' : 'Creating…'}
+              >
+                {editTeam ? 'Save' : 'Create team'}
+              </FormActions>
             </form>
           </DialogContent>
         </Dialog>
@@ -1516,10 +1521,9 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                 </div>
               </div>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
-            </DialogFooter>
+            <FormActions type="submit" onCancel={() => setDialogOpen(false)} pending={saving}>
+              Create team
+            </FormActions>
           </form>
         </DialogContent>
       </Dialog>

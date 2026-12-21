@@ -4,13 +4,12 @@ import { toast } from 'sonner';
 import { UpgradeRequiredDialog } from '@edition';
 import { MeetingPlatformLabel } from '@/components/crm/MeetingPlatform';
 import {
-  QuietPrimaryAction,
   QuietStatusText,
-  QuietTextAction,
   QuietUnderlineInput,
 } from '@/components/design-system/quiet';
+import { FormActions } from '@/components/design-system/form-actions';
 import { detectMeetingPlatform } from '@/lib/meetingPresentation';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useCreateCRMMeeting, useCRMMeetingSettings } from '@/hooks/queries/useCRMMeetings';
@@ -155,7 +154,7 @@ export function CreateMeetingDialog({
                 ) : null}
               </div>
             </div>
-            <div className="border-y border-quiet-divider-strong">
+            <div className="border-t border-quiet-divider-strong">
               <div className="flex items-center justify-between gap-5 px-6 py-4">
                 <div>
                   <Label htmlFor="meeting-join-now" className="text-sm font-medium text-quiet-text-primary">Join now</Label>
@@ -193,14 +192,15 @@ export function CreateMeetingDialog({
               </div>
             </div>
           </div>
-          <DialogFooter className="flex-row items-center justify-end gap-4 border-t border-quiet-divider-strong px-6 py-4">
-            <QuietTextAction onClick={() => handleOpenChange(false)}>
-              Close without adding
-            </QuietTextAction>
-            <QuietPrimaryAction onClick={submit} disabled={createMeeting.isPending || !title.trim() || !meetingUrl.trim() || (startNow && !settingsEnabled)}>
-              {createMeeting.isPending ? 'Creating…' : startNow ? 'Create & join' : 'Schedule meeting'}
-            </QuietPrimaryAction>
-          </DialogFooter>
+          <FormActions
+            className="flex-row flex-wrap items-center justify-end px-6 pb-6 pt-2"
+            onCancel={() => handleOpenChange(false)}
+            onClick={submit}
+            pending={createMeeting.isPending}
+            disabled={!title.trim() || !meetingUrl.trim() || (startNow && !settingsEnabled)}
+          >
+            {startNow ? 'Create & join' : 'Schedule meeting'}
+          </FormActions>
         </DialogContent>
       </Dialog>
       <UpgradeRequiredDialog
