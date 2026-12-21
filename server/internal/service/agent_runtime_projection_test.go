@@ -509,6 +509,54 @@ func TestAgentRuntimeProjectionStoresWorkspacePreparedBranchSyncSummary(t *testi
 	}
 }
 
+func TestAgentRuntimeProjectionDockBlockedAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		pending, laterUser, outsideChat bool
+		want                            string
+	}{
+		{"external blocker", false, false, false, model.AgentRunPauseReasonUserMessage},
+		{"pending interaction", true, false, false, model.AgentRunPauseReasonHumanInput},
+		{"new turn", false, true, false, model.AgentRunPauseReasonHumanInput},
+		{"other run", false, false, true, model.AgentRunPauseReasonHumanInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &model.AgentRun{
+				ID: "run", WorkspaceID: "ws", TargetType: "workspace", TargetID: "ws", DockChatID: strPtr("chat"),
+				Status: model.AgentRunStatusRunning, RuntimeKind: "native_sdk",
+				ExternalRuntime: strPtr(agentRuntimeName), ExternalRuntimeID: strPtr("external"),
+			}
+			if tc.outsideChat {
+				run.DockChatID = nil
+			}
+			client := &fakeAgentRuntimeSignalClient{
+				messages: map[string][]AgentRuntimeMessage{"external": {
+					{ID: "work", Role: "assistant", MessageType: "assistant_progress", ToolInvocations: json.RawMessage(`[{"tool_name":"finish_turn","status":"completed","input":{"outcome":"blocked"}}]`)},
+					{ID: "answer", Role: "assistant", MessageType: "assistant_final", Content: "Could not create the task."},
+				}},
+			}
+			if tc.pending {
+				client.interactions = map[string][]AgentRuntimeInteraction{"external": {{ID: "question", InteractionKind: "human_input", Status: "pending", Title: "Which team?"}}}
+			}
+			if tc.laterUser {
+				client.messages["external"] = append(client.messages["external"], AgentRuntimeMessage{ID: "new", Role: "user", Content: "Another request"})
+			}
+			repo := &fakeAgentRuntimeProjectionRunRepo{byExternal: map[string]*model.AgentRun{agentRuntimeName + "|external": run}}
+			svc := &AgentRuntimeProjectionService{
+				runRepo: repo, agentRuntimeClient: client, runMessageRepo: &fakeAgentRuntimeProjectionMessageRepo{},
+				interactionRepo: &fakeAgentRuntimeProjectionInteractionRepo{},
+			}
+			event := AgentRuntimeEventEnvelope{RunID: "external", Type: "run.paused", Data: map[string]any{"pause_reason": "human_input"}}
+			if err := svc.ApplyEvent(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+			if run.Status != model.AgentRunStatusPaused || run.PauseReason != tc.want || repo.updates != 1 {
+				t.Fatalf("got %s/%s updates %d, want paused/%s", run.Status, run.PauseReason, repo.updates, tc.want)
+			}
+		})
+	}
+}
+
 func TestAgentRuntimeProjectionPausedRunBackfillsAndPublishesPendingInteraction(t *testing.T) {
 	now := time.Date(2026, 7, 3, 8, 0, 0, 0, time.UTC)
 	run := &model.AgentRun{

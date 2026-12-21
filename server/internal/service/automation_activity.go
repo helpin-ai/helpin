@@ -88,8 +88,7 @@ func (s *AutomationInventoryService) enrichActivityRuns(ctx context.Context, wor
 			return err
 		}
 		for _, message := range messages {
-			request, _, _ := strings.Cut(message.Content, "<flow_builder_instructions>")
-			requests[message.RunID] = activityShortTitle(request)
+			requests[message.RunID] = activityRequestTitle(message)
 		}
 	}
 	tools := make(map[string]activityToolSummary)
@@ -193,6 +192,16 @@ func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *mo
 			item.ActivityTitle = activityShortTitle(input.AdditionalContext[i+len(marker):])
 		}
 	}
+}
+
+func activityRequestTitle(message model.AgentRunMessage) string {
+	request := chatHistoryContent(message)
+	// Older rows may end partway through a context block. Fall back to the
+	// chat title if there is no authored text before it.
+	for _, tag := range []string{"<previous_conversation>", dockChatPageContextOpenTag, "<flow_builder_instructions>"} {
+		request, _, _ = strings.Cut(request, tag)
+	}
+	return activityShortTitle(request)
 }
 
 func activityShortTitle(title string) string {

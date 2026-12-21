@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -606,6 +607,23 @@ func (s *DockChatService) ListMessages(ctx context.Context, workspaceID, userID,
 	messages, nextBefore, err := s.runMessageRepo.ListByDockChat(ctx, workspaceID, chat.ID, before, limit)
 	if err != nil {
 		return nil, err
+	}
+	// A startup failure can leave no assistant message. Anchor the marker
+	// to the next launch so it survives pagination without adding a fake turn.
+	var launches []string
+	for _, message := range messages {
+		if message.Role == "user" && message.MessageType == "prompt" && message.DockChatSequence != nil && *message.DockChatSequence > 1 {
+			launches = append(launches, message.RunID)
+		}
+	}
+	if len(launches) > 0 {
+		successors, err := s.chatRepo.FailedPredecessors(ctx, workspaceID, chat.ID, launches)
+		if err != nil {
+			return nil, err
+		}
+		for i, message := range messages {
+			messages[i].PreviousRunFailed = message.Role == "user" && message.MessageType == "prompt" && slices.Contains(successors, message.RunID)
+		}
 	}
 	return &model.DockChatMessageListResponse{Messages: compactDockChatMessagePage(messages), NextBefore: nextBefore}, nil
 }

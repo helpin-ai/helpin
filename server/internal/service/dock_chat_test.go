@@ -98,6 +98,31 @@ execution_enabled boolean NOT NULL DEFAULT false,
 	}
 }
 
+func TestDockChatHistoryMarksFailedPredecessorOnlyOnSuccessorPrompt(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "CREATE TABLE dock_chats (id TEXT PRIMARY KEY, workspace_id TEXT, user_id TEXT, visibility TEXT, archived_at DATETIME)")
+	mustExec(t, db, "INSERT INTO dock_chats VALUES ('chat','ws','user','private',NULL)")
+	mustExec(t, db, "CREATE TABLE agent_runs (id TEXT PRIMARY KEY, workspace_id TEXT, dock_chat_id TEXT, parent_run_id TEXT, status TEXT)")
+	mustExec(t, db, `INSERT INTO agent_runs VALUES
+		('first','ws','chat',NULL,'failed'),('retry','ws','chat','first','completed'),
+		('other','ws','different',NULL,'failed'),('last','ws','chat','other','completed')`)
+	mustExec(t, db, "CREATE TABLE agent_run_messages (id TEXT PRIMARY KEY,workspace_id TEXT, dock_chat_id TEXT, dock_chat_sequence INTEGER, run_id TEXT, role TEXT, message_type TEXT, delivery_status TEXT)")
+	mustExec(t, db, `INSERT INTO agent_run_messages VALUES
+		('m1','ws','chat',1,'first','user','prompt','sent'), ('m2','ws','chat',2,'retry','user','prompt','sent'),
+		('m3','ws','chat',3,'retry','user','user_reply','sent'), ('m4','ws','chat',4,'last','user','prompt','sent')`)
+	svc := &DockChatService{chatRepo: repository.NewDockChatRepository(db), runMessageRepo: repository.NewAgentRunMessageRepository(db)}
+	page, err := svc.ListMessages(t.Context(), "ws", "user", "chat", nil, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Messages) != 3 || !page.Messages[0].PreviousRunFailed || page.Messages[1].PreviousRunFailed || page.Messages[2].PreviousRunFailed {
+		t.Fatalf("unexpected failure markers: %+v", page.Messages)
+	}
+}
+
 func TestDockChatDetailIncludesPrivateArtifactsAcrossSuccessorRuns(t *testing.T) {
 	dbName := fmt.Sprintf("file:dock_chat_artifacts_%d?mode=memory&cache=shared", time.Now().UnixNano())
 	db, err := gorm.Open(sqlite.Open(dbName), &gorm.Config{})

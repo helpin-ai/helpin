@@ -3,7 +3,7 @@ import { dockWorkPlans, dockPlanBoundary } from './dockWorkPlans';
 import type { RunPlanArtifact, AgentRunStatus } from '@/lib/pmTypes';
 import { Fragment, useState, type ReactNode } from 'react';
 import { useDockStore } from '@/stores/dockStore';
-import { Tick01Icon } from '@/lib/icons';
+import { Cancel01Icon, Tick01Icon } from '@/lib/icons';
 import { DockActivitySteps } from './DockActivityTimeline';
 import type { AgentLiveProgress } from './agentProgress';
 import { AgentTimelineEntry } from './AgentTimelineEntry';
@@ -28,7 +28,7 @@ import { dockChatService } from '@/lib/services/dockChatService';
 import { formatCodingSessionElapsed } from '@/components/pm/CodingSession/codingSessionPresentation';
 import { groupAdjacentDockTools } from './dockTranscriptGrouping';
 import { finalAssistantIndex } from './agentTurnState';
-import { buildDockWorkingTimeline } from './dockWorkingGroups';
+import { blockedDockAnswers, buildDockWorkingTimeline } from './dockWorkingGroups';
 import { DockWorkingGroup } from './DockWorkingGroup';
 import { SubtaskJobCard, SubtaskJobCards } from '@/components/agents/transcript/SubtaskJobCard';
 import { mergePersistedChatMessages } from './dockChatTimeline';
@@ -149,6 +149,8 @@ function DockWorkDisclosure({
     .filter(segment => segment.kind === 'tool' || segment.kind === 'reasoning' || segment.kind === 'review_decision'
       || (segment.kind === 'assistant' && !segment.final && !!segment.content.trim())) : null;
   const hasDetails = workSegments ? workSegments.length > 0 : summary.activity_count > 0;
+  const failureLabel = summary.outcome === 'blocked' ? 'Couldn’t finish'
+    : summary.outcome === 'steps_failed' ? 'Some steps failed' : null;
   const Summary = hasDetails ? 'button' : 'div';
   return (
     <section className="py-1" data-dock-work-disclosure>
@@ -156,7 +158,15 @@ function DockWorkDisclosure({
         {...(hasDetails ? { type: 'button' as const, 'aria-expanded': open, onClick: toggle } : {})}
         className={cn("inline-flex items-center gap-2 text-xs font-normal text-muted-foreground", hasDetails && "hover:text-foreground", timelineView && "min-h-11 py-2.5")}
       >
-        {timelineView ? <><span className="grid h-5 w-5 place-items-center"><Tick01Icon className="h-3.5 w-3.5" /></span><span>Work completed</span><span className="text-[11px] font-normal tabular-nums">{formatCodingSessionElapsed(summary.duration_ms)}</span></> : <span>Worked for {formatCodingSessionElapsed(summary.duration_ms)}</span>}
+        {timelineView || failureLabel ? (
+          <>
+            <span className="grid h-5 w-5 place-items-center" aria-hidden="true">
+              {failureLabel ? <Cancel01Icon className="h-4 w-4 text-destructive" /> : <Tick01Icon className="h-3.5 w-3.5" />}
+            </span>
+            <span>{failureLabel ?? 'Work completed'}</span>
+            <span className="text-[11px] font-normal tabular-nums">{formatCodingSessionElapsed(summary.duration_ms)}</span>
+          </>
+        ) : <span>Worked for {formatCodingSessionElapsed(summary.duration_ms)}</span>}
         {hasDetails && <DisclosureChevron open={open} />}
       </Summary>
       {summary.subtask_job_ids?.map((jobId) => (
@@ -334,10 +344,15 @@ export function DockTranscript({
         timestampForSegment: (segment) => segmentTimestamp(segment, times),
       })
     : null;
+  const blockedAnswers = workingTimeline && blockedDockAnswers(stream);
   const entries = workingTimeline
-    ? workingTimeline.map((entry) => entry.kind === 'working_group'
-      ? { key: entry.key, segment: entry.segments[0], workingGroup: entry }
-      : { key: entry.key, segment: entry.segment })
+    ? workingTimeline.map((entry, index) => {
+        if (entry.kind !== 'working_group') return { key: entry.key, segment: entry.segment };
+        const next = workingTimeline[index + 1];
+        const answer = next?.kind === 'segment' && next.segment.kind === 'assistant' ? next.segment : null;
+        const blocked = answer && blockedAnswers?.has(answer.messageId || answer.id.replace(/^live:/, ''));
+        return { key: entry.key, segment: entry.segments[0], workingGroup: blocked ? { ...entry, blocked: true } : entry };
+      })
     : groupAdjacentDockTools(segments);
   const assistantPresentations = new Map<number, { presentation: 'progress' | 'final'; separator: boolean }>();
   let intervalStart = 0;
@@ -437,6 +452,12 @@ export function DockTranscript({
           <Fragment key={entry.segment.kind === 'assistant' ? entry.segment.messageId ?? entry.segment.id.replace(/^live:/, '') : entry.key}>
             {renderPlans(index)}
             {runsByBoundary.has(index) ? <SubAgentTimelineGroup items={runsByBoundary.get(index)!} /> : null}
+            {entry.segment.kind === 'user' && entry.segment.message.previous_run_failed && (
+              <p className="flex items-center gap-2 py-1 text-xs text-quiet-text-secondary">
+                <Cancel01Icon className="h-4 w-4 text-destructive" aria-hidden="true" />
+                Previous attempt failed
+              </p>
+            )}
             <div
               className={cn(
                 followsUserMessage && 'pt-2',
@@ -477,6 +498,7 @@ export function DockTranscript({
                   id={workingGroup.key}
                   segments={workingGroup.segments}
                   active={workingGroup.active}
+                  blocked={workingGroup.blocked}
                   completedDurationMs={workingGroup.durationMs}
                 >
                   {(workingGroup.active

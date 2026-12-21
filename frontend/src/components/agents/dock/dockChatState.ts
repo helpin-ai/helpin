@@ -63,9 +63,10 @@ export function resolveDockComposerState(
         case 'manual':
           return { visible: true, enabled: false, placeholder: 'Agent paused — resume to continue' };
         case 'awaiting_user_message':
-          return { visible: true, enabled: true, placeholder: 'Reply…' };
         case 'human_input':
-          return { visible: true, enabled: true, placeholder: 'Answer the agent…' };
+          // Structured questions have their own prompt above. Older runs can
+          // also report human_input after an external blocker with no question.
+          return { visible: true, enabled: true, placeholder: 'Reply…' };
         case 'authentication':
           return { visible: true, enabled: false, placeholder: 'Waiting for authentication…' };
         default:

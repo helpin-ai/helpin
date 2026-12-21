@@ -8,6 +8,38 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
+func TestCompactDockChatMessagePageWorkOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name, calls, want string
+	}{
+		{"failed step", `[{"tool_name":"create_task","status":"failed","error":"invalid id"}]`, "steps_failed"},
+		{"blocked", `[{"tool_name":"create_task","status":"failed"},{"tool_name":"finish_turn","status":"completed","input":{"outcome":"blocked"}}]`, "blocked"},
+		{"rejected finish", `[{"tool_name":"finish_turn","status":"failed","input":{"outcome":"completed"}}]`, "steps_failed"},
+		{"recovered", `[{"tool_name":"create_task","status":"failed"},{"tool_name":"create_task","status":"completed"},{"tool_name":"finish_turn","status":"completed","input":{"outcome":"completed"}}]`, "completed"},
+		{"unrelated success", `[{"tool_name":"create_task","error":"invalid id"},{"tool_name":"list_tasks","status":"completed"}]`, "steps_failed"},
+		{"different task", `[{"tool_name":"create_task","status":"failed","input":{"name":"Export","team_id":"a"}},{"tool_name":"create_task","status":"completed","input":{"name":"Publish","team_id":"a"}}]`, "steps_failed"},
+		{"different team", `[{"tool_name":"create_task","status":"failed","input":{"name":"Export","team_id":"a"}},{"tool_name":"create_task","status":"completed","input":{"name":"Export","team_id":"b"}}]`, "steps_failed"},
+		{"corrected optional link", `[{"tool_name":"mcp__helpin__create_task","status":"failed","input":{"name":"Export","team_id":"a","sprint_id":"none"}},{"tool_name":"create_task","status":"completed","input":{"name":"Export","team_id":"a"}},{"tool_name":"finish_turn","status":"completed","input":{"outcome":"completed"}}]`, "completed"},
+	} {
+		for _, source := range []string{"invocations", "segments"} {
+			t.Run(tc.name+"/"+source, func(t *testing.T) {
+				progress := model.AgentRunMessage{ID: "progress", Role: "assistant", MessageType: "assistant_progress", ToolInvocations: json.RawMessage(tc.calls)}
+				if source == "segments" {
+					progress.TurnSegments = runtimeMessageTurnSegments("progress", "", progress.ToolInvocations)
+					progress.ToolInvocations = nil
+				}
+				messages := compactDockChatMessagePage([]model.AgentRunMessage{
+					{Role: "user", Content: "Create a task"}, progress,
+					{ID: "answer", Role: "assistant", MessageType: "assistant_final", Content: "Result"},
+				})
+				if len(messages) != 3 || messages[1].DockWorkSummary == nil || messages[1].DockWorkSummary.Outcome != tc.want {
+					t.Fatalf("want %s, got %+v", tc.want, messages)
+				}
+			})
+		}
+	}
+}
+
 func TestCompactDockChatMessagePageKeepsOnlyFinalAssistantResponse(t *testing.T) {
 	chatID := "chat-1"
 	base := time.Date(2026, 8, 18, 8, 0, 0, 0, time.UTC)

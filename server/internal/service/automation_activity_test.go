@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +118,16 @@ func TestAutomationActivityQueueAndDisplayEvidence(t *testing.T) {
 	if err != nil || len(requests) != 1 || requests[0].Content != "Find my tasks" {
 		t.Fatalf("first authored request: %+v, %v", requests, err)
 	}
-
+	retry := "<previous_conversation>" + strings.Repeat("Earlier content. ", 50) +
+		"</previous_conversation>\n\nTry again\n\n<page_context>private page</page_context>\n<references>details</references>"
+	exec("UPDATE agent_run_messages SET content = ? WHERE id = 'q1'", retry)
+	requests, err = s.activityMessages.FirstActivityRequests(ctx, "workspace", []string{"chat"})
+	if err != nil || len(requests) != 1 || activityRequestTitle(requests[0]) != "Try again" {
+		t.Fatalf("retry title should contain only the current request: %+v, %v", requests, err)
+	}
+	if got := activityRequestTitle(model.AgentRunMessage{Role: "user", Content: "<previous_conversation>partial"}); got != "" {
+		t.Fatalf("partial context escaped into title: %q", got)
+	}
 }
 
 func TestAutomationActivityUnconfirmedReply(t *testing.T) {

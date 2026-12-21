@@ -668,38 +668,17 @@ func (s *InternalCommandService) executeCreatePMTask(ctx context.Context, meta m
 	if s.taskService == nil {
 		return nil, fmt.Errorf("task service is not configured")
 	}
-	var req struct {
-		Name           string   `json:"name"`
-		Description    *string  `json:"description"`
-		TaskType       string   `json:"task_type"`
-		Estimate       *int     `json:"estimate"`
-		Priority       *string  `json:"priority"`
-		Severity       *string  `json:"severity"`
-		EpicID         *string  `json:"epic_id"`
-		SprintID       *string  `json:"sprint_id"`
-		TeamID         string   `json:"team_id"`
-		WorkflowID     *string  `json:"workflow_id"`
-		StateID        *string  `json:"state_id"`
-		OwnerMemberIDs []string `json:"owner_member_ids"`
-		LabelIDs       []string `json:"label_ids"`
-		Deadline       *string  `json:"deadline"`
-		Blocked        *bool    `json:"blocked"`
-		Blocker        *string  `json:"blocker"`
-		ChecklistItems []struct {
-			Text       string  `json:"text"`
-			Position   *int    `json:"position"`
-			AssigneeID *string `json:"assignee_id"`
-			DueDate    *string `json:"due_date"`
-		} `json:"checklist_items"`
-		SupportConversationID string `json:"support_conversation_id"`
-	}
+	var req createTaskCommandInput
 	if err := json.Unmarshal(input, &req); err != nil {
-		return nil, fmt.Errorf("parse create task input: %w", err)
+		return nil, errCommandArguments("Invalid create_task arguments. Use name and team_id, and only the optional fields needed for this task.")
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.TeamID = strings.TrimSpace(req.TeamID)
 	if req.Name == "" || req.TeamID == "" {
-		return nil, errCommandInput("name and team_id are required")
+		return nil, errCommandArguments("name and team_id are required")
+	}
+	if err := req.validateIDs(); err != nil {
+		return nil, err
 	}
 	conversationID := strings.TrimSpace(req.SupportConversationID)
 	if conversationID != "" {

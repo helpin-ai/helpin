@@ -163,6 +163,7 @@ export function mergePersistedChatMessages(
       sequence_no: message.dock_chat_sequence ?? message.sequence_no,
       actor_user_id: message.actor_user_id,
       dock_work_summary: message.dock_work_summary,
+      previous_run_failed: message.previous_run_failed,
       turn_segments: message.role === 'assistant' ? message.turn_segments : undefined,
     }));
 

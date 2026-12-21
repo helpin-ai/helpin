@@ -1,4 +1,4 @@
-import type { AgentRunDeliveryMode, AgentApprovalState, AgentInvocationMode, AgentRunPauseReason, AgentRunStatus, AgentRuntimeKind } from './agents';
+import type { AgentRunDeliveryMode, AgentApprovalState, AgentInvocationMode, AgentRunPauseReason, AgentRunStatus, AgentRuntimeKind, DockChatWorkSummary } from './agents';
 
 export type CodingSessionInteractionKind =
   | 'request_user_input'
@@ -183,12 +183,8 @@ export interface CodingSessionTranscriptMessage {
   sequence_no: number;
   tool_calls?: CodingSessionLiveToolCall[];
   turn_segments?: CodingSessionLiveTurnSegment[];
-  dock_work_summary?: {
-    message_id: string;
-    duration_ms: number;
-    activity_count: number;
-    subtask_job_ids?: string[];
-  };
+  dock_work_summary?: DockChatWorkSummary;
+  previous_run_failed?: boolean;
   attachments?: Array<{ id: string; file_name: string; file_type: string; file_size: number }>;
   // For review_checkpoint_resolution / approval_request_resolution messages,
   // the workspace user who resolved the interaction (so the UI can render

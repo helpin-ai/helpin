@@ -18,6 +18,17 @@ func NewDockChatRepository(db *gorm.DB) *DockChatRepository {
 	return &DockChatRepository{db: db}
 }
 
+// FailedPredecessors only returns successor IDs. A failure from another
+// workspace or chat, and the previous run's private error, must stay hidden.
+func (r *DockChatRepository) FailedPredecessors(ctx context.Context, workspaceID, chatID string, runIDs []string) ([]string, error) {
+	var successors []string
+	err := r.db.WithContext(ctx).Table("agent_runs AS child").
+		Joins("JOIN agent_runs AS parent ON parent.id = child.parent_run_id AND parent.workspace_id = child.workspace_id AND parent.dock_chat_id = child.dock_chat_id").
+		Where("child.workspace_id = ? AND child.dock_chat_id = ? AND child.id IN ? AND parent.status = ?", workspaceID, chatID, runIDs, model.AgentRunStatusFailed).
+		Pluck("child.id", &successors).Error
+	return successors, err
+}
+
 // Create inserts a new dock chat.
 func (r *DockChatRepository) Create(ctx context.Context, chat *model.DockChat) error {
 	if r == nil || r.db == nil {

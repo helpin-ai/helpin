@@ -1,6 +1,63 @@
 import type { TranscriptSegment } from '@/components/agents/transcript';
-import type { CodingSessionTurnState } from '@/lib/pmTypes';
+import type { CodingSessionLiveToolCall, CodingSessionStreamState, CodingSessionTurnState } from '@/lib/pmTypes';
+import { canonicalToolName } from '@/lib/toolNames';
 import { finalAssistantIndex } from './agentTurnState';
+
+function stepKey(call: CodingSessionLiveToolCall): string {
+  const tool = canonicalToolName(call.tool_name);
+  if (tool === 'create_task') {
+    try {
+      const task = JSON.parse(call.args_text);
+      if (typeof task?.name === 'string' && task.name) {
+        return JSON.stringify([tool, task.team_id?.trim() ?? '', task.name.trim()]);
+      }
+    } catch { /* Partial arguments can only match an identical retry. */ }
+  }
+  return JSON.stringify([tool, call.args_text]);
+}
+
+/** Match the compact history summary while the full tool steps are visible. */
+export function hasUnresolvedToolFailure(segments: TranscriptSegment[]): boolean {
+  const failed = new Set<string>();
+  for (const segment of segments) {
+    if (segment.kind !== 'tool') continue;
+    const call = segment.toolCall;
+    if (call.status === 'failed' || call.result?.error) failed.add(stepKey(call));
+    else if (failed.size && call.status === 'completed') failed.delete(stepKey(call));
+  }
+  return failed.size > 0;
+}
+
+// Runtime control calls are hidden from the transcript. Associate an accepted
+// blocked finish with its own final answer before grouping visible steps.
+export function blockedDockAnswers(stream: CodingSessionStreamState): Set<string> {
+  const ids = new Set<string>();
+  let blocked = false;
+  const observe = (call: CodingSessionLiveToolCall) => {
+    if (canonicalToolName(call.tool_name) !== 'finish_turn' || call.status !== 'completed' || call.result?.error) return;
+    try { blocked = JSON.parse(call.args_text)?.outcome === 'blocked'; }
+    catch { blocked = false; }
+  };
+  const answer = (id: string) => {
+    if (blocked) ids.add(id);
+    blocked = false;
+  };
+  for (const message of stream.transcript_messages) {
+    if (message.role === 'user') blocked = false;
+    if (message.role !== 'assistant') continue;
+    for (const segment of message.turn_segments ?? []) {
+      if (segment.kind === 'tool_call') observe(segment.tool_call);
+    }
+    for (const call of message.tool_calls ?? []) observe(call);
+    if (message.message_type === 'assistant_final') answer(message.message_id || message.event_id);
+  }
+  blocked = false;
+  for (const segment of stream.live_turn_segments ?? []) {
+    if (segment.kind === 'tool_call') observe(segment.tool_call);
+    else if (segment.assistant_message.message_type === 'assistant_final') answer(segment.assistant_message.message_id);
+  }
+  return ids;
+}
 
 export interface DockWorkingGroupEntry {
   kind: 'working_group';
@@ -9,6 +66,7 @@ export interface DockWorkingGroupEntry {
   active: boolean;
   durationMs?: number;
   completed?: boolean;
+  blocked?: boolean;
   startedAt?: number;
 }
 
