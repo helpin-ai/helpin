@@ -40,11 +40,17 @@ func setupDocsHelpcenterTranslationHandlerTestDB(t *testing.T) *gorm.DB {
 
 	stmts := []string{
 		`CREATE TABLE docs_redirects (
-			id TEXT PRIMARY KEY,
+			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
 			type TEXT NOT NULL,
 			source_path TEXT NOT NULL,
-			target_path TEXT
+			target_path TEXT,
+			target_article_slug TEXT,
+			target_collection_slug TEXT,
+			source_system TEXT,
+			source_object_type TEXT,
+			source_object_id TEXT,
+			created_at DATETIME
 		)`,
 		`CREATE TABLE docs_spaces (
 			helpcenter_audience TEXT NOT NULL DEFAULT 'public',

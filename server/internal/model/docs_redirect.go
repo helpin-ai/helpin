@@ -15,6 +15,15 @@ const (
 	RedirectTypeAutoCollectionRename = "auto_collection_rename"
 )
 
+// Creation channels for explicit redirects. Keep Type manual so these follow
+// the same lookup and conflict rules as redirects created in settings.
+const (
+	RedirectSourceManual = "manual"
+	RedirectSourceMCP    = "mcp"
+	RedirectSourceCLI    = "cli"
+	RedirectSourceAPI    = "api"
+)
+
 // DocsRedirect stores URL redirect rules for the public help center.
 type DocsRedirect struct {
 	ID                   string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
@@ -34,6 +43,8 @@ func (DocsRedirect) TableName() string { return "docs_redirects" }
 
 // CreateDocsRedirectRequest is the payload for creating a manual redirect.
 type CreateDocsRedirectRequest struct {
+	// Set by the caller inside the server, never by submitted JSON.
+	SourceSystem         string  `json:"-"`
 	SourcePath           string  `json:"source_path"`
 	TargetCollectionSlug string  `json:"target_collection_slug"`
 	TargetArticleSlug    *string `json:"target_article_slug"`
@@ -50,6 +61,7 @@ type UpdateDocsRedirectRequest struct {
 type DocsRedirectFilter struct {
 	Search  string `json:"search"`
 	Type    string `json:"type"`
+	Source  string `json:"source"`
 	Page    int    `json:"page"`
 	PerPage int    `json:"per_page"`
 }

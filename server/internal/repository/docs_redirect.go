@@ -473,7 +473,7 @@ func (r *DocsRedirectRepository) GetByID(ctx context.Context, id string) (*model
 }
 
 // List returns a paginated list of redirects for a workspace with optional
-// search and type filters. Returns the items and total matching count.
+// search, type and creation source filters. Returns the items and matching count.
 func (r *DocsRedirectRepository) List(ctx context.Context, workspaceID string, filter model.DocsRedirectFilter) ([]model.DocsRedirect, int64, error) {
 	if err := r.repairMalformedPaths(ctx, workspaceID); err != nil {
 		return nil, 0, err
@@ -492,10 +492,25 @@ func (r *DocsRedirectRepository) List(ctx context.Context, workspaceID string, f
 	q := r.db.WithContext(ctx).Model(&model.DocsRedirect{}).Where("workspace_id = ?", workspaceID)
 
 	if filter.Search != "" {
-		q = q.Where("source_path ILIKE ?", "%"+filter.Search+"%")
+		q = q.Where("LOWER(source_path) LIKE LOWER(?)", "%"+filter.Search+"%")
 	}
 	if filter.Type != "" {
 		q = q.Where("type = ?", filter.Type)
+	}
+	// Legacy manual rows predate channel attribution. A provider's public-site
+	// and authenticated importers share one label, e.g. helpscout[_public].
+	switch source := strings.ToLower(strings.TrimSpace(filter.Source)); source {
+	case "":
+	case model.RedirectTypeImported, model.RedirectTypeAutoArticleMove,
+		model.RedirectTypeAutoCollectionRename, model.RedirectTypeSlugChange:
+		q = q.Where("type = ?", source)
+	case "legacy":
+		q = q.Where("type = ? AND COALESCE(TRIM(source_system), '') = ''", model.RedirectTypeManual)
+	case model.RedirectSourceManual, model.RedirectSourceMCP, model.RedirectSourceCLI, model.RedirectSourceAPI:
+		q = q.Where("type = ? AND LOWER(TRIM(source_system)) = ?", model.RedirectTypeManual, source)
+	default:
+		q = q.Where("type = ? AND LOWER(TRIM(source_system)) IN ?", model.RedirectTypeImported,
+			[]string{source, source + "_public"})
 	}
 
 	var total int64
@@ -504,7 +519,7 @@ func (r *DocsRedirectRepository) List(ctx context.Context, workspaceID string, f
 	}
 
 	var items []model.DocsRedirect
-	if err := q.Order("created_at DESC").Offset(offset).Limit(perPage).Find(&items).Error; err != nil {
+	if err := q.Order("created_at DESC, id DESC").Offset(offset).Limit(perPage).Find(&items).Error; err != nil {
 		return nil, 0, fmt.Errorf("list docs redirects: %w", err)
 	}
 

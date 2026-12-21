@@ -587,9 +587,13 @@ Not exposed: CRM enrichment and deleting records.
 | --- | --- | --- | --- |
 | `get_help_center_article` | Read | Live state, live slug, unpublished changes, social preview metadata, and reader feedback (helpful, not helpful, views) | `PermDocsRead` + Docs module |
 | `update_help_center_article_metadata` | Publish | Sets social preview title, description, HTTPS image, and alt text; omitted fields are kept and `null` clears | `helpin.docs.publish` + `PermDocsEdit` |
-| `list_help_center_redirects` | Read | Lists redirects with search and pagination | `PermDocsAdmin` |
+| `list_help_center_redirects` | Read | Lists redirects with old path search, creation source filtering, and pagination | `PermDocsAdmin` |
 | `create_help_center_redirect` | Publish | Redirects an old public path to a collection or article after merges or archives | `helpin.docs.publish` + `PermDocsAdmin` |
 | `update_help_center_collection_slug` | Publish | Changes a collection's public slug, including slugs that carry section numbers. Redirects the old collection path and each published article path, refreshes the default-locale slug, and clears the public cache | `helpin.docs.publish` + `PermDocsAdmin` + Docs space access |
+
+Use `source` to filter redirects before pagination. Use `imported` for all imports, or a provider such as `helpscout` for imports from that provider. Automatic redirects use `auto_article_move`, `auto_collection_rename`, or `slug_change`.
+
+Explicit redirects keep the `manual` rule type. Their `source_system` records the creation channel as `manual`, `mcp`, `cli`, or `api`. Use `source: "legacy"` for older manual rules with no recorded channel. Editing a destination preserves the original source. Helpin recognizes CLI requests by their client identifier, so treat the label as context for troubleshooting. Check the audit log for the acting account.
 
 ## 8. Tool-call execution flow
 

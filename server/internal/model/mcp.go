@@ -237,12 +237,20 @@ const (
 // product identifiers become labels, so arbitrary header text is never stored.
 func (p MCPPrincipal) WithRequestSource(route, userAgent string) *MCPPrincipal {
 	p.AccessRoute = route
-	product, _, _ := strings.Cut(strings.ToLower(userAgent), "/")
-	switch product {
-	case "helpin-cli", "curl", "httpie":
+	if IsCLIUserAgent(userAgent) {
 		p.RequestClient = "CLI"
 	}
 	return &p
+}
+
+// IsCLIUserAgent recognizes command-line clients for display attribution only.
+func IsCLIUserAgent(userAgent string) bool {
+	product, _, _ := strings.Cut(strings.ToLower(userAgent), "/")
+	switch product {
+	case "helpin-cli", "curl", "httpie":
+		return true
+	}
+	return false
 }
 
 // UpdateMCPWorkspacePolicyRequest changes workspace-level MCP exposure.

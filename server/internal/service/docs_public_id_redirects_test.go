@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -88,6 +89,44 @@ func TestPublicIDRedirectInvalidatesOnWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("")
+}
+
+func TestRedirectCreationSourceSurvivesEdits(t *testing.T) {
+	ctx := context.Background()
+	const ws = mirrorWritesWorkspaceID
+	db := seedMirrorWritesHelpCenter(t, model.SpaceTypeExternalCapable)
+	svc := newDocsHelpcenterPublicServiceForTest(db)
+	for _, channel := range []string{"manual", "cli", "mcp", "api"} {
+		t.Run(channel, func(t *testing.T) {
+			var req model.CreateDocsRedirectRequest
+			if err := json.Unmarshal([]byte(`{"source_system":"spoofed","target_collection_slug":"guide"}`), &req); err != nil {
+				t.Fatal(err)
+			}
+			req.SourcePath = "/old-" + channel
+			if channel != "manual" {
+				req.SourceSystem = channel
+			}
+			rule, err := svc.CreateRedirect(ctx, ws, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := "updated"
+			if _, err := svc.UpdateRedirect(ctx, ws, rule.ID, model.UpdateDocsRedirectRequest{
+				TargetCollectionSlug: &target,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			rows, total, err := svc.ListRedirects(ctx, ws, model.DocsRedirectFilter{Source: channel})
+			if err != nil || total != 1 || len(rows) != 1 {
+				t.Fatalf("source %s: rows=%v total=%d err=%v", channel, rows, total, err)
+			}
+			got := rows[0]
+			if got.Type != model.RedirectTypeManual || got.SourceSystem == nil ||
+				*got.SourceSystem != channel || got.TargetCollectionSlug != target {
+				t.Errorf("unexpected redirect after update: %+v", got)
+			}
+		})
+	}
 }
 
 func BenchmarkPublicIDRedirectMiss(b *testing.B) {
