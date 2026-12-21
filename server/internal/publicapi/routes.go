@@ -88,6 +88,8 @@ var Routes = []Route{
 	{"PATCH", "/documents/{document_id}/content", "edit_document", "Docs", "Edit document content", 0},
 	{"GET", "/documents/{document_id}/help-center", "get_help_center_article", "Docs", "Get Help Center article state and metadata", 0},
 	{"PATCH", "/documents/{document_id}/help-center", "update_help_center_article_metadata", "Docs", "Update Help Center social preview metadata", 0},
+	{"GET", "/help-center/redirects", "list_help_center_redirects", "Docs", "List Help Center redirects", 0},
+	{"POST", "/help-center/redirects", "create_help_center_redirect", "Docs", "Create a Help Center redirect", 0},
 	{"POST", "/documents/{document_id}/move", "move_document", "Docs", "Move a document", 0},
 	{"POST", "/documents/{document_id}/archive", "archive_document", "Docs", "Archive a document", 0},
 	{"POST", "/documents/{document_id}/restore", "restore_document", "Docs", "Restore an archived document", 0},
