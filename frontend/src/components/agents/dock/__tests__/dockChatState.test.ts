@@ -28,6 +28,12 @@ describe('resolveDockComposerState', () => {
     expect(state.enabled).toBe(true);
   });
 
+  it('keeps a legacy blocked turn open without asking for an answer', () => {
+    const run = { status: 'paused', pause_reason: 'human_input' };
+    expect(resolveDockComposerState(run, false, false)).toMatchObject({ enabled: true, placeholder: 'Reply…' });
+    expect(resolveDockComposerState(run, true, false)).toMatchObject({ enabled: false, placeholder: 'Respond to the agent above' });
+  });
+
   it('requires explicit resume after a manual pause', () => {
     const state = resolveDockComposerState({ status: 'paused', pause_reason: 'manual' }, false, false);
     expect(state.enabled).toBe(false);

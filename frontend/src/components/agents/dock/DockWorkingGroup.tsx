@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Loading01Icon, Tick01Icon } from '@/lib/icons';
+import { Cancel01Icon, Loading01Icon, Tick01Icon } from '@/lib/icons';
+import { hasUnresolvedToolFailure } from './dockWorkingGroups';
 import { cn } from '@/lib/utils';
 import { canonicalToolName } from '@/lib/toolNames';
 import { describeToolCall } from '@/components/pm/CodingSession/toolCallPresentation';
@@ -39,21 +40,24 @@ export function DockWorkingGroup({
   id,
   segments,
   active,
+  blocked,
   completedDurationMs,
   children,
 }: {
   id: string;
   segments: TranscriptSegment[];
   active: boolean;
+  blocked?: boolean;
   completedDurationMs?: number;
   children: ReactNode;
 }) {
   const presentation = groupPresentation(segments);
+  const failed = !active && (blocked || hasUnresolvedToolFailure(segments));
   const completedLabel = completedDurationMs === undefined
     ? null
     : `Worked for ${formatCodingSessionElapsed(completedDurationMs)}`;
   const activeLabel = active ? presentation.latestToolLabel : null;
-  const label = activeLabel ?? completedLabel ?? presentation.label;
+  const label = blocked ? 'Couldn’t finish' : failed ? 'Some steps failed' : activeLabel ?? completedLabel ?? presentation.label;
   const meta = active
     ? presentation.previousCallCount > 0
       ? `${presentation.previousCallCount} previous`
@@ -79,9 +83,9 @@ export function DockWorkingGroup({
     >
       <span className={cn(
         'flex h-4 w-4 shrink-0 items-center justify-center',
-        active ? 'text-orange-500' : 'text-emerald-600 dark:text-emerald-400',
+        failed ? 'text-destructive' : active ? 'text-orange-500' : 'text-emerald-600 dark:text-emerald-400',
       )}>
-        {active ? <Loading01Icon className="h-3.5 w-3.5 animate-spin" /> : <Tick01Icon className="h-3.5 w-3.5" />}
+        {active ? <Loading01Icon className="h-3.5 w-3.5 animate-spin" /> : failed ? <Cancel01Icon className="h-4 w-4" /> : <Tick01Icon className="h-3.5 w-3.5" />}
       </span>
       <span data-working-group-label className="min-w-0 truncate text-[11.5px] font-medium text-quiet-text-secondary" title={activeLabel ?? presentation.title}>
         {label}
