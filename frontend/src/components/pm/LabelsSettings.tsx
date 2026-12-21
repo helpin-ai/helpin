@@ -2,7 +2,8 @@ import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon, Delete01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
@@ -101,12 +102,14 @@ function LabelCard({
 }
 
 function LabelForm({
+  editing,
   initial,
   teams,
   onSave,
   saving,
   className,
 }: {
+  editing: boolean;
   initial: LabelFormState;
   teams: Array<{ id: string; name: string }>;
   onSave: (form: LabelFormState) => void;
@@ -171,12 +174,15 @@ function LabelForm({
         <Label>Color</Label>
         <ColorPicker value={form.color} onChange={(c) => setForm((f) => ({ ...f, color: c }))} />
       </div>
-      <DialogFooter className="pt-2">
-        <Button type="submit" disabled={saving || !form.name.trim()}>
-          {saving ? <Loading01Icon className="h-3.5 w-3.5 animate-spin" /> : null}
-          {saving ? 'Saving...' : 'Save'}
-        </Button>
-      </DialogFooter>
+      <FormActions
+        type="submit"
+        className="pt-2"
+        disabled={!form.name.trim()}
+        pending={saving}
+        pendingLabel={editing ? 'Saving…' : 'Creating…'}
+      >
+        {editing ? 'Save' : 'Create label'}
+      </FormActions>
     </form>
   );
 }
@@ -307,6 +313,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
             <DialogTitle creation={!editingEntry}>{editingEntry ? 'Edit label' : 'Create label'}</DialogTitle>
           </DialogHeader>
           <LabelForm
+            editing={!!editingEntry}
             initial={dialogInitialForm}
             teams={teams}
             onSave={(form) => {
@@ -334,10 +341,13 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
             </span>
             ? This will remove it from all tasks and epics.
           </p>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setDeleteConfirmId(null)}>Cancel</Button>
-            <Button variant="destructive" size="sm" onClick={() => deleteConfirmId && handleDelete(deleteConfirmId)}>Delete</Button>
-          </DialogFooter>
+          <FormActions
+            destructive
+            onCancel={() => setDeleteConfirmId(null)}
+            onClick={() => deleteConfirmId && handleDelete(deleteConfirmId)}
+          >
+            Delete label
+          </FormActions>
         </DialogContent>
       </Dialog>
 

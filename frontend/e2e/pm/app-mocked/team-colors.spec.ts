@@ -145,7 +145,7 @@ test('team creation saves a color and read-only members can see colors without e
   await expect(dialog.getByRole('button', { name: 'Default', exact: true })).toHaveCount(0);
   await dialog.getByRole('textbox').first().fill('Website Dev');
   await dialog.getByRole('button', { name: 'Select color #e54e78' }).click();
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create team', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(writes[0]).toMatchObject({ name: 'Website Dev', color: '#e54e78' });
   await installTeamMocks(page, { editable: false });

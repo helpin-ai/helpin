@@ -14,6 +14,7 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { EmailChipInput, classifyEmailChipInput, mergeEmailChips } from '@/components/ui/email-chip-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -700,10 +701,15 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                 </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={closeInviteDialog}>Cancel</Button>
-                <Button type="submit" disabled={sending || hasInvalidInviteInput}>{sending ? 'Sending invites...' : 'Send Invites'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={closeInviteDialog}
+                pending={sending}
+                pendingLabel="Sending…"
+                disabled={hasInvalidInviteInput}
+              >
+                Send invites
+              </FormActions>
             </form>
           )}
         </DialogContent>

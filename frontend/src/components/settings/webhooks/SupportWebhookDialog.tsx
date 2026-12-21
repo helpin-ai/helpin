@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { FormActions } from '@/components/design-system/form-actions'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { WebhookEndpoint, WebhookEndpointInput, WebhookEventType } from '@/lib/pmTypes'
@@ -112,10 +112,14 @@ function SupportWebhookForm({
           ))}
         </div>
       </fieldset>
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : webhook ? 'Save webhook' : 'Add webhook'}</Button>
-      </DialogFooter>
+      <FormActions
+        type="submit"
+        onCancel={onCancel}
+        pending={saving}
+        pendingLabel={webhook ? 'Saving…' : 'Adding…'}
+      >
+        {webhook ? 'Save webhook' : 'Add webhook'}
+      </FormActions>
     </form>
   )
 }

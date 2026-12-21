@@ -1,10 +1,9 @@
 import type { ComponentProps, ElementType, ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { OverlayCloseButton } from "@/components/ui/overlay-close-button";
 import { DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
-import { Cancel01Icon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 export function CreateEntityDialogContent({
@@ -64,15 +63,7 @@ export function CreateEntityModalHeader({
         </DialogTitle>
         {children}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 shrink-0 rounded-md text-muted-foreground"
-        onClick={onClose}
-      >
-        <Cancel01Icon className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </Button>
+      <OverlayCloseButton onClick={onClose} />
     </DialogHeader>
   );
 }
@@ -201,10 +192,8 @@ export function CreateEntityModalFooter({
 }) {
   return (
     <div
-      className={cn(
-        "flex flex-wrap items-center justify-end gap-3 border-t border-border/60 px-5 py-3.5",
-        className,
-      )}
+      data-form-footer=""
+      className={cn("flex flex-wrap items-center justify-end gap-3 px-5", className)}
     >
       {children}
     </div>
