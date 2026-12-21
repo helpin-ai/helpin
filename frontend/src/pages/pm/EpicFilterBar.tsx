@@ -87,12 +87,7 @@ export function EpicFilterBar({
   return (
     <div className="flex flex-col">
       <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-4 pb-2 pt-2 md:px-6">
-        <QuietSearchInput
-          containerClassName="w-[220px] max-w-full"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search Epics…"
-        />
+        <QuietSearchInput toolbar placeholder="Search epics" value={search} onValueChange={onSearchChange} />
 
         {categories.map((category) => (
           <QuietFilterDropdown

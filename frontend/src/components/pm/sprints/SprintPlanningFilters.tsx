@@ -27,10 +27,10 @@ export function SprintPlanningFilters({
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
       <QuietSearchInput
-          containerClassName="w-full sm:w-[260px]"
-          placeholder="Search sprints..."
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.target.value)}
+        toolbar
+        placeholder="Search sprints"
+        value={searchQuery}
+        onValueChange={onSearchQueryChange}
       />
 
       <Select value={statusFilter} onValueChange={(v) => onStatusFilterChange(v as SprintStatusFilter)}>

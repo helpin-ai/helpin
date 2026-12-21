@@ -40,7 +40,12 @@ function PlaybooksList({ ws, slug, canAdmin }: { ws: string; slug: string; canAd
   return <div className="flex h-full min-h-0 flex-col overflow-hidden">
     <QuietPageHeader variant="shell" title="Playbooks" description="Repeatable sales and success processes, with clear ownership and outcomes." actions={canAdmin && <QuietPrimaryAction onClick={() => setCreating(true)}>Create playbook</QuietPrimaryAction>} />
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-quiet-divider-strong px-4 py-2 md:px-6">
-      <QuietSearchInput aria-label="Search playbooks" placeholder="Search playbooks…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} containerClassName="w-64 max-w-full" />
+      <QuietSearchInput
+        toolbar
+        placeholder="Search playbooks"
+        value={search}
+        onValueChange={value => { setSearch(value); setPage(1); }}
+      />
       <QuietFilterDropdown label="Playbook status" value={state || 'all'} onChange={changeState} options={playbookFilterDefinitions[0].options} />
       {search && visibleKeys.size === 0 && <QuietTextAction onClick={clear}>Clear filters</QuietTextAction>}
     </div>

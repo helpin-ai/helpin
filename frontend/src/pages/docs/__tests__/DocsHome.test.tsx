@@ -179,7 +179,7 @@ describe('DocsHome', () => {
     const arrange = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Arrange'))
 
     expect(header?.className).toContain('border-b')
-    expect(search?.parentElement?.className).toContain('sm:w-64')
+    expect(search?.hasAttribute('data-toolbar-search')).toBe(true)
     expect(arrange?.className).toContain('ml-auto')
     expect(search?.compareDocumentPosition(arrange as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 

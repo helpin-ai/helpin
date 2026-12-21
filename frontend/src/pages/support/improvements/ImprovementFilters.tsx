@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { QuietSearchInput } from '@/components/design-system/quiet'
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown'
 import { PMFilterBar } from '@/components/pm/PMFilterControls'
+import { isShortcutBlockedTarget } from '@/lib/keyboardShortcuts'
 import {
   ArrowDown01Icon,
   ArrowUpDownIcon,
   BookOpen01Icon,
   Bug01Icon,
-  Cancel01Icon,
   CheckListIcon,
   DatabaseIcon,
   Shield01Icon,
@@ -187,6 +187,7 @@ const definitions = [
   },
 ]
 type Key = 'category' | 'work'
+const searchShortcut = 'S'
 
 export function ImprovementFilters({
   search,
@@ -224,14 +225,15 @@ export function ImprovementFilters({
   useEffect(() => {
     function focus(e: KeyboardEvent) {
       if (
-        e.key !== '/' ||
+        // Ask Agents handles / on document. Keep it as an alias when unclaimed.
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        (e.key.toUpperCase() !== searchShortcut && e.key !== '/') ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        !(e.target instanceof Element) ||
-        e.target.closest(
-          'input, textarea, [contenteditable], [role="dialog"]',
-        ) ||
+        isShortcutBlockedTarget(e.target) ||
         document.querySelector(
           '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]',
         )
@@ -258,30 +260,15 @@ export function ImprovementFilters({
     >
       <div className="filters">
         <QuietSearchInput
+          toolbar
           ref={input}
           placeholder="Search improvements"
-          aria-label="Search improvements"
           containerClassName="searchbox"
           maxLength={200}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          trailing={
-            query ? (
-              <button
-                type="button"
-                className="p-1"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery('')
-                  onChange({ q: undefined })
-                }}
-              >
-                <Cancel01Icon className="size-4" />
-              </button>
-            ) : (
-              <kbd>/</kbd>
-            )
-          }
+          onValueChange={setQuery}
+          onClear={() => onChange({ q: undefined })}
+          shortcut={searchShortcut}
         />
         {definitions.map(({ key, label, Icon, options }) => (
           <QuietDropdown

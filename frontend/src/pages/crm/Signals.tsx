@@ -65,7 +65,14 @@ function SignalsList({ ws, slug, canEdit, search, onChange }: Props & { ws: stri
       </TabsList>
     </Tabs>
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-quiet-divider-strong px-4 py-2 md:px-6">
-      <QuietSearchInput aria-label="Search signals" placeholder="Search customers or signals…" maxLength={500} value={search.q || ''} onChange={(event) => change({ q: event.target.value }, true)} containerClassName="w-64 max-w-full" />
+      <QuietSearchInput
+        toolbar
+        aria-label="Search signals"
+        placeholder="Search customers or signals"
+        maxLength={500}
+        value={search.q || ''}
+        onValueChange={q => change({ q }, true)}
+      />
       <QuietFilterDropdown label="Assignment" value={scope} onChange={(value) => change({ scope: value })} options={inboxNavigation.scope} />
       <QuietFilterDropdown label="Signal status" value={state} onChange={(value) => change({ state: value })} options={inboxNavigation.state} />
       {visibleKeys.size === 0 && !!search.q?.trim() && <QuietTextAction onClick={() => clear('needs_attention')}>Clear filters</QuietTextAction>}

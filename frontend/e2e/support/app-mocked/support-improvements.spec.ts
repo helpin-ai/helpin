@@ -1226,6 +1226,12 @@ test('filters and sorts the entire queue, persists the selection and updates cou
   await expect(page.getByText('Draft saved +1')).toBeVisible()
   await expect(page.getByRole('link', { name: /#42/ })).toBeVisible()
   await expect(page.getByText('Last analyzed 12 hours ago')).toBeVisible()
+  const search = page.getByPlaceholder('Search improvements')
+  await page.keyboard.press('s')
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(search).not.toBeFocused()
   const checkOverflow = async () => {
     expect(
       await page
@@ -1251,7 +1257,6 @@ test('filters and sorts the entire queue, persists the selection and updates cou
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Sort improvements' }).click()
   await page.getByRole('option', { name: 'Title A–Z' }).click()
-  const search = page.getByPlaceholder('Search improvements')
   await search.fill('#42')
   await expect(tabs.getByRole('tab', { name: /Needs action.*1/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Next page' })).toHaveCount(0)
@@ -1272,6 +1277,10 @@ test('filters and sorts the entire queue, persists the selection and updates cou
   ).toHaveCount(0)
   await checkOverflow()
   expect((await search.boundingBox())!.width).toBeGreaterThan(220)
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+  await expect(tabs.getByRole('tab', { name: /Needs action.*21/ })).toBeVisible()
 })
 
 test('an interrupted schedule is visible alongside the last completion', async ({

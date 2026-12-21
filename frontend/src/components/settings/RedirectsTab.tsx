@@ -338,22 +338,17 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
     }
   };
 
-  if (loading && redirects.length === 0) return <Skeleton className="h-96" />;
+  const filtered = Boolean(debouncedSearch) || typeFilter !== 'all';
 
   return (
     <>
       <div className="space-y-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <span className="text-sm text-muted-foreground">{total} {total === 1 ? 'redirect' : 'redirects'}</span>
-          <div className="flex items-center gap-3">
-            <QuietSearchInput
-              containerClassName="w-60"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by old path..."
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <QuietSearchInput toolbar placeholder="Search by old path" value={search} onValueChange={setSearch} />
             <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1); }}>
-              <SelectTrigger className="h-9 w-40">
+              <SelectTrigger className="h-9 w-40 max-w-full max-sm:flex-1">
                 <SelectValue placeholder="Filter by type" />
               </SelectTrigger>
               <SelectContent>
@@ -382,12 +377,16 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
           </div>
         </div>
 
-        {redirects.length === 0 && !loading ? (
+        {loading && redirects.length === 0 ? (
+          <Skeleton className="h-96" />
+        ) : redirects.length === 0 ? (
           <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border text-center">
             <div className="space-y-1">
-              <p className="font-medium">No redirects yet</p>
+              <p className="font-medium">{filtered ? 'No matching redirects' : 'No redirects yet'}</p>
               <p className="text-sm text-muted-foreground max-w-md">
-                Redirects are created automatically when importing from external tools or when article slugs change.
+                {filtered
+                  ? 'Try another old path or change the type filter.'
+                  : 'Redirects are created automatically when importing from external tools or when article slugs change.'}
               </p>
             </div>
             {editable && (
@@ -471,13 +470,6 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                     )}
                   </TableRow>
                 ))}
-                {redirects.length === 0 && loading && (
-                  <TableRow>
-                    <TableCell colSpan={editable ? 6 : 5} className="py-8 text-center text-sm text-muted-foreground">
-                      Loading...
-                    </TableCell>
-                  </TableRow>
-                )}
               </TableBody>
             </Table>
           </div>

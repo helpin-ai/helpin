@@ -1,4 +1,4 @@
-import type { ElementType, ReactNode } from 'react';
+import { useImperativeHandle, useRef, type ElementType, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -6,7 +6,7 @@ import { DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
-import { ArrowLeft02Icon, ArrowRight01Icon, Search01Icon } from '@/lib/icons';
+import { ArrowLeft02Icon, ArrowRight01Icon, Cancel01Icon, Search01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
 export const workspaceSidebarSafeInsetClassName =
@@ -491,26 +491,105 @@ export function QuietUnderlineTextarea({ className, ...props }: React.ComponentP
   )} {...props} />;
 }
 
-export function QuietSearchInput({
+type SearchFieldProps = React.ComponentProps<typeof Input> & {
+  containerClassName?: string;
+  trailing?: ReactNode;
+};
+
+type ToolbarSearchProps = Pick<SearchFieldProps, 'aria-label' | 'containerClassName' | 'disabled' | 'maxLength' | 'ref'> & {
+  toolbar: true;
+  placeholder: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  onClear?: () => void;
+  shortcut?: string;
+};
+
+export function QuietSearchInput(props: SearchFieldProps | ToolbarSearchProps) {
+  if ('toolbar' in props) return <ToolbarSearch {...props} />;
+  return <SearchField {...props} />;
+}
+
+function ToolbarSearch({ ref, value, onValueChange, onClear, shortcut, ...props }: ToolbarSearchProps) {
+  const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => input.current!, []);
+
+  function clear() {
+    onValueChange('');
+    onClear?.();
+    input.current?.focus({ preventScroll: true });
+  }
+
+  return (
+    <SearchField
+      {...props}
+      ref={input}
+      aria-label={props['aria-label'] ?? props.placeholder}
+      aria-keyshortcuts={shortcut}
+      value={value}
+      onChange={event => onValueChange(event.currentTarget.value)}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (value) clear();
+        else event.currentTarget.blur();
+      }}
+      trailing={value ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          type="button"
+          aria-label="Clear search"
+          disabled={props.disabled}
+          className="relative size-[26px] border-0 text-quiet-text-tertiary hover:bg-quiet-hover hover:text-quiet-text-primary dark:hover:bg-quiet-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:ring-0 pointer-coarse:after:absolute pointer-coarse:after:-inset-[5px]"
+          onMouseDown={event => event.preventDefault()}
+          onClick={clear}
+        >
+          <Cancel01Icon className="size-3.5" />
+        </Button>
+      ) : shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
+    />
+  );
+}
+
+function SearchField({
+  toolbar = false,
   className,
   containerClassName,
   trailing,
   type = 'search',
   ...props
-}: React.ComponentProps<typeof Input> & { containerClassName?: string; trailing?: ReactNode }) {
+}: SearchFieldProps & { toolbar?: boolean }) {
   return (
-    <div className={cn('relative', containerClassName)}>
-      <Search01Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/70" />
+    <div className={cn(
+      'relative',
+      toolbar && 'group/search w-full max-w-full flex-none sm:w-60 sm:min-w-[min(100%,165px)] sm:flex-[0_1_15rem]',
+      containerClassName,
+    )}>
+      <Search01Icon className={cn(
+        'pointer-events-none absolute top-1/2 -translate-y-1/2',
+        toolbar
+          ? 'left-[11px] size-[15px] text-quiet-text-tertiary group-focus-within/search:text-quiet-text-primary'
+          : 'left-3 h-4 w-4 text-muted-foreground/70',
+      )} />
       <Input
         type={type}
+        data-toolbar-search={toolbar ? '' : undefined}
         className={cn(
-          'h-9 w-full border-border/70 bg-muted/30 pl-9 text-sm placeholder:text-muted-foreground/70 focus-visible:bg-background',
-          trailing && 'pr-10',
+          toolbar
+            ? 'h-8 border-quiet-field bg-background pl-8 pr-[11px] text-sm text-quiet-text-primary placeholder:text-quiet-text-tertiary motion-reduce:transition-none'
+            : 'h-9 w-full border-border/70 bg-muted/30 pl-9 text-sm placeholder:text-muted-foreground/70 focus-visible:bg-background',
+          trailing && (toolbar ? 'pr-[33px]' : 'pr-10'),
           className,
         )}
         {...props}
       />
-      {trailing ? <div className="absolute right-1.5 top-1/2 -translate-y-1/2">{trailing}</div> : null}
+      {trailing ? (
+        <div className={cn('absolute top-1/2 -translate-y-1/2', toolbar ? 'right-[3px]' : 'right-1.5')}>
+          {trailing}
+        </div>
+      ) : null}
     </div>
   );
 }

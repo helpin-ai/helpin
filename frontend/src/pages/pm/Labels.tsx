@@ -352,16 +352,11 @@ export function LabelsPage() {
       </header>
 
       {/* Filter bar */}
-      <div className="flex items-center gap-3">
-        <QuietSearchInput
-          containerClassName="max-w-xs flex-1"
-          placeholder="Filter Labels by name"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <QuietSearchInput toolbar placeholder="Search labels" value={search} onValueChange={setSearch} />
+        <div className="flex max-w-full items-center gap-2 max-sm:w-full">
           <Select value={scopeFilter} onValueChange={setScopeFilter}>
-            <SelectTrigger className="h-8 w-[220px] text-sm">
+            <SelectTrigger className="h-8 w-[220px] min-w-0 text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -379,7 +374,7 @@ export function LabelsPage() {
             checked={onlyArchived}
             onCheckedChange={(checked) => setOnlyArchived(checked === true)}
           />
-          <label htmlFor="only-archived" className="text-sm text-muted-foreground cursor-pointer select-none">
+          <label htmlFor="only-archived" className="shrink-0 text-sm text-muted-foreground cursor-pointer select-none">
             Only Archived
           </label>
         </div>

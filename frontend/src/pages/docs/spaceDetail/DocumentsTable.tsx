@@ -168,7 +168,7 @@ export function DocumentsTable({
   pathColumn,
   showStatusFilter = true,
   listLabel = 'Documents in this space',
-  searchLabel = 'Search documents in this space',
+  searchLabel,
   order,
   wsSlug,
   wsId,
@@ -349,11 +349,11 @@ export function DocumentsTable({
     <div className="@container space-y-2">
       <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
         <QuietSearchInput
-          containerClassName="min-w-0 flex-1 sm:max-w-64"
-          placeholder="Search..."
-          aria-label={searchLabel}
+          toolbar
+          placeholder={searchLabel ?? 'Search this space'}
+          aria-label={searchLabel ?? 'Search documents in this space'}
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onValueChange={setSearchQuery}
         />
         <div className="flex shrink-0 items-center justify-end gap-4">
           {order && (

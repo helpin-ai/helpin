@@ -588,11 +588,11 @@ export function DocsHome() {
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-quiet-divider-light px-4 py-2 sm:px-6 lg:px-8">
         {!arrangeMode && (
           <QuietSearchInput
-            containerClassName="min-w-0 flex-1 sm:w-64 sm:flex-none"
-            placeholder="Search documents..."
+            toolbar
+            placeholder="Search documents"
             aria-label="Search all documents"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onValueChange={setSearchQuery}
           />
         )}
         {canEditDocs && spaces && spaces.length > 0 ? (

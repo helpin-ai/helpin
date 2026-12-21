@@ -231,6 +231,20 @@
 }
 
 @layer utilities {
+  /* The search field and its clear button share one focus boundary. */
+  [data-toolbar-search]::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  [data-toolbar-search]:hover {
+    border-color: color-mix(in srgb, var(--quiet-text-tertiary) 43%, var(--quiet-field));
+  }
+
+  :focus-within > input[data-toolbar-search] {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 15%, transparent);
+  }
+
   /* A sibling body owns the scroll boundary. Nested editors, list boxes
      and menus do not change the header when they start scrolling. */
   :is([data-slot="dialog-header"], [data-slot="sheet-header"]):has(~ [data-form-body="scroll"]) {

@@ -301,12 +301,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {members.length > 0 && (
-            <QuietSearchInput
-              containerClassName="w-full sm:w-60"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members..."
-            />
+            <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
           {editable && (
             <Button size="sm" className="sm:ml-auto" onClick={openInviteDialog}>
