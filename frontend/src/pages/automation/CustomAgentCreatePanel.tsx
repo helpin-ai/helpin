@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AgentIconPicker } from '@/components/agents/AgentIconPicker';
 import { QuietSearchInput } from '@/components/design-system/quiet';
+import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { HelpCircleIcon } from '@/lib/icons';
 import { AIProfilePicker } from '@/components/agents/AIProfilePicker';
 import { CRM_AGENT_TARGET_OPTIONS } from '@/lib/agentCRMTargets';
@@ -364,22 +365,24 @@ export function CustomAgentCreatePanel({
   return (
     <TooltipProvider>
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border/60 bg-muted/20 py-4 pl-6 pr-14">
+      <SheetHeader className="bg-muted/20 pr-14">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <AgentAvatar iconKey={form.icon_key} className="h-10 w-10 rounded-none border-0 bg-transparent shadow-none" genericBare />
             <div>
-              <h2 className="text-lg font-semibold">{isEditMode ? (form.name.trim() || 'Custom Agent') : 'Create Custom Agent'}</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <SheetTitle creation={!isEditMode} className={isEditMode ? 'text-lg font-semibold' : undefined}>
+                {isEditMode ? (form.name.trim() || 'Custom Agent') : 'Create Custom Agent'}
+              </SheetTitle>
+              <SheetDescription className="mt-0.5 text-xs">
                 {isEditMode ? 'Custom agent' : 'Define a reusable workspace agent'}
-              </p>
+              </SheetDescription>
             </div>
           </div>
           {actionControls}
         </div>
-      </div>
+      </SheetHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-28 pt-5">
+      <div data-form-body="scroll" className="flex-1 px-6 pb-28 pt-5">
         <div className="mx-auto max-w-4xl space-y-5">
           {!started ? (
             <div className="space-y-5">

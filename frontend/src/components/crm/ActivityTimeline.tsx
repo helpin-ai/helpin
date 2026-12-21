@@ -612,7 +612,7 @@ export function ActivityTimeline({
       <Dialog open={activityDialogOpen} onOpenChange={setActivityDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editingSourceId ? 'Edit activity' : 'Log activity'}</DialogTitle>
+            <DialogTitle creation={!editingSourceId}>{editingSourceId ? 'Edit activity' : 'Log activity'}</DialogTitle>
             <DialogDescription>{editingSourceId ? 'Update this manual activity.' : 'Add a note, call, or meeting to this record. Closing this dialog keeps your draft.'}</DialogDescription>
           </DialogHeader>
 

@@ -45,7 +45,7 @@ export function RequestTypeDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{requestType ? 'Edit request type' : 'New request type'}</DialogTitle>
+          <DialogTitle creation={!requestType}>{requestType ? 'Edit request type' : 'New request type'}</DialogTitle>
           <DialogDescription>Customers choose a request type on the portal, then fill in its fields.</DialogDescription>
         </DialogHeader>
         {open ? (

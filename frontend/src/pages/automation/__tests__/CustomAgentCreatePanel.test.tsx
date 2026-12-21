@@ -6,6 +6,7 @@ import React, { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Sheet } from '@/components/ui/sheet';
 import { CustomAgentCreatePanel } from '../CustomAgentCreatePanel';
 import { createDefaultCustomAgentForm, type CustomAgentFormData } from '../customAgentCreateModel';
 
@@ -97,7 +98,13 @@ function renderPanel(overrides: Partial<{
     ...overrides,
   };
   act(() => {
-    root?.render(<QueryClientProvider client={queryClient}><CustomAgentCreatePanel {...props} /></QueryClientProvider>);
+    root?.render(
+      <QueryClientProvider client={queryClient}>
+        <Sheet open>
+          <CustomAgentCreatePanel {...props} />
+        </Sheet>
+      </QueryClientProvider>,
+    );
   });
   return props;
 }

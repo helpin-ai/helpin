@@ -90,7 +90,7 @@ export function CreateCompanyDialog({ open, onOpenChange }: CreateCompanyDialogP
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Company</DialogTitle>
+          <DialogTitle creation>Create Company</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">

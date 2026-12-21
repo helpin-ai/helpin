@@ -39,7 +39,7 @@ function LabelDialog({
   onOpenChange,
   initial,
   teams,
-  title,
+  editing,
   onSave,
   saving,
 }: {
@@ -47,7 +47,7 @@ function LabelDialog({
   onOpenChange: (open: boolean) => void;
   initial: LabelFormState;
   teams: Array<{ id: string; name: string }>;
-  title: string;
+  editing: boolean;
   onSave: (form: LabelFormState) => void;
   saving: boolean;
 }) {
@@ -74,9 +74,9 @@ function LabelDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle creation={!editing}>{editing ? 'Edit Label' : 'Create Label'}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div data-form-body="inline" className="space-y-4 pb-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Name</label>
               <Input
@@ -435,7 +435,7 @@ export function LabelsPage() {
             : emptyForm
         }
         teams={teams}
-        title={editingLabel ? 'Edit Label' : 'Create Label'}
+        editing={!!editingLabel}
         onSave={handleSave}
         saving={saving}
       />

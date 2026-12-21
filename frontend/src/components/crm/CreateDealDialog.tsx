@@ -139,7 +139,9 @@ function CreateDealForm({ onOpenChange, companyContext, contactContext, initialP
   };
   return <Dialog open onOpenChange={next => { if (!createDeal.isPending) onOpenChange(next); }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
-      <DialogHeader className="border-b border-quiet-divider-strong pb-3"><DialogTitle className="text-[20px] font-semibold tracking-[-0.018em]">Create deal</DialogTitle></DialogHeader>
+      <DialogHeader>
+        <DialogTitle creation>Create deal</DialogTitle>
+      </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-4">
         <fieldset disabled={createDeal.isPending} className="min-w-0 space-y-4">
           <Field label="Company">{company ? <div className="flex items-center gap-2 border-b border-quiet-field py-2 text-sm"><span className="min-w-0 flex-1 truncate">{company.name}</span><QuietTextAction type="button" disabled={entityDraft || resolving || !!pendingPerson} onClick={() => selectCompany(null)}>Change</QuietTextAction></div> : <DealEntityPicker workspaceId={wsId} kind="company" onDraftChange={setEntityDraft} onSelect={selectCompany} disabled={entityDraft || resolving || !!pendingPerson} />}</Field>

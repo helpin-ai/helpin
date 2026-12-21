@@ -44,10 +44,10 @@ export function FlowBuilderDrawer(props: Props) {
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
       <SheetContent
         side="right"
-        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:w-[880px] data-[side=right]:!max-w-[880px]"
+        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:!max-w-[880px]"
       >
-        <SheetHeader className="border-b border-quiet-divider-strong px-6 py-5 pr-14">
-          <SheetTitle>
+        <SheetHeader className="pr-14">
+          <SheetTitle creation={!props.flow}>
             {props.flow
               ? "Edit flow"
               : (props.template?.name ?? "New custom flow")}
@@ -221,7 +221,7 @@ function FlowBuilderConversation({
   );
   return (
     <>
-      <div className="mx-auto flex min-h-0 w-full max-w-[744px] flex-1 flex-col px-1 sm:px-4">
+      <div data-form-body="scroll" className="mx-auto flex w-full max-w-[744px] flex-1 flex-col overflow-hidden px-1 sm:px-4">
         <ChatView
           workspaceId={workspaceId}
           chatId={chatId}

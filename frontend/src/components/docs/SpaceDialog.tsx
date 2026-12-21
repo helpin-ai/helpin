@@ -121,7 +121,7 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
+            <DialogTitle creation={!isEdit}>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
             <DialogDescription>
               {isEdit
                 ? 'Update space settings and team access.'
@@ -129,7 +129,7 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-4">
+          <div data-form-body="inline" className="grid gap-4 pb-4">
             <div className="grid gap-2">
               <Label htmlFor="space-name">Name</Label>
               <Input

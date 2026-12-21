@@ -609,7 +609,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     <Dialog open={open} onOpenChange={(next) => { if (!createConversation.isPending) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>New conversation</DialogTitle>
+          <DialogTitle creation>New conversation</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">

@@ -109,13 +109,13 @@ export function CreateDocumentDialog({
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Create Document</DialogTitle>
+              <DialogTitle creation>Create Document</DialogTitle>
               <DialogDescription>
                 Add a new document to your documentation.
               </DialogDescription>
             </DialogHeader>
 
-          <div className="grid gap-4 py-4">
+          <div data-form-body="inline" className="grid gap-4 pb-4">
             <div className="grid gap-2">
               <Label htmlFor="doc-title">Title</Label>
               <Input

@@ -114,7 +114,7 @@ export function PipelineDetailsDialog({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle creation={!pipeline}>
             {pipeline ? "Pipeline details" : "Create pipeline"}
           </DialogTitle>
           <DialogDescription>
@@ -364,7 +364,7 @@ export function PipelineStageDialog({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{stage ? "Edit stage" : "Add stage"}</DialogTitle>
+          <DialogTitle creation={!stage}>{stage ? "Edit stage" : "Add stage"}</DialogTitle>
           <DialogDescription>
             {stage
               ? `Update this stage in ${pipeline.name}.`

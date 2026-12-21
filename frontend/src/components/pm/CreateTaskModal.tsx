@@ -1151,7 +1151,6 @@ export function CreateTaskModal({
           retry: () => setDraftRetry(n => n + 1),
           cancel: () => { void handleOpenChange(false); },
         }) : <>
-        <DialogTitle className="sr-only">{isTemplateMode ? 'Task template' : 'Create task'}</DialogTitle>
         {stackedOverDrawer ? (
           <div
             aria-hidden="true"
@@ -1162,6 +1161,7 @@ export function CreateTaskModal({
           {/* Header */}
           <CreateEntityModalHeader
             title={isTemplateMode ? (editingTemplate ? 'Edit template' : 'Create template') : 'Create task'}
+            editing={isTemplateMode && !!editingTemplate}
             onClose={() => handleOpenChange(false)}
           >
               {!isTemplateMode && (

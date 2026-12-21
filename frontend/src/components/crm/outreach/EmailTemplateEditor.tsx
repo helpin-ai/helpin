@@ -54,7 +54,7 @@ export function EmailTemplateEditor({
           aria-describedby={undefined}
         >
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle creation={!initial?.id}>
               {initial?.id ? "Edit template" : "New template"}
             </DialogTitle>
           </DialogHeader>

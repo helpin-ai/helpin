@@ -2133,14 +2133,14 @@ export function FlowComposer({
 
   const contents = (
     <>
-        <DialogHeader className="shrink-0 border-b border-border px-[22px] py-[18px] pr-14">
-          <DialogTitle>{mode === 'create' ? 'Create flow' : 'Edit flow'}</DialogTitle>
+        <DialogHeader className="px-[22px] pr-14">
+          <DialogTitle creation={mode === 'create'}>{mode === 'create' ? 'Create flow' : 'Edit flow'}</DialogTitle>
           <DialogDescription className="sr-only">
             Reads top to bottom as a sentence. Only fields relevant to your trigger and action appear.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-[22px] pt-[22px] pb-16">
+        <div data-form-body="scroll" className="flex-1 space-y-5 px-[22px] pt-[22px] pb-16">
           <div className="space-y-2">
             <div className="space-y-1.5">
               <Label htmlFor="flow-name">Flow name</Label>
@@ -2780,14 +2780,14 @@ function FlowTemplateGallery({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:w-[880px] data-[side=right]:!max-w-[880px]"
+        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:!max-w-[880px]"
       >
-        <SheetHeader className="shrink-0 border-b border-quiet-divider-strong px-6 py-5">
-          <SheetTitle className="pr-8">New flow</SheetTitle>
+        <SheetHeader>
+          <SheetTitle creation className="pr-8">New flow</SheetTitle>
           <SheetDescription className="sr-only">Choose a template or build a custom flow.</SheetDescription>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+        <div data-form-body="scroll" className="flex-1 space-y-4 p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <QuietSearchInput
               containerClassName="min-w-0 flex-1"

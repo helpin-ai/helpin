@@ -504,9 +504,9 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
         <DialogContent className="sm:max-w-md">
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>{editRedirect ? 'Edit Redirect' : 'Add Redirect'}</DialogTitle>
+              <DialogTitle creation={!editRedirect}>{editRedirect ? 'Edit Redirect' : 'Add Redirect'}</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 py-4">
+            <div data-form-body="inline" className="space-y-4 pb-4">
               <div className="space-y-2">
                 <Label htmlFor="source-path">Old Path</Label>
                 <Input
