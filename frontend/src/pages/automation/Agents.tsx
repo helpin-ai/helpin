@@ -3942,7 +3942,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
         }}
       >
         <SheetContent side="right" className="w-full gap-0 p-0 data-[side=right]:w-[88vw] data-[side=right]:sm:max-w-[88vw] xl:data-[side=right]:w-[1280px] xl:data-[side=right]:max-w-[1280px]">
-          <SheetHeader className="border-b border-border/60 bg-muted/20 py-4 pl-6 pr-14">
+          <SheetHeader className="bg-muted/20 pr-14">
             <div className="flex items-center gap-4">
               <AgentAvatar agent={editingAgent ?? undefined} className="h-11 w-11 shrink-0 rounded-none border-0 bg-transparent shadow-none" genericBare />
               <div className="min-w-0 flex-1">
@@ -3956,7 +3956,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
             </div>
           </SheetHeader>
 
-          <Tabs value={systemDrawerTab} onValueChange={(value) => setSystemDrawerTab(value as 'analytics' | 'limits' | 'versions')} className="min-h-0 flex-1 gap-0 overflow-hidden">
+          <Tabs data-form-body="scroll" value={systemDrawerTab} onValueChange={(value) => setSystemDrawerTab(value as 'analytics' | 'limits' | 'versions')} className="min-h-0 flex-1 gap-0 overflow-hidden">
             <div className="border-b border-border/60 bg-background px-6 py-2">
               <TabsList variant="line">
                 <TabsTrigger value="versions" className="focus-visible:border-transparent focus-visible:outline-none focus-visible:ring-0">Versions</TabsTrigger>
@@ -5667,7 +5667,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
             </Suspense>
           ) : (
             <>
-              <SheetHeader className="border-b border-border/60 bg-muted/20 py-4 pl-6 pr-14">
+              <SheetHeader className="bg-muted/20 pr-14">
             <div className="flex items-center gap-4">
               <AgentAvatar agent={editingAgent ?? undefined} className="h-11 w-11 shrink-0 rounded-none border-0 bg-transparent shadow-none" genericBare />
               <div className="min-w-0 flex-1">
@@ -5684,7 +5684,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
             </div>
           </SheetHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+          <div data-form-body="scroll" className="flex-1 px-6 py-6">
             <div className="mx-auto w-full max-w-5xl space-y-4">
               <section className="overflow-hidden rounded-xl border border-border/60 bg-card">
                 <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
@@ -6715,14 +6715,14 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
       {renderAgentEditor()}
 
       <Dialog open={systemPromptEditorOpen} onOpenChange={setSystemPromptEditorOpen}>
-        <DialogContent className="z-[140] max-h-[88vh] gap-0 overflow-hidden p-0 sm:max-w-5xl">
-          <DialogHeader className="border-b border-border/70 px-6 py-4">
+        <DialogContent variant="flush" className="z-[140] max-h-[88vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-5xl">
+          <DialogHeader className="px-6 pr-14">
             <DialogTitle>System instructions</DialogTitle>
             <DialogDescription>
               Edit the prompt stored on {form.name.trim() || 'this custom agent'}.
             </DialogDescription>
           </DialogHeader>
-          <div className="p-6">
+          <div data-form-body="scroll" className="p-6">
             <Textarea
               id="agent-system-prompt-expanded"
               value={form.system_prompt}

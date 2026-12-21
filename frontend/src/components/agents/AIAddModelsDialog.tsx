@@ -202,7 +202,7 @@ export function AIAddModelsDialog({
           >
             {step.kind === "connections" && (
               <div className="space-y-4 p-6">
-                <DialogHeader className="text-left">
+                <DialogHeader className="mb-6 text-left">
                   <DialogTitle creation>Add models</DialogTitle>
                 </DialogHeader>
                 {[true, false].map((managed) => {
@@ -228,7 +228,7 @@ export function AIAddModelsDialog({
             )}
             {step.kind === "providers" && (
               <div className="space-y-4 p-6">
-                <DialogHeader className="flex-row items-center gap-2 pr-8 text-left">
+                <DialogHeader className="mb-6 flex-row items-center gap-2 pr-8 text-left">
                   {!!connections.length && (
                     <QuietIconAction aria-label="Back to connections" onClick={() => back({ kind: "connections" }, "providers")}>
                       <ArrowLeft01Icon className="size-4" />

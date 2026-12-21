@@ -563,7 +563,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
               <DialogHeader>
                 <DialogTitle creation>Invite Members</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 py-4">
+              <div data-form-body="inline" className="space-y-4 pb-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label>Emails</Label>

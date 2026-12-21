@@ -218,6 +218,29 @@
 }
 
 @layer components {
+  /* DialogContent already uses a 24px grid gap. A form wrapping its own
+     header and fields needs the same space inside that wrapper. */
+  [data-slot="dialog-header"] + [data-form-body="inline"] {
+    padding-block-start: calc(var(--spacing) * 6);
+  }
+
+  [data-form-body="scroll"] {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+@layer utilities {
+  /* A sibling body owns the scroll boundary. Nested editors, list boxes
+     and menus do not change the header when they start scrolling. */
+  :is([data-slot="dialog-header"], [data-slot="sheet-header"]):has(~ [data-form-body="scroll"]) {
+    flex-shrink: 0;
+    padding-block: calc(var(--spacing) * 5);
+    border-bottom: 1px solid var(--quiet-divider-strong);
+  }
+}
+
+@layer components {
   /* TagChip colour: fixed OKLCH lightness with the tag's hue, so every tag has the same weight.
      Pale fill + deep same-hue text, the status-badge recipe. The color-mix lines are the
      fallback for browsers without relative colour syntax (Safari < 18). */

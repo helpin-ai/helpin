@@ -50,12 +50,12 @@ export function CreateServiceAccountDialog({ onOpenChange, workspaceId, dashboar
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent variant="flush" className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+        <DialogHeader className="px-6 pr-14">
           <DialogTitle creation>Create service account</DialogTitle>
           <DialogDescription>Choose what this workflow can access in your workspace.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-5 overflow-y-auto px-1">
+        <div data-form-body="scroll" className="space-y-5 px-7 py-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1"><Label htmlFor="service-name">Name</Label><QuietUnderlineInput id="service-name" value={name} onChange={event => setName(event.target.value)} placeholder="Release notes workflow" maxLength={100} /></div>
             <div className="space-y-1"><Label htmlFor="service-description">Description (optional)</Label><QuietUnderlineTextarea id="service-description" value={description} onChange={event => setDescription(event.target.value)} placeholder="Where this credential is used" /></div>
@@ -63,7 +63,7 @@ export function CreateServiceAccountDialog({ onOpenChange, workspaceId, dashboar
           <ServiceAccountPermissionRows groups={groups} scopes={scopes}
             onChange={(group, scope, checked) => setSelected(current => changePermission(current, group, scope, checked))} />
         </div>
-        <div className="border-t pt-3">
+        <div className="mx-6 border-t pb-6 pt-3">
           {!scopes.length && <p className="mb-2 text-sm text-muted-foreground">{disabledReason}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

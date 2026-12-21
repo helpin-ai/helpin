@@ -101,11 +101,11 @@ export function DocsImageEditDialog({ open, onOpenChange, workspaceId, documentI
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="flex max-h-[88vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-      <DialogHeader className="border-b px-5 py-4 text-left sm:text-left">
+      <DialogHeader className="px-5 pr-14 text-left">
         <DialogTitle>Edit image with AI</DialogTitle>
         <DialogDescription className="mt-1 max-w-2xl">Describe a change or annotate the area you want to modify. Your original image is preserved.</DialogDescription>
       </DialogHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+      <div data-form-body="scroll" className="flex-1 p-5">
         <div className="flex min-h-72 max-h-[52vh] items-center justify-center overflow-hidden rounded-lg border bg-muted/30 p-2">
           <div className="relative inline-flex max-h-[52vh] max-w-full">
             <LoadingImage ref={imageRef} crossOrigin="anonymous" src={candidate.url} alt="AI image edit preview" containerClassName="max-h-[52vh] max-w-full" className="max-h-[52vh] max-w-full object-contain" />

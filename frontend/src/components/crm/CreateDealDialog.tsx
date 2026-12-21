@@ -139,7 +139,7 @@ function CreateDealForm({ onOpenChange, companyContext, contactContext, initialP
   };
   return <Dialog open onOpenChange={next => { if (!createDeal.isPending) onOpenChange(next); }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
-      <DialogHeader className="border-b border-quiet-divider-strong pb-3">
+      <DialogHeader>
         <DialogTitle creation>Create deal</DialogTitle>
       </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-4">

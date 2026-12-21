@@ -103,7 +103,7 @@ export function CreateMeetingDialog({
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent variant="flush" className="sm:max-w-lg">
-          <DialogHeader className="border-b border-quiet-divider-strong px-6 py-5 pr-14">
+          <DialogHeader className="px-6 pt-5 pr-14">
             <DialogTitle creation className="text-quiet-text-primary">
               Add meeting
             </DialogTitle>
@@ -111,16 +111,16 @@ export function CreateMeetingDialog({
               Paste a Google Meet, Zoom, Teams, or Webex URL and choose when Helpin should join.
             </DialogDescription>
           </DialogHeader>
-          <div>
+          <div data-form-body="inline">
             {!settingsEnabled && (
-              <div className="border-b border-quiet-divider-strong px-6 py-4">
+              <div className="mb-5 border-b border-quiet-divider-strong px-6 pb-4">
                 <QuietStatusText tone="blocker" className="text-quiet-accent">Meeting notes are off</QuietStatusText>
                 <p className="mt-1 text-sm leading-[1.6] text-quiet-text-tertiary">
                   A workspace admin must enable meeting notes before Helpin can join immediately.
                 </p>
               </div>
             )}
-            <div className="space-y-5 px-6 py-5">
+            <div className="space-y-5 px-6 pb-5">
               <div>
                 <Label htmlFor="meeting-title" className="text-[12px] font-semibold uppercase tracking-[0.06em] text-quiet-muted">
                   Meeting title

@@ -361,7 +361,7 @@ export function CRMEmailComposerDialog({
         }}
       >
         <DialogContent className="max-h-[92vh] w-[min(760px,calc(100vw-2rem))] max-w-none gap-0 overflow-y-auto p-0 sm:max-w-none">
-          <DialogHeader className="border-b border-border/60 px-5 py-4 text-left">
+          <DialogHeader className="px-5 pt-5 text-left">
             <DialogTitle creation className="flex items-center gap-2 pr-8">
               <Mail01Icon className="h-4 w-4 text-muted-foreground" />
               {draft?.title ?? "New email"}
@@ -375,8 +375,8 @@ export function CRMEmailComposerDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="min-w-0 divide-y divide-border/60">
-            <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2 px-5 py-2.5">
+          <div data-form-body="inline" className="min-w-0 divide-y divide-border/60">
+            <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2 px-5 pb-2.5">
               <span className="text-xs font-medium text-muted-foreground">
                 From
               </span>

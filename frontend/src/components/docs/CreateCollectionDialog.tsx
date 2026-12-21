@@ -181,7 +181,7 @@ export function CreateCollectionDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-4">
+          <div data-form-body="inline" className="grid gap-4 pb-4">
             <div className="flex items-end gap-2">
               <div className="grid gap-2">
                 <Label>Icon</Label>

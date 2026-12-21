@@ -39,9 +39,9 @@ export function SupportViewEditDialog({ view, canManageSettings, tags, mailboxes
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !isPending) onClose(); }}>
-      <DialogContent aria-describedby={undefined} className="sm:max-w-2xl max-h-[90dvh] overflow-hidden flex flex-col">
-        <DialogHeader><DialogTitle creation={!view}>{view ? 'Edit view' : 'Create view'}</DialogTitle></DialogHeader>
-        <div className="space-y-4 overflow-y-auto min-h-0 pr-1">
+      <DialogContent variant="flush" aria-describedby={undefined} className="sm:max-w-2xl max-h-[90dvh] overflow-hidden flex flex-col">
+        <DialogHeader className="px-6 pr-14"><DialogTitle creation={!view}>{view ? 'Edit view' : 'Create view'}</DialogTitle></DialogHeader>
+        <div data-form-body="scroll" className="space-y-4 px-6 py-6">
           <div className="space-y-2">
             <Label htmlFor="support-custom-view-name">Name</Label>
             <Input id="support-custom-view-name" value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save(); } }} />
@@ -62,7 +62,7 @@ export function SupportViewEditDialog({ view, canManageSettings, tags, mailboxes
             />
           </div>
         </div>
-        <DialogFooter className="shrink-0 border-t pt-4">
+        <DialogFooter className="mx-6 shrink-0 border-t pb-6 pt-4">
           <Button variant="outline" disabled={isPending} onClick={onClose}>Cancel</Button>
           <Button disabled={!name.trim() || isPending} onClick={save}>{isPending ? 'Saving…' : view ? 'Save' : 'Create view'}</Button>
         </DialogFooter>

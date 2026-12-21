@@ -1,7 +1,7 @@
 import type { ComponentProps, ElementType, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
 import { Cancel01Icon } from "@/lib/icons";
@@ -54,7 +54,7 @@ export function CreateEntityModalHeader({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-border/60 px-5 py-[15px]">
+    <DialogHeader className="flex-row items-center justify-between px-5">
       <div className="flex min-w-0 items-center gap-3">
         <DialogTitle
           creation={!editing}
@@ -73,13 +73,13 @@ export function CreateEntityModalHeader({
         <Cancel01Icon className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </Button>
-    </div>
+    </DialogHeader>
   );
 }
 
 export function CreateEntityModalBody({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto max-md:auto-rows-max md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
+    <div data-form-body="scroll" className="grid flex-1 grid-cols-1 max-md:auto-rows-max md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
       {children}
     </div>
   );

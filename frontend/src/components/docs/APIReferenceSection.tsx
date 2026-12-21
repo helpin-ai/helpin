@@ -119,7 +119,7 @@ function APIReferenceDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-5">
+          <div data-form-body="inline" className="grid gap-4 pb-5">
             <div className="grid gap-2">
               <Label htmlFor="api-reference-name">Name</Label>
               <Input

@@ -76,7 +76,7 @@ function LabelDialog({
           <DialogHeader>
             <DialogTitle creation={!editing}>{editing ? 'Edit Label' : 'Create Label'}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div data-form-body="inline" className="space-y-4 pb-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Name</label>
               <Input
