@@ -414,7 +414,7 @@ export function SupportContentSourcesField({
       }}>
         <SheetContent side="right" className="w-full border-l border-border/70 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-6xl" showCloseButton>
           <SheetHeader className="border-b border-border/70 px-6 py-5 text-left">
-            <SheetTitle>
+            <SheetTitle creation={!editingSource}>
               {editingSource ? 'Edit website source' : 'Add website source'}
             </SheetTitle>
             <SheetDescription>

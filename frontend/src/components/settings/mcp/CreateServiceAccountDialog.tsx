@@ -52,7 +52,7 @@ export function CreateServiceAccountDialog({ onOpenChange, workspaceId, dashboar
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Create service account</DialogTitle>
+          <DialogTitle creation>Create service account</DialogTitle>
           <DialogDescription>Choose what this workflow can access in your workspace.</DialogDescription>
         </DialogHeader>
         <div className="space-y-5 overflow-y-auto px-1">

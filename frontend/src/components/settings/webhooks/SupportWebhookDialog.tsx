@@ -23,7 +23,7 @@ export function SupportWebhookDialog({ open, onOpenChange, webhook, inboxes, sav
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{webhook ? 'Edit webhook' : 'Add webhook'}</DialogTitle>
+          <DialogTitle creation={!webhook}>{webhook ? 'Edit webhook' : 'Add webhook'}</DialogTitle>
           <DialogDescription>Helpin sends a signed POST request to this URL for each event, and retries failed deliveries for about a day.</DialogDescription>
         </DialogHeader>
         {open ? (

@@ -77,7 +77,7 @@ function CreatePlaybook({ ws, onClose, onCreated }: { ws: string; onClose: () =>
     } catch { /* Retain the dialog and retry key. */ }
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !write.isPending) onClose(); }}><DialogContent>
-    <DialogHeader><DialogTitle>Create playbook</DialogTitle><DialogDescription>Start with a familiar process or define your own. Nothing runs when you create a draft.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle creation>Create playbook</DialogTitle><DialogDescription>Start with a familiar process or define your own. Nothing runs when you create a draft.</DialogDescription></DialogHeader>
     {templates.isPending ? <PlaybookLoading /> : templates.isError ? <PlaybookError error={templates.error} retry={() => void templates.refetch()} /> : <div className="divide-y divide-quiet-divider-light">{templates.data.map((definition) => <button key={definition.journey} type="button" disabled={write.isPending} onClick={() => void create(definition)} className="w-full py-4 text-left hover:bg-quiet-row-hover focus-visible:outline-2 focus-visible:outline-quiet-field disabled:opacity-50"><span className="block text-sm font-semibold">{definition.name}</span><span className="mt-1 block text-xs leading-5 text-quiet-text-tertiary">{definition.objective}</span></button>)}</div>}
     {write.isError && <PlaybookError error={write.error} />}
     <QuietTextAction disabled={write.isPending} onClick={() => void create(blankPlaybook())}>{write.isPending ? 'Creating…' : 'Start from scratch'}</QuietTextAction>

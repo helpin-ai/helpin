@@ -2134,7 +2134,7 @@ export function FlowComposer({
   const contents = (
     <>
         <DialogHeader className="shrink-0 border-b border-border px-[22px] py-[18px] pr-14">
-          <DialogTitle>{mode === 'create' ? 'Create flow' : 'Edit flow'}</DialogTitle>
+          <DialogTitle creation={mode === 'create'}>{mode === 'create' ? 'Create flow' : 'Edit flow'}</DialogTitle>
           <DialogDescription className="sr-only">
             Reads top to bottom as a sentence. Only fields relevant to your trigger and action appear.
           </DialogDescription>
@@ -2780,10 +2780,10 @@ function FlowTemplateGallery({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:w-[880px] data-[side=right]:!max-w-[880px]"
+        className="w-full gap-0 p-0 data-[side=right]:w-full data-[side=right]:!max-w-[880px]"
       >
         <SheetHeader className="shrink-0 border-b border-quiet-divider-strong px-6 py-5">
-          <SheetTitle className="pr-8">New flow</SheetTitle>
+          <SheetTitle creation className="pr-8">New flow</SheetTitle>
           <SheetDescription className="sr-only">Choose a template or build a custom flow.</SheetDescription>
         </SheetHeader>
 

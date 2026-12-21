@@ -96,7 +96,7 @@ export function SupportSLAPolicyDialog({ open, onOpenChange, policy, workspaceId
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{policy ? 'Edit SLA policy' : 'New SLA policy'}</DialogTitle>
+          <DialogTitle creation={!policy}>{policy ? 'Edit SLA policy' : 'New SLA policy'}</DialogTitle>
           <DialogDescription>
             Targets apply to conversations created after the policy is turned on. The first enabled policy that matches a conversation applies.
             {policy ? ' Changed targets apply to conversations that start this policy from now on; results already recorded never change.' : null}

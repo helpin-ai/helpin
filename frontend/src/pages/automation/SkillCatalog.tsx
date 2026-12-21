@@ -357,7 +357,7 @@ function CreateSkillDialog({
         <DialogContent className="grid max-h-[88vh] gap-0 overflow-hidden p-0 sm:max-w-3xl">
           <DialogHeader>
             <div className="space-y-1.5 border-b border-border/60 px-6 py-4">
-              <DialogTitle>Create Workspace Skill</DialogTitle>
+              <DialogTitle creation className="pr-8">Create Workspace Skill</DialogTitle>
               <DialogDescription>
                 Define a reusable behavioral instruction module for your agents.
               </DialogDescription>

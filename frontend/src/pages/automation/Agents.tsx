@@ -5643,7 +5643,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
           className={cn(
             'w-full gap-0 p-0',
             isBlankCustomCreate
-              ? 'data-[side=right]:w-full data-[side=right]:sm:w-[880px] data-[side=right]:!max-w-[880px]'
+              ? 'data-[side=right]:w-full data-[side=right]:!max-w-[880px]'
               : 'data-[side=right]:w-[88vw] data-[side=right]:sm:max-w-[88vw] xl:data-[side=right]:w-[1280px] xl:data-[side=right]:max-w-[1280px]',
           )}
         >
@@ -5671,7 +5671,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
             <div className="flex items-center gap-4">
               <AgentAvatar agent={editingAgent ?? undefined} className="h-11 w-11 shrink-0 rounded-none border-0 bg-transparent shadow-none" genericBare />
               <div className="min-w-0 flex-1">
-                <SheetTitle className="text-lg">{createDrawerTitle}</SheetTitle>
+                <SheetTitle creation={!editingAgent} className={editingAgent ? "text-lg" : undefined}>{createDrawerTitle}</SheetTitle>
                 <SheetDescription className="mt-0.5 max-w-3xl text-xs">
                   {createDrawerSubtitle}
                 </SheetDescription>
@@ -6650,7 +6650,7 @@ export function AgentsPage({ requestedAgentId }: { requestedAgentId?: string } =
       >
         <DialogContent className="sm:max-w-[520px]">
           <DialogHeader>
-            <DialogTitle>New custom version</DialogTitle>
+            <DialogTitle creation>New custom version</DialogTitle>
             <DialogDescription>
               Creates a custom version from the current configuration. Review it first, then set it as active when you are ready.
             </DialogDescription>

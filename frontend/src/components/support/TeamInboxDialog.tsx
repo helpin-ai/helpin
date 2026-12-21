@@ -707,7 +707,7 @@ export function TeamInboxDialog({
         {step === 1 && (
           <div className="px-6 pb-2">
             <DialogHeader className="mb-4">
-              <DialogTitle>{mailbox ? 'Edit Team Inbox' : 'Create Team Inbox'}</DialogTitle>
+              <DialogTitle creation={!mailbox}>{mailbox ? 'Edit Team Inbox' : 'Create Team Inbox'}</DialogTitle>
               <DialogDescription>{DIALOG_STEPS[0].description}</DialogDescription>
             </DialogHeader>
 

@@ -561,7 +561,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           ) : (
             <form onSubmit={handleInvite}>
               <DialogHeader>
-                <DialogTitle>Invite Members</DialogTitle>
+                <DialogTitle creation>Invite Members</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 py-4">
                 <div className="space-y-2">

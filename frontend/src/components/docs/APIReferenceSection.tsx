@@ -113,7 +113,7 @@ function APIReferenceDialog({
       <DialogContent className="sm:max-w-lg">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEditing ? 'Edit API reference' : 'Add API reference'}</DialogTitle>
+            <DialogTitle creation={!isEditing}>{isEditing ? 'Edit API reference' : 'Add API reference'}</DialogTitle>
             <DialogDescription>
               Import an OpenAPI 3.0 or 3.1 document. Helpin validates and saves a managed draft before anything is published.
             </DialogDescription>

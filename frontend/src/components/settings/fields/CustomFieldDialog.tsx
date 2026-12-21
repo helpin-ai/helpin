@@ -38,7 +38,7 @@ export function CustomFieldDialog({
     <Dialog open={Boolean(draft)} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{editing ? 'Edit field' : 'New field'}</DialogTitle>
+          <DialogTitle creation={!editing}>{editing ? 'Edit field' : 'New field'}</DialogTitle>
           <DialogDescription>
             {editing ? 'The key stays the same. Stored values are never changed.' : 'The key is how integrations and the API refer to this field. It cannot change later.'}
           </DialogDescription>

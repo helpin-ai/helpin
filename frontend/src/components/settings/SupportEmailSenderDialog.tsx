@@ -146,7 +146,7 @@ export function SupportEmailSenderDialog({ workspaceId, workspaceName, workspace
     }} onInteractOutside={event => event.preventDefault()}>
       <QuietIconAction className="absolute right-4 top-4 z-10" aria-label="Close sender dialog" onClick={close}><Cancel01Icon /></QuietIconAction>
       {view === 'form' ? <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
-        <div className="shrink-0 space-y-2 px-6 pb-5 pt-7 pr-14"><DialogTitle tabIndex={-1}>{initialSender ? 'Edit sender' : 'Add address'}</DialogTitle><DialogDescription>Choose the address customers see when you reply.</DialogDescription></div>
+        <div className="shrink-0 space-y-2 px-6 pb-5 pt-7 pr-14"><DialogTitle creation={!initialSender} tabIndex={-1}>{initialSender ? 'Edit sender' : 'Add address'}</DialogTitle><DialogDescription>Choose the address customers see when you reply.</DialogDescription></div>
         <div className="min-h-0 space-y-6 overflow-y-auto px-6 pb-6">
           <div><label htmlFor="sender-email" className="mb-1 block text-xs font-medium">Email address</label>
             <QuietUnderlineInput id="sender-email" type="email" autoComplete="off" disabled={Boolean(sender) || busy} value={email} onChange={event => { setEmail(event.target.value); setError(''); }} />

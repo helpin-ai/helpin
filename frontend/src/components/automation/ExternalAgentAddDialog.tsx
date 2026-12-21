@@ -74,7 +74,7 @@ function ExternalAgentAddForm({ onOpenChange, workspaceId }: ExternalAgentAddDia
     <Dialog open onOpenChange={close}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader className="border-b border-quiet-divider-strong pb-3">
-          <DialogTitle className="text-[20px] font-semibold tracking-[-0.018em]">
+          <DialogTitle creation className="pr-8">
             {card ? `Add ${card.name || 'external agent'}` : 'Add external agent'}
           </DialogTitle>
           <DialogDescription className="text-[12.5px] text-quiet-text-tertiary">

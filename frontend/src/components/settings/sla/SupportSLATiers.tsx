@@ -36,7 +36,7 @@ function SLATierDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{tier ? 'Edit tier' : 'New SLA tier'}</DialogTitle>
+          <DialogTitle creation={!tier}>{tier ? 'Edit tier' : 'New SLA tier'}</DialogTitle>
           <DialogDescription>Give companies a tier, then add SLA policies for it.</DialogDescription>
         </DialogHeader>
         {open ? <SLATierForm key={tier?.id ?? 'new'} tier={tier} saving={saving} onCancel={() => onOpenChange(false)} onSave={onSave} /> : null}

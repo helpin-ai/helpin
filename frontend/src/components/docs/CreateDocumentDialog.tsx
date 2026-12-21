@@ -109,7 +109,7 @@ export function CreateDocumentDialog({
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Create Document</DialogTitle>
+              <DialogTitle creation>Create Document</DialogTitle>
               <DialogDescription>
                 Add a new document to your documentation.
               </DialogDescription>

@@ -173,7 +173,7 @@ export function CreateCollectionDialog({
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit Collection' : 'Create Collection'}</DialogTitle>
+            <DialogTitle creation={!isEdit}>{isEdit ? 'Edit Collection' : 'Create Collection'}</DialogTitle>
             <DialogDescription>
               {isEdit
                 ? 'Update the collection name, icon, and description.'

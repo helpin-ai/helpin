@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AgentIconPicker } from '@/components/agents/AgentIconPicker';
 import { QuietSearchInput } from '@/components/design-system/quiet';
+import { SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { HelpCircleIcon } from '@/lib/icons';
 import { AIProfilePicker } from '@/components/agents/AIProfilePicker';
 import { CRM_AGENT_TARGET_OPTIONS } from '@/lib/agentCRMTargets';
@@ -369,10 +370,12 @@ export function CustomAgentCreatePanel({
           <div className="flex items-center gap-3">
             <AgentAvatar iconKey={form.icon_key} className="h-10 w-10 rounded-none border-0 bg-transparent shadow-none" genericBare />
             <div>
-              <h2 className="text-lg font-semibold">{isEditMode ? (form.name.trim() || 'Custom Agent') : 'Create Custom Agent'}</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <SheetTitle creation={!isEditMode} className={isEditMode ? 'text-lg font-semibold' : undefined}>
+                {isEditMode ? (form.name.trim() || 'Custom Agent') : 'Create Custom Agent'}
+              </SheetTitle>
+              <SheetDescription className="mt-0.5 text-xs">
                 {isEditMode ? 'Custom agent' : 'Define a reusable workspace agent'}
-              </p>
+              </SheetDescription>
             </div>
           </div>
           {actionControls}

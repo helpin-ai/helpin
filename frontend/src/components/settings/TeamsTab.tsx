@@ -690,7 +690,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           <DialogContent>
             <form onSubmit={handleSubmit}>
               <DialogHeader>
-                <DialogTitle>{editTeam ? 'Edit Team' : 'Create Team'}</DialogTitle>
+                <DialogTitle creation={!editTeam}>{editTeam ? 'Edit Team' : 'Create Team'}</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 py-4">
                 <div className="space-y-2">
@@ -1484,7 +1484,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Create Team</DialogTitle>
+              <DialogTitle creation>Create Team</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">

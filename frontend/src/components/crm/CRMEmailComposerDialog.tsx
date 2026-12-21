@@ -362,7 +362,7 @@ export function CRMEmailComposerDialog({
       >
         <DialogContent className="max-h-[92vh] w-[min(760px,calc(100vw-2rem))] max-w-none gap-0 overflow-y-auto p-0 sm:max-w-none">
           <DialogHeader className="border-b border-border/60 px-5 py-4 text-left">
-            <DialogTitle className="flex items-center gap-2 text-sm">
+            <DialogTitle creation className="flex items-center gap-2 pr-8">
               <Mail01Icon className="h-4 w-4 text-muted-foreground" />
               {draft?.title ?? "New email"}
             </DialogTitle>

@@ -407,7 +407,7 @@ function RouteDialog({
     >
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle creation={!readOnly && !initial.channel_id}>
             {readOnly ? 'View channel rule' : initial.channel_id ? 'Edit channel rule' : 'Add channel rule'}
           </DialogTitle>
         </DialogHeader>

@@ -304,7 +304,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
       >
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
-            <DialogTitle>{editingEntry ? 'Edit label' : 'Create label'}</DialogTitle>
+            <DialogTitle creation={!editingEntry}>{editingEntry ? 'Edit label' : 'Create label'}</DialogTitle>
           </DialogHeader>
           <LabelForm
             initial={dialogInitialForm}

@@ -734,7 +734,7 @@ export function ConversationList({
       <Dialog open={saveViewOpen} onOpenChange={setSaveViewOpen}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Save new view</DialogTitle>
+            <DialogTitle creation>Save new view</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">

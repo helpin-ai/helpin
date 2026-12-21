@@ -121,7 +121,7 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
+            <DialogTitle creation={!isEdit}>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
             <DialogDescription>
               {isEdit
                 ? 'Update space settings and team access.'

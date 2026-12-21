@@ -203,7 +203,7 @@ export function AIAddModelsDialog({
             {step.kind === "connections" && (
               <div className="space-y-4 p-6">
                 <DialogHeader className="text-left">
-                  <DialogTitle>Add models</DialogTitle>
+                  <DialogTitle creation>Add models</DialogTitle>
                 </DialogHeader>
                 {[true, false].map((managed) => {
                   const group = connections.filter(

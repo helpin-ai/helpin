@@ -1,7 +1,7 @@
 import type { ComponentProps, ElementType, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { DialogContent } from "@/components/ui/dialog";
+import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
 import { Cancel01Icon } from "@/lib/icons";
@@ -44,19 +44,24 @@ export function CreateEntityModalFrame({
 
 export function CreateEntityModalHeader({
   title,
+  editing = false,
   onClose,
   children,
 }: {
   title: ReactNode;
+  editing?: boolean;
   onClose: () => void;
   children?: ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between border-b border-border/60 px-5 py-[15px]">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="text-[17px] font-semibold tracking-[-0.01em]">
+        <DialogTitle
+          creation={!editing}
+          className={editing ? "text-[17px] font-semibold leading-[18px] tracking-[-0.01em]" : undefined}
+        >
           {title}
-        </span>
+        </DialogTitle>
         {children}
       </div>
       <Button
@@ -74,7 +79,7 @@ export function CreateEntityModalHeader({
 
 export function CreateEntityModalBody({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
+    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto max-md:auto-rows-max md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
       {children}
     </div>
   );
