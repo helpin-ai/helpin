@@ -60,9 +60,15 @@ func helpcenterMCPToolDefinitions() []MCPToolDefinition {
 		docs(MCPToolDefinition{
 			Name:        "list_help_center_redirects",
 			Title:       "List Help Center redirects",
-			Description: "List Help Center redirects, optionally filtered by a search term.",
+			Description: "List Help Center redirects by old path or creation source.",
 			InputSchema: object(map[string]any{
-				"search":   map[string]any{"type": "string", "maxLength": 200},
+				"search": map[string]any{"type": "string", "maxLength": 200},
+				"source": map[string]any{
+					"type": "string", "maxLength": 100,
+					"description": "Filter by manual, legacy (manual with unknown channel), mcp, cli, " +
+						"api, auto_article_move, auto_collection_rename, slug_change, " +
+						"imported (all imports), or a provider such as helpscout.",
+				},
 				"page":     map[string]any{"type": "integer", "minimum": 1, "default": 1},
 				"per_page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
 			}),
@@ -237,6 +243,14 @@ func (s *MCPService) createMCPHelpcenterRedirect(
 	}
 	if input.TargetArticleSlug != nil && strings.TrimSpace(*input.TargetArticleSlug) == "" {
 		input.TargetArticleSlug = nil
+	}
+	switch {
+	case principal.RequestClient == "CLI":
+		input.SourceSystem = model.RedirectSourceCLI
+	case principal.AccessRoute == model.MCPRouteREST:
+		input.SourceSystem = model.RedirectSourceAPI
+	default:
+		input.SourceSystem = model.RedirectSourceMCP
 	}
 	redirect, err := admin.CreateRedirect(ctx, principal.WorkspaceID, input)
 	if err != nil {

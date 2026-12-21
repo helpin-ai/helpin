@@ -389,6 +389,27 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 	}
 }
 
+func TestHelpCenterRedirectRoutes(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	const path = "/help-center/redirects"
+	rec := do(handler, http.MethodGet, path+"?source=helpscout&search=guide&page=2&per_page=5", "", nil)
+	if rec.Code != http.StatusOK || backend.tool != "list_help_center_redirects" ||
+		backend.args["source"] != "helpscout" || backend.args["search"] != "guide" ||
+		backend.args["page"] != float64(2) || backend.args["per_page"] != float64(5) {
+		t.Fatalf("list: %d %s %#v", rec.Code, backend.tool, backend.args)
+	}
+	rec = do(handler, http.MethodPost, path,
+		`{"source_path":"/old","target_collection_slug":"docs"}`,
+		map[string]string{"User-Agent": "helpin-cli/1.0", "Idempotency-Key": "redirect-1"})
+	if rec.Code != http.StatusCreated || backend.tool != "create_help_center_redirect" ||
+		backend.args["source_path"] != "/old" || backend.args["target_collection_slug"] != "docs" ||
+		backend.args["idempotency_key"] != "redirect-1" || backend.requestSource.RequestClient != "CLI" ||
+		backend.requestSource.AccessRoute != model.MCPRouteREST {
+		t.Fatalf("create: %d %s %#v %#v", rec.Code, backend.tool, backend.args, backend.requestSource)
+	}
+}
+
 func TestCommittedSpecIsCurrent(t *testing.T) {
 	generated, err := BuildSpecJSON("")
 	if err != nil {

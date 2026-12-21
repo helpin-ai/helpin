@@ -25,6 +25,11 @@ func TestDocsCommands(t *testing.T) {
 		{"social-preview d1 --file -", "PATCH", "/documents/d1/help-center", `{"og_image_url":null}`},
 		{"publish d1", "POST", "/documents/d1/publish", ""},
 		{"publish d1 --slug returns", "POST", "/documents/d1/publish", `{"slug":"returns"}`},
+		{"redirects list", "GET", "/help-center/redirects?page=1&per_page=25", ""},
+		{"redirects list --source helpscout --search /old --page 2 --per-page 10", "GET",
+			"/help-center/redirects?page=2&per_page=10&search=%2Fold&source=helpscout", ""},
+		{"redirects create --file - --idempotency-key redirect-1234", "POST", "/help-center/redirects",
+			`{"source_path":"/old","target_collection_slug":"docs","target_article_slug":"new"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.args, func(t *testing.T) {
@@ -41,6 +46,12 @@ func TestDocsCommands(t *testing.T) {
 				if strings.HasPrefix(tc.args, "edit ") && r.Header.Get("Idempotency-Key") != "edit-1234" {
 					t.Error("missing retry key")
 				}
+				if strings.HasPrefix(tc.args, "redirects create") {
+					if !strings.HasPrefix(r.UserAgent(), "helpin-cli/") || r.Header.Get("Idempotency-Key") != "redirect-1234" {
+						t.Error("missing CLI attribution or retry key")
+					}
+					w.WriteHeader(http.StatusCreated)
+				}
 				fmt.Fprint(w, `{"data":{"ok":true}}`)
 			}))
 			defer srv.Close()
@@ -50,6 +61,22 @@ func TestDocsCommands(t *testing.T) {
 			a := app{in: bufio.NewReader(strings.NewReader(tc.body)), out: &out, client: srv.Client()}
 			if err := a.execute(strings.Fields("docs " + tc.args)); err != nil || calls != 1 || out.String() != "{\"data\":{\"ok\":true}}\n" {
 				t.Fatalf("calls %d output %q err %v", calls, out.String(), err)
+			}
+		})
+	}
+}
+
+func TestDocsRedirectsInvalidArguments(t *testing.T) {
+	for _, args := range []string{
+		"create", "create --file -", "list --page 0", "list --per-page 101",
+		"list --idempotency-key retry-123", "list extra", "remove",
+	} {
+		t.Run(args, func(t *testing.T) {
+			t.Setenv("HELPIN_API_TOKEN", "")
+			a := app{in: bufio.NewReader(strings.NewReader("[]")), out: io.Discard}
+			err := a.execute(strings.Fields("docs redirects " + args))
+			if err == nil || strings.Contains(err.Error(), "HELPIN_API_TOKEN") {
+				t.Fatalf("expected a local argument error, got %v", err)
 			}
 		})
 	}

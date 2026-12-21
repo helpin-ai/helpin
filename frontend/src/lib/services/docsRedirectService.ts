@@ -10,7 +10,7 @@ export interface DocsRedirect {
   target_article_slug?: string;
   target_path?: string;
   type: 'imported' | 'slug_change' | 'manual' | 'auto_article_move' | 'auto_collection_rename';
-  source_system?: string;
+  source_system?: string | null;
   source_object_type?: string;
   source_object_id?: string;
   created_at: string;
@@ -22,10 +22,11 @@ export interface RedirectListResponse {
 }
 
 export const docsRedirectService = {
-  list: (wsId: string, params?: { search?: string; type?: string; page?: number; per_page?: number }) => {
+  list: (wsId: string, params?: { search?: string; type?: string; source?: string; page?: number; per_page?: number }) => {
     const searchParams = new URLSearchParams({ workspace_id: wsId });
     if (params?.search) searchParams.set('search', params.search);
     if (params?.type) searchParams.set('type', params.type);
+    if (params?.source) searchParams.set('source', params.source);
     if (params?.page) searchParams.set('page', String(params.page));
     if (params?.per_page) searchParams.set('per_page', String(params.per_page));
     return api.get<RedirectListResponse>(`/docs/redirects?${searchParams}`);

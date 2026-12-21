@@ -20,6 +20,7 @@ const docsUsage = `Usage: helpin docs <command> <document-id> [options]
   social-preview Read Help Center state, or update public preview fields from --file JSON.
   publish       Publish the current draft. Optionally set --slug.
 
+Workspace redirects use helpin docs redirects <list|create> [options].
 Use --file - to read JSON from standard input. Commands print the API response as JSON.`
 
 func (a *app) docs(args []string) error {
@@ -28,6 +29,9 @@ func (a *app) docs(args []string) error {
 		return nil
 	}
 	command := args[0]
+	if command == "redirects" {
+		return a.docsRedirects(args[1:])
+	}
 	fs := flag.NewFlagSet("docs "+command, flag.ContinueOnError)
 	fs.SetOutput(a.out)
 	fs.Usage = func() {
@@ -108,6 +112,10 @@ func (a *app) docs(args []string) error {
 	if key != "" && method == http.MethodGet {
 		return errors.New("--idempotency-key requires a write")
 	}
+	return a.docsRequest(method, path, body, key)
+}
+
+func (a *app) docsRequest(method, path string, body io.Reader, key string) error {
 	api, err := a.publicAPI()
 	if err != nil {
 		return err

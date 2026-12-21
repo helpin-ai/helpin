@@ -5165,6 +5165,200 @@
         "x-helpin-toolset": "pm"
       }
     },
+    "/help-center/redirects": {
+      "get": {
+        "description": "List Help Center redirects by old path or creation source.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "listHelpCenterRedirects",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by manual, legacy (manual with unknown channel), mcp, cli, api, auto_article_move, auto_collection_rename, slug_change, imported (all imports), or a provider such as helpscout.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List Help Center redirects",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "list_help_center_redirects",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      },
+      "post": {
+        "description": "Redirect an old public path to a collection or article. Use it after merging or archiving articles so existing links keep working. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "createHelpCenterRedirect",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "source_path": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target_article_slug": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "target_collection_slug": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source_path",
+                  "target_collection_slug"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Create a Help Center redirect",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "create_help_center_redirect",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
+      }
+    },
     "/labels": {
       "get": {
         "description": "List non-archived workspace and team labels that are compatible with the current actor's PM scope.\n\n**Required scope:** `helpin.pm.read`.",
@@ -9117,7 +9311,7 @@
         "x-helpin-toolset": "pm"
       },
       "post": {
-        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
+        "description": "Create one task for a team. Only name and team_id are required. Use the team's default workflow and stage unless specified. Omit unused IDs or pass null. Never invent IDs or use placeholder strings. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
         "operationId": "createTask",
         "parameters": [
           {
@@ -9144,9 +9338,13 @@
                       "additionalProperties": false,
                       "properties": {
                         "assignee_id": {
-                          "description": "Optional workspace user ID assigned to the checklist item.",
+                          "description": "Optional workspace user ID assigned to the checklist item. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                          "format": "uuid",
                           "minLength": 1,
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "due_date": {
                           "description": "Optional checklist item due date. Use YYYY-MM-DD.",
@@ -9178,9 +9376,13 @@
                     "type": "string"
                   },
                   "epic_id": {
-                    "description": "Optional epic ID to link the task to. Omit this field when no epic is configured; do not send an empty string.",
+                    "description": "Epic UUID to link to this task. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "estimate": {
                     "description": "Optional estimate value",
@@ -9189,6 +9391,7 @@
                   "label_ids": {
                     "description": "Optional label IDs to attach to the task",
                     "items": {
+                      "format": "uuid",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -9203,6 +9406,7 @@
                   "owner_member_ids": {
                     "description": "Optional workspace member IDs to assign as owners",
                     "items": {
+                      "format": "uuid",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -9231,19 +9435,31 @@
                     "type": "string"
                   },
                   "sprint_id": {
-                    "description": "Optional sprint ID to link the task to. Omit this field when no sprint is configured; do not send an empty string.",
+                    "description": "Sprint UUID to link to this task. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "state_id": {
-                    "description": "Optional workflow state ID override. Omit this field to use the workflow default state; do not send an empty string.",
+                    "description": "State UUID to override the workflow default. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "support_conversation_id": {
-                    "description": "Support conversation the task comes from. Pass it whenever you create a task for a support conversation: the task is linked to it, gets its contact and company links, and the conversation shows it was created. Do not call link_support_conversation_task afterwards.",
+                    "description": "Only for a task from a Support inbox conversation. Pass that conversation's UUID to link the task, copy contact and company links and record the creation in the thread. Do not call link_support_conversation_task afterwards. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "task_type": {
                     "description": "Optional task type.",
@@ -9255,14 +9471,19 @@
                     "type": "string"
                   },
                   "team_id": {
-                    "description": "Team ID that owns the task",
+                    "description": "Team UUID that owns the task",
+                    "format": "uuid",
                     "minLength": 1,
                     "type": "string"
                   },
                   "workflow_id": {
-                    "description": "Optional workflow ID override. Omit this field to use the resolved team workflow; do not send an empty string.",
+                    "description": "Workflow UUID to override the team default. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [

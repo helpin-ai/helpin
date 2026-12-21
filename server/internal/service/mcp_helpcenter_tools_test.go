@@ -63,12 +63,38 @@ func TestHelpCenterRedirectTools(t *testing.T) {
 	if admin.redirectRequest.SourcePath != "/articles/old-roadmap" || admin.redirectRequest.TargetArticleSlug != nil {
 		t.Fatalf("redirect request = %#v", admin.redirectRequest)
 	}
-	result, err := env.run("list_help_center_redirects", `{"per_page":500}`)
+	if admin.redirectRequest.SourceSystem != model.RedirectSourceMCP {
+		t.Fatalf("source = %q, want mcp", admin.redirectRequest.SourceSystem)
+	}
+	result, err := env.run("list_help_center_redirects", `{"per_page":500,"source":"mcp"}`)
 	if err != nil {
 		t.Fatalf("list redirects error = %v", err)
 	}
-	if admin.listFilter.PerPage != 100 || admin.listFilter.Page != 1 || result.Data.(map[string]any)["total"] != int64(1) {
+	if admin.listFilter.Source != "mcp" || admin.listFilter.PerPage != 100 ||
+		admin.listFilter.Page != 1 || result.Data.(map[string]any)["total"] != int64(1) {
 		t.Fatalf("filter = %#v, result = %#v", admin.listFilter, result.Data)
+	}
+}
+
+func TestHelpCenterRedirectCreationChannel(t *testing.T) {
+	for _, tt := range []struct{ route, agent, want string }{
+		{model.MCPRouteProtocol, "editor/1", "mcp"},
+		{model.MCPRouteProtocol, "helpin-cli/1", "cli"},
+		{model.MCPRouteREST, "helpin-cli/1", "cli"},
+		{model.MCPRouteREST, "integration/1", "api"},
+	} {
+		t.Run(tt.route+"/"+tt.agent, func(t *testing.T) {
+			env, admin := setupMCPHelpcenterTest(t)
+			env.principal = env.principal.WithRequestSource(tt.route, tt.agent)
+			_, err := env.run("create_help_center_redirect",
+				`{"source_path":"/old","target_collection_slug":"docs"}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := admin.redirectRequest.SourceSystem; got != tt.want {
+				t.Fatalf("source = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

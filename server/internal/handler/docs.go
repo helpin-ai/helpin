@@ -1986,6 +1986,7 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 	filter := model.DocsRedirectFilter{
 		Search: r.URL.Query().Get("search"),
 		Type:   r.URL.Query().Get("type"),
+		Source: r.URL.Query().Get("source"),
 	}
 	if p := r.URL.Query().Get("page"); p != "" {
 		if v, err := strconv.Atoi(p); err == nil {
@@ -2016,6 +2017,9 @@ func (h *DocsHandler) CreateRedirect(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if model.IsCLIUserAgent(r.UserAgent()) {
+		req.SourceSystem = model.RedirectSourceCLI
 	}
 	redirect, err := h.helpcenterSvc.CreateRedirect(r.Context(), workspaceID, req)
 	if err != nil {

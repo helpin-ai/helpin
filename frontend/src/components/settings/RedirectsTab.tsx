@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { docsRedirectService, type DocsRedirect } from '@/lib/services/docsRedirectService';
-import { Badge } from '@/components/ui/badge';
+import { redirectSourceLabel, redirectSourceOptions } from '@/lib/docsRedirectSources';
+import { PMFilterBar } from '@/components/pm/PMFilterControls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -9,8 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Delete01Icon, PlusSignIcon, PencilEdit01Icon } from '@/lib/icons';
-import { QuietSearchInput } from '@/components/design-system/quiet';
+import { Delete01Icon, FilterHorizontalIcon, PlusSignIcon, PencilEdit01Icon } from '@/lib/icons';
+import { QuietDropdown, QuietSearchInput } from '@/components/design-system/quiet';
 import { toast } from 'sonner';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
@@ -104,30 +105,21 @@ function formatTarget(redirect: DocsRedirect): string {
   return redirect.target_path ?? formatRedirectTargetPath(redirect.target_collection_slug, redirect.target_article_slug);
 }
 
-function typeBadge(type: DocsRedirect['type']) {
-  switch (type) {
-    case 'imported':
-      return <Badge variant="secondary">Imported</Badge>;
-    case 'slug_change':
-      return <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300">Slug Change</Badge>;
-    case 'auto_article_move':
-      return <Badge variant="outline" className="border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300">Article Move</Badge>;
-    case 'auto_collection_rename':
-      return <Badge variant="outline" className="border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-700 dark:bg-purple-950 dark:text-purple-300">Collection Rename</Badge>;
-    case 'manual':
-    default:
-      return <Badge variant="default">Manual</Badge>;
-  }
-}
+const sourceOptions = [{ value: '', label: 'All sources' }, ...redirectSourceOptions];
+const sourceDefinition = {
+  key: 'source', label: 'Source', options: redirectSourceOptions, singleSelect: true, searchableValues: true,
+} as const;
 
 export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
   const [redirects, setRedirects] = useState<DocsRedirect[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const latestListRequest = useRef(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editRedirect, setEditRedirect] = useState<DocsRedirect | null>(null);
   const [sourcePath, setSourcePath] = useState('');
@@ -152,6 +144,13 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const changeSource = (value: string) => {
+    if (value === sourceFilter) return;
+    setSourceFilter(value);
+    setPage(1);
+    setSelectedIds(new Set());
+  };
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -197,24 +196,30 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
   }, [search]);
 
   const loadRedirects = useCallback(async () => {
+    const request = ++latestListRequest.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const { data, error } = await docsRedirectService.list(workspaceId, {
         search: debouncedSearch || undefined,
-        type: typeFilter !== 'all' ? typeFilter : undefined,
+        source: sourceFilter || undefined,
         page,
         per_page: PER_PAGE,
       });
-      if (error) {
-        toast.error(error);
-      } else if (data) {
-        setRedirects(data.items ?? []);
-        setTotal(data.total);
-      }
+      if (request !== latestListRequest.current) return;
+      if (error || !data) throw new Error(error || 'No response');
+      setRedirects(data.items ?? []);
+      setTotal(data.total);
+    } catch {
+      if (request !== latestListRequest.current) return;
+      setRedirects([]);
+      setTotal(0);
+      setSelectedIds(new Set());
+      setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === latestListRequest.current) setLoading(false);
     }
-  }, [workspaceId, debouncedSearch, typeFilter, page]);
+  }, [workspaceId, debouncedSearch, sourceFilter, page]);
 
   useEffect(() => { loadRedirects(); }, [loadRedirects]);
 
@@ -338,7 +343,7 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
     }
   };
 
-  const filtered = Boolean(debouncedSearch) || typeFilter !== 'all';
+  const hasFilters = Boolean(sourceFilter || debouncedSearch);
 
   return (
     <>
@@ -347,19 +352,19 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
           <span className="text-sm text-muted-foreground">{total} {total === 1 ? 'redirect' : 'redirects'}</span>
           <div className="flex flex-wrap items-center gap-2">
             <QuietSearchInput toolbar placeholder="Search by old path" value={search} onValueChange={setSearch} />
-            <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1); }}>
-              <SelectTrigger className="h-9 w-40 max-w-full max-sm:flex-1">
-                <SelectValue placeholder="Filter by type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="manual">Manual</SelectItem>
-                <SelectItem value="auto_article_move">Article Move</SelectItem>
-                <SelectItem value="auto_collection_rename">Collection Rename</SelectItem>
-                <SelectItem value="slug_change">Slug Change</SelectItem>
-                <SelectItem value="imported">Imported</SelectItem>
-              </SelectContent>
-            </Select>
+            <QuietDropdown
+              label="Source"
+              options={sourceOptions}
+              selected={[sourceFilter]}
+              onSelect={changeSource}
+              searchPlaceholder="Find a source"
+              contentProps={{ align: 'end' }}
+              trigger={
+                <Button type="button" size="sm" variant="ghost" aria-label="Filter by source">
+                  <FilterHorizontalIcon className="size-4" /> Source <ArrowDown01Icon className="size-3.5" />
+                </Button>
+              }
+            />
             {editable && selectedIds.size > 0 && (
               <Button size="sm" variant="destructive" disabled={bulkDeleting} onClick={() => setBulkDeleteConfirm(true)}>
                 {bulkDeleting ? (
@@ -377,19 +382,37 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
           </div>
         </div>
 
-        {loading && redirects.length === 0 ? (
-          <Skeleton className="h-96" />
+        {sourceFilter && (
+          <PMFilterBar
+            definitions={[sourceDefinition]}
+            values={{ source: [sourceFilter] }}
+            visibleKeys={new Set(['source'] as const)}
+            onToggle={(_, value) => changeSource(value === sourceFilter ? '' : value)}
+            onRemove={() => changeSource('')}
+            onClearAll={() => changeSource('')}
+          />
+        )}
+
+        {loading ? <Skeleton className="h-96" /> : loadError ? (
+          <div className="flex min-h-48 flex-col items-center justify-center gap-3">
+            <p className="text-sm text-muted-foreground" role="alert">Couldn’t load redirects.</p>
+            <Button size="sm" variant="outline" onClick={loadRedirects}>Retry</Button>
+          </div>
         ) : redirects.length === 0 ? (
           <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border text-center">
             <div className="space-y-1">
-              <p className="font-medium">{filtered ? 'No matching redirects' : 'No redirects yet'}</p>
+              <p className="font-medium">{hasFilters ? 'No matching redirects' : 'No redirects yet'}</p>
               <p className="text-sm text-muted-foreground max-w-md">
-                {filtered
-                  ? 'Try another old path or change the type filter.'
+                {hasFilters
+                  ? 'Try another old path or change the source filter.'
                   : 'Redirects are created automatically when importing from external tools or when article slugs change.'}
               </p>
             </div>
-            {editable && (
+            {hasFilters ? (
+              <Button size="sm" variant="outline" onClick={() => { changeSource(''); setSearch(''); }}>
+                Clear search and filters
+              </Button>
+            ) : editable && (
               <Button onClick={openCreate}>
                 <PlusSignIcon className="h-4 w-4 mr-1" />
                 Add Redirect
@@ -411,9 +434,8 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                     </TableHead>
                   )}
                   <TableHead className="w-[30%]">Old Path</TableHead>
-                  <TableHead className="w-[30%]">New Path</TableHead>
-                  <TableHead className="w-[100px]">Type</TableHead>
-                  <TableHead className="w-[90px]">Source</TableHead>
+                  <TableHead className="w-[30%]">Destination</TableHead>
+                  <TableHead className="w-[145px]">Source</TableHead>
                   <TableHead className="w-[100px]">Created</TableHead>
                   {editable && <TableHead className="w-[70px]" />}
                 </TableRow>
@@ -436,8 +458,7 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                     <TableCell>
                       <span className="block truncate text-sm text-muted-foreground" title={formatTarget(r)}>{formatTarget(r)}</span>
                     </TableCell>
-                    <TableCell>{typeBadge(r.type)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground truncate">{r.source_system ?? '\u2014'}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{redirectSourceLabel(r)}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       {new Date(r.created_at).toLocaleDateString()}
                     </TableCell>

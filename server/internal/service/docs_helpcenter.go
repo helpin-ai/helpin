@@ -2637,12 +2637,16 @@ func (s *DocsHelpcenterService) CreateRedirect(ctx context.Context, workspaceID 
 	if req.TargetCollectionSlug == "" {
 		return nil, fmt.Errorf("target_collection_slug is required")
 	}
+	if req.SourceSystem == "" {
+		req.SourceSystem = model.RedirectSourceManual
+	}
 	redirect := &model.DocsRedirect{
 		WorkspaceID:          workspaceID,
 		SourcePath:           req.SourcePath,
 		TargetCollectionSlug: req.TargetCollectionSlug,
 		TargetArticleSlug:    req.TargetArticleSlug,
 		Type:                 model.RedirectTypeManual,
+		SourceSystem:         &req.SourceSystem,
 	}
 	if err := s.redirectRepo.Create(ctx, redirect); err != nil {
 		return nil, err

@@ -87,6 +87,8 @@ Body edits update the draft. A version conflict returns HTTP 409 and applies non
 | Edit draft body, title, excerpt or tags | `docs edit` or `docs metadata` with `--file` | `helpin.docs.write` and `docs.edit` |
 | Change public social preview metadata | `docs social-preview` with `--file` | `helpin.docs.publish` and `docs.edit` |
 | Make the current draft live | `docs publish` | `helpin.docs.publish` and `docs.publish` |
+| List Help Center redirects | `docs redirects list` | `helpin.docs.read` and `docs.admin` |
+| Create a public redirect | `docs redirects create` | `helpin.docs.publish` and `docs.admin` |
 
 For document metadata, send only the fields you want to change. Use `"excerpt": null` to clear the excerpt or `"tags": []` to clear all tags. Social previews support `og_title`, `og_description`, `og_image_url` (HTTPS), and `og_image_alt`. Use `null` to clear a preview field. Preview changes affect public output immediately.
 
@@ -94,6 +96,24 @@ For document metadata, send only the fields you want to change. Use `"excerpt": 
 echo '{"excerpt":"Updated return window"}' | helpin docs metadata "$document_id" --file -
 helpin docs publish "$document_id"
 ```
+
+### Review and create Help Center redirects
+
+Redirects belong to the connected workspace. Use `--source` to filter by the original creation channel or provider. Search matches the old path. The API filters before pagination.
+
+```sh
+helpin docs redirects list --source helpscout --search /article/ --page 1 --per-page 50
+helpin docs redirects list --source cli
+```
+
+Creating a redirect changes public routing immediately. Confirm that the collection and article slugs identify the intended destination before running the command. If the same slugs occur in multiple spaces, this command cannot disambiguate them. Omit `target_article_slug` to redirect to a collection.
+
+```sh
+echo '{"source_path":"/old-guide","target_collection_slug":"guides","target_article_slug":"getting-started"}' |
+  helpin docs redirects create --file - --idempotency-key move-old-guide-1
+```
+
+Reuse the key only to retry the same request. The [MCP guide](../public-mcp-server.md#78-help-center-operations) lists the available source filters.
 
 ## Requirements
 
