@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -249,6 +250,12 @@ func (r *SupportCoverageRepository) RebuildCandidates(ctx context.Context, item 
 		predicate += " OR " + correction
 		order += ", " + correction + " DESC NULLS LAST"
 		args = append(args, search.CorrectionKey)
+	}
+	if len(search.FixHints) != 0 {
+		const hint = "jsonb_exists_any(proposal->'metadata'->'fix_hints', string_to_array(?, ','))"
+		predicate += " OR " + hint
+		order += ", " + hint + " DESC NULLS LAST"
+		args = append(args, strings.Join(search.FixHints, ","))
 	}
 	orderArgs := append([]any{}, args...)
 	if search.Dimensions > 0 {

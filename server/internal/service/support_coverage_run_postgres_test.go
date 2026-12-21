@@ -26,9 +26,10 @@ import (
 // conversationScriptedLLM answers the analyzer per conversation: conversations
 // listed in failing get an empty reply from every route.
 type conversationScriptedLLM struct {
-	mu      sync.Mutex
-	failing map[string]bool
-	models  []string
+	mu        sync.Mutex
+	failing   map[string]bool
+	responses map[string]string
+	models    []string
 }
 
 func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -46,6 +47,9 @@ func (f *conversationScriptedLLM) ChatCompletion(ctx context.Context, req llm.Ch
 	f.models = append(f.models, req.Model)
 	if f.failing[input.ConversationID] {
 		return &llm.ChatResponse{Content: ""}, nil
+	}
+	if response, ok := f.responses[input.ConversationID]; ok {
+		return &llm.ChatResponse{Content: response}, nil
 	}
 	return &llm.ChatResponse{Content: coverageTestGapJSON}, nil
 }

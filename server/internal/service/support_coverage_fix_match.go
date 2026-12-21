@@ -14,13 +14,14 @@ func primaryCoverageCorrection(a model.SupportCoverageConversationAnalysis) igno
 	if len(targets) == 0 {
 		return ignoredCorrection{}
 	}
+	return issue.Corrections[primaryCorrectionIndex(targets)]
+}
+
+func primaryCorrectionIndex(targets []ignoredTarget) int {
 	primary := slices.IndexFunc(targets, func(t ignoredTarget) bool {
 		return t.priority == model.SupportCoverageRecommendationPriorityPrimary
 	})
-	if primary < 0 {
-		primary = 0
-	}
-	return issue.Corrections[primary]
+	return max(0, primary)
 }
 
 // An exact corrective action is a retrieval hint only. The same change can
@@ -45,12 +46,66 @@ func sameProposedCorrection(key string, metadata json.RawMessage) bool {
 // daily comparisons. Keep the payload within the existing judge's 450 runes.
 func coverageFixDescription(a model.SupportCoverageConversationAnalysis) string {
 	need := firstNonEmptyCoverageString(a.CustomerNeed, a.CanonicalTitle)
-	fix := primaryCoverageCorrection(a)
-	if fix.Change == "" {
+	issue, targets := ignoredIssueDetails(a)
+	if len(targets) == 0 {
 		return improvementExcerpt(need, 275) + " | " + improvementExcerpt(a.AIFailure, 155)
 	}
-	return improvementExcerpt(need, 122) + " | Failure: " + improvementExcerpt(a.AIFailure, 98) +
-		" | " + fix.Type + ": " + improvementExcerpt(fix.Change, 160)
+	idx := primaryCorrectionIndex(targets)
+	fix := issue.Corrections[idx]
+	var additional []string
+	for i, other := range issue.Corrections {
+		if i != idx {
+			additional = append(additional, improvementExcerpt(other.Change, 42))
+		}
+	}
+	change := improvementExcerpt(fix.Change, 165)
+	if len(additional) > 0 {
+		change = improvementExcerpt(fix.Change, 100) + " | Also: " + strings.Join(additional, ", ")
+	}
+	return improvementExcerpt(a.CanonicalTitle, 60) + " | " + improvementExcerpt(need, 74) +
+		" | Failure: " + improvementExcerpt(a.AIFailure, 74) + " | " + fix.Type + ": " + change
+}
+
+func sameCoverageTarget(x, y ignoredTarget) bool {
+	if x.kind != y.kind || x.surface != y.surface {
+		return false
+	}
+	if x.id != "" || y.id != "" {
+		return x.id == y.id
+	}
+	return strings.TrimSuffix(x.url, "/") == strings.TrimSuffix(y.url, "/")
+}
+
+// For open work, an extra step on the same target can be part of the same
+// change. Never drop a second primary, a different operation or another
+// named target. Resolutions and ignores retain their stricter comparisons.
+func compatibleOpenCoverageFixes(a, b model.SupportCoverageConversationAnalysis) bool {
+	if compatibleCoverageFixes(a, b) {
+		return true
+	}
+	primary := func(a model.SupportCoverageConversationAnalysis) (ignoredTarget, bool) {
+		issue, targets := ignoredIssueDetails(a)
+		i := slices.IndexFunc(targets, func(t ignoredTarget) bool { return t.priority == "primary" })
+		if i < 0 {
+			return ignoredTarget{}, false
+		}
+		for j, t := range targets {
+			if i == j {
+				continue
+			}
+			if t.priority != "secondary" || !sameCoverageTarget(t, targets[i]) {
+				return ignoredTarget{}, false
+			}
+			if t.id == "" && t.url == "" && (issue.Corrections[j].Target == "" ||
+				!strings.EqualFold(issue.Corrections[j].Target, issue.Corrections[i].Target)) {
+				return ignoredTarget{}, false
+			}
+		}
+		return targets[i], true
+	}
+	x, ok := primary(a)
+	y, valid := primary(b)
+	return ok && valid && sameCoverageTarget(x, y)
 }
 
 // Open reports may describe the same article using different URLs or list
@@ -70,13 +125,7 @@ func compatibleCoverageFixes(a, b model.SupportCoverageConversationAnalysis) boo
 	}
 	for _, x := range left {
 		index := slices.IndexFunc(right, func(y ignoredTarget) bool {
-			if x.kind != y.kind || x.surface != y.surface || x.priority != y.priority {
-				return false
-			}
-			if x.id != "" || y.id != "" {
-				return x.id == y.id
-			}
-			return strings.TrimSuffix(x.url, "/") == strings.TrimSuffix(y.url, "/")
+			return x.priority == y.priority && sameCoverageTarget(x, y)
 		})
 		if index < 0 {
 			return false
@@ -88,7 +137,11 @@ func compatibleCoverageFixes(a, b model.SupportCoverageConversationAnalysis) boo
 
 // Read the original correction once per shortlist. Older items without a
 // recorded primary analysis retain the existing need-based comparison.
-func (s *SupportCoverageDailyAnalyzer) coverageFixCandidates(ctx context.Context, ws string, a model.SupportCoverageConversationAnalysis, near []scoredCoverageGap) ([]coverageNeedCandidate, error) {
+func (s *SupportCoverageDailyAnalyzer) coverageFixCandidates(ctx context.Context, ws string, a model.SupportCoverageConversationAnalysis, near []scoredCoverageGap, open bool) ([]coverageNeedCandidate, error) {
+	compatible := compatibleCoverageFixes
+	if open {
+		compatible = compatibleOpenCoverageFixes
+	}
 	var ids []string
 	for _, c := range near {
 		if a.PrimaryRecommendationType != "" && len(c.gap.Metadata) > 0 {
@@ -109,7 +162,7 @@ func (s *SupportCoverageDailyAnalyzer) coverageFixCandidates(ctx context.Context
 	for _, c := range near {
 		need := coverageGapNeedText(c.gap)
 		if origin, ok := byID[c.gap.ID]; ok {
-			if !compatibleCoverageFixes(a, origin) {
+			if !compatible(a, origin) {
 				continue
 			}
 			need = coverageFixDescription(origin)

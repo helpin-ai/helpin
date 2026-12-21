@@ -237,7 +237,7 @@ func (s *SupportCoverageDailyAnalyzer) matchRebuildCandidate(ctx context.Context
 		if err := json.Unmarshal(row.Analysis, &other); err != nil {
 			return "", err
 		}
-		if !compatibleCoverageFixes(a, other) || !coverageClusterCompatible(coverageMaterializedFindingCandidate(finding), coverageMaterializedFindingCandidate(coverageMaterializedFinding{Analysis: other})) {
+		if !compatibleOpenCoverageFixes(a, other) || !coverageClusterCompatible(coverageMaterializedFindingCandidate(finding), coverageMaterializedFindingCandidate(coverageMaterializedFinding{Analysis: other})) {
 			continue
 		}
 		options = append(options, coverageNeedCandidate{ID: row.GroupID, Need: coverageFixDescription(other)})

@@ -232,6 +232,7 @@ func coverageObservationSearch(finding coverageMaterializedFinding, embeddingMod
 		NormalizedNeed:    coverageNormalizeEmbeddingText(finding.Analysis.CustomerNeed),
 		NormalizedTitle:   coverageNormalizeEmbeddingText(coverageTruncate(finding.Analysis.CanonicalTitle, 160)),
 		CorrectionKey:     coverageCorrectionKey(finding.Analysis),
+		FixHints:          coverageFixHints(finding.Analysis),
 		Embedding:         coverageVectorLiteral(finding.Vector),
 		Dimensions:        len(finding.Vector),
 		Provider:          coverageEmbeddingProviderName,
@@ -290,6 +291,8 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 				score = 0.99
 			} else if !search.Ignored && search.ClosedSince == nil && sameProposedCorrection(search.CorrectionKey, candidate.Metadata) {
 				score = 0.98
+			} else if !search.Ignored && search.ClosedSince == nil && sharesCoverageFixHint(search.FixHints, candidate.Metadata) {
+				score = 0.94
 			} else if !search.SameThread {
 				if search.Dimensions == 0 || candidate.Embedding == "" ||
 					candidate.EmbeddingProvider != search.Provider ||
@@ -326,7 +329,7 @@ func (s *SupportCoverageDailyAnalyzer) matchMaterializedGap(ctx context.Context,
 	if search.Ignored {
 		return s.confirmIgnoredRepeat(ctx, workspaceID, finding.Analysis, near, search.RebuildID != "")
 	}
-	options, err := s.coverageFixCandidates(ctx, workspaceID, finding.Analysis, near)
+	options, err := s.coverageFixCandidates(ctx, workspaceID, finding.Analysis, near, search.ClosedSince == nil)
 	if err != nil || len(options) == 0 {
 		return nil, err
 	}
@@ -515,6 +518,7 @@ func (s *SupportCoverageDailyAnalyzer) newMaterializedGap(workspaceID string, pr
 	metadata, _ := json.Marshal(map[string]any{
 		"observation_signature":      coverageObservationSignature(primary.Analysis),
 		"correction_key":             coverageCorrectionKey(primary.Analysis),
+		"fix_hints":                  coverageFixHints(primary.Analysis),
 		"source":                     "daily_conversation_analysis",
 		"primary_analysis_id":        primary.Analysis.ID,
 		"primary_evidence_key":       evidenceKey,
