@@ -66,6 +66,13 @@ describe('redirect source filter', () => {
     get.mockReset();
   });
 
+  it('keeps the selected page after the initial search debounce interval', async () => {
+    const next = [...document.querySelectorAll('button')].find(button => button.textContent === 'Next')!;
+    await act(async () => next.click());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    expect(lastQuery().get('page')).toBe('2');
+  });
+
   it('uses one Source column and resets pagination and selection when filtering', async () => {
     const headers = [...document.querySelectorAll('th')].map(th => th.textContent);
     expect(headers).toContain('Source');
