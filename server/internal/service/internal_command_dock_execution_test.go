@@ -26,7 +26,7 @@ func setupDockExecutionGuardTest(t *testing.T) (*InternalCommandService, *gorm.D
 		id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL, task_id TEXT, conversation_id TEXT,
 		target_type TEXT NOT NULL, target_id TEXT NOT NULL, runtime_kind TEXT NOT NULL, model_tier TEXT NOT NULL DEFAULT '', invocation_mode TEXT NOT NULL,
 		parent_run_id TEXT, dock_chat_id TEXT, handoff_state TEXT, approval_state TEXT NOT NULL DEFAULT 'not_required',
-		pause_reason TEXT NOT NULL DEFAULT 'none', triggered_by_user_id TEXT, status TEXT NOT NULL, workflow_id TEXT,
+		paused_at DATETIME, pause_reason TEXT NOT NULL DEFAULT 'none', triggered_by_user_id TEXT, status TEXT NOT NULL, workflow_id TEXT,
 		workflow_run_id TEXT, external_runtime TEXT, external_runtime_id TEXT, task_queue TEXT, runner_pool TEXT,
 		agent_version_id TEXT, repository_id TEXT, repo_full_name TEXT, base_branch TEXT, working_branch TEXT,
 		delivery_target_id TEXT, execution_stage TEXT, last_heartbeat_at DATETIME, input TEXT NOT NULL DEFAULT '{}',

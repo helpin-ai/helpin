@@ -67,6 +67,42 @@ func TestCLIModelReplayAndReportedUsageIsolation(t *testing.T) {
 	}
 }
 
+func TestCLIReportTracksCurrentPause(t *testing.T) {
+	s, db, _, _ := setupCLIService(t)
+	EnableCLIConnectedFixture(t, s, db)
+	c, _ := cliTestLogin(t, s)
+	ctx := t.Context()
+	a, err := s.Admit(ctx, c, model.CLIAdmissionRequest{
+		RequestID: "pause-123", AgentID: "agent-1", Target: "task:task-1", ExecutionLocation: "local",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BindExecution(ctx, c, a.RunID, 1, "local-test"); err != nil {
+		t.Fatal(err)
+	}
+	report := func(status string) *time.Time {
+		t.Helper()
+		if err := s.Report(ctx, c, a.RunID, model.CLIResultRequest{
+			Epoch: 1, LocalRunID: "local-test", Status: status,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.agents.runRepo.GetByID(ctx, c.WorkspaceID, a.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.PausedAt
+	}
+	first := report("paused")
+	if next := report("paused"); first == nil || next == nil || !first.Equal(*next) {
+		t.Fatalf("repeated report changed pause from %v to %v", first, next)
+	}
+	if got := report("running"); got != nil {
+		t.Fatalf("resumed run has a pause timestamp: %v", got)
+	}
+}
+
 func TestCLIUncertainGenerationCannotDispatchAgain(t *testing.T) {
 	s, db, _, _ := setupCLIService(t)
 	EnableCLIConnectedFixture(t, s, db)

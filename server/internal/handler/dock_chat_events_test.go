@@ -106,6 +106,17 @@ func TestDockEventListsSnapshotOptOutPreservesAccess(t *testing.T) {
 	}
 }
 
+func TestResumeChatRunRejectsStaleActivity(t *testing.T) {
+	h, _ := newDockEventsTestHandler(t)
+	req := newDockEventsRequest(t, "chat", "run_id=previous", "ws-1", "owner")
+	req.Method = http.MethodPost
+	recorder := httptest.NewRecorder()
+	h.ResumeChatRun(recorder, req)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want conflict: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestCancelChatRunRejectsStalePrompt(t *testing.T) {
 	h, db := newDockEventsTestHandler(t)
 	req := newDockEventsRequest(t, "chat", "run_id=previous", "ws-1", "owner")

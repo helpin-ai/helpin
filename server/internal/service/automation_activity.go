@@ -101,7 +101,8 @@ func (s *AutomationInventoryService) enrichActivityRuns(ctx context.Context, wor
 			tools[message.RunID] = summarizeActivityTools(message.ToolInvocations, tools[message.RunID])
 		}
 	}
-	if actor := authorization.GetActor(ctx); actor != nil && actor.WorkspaceID == workspaceID && len(visibleIDs) > 0 {
+	actor := authorization.GetActor(ctx)
+	if actor != nil && actor.WorkspaceID == workspaceID && len(visibleIDs) > 0 {
 		receipts, err := s.runRepo.WorkResults(ctx, workspaceID, visibleIDs)
 		if err != nil {
 			return err
@@ -122,13 +123,41 @@ func (s *AutomationInventoryService) enrichActivityRuns(ctx context.Context, wor
 			*item = automationActivityItemForRun(*run, agentNames)
 		}
 		describeActivityRun(item, run, chats, requests[run.ID], tools[run.ID], actorNames)
+		if item.PauseReason == model.AgentRunPauseReasonManual {
+			item.ManualResume = s.activityManualResume(actor, run, chats)
+		}
 	}
 	return nil
+}
+
+// Match the Dock endpoints. A visible chat must still point to this run.
+func (s *AutomationInventoryService) activityManualResume(actor *authorization.Actor, run *model.AgentRun, chats map[string]repository.ActivityChatTitle) string {
+	if actor == nil || actor.WorkspaceID != run.WorkspaceID || actor.UserID == "" || s.activityAuthz == nil ||
+		!s.activityAuthz.CanAny(actor, authorization.PermPMEdit, authorization.PermDocsEdit, authorization.PermCRMEdit) {
+		return ""
+	}
+	if _, ok := agentRuntimeRunID(run); !ok || model.IsLocalAgentRun(run) {
+		return ""
+	}
+	if run.DockChatID != nil {
+		if derefString(chats[*run.DockChatID].ActiveRunID) != run.ID {
+			return ""
+		}
+	} else if derefString(run.TriggeredByUserID) != actor.UserID {
+		return ""
+	}
+	if derefString(run.ExecutionStage) == "resuming" {
+		return "pending"
+	}
+	return "available"
 }
 
 func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *model.AgentRun, chats map[string]repository.ActivityChatTitle, request string, summary activityToolSummary, actorNames map[string]string) {
 	item.RunStatus, item.PauseReason = model.NormalizeAgentRunStatus(run.Status, run.PauseReason, run.ApprovalState, run.ExecutionStage)
 	item.RunCreatedAt = &run.CreatedAt
+	if item.RunStatus == model.AgentRunStatusPaused && item.PauseReason != model.AgentRunPauseReasonUserMessage {
+		item.WaitingSince = run.PausedAt
+	}
 	item.LocalExecution = model.IsLocalAgentRun(run)
 	if item.StartedAt == nil {
 		item.StartedAt = run.StartedAt
@@ -154,6 +183,10 @@ func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *mo
 	}
 	if run.DockChatID != nil {
 		if chat, ok := chats[*run.DockChatID]; ok {
+			// A pending question or approval must always win over an earlier blocker.
+			if summary.blocked && item.PauseReason == model.AgentRunPauseReasonUserMessage {
+				item.Outcome = "blocked"
+			}
 			item.ChatID, item.ChatTitle = chat.ID, strings.TrimSpace(chat.Title)
 			title := strings.TrimSpace(chat.Title)
 			if request != "" {
@@ -184,7 +217,13 @@ func describeActivityRun(item *model.AutomationTriggerExecutionListItem, run *mo
 	}
 	switch run.TargetType {
 	case "support_conversation":
-		item.ActivityTitle = summary.outcome
+		item.Outcome = summary.outcome
+		switch summary.outcome {
+		case "reply_sent":
+			item.ActivityTitle = "Sent a support reply"
+		case "handed_off":
+			item.ActivityTitle = "Handed off to a teammate"
+		}
 	case model.HelpAssistantTurnTarget:
 		// Earlier runs recorded the question at the end of the generated prompt.
 		const marker = "\nNew question:\n"

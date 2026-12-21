@@ -107,8 +107,8 @@ export const dockChatService = {
     api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/cancel${qs(workspaceId)}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
   pauseChatRun: (workspaceId: string, chatId: string) =>
     api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/pause${qs(workspaceId)}`),
-  resumeChatRun: (workspaceId: string, chatId: string) =>
-    api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/resume${qs(workspaceId)}`),
+  resumeChatRun: (workspaceId: string, chatId: string, runId?: string) =>
+    api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/resume${qs(workspaceId)}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
   listRuns: (workspaceId: string, cursor?: string | null, limit = 30, signal?: AbortSignal) => {
     const query = new URLSearchParams({ workspace_id: workspaceId, limit: String(limit) });
     if (cursor) query.set('cursor', cursor);

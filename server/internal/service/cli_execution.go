@@ -244,6 +244,12 @@ func (s *CLIService) Report(ctx context.Context, c *model.CLIConnection, runID s
 		return err
 	}
 	run.OutputSummary = encoded
+	if req.Status != model.AgentRunStatusPaused {
+		run.PausedAt = nil
+	} else if run.Status != model.AgentRunStatusPaused {
+		now := time.Now().UTC()
+		run.PausedAt = &now
+	}
 	run.Status = req.Status
 	if run.Status == "paused" {
 		run.PauseReason = model.AgentRunPauseReasonHumanInput

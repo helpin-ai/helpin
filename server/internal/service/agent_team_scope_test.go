@@ -209,7 +209,7 @@ func setupAgentScopeTestDB(t *testing.T) *gorm.DB {
 			model_tier text NOT NULL DEFAULT '',
 			invocation_mode text NOT NULL DEFAULT 'interactive',
 			approval_state text NOT NULL DEFAULT 'pending',
-			pause_reason text NOT NULL DEFAULT 'none',
+			paused_at DATETIME, pause_reason text NOT NULL DEFAULT 'none',
 			triggered_by_user_id text,
 			status text NOT NULL DEFAULT 'queued',
 			external_runtime text,

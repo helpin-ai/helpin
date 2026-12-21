@@ -621,6 +621,8 @@ func reconciliationEventForRuntimeRun(runtimeRun *AgentRuntimeRun, localRun mode
 		event.Type = agentruntime.EventRunStarted
 	case model.AgentRunStatusPaused:
 		event.Type = agentruntime.EventRunPaused
+		// The snapshot has no pause timestamp. Its start time belongs to the run.
+		event.SentAt = time.Time{}
 		if strings.TrimSpace(runtimeRun.PauseReason) != "" {
 			event.Data["pause_reason"] = strings.TrimSpace(runtimeRun.PauseReason)
 		}
@@ -787,7 +789,16 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 					return err
 				}
 			}
-			changed = changed || previousStatus != run.Status || previousReason != run.PauseReason
+			newPause := previousStatus != run.Status || previousReason != run.PauseReason
+			if newPause {
+				run.PausedAt = nil
+			}
+			// A repeated pause event or a reconciliation sweep must not reset the clock.
+			if run.PausedAt == nil && !event.SentAt.IsZero() {
+				run.PausedAt = &now
+				changed = true
+			}
+			changed = changed || newPause
 		}
 	case agentruntime.EventRunCompleted:
 		changed = clearRuntimeResumeStage(run) || changed
@@ -2802,6 +2813,10 @@ func isTerminalRuntimeEvent(eventType string) bool {
 
 func setRunStatus(run *model.AgentRun, status, pauseReason string) bool {
 	changed := false
+	if status != model.AgentRunStatusPaused && run.PausedAt != nil {
+		run.PausedAt = nil
+		changed = true
+	}
 	if strings.TrimSpace(run.Status) != status {
 		run.Status = status
 		changed = true

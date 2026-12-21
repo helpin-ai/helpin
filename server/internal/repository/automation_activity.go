@@ -11,6 +11,7 @@ type ActivityChatTitle struct {
 	FlowBuilder  bool
 	ID           string
 	Title        string
+	ActiveRunID  *string
 	SourceRuleID string
 	TemplateKey  string
 }
@@ -28,7 +29,7 @@ func (r *DockChatRepository) ActivityChatTitles(ctx context.Context, workspaceID
 	}
 	var chats []ActivityChatTitle
 	err := r.db.WithContext(ctx).Model(&model.DockChat{}).
-		Select("id, title, (flow_builder IS NOT NULL AND CAST(flow_builder AS TEXT) <> 'null') AS flow_builder, flow_builder -> 'source_rule' ->> 'id' AS source_rule_id, flow_builder ->> 'template_key' AS template_key").
+		Select("id, title, active_run_id, (flow_builder IS NOT NULL AND CAST(flow_builder AS TEXT) <> 'null') AS flow_builder, flow_builder -> 'source_rule' ->> 'id' AS source_rule_id, flow_builder ->> 'template_key' AS template_key").
 		Where("workspace_id = ? AND id IN ?", workspaceID, ids).Where(scope).Scan(&chats).Error
 	return chats, err
 }

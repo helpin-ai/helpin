@@ -1307,6 +1307,7 @@ func (r *AgentRunRepository) UpdateReconciledFailure(ctx context.Context, run *m
 	updates := map[string]any{
 		"status":            run.Status,
 		"pause_reason":      run.PauseReason,
+		"paused_at":         nil,
 		"completed_at":      run.CompletedAt,
 		"error_message":     run.ErrorMessage,
 		"execution_stage":   run.ExecutionStage,

@@ -189,7 +189,12 @@ func (r *CLIRepository) SaveLocalResults(ctx context.Context, e *model.CLIExecut
 				return err
 			}
 		}
-		return tx.Model(&model.AgentRun{}).Where("id = ? AND workspace_id = ? AND status IN ?", run.ID, run.WorkspaceID, []string{"queued", "running", "paused", run.Status}).Updates(map[string]any{"status": run.Status, "pause_reason": run.PauseReason, "completed_at": run.CompletedAt, "output_summary": run.OutputSummary}).Error
+		return tx.Model(&model.AgentRun{}).
+			Where("id = ? AND workspace_id = ? AND status IN ?", run.ID, run.WorkspaceID, []string{"queued", "running", "paused", run.Status}).
+			Updates(map[string]any{
+				"status": run.Status, "pause_reason": run.PauseReason, "paused_at": run.PausedAt,
+				"completed_at": run.CompletedAt, "output_summary": run.OutputSummary,
+			}).Error
 	})
 }
 
