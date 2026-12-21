@@ -257,6 +257,31 @@ describe('TaskCard', () => {
     }
   })
 
+  it('mounts label tooltips only after the pointer rests on the card, and not during a drag pass', () => {
+    vi.useFakeTimers()
+    const { container, root } = renderTaskCard(buildTask({ deadline: '2026-05-08' }))
+    try {
+      const article = container.querySelector('article')!
+      const dueDate = () => Array.from(container.querySelectorAll('span')).find((span) => span.textContent?.includes('May'))!
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, buttons: 1 })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, buttons: 0 })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(dueDate().getAttribute('data-state')).toBe('closed')
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+      vi.useRealTimers()
+    }
+  })
+
   it('reports a failed epic save without changing the board task', async () => {
     const task = buildTask({ epic_id: 'epic-1', epic_name: 'Current epic' })
     const epics = [{ id: 'epic-1', name: 'Current epic', color: '#e2564a', team_id: 'team-1' }] as Epic[]

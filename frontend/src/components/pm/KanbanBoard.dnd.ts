@@ -610,3 +610,32 @@ export function commitDropBeforeClearingPreview<T>({
     throw error;
   }
 }
+
+/** One row of a windowed board column: a card, a Done-column group label, or the drop placeholder. */
+export type ColumnRow =
+  | { kind: 'task'; key: string; task: Task }
+  | { kind: 'group'; key: string; label: string }
+  | { kind: 'placeholder'; key: string; index: number };
+
+export function buildColumnRows({
+  groupedTasks,
+  tasks,
+  placeholderIndex,
+}: {
+  groupedTasks: TaskGroup[];
+  tasks: Task[];
+  placeholderIndex: number | null;
+}): ColumnRow[] {
+  if (groupedTasks.length > 0) {
+    return groupedTasks.flatMap((group): ColumnRow[] => [
+      { kind: 'group', key: `group:${group.key}`, label: group.label },
+      ...group.tasks.map((task): ColumnRow => ({ kind: 'task', key: task.id, task })),
+    ]);
+  }
+  const rows: ColumnRow[] = tasks.map((task) => ({ kind: 'task', key: task.id, task }));
+  if (placeholderIndex != null) {
+    const index = Math.max(0, Math.min(placeholderIndex, tasks.length));
+    rows.splice(index, 0, { kind: 'placeholder', key: '__pm-board-drop-placeholder', index });
+  }
+  return rows;
+}

@@ -1,6 +1,6 @@
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import type React from 'react';
-import { memo, useCallback, useContext, useMemo, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import {
   Alert01Icon,
@@ -69,6 +69,8 @@ interface TaskCardProps {
   /** Drag id when the same task can appear twice on a board, e.g. in two owners' swimlanes. Defaults to the task id. */
   dragId?: string;
 }
+
+const HOVER_ARM_DELAY_MS = 120;
 
 /** Tooltip for a non-focusable label: renders only the label until the card is hovered. */
 function HoverTooltip({ enabled, label, children }: { enabled: boolean; label: React.ReactNode; children: React.ReactElement }) {
@@ -168,6 +170,22 @@ function TaskCardComponent(props: TaskCardProps) {
   const { task, isOverlay = false, showStateBadge = false, dragId, onOpen: onOpenProp } = props;
   const callbacksRef = useContext(BoardCallbacksContext);
   const [hovered, setHovered] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  // Arm hover tooltips only after the pointer rests on the card, so cards passing under a still pointer
+  // during a scroll do not mount tooltips. Tooltips open after 300 ms anyway.
+  const armHover = (event: React.PointerEvent) => {
+    if (hovered || hoverTimer.current !== undefined || event.buttons !== 0) return;
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = undefined;
+      setHovered(true);
+    }, HOVER_ARM_DELAY_MS);
+  };
+  const disarmHover = () => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = undefined;
+    setHovered(false);
+  };
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const {
     attributes,
@@ -218,11 +236,11 @@ function TaskCardComponent(props: TaskCardProps) {
       {...(cardDragListeners ?? {})}
       role="button"
       tabIndex={0}
-      // Hover tooltips mount only while the pointer is over the card; skip pointer passes during a drag.
-      onPointerEnter={(event) => {
-        if (event.buttons === 0) setHovered(true);
-      }}
-      onPointerLeave={() => setHovered(false)}
+      // Hover tooltips mount only while the pointer rests on the card; pointer passes during a drag are skipped.
+      // pointermove also arms a card that was under the pointer when a drag ended.
+      onPointerEnter={armHover}
+      onPointerMove={armHover}
+      onPointerLeave={disarmHover}
       onClick={openTask}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;

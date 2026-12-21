@@ -32,7 +32,7 @@ vi.mock('../useWebSocket', () => ({
 vi.mock('@/lib/services/pmTaskService', () => ({
   pmTaskService: {
     get: vi.fn(),
-    move: vi.fn(async () => ({ data: null, error: 'offline', status: 0 })),
+    move: vi.fn(async () => ({ data: { task: undefined }, error: null, status: 200 })),
   },
 }))
 

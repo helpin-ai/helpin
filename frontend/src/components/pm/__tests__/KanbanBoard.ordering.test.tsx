@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DragPreviewManager,
+  buildColumnRows,
   PM_BOARD_DRAG_ACTIVATION_DISTANCE,
   PM_BOARD_DRAG_OVER_THROTTLE_MS,
   PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT,
@@ -512,5 +513,25 @@ describe('getTaskDropPlaceholderHeight', () => {
 
   it('falls back when there is no measured dragged rect', () => {
     expect(getTaskDropPlaceholderHeight(null)).toBe(PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT)
+  })
+})
+
+describe('buildColumnRows', () => {
+  const task = (id: string) => ({ id }) as never
+
+  it('inserts the drop placeholder at the hovered index, clamped to the column', () => {
+    const rows = buildColumnRows({ groupedTasks: [], tasks: [task('a'), task('b')], placeholderIndex: 1 })
+    expect(rows.map((row) => row.key)).toEqual(['a', '__pm-board-drop-placeholder', 'b'])
+    const tail = buildColumnRows({ groupedTasks: [], tasks: [task('a')], placeholderIndex: 9 })
+    expect(tail.at(-1)).toEqual({ kind: 'placeholder', key: '__pm-board-drop-placeholder', index: 1 })
+  })
+
+  it('flattens Done-column groups into label rows followed by their cards', () => {
+    const rows = buildColumnRows({
+      groupedTasks: [{ key: 'this-week', label: 'This Week', tasks: [task('a')] }, { key: 'older', label: 'Older', tasks: [task('b')] }],
+      tasks: [task('a'), task('b')],
+      placeholderIndex: null,
+    })
+    expect(rows.map((row) => `${row.kind}:${row.key}`)).toEqual(['group:group:this-week', 'task:a', 'group:group:older', 'task:b'])
   })
 })
