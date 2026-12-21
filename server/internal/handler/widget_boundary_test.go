@@ -44,6 +44,19 @@ func TestWidgetErrorsDoNotDiscloseProviderDetails(t *testing.T) {
 	}
 }
 
+func TestWidgetDeliveryErrorsKeepRecipientHistoryPrivate(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/widget/support/conversations/one/transcript", nil)
+	blocked := &service.BlockedRecipientsError{Addresses: []string{"visitor@example.org"}}
+	for _, err := range []error{blocked, service.ErrEmailSendingPaused, service.ErrEmailThrottled, service.ErrDeliveryUnavailable} {
+		rec := httptest.NewRecorder()
+		writeWidgetError(rec, req, http.StatusBadRequest, err)
+		assertAPIError(t, rec, http.StatusBadRequest, "Something went wrong. Please try again.")
+		if strings.Contains(rec.Body.String(), "visitor@example.org") || strings.Contains(rec.Body.String(), "blocked_recipients") {
+			t.Fatalf("visitor saw private delivery details: %s", rec.Body.String())
+		}
+	}
+}
+
 func TestWidgetErrorsExplainRefusedFiles(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/widget/support/attachments/one/confirm", nil)
 	rec := httptest.NewRecorder()

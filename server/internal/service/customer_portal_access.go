@@ -19,7 +19,7 @@ var (
 	ErrPortalContactNotFound     = errors.New("contact not found")
 	ErrPortalAccessInvalid       = errors.New("portal access must be allowed, blocked, or empty")
 	ErrPortalCustomerNotEligible = errors.New("this customer does not have portal access")
-	ErrPortalLinkNotSent         = errors.New("a confirmation email was sent recently; try again later")
+	ErrPortalLinkNotSent         = errors.New("could not send a confirmation email. Check email delivery or try again later")
 )
 
 // portalEligibility is the result of the portal access rule for one email.

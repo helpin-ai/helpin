@@ -192,13 +192,17 @@ func (s *CustomerPortalService) sendIntakeReceipt(ctx context.Context, ws *Porta
 	if s.sender == nil {
 		return
 	}
-	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, time.Now().Add(-time.Hour))
+	now := time.Now().UTC()
+	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, now.Add(-time.Hour))
 	if err != nil {
 		slog.ErrorContext(ctx, "portal intake receipt throttle lookup failed", "workspace_id", ws.ID, "error", err)
 		return
 	}
 	if forEmail > portalLinksPerAddressPerHour || forWorkspace > portalLinksPerWorkspaceHour {
 		slog.InfoContext(ctx, "portal intake receipt throttled", "workspace_id", ws.ID)
+		return
+	}
+	if !s.allowRequestEmail(ctx, ws.ID, address, &now) {
 		return
 	}
 	if err := s.sender.SendEmail(address, "We received your support request",

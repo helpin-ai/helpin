@@ -169,6 +169,10 @@ These use the app email client:
 - notification service
   - notification email delivery
   - `server/internal/service/notification.go`
+- customer portal
+  - sign-in links, support request confirmations, receipts and copy notices
+  - `server/internal/service/customer_portal.go`, `customer_portal_requests.go` and `customer_portal_cc.go`
+
 The former support coverage digest sender is no longer present or wired into the
 API/worker. Its delivery model and repository records remain, but those records
 alone do not implement scheduled weekly coverage emails. Notification digests are
@@ -186,6 +190,19 @@ These use the support reply email client:
 - support transcript sending
   - currently sent through the fallback service's configured email client
   - `server/internal/service/support_inbox_widget.go`
+
+### Recipient checks for direct support mail
+
+Helpin checks the destination of a transcript, portal request confirmation,
+receipt or copy notice against the workspace's delivery history and current
+sending limits. An organization-wide pause also applies. The check runs even
+when AI replies are off. For transcripts, Helpin checks before preparing
+attachments and again before sending.
+
+If a check fails, Helpin withholds the email. A portal submission still creates
+a request. An anonymous request stays private until confirmed. The visitor
+does not see the recipient's delivery history. Standalone sign-in links keep
+their own access rules and rate limits.
 
 ### Reply aliases
 

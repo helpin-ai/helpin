@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"slices"
 	"strings"
@@ -182,6 +183,40 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 }
 func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
 	return checkSendEnvelope(db, ws, addresses, nil)
+}
+
+// checkDirectSupportEmail applies the reply policy to support mail sent outside
+// the reply queue. Pass nil for an early check before preparing files or links.
+// The final decision uses the same lock order and pause cutoff as queued replies.
+// Release the locks before calling the external sender, which can itself need
+// a database connection to resolve the current application mail settings.
+func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, workspaceID, address string, requestedAt *time.Time) error {
+	if s == nil || s.conversationRepo == nil {
+		return ErrDeliveryUnavailable
+	}
+	db := s.conversationRepo.DB().WithContext(ctx)
+	recipients := []string{address}
+	var err error
+	if requestedAt == nil {
+		err = checkDeliveryAddresses(db, workspaceID, recipients)
+	} else {
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := repository.LockSupportRouting(tx, workspaceID); err != nil {
+				return err
+			}
+			return checkSendEnvelope(tx, workspaceID, recipients, requestedAt)
+		})
+	}
+	switch {
+	case err == nil, errors.Is(err, ErrEmailRecipientBlocked),
+		errors.Is(err, ErrEmailSendingPaused), errors.Is(err, ErrEmailThrottled):
+		return err
+	case errors.Is(err, errEmailHeld):
+		return ErrDeliveryUnavailable
+	default:
+		slog.ErrorContext(ctx, "support email policy check failed", "workspace_id", workspaceID, "error", err)
+		return ErrDeliveryUnavailable
+	}
 }
 
 func checkSendEnvelope(db *gorm.DB, ws string, addresses []string, queuedAt *time.Time) error {
