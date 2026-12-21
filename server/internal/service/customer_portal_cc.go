@@ -255,6 +255,9 @@ func (s *CustomerPortalService) sendCopyNotice(ctx context.Context, access *Port
 	actor := derefString(s.portalReplySenderName(ctx, access, false))
 	latest := s.latestPortalMessage(ctx, access.Workspace.ID, conv.ID)
 	subject, htmlBody, textBody := portalCopyNoticeEmail(actor, conv.DisplayID, conv.Subject, latest, link)
+	if !s.allowRequestEmail(ctx, access.Workspace.ID, address, &now) {
+		return
+	}
 	if err := s.sender.SendEmail(address, subject, htmlBody, textBody); err != nil {
 		slog.ErrorContext(ctx, "portal copy notice delivery failed", "workspace_id", access.Workspace.ID, "error", err)
 		return
