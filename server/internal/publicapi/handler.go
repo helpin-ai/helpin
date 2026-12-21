@@ -144,7 +144,7 @@ func (h *Handler) operation(route Route) http.Handler {
 		// Admission runs once the arguments are known, so bulk writes are
 		// charged by size, and always before the tool executes.
 		if h.limiter != nil {
-			expensive := tool.Mutating || tool.Name == "search_workspace"
+			expensive := tool.Mutating || tool.Name == "search_workspace" || tool.Name == "preview_help_center_redirect_import"
 			cost := service.MCPToolRateCost(tool.Name, args)
 			if !h.limiter.AllowN(r.Context(), "publicapi", rateSubject(principal), expensive, cost) {
 				w.Header().Set("Retry-After", "60")
@@ -467,7 +467,10 @@ func validateRoutes(tools map[string]service.MCPToolDefinition) error {
 		if !tags[route.Tag] {
 			return fmt.Errorf("publicapi: route %s uses unknown tag %q", id, route.Tag)
 		}
-		if tool.Mutating == (route.Method == http.MethodGet) {
+		// A CSV needs a request body. Preview remains a read operation and
+		// does not acquire a write scope or an idempotency key.
+		readOnly := route.Method == http.MethodGet || (route.Method == http.MethodPost && route.Tool == "preview_help_center_redirect_import")
+		if tool.Mutating == readOnly {
 			return fmt.Errorf("publicapi: route %s method does not match tool %q mutability", id, route.Tool)
 		}
 		properties, _ := tool.InputSchema["properties"].(map[string]any)

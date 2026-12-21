@@ -410,6 +410,30 @@ func TestHelpCenterRedirectRoutes(t *testing.T) {
 	}
 }
 
+func TestHelpCenterRedirectMigrationRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, body, name string
+		write                    bool
+	}{
+		{"GET", "/targets?search=docs", "", "list_help_center_redirect_targets", false},
+		{"PATCH", "/rule", `{"target_article_public_id":"deadbeef"}`, "update_help_center_redirect", true},
+		{"POST", "/preview", `{"csv":"source_path,target_path\n/a,/c/b"}`, "preview_help_center_redirect_import", false},
+		{"POST", "/imports", `{"csv":"source_path,target_path\n/a,/c/b","token":"preview","selected_rows":[1]}`, "apply_help_center_redirect_import", true},
+		{"GET", "/imports", "", "list_help_center_redirect_imports", false},
+		{"GET", "/imports/batch", "", "get_help_center_redirect_backup", false},
+		{"POST", "/imports/batch/restore", "", "restore_help_center_redirect_import", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			rec := do(newTestHandler(t, backend, nil), tc.method, "/help-center/redirects"+tc.path, tc.body, nil)
+			_, hasKey := backend.args["idempotency_key"]
+			if rec.Code < 200 || rec.Code >= 300 || backend.tool != tc.name || hasKey != tc.write {
+				t.Fatalf("%d %s %#v", rec.Code, backend.tool, backend.args)
+			}
+		})
+	}
+}
+
 func TestCommittedSpecIsCurrent(t *testing.T) {
 	generated, err := BuildSpecJSON("")
 	if err != nil {

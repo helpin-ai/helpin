@@ -62,6 +62,9 @@ func TestPublicIDRedirect(t *testing.T) {
 func TestPublicIDRedirectInvalidatesOnWrite(t *testing.T) {
 	ctx := context.Background()
 	db := seedMirrorWritesHelpCenter(t, model.SpaceTypeExternalCapable)
+	for slug, id := range map[string]string{"first": "11111111", "second": "22222222", "guide": "33333333", "updated": "44444444"} {
+		seedDocsHelpcenterTranslationServiceCollection(t, db, model.DocsCollection{ID: slug, SpaceID: mirrorWritesSpaceID, WorkspaceID: mirrorWritesWorkspaceID, Slug: slug, Name: slug, PublicID: id, CreatedBy: mirrorWritesUserID})
+	}
 	svc := newDocsHelpcenterPublicServiceForTest(db)
 	svc.SetHelpcenterCache(cache.NewLRU(64))
 	const ws = mirrorWritesWorkspaceID
@@ -79,12 +82,12 @@ func TestPublicIDRedirectInvalidatesOnWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check("/first")
+	check("/c/first-11111111")
 	next := "second"
 	if _, err := svc.UpdateRedirect(ctx, ws, rule.ID, model.UpdateDocsRedirectRequest{TargetCollectionSlug: &next}); err != nil {
 		t.Fatal(err)
 	}
-	check("/second")
+	check("/c/second-22222222")
 	if err := svc.DeleteRedirect(ctx, ws, rule.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +98,9 @@ func TestRedirectCreationSourceSurvivesEdits(t *testing.T) {
 	ctx := context.Background()
 	const ws = mirrorWritesWorkspaceID
 	db := seedMirrorWritesHelpCenter(t, model.SpaceTypeExternalCapable)
+	for slug, id := range map[string]string{"first": "11111111", "second": "22222222", "guide": "33333333", "updated": "44444444"} {
+		seedDocsHelpcenterTranslationServiceCollection(t, db, model.DocsCollection{ID: slug, SpaceID: mirrorWritesSpaceID, WorkspaceID: mirrorWritesWorkspaceID, Slug: slug, Name: slug, PublicID: id, CreatedBy: mirrorWritesUserID})
+	}
 	svc := newDocsHelpcenterPublicServiceForTest(db)
 	for _, channel := range []string{"manual", "cli", "mcp", "api"} {
 		t.Run(channel, func(t *testing.T) {

@@ -489,30 +489,7 @@ func (r *DocsRedirectRepository) List(ctx context.Context, workspaceID string, f
 	}
 	offset := (page - 1) * perPage
 
-	q := r.db.WithContext(ctx).Model(&model.DocsRedirect{}).Where("workspace_id = ?", workspaceID)
-
-	if filter.Search != "" {
-		q = q.Where("LOWER(source_path) LIKE LOWER(?)", "%"+filter.Search+"%")
-	}
-	if filter.Type != "" {
-		q = q.Where("type = ?", filter.Type)
-	}
-	// Legacy manual rows predate channel attribution. A provider's public-site
-	// and authenticated importers share one label, e.g. helpscout[_public].
-	switch source := strings.ToLower(strings.TrimSpace(filter.Source)); source {
-	case "":
-	case model.RedirectTypeImported, model.RedirectTypeAutoArticleMove,
-		model.RedirectTypeAutoCollectionRename, model.RedirectTypeSlugChange:
-		q = q.Where("type = ?", source)
-	case "legacy":
-		q = q.Where("type = ? AND COALESCE(TRIM(source_system), '') = ''", model.RedirectTypeManual)
-	case model.RedirectSourceManual, model.RedirectSourceMCP, model.RedirectSourceCLI, model.RedirectSourceAPI:
-		q = q.Where("type = ? AND LOWER(TRIM(source_system)) = ?", model.RedirectTypeManual, source)
-	default:
-		q = q.Where("type = ? AND LOWER(TRIM(source_system)) IN ?", model.RedirectTypeImported,
-			[]string{source, source + "_public"})
-	}
-
+	q := r.filtered(ctx, workspaceID, filter)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count docs redirects: %w", err)
@@ -545,4 +522,35 @@ func (r *DocsRedirectRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("delete docs redirect: %w", err)
 	}
 	return nil
+}
+
+func (r *DocsRedirectRepository) filtered(ctx context.Context, workspaceID string, filter model.DocsRedirectFilter) *gorm.DB {
+	q := r.db.WithContext(ctx).Model(&model.DocsRedirect{}).Where("workspace_id = ?", workspaceID)
+
+	if filter.Search != "" {
+		q = q.Where("LOWER(source_path) LIKE LOWER(?)", "%"+filter.Search+"%")
+	}
+	if filter.Type != "" {
+		q = q.Where("type = ?", filter.Type)
+	}
+	// Legacy manual rows predate channel attribution. A provider's public-site
+	// and authenticated importers share one label, e.g. helpscout[_public].
+	switch source := strings.ToLower(strings.TrimSpace(filter.Source)); source {
+	case "":
+	case model.RedirectTypeImported:
+		q = q.Where("type = ?", source)
+	case model.RedirectTypeAutoArticleMove, model.RedirectTypeAutoCollectionRename, model.RedirectTypeSlugChange:
+		// A user edit promotes an alias to an explicit rule, retaining
+		// the original automatic creation channel in source_system.
+		q = q.Where("(type = ? OR (type = ? AND source_system = ?))", source, model.RedirectTypeManual, source)
+	case "legacy":
+		q = q.Where("type = ? AND COALESCE(TRIM(source_system), '') = ''", model.RedirectTypeManual)
+	case model.RedirectSourceManual, model.RedirectSourceMCP, model.RedirectSourceCLI, model.RedirectSourceAPI:
+		q = q.Where("type = ? AND LOWER(TRIM(source_system)) = ?", model.RedirectTypeManual, source)
+	default:
+		q = q.Where("type = ? AND LOWER(TRIM(source_system)) IN ?", model.RedirectTypeImported,
+			[]string{source, source + "_public"})
+	}
+
+	return q
 }

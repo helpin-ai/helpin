@@ -1986,6 +1986,7 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 	filter := model.DocsRedirectFilter{
 		Search: r.URL.Query().Get("search"),
 		Type:   r.URL.Query().Get("type"),
+		Status: r.URL.Query().Get("status"),
 		Source: r.URL.Query().Get("source"),
 	}
 	if p := r.URL.Query().Get("page"); p != "" {
@@ -1998,12 +1999,12 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 			filter.PerPage = v
 		}
 	}
-	items, total, err := h.helpcenterSvc.ListRedirects(r.Context(), workspaceID, filter)
+	result, err := h.helpcenterSvc.RedirectList(r.Context(), workspaceID, filter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.DocsRedirectListResponse{Items: items, Total: total})
+	writeJSON(w, http.StatusOK, result)
 }
 
 // CreateRedirect handles POST /api/docs/redirects.
@@ -2023,13 +2024,12 @@ func (h *DocsHandler) CreateRedirect(w http.ResponseWriter, r *http.Request) {
 	}
 	redirect, err := h.helpcenterSvc.CreateRedirect(r.Context(), workspaceID, req)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusCreated, redirect)
 }
 
-// DeleteRedirect handles DELETE /api/docs/redirects/{id}.
 // UpdateRedirect updates a redirect's fields.
 func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -2039,17 +2039,14 @@ func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect, err := h.helpcenterSvc.UpdateRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id, req)
-	if errors.Is(err, service.ErrDocsRedirectNotFound) {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusOK, redirect)
 }
 
+// DeleteRedirect handles DELETE /api/docs/redirects/{id}.
 func (h *DocsHandler) DeleteRedirect(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.helpcenterSvc.DeleteRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id); err != nil {

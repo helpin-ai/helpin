@@ -14,6 +14,12 @@ func TestDocsRedirectSource(t *testing.T) {
 	db := setupDocsHelpcenterTranslationHandlerTestDB(t)
 	h := newDocsHelpcenterPublicHandlerForTest(db)
 	const ws = "ws-redirects"
+	if err := db.Create(&model.DocsSpace{ID: "test-space", WorkspaceID: ws, Slug: "public", Name: "Public", Type: model.SpaceTypeExternalCapable, HelpcenterAudience: model.HelpcenterAudiencePublic, CreatedBy: "test"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.DocsCollection{ID: "collection", SpaceID: "test-space", WorkspaceID: ws, Slug: "docs", PublicID: "feedbeef", Name: "Docs", CreatedBy: "test"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct{ agent, source string }{
 		{"Mozilla/5.0", "manual"},
 		{"Helpin-CLI/1.0", "cli"},

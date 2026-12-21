@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ func helpcenterMCPToolDefinitions() []MCPToolDefinition {
 		definition.Toolset, definition.Module = MCPToolsetDocs, model.ModuleDocs
 		return definition
 	}
-	return []MCPToolDefinition{
+	definitions := []MCPToolDefinition{
 		docs(MCPToolDefinition{
 			Name:  "get_help_center_article",
 			Title: "Get Help Center article",
@@ -63,6 +64,7 @@ func helpcenterMCPToolDefinitions() []MCPToolDefinition {
 			Description: "List Help Center redirects by old path or creation source.",
 			InputSchema: object(map[string]any{
 				"search": map[string]any{"type": "string", "maxLength": 200},
+				"status": map[string]any{"type": "string", "enum": []string{"published", "missing"}},
 				"source": map[string]any{
 					"type": "string", "maxLength": 100,
 					"description": "Filter by manual, legacy (manual with unknown channel), mcp, cli, " +
@@ -74,19 +76,57 @@ func helpcenterMCPToolDefinitions() []MCPToolDefinition {
 			}),
 			Scope: MCPScopeDocsRead, Permission: authorization.PermDocsAdmin,
 		}),
-		docs(MCPToolDefinition{
-			Name:  "create_help_center_redirect",
-			Title: "Create Help Center redirect",
-			Description: "Redirect an old public path to a collection or article. Use it after merging or " +
-				"archiving articles so existing links keep working. Changes public output.",
-			InputSchema: withMCPIdempotencyKey(object(map[string]any{
-				"source_path":            map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
-				"target_collection_slug": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
-				"target_article_slug":    map[string]any{"type": "string", "maxLength": 200},
-			}, "source_path", "target_collection_slug")),
-			Scope: MCPScopeDocsPublish, Permission: authorization.PermDocsAdmin, Mutating: true, IdempotentHint: true,
-		}),
 	}
+	destination := func(edit bool) map[string]any {
+		id := map[string]any{"type": "string", "pattern": "^[0-9a-fA-F]{8}$"}
+		props := map[string]any{
+			"source_path":              map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+			"target_article_public_id": id, "target_collection_public_id": id,
+			"target_path":            map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+			"target_collection_slug": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+			"target_article_slug":    map[string]any{"type": "string", "maxLength": 200},
+		}
+		if edit {
+			props["redirect_id"] = documentID
+			return object(props, "redirect_id")
+		}
+		return object(props, "source_path")
+	}
+	csv := map[string]any{"type": "string", "maxLength": 1 << 20, "description": "UTF-8 CSV with header source_path,target_path and up to 2000 rows."}
+	paged := func(props map[string]any, required ...string) map[string]any {
+		props["page"] = map[string]any{"type": "integer", "minimum": 1, "default": 1}
+		props["per_page"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 25}
+		return object(props, required...)
+	}
+	batch := paged(map[string]any{"import_id": documentID}, "import_id")
+	add := func(name, title, description string, schema map[string]any, write bool) {
+		definition := MCPToolDefinition{Name: name, Title: title, Description: description, InputSchema: schema, Scope: MCPScopeDocsRead, Permission: authorization.PermDocsAdmin}
+		if write {
+			definition.InputSchema = withMCPIdempotencyKey(schema)
+			definition.Scope = MCPScopeDocsPublish
+			definition.Mutating = true
+			definition.IdempotentHint = true
+		}
+		definitions = append(definitions, docs(definition))
+	}
+	const choose = "Use exactly one destination: target_article_public_id, target_collection_public_id, target_path or unambiguous collection/article slugs. Changes public output."
+	add("create_help_center_redirect", "Create Help Center redirect", "Redirect an old path. "+choose, destination(false), true)
+	add("update_help_center_redirect", "Update Help Center redirect", "Edit the source path or destination. "+choose, destination(true), true)
+	add("list_help_center_redirect_targets", "List redirect destinations", "Find public articles and collections by title, space, path or public ID.", object(map[string]any{
+		"search":   map[string]any{"type": "string", "maxLength": 200},
+		"page":     map[string]any{"type": "integer", "minimum": 1},
+		"per_page": map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
+	}), false)
+	add("preview_help_center_redirect_import", "Preview redirect import", "Validate a CSV without writing. Review blocked rows, destination IDs and existing rules before applying.", paged(map[string]any{"csv": csv}, "csv"), false)
+	add("apply_help_center_redirect_import", "Apply redirect import", "Apply the exact reviewed CSV with its preview token. Back up changes atomically. Omit selected_rows to include all rows. Changes public output.", object(map[string]any{
+		"csv": csv, "filename": map[string]any{"type": "string", "maxLength": 255},
+		"token":         map[string]any{"type": "string", "minLength": 64, "maxLength": 64},
+		"selected_rows": map[string]any{"type": "array", "minItems": 1, "maxItems": maxRedirectRows, "items": map[string]any{"type": "integer", "minimum": 1}, "description": "One-based data row numbers from the preview."},
+	}, "csv", "token"), true)
+	add("list_help_center_redirect_imports", "List redirect imports", "List workspace redirect backups and restore status.", paged(map[string]any{}), false)
+	add("get_help_center_redirect_backup", "Get redirect backup", "Review an import's before and after rules and restore conflicts.", batch, false)
+	add("restore_help_center_redirect_import", "Restore redirect import", "Restore updated rules and remove created rules. Stops if a rule changed after the import. Changes public output.", object(map[string]any{"import_id": documentID}, "import_id"), true)
+	return definitions
 }
 
 func (s *MCPService) executeHelpcenterMCPTool(
@@ -98,7 +138,13 @@ func (s *MCPService) executeHelpcenterMCPTool(
 ) (*MCPToolResult, bool, error) {
 	switch name {
 	case "get_help_center_article", "update_help_center_article_metadata",
-		"list_help_center_redirects", "create_help_center_redirect":
+		"list_help_center_redirects", "create_help_center_redirect", "update_help_center_redirect",
+		"list_help_center_redirect_targets",
+		"preview_help_center_redirect_import",
+		"apply_help_center_redirect_import",
+		"list_help_center_redirect_imports",
+		"get_help_center_redirect_backup",
+		"restore_help_center_redirect_import":
 	default:
 		return nil, false, nil
 	}
@@ -117,6 +163,15 @@ func (s *MCPService) executeHelpcenterMCPTool(
 		result, err = s.listMCPHelpcenterRedirects(ctx, principal, admin, arguments)
 	case "create_help_center_redirect":
 		result, err = s.createMCPHelpcenterRedirect(ctx, principal, admin, arguments)
+	default:
+		result, err = s.executeMCPRedirectAdmin(ctx, principal.WorkspaceID, name, arguments)
+	}
+	var validation RedirectValidationError
+	if errors.As(err, &validation) {
+		return nil, true, newMCPToolError(MCPErrorCodeInvalidInput, validation.Error())
+	}
+	if errors.Is(err, ErrDocsRedirectNotFound) {
+		return nil, true, newMCPToolError(MCPErrorCodeNotFound, "Redirect not found.")
 	}
 	return result, true, err
 }

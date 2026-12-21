@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -140,4 +141,50 @@ func (f *fakeMCPHelpcenterAdmin) ListRedirects(_ context.Context, _ string, filt
 func (f *fakeMCPHelpcenterAdmin) CreateRedirect(_ context.Context, _ string, request model.CreateDocsRedirectRequest) (*model.DocsRedirect, error) {
 	f.redirectRequest = request
 	return &model.DocsRedirect{ID: "redirect-1"}, nil
+}
+
+func TestHelpCenterRedirectMigrationTools(t *testing.T) {
+	env, _ := setupMCPHelpcenterTest(t)
+	svc, _ := redirectFixture(t)
+	env.service.helpcenter = svc
+	env.principal.WorkspaceID = redirectWS
+	call := func(name string, args map[string]any) *MCPToolResult {
+		t.Helper()
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := env.run(name, string(raw))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return result
+	}
+	found := call("list_help_center_redirect_targets", map[string]any{"search": "Start here"})
+	if found.Data.(map[string]any)["total"] != 1 {
+		t.Fatalf("targets: %+v", found)
+	}
+	created := call("create_help_center_redirect", map[string]any{"source_path": "/a", "target_article_public_id": "ab12cd34"})
+	id := created.Data.(*model.DocsRedirect).ID
+	edited := call("update_help_center_redirect", map[string]any{"redirect_id": id, "target_collection_public_id": "1234abcd"})
+	if *edited.Data.(*model.DocsRedirect).TargetPath != "/c/basics-1234abcd" {
+		t.Fatalf("edited: %+v", edited)
+	}
+	const csv = "source_path,target_path\n/a,/articles/ab12cd34\n/b,/c/1234abcd\n"
+	preview := call("preview_help_center_redirect_import", map[string]any{"csv": csv, "page": 2, "per_page": 1}).Data.(map[string]any)
+	if preview["total"] != 2 || preview["rows"].([]model.DocsRedirectReviewRow)[0].Row != 2 {
+		t.Fatalf("preview: %+v", preview)
+	}
+	batch := call("apply_help_center_redirect_import", map[string]any{"csv": csv, "token": preview["token"], "selected_rows": []int{1, 2}}).Data.(*model.DocsRedirectImport)
+	backup := call("get_help_center_redirect_backup", map[string]any{"import_id": batch.ID, "per_page": 1}).Data.(map[string]any)
+	if len(backup["changes"].([]model.DocsRedirectChange)) != 1 || backup["total"] != 2 {
+		t.Fatalf("backup: %+v", backup)
+	}
+	call("restore_help_center_redirect_import", map[string]any{"import_id": batch.ID})
+	history := call("list_help_center_redirect_imports", map[string]any{}).Data.(map[string]any)
+	if history["items"].([]model.DocsRedirectImport)[0].RestoredAt == nil {
+		t.Fatal("restore missing")
+	}
+	_, err := env.run("create_help_center_redirect", `{"source_path":"/x","target_article_public_id":"aaaaffff"}`)
+	assertMCPToolErrorCode(t, err, MCPErrorCodeInvalidInput)
 }

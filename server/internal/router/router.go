@@ -2087,6 +2087,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 					// Redirect management
 					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects", h.Docs.ListRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/targets", h.Docs.RedirectTargets)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/preview", h.Docs.PreviewRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports", h.Docs.ApplyRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports", h.Docs.RedirectImports)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports/{import_id}", h.Docs.RedirectBackup)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports/{import_id}/restore", h.Docs.RestoreRedirects)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects", h.Docs.CreateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Patch("/redirects/{id}", h.Docs.UpdateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/redirects/{id}", h.Docs.DeleteRedirect)
