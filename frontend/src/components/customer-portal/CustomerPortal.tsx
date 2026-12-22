@@ -347,7 +347,7 @@ function AnonymousIntakeForm({ slug, fileUploadsEnabled, policy, requestTypes }:
     <section className="mt-10 border-t border-quiet-divider-strong pt-6" aria-labelledby="anonymous-intake-heading">
       <h2 id="anonymous-intake-heading" className="text-[14px] font-semibold text-quiet-text-primary">Send a request without signing in</h2>
       {submitted ? (
-        <p className="mt-2 text-sm leading-[1.6] text-quiet-text-tertiary" role="status">Request received. We’ve emailed you about next steps, and our team will reply by email.</p>
+        <p className="mt-2 text-sm leading-[1.6] text-quiet-text-tertiary" role="status">Request received. If you get a confirmation email, follow the link to view your request.</p>
       ) : !token ? (
         <form className="mt-4 space-y-5" onSubmit={start}>
           <PortalField id="intake-email" label="Your email address">

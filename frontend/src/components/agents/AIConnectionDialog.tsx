@@ -187,7 +187,7 @@ export function AIConnectionForm({
 
   return (
     <>
-      <DialogHeader className="space-y-1.5 border-b border-border/60 px-6 py-4 text-left">
+      <DialogHeader className="space-y-1.5 px-6 text-left">
         <div className="flex items-center gap-2 pr-8">
           {onBack && !showDeviceLogin && (
             <QuietIconAction aria-label={reconnecting ? "Back to connections" : "Back to providers"} onClick={onBack} disabled={pending}>
@@ -209,7 +209,7 @@ export function AIConnectionForm({
         )}
       </DialogHeader>
 
-      <div className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
+      <div data-form-body="scroll" className="space-y-4 px-6 py-5">
         {showDeviceLogin && login ? (
           <ChatGPTDeviceLogin
             login={login}

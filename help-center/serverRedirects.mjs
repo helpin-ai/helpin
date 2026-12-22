@@ -40,9 +40,15 @@ export function shouldAttemptRedirectResolution(method, pathname) {
     : 0
   const firstContentSegment = segments[contentIndex]
   const contentKey = segments[contentIndex + 1] || ''
-  const hasPublicId = /(?:^|-[0-9a-f]{8})$/i.test(contentKey)
+  const hasPublicId = /-[0-9a-f]{8}$/i.test(contentKey)
 
-  if ((firstContentSegment === 'articles' || firstContentSegment === 'c') && hasPublicId) {
+  // Exact overrides for these routes arrive in the existing page bootstrap.
+  // Never run the dynamic resolver in front of ordinary ID-backed pages.
+  if (
+    segments.length === contentIndex + 2 &&
+    (firstContentSegment === 'articles' || firstContentSegment === 'c') &&
+    hasPublicId
+  ) {
     return false
   }
 
@@ -69,11 +75,10 @@ export function buildRedirectLocation(targetPath, { basepath = '', search = '' }
     return url.toString()
   }
 
-  if (normalizedTarget.includes('?')) {
-    return normalizedTarget
-  }
-
-  return `${normalizedTarget}${search}`
+  const hash = normalizedTarget.indexOf('#')
+  const path = hash < 0 ? normalizedTarget : normalizedTarget.slice(0, hash)
+  if (path.includes('?')) return normalizedTarget
+  return path + search + normalizedTarget.slice(path.length)
 }
 
 export function buildRedirectResolverURL(apiBase, subdomain, pathname) {

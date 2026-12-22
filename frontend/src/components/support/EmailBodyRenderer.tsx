@@ -121,6 +121,12 @@ const EMAIL_READING_STYLES = `
 
 function readingHtml(safeHtml: string): string {
   const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
+  // Outlook can give a signature table zero width despite sized cells. With
+  // overflow-wrap: anywhere that leaves room for just one letter per line.
+  doc.querySelectorAll<HTMLTableElement>('[id="Signature" i] table, .gmail_signature table').forEach(table => {
+    const width = table.style.width || table.getAttribute('width') || '';
+    if (Number.parseFloat(width) === 0 && table.textContent?.trim()) table.style.width = 'auto';
+  });
   doc.querySelectorAll<HTMLElement>('[style]').forEach(element => {
     if (element.closest('svg') || element.tagName === 'IMG') return;
     // Inline !important declarations would otherwise override the reading sheet.

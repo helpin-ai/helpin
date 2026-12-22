@@ -2065,7 +2065,7 @@ func newInteractiveApprovalTestDB(t *testing.T) *gorm.DB {
 			dock_chat_id TEXT,
 			handoff_state TEXT,
 			approval_state TEXT NOT NULL,
-			pause_reason TEXT NOT NULL DEFAULT 'none',
+			paused_at DATETIME, pause_reason TEXT NOT NULL DEFAULT 'none',
 			triggered_by_user_id TEXT,
 			status TEXT NOT NULL,
 			workflow_id TEXT,

@@ -74,6 +74,9 @@ type CoverageConversationMessage struct {
 type CoverageConversationAnalysisInput struct {
 	// Local only. Never send the sender address to the analyzer.
 	reportSender          bool
+	hasLinkedTask         bool
+	requestedHumanAt      *time.Time
+	RelatedTaskCompleted  bool                          `json:"related_task_completed,omitempty"`
 	Channel               string                        `json:"channel,omitempty"`
 	WorkspaceID           string                        `json:"workspace_id"`
 	ConversationID        string                        `json:"conversation_id"`
@@ -130,6 +133,7 @@ type CoverageConversationAnalysisResult struct {
 	CustomerNeed       string                   `json:"customer_need"`
 	AIFailure          string                   `json:"ai_failure"`
 	HumanResolution    string                   `json:"human_resolution"`
+	AvoidableReplyID   string                   `json:"avoidable_reply_id,omitempty"`
 	DecisionReason     string                   `json:"decision_reason"`
 	SearchQuery        string                   `json:"search_query"`
 	ShouldRunRetrieval bool                     `json:"should_run_retrieval"`
@@ -761,6 +765,7 @@ func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context
 			"segment_resolved":               input.SegmentResolved,
 			"has_human_reply":                input.HasHumanReply,
 			"human_after_ai_at":              lastHumanReplyAfterAI(input.Messages),
+			"avoidable_reply_at":             input.avoidableReplyAt(result.AvoidableReplyID),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("marshal materialization metadata: %w", err)
@@ -795,6 +800,9 @@ func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context
 }
 
 func coverageAnalysisFailureClass(err error) string {
+	if errors.Is(err, errCoverageIncidentContext) {
+		return model.CoverageFailureCandidateQuery
+	}
 	if errors.Is(err, model.ErrPricingConfigurationMissing) || errors.Is(err, model.ErrModelUnavailableUnderPricing) ||
 		strings.Contains(strings.ToLower(err.Error()), "not configured") {
 		return model.CoverageFailureConfiguration
@@ -884,6 +892,8 @@ func BuildCoverageConversationAnalysisInputForSegment(conversation model.Support
 
 	return CoverageConversationAnalysisInput{
 		reportSender:          automatedReportSender(conversation.CustomerEmail),
+		hasLinkedTask:         conversation.LinkedTaskID != nil,
+		requestedHumanAt:      conversation.CustomerRequestedHumanAt,
 		WorkspaceID:           conversation.WorkspaceID,
 		Channel:               conversation.Channel,
 		ConversationID:        conversation.ID,
@@ -1031,19 +1041,22 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 
 	// A subject is not proof of automation. A customer can paste an error,
 	// reply to a newsletter or ask for help with a delivery failure.
-	if input.Channel != "email" || len(input.Messages) != 1 || input.HasHumanReply {
+	if input.Channel != "email" || input.HasHumanReply {
 		return CoverageLocalClassification{}, false
 	}
 	subject := strings.ToLower(strings.TrimSpace(input.Subject))
+	if unsolicitedPlacementThread(subject, input) {
+		return CoverageLocalClassification{ConversationType: "cold_outreach", ClassificationReason: "Unsolicited placement offer without a product or support request"}, true
+	}
+	if len(input.Messages) != 1 {
+		return CoverageLocalClassification{}, false
+	}
 	body := strings.ToLower(strings.TrimSpace(input.Messages[0].Content))
 	if hasMailRequest(subject, body) {
 		return CoverageLocalClassification{}, false
 	}
 	if isMachineReport(input.reportSender, subject, body) {
 		return CoverageLocalClassification{ConversationType: "transactional", ClassificationReason: "Automated email report without a support request"}, true
-	}
-	if isUnsolicitedPitch(body) {
-		return CoverageLocalClassification{ConversationType: "cold_outreach", ClassificationReason: "Unsolicited placement offer without a product or support request"}, true
 	}
 	if strings.ContainsAny(body+subject, "?？") {
 		return CoverageLocalClassification{}, false
@@ -1075,6 +1088,10 @@ func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, 
 	if s == nil || s.llmProvider == nil {
 		return nil, nil, fmt.Errorf("coverage analyzer llm provider is not configured")
 	}
+	incident, err := s.coverageIncidentContext(ctx, &input)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", errCoverageIncidentContext, err)
+	}
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal analyzer input: %w", err)
@@ -1083,6 +1100,9 @@ func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, 
 	classification := s.classifyCoverageWithJev(ctx, input.WorkspaceID, input.ConversationID, state)
 	schema, prompt := classification.constrain(coverageConversationAnalysisJSONSchema(), coverageConversationAnalysisSystemPrompt())
 	generationKey := coverageGenerationKey(ctx, input, "analyze", attempt)
+	if input.RelatedTaskCompleted {
+		generationKey = aiUsageIdempotencyKey(generationKey, "related_task_completed")
+	}
 	if classification != nil {
 		generationKey = aiUsageIdempotencyKey(generationKey, classification.assessmentID)
 	}
@@ -1115,6 +1135,10 @@ func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, 
 	result, err := decodeCoverageAnalysisResponse(resp, classification)
 	if err != nil {
 		return nil, nil, err
+	}
+	incident.excludeShippedRepair(result)
+	if !result.HasGap || input.avoidableReplyAt(result.AvoidableReplyID) == nil {
+		result.AvoidableReplyID = ""
 	}
 
 	raw, err := json.Marshal(result)
@@ -1518,7 +1542,7 @@ Use segment_id and segment boundary fields only as analysis context.
 First classify whether the conversation contains a genuine customer or prospect need. Set conversation_type=support_query for customer/prospect questions, support issues, account or billing requests, setup/troubleshooting requests, and product-evaluation questions such as pricing, migration, integration, security, or comparisons.
 
 Set is_support_query=false for newsletters, cold outreach, auto-replies, bounces, transactional notifications with no support request, spam/phishing, internal messages, and emails that are not from someone seeking help or product information. Explain the classification briefly in classification_reason.
-An automated report, unsolicited offer to sell services, or editorial placement pitch alone is not a request for support, even when someone replied. Preserve real requests to use, evaluate or troubleshoot the workspace's own services, including requests about reports or publishing.
+` + coverageOutcomeInstruction + `
 
 If is_support_query=false, set has_gap=false, should_run_retrieval=false, recommended_fixes=[], and leave gap details empty.
 
@@ -1528,6 +1552,7 @@ Visitor feedback is a satisfaction signal attached to a specific AI answer. A th
 
 Decide from the full conversation outcome, not one message. Treat human replies as the best evidence of what was missing. Use live retrieval traces to diagnose what AI actually searched and saw during the conversation.
 An appropriate handoff, required approval, or a request specifically for a human is not itself a gap. Identify the specific mistake or missing capability that a reusable correction would address. Describe the correction consistently across equivalent requests, independent of customer names, dates or ticket numbers.
+For avoidable_reply_id return the exact message id of the latest public teammate reply (sender_type=user) after AI whose work the primary correction could have safely prevented. Require concrete evidence of the missing answer or operation. Return an empty string for uncertainty, acknowledgements, explicit requests for a person, mandatory review, discretionary exceptions, approval or negotiation, or no gap. A single serious error can justify a gap even without a human reply.
 
 Do not create a gap if the AI correctly resolved the issue. Set should_run_retrieval=true only when current docs, website, or customer-facing content search can materially improve the recommendation.
 
@@ -1566,6 +1591,7 @@ func coverageConversationAnalysisJSONSchema() map[string]any {
 			"customer_need",
 			"ai_failure",
 			"human_resolution",
+			"avoidable_reply_id",
 			"decision_reason",
 			"search_query",
 			"should_run_retrieval",
@@ -1583,6 +1609,7 @@ func coverageConversationAnalysisJSONSchema() map[string]any {
 			"customer_need":         map[string]any{"type": "string"},
 			"ai_failure":            map[string]any{"type": "string"},
 			"human_resolution":      map[string]any{"type": "string"},
+			"avoidable_reply_id":    map[string]any{"type": "string"},
 			"decision_reason":       map[string]any{"type": "string"},
 			"search_query":          map[string]any{"type": "string"},
 			"should_run_retrieval":  map[string]any{"type": "boolean"},
@@ -1617,6 +1644,7 @@ func coverageFixBundleRefinementSystemPrompt() string {
 Use update_article only when a candidate help article is clearly about the same customer need but is missing, outdated, or unclear. Use update_website_page when a website/content page should answer a prospect, sales, pricing, integration, migration, security, comparison, or pre-purchase question. Use create_article or create_website_page when no candidate covers the same topic.
 
 Preserve data, action, policy, workflow, and agent-instruction recommendations from the first-pass analysis if they remain relevant. Mixed cases may produce multiple fixes, capped at 3. Mark exactly one primary fix unless two fixes are equally necessary.
+Use confirmed current behavior when a product fix superseded an earlier workaround. Do not turn temporary incident instructions into standing guidance.
 
 ` + coverageConfidenceInstruction + `
 

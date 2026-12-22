@@ -10,6 +10,7 @@ import {
 } from '@/lib/icons';
 
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { AutomationShell } from '@/components/automation/AutomationShell';
 import { QuietEmptyState, QuietPrimaryAction, QuietSearchInput, QuietTextAction } from '@/components/design-system/quiet';
 import { MarkdownContent } from '@/components/pm/CodingSession/MarkdownContent';
@@ -354,16 +355,14 @@ function CreateSkillDialog({
   return (
     <TooltipProvider>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="grid max-h-[88vh] gap-0 overflow-hidden p-0 sm:max-w-3xl">
-          <DialogHeader>
-            <div className="space-y-1.5 border-b border-border/60 px-6 py-4">
-              <DialogTitle>Create Workspace Skill</DialogTitle>
-              <DialogDescription>
-                Define a reusable behavioral instruction module for your agents.
-              </DialogDescription>
-            </div>
+        <DialogContent variant="flush" className="max-h-[88vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-3xl">
+          <DialogHeader className="px-6">
+            <DialogTitle creation className="pr-8">Create Workspace Skill</DialogTitle>
+            <DialogDescription>
+              Define a reusable behavioral instruction module for your agents.
+            </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 max-h-[calc(88vh-8.5rem)] space-y-4 overflow-y-auto px-6 py-5">
+          <div data-form-body="scroll" className="space-y-4 px-6 py-5">
             <div className="space-y-1.5">
               <RequiredFieldLabel htmlFor="skill-title" tooltip="The human-readable name shown in skill cards, pickers, and selected skill pills.">
                 Title
@@ -404,14 +403,14 @@ function CreateSkillDialog({
               />
             </div>
           </div>
-          <DialogFooter className="border-t border-border/60 px-6 py-3">
-            <DialogClose asChild>
-              <Button variant="outline" size="sm">Cancel</Button>
-            </DialogClose>
-            <Button size="sm" onClick={handleCreate} disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            className="px-6"
+            onCancel={() => onOpenChange(false)}
+            onClick={handleCreate}
+            pending={createMutation.isPending}
+          >
+            Create skill
+          </FormActions>
         </DialogContent>
       </Dialog>
     </TooltipProvider>
@@ -460,14 +459,14 @@ export function EditSkillDialog({
   return (
     <TooltipProvider>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="grid max-h-[88vh] gap-0 overflow-hidden p-0 sm:max-w-3xl">
-          <DialogHeader className="border-b border-border/60 px-6 py-4">
+        <DialogContent variant="flush" className="max-h-[88vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-3xl">
+          <DialogHeader className="px-6 pr-14 [overflow-wrap:anywhere]">
             <DialogTitle>Edit Skill: {displaySkillTitle(skill)}</DialogTitle>
             <DialogDescription>
               Key: <code className="font-mono">{skill.key}</code>
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 max-h-[calc(88vh-8.5rem)] space-y-4 overflow-y-auto px-6 py-5">
+          <div data-form-body="scroll" className="space-y-4 px-6 py-5">
             <div className="space-y-1.5">
               <RequiredFieldLabel htmlFor="edit-skill-title" tooltip="The human-readable name shown in skill cards, pickers, and selected skill pills.">
                 Title

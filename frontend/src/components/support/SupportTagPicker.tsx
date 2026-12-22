@@ -193,7 +193,7 @@ function ManageTagsDialog({
               <ArrowLeft02Icon className="h-4 w-4" />
             </button>
           ) : null}
-          <DialogTitle>{mode === 'list' ? 'Manage tags' : mode === 'create' ? 'New tag' : `Edit ${normalizedName || 'tag'}`}</DialogTitle>
+          <DialogTitle creation={mode === 'create'}>{mode === 'list' ? 'Manage tags' : mode === 'create' ? 'New tag' : `Edit ${normalizedName || 'tag'}`}</DialogTitle>
         </DialogHeader>
         {mode === 'list' ? (
           <div className="flex max-h-[520px] flex-col gap-4">

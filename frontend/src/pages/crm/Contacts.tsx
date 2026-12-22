@@ -108,10 +108,10 @@ export function ContactsPage() {
 
       <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
         <QuietSearchInput
-          containerClassName="min-w-[180px] flex-1 sm:max-w-64"
-          placeholder="Search contacts..."
+          toolbar
+          placeholder="Search contacts"
           value={searchParams.search ?? ''}
-          onChange={(event) => setParam('search', event.target.value)}
+          onValueChange={value => setParam('search', value)}
         />
         <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} />
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">

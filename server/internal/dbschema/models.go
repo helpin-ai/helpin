@@ -211,6 +211,7 @@ func AutoMigrationModels() []any {
 		&model.DocsHelpcenterArticleTranslation{},
 		&model.DocsSlugAlias{},
 		&model.DocsRedirect{},
+		&model.DocsRedirectImport{},
 		&model.DocsReviewQueue{},
 		&model.DocsArticleFeedback{},
 		&model.DocsComment{},

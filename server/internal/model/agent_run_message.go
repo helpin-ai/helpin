@@ -7,25 +7,26 @@ import (
 
 // AgentRunMessage persists the conversation history for an interactive or autonomous run.
 type AgentRunMessage struct {
-	ID               string               `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	WorkspaceID      string               `json:"workspace_id" gorm:"type:uuid;not null;index;index:idx_agent_run_messages_runtime_message_id,priority:1"`
-	RunID            string               `json:"run_id" gorm:"type:uuid;not null;index;index:idx_agent_run_messages_runtime_message_id,priority:2"`
-	DockChatID       *string              `json:"dock_chat_id,omitempty" gorm:"type:uuid"`
-	DockChatSequence *int64               `json:"dock_chat_sequence,omitempty"`
-	ClientMessageID  *string              `json:"client_message_id,omitempty" gorm:"type:uuid"`
-	DeliveryStatus   string               `json:"delivery_status" gorm:"type:text;not null;default:'sent'"`
-	ActorUserID      *string              `json:"actor_user_id,omitempty" gorm:"type:uuid;index"`
-	RuntimeMessageID string               `json:"runtime_message_id,omitempty" gorm:"index:idx_agent_run_messages_runtime_message_id,priority:3"`
-	Role             string               `json:"role" gorm:"not null"`
-	Content          string               `json:"content" gorm:"not null"`
-	MessageType      string               `json:"message_type" gorm:"not null;default:'message'"`
-	ContentBlocks    json.RawMessage      `json:"content_blocks,omitempty" gorm:"type:jsonb"`
-	TurnSegments     json.RawMessage      `json:"turn_segments,omitempty" gorm:"type:jsonb"`
-	ToolInvocations  json.RawMessage      `json:"tool_invocations,omitempty" gorm:"type:jsonb"`
-	TokenUsage       json.RawMessage      `json:"token_usage,omitempty" gorm:"type:jsonb"`
-	SequenceNo       int                  `json:"sequence_no" gorm:"not null;default:0"`
-	CreatedAt        time.Time            `json:"created_at" gorm:"autoCreateTime"`
-	DockWorkSummary  *DockChatWorkSummary `json:"dock_work_summary,omitempty" gorm:"-"`
+	ID                string               `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	WorkspaceID       string               `json:"workspace_id" gorm:"type:uuid;not null;index;index:idx_agent_run_messages_runtime_message_id,priority:1"`
+	RunID             string               `json:"run_id" gorm:"type:uuid;not null;index;index:idx_agent_run_messages_runtime_message_id,priority:2"`
+	DockChatID        *string              `json:"dock_chat_id,omitempty" gorm:"type:uuid"`
+	DockChatSequence  *int64               `json:"dock_chat_sequence,omitempty"`
+	ClientMessageID   *string              `json:"client_message_id,omitempty" gorm:"type:uuid"`
+	DeliveryStatus    string               `json:"delivery_status" gorm:"type:text;not null;default:'sent'"`
+	ActorUserID       *string              `json:"actor_user_id,omitempty" gorm:"type:uuid;index"`
+	RuntimeMessageID  string               `json:"runtime_message_id,omitempty" gorm:"index:idx_agent_run_messages_runtime_message_id,priority:3"`
+	Role              string               `json:"role" gorm:"not null"`
+	Content           string               `json:"content" gorm:"not null"`
+	MessageType       string               `json:"message_type" gorm:"not null;default:'message'"`
+	ContentBlocks     json.RawMessage      `json:"content_blocks,omitempty" gorm:"type:jsonb"`
+	TurnSegments      json.RawMessage      `json:"turn_segments,omitempty" gorm:"type:jsonb"`
+	ToolInvocations   json.RawMessage      `json:"tool_invocations,omitempty" gorm:"type:jsonb"`
+	TokenUsage        json.RawMessage      `json:"token_usage,omitempty" gorm:"type:jsonb"`
+	SequenceNo        int                  `json:"sequence_no" gorm:"not null;default:0"`
+	CreatedAt         time.Time            `json:"created_at" gorm:"autoCreateTime"`
+	DockWorkSummary   *DockChatWorkSummary `json:"dock_work_summary,omitempty" gorm:"-"`
+	PreviousRunFailed bool                 `json:"previous_run_failed,omitempty" gorm:"-"`
 }
 
 // DockChatWorkSummary is the lightweight completed-turn disclosure returned
@@ -34,6 +35,8 @@ type DockChatWorkSummary struct {
 	MessageID     string `json:"message_id"`
 	DurationMs    int64  `json:"duration_ms"`
 	ActivityCount int    `json:"activity_count"`
+	// Outcome belongs to this turn, even when a later turn resumes the run.
+	Outcome string `json:"outcome,omitempty"`
 	// SubtaskJobIDs lists runtime subtask jobs started during the turn, so
 	// their progress can be shown without loading the full work detail.
 	SubtaskJobIDs []string `json:"subtask_job_ids,omitempty"`

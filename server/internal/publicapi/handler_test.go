@@ -389,6 +389,51 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 	}
 }
 
+func TestHelpCenterRedirectRoutes(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	const path = "/help-center/redirects"
+	rec := do(handler, http.MethodGet, path+"?source=helpscout&search=guide&page=2&per_page=5", "", nil)
+	if rec.Code != http.StatusOK || backend.tool != "list_help_center_redirects" ||
+		backend.args["source"] != "helpscout" || backend.args["search"] != "guide" ||
+		backend.args["page"] != float64(2) || backend.args["per_page"] != float64(5) {
+		t.Fatalf("list: %d %s %#v", rec.Code, backend.tool, backend.args)
+	}
+	rec = do(handler, http.MethodPost, path,
+		`{"source_path":"/old","target_collection_slug":"docs"}`,
+		map[string]string{"User-Agent": "helpin-cli/1.0", "Idempotency-Key": "redirect-1"})
+	if rec.Code != http.StatusCreated || backend.tool != "create_help_center_redirect" ||
+		backend.args["source_path"] != "/old" || backend.args["target_collection_slug"] != "docs" ||
+		backend.args["idempotency_key"] != "redirect-1" || backend.requestSource.RequestClient != "CLI" ||
+		backend.requestSource.AccessRoute != model.MCPRouteREST {
+		t.Fatalf("create: %d %s %#v %#v", rec.Code, backend.tool, backend.args, backend.requestSource)
+	}
+}
+
+func TestHelpCenterRedirectMigrationRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, body, name string
+		write                    bool
+	}{
+		{"GET", "/targets?search=docs", "", "list_help_center_redirect_targets", false},
+		{"PATCH", "/rule", `{"target_article_public_id":"deadbeef"}`, "update_help_center_redirect", true},
+		{"POST", "/preview", `{"csv":"source_path,target_path\n/a,/c/b"}`, "preview_help_center_redirect_import", false},
+		{"POST", "/imports", `{"csv":"source_path,target_path\n/a,/c/b","token":"preview","selected_rows":[1]}`, "apply_help_center_redirect_import", true},
+		{"GET", "/imports", "", "list_help_center_redirect_imports", false},
+		{"GET", "/imports/batch", "", "get_help_center_redirect_backup", false},
+		{"POST", "/imports/batch/restore", "", "restore_help_center_redirect_import", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			rec := do(newTestHandler(t, backend, nil), tc.method, "/help-center/redirects"+tc.path, tc.body, nil)
+			_, hasKey := backend.args["idempotency_key"]
+			if rec.Code < 200 || rec.Code >= 300 || backend.tool != tc.name || hasKey != tc.write {
+				t.Fatalf("%d %s %#v", rec.Code, backend.tool, backend.args)
+			}
+		})
+	}
+}
+
 func TestCommittedSpecIsCurrent(t *testing.T) {
 	generated, err := BuildSpecJSON("")
 	if err != nil {

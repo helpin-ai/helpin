@@ -252,7 +252,7 @@ export function ExternalMCPConnectDialog({
         onEscapeKeyDown={(event) => { if (isSubmitting) event.preventDefault(); }}
         onPointerDownOutside={(event) => { if (isSubmitting) event.preventDefault(); }}
       >
-        <DialogHeader className="relative shrink-0 gap-0 border-b px-6 pb-5 pt-6 text-left">
+        <DialogHeader className="relative gap-0 px-6 text-left">
           {step === 'configure' ? (
             <Button
               type="button"
@@ -295,7 +295,7 @@ export function ExternalMCPConnectDialog({
           </div>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div data-form-body="scroll" className="flex-1">
           {step === 'pick' ? (
             <PickSource sources={sources} onSelect={selectSource} />
           ) : null}

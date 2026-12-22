@@ -76,6 +76,68 @@ func setupDocsRedirectTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestDocsRedirectRepository_ListBySource(t *testing.T) {
+	db := setupDocsRedirectTestDB(t)
+	repo := NewDocsRedirectRepository(db)
+	for i, row := range []struct{ workspace, kind, system string }{
+		{"ws", "imported", "helpscout"},
+		{"ws", "imported", "helpscout_public"},
+		{"ws", "imported", "csv"},
+		{"ws", "manual", "mcp"},
+		{"ws", "manual", ""},
+		{"ws", "manual", "manual"},
+		{"ws", "auto_article_move", ""},
+		{"ws", "auto_collection_rename", ""},
+		{"ws", "slug_change", ""},
+		{"other", "imported", "helpscout"},
+	} {
+		redirect := model.DocsRedirect{
+			ID: fmt.Sprint(i), WorkspaceID: row.workspace, Type: row.kind,
+			SourcePath: fmt.Sprintf("/old-%d", i), TargetCollectionSlug: "guides",
+			CreatedAt: time.Unix(100, 0),
+		}
+		if row.system != "" {
+			redirect.SourceSystem = &row.system
+		}
+		if err := db.Create(&redirect).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		filter model.DocsRedirectFilter
+		total  int64
+		ids    string
+	}{
+		{model.DocsRedirectFilter{Source: "helpscout", Page: 2, PerPage: 1}, 2, "0"},
+		{model.DocsRedirectFilter{Source: "HelpScout", Search: "OLD-1"}, 1, "1"},
+		{model.DocsRedirectFilter{Source: "imported"}, 3, "210"},
+		{model.DocsRedirectFilter{Source: "csv"}, 1, "2"},
+		{model.DocsRedirectFilter{Source: "mcp"}, 1, "3"},
+		{model.DocsRedirectFilter{Source: "legacy"}, 1, "4"},
+		{model.DocsRedirectFilter{Source: "manual"}, 1, "5"},
+		{model.DocsRedirectFilter{Source: "auto_article_move"}, 1, "6"},
+		{model.DocsRedirectFilter{Source: "auto_collection_rename"}, 1, "7"},
+		{model.DocsRedirectFilter{Source: "slug_change"}, 1, "8"},
+		{model.DocsRedirectFilter{Type: "manual"}, 3, "543"},
+		{model.DocsRedirectFilter{Type: "manual", Source: "helpscout"}, 0, ""},
+		{model.DocsRedirectFilter{Source: "unknown"}, 0, ""},
+	} {
+		t.Run(tt.filter.Source+"_"+tt.filter.Type, func(t *testing.T) {
+			items, total, err := repo.List(context.Background(), "ws", tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids string
+			for _, item := range items {
+				ids += item.ID
+			}
+			if total != tt.total || ids != tt.ids {
+				t.Errorf("got %d %q, want %d %q", total, ids, tt.total, tt.ids)
+			}
+		})
+	}
+}
+
 func TestDocsRedirectRepository_ListNormalizesMalformedStoredPaths(t *testing.T) {
 	db := setupDocsRedirectTestDB(t)
 	repo := NewDocsRedirectRepository(db)

@@ -221,6 +221,9 @@ func (h *SupportInboxHandler) SendConversationTranscript(w http.ResponseWriter, 
 	}
 	resp, err := h.supportService.SendSupportConversationTranscript(r.Context(), workspaceID, conversationID, req.Email, middleware.GetUserID(r.Context()))
 	if err != nil {
+		if writeDeliveryConflict(w, err) {
+			return
+		}
 		status := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "required") || strings.Contains(err.Error(), "invalid email") {
 			status = http.StatusBadRequest

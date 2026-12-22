@@ -23,6 +23,16 @@ type pmCommandTestEnv struct {
 
 func newPMCommandTestEnv(t *testing.T) *pmCommandTestEnv {
 	t.Helper()
+	return newPMCommandTestEnvWithTeams(t, "team-a", "team-b")
+}
+
+const (
+	createTeamA = "00000000-0000-4000-8000-000000000101"
+	createTeamB = "00000000-0000-4000-8000-000000000102"
+)
+
+func newPMCommandTestEnvWithTeams(t *testing.T, teamA, teamB string) *pmCommandTestEnv {
+	t.Helper()
 	db := newTestDB(t)
 	now := time.Now().UTC()
 	seedUser(t, db, "actor-1", "actor@example.com", "Actor", "hash")
@@ -35,23 +45,23 @@ func newPMCommandTestEnv(t *testing.T) *pmCommandTestEnv {
 	seedWorkspaceMember(t, db, "member-inactive", "ws-1", "inactive-user", "inactive@example.com", "Inactive User", model.RoleMember)
 	mustExec(t, db, `UPDATE workspace_members SET status = ? WHERE id = ?`, model.WorkspaceMemberStatusInactive, "member-inactive")
 	for _, team := range []struct{ id, workspaceID, name string }{
-		{"team-a", "ws-1", "Alpha"}, {"team-b", "ws-1", "Beta"}, {"team-other", "ws-2", "Other"},
+		{teamA, "ws-1", "Alpha"}, {teamB, "ws-1", "Beta"}, {"team-other", "ws-2", "Other"},
 	} {
 		mustExec(t, db, `INSERT INTO workspace_teams (id, workspace_id, name, team_type, default_task_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, team.id, team.workspaceID, team.name, "engineering", "feature", now, now)
 	}
-	mustExec(t, db, `INSERT INTO team_workspace_memberships (id, team_id, workspace_member_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, "tm-1", "team-a", "member-1", "owner", now, now)
-	mustExec(t, db, `INSERT INTO team_workspace_memberships (id, team_id, workspace_member_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, "tm-2", "team-a", "member-2", "member", now, now)
+	mustExec(t, db, `INSERT INTO team_workspace_memberships (id, team_id, workspace_member_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, "tm-1", teamA, "member-1", "owner", now, now)
+	mustExec(t, db, `INSERT INTO team_workspace_memberships (id, team_id, workspace_member_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`, "tm-2", teamA, "member-2", "member", now, now)
 
 	for _, wf := range []struct{ id, workspaceID, teamID, stateID string }{
-		{"wf-a", "ws-1", "team-a", "state-a"}, {"wf-b", "ws-1", "team-b", "state-b"}, {"wf-other", "ws-2", "team-other", "state-other"},
+		{"wf-a", "ws-1", teamA, "state-a"}, {"wf-b", "ws-1", teamB, "state-b"}, {"wf-other", "ws-2", "team-other", "state-other"},
 	} {
 		mustExec(t, db, `INSERT INTO pm_workflows (id, workspace_id, name, team_id, default_state_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, wf.id, wf.workspaceID, wf.id, wf.teamID, wf.stateID, now, now)
 		mustExec(t, db, `INSERT INTO pm_workflow_states (id, workflow_id, name, state_type, position, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, wf.stateID, wf.id, "Todo", model.PMStateTypeUnstarted, 0, true, now, now)
 	}
-	mustExec(t, db, `INSERT INTO pm_epics (id, workspace_id, name, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "epic-a", "ws-1", "Epic A", "team-a", false, now, now)
-	mustExec(t, db, `INSERT INTO pm_epics (id, workspace_id, name, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "epic-b", "ws-1", "Epic B", "team-b", false, now, now)
-	mustExec(t, db, `INSERT INTO pm_sprints (id, workspace_id, name, start_date, end_date, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "sprint-a", "ws-1", "Sprint A", now, now.AddDate(0, 0, 14), "team-a", false, now, now)
-	mustExec(t, db, `INSERT INTO pm_sprints (id, workspace_id, name, start_date, end_date, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "sprint-b", "ws-1", "Sprint B", now, now.AddDate(0, 0, 14), "team-b", false, now, now)
+	mustExec(t, db, `INSERT INTO pm_epics (id, workspace_id, name, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "epic-a", "ws-1", "Epic A", teamA, false, now, now)
+	mustExec(t, db, `INSERT INTO pm_epics (id, workspace_id, name, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "epic-b", "ws-1", "Epic B", teamB, false, now, now)
+	mustExec(t, db, `INSERT INTO pm_sprints (id, workspace_id, name, start_date, end_date, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "sprint-a", "ws-1", "Sprint A", now, now.AddDate(0, 0, 14), teamA, false, now, now)
+	mustExec(t, db, `INSERT INTO pm_sprints (id, workspace_id, name, start_date, end_date, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "sprint-b", "ws-1", "Sprint B", now, now.AddDate(0, 0, 14), teamB, false, now, now)
 	mustExec(t, db, `INSERT INTO pm_sprints (id, workspace_id, name, start_date, end_date, team_id, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "sprint-other", "ws-2", "Sprint Other", now, now.AddDate(0, 0, 14), "team-other", false, now, now)
 
 	labels := []struct {
@@ -59,9 +69,9 @@ func newPMCommandTestEnv(t *testing.T) *pmCommandTestEnv {
 		archived                      bool
 	}{
 		{"label-shared", "ws-1", "", "Shared", false},
-		{"label-a", "ws-1", "team-a", "Alpha", false},
-		{"label-b", "ws-1", "team-b", "Beta", false},
-		{"label-archived", "ws-1", "team-a", "Archived", true},
+		{"label-a", "ws-1", teamA, "Alpha", false},
+		{"label-b", "ws-1", teamB, "Beta", false},
+		{"label-archived", "ws-1", teamA, "Archived", true},
 	}
 	for _, label := range labels {
 		var teamID any
@@ -264,9 +274,9 @@ func TestPMCommandListTasksFilters(t *testing.T) {
 }
 
 func TestPMCommandCreateTask(t *testing.T) {
-	env := newPMCommandTestEnv(t)
+	env := newPMCommandTestEnvWithTeams(t, createTeamA, createTeamB)
 	out, err := env.service.Execute(context.Background(), env.meta("sprint", "sprint-a"), "pm.create_task", json.RawMessage(`{
-		"name":"Sprint-scoped task","team_id":"team-a","task_type":"bug","severity":"major","blocked":true,"blocker":"Awaiting API","checklist_items":[{"text":"Verify rollout","due_date":"2026-08-30"}]
+		"name":"Sprint-scoped task","team_id":"`+createTeamA+`","task_type":"bug","severity":"major","blocked":true,"blocker":"Awaiting API","checklist_items":[{"text":"Verify rollout","due_date":"2026-08-30"}]
 	}`))
 	if err != nil {
 		t.Fatalf("create task: %v", err)
@@ -296,18 +306,18 @@ func TestPMCommandCreateTask(t *testing.T) {
 		t.Fatalf("created task checklist due date = %#v, %v", checklist.DueDate, err)
 	}
 
-	if _, err := env.service.Execute(context.Background(), env.meta("sprint", "sprint-a"), "pm.create_task", json.RawMessage(`{"name":"Conflict","team_id":"team-b","sprint_id":"sprint-b"}`)); err == nil || !strings.Contains(err.Error(), "target") {
+	if _, err := env.service.Execute(context.Background(), env.meta("sprint", "sprint-a"), "pm.create_task", json.RawMessage(`{"name":"Conflict","team_id":"`+createTeamB+`","sprint_id":"00000000-0000-4000-8000-000000000103"}`)); err == nil || !strings.Contains(err.Error(), "target") {
 		t.Fatalf("expected sprint target conflict, got %v", err)
 	}
-	if _, err := env.service.Execute(context.Background(), env.meta("sprint", "sprint-a"), "pm.create_task", json.RawMessage(`{"name":"Mismatch","team_id":"team-b"}`)); err == nil {
+	if _, err := env.service.Execute(context.Background(), env.meta("sprint", "sprint-a"), "pm.create_task", json.RawMessage(`{"name":"Mismatch","team_id":"`+createTeamB+`"}`)); err == nil {
 		t.Fatal("expected sprint/team mismatch")
 	}
-	if _, err := env.service.Execute(context.Background(), env.meta("epic", "epic-a"), "pm.create_task", json.RawMessage(`{"name":"Conflict","team_id":"team-b","epic_id":"epic-b"}`)); err == nil || !strings.Contains(err.Error(), "target") {
+	if _, err := env.service.Execute(context.Background(), env.meta("epic", "epic-a"), "pm.create_task", json.RawMessage(`{"name":"Conflict","team_id":"`+createTeamB+`","epic_id":"00000000-0000-4000-8000-000000000104"}`)); err == nil || !strings.Contains(err.Error(), "target") {
 		t.Fatalf("expected epic target conflict, got %v", err)
 	}
-	memberCtx := authorization.WithActor(context.Background(), &authorization.Actor{UserID: env.actorID, WorkspaceID: env.workspaceID, Role: model.RoleMember, TeamMemberships: []authorization.TeamRole{{TeamID: "team-a", Role: "member"}}})
-	memberMeta := model.InternalCommandContext{WorkspaceID: env.workspaceID, ActorID: env.actorID, ActorRole: model.RoleMember, ActorTeamIDs: []string{"team-a"}, TargetType: "workspace", TargetID: env.workspaceID}
-	if _, err := env.service.Execute(memberCtx, memberMeta, "pm.create_task", json.RawMessage(`{"name":"Other team","team_id":"team-b"}`)); err == nil {
+	memberCtx := authorization.WithActor(context.Background(), &authorization.Actor{UserID: env.actorID, WorkspaceID: env.workspaceID, Role: model.RoleMember, TeamMemberships: []authorization.TeamRole{{TeamID: createTeamA, Role: "member"}}})
+	memberMeta := model.InternalCommandContext{WorkspaceID: env.workspaceID, ActorID: env.actorID, ActorRole: model.RoleMember, ActorTeamIDs: []string{createTeamA}, TargetType: "workspace", TargetID: env.workspaceID}
+	if _, err := env.service.Execute(memberCtx, memberMeta, "pm.create_task", json.RawMessage(`{"name":"Other team","team_id":"`+createTeamB+`"}`)); err == nil {
 		t.Fatal("expected team-scoped actor create rejection")
 	}
 }

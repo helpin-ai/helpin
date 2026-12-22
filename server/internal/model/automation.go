@@ -188,6 +188,9 @@ type AutomationTriggerExecutionListItem struct {
 	RunStatus             string     `json:"run_status,omitempty"`
 	PauseReason           string     `json:"pause_reason,omitempty"`
 	RunCreatedAt          *time.Time `json:"run_created_at,omitempty"`
+	WaitingSince          *time.Time `json:"waiting_since,omitempty"`
+	ManualResume          string     `json:"manual_resume,omitempty"`
+	Outcome               string     `json:"outcome,omitempty"`
 	PullRequestNumber     int        `json:"pull_request_number,omitempty"`
 	ExecutionID           string     `json:"execution_id"`
 	AgentID               string     `json:"agent_id"`

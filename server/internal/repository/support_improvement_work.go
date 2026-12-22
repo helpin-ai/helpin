@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -93,16 +94,8 @@ type ImprovementTask struct {
 	Archived     bool
 }
 
-// Include accessible conversations beyond the latest 50 evidence excerpts.
 // Either association direction may also duplicate the original linked_task_id.
-func (r *SupportCoverageRepository) ImprovementTaskLinks(ctx context.Context, actor authorization.Actor, gap string) (map[string][]string, error) {
-	links := make(map[string][]string)
-	ws := actor.WorkspaceID
-	threads := readableImprovementConversations(r.db.WithContext(ctx), actor).
-		Select("c.id, c.linked_task_id").
-		Where("c.id IN (SELECT e.conversation_id FROM support_gap_evidence e WHERE e.workspace_id = ? AND e.gap_id = ?)", ws, gap)
-	var rows []struct{ TaskID, ConversationID string }
-	err := r.db.WithContext(ctx).Raw(`
+const improvementTaskLinksSQL = `
 		WITH threads AS (?)
 		SELECT linked_task_id AS task_id, id AS conversation_id FROM threads WHERE linked_task_id IS NOT NULL
 		UNION
@@ -110,8 +103,30 @@ func (r *SupportCoverageRepository) ImprovementTaskLinks(ctx context.Context, ac
 		WHERE a.workspace_id = ? AND a.from_object_type = 'support_conversation' AND a.to_object_type = 'task'
 		UNION
 		SELECT a.from_object_id, t.id FROM threads t JOIN crm_associations a ON a.to_object_id = t.id
-		WHERE a.workspace_id = ? AND a.to_object_type = 'support_conversation' AND a.from_object_type = 'task'
-		ORDER BY 1, 2`, threads, ws, ws).Scan(&rows).Error
+		WHERE a.workspace_id = ? AND a.to_object_type = 'support_conversation' AND a.from_object_type = 'task'`
+
+// CompletedCoverageTaskNames is only for matching incident evidence locally.
+// Never expose private task details to the analyzer, its output or the queue.
+func (r *SupportCoverageRepository) CompletedCoverageTaskNames(ctx context.Context, ws, conversation string, after time.Time) ([]string, error) {
+	db := r.db.WithContext(ctx)
+	thread := db.Table("support_conversations").Select("id, linked_task_id").
+		Where("workspace_id=? AND id=?", ws, conversation)
+	var names []string
+	err := db.Raw(`SELECT t.name FROM pm_tasks t JOIN (`+improvementTaskLinksSQL+`) links ON links.task_id=t.id
+		WHERE t.workspace_id=? AND t.completed AND t.completed_at > ?
+		ORDER BY t.completed_at DESC, t.id LIMIT 12`, thread, ws, ws, ws, after).Scan(&names).Error
+	return names, err
+}
+
+// Include accessible conversations beyond the latest 50 evidence excerpts.
+func (r *SupportCoverageRepository) ImprovementTaskLinks(ctx context.Context, actor authorization.Actor, gap string) (map[string][]string, error) {
+	links := make(map[string][]string)
+	ws := actor.WorkspaceID
+	threads := readableImprovementConversations(r.db.WithContext(ctx), actor).
+		Select("c.id, c.linked_task_id").
+		Where("c.id IN (SELECT e.conversation_id FROM support_gap_evidence e WHERE e.workspace_id = ? AND e.gap_id = ?)", ws, gap)
+	var rows []struct{ TaskID, ConversationID string }
+	err := r.db.WithContext(ctx).Raw(improvementTaskLinksSQL+" ORDER BY 1, 2", threads, ws, ws).Scan(&rows).Error
 	for _, row := range rows {
 		links[row.TaskID] = append(links[row.TaskID], row.ConversationID)
 	}

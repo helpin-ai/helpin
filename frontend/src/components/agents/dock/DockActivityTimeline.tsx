@@ -10,7 +10,7 @@ import { describeToolCall } from '@/components/pm/CodingSession/toolCallPresenta
 import { formatCodingSessionElapsed } from '@/components/pm/CodingSession/codingSessionPresentation';
 import type { AgentRunPauseReason, CodingSessionActor, CodingSessionLiveToolCall, CodingSessionTranscriptMessage } from '@/lib/pmTypes';
 import { DockDecisionRow } from './DockDecisionRow';
-import type { DockWorkingGroupEntry } from './dockWorkingGroups';
+import { hasUnresolvedToolFailure, type DockWorkingGroupEntry } from './dockWorkingGroups';
 import type { AgentLiveProgress } from './agentProgress';
 import styles from './DockActivityTimeline.module.css';
 import { useBrowserOnline } from '@/hooks/useBrowserOnline';
@@ -99,7 +99,7 @@ export function DockActivityTimeline({ group, runStatus, pauseReason, resolveAct
   const waiting = delegated?.tone === 'waiting';
   const online = useBrowserOnline();
   const offline = group.active && !online;
-  const failed = group.segments.some(segment => segment.kind === 'tool' && segment.toolCall.status === 'failed');
+  const failed = !!group.blocked || hasUnresolvedToolFailure(group.segments);
   const [expanded, setExpanded] = useState(group.active || failed);
   const [wasActive, setWasActive] = useState(group.active);
   const [manuallyToggled, setManuallyToggled] = useState(false);
@@ -131,7 +131,7 @@ export function DockActivityTimeline({ group, runStatus, pauseReason, resolveAct
   const toolStarts = group.segments.flatMap(segment => segment.kind === 'tool' && segment.toolCall.started_at ? [Date.parse(segment.toolCall.started_at)] : []).filter(Number.isFinite);
   const startedAt = group.startedAt ?? (toolStarts.length ? Math.min(...toolStarts) : undefined);
   const duration = group.durationMs ?? (group.active && startedAt !== undefined ? Math.max(0, now - startedAt) : undefined);
-  const label = offline ? 'Offline — live updates paused' : delegated ? delegated.label : failed ? 'Some steps failed'
+  const label = offline ? 'Offline — live updates paused' : delegated ? delegated.label : group.blocked ? 'Couldn’t finish' : failed ? 'Some steps failed'
     : group.active ? 'Working…'
     : group.completed || group.durationMs !== undefined ? 'Work completed'
     : runStatus === 'cancelled' ? 'Stopped'

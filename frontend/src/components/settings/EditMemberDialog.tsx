@@ -102,11 +102,11 @@ export function EditMemberDialog({ workspaceId, member, teams, initialTeamIds, g
       <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden p-0 sm:max-w-xl" onInteractOutside={event => event.preventDefault()}>
           <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-            <DialogHeader className="shrink-0 px-6 pb-4 pt-6">
+            <DialogHeader className="px-6 pr-14">
               <DialogTitle>Edit member</DialogTitle>
               <DialogDescription>Manage this member’s role and access to your workspace.</DialogDescription>
             </DialogHeader>
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-6">
+            <div data-form-body="scroll" className="flex-1 space-y-6 px-6 pb-6 pt-5">
             <div className="flex items-center gap-3 rounded-xl bg-muted/40 p-3">
               <UserAvatar name={member.full_name || member.email} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode} avatarBackgroundColor={member.avatar_background_color} className="h-10 w-10" />
               <div className="min-w-0">

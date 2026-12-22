@@ -5165,6 +5165,872 @@
         "x-helpin-toolset": "pm"
       }
     },
+    "/help-center/redirects": {
+      "get": {
+        "description": "List Help Center redirects by old path or creation source.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "listHelpCenterRedirects",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by manual, legacy (manual with unknown channel), mcp, cli, api, auto_article_move, auto_collection_rename, slug_change, imported (all imports), or a provider such as helpscout.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "published",
+                "missing"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List Help Center redirects",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "list_help_center_redirects",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      },
+      "post": {
+        "description": "Redirect an old path. Use exactly one destination: target_article_public_id, target_collection_public_id, target_path or unambiguous collection/article slugs. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "createHelpCenterRedirect",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "source_path": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target_article_public_id": {
+                    "pattern": "^[0-9a-fA-F]{8}$",
+                    "type": "string"
+                  },
+                  "target_article_slug": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "target_collection_public_id": {
+                    "pattern": "^[0-9a-fA-F]{8}$",
+                    "type": "string"
+                  },
+                  "target_collection_slug": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target_path": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source_path"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Create a Help Center redirect",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "create_help_center_redirect",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/imports": {
+      "get": {
+        "description": "List workspace redirect backups and restore status.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "listHelpCenterRedirectImports",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List redirect import backups",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "list_help_center_redirect_imports",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      },
+      "post": {
+        "description": "Apply the exact reviewed CSV with its preview token. Back up changes atomically. Omit selected_rows to include all rows. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "applyHelpCenterRedirectImport",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csv": {
+                    "description": "UTF-8 CSV with header source_path,target_path and up to 2000 rows.",
+                    "maxLength": 1048576,
+                    "type": "string"
+                  },
+                  "filename": {
+                    "maxLength": 255,
+                    "type": "string"
+                  },
+                  "selected_rows": {
+                    "description": "One-based data row numbers from the preview.",
+                    "items": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "maxItems": 2000,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "token": {
+                    "maxLength": 64,
+                    "minLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "csv",
+                  "token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Apply a reviewed redirect CSV and create a backup",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "apply_help_center_redirect_import",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/imports/{import_id}": {
+      "get": {
+        "description": "Review an import's before and after rules and restore conflicts.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "getHelpCenterRedirectBackup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Inspect changes and restore conflicts",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "get_help_center_redirect_backup",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/imports/{import_id}/restore": {
+      "post": {
+        "description": "Restore updated rules and remove created rules. Stops if a rule changed after the import. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "restoreHelpCenterRedirectImport",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Restore a redirect import from its backup",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "restore_help_center_redirect_import",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/preview": {
+      "post": {
+        "description": "Validate a CSV without writing. Review blocked rows, destination IDs and existing rules before applying.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "previewHelpCenterRedirectImport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csv": {
+                    "description": "UTF-8 CSV with header source_path,target_path and up to 2000 rows.",
+                    "maxLength": 1048576,
+                    "type": "string"
+                  },
+                  "page": {
+                    "default": 1,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "per_page": {
+                    "default": 25,
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "csv"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Preview a redirect CSV without writing",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "preview_help_center_redirect_import",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/targets": {
+      "get": {
+        "description": "Find public articles and collections by title, space, path or public ID.\n\n**Required scope:** `helpin.docs.read`.",
+        "operationId": "listHelpCenterRedirectTargets",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "List published redirect destinations",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "list_help_center_redirect_targets",
+        "x-helpin-scope": "helpin.docs.read",
+        "x-helpin-toolset": "docs"
+      }
+    },
+    "/help-center/redirects/{redirect_id}": {
+      "patch": {
+        "description": "Edit the source path or destination. Use exactly one destination: target_article_public_id, target_collection_public_id, target_path or unambiguous collection/article slugs. Changes public output.\n\n**Required scope:** `helpin.docs.publish`. Write operations are unavailable to read-only tokens.",
+        "operationId": "updateHelpCenterRedirect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "redirect_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "source_path": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target_article_public_id": {
+                    "pattern": "^[0-9a-fA-F]{8}$",
+                    "type": "string"
+                  },
+                  "target_article_slug": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "target_collection_public_id": {
+                    "pattern": "^[0-9a-fA-F]{8}$",
+                    "type": "string"
+                  },
+                  "target_collection_slug": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target_path": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "description": "The result. Its shape depends on the resource; fields match what the Helpin app shows."
+                    },
+                    "links": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Deep links into the Helpin app.",
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "A short human-readable description of the outcome.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "Update a Help Center redirect",
+        "tags": [
+          "Docs"
+        ],
+        "x-helpin-mcp-tool": "update_help_center_redirect",
+        "x-helpin-scope": "helpin.docs.publish",
+        "x-helpin-toolset": "docs"
+      }
+    },
     "/labels": {
       "get": {
         "description": "List non-archived workspace and team labels that are compatible with the current actor's PM scope.\n\n**Required scope:** `helpin.pm.read`.",
@@ -9117,7 +9983,7 @@
         "x-helpin-toolset": "pm"
       },
       "post": {
-        "description": "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
+        "description": "Create one task for a team. Only name and team_id are required. Use the team's default workflow and stage unless specified. Omit unused IDs or pass null. Never invent IDs or use placeholder strings. With support_conversation_id, use only for the first task. Check list_support_conversation_tasks for existing work.\n\n**Required scope:** `helpin.pm.write`. Write operations are unavailable to read-only tokens.",
         "operationId": "createTask",
         "parameters": [
           {
@@ -9144,9 +10010,13 @@
                       "additionalProperties": false,
                       "properties": {
                         "assignee_id": {
-                          "description": "Optional workspace user ID assigned to the checklist item.",
+                          "description": "Optional workspace user ID assigned to the checklist item. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                          "format": "uuid",
                           "minLength": 1,
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "due_date": {
                           "description": "Optional checklist item due date. Use YYYY-MM-DD.",
@@ -9178,9 +10048,13 @@
                     "type": "string"
                   },
                   "epic_id": {
-                    "description": "Optional epic ID to link the task to. Omit this field when no epic is configured; do not send an empty string.",
+                    "description": "Epic UUID to link to this task. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "estimate": {
                     "description": "Optional estimate value",
@@ -9189,6 +10063,7 @@
                   "label_ids": {
                     "description": "Optional label IDs to attach to the task",
                     "items": {
+                      "format": "uuid",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -9203,6 +10078,7 @@
                   "owner_member_ids": {
                     "description": "Optional workspace member IDs to assign as owners",
                     "items": {
+                      "format": "uuid",
                       "minLength": 1,
                       "type": "string"
                     },
@@ -9231,19 +10107,31 @@
                     "type": "string"
                   },
                   "sprint_id": {
-                    "description": "Optional sprint ID to link the task to. Omit this field when no sprint is configured; do not send an empty string.",
+                    "description": "Sprint UUID to link to this task. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "state_id": {
-                    "description": "Optional workflow state ID override. Omit this field to use the workflow default state; do not send an empty string.",
+                    "description": "State UUID to override the workflow default. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "support_conversation_id": {
-                    "description": "Support conversation the task comes from. Pass it whenever you create a task for a support conversation: the task is linked to it, gets its contact and company links, and the conversation shows it was created. Do not call link_support_conversation_task afterwards.",
+                    "description": "Only for a task from a Support inbox conversation. Pass that conversation's UUID to link the task, copy contact and company links and record the creation in the thread. Do not call link_support_conversation_task afterwards. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "task_type": {
                     "description": "Optional task type.",
@@ -9255,14 +10143,19 @@
                     "type": "string"
                   },
                   "team_id": {
-                    "description": "Team ID that owns the task",
+                    "description": "Team UUID that owns the task",
+                    "format": "uuid",
                     "minLength": 1,
                     "type": "string"
                   },
                   "workflow_id": {
-                    "description": "Optional workflow ID override. Omit this field to use the resolved team workflow; do not send an empty string.",
+                    "description": "Workflow UUID to override the team default. Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+                    "format": "uuid",
                     "minLength": 1,
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [

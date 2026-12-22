@@ -290,6 +290,9 @@ func (s *DocsImportService) executeNextraImport(ctx context.Context, jobID, work
 // executeNextraImportPlan creates spaces, collections, articles,
 // uploads assets, and creates redirects from a normalised ImportPlan.
 func (s *DocsImportService) executeNextraImportPlan(ctx context.Context, jobID, workspaceID, userID string, config model.DocsImportJobConfig, plan *docsimport.ImportPlan, archive *docsimport.NextraArchive) error {
+	if s.helpcenterSvc != nil {
+		defer s.helpcenterSvc.InvalidateHelpcenterCacheForWorkspace(context.WithoutCancel(ctx), workspaceID)
+	}
 	summary := model.ImportSummary{SourceSystem: "nextra"}
 	var failures []model.ImportFailure
 	completed := 0

@@ -35,10 +35,10 @@ import {
 } from '@/lib/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -609,7 +609,7 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
     <Dialog open={open} onOpenChange={(next) => { if (!createConversation.isPending) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>New conversation</DialogTitle>
+          <DialogTitle creation>New conversation</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5">
@@ -884,12 +884,15 @@ export function NewConversationDialog({ workspaceId, workspaceSlug, open, onOpen
             </div>
           </div>
         </div>
-        <DialogFooter className="border-t pt-4">
-          <Button disabled={!canSend || createConversation.isPending} onClick={handleSend}>
-            {createConversation.isPending ? <Loading01Icon className="h-3.5 w-3.5 animate-spin" /> : null}
-            Send
-          </Button>
-        </DialogFooter>
+        <FormActions
+          pending={createConversation.isPending}
+          pendingLabel="Sending…"
+          spinnerOnly
+          disabled={!canSend}
+          onClick={handleSend}
+        >
+          Send
+        </FormActions>
       </DialogContent>
     </Dialog>
   );

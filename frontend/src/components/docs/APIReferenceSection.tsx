@@ -113,13 +113,13 @@ function APIReferenceDialog({
       <DialogContent className="sm:max-w-lg">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEditing ? 'Edit API reference' : 'Add API reference'}</DialogTitle>
+            <DialogTitle creation={!isEditing}>{isEditing ? 'Edit API reference' : 'Add API reference'}</DialogTitle>
             <DialogDescription>
               Import an OpenAPI 3.0 or 3.1 document. Helpin validates and saves a managed draft before anything is published.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-5">
+          <div data-form-body="inline" className="grid gap-4 pb-5">
             <div className="grid gap-2">
               <Label htmlFor="api-reference-name">Name</Label>
               <Input

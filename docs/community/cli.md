@@ -87,6 +87,8 @@ Body edits update the draft. A version conflict returns HTTP 409 and applies non
 | Edit draft body, title, excerpt or tags | `docs edit` or `docs metadata` with `--file` | `helpin.docs.write` and `docs.edit` |
 | Change public social preview metadata | `docs social-preview` with `--file` | `helpin.docs.publish` and `docs.edit` |
 | Make the current draft live | `docs publish` | `helpin.docs.publish` and `docs.publish` |
+| List redirects, targets and import history, preview a CSV or read a backup | `docs redirects list`, `targets`, `history`, `preview`, `backup` | `helpin.docs.read` and `docs.admin` |
+| Change redirects, apply a CSV or restore a backup | `docs redirects create`, `update`, `apply`, `restore` | `helpin.docs.publish` and `docs.admin` |
 
 For document metadata, send only the fields you want to change. Use `"excerpt": null` to clear the excerpt or `"tags": []` to clear all tags. Social previews support `og_title`, `og_description`, `og_image_url` (HTTPS), and `og_image_alt`. Use `null` to clear a preview field. Preview changes affect public output immediately.
 
@@ -94,6 +96,60 @@ For document metadata, send only the fields you want to change. Use `"excerpt": 
 echo '{"excerpt":"Updated return window"}' | helpin docs metadata "$document_id" --file -
 helpin docs publish "$document_id"
 ```
+
+### Review and create Help Center redirects
+
+Redirects belong to the connected workspace. Use `--source` to filter by the original creation channel or provider. Search matches the old path. The API filters before pagination.
+
+```sh
+helpin docs redirects list --source helpscout --search /article/ --page 1 --per-page 50
+helpin docs redirects list --source cli
+```
+
+Find a published page in the right space before creating or editing a redirect. Pass one of `target_article_public_id`, `target_collection_public_id` or `target_path`. A path can include a locale. Legacy `target_collection_slug` and optional `target_article_slug` also work if they match exactly one published page. Helpin rejects ambiguous or missing destinations and redirect loops.
+
+```sh
+helpin docs redirects targets --search "getting started"
+helpin docs redirects list --status missing
+echo '{"source_path":"/old-guide","target_article_public_id":"a1b2c3d4"}' |
+  helpin docs redirects create --file - --idempotency-key move-old-guide-1
+echo '{"target_collection_public_id":"1234abcd"}' |
+  helpin docs redirects update --id "$REDIRECT_ID" --file - --idempotency-key move-old-guide-2
+```
+
+Writes affect public routing immediately. Use the actual public IDs from `targets` and reuse an idempotency key only to retry the same request. The [MCP guide](../public-mcp-server.md#78-help-center-operations) lists the available source filters.
+
+### Review a CSV and restore an import
+
+Use a UTF-8 CSV with a header and up to 2,000 data rows. Keep the encoded API request within 1 MiB. Use local paths or URLs on the configured Help Center. Exclude query strings and fragments.
+
+```csv
+source_path,target_path
+/article/123-old-guide,/articles/getting-started-a1b2c3d4
+/old-category,/c/guides-1234abcd
+```
+
+```sh
+helpin docs redirects preview --file redirects.csv --page 1 --per-page 50
+```
+
+Review every page of results. Check `current_page` for a live page that the rule would override and `before` for an existing rule that would change. Copy the returned `token` into `TOKEN`. If a target is ambiguous, replace its path with a candidate’s exact path and preview again.
+
+```sh
+helpin docs redirects apply --file redirects.csv --token "$TOKEN" --rows 1,2 --idempotency-key import-guides-1
+helpin docs redirects history
+helpin docs redirects backup --id "$IMPORT_ID"
+```
+
+`--rows` uses the preview’s one-based data row numbers. Omit it to include the full CSV. Blocked rows must be fixed or excluded. Unchanged rows are skipped. The server verifies the preview again and saves a backup in the same transaction as the changes. Use the import ID from the result or history to inspect the backup. Preview, history and backup accept `--page` and `--per-page`.
+
+To undo the import, review the backup and then run the following command.
+
+```sh
+helpin docs redirects restore --id "$IMPORT_ID" --idempotency-key undo-guides-1
+```
+
+Restore removes rules created by this import and reinstates the previous destinations of updated rules. If a rule was changed or removed afterward, the restore stops without writing.
 
 ## Requirements
 

@@ -621,6 +621,8 @@ func reconciliationEventForRuntimeRun(runtimeRun *AgentRuntimeRun, localRun mode
 		event.Type = agentruntime.EventRunStarted
 	case model.AgentRunStatusPaused:
 		event.Type = agentruntime.EventRunPaused
+		// The snapshot has no pause timestamp. Its start time belongs to the run.
+		event.SentAt = time.Time{}
 		if strings.TrimSpace(runtimeRun.PauseReason) != "" {
 			event.Data["pause_reason"] = strings.TrimSpace(runtimeRun.PauseReason)
 		}
@@ -777,10 +779,26 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		}
 	case agentruntime.EventRunPaused:
 		if !suppressLifecycle {
+			previousStatus, previousReason := run.Status, run.PauseReason
 			pauseReason := normalizeRuntimePauseReason(eventDataString(event.Data, "pause_reason"))
-			changed = setRunStatus(run, model.AgentRunStatusPaused, pauseReason) || changed
+			setRunStatus(run, model.AgentRunStatusPaused, pauseReason)
 			changed = clearRuntimeResumeStage(run) || changed
 			changed = clearRuntimePauseStage(run) || changed
+			if runtimeRunID := strings.TrimSpace(derefString(run.ExternalRuntimeID)); runtimeRunID != "" && isRuntimeHumanPause(run) {
+				if err := s.reconcileRuntimeTranscript(ctx, run, runtimeRunID); err != nil {
+					return err
+				}
+			}
+			newPause := previousStatus != run.Status || previousReason != run.PauseReason
+			if newPause {
+				run.PausedAt = nil
+			}
+			// A repeated pause event or a reconciliation sweep must not reset the clock.
+			if run.PausedAt == nil && !event.SentAt.IsZero() {
+				run.PausedAt = &now
+				changed = true
+			}
+			changed = changed || newPause
 		}
 	case agentruntime.EventRunCompleted:
 		changed = clearRuntimeResumeStage(run) || changed
@@ -881,13 +899,6 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		return nil
 	}
 
-	if strings.TrimSpace(event.Type) == agentruntime.EventRunPaused && isRuntimeHumanPause(run) {
-		if runtimeRunID := strings.TrimSpace(derefString(run.ExternalRuntimeID)); runtimeRunID != "" {
-			if err := s.reconcileRuntimeTranscript(ctx, run, runtimeRunID); err != nil {
-				return err
-			}
-		}
-	}
 	if isTerminalRuntimeEvent(event.Type) {
 		if err := s.cancelPendingRuntimeInteractions(ctx, run, now); err != nil {
 			return err
@@ -1788,10 +1799,15 @@ func (s *AgentRuntimeProjectionService) reconcileRuntimeTranscript(ctx context.C
 	if s == nil || run == nil || s.agentRuntimeClient == nil {
 		return nil
 	}
+	blockedAnswer := false
 	if s.runMessageRepo != nil {
 		messages, err := s.agentRuntimeClient.ListMessages(ctx, runtimeRunID)
 		if err != nil {
 			return fmt.Errorf("list runtime messages: %w", err)
+		}
+		if run.PauseReason == model.AgentRunPauseReasonHumanInput && run.DockChatID != nil &&
+			run.TargetType == "workspace" && run.TargetID == run.WorkspaceID && !isSlackDockRun(run) && !isFlowBuilderRun(run) {
+			blockedAnswer = latestDockAnswerBlocked(messages)
 		}
 		for _, message := range messages {
 			if err := s.createRuntimeMessage(ctx, run, message); err != nil {
@@ -1816,9 +1832,18 @@ func (s *AgentRuntimeProjectionService) reconcileRuntimeTranscript(ctx context.C
 			return fmt.Errorf("list runtime interactions: %w", err)
 		}
 		for _, interaction := range interactions {
+			if normalizeRuntimeInteractionStatus(interaction.Status) == model.AgentRunInteractionStatusPending {
+				blockedAnswer = false
+			}
 			if err := s.upsertRuntimeInteraction(ctx, run, interaction); err != nil {
 				return err
 			}
+		}
+		// Native finish_turn(blocked) pauses even when only an external
+		// change can unblock the work. Keep the chat open for a follow-up
+		// without asking for an answer to a nonexistent question.
+		if blockedAnswer {
+			run.PauseReason = model.AgentRunPauseReasonUserMessage
 		}
 	}
 	return nil
@@ -2788,6 +2813,10 @@ func isTerminalRuntimeEvent(eventType string) bool {
 
 func setRunStatus(run *model.AgentRun, status, pauseReason string) bool {
 	changed := false
+	if status != model.AgentRunStatusPaused && run.PausedAt != nil {
+		run.PausedAt = nil
+		changed = true
+	}
 	if strings.TrimSpace(run.Status) != status {
 		run.Status = status
 		changed = true

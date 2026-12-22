@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"slices"
 	"strings"
@@ -16,6 +17,8 @@ import (
 )
 
 var ErrEmailRecipientBlocked = errors.New("a recipient email address is marked invalid or blocked")
+var errInvalidRecipient = errors.New("a recipient email address is invalid")
+var errTooManyRecipients = errors.New("email recipient count exceeds the Postmark limit")
 var ErrEmailAudienceChanged = errors.New("the email recipients changed")
 var ErrProviderSuppression = errors.New("Postmark still blocks this address")
 var ErrProviderCheck = errors.New("could not check Postmark status")
@@ -184,15 +187,49 @@ func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
 	return checkSendEnvelope(db, ws, addresses, nil)
 }
 
+// checkDirectSupportEmail applies the reply policy to support mail sent outside
+// the reply queue. Pass nil for an early check before preparing files or links.
+// The final decision uses the same lock order and pause cutoff as queued replies.
+// Release the locks before calling the external sender, which can itself need
+// a database connection to resolve the current application mail settings.
+func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, workspaceID, address string, requestedAt *time.Time) error {
+	if s == nil || s.conversationRepo == nil {
+		return ErrDeliveryUnavailable
+	}
+	db := s.conversationRepo.DB().WithContext(ctx)
+	recipients := []string{address}
+	var err error
+	if requestedAt == nil {
+		err = checkDeliveryAddresses(db, workspaceID, recipients)
+	} else {
+		err = db.Transaction(func(tx *gorm.DB) error {
+			if err := repository.LockSupportRouting(tx, workspaceID); err != nil {
+				return err
+			}
+			return checkSendEnvelope(tx, workspaceID, recipients, requestedAt)
+		})
+	}
+	switch {
+	case err == nil, errors.Is(err, ErrEmailRecipientBlocked),
+		errors.Is(err, ErrEmailSendingPaused), errors.Is(err, ErrEmailThrottled):
+		return err
+	case errors.Is(err, errEmailHeld):
+		return ErrDeliveryUnavailable
+	default:
+		slog.ErrorContext(ctx, "support email policy check failed", "workspace_id", workspaceID, "error", err)
+		return ErrDeliveryUnavailable
+	}
+}
+
 func checkSendEnvelope(db *gorm.DB, ws string, addresses []string, queuedAt *time.Time) error {
 	for _, a := range addresses {
 		if parsed, err := mail.ParseAddress(strings.TrimSpace(a)); err != nil || !strings.EqualFold(parsed.Address, strings.TrimSpace(a)) {
-			return errors.New("a recipient email address is invalid")
+			return errInvalidRecipient
 		}
 	}
 	addresses = normalizeSupportEmailListExcluding(addresses)
 	if len(addresses) > 50 {
-		return errors.New("email recipient count exceeds the Postmark limit")
+		return errTooManyRecipients
 	}
 	states, err := deliveryPolicy(db, ws, addresses)
 	if err != nil {
@@ -224,7 +261,7 @@ func replyEnvelope(c *model.SupportConversation, req model.CreateMessageRequest)
 	}
 	for _, a := range append(slices.Clone(cc), req.BCCEmails...) {
 		if _, err := mail.ParseAddress(strings.TrimSpace(a)); err != nil {
-			return nil, nil, errors.New("a recipient email address is invalid")
+			return nil, nil, errInvalidRecipient
 		}
 	}
 	omit := normalizeSupportEmailListExcluding(req.ExcludedEmails)
@@ -238,6 +275,10 @@ func replyEnvelope(c *model.SupportConversation, req model.CreateMessageRequest)
 	return cc, normalizeSupportEmailListExcluding(req.BCCEmails, append(omit, cc...)...), nil
 }
 func checkReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversation, req model.CreateMessageRequest) error {
+	return checkQueuedReplyPolicy(ctx, db, c, req, nil)
+}
+
+func checkQueuedReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversation, req model.CreateMessageRequest, queuedAt *time.Time) error {
 	if req.DeliveryMode != model.SupportDeliveryEmailOnly && req.DeliveryMode != model.SupportDeliveryChatAndEmail && !slices.Contains(req.Channels, "email") {
 		return nil
 	}
@@ -260,5 +301,5 @@ func checkReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversa
 		return err
 	}
 	addresses = append(addresses, normalizeSupportEmailListExcluding(append(cc, bcc...), excluded...)...)
-	return checkDeliveryAddresses(db.WithContext(ctx), c.WorkspaceID, addresses)
+	return checkSendEnvelope(db.WithContext(ctx), c.WorkspaceID, addresses, queuedAt)
 }

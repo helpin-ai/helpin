@@ -113,6 +113,13 @@ describe('loadRootRouteData', () => {
       requests.push(path)
 
       switch (path) {
+        case '/api/hc/sample/bootstrap?path=%2Ffr%2Farticles%2Fold-1234abcd':
+        case '/api/hc/sample/bootstrap?path=%2Ffr%2Fc%2Fold-1234abcd':
+          writeJSON(res, {
+            config: hostedConfig, locale: 'fr', spaces: hostedFrenchSpaces,
+            redirect_to: '/fr/articles/new-abcd1234',
+          })
+          return
         case '/api/hc/replug/bootstrap?path=%2Ffr%2Fbrands':
           writeJSON(res, { config: hostedConfig, locale: 'fr', spaces: hostedFrenchSpaces })
           return
@@ -166,6 +173,39 @@ describe('loadRootRouteData', () => {
     process.env.INTERNAL_API_URL = originalInternalApiUrl
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()))
+    })
+  })
+
+  it.each([
+    ['GET', 'articles'],
+    ['HEAD', 'c'],
+  ])('redirects an exact %s /%s override using only bootstrap', async (method, kind) => {
+    getHelpCenterRequestContext.mockResolvedValue({
+      method,
+      search: '?via=email&v=1%2F2',
+      basepath: '/docs',
+      subdomain: 'sample',
+      host: 'docs.example.com',
+      protocol: 'https',
+    })
+    const client = new QueryClient()
+    const path = '/fr/' + kind + '/old-1234abcd'
+    await expect(loadRootRouteData(client, '/docs' + path)).rejects.toMatchObject({
+      status: 301,
+      options: { href: '/docs/fr/articles/new-abcd1234?via=email&v=1%2F2' },
+    })
+    await expect(loadRootRouteData(client, '/docs/fr/articles/next-1234abcd')).resolves.toMatchObject({
+      activeLocale: 'fr',
+    })
+    expect(requests).toEqual(['/api/hc/sample/bootstrap?path=' + encodeURIComponent(path)])
+  })
+
+  it('does not redirect a non-page method', async () => {
+    getHelpCenterRequestContext.mockResolvedValue({
+      method: 'POST', basepath: '', subdomain: 'sample', host: 'docs.example.com', protocol: 'https',
+    })
+    await expect(loadRootRouteData(new QueryClient(), '/fr/c/old-1234abcd')).resolves.toMatchObject({
+      activeLocale: 'fr',
     })
   })
 

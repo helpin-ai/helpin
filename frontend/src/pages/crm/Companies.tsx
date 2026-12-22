@@ -232,12 +232,7 @@ export function CompaniesPage() {
       />
 
       <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
-        <QuietSearchInput
-          containerClassName="w-full sm:w-64"
-          placeholder="Search companies..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <QuietSearchInput toolbar placeholder="Search companies" value={search} onValueChange={setSearch} />
         <CompaniesFilterTrigger
           definitions={filterDefinitions}
           values={filterValues}

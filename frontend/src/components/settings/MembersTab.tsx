@@ -14,6 +14,7 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { EmailChipInput, classifyEmailChipInput, mergeEmailChips } from '@/components/ui/email-chip-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -300,12 +301,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {members.length > 0 && (
-            <QuietSearchInput
-              containerClassName="w-full sm:w-60"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members..."
-            />
+            <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
           {editable && (
             <Button size="sm" className="sm:ml-auto" onClick={openInviteDialog}>
@@ -561,9 +557,9 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           ) : (
             <form onSubmit={handleInvite}>
               <DialogHeader>
-                <DialogTitle>Invite Members</DialogTitle>
+                <DialogTitle creation>Invite Members</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 py-4">
+              <div data-form-body="inline" className="space-y-4 pb-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label>Emails</Label>
@@ -700,10 +696,15 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                 </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={closeInviteDialog}>Cancel</Button>
-                <Button type="submit" disabled={sending || hasInvalidInviteInput}>{sending ? 'Sending invites...' : 'Send Invites'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={closeInviteDialog}
+                pending={sending}
+                pendingLabel="Sending…"
+                disabled={hasInvalidInviteInput}
+              >
+                Send invites
+              </FormActions>
             </form>
           )}
         </DialogContent>

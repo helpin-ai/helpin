@@ -810,7 +810,7 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
       >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle creation={sourceChooserStep !== 'website' || !editingWebsiteSourceId}>
               {sourceChooserStep === 'website'
                 ? (editingWebsiteSourceId ? 'Manage website source' : 'Add website source')
                 : sourceChooserStep === 'helpin_docs' ? 'Add Helpin docs'

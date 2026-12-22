@@ -171,7 +171,7 @@ export function InboxAliasesTab({
       <Dialog open={dialog && aliases.canManage} onOpenChange={setDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editingId ? 'Edit inbox alias' : 'Add inbox alias'}</DialogTitle>
+            <DialogTitle creation={!editingId}>{editingId ? 'Edit inbox alias' : 'Add inbox alias'}</DialogTitle>
             <DialogDescription>
               Customer replies will exclude this address across the workspace.
             </DialogDescription>

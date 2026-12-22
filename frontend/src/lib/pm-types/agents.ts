@@ -237,6 +237,15 @@ export interface AgentAnalyticsResponse {
   series: AgentAnalyticsPoint[];
 }
 
+export interface DockChatWorkSummary {
+  message_id: string;
+  duration_ms: number;
+  activity_count: number;
+  outcome?: 'completed' | 'blocked' | 'steps_failed';
+  /** Runtime sub-task jobs started during the turn. */
+  subtask_job_ids?: string[];
+}
+
 export interface AgentRunMessage {
   id: string;
   workspace_id: string;
@@ -254,13 +263,8 @@ export interface AgentRunMessage {
   turn_segments?: CodingSessionLiveTurnSegment[];
   tool_invocations?: Array<Record<string, unknown>>;
   token_usage?: Record<string, unknown>;
-  dock_work_summary?: {
-    message_id: string;
-    duration_ms: number;
-    activity_count: number;
-    /** Runtime sub-task jobs started during the turn. */
-    subtask_job_ids?: string[];
-  };
+  dock_work_summary?: DockChatWorkSummary;
+  previous_run_failed?: boolean;
   sequence_no: number;
   created_at: string;
 }

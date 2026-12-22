@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AutomationTriggerExecutionListItem } from '@/lib/types';
-import { describeActivity, formatAttentionWaitDuration } from '../automationActivityRunPresentation';
+import { activityOutcome, describeActivity, formatAttentionWaitDuration } from '../automationActivityRunPresentation';
 
 const row: AutomationTriggerExecutionListItem = {
   execution_id: 'event-1', agent_id: 'agent-1', agent_name: 'Atlas', binding_id: 'binding-1',
@@ -33,6 +33,22 @@ describe('automation activity presentation', () => {
   it('uses a readable label for a legacy help turn without a question', () => {
     expect(describeActivity({ ...row, target_type: 'help_assistant_turn', target_id: 'opaque-id' }))
       .toMatchObject({ title: 'Help center question', context: 'Help center' });
+  });
+
+  it('only replaces runtime status with a recorded outcome when it is safe to do so', () => {
+    const support = { ...row, target_type: 'support_conversation' };
+    expect(activityOutcome(support, 'cancelled')).toBe('cancelled');
+    expect(activityOutcome({ ...support, outcome: 'reply_sent' }, 'cancelled')).toBe('reply_sent');
+    expect(activityOutcome({ ...support, outcome: 'handed_off' }, 'completed')).toBe('handed_off');
+    expect(activityOutcome({ ...support, outcome: 'reply_sent' }, 'failed')).toBe('failed');
+    expect(activityOutcome({ ...row, outcome: 'blocked' }, 'awaiting_reply')).toBe('blocked');
+    expect(activityOutcome({ ...row, outcome: 'blocked' }, 'awaiting_input')).toBe('awaiting_input');
+  });
+
+  it('keeps an unknown start distinct from a new pause', () => {
+    expect(formatAttentionWaitDuration()).toBe('—');
+    expect(formatAttentionWaitDuration('invalid')).toBe('—');
+    expect(formatAttentionWaitDuration('2026-06-17T09:29:30Z', '2026-06-17T09:30:00Z')).toBe('<1m');
   });
 
   it('formats needs-you wait time with days when enough time has passed', () => {

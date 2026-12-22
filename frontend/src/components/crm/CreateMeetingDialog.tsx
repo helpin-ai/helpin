@@ -4,13 +4,12 @@ import { toast } from 'sonner';
 import { UpgradeRequiredDialog } from '@edition';
 import { MeetingPlatformLabel } from '@/components/crm/MeetingPlatform';
 import {
-  QuietPrimaryAction,
   QuietStatusText,
-  QuietTextAction,
   QuietUnderlineInput,
 } from '@/components/design-system/quiet';
+import { FormActions } from '@/components/design-system/form-actions';
 import { detectMeetingPlatform } from '@/lib/meetingPresentation';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useCreateCRMMeeting, useCRMMeetingSettings } from '@/hooks/queries/useCRMMeetings';
@@ -103,24 +102,24 @@ export function CreateMeetingDialog({
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent variant="flush" className="sm:max-w-lg">
-          <DialogHeader className="border-b border-quiet-divider-strong px-6 py-5 pr-14">
-            <DialogTitle className="text-[20px] font-semibold leading-tight tracking-[-0.018em] text-quiet-text-primary">
+          <DialogHeader className="px-6 pt-5 pr-14">
+            <DialogTitle creation className="text-quiet-text-primary">
               Add meeting
             </DialogTitle>
             <DialogDescription className="text-sm leading-[1.6] text-quiet-text-tertiary">
               Paste a Google Meet, Zoom, Teams, or Webex URL and choose when Helpin should join.
             </DialogDescription>
           </DialogHeader>
-          <div>
+          <div data-form-body="inline">
             {!settingsEnabled && (
-              <div className="border-b border-quiet-divider-strong px-6 py-4">
+              <div className="mb-5 border-b border-quiet-divider-strong px-6 pb-4">
                 <QuietStatusText tone="blocker" className="text-quiet-accent">Meeting notes are off</QuietStatusText>
                 <p className="mt-1 text-sm leading-[1.6] text-quiet-text-tertiary">
                   A workspace admin must enable meeting notes before Helpin can join immediately.
                 </p>
               </div>
             )}
-            <div className="space-y-5 px-6 py-5">
+            <div className="space-y-5 px-6 pb-5">
               <div>
                 <Label htmlFor="meeting-title" className="text-[12px] font-semibold uppercase tracking-[0.06em] text-quiet-muted">
                   Meeting title
@@ -155,7 +154,7 @@ export function CreateMeetingDialog({
                 ) : null}
               </div>
             </div>
-            <div className="border-y border-quiet-divider-strong">
+            <div className="border-t border-quiet-divider-strong">
               <div className="flex items-center justify-between gap-5 px-6 py-4">
                 <div>
                   <Label htmlFor="meeting-join-now" className="text-sm font-medium text-quiet-text-primary">Join now</Label>
@@ -193,14 +192,15 @@ export function CreateMeetingDialog({
               </div>
             </div>
           </div>
-          <DialogFooter className="flex-row items-center justify-end gap-4 border-t border-quiet-divider-strong px-6 py-4">
-            <QuietTextAction onClick={() => handleOpenChange(false)}>
-              Close without adding
-            </QuietTextAction>
-            <QuietPrimaryAction onClick={submit} disabled={createMeeting.isPending || !title.trim() || !meetingUrl.trim() || (startNow && !settingsEnabled)}>
-              {createMeeting.isPending ? 'Creating…' : startNow ? 'Create & join' : 'Schedule meeting'}
-            </QuietPrimaryAction>
-          </DialogFooter>
+          <FormActions
+            className="flex-row flex-wrap items-center justify-end px-6 pb-6 pt-2"
+            onCancel={() => handleOpenChange(false)}
+            onClick={submit}
+            pending={createMeeting.isPending}
+            disabled={!title.trim() || !meetingUrl.trim() || (startNow && !settingsEnabled)}
+          >
+            {startNow ? 'Create & join' : 'Schedule meeting'}
+          </FormActions>
         </DialogContent>
       </Dialog>
       <UpgradeRequiredDialog

@@ -54,8 +54,13 @@ export function MyWorkTaskList(props: Props) {
           </button>
         </QuickTooltip>)}
       </div>
-      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-        <QuietSearchInput aria-label="Search tasks" placeholder="Search tasks…" value={prefs.search} onChange={event=>update({search:event.target.value})} containerClassName="w-44 max-w-full" />
+      <div className="ml-auto flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
+        <QuietSearchInput
+          toolbar
+          placeholder="Search tasks"
+          value={prefs.search}
+          onValueChange={search => update({ search })}
+        />
         <PMFilterTrigger definitions={definitions} values={{team:prefs.team?[prefs.team]:[],priority:prefs.priority?[prefs.priority]:[]}} visibleKeys={active} activeCount={active.size} onAdd={()=>{}} onToggle={(key,value)=>update({[key]:value})}/>
         <QuietDropdown label="Display" trigger={<QuietTextAction><Settings02Icon className="size-3.5"/>Display</QuietTextAction>} multiple searchMode="off"
           selected={[prefs.group,...(prefs.compact?['compact']:[]),...(prefs.showCompleted?['completed']:[])]}

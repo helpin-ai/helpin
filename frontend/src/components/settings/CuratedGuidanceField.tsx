@@ -296,7 +296,7 @@ export function CuratedGuidanceField({ workspaceId, agentId }: { workspaceId: st
       <Dialog open={editorOpen} onOpenChange={(open) => { if (!open) requestCloseEditor(); }}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="pr-8">
-            <DialogTitle>{editing ? 'Edit preferred answer' : 'New preferred answer'}</DialogTitle>
+            <DialogTitle creation={!editing}>{editing ? 'Edit preferred answer' : 'New preferred answer'}</DialogTitle>
             <DialogDescription>
               Helpin adapts your instructions to the customer’s question and language.
             </DialogDescription>

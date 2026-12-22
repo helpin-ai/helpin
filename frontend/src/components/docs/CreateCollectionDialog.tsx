@@ -5,11 +5,10 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { FormActions } from '@/components/design-system/form-actions'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -173,7 +172,7 @@ export function CreateCollectionDialog({
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit Collection' : 'Create Collection'}</DialogTitle>
+            <DialogTitle creation={!isEdit}>{isEdit ? 'Edit Collection' : 'Create Collection'}</DialogTitle>
             <DialogDescription>
               {isEdit
                 ? 'Update the collection name, icon, and description.'
@@ -181,7 +180,7 @@ export function CreateCollectionDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-4">
+          <div data-form-body="inline" className="grid gap-4 pb-4">
             <div className="flex items-end gap-2">
               <div className="grid gap-2">
                 <Label>Icon</Label>
@@ -266,14 +265,15 @@ export function CreateCollectionDialog({
             )}
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim() || !effectiveSpaceId || isPending}>
-              {isPending ? (isEdit ? 'Saving...' : 'Creating...') : isEdit ? 'Save Changes' : 'Create Collection'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            type="submit"
+            onCancel={() => onOpenChange(false)}
+            disabled={!name.trim() || !effectiveSpaceId}
+            pending={isPending}
+            pendingLabel={isEdit ? 'Saving…' : 'Creating…'}
+          >
+            {isEdit ? 'Save Changes' : 'Create collection'}
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>

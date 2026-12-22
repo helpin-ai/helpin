@@ -2,8 +2,8 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -139,7 +139,7 @@ export function CreateContactDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Contact</DialogTitle>
+          <DialogTitle creation>Create Contact</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -201,12 +201,14 @@ export function CreateContactDialog({
               </SelectContent>
             </Select>
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={createContact.isPending || !firstName.trim() || !email.trim()}>
-              {createContact.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            type="submit"
+            pending={createContact.isPending}
+            disabled={!firstName.trim() || !email.trim()}
+            onCancel={() => onOpenChange(false)}
+          >
+            Create contact
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>
