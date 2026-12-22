@@ -107,7 +107,8 @@ describe('Agents list header', () => {
     expect(container?.firstElementChild?.className).not.toContain('rounded');
     expect(container?.firstElementChild?.className).not.toContain('border');
     expect(container?.firstElementChild?.className).not.toContain('bg-card');
-    expect(container?.firstElementChild?.firstElementChild?.className).toContain('min-w-[64rem]');
+    expect(container?.firstElementChild?.getAttribute('tabindex')).toBe('0');
+    expect(container?.querySelector('.shared-table-header [data-column="name"]')?.textContent).toBe('Agent');
     expect(container?.firstElementChild?.firstElementChild?.className).not.toContain('xl:min-w');
   });
 });

@@ -8,7 +8,9 @@ describe('CompaniesTable layout', () => {
     const styleSource = readFileSync(resolve(__dirname, '../../lib/tableStyles.ts'), 'utf8');
 
     expect(tableSource).toContain('className="relative flex h-full min-h-0 flex-1 flex-col gap-2"');
-    expect(tableSource).toContain('<div ref={tableSurfaceRef} className={TABLE_CONTAINER}>');
+    expect(tableSource).toContain('ref={tableSurfaceRef}');
+    expect(tableSource).toContain('data-table-surface="companies"');
+    expect(tableSource).toContain('className={TABLE_CONTAINER}');
     expect(styleSource).toContain("TABLE_CONTAINER = 'min-h-0 flex-1 overflow-auto");
   });
 

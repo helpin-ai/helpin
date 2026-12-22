@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./components/ui/table.css";
 @import "@fontsource-variable/plus-jakarta-sans";
 @import "../../packages/shared/src/docs-blocks.css";
 @import "../../packages/shared/src/attachment-filename.css";
@@ -1859,38 +1860,6 @@
   [aria-disabled="true"] {
     cursor: not-allowed;
   }
-}
-
-/* ── Table column pinning ──────────────────────────────────────────────────
-   Pinned columns only make sense when the viewport is wider than the pinned
-   group. On phones the left group (checkbox + id + name) and the right actions
-   column together span most of the screen, so the remaining columns have
-   nowhere to scroll into and the name column appears to eat the row. Drop the
-   pinning below `md` and let the row scroll as one unit. `pinnedStyle()` writes
-   `position: sticky` inline, so these overrides need `!important` to win. */
-@media (max-width: 767px) {
-  .shared-table-pinned-left,
-  .shared-table-pinned-right,
-  .shared-table-group-inner {
-    position: static !important;
-  }
-}
-
-/* Uniform row hover & selection propagation across pinned cells */
-.shared-table-row[data-state="selected"] {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row[data-state="selected"] > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"] > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row:hover > .shared-table-pinned-left,
-.shared-table-row:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-hover);
-}
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
 }
 
 /* ── Support widget vs. the agent dock ─────────────────────────────────────

@@ -222,16 +222,17 @@ export function CompaniesPage() {
       <QuietPageHeader
         variant="shell"
         title="Companies"
+        className="max-[360px]:[&>div]:gap-1.5"
         context={!isLoading ? totalCount : undefined}
         actions={(
-          <QuietPrimaryAction className="gap-1.5" onClick={() => setShowCreate(true)}>
+          <QuietPrimaryAction className="gap-1.5 max-[360px]:px-2 max-[360px]:[&>svg]:hidden" onClick={() => setShowCreate(true)}>
             <PlusSignIcon className="h-4 w-4" />
             Add company
           </QuietPrimaryAction>
         )}
       />
 
-      <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
+      <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2 max-[360px]:gap-x-0">
         <QuietSearchInput toolbar placeholder="Search companies" value={search} onValueChange={setSearch} />
         <CompaniesFilterTrigger
           definitions={filterDefinitions}
@@ -243,7 +244,7 @@ export function CompaniesPage() {
         />
         <div className="ml-auto flex items-center">
           <Select value={groupBy} onValueChange={(value) => setGroupBy(value as CompanyGroupByOption)}>
-            <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[160px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:ring-0 focus-visible:border-transparent">
+            <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[160px] max-[360px]:min-w-0 gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:ring-0 focus-visible:border-transparent">
               <span className="shrink-0 text-muted-foreground">Group by:</span>
               <SelectValue />
             </SelectTrigger>

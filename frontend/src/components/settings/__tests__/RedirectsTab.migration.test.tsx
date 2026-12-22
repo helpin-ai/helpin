@@ -49,6 +49,9 @@ afterEach(() => {
 it('links old paths and exact destinations under the configured mount and saves the verified path', async () => {
   const links = [...document.querySelectorAll<HTMLAnchorElement>('tbody a')];
   expect(links.map(link => link.href)).toEqual([base + '/old', base + destination.path]);
+  const targetCell = links[1].closest('td');
+  expect(targetCell?.textContent).toContain(destination.title);
+  expect(targetCell?.textContent).toContain(destination.path);
   expect(links.every(link => link.target === '_blank' && link.rel.includes('noopener'))).toBe(true);
   api.get.mockResolvedValueOnce({ data: [destination] });
   api.post.mockResolvedValueOnce({ data: { rows: [{ source_path: '/old', destination, before: rule }] } });

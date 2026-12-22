@@ -34,14 +34,20 @@ export function pct(done: number, total: number) {
 }
 
 export function StatCell({ done, total, entity }: { done: number; total: number; entity: string }) {
-  const p = pct(done, total);
+  if (!total) return <span className="text-muted-foreground" aria-label={`No ${entity.toLowerCase()}`}>0</span>;
+  const percentage = pct(done, total);
+  const completed = `${done} of ${total} ${entity.toLowerCase()} complete`;
   return (
-    <div className="space-y-1 min-w-[140px]">
-      <span className="text-xs font-medium text-foreground">{p}% Completed</span>
-      <Progress value={p} className="h-1.5 bg-emerald-500/15 [&>[data-slot=progress-indicator]]:bg-emerald-500" />
-      <span className="text-[11px] text-muted-foreground">
-        {done} of {total} {entity} Completed
-      </span>
+    <div className="flex w-full items-center gap-2 whitespace-nowrap text-table tabular-nums text-quiet-text-secondary" title={completed}>
+      <span><strong className="font-semibold text-foreground">{done}</strong> / {total}</span>
+      <Progress
+        value={percentage}
+        aria-valuenow={percentage}
+        aria-label={completed}
+        className="h-1 max-w-32 flex-1 bg-border"
+        indicatorClassName="bg-emerald-500"
+      />
+      <span className="min-w-8 text-right">{percentage}%</span>
     </div>
   );
 }

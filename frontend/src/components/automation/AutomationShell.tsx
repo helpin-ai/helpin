@@ -8,16 +8,18 @@ export function AutomationShell({
   actions,
   children,
   className,
+  headerClassName,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  headerClassName?: string;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <QuietPageHeader variant="shell" title={title} description={description} actions={actions} />
+      <QuietPageHeader className={headerClassName} variant="shell" title={title} description={description} actions={actions} />
       <QuietPageViewport className="min-h-0 flex-1">
         <div className={cn('space-y-5', className)}>{children}</div>
       </QuietPageViewport>

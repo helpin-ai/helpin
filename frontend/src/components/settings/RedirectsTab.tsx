@@ -16,7 +16,6 @@ import { formatRedirectTargetPath, normalizeRedirectSourcePathForDisplay } from 
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { downloadRedirectFile, redirectCsv } from '@/lib/docsRedirectCsv';
 import { RedirectPath, RedirectDestination } from './RedirectLinks';
-import tableStyles from './RedirectTables.module.css';
 import { RedirectEditor } from './RedirectEditor';
 import { RedirectImportPanel, RedirectHistory } from './RedirectImports';
 
@@ -292,12 +291,17 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
             )}
           </div>
         ) : (
-          <div className={tableStyles.panel + " overflow-hidden rounded-lg border border-border"}>
-            <Table className="min-w-[860px] table-fixed">
+          <div className="overflow-hidden rounded-lg border border-border">
+            <Table
+              aria-label="Redirects"
+              scrollColumns={editable ? [38, 286, 304, 118, 116, 105, 84] : [286, 304, 118, 116, 105]}
+              stickyColumn={editable ? 1 : 0}
+              className="[&_code]:whitespace-normal [&_.truncate]:whitespace-normal [&_.truncate]:[overflow-wrap:anywhere]"
+            >
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   {editable && (
-                    <TableHead className="w-[40px]">
+                    <TableHead>
                       <Checkbox
                         aria-label="Select this page"
                         checked={redirects.length > 0 && selectedIds.size === redirects.length}
@@ -306,17 +310,17 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
                       />
                     </TableHead>
                   )}
-                  <TableHead className="w-[30%]">Old path</TableHead>
-                  <TableHead className="w-[30%]">Destination</TableHead>
-                  <TableHead className="w-[112px]">Status</TableHead>
-                  <TableHead className="w-[116px]">Source</TableHead>
-                  <TableHead className="w-[100px]">Created</TableHead>
-                  {editable && <TableHead className="w-[70px]" />}
+                  <TableHead>Old path</TableHead>
+                  <TableHead>Destination</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Created</TableHead>
+                  {editable && <TableHead />}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {redirects.map((r) => (
-                  <TableRow key={r.id} className={selectedIds.has(r.id) ? 'bg-primary/5' : ''}>
+                  <TableRow key={r.id} data-state={selectedIds.has(r.id) ? 'selected' : undefined}>
                     {editable && (
                       <TableCell data-cell="select">
                         <Checkbox
@@ -330,8 +334,8 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
                     <TableCell>
                       <RedirectPath base={base} path={normalizeRedirectSourcePathForDisplay(r.source_path)} />
                     </TableCell>
-                    <TableCell>
-                      <RedirectDestination base={base} path={formatTarget(r)} page={r.destination} />
+                    <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
+                      <RedirectDestination base={base} path={formatTarget(r)} page={r.destination} showPath />
                     </TableCell>
                     <TableCell data-cell="status">
                       {r.status === 'missing'

@@ -1,8 +1,8 @@
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { describeReportTrend, formatReportDuration, reportChannelLabel } from '@/lib/supportReportFormat'
 import type { SupportReportOverview } from '@/lib/supportReportTypes'
 import { ReportDailyChart } from './ReportDailyChart'
-import { MetricLabel, ReportMetric, ReportMetrics, ReportSection, ReportShareCell, ReportShareHead, ReportTable } from './ReportLayout'
+import { MetricLabel, ReportMetric, ReportMetrics, ReportSection, ReportShareCell } from './ReportLayout'
 
 const FIRST_TEAM_RESPONSE = 'The median wait from a customer’s first message to a team reply. Of those who received a reply from the team, half heard back within this time. Includes time outside business hours and time spent with AI.'
 
@@ -43,15 +43,19 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
         {channels.length === 0 ? (
           <p className="text-sm text-quiet-text-tertiary">No conversations in this period.</p>
         ) : (
-          <ReportTable aria-label="Conversations by channel" className="w-auto @max-2xl:[&_tr>:first-child]:whitespace-normal">
+          <Table
+            aria-label="Conversations by channel"
+            scrollColumns={[108, 68, 96, 91, 112, 164]}
+            className="[&_tr>:not(:first-child)]:text-right"
+          >
             <TableHeader>
               <TableRow>
                 <TableHead scope="col">Channel</TableHead>
                 <TableHead scope="col">New</TableHead>
-                <ReportShareHead of="all new conversations" />
-                <TableHead scope="col" className="@2xl:min-w-28">Resolved</TableHead>
-                <ReportShareHead of="all resolved conversations" />
-                <TableHead scope="col" className="@max-2xl:whitespace-normal @max-2xl:[&_button]:max-w-20"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
+                <TableHead scope="col" aria-label="Share of all new conversations">% of new</TableHead>
+                <TableHead scope="col">Resolved</TableHead>
+                <TableHead scope="col" aria-label="Share of all resolved conversations">% resolved</TableHead>
+                <TableHead scope="col" className="whitespace-normal"><MetricLabel label="First team response" definition={FIRST_TEAM_RESPONSE} /></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -66,7 +70,7 @@ export function ReportOverview({ report }: { report: SupportReportOverview }) {
                 </TableRow>
               ))}
             </TableBody>
-          </ReportTable>
+          </Table>
         )}
       </ReportSection>
     </>

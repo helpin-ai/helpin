@@ -256,18 +256,18 @@ export function LabelsPage() {
       columnHelper.display({
         id: 'name',
         header: 'Name',
-        size: 999,
+        size: 340,
         cell: (info) => {
           const entry = info.row.original;
           return (
             <div className="flex items-center gap-2.5 min-w-0">
               <span
-                className="h-3 w-3 rounded-full shrink-0"
+                className="size-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: entry.label.color || '#64748b' }}
               />
               <div className="min-w-0">
-                <div className={`truncate ${TABLE_NAME_TEXT}`}>{entry.label.name}</div>
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                <div title={entry.label.name} className={`[overflow-wrap:anywhere] font-medium leading-[18px] ${TABLE_NAME_TEXT}`}>{entry.label.name}</div>
+                <div className="text-xs text-muted-foreground">
                   {entry.label.team_id ? 'Team' : 'Shared'}
                 </div>
               </div>
@@ -278,7 +278,7 @@ export function LabelsPage() {
       columnHelper.display({
         id: 'tasks',
         header: 'Tasks',
-        size: 200,
+        size: 194,
         cell: (info) => {
           const { stats } = info.row.original;
           return <StatCell done={stats.done_task_count} total={stats.task_count} entity="Tasks" />;
@@ -287,7 +287,7 @@ export function LabelsPage() {
       columnHelper.display({
         id: 'epics',
         header: 'Epics',
-        size: 200,
+        size: 194,
         cell: (info) => {
           const { stats } = info.row.original;
           return <StatCell done={stats.done_epic_count} total={stats.epic_count} entity="Epics" />;
@@ -304,7 +304,8 @@ export function LabelsPage() {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon-sm"
+                  aria-label={`Actions for ${entry.label.name}`}
                   className="text-muted-foreground hover:text-foreground"
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -338,14 +339,12 @@ export function LabelsPage() {
 
   return (
     <div className="space-y-4">
-      <header className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold">Labels</h2>
-          <p className="text-sm text-muted-foreground">
-            Organize and track work across tasks and epics with labels.
-          </p>
-        </div>
-        <Button size="sm" onClick={handleCreate}>
+      <header className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+        <h2 className="pl-10 text-xl font-semibold md:pl-0">Labels</h2>
+        <p className="col-span-2 row-start-2 text-xs text-muted-foreground md:col-span-1 md:text-sm">
+          Organize and track work across tasks and epics with labels.
+        </p>
+        <Button className="col-start-2 row-start-1 md:row-span-2" size="sm" onClick={handleCreate}>
           <PlusSignIcon className="mr-1.5 h-4 w-4" />
           Create Label
         </Button>
@@ -410,6 +409,9 @@ export function LabelsPage() {
         </Card>
       ) : (
         <PMDataTable
+          label="Labels table"
+          getRowId={(entry) => entry.label.id}
+          containerClassName="label-table max-h-[calc(100dvh-208px)] overflow-auto md:max-h-[calc(100dvh-163px)]"
           data={filteredLabels}
           columns={columns}
         />
