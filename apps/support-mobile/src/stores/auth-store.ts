@@ -25,14 +25,14 @@ export const useAuthStore = create<AuthState>(() => ({
 export async function bootstrapAuth(): Promise<void> {
   await hydrateSessionStorage()
   if (!getAccessToken() && !getRefreshToken()) {
-    useAuthStore.setState({ user: null, loading: false })
+    useAuthStore.setState({ user: null, loading: false, serverUnreachable: false })
     return
   }
-  const { data, error, isNetworkError } = await authService.me()
+  const { data, error, isNetworkError, status } = await authService.me()
   if (data && !error) {
     useAuthStore.setState({ user: data, loading: false, serverUnreachable: false })
-  } else if (isNetworkError) {
-    // Server unreachable — keep tokens, do NOT clear the session
+  } else if (status === 429 || isNetworkError) {
+    // A temporary failure to check the session must leave both tokens intact.
     useAuthStore.setState({ loading: false, serverUnreachable: true })
   } else {
     // Genuine auth failure (401, invalid token) — clear session
@@ -54,7 +54,7 @@ export async function signOut(): Promise<void> {
   try {
     await clearSession()
   } finally {
-    useAuthStore.setState({ user: null })
+    useAuthStore.setState({ user: null, serverUnreachable: false })
     // Tear down realtime: RootRealtimeMount (router.tsx) keys its websocket on
     // useWorkspaceStore's currentWorkspace.id. Leaving it populated after the
     // tokens are cleared would keep a token-less socket looping reconnect

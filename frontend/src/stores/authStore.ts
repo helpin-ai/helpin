@@ -124,8 +124,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       const { data, error, isNetworkError, status } = await authService.me();
       if (data && !error) {
         set({ user: data, loading: false, serverUnreachable: false });
-      } else if (isNetworkError || (isImpersonating() && status !== 401 && status !== 403)) {
-        // Server unreachable / CORS error — keep tokens, don't log out
+      } else if (status === 429 || isNetworkError || (isImpersonating() && status !== 401 && status !== 403)) {
+        // /auth/me shares the user's rate limit. Keep the session and let the
+        // route show Retry until the server can confirm who is signed in.
         set({ loading: false, serverUnreachable: true });
       } else if (isImpersonating() || impersonationEnded()) {
         // The view-as session is over; never clear the operator's own session.

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { User } from '@mobile/lib/types'
 import {
   Link,
@@ -17,7 +18,7 @@ import { useMobileRealtime } from '@mobile/lib/use-mobile-realtime'
 import { useWorkspacePermissions } from '@mobile/lib/use-workspace-permissions'
 import { getLastWorkspaceSlug, setLastWorkspaceSlug } from '@mobile/lib/prefs'
 import { queryClient } from '@mobile/lib/queryClient'
-import { useAuthStore } from '@mobile/stores/auth-store'
+import { bootstrapAuth, useAuthStore } from '@mobile/stores/auth-store'
 import { useWorkspaceStore } from '@mobile/stores/workspace-store'
 import { LoginScreen } from '@mobile/screens/login-screen'
 import {
@@ -31,6 +32,7 @@ import { SettingsScreen } from '@mobile/screens/you-screen'
 import { SearchScreen } from '@mobile/screens/search-screen'
 import { NewConversationScreen } from '@mobile/screens/new-conversation-screen'
 import { Spinner } from '@mobile/ui/spinner'
+import { Pressable } from '@mobile/ui/pressable'
 
 export interface RouterContext {
   auth: {
@@ -262,12 +264,51 @@ function RootRealtimeMount() {
   return null
 }
 
+function SessionRetry() {
+  const [retrying, setRetrying] = useState(false)
+  const [storageError, setStorageError] = useState(false)
+
+  async function retry() {
+    setRetrying(true)
+    setStorageError(false)
+    try {
+      await bootstrapAuth()
+    } catch {
+      setStorageError(true)
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-2 px-6 text-center">
+      <h1 className="text-headline">Couldn’t check your session</h1>
+      <p role="status" className="max-w-xs text-footnote text-muted-foreground">
+        {storageError ? 'Couldn’t load your saved session. Try again.'
+          : 'Your session is saved. Check your connection or wait a minute and try again.'}
+      </p>
+      <Pressable
+        className="px-4 text-body font-medium text-primary"
+        disabled={retrying}
+        onPress={retry}
+      >
+        {retrying ? 'Retrying…' : 'Retry'}
+      </Pressable>
+    </div>
+  )
+}
+
 function RootComponent() {
   useKeyboardInset()
+  const needsRetry = useAuthStore((state) => state.serverUnreachable && !state.user)
   return (
     <AppThemeProvider>
-      <RootRealtimeMount />
-      <ScreenStack />
+      {needsRetry ? <SessionRetry /> : (
+        <>
+          <RootRealtimeMount />
+          <ScreenStack />
+        </>
+      )}
     </AppThemeProvider>
   )
 }

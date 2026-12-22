@@ -68,6 +68,35 @@ test('me() network error: serverUnreachable is true, user stays null, session is
   expect(storage.getRefreshToken()).toBe('rt')
 })
 
+test('a rate-limited session check keeps stored tokens until a retry succeeds', async () => {
+  const storage = createMemorySessionStorage({ accessToken: 'at', refreshToken: 'rt' })
+  configureSessionStorage(storage)
+  mockMe.mockResolvedValueOnce({ data: null, error: 'Too many requests', status: 429 })
+    .mockResolvedValueOnce({ data: testUser, error: null })
+
+  await bootstrapAuth()
+  expect(useAuthStore.getState()).toMatchObject({ user: null, loading: false, serverUnreachable: true })
+  expect(storage.getAccessToken()).toBe('at')
+  expect(storage.getRefreshToken()).toBe('rt')
+
+  await bootstrapAuth()
+  expect(useAuthStore.getState()).toMatchObject({ user: testUser, loading: false, serverUnreachable: false })
+})
+
+test('a rejected session on retry still clears stored tokens', async () => {
+  const storage = createMemorySessionStorage({ accessToken: 'at', refreshToken: 'rt' })
+  configureSessionStorage(storage)
+  mockMe.mockResolvedValueOnce({ data: null, error: 'Too many requests', status: 429 })
+    .mockResolvedValueOnce({ data: null, error: 'Unauthorized', status: 401 })
+
+  await bootstrapAuth()
+  await bootstrapAuth()
+  expect(mockMe).toHaveBeenCalledTimes(2)
+  expect(useAuthStore.getState()).toMatchObject({ user: null, loading: false, serverUnreachable: false })
+  expect(storage.getAccessToken()).toBeNull()
+  expect(storage.getRefreshToken()).toBeNull()
+})
+
 test('signOut clears the session, user, AND the workspace store (realtime teardown)', async () => {
   const storage = createMemorySessionStorage({ accessToken: 'at', refreshToken: 'rt' })
   configureSessionStorage(storage)
