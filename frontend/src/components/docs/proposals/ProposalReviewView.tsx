@@ -4,13 +4,13 @@ import {
   ArrowLeft02Icon,
   LayoutTwoColumnIcon,
   SourceCodeIcon,
-  Cancel01Icon,
   Link01Icon,
   Loading01Icon,
   ArrowUp02Icon,
   ArrowDown02Icon,
-  Tick01Icon,
 } from '@/lib/icons'
+import { QuickTooltip } from '@/components/ui/quick-tooltip'
+import { PublishSlugDialog } from '@/components/docs/helpcenter/PublishSlugDialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { DocsChangeProposal, DocsBlock } from '@/lib/docsTypes'
@@ -49,6 +49,9 @@ export function ProposalReviewView({
   workspaceSlug,
   onBack,
   onApply,
+  onAcceptPublish,
+  initialSlug,
+  publishing,
   onDiscard,
   onSelectProposal,
 }: {
@@ -68,6 +71,9 @@ export function ProposalReviewView({
   workspaceSlug: string
   onBack: () => void
   onApply: () => void
+  onAcceptPublish?: (slug?: string) => void
+  initialSlug?: string
+  publishing?: boolean
   onDiscard: () => void
   onSelectProposal: (proposalId: string) => void
 }) {
@@ -75,7 +81,10 @@ export function ProposalReviewView({
 
   const [mode, setMode] = useState('Changes')
   const [compact, setCompact] = useState(false)
-  const [confirm, setConfirm] = useState<'Accept' | 'Reject' | null>(null)
+  const [confirm, setConfirm] = useState<'Accept' | 'Reject' | 'Accept and publish' | null>(null)
+  const [slug, setSlug] = useState(initialSlug ?? '')
+  const publishMessage = 'This publishes the entire article, including any other unpublished edits.'
+  const publishingFirst = confirm === 'Accept and publish' && initialSlug !== undefined
   const [expanded, setExpanded] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
   const cursor = useRef(-1)
@@ -86,7 +95,7 @@ export function ProposalReviewView({
   const summary = describe(proposal, live)
   const pending = proposal.status === 'pending'
   const index = pendingProposals.findIndex((p) => p.id === proposal.id)
-  const busy = applying || discarding
+  const busy = applying || discarding || publishing
   const overlapping = pendingProposals.some(
     (p) =>
       p.id !== proposal.id &&
@@ -469,41 +478,89 @@ export function ProposalReviewView({
             )}
           </div>
           <footer className="shrink-0 space-y-2 border-t p-3">
-            {!pending || !canEdit ? (
+            {publishing ? (
+              <p role="status" className="flex items-center gap-2 text-xs">
+                <Loading01Icon className="size-4 animate-spin" />
+                Publishing…
+              </p>
+            ) : !pending || !canEdit ? (
               <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
             ) : (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  {issue
-                    ? 'Acceptance blocked until a fresh review.'
-                    : 'Accept saves this proposal to the draft only.'}
-                </p>
-                <div className="flex justify-between gap-2">
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirm('Reject')}>
-                    {discarding ? <Loading01Icon className="animate-spin" /> : <Cancel01Icon />}Reject
+              <div className="flex flex-wrap items-center justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mr-auto px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => setConfirm('Reject')}
+                >
+                  {discarding && <Loading01Icon className="animate-spin" />}Reject
+                </Button>
+                <QuickTooltip label="Save this proposal to the draft without publishing.">
+                  <Button
+                    variant={onAcceptPublish ? 'outline' : 'default'}
+                    className="px-3 text-xs"
+                    size="sm"
+                    disabled={!canAccept}
+                    onClick={() => setConfirm('Accept')}
+                  >
+                    {applying && <Loading01Icon className="animate-spin" />}Accept
                   </Button>
-                  <Button size="sm" disabled={!canAccept} onClick={() => setConfirm('Accept')}>
-                    {applying ? <Loading01Icon className="animate-spin" /> : <Tick01Icon />}Accept proposal
+                </QuickTooltip>
+                {onAcceptPublish && (
+                  <Button
+                    size="sm"
+                    className="px-3 text-xs"
+                    disabled={!canAccept}
+                    onClick={() => setConfirm('Accept and publish')}
+                  >
+                    Accept and publish
                   </Button>
-                </div>
-              </>
+                )}
+              </div>
             )}
           </footer>
         </aside>
       </div>
+      {publishingFirst && (
+        <PublishSlugDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirm(null)
+          }}
+          title="Accept and publish this article?"
+          description={[publishMessage, 'Confirm the public URL.', warning].filter(Boolean).join(' ')}
+          slug={slug}
+          onSlugChange={setSlug}
+          confirmLabel="Accept and publish"
+          isPublishing={!canAccept}
+          onConfirm={() => {
+            if (canAccept && slug) {
+              setConfirm(null)
+              onAcceptPublish?.(slug)
+            }
+          }}
+        />
+      )}
       <ConfirmDialog
-        open={!!confirm}
+        open={!!confirm && !publishingFirst}
         onOpenChange={(open) => {
           if (!open) setConfirm(null)
         }}
-        title={(confirm ?? 'Review') + ' this proposal?'}
+        title={
+          confirm === 'Accept and publish'
+            ? 'Accept and publish this article?'
+            : (confirm ?? 'Review') + ' this proposal?'
+        }
         description={
           <>
             {proposal.summary}
             <br />
-            {confirm === 'Accept'
-              ? 'All changes in this proposal will be saved to the draft. Publishing is separate.'
-              : 'This removes the proposal and leaves the draft unchanged.'}
+            {confirm === 'Accept and publish'
+              ? publishMessage
+              : confirm === 'Accept'
+                ? 'This applies all changes in the proposal.'
+                : 'This removes the proposal and leaves the draft unchanged.'}
             {warning && (
               <>
                 <br />
@@ -516,6 +573,7 @@ export function ProposalReviewView({
         confirmLabel={confirm ?? 'Confirm'}
         onConfirm={() => {
           if (confirm === 'Accept' && canAccept) onApply()
+          if (confirm === 'Accept and publish' && canAccept) onAcceptPublish?.()
           if (confirm === 'Reject' && pending && canEdit && !busy) onDiscard()
         }}
       />

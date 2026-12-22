@@ -725,34 +725,6 @@ export function DocsDocumentDetail({
     }
   }, [previewVersion, revertVersion, docId])
 
-  const handleApplyChangeProposal = useCallback(async (proposalId?: string) => {
-    if (applyChangeProposal.isPending) return
-    if (waitingForEditorSave) {
-      toast.error('Finish saving your edits before applying this proposal.')
-      return
-    }
-    const proposal = proposalId
-      ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
-      : activeReviewProposal ?? visibleChangeProposal
-    if (!proposal) return
-    try {
-      await applyChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal saved to draft')
-      setProposalStatusMessage('Proposal applied. The document has been updated.')
-      if (activeReviewProposal) setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
-    } catch (err) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
-      const message = err instanceof Error ? err.message : 'Failed to apply proposal'
-      toast.error(
-        message.includes('stale')
-          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
-          : message.includes('inserts after was removed')
-            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
-            : message,
-      )
-    }
-  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave, queryClient, wsId])
-
   const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
     const proposal = proposalId
       ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
@@ -1063,6 +1035,58 @@ export function DocsDocumentDetail({
   }, [docId, helpcenterConfig?.brand_color, isExternalHelpCenter, wsId])
 
   useTitle(displayedTitle || 'Document')
+
+  const [publishingProposal, setPublishingProposal] = useState(false)
+  const canPublishProposal = canPublishDocs && canEditDocs && !effectiveReadOnly && isSourceLocaleActive &&
+    !!space && !!doc && (!isExternalHelpCenter || !!doc.collection_id)
+  const handleApplyChangeProposal = async (publish = false, slug?: string) => {
+    if (waitingForEditorSave) {
+      toast.error('Finish saving your edits before applying this proposal.')
+      return
+    }
+    const proposal = activeReviewProposal
+    if (!proposal || applyChangeProposal.isPending || publishingProposal || publishDoc.isPending) return
+    if (publish && !canPublishProposal) return
+    let accepted
+    try {
+      accepted = await applyChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
+    } catch (err) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
+      const message = err instanceof Error ? err.message : 'Failed to apply proposal'
+      toast.error(
+        message.includes('stale')
+          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
+          : message.includes('inserts after was removed')
+            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
+            : message,
+      )
+      return
+    }
+
+    let message = 'Proposal accepted'
+    if (publish) {
+      setPublishingProposal(true)
+      try {
+        // React Query may still be rendering the old draft. Publish the exact
+        // document returned by Apply, including edits outside the target block.
+        const publishedContent = await preparePublishedContent(accepted.content.content as JSONContent)
+        await publishDoc.mutateAsync({ id: docId, slug, published_content: publishedContent })
+        message = 'Proposal accepted and article published'
+      } catch (error) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
+        message = 'Proposal accepted. Publishing did not complete.'
+        toast.error(message, { description: error instanceof Error ? error.message : 'Check the article and retry Publish.' })
+        setProposalStatusMessage(message)
+        setProposalSearchId(null, true)
+        return
+      } finally {
+        setPublishingProposal(false)
+      }
+    }
+    toast.success(message)
+    setProposalStatusMessage(message)
+    setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
+  }
 
   const handlePublish = async () => {
     // For external help center articles, show slug confirmation first
@@ -1525,7 +1549,7 @@ export function DocsDocumentDetail({
                   },
                 )}
               />}
-              {showContextualPublish && !(isPublished && !hasUnpublishedChanges) ? (
+              {showContextualPublish && !proposalSearchId && !(isPublished && !hasUnpublishedChanges) ? (
                 <QuietDetailAction
                   tone="primary"
                   icon={<SentIcon className="h-3.5 w-3.5" />}
@@ -1750,11 +1774,14 @@ export function DocsDocumentDetail({
                 : (content?.content_text ?? '')
             }
             canEdit={canEditDocs && !effectiveReadOnly}
-            applying={applyChangeProposal.isPending}
+            applying={applyChangeProposal.isPending || publishDoc.isPending}
             discarding={discardChangeProposal.isPending}
             workspaceSlug={wsSlug}
             onBack={() => setProposalSearchId(null)}
-            onApply={handleApplyChangeProposal}
+            onApply={() => void handleApplyChangeProposal()}
+            onAcceptPublish={canPublishProposal ? (slug) => void handleApplyChangeProposal(true, slug) : undefined}
+            initialSlug={isExternalHelpCenter && doc?.status === 'draft' ? doc.hc_slug || suggestDocsSlug(doc.title ?? 'untitled') : undefined}
+            publishing={publishingProposal}
             onDiscard={handleDiscardChangeProposal}
             onSelectProposal={(id) => setProposalSearchId(id, true)}
           />

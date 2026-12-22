@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +9,6 @@ import { InlineProposalReview } from '../InlineProposalReview'
 import type { DocsProposalAnchor } from '../ProposalAnchorExtension'
 import { ProposalReviewView } from '../proposals/ProposalReviewView'
 import type { DocsChangeProposal } from '@/lib/docsTypes'
-
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('@/components/editor/NwdiagBlock', () => ({ NwdiagBlock: () => null }))
@@ -32,26 +32,34 @@ function proposal(overrides: Partial<DocsChangeProposal>): DocsChangeProposal {
   }
 }
 
-function renderView(item: DocsChangeProposal): HTMLElement {
+function renderView(
+  item: DocsChangeProposal,
+  onAcceptPublish?: (slug?: string) => void,
+  initialSlug?: string,
+): HTMLElement {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
   act(() => {
     root.render(
-      <ProposalReviewView
-        proposal={item}
-        authorNames={new Map()}
-        pendingProposals={[item]}
-        currentText=""
-        canEdit
-        applying={false}
-        discarding={false}
-        workspaceSlug="docs-test"
-        onBack={vi.fn()}
-        onApply={vi.fn()}
-        onDiscard={vi.fn()}
-        onSelectProposal={vi.fn()}
-      />,
+      <TooltipProvider>
+        <ProposalReviewView
+          onAcceptPublish={onAcceptPublish}
+          initialSlug={initialSlug}
+          proposal={item}
+          authorNames={new Map()}
+          pendingProposals={[item]}
+          currentText=""
+          canEdit
+          applying={false}
+          discarding={false}
+          workspaceSlug="docs-test"
+          onBack={vi.fn()}
+          onApply={vi.fn()}
+          onDiscard={vi.fn()}
+          onSelectProposal={vi.fn()}
+        />
+      </TooltipProvider>,
     )
   })
   roots.push(root)
@@ -219,8 +227,40 @@ describe('Structured proposal review', () => {
   it('blocks legacy whole-document replacements without a verifiable base', () => {
     const view = renderView(proposal({ scope: 'document', base_markdown: 'Old', content_markdown: 'New' }))
     expect(view.querySelector('[role=alert]')?.textContent).toContain('no verified original')
-    expect(
-      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept proposal')?.disabled,
-    ).toBe(true)
+    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept')?.disabled).toBe(true)
+  })
+})
+
+describe('Proposal decisions', () => {
+  const item = proposal({ scope: 'insert_after', content_markdown: 'New section' })
+  it('shows only Accept for editors without publish access and hides the draft explanation', () => {
+    const view = renderView(item)
+    expect(view.textContent).not.toContain('Accept and publish')
+    expect(view.textContent).not.toContain('draft')
+    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept')?.disabled).toBe(false)
+  })
+  it('confirms the whole article before publishing', () => {
+    const publish = vi.fn()
+    const view = renderView(item, publish)
+    act(() =>
+      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
+    )
+    expect(publish).not.toHaveBeenCalled()
+    const dialog = document.querySelector('[role=alertdialog]')!
+    expect(dialog.textContent).toContain('entire article')
+    act(() =>
+      [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
+    )
+    expect(publish).toHaveBeenCalledOnce()
+  })
+  it('keeps acceptance pending when first publication is canceled', () => {
+    const publish = vi.fn()
+    const view = renderView(item, publish, 'new-section')
+    act(() =>
+      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
+    )
+    expect(document.querySelector<HTMLInputElement>('#publish-slug')?.value).toBe('new-section')
+    act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click())
+    expect(publish).not.toHaveBeenCalled()
   })
 })
