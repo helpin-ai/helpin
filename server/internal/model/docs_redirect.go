@@ -101,10 +101,10 @@ type DocsRedirectImport struct {
 	ID          string     `json:"id" gorm:"type:uuid;primaryKey"`
 	WorkspaceID string     `json:"workspace_id" gorm:"type:uuid;not null;index:idx_docs_redirect_imports_ws_created,priority:1"`
 	Filename    string     `json:"filename" gorm:"not null"`
-	Created     int        `json:"created" gorm:"not null"`
-	Updated     int        `json:"updated" gorm:"not null"`
+	Created     int        `json:"created" gorm:"type:integer;not null"`
+	Updated     int        `json:"updated" gorm:"type:integer;not null"`
 	Snapshot    string     `json:"-" gorm:"type:text;not null"`
-	CreatedAt   time.Time  `json:"created_at" gorm:"autoCreateTime;index:idx_docs_redirect_imports_ws_created,priority:2,sort:desc"`
+	CreatedAt   time.Time  `json:"created_at" gorm:"type:timestamptz;not null;default:now();autoCreateTime;index:idx_docs_redirect_imports_ws_created,priority:2,sort:desc"`
 	RestoredAt  *time.Time `json:"restored_at"`
 }
 

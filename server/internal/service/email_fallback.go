@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -21,9 +20,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
-	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -33,33 +29,6 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
 )
-
-// emailMarkdown renders agent-authored markdown into safe HTML for outbound email.
-// Hard breaks are enabled so single newlines in the editor become <br>, matching
-// what the agent sees in the composer preview.
-var emailMarkdown = goldmark.New(
-	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(
-		gmhtml.WithHardWraps(),
-		gmhtml.WithXHTML(),
-	),
-)
-
-func renderMessageMarkdownToHTML(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return ""
-	}
-	var buf bytes.Buffer
-	if err := emailMarkdown.Convert([]byte(trimmed), &buf); err != nil {
-		return "<p>" + strings.ReplaceAll(html.EscapeString(trimmed), "\n", "<br>") + "</p>"
-	}
-	rendered := strings.TrimSpace(buf.String())
-	if rendered == "" {
-		return "<p>" + strings.ReplaceAll(html.EscapeString(trimmed), "\n", "<br>") + "</p>"
-	}
-	return rendered
-}
 
 type inboundEmailProjection struct {
 	VisibleText          string
@@ -2204,13 +2173,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if err != nil {
 		return err
 	}
-	workspaceName := strings.TrimSpace(settings.EmailFallbackFromName)
-	if workspaceName == "" && workspace != nil {
-		workspaceName = strings.TrimSpace(workspace.Name)
-	}
-	if workspaceName == "" {
-		workspaceName = "Helpin Support"
-	}
+	workspaceName := replyEmailWorkspaceName(settings, workspace)
 
 	agentName := "Support"
 	if lastName := strings.TrimSpace(derefString(pending[len(pending)-1].SenderDisplayName)); lastName != "" {
@@ -2836,7 +2799,7 @@ func (s *EmailFallbackService) buildSubject(ctx context.Context, conv *model.Sup
 	base := strings.TrimSpace(conv.Subject)
 	if base == "" {
 		if len(pending) > 0 {
-			base = truncateEmailFallbackString(strings.TrimSpace(pending[0].Content), 60)
+			base = truncateEmailFallbackString(collapseSupportEmailPreviewWhitespace(markdownPlainText(pending[0].Content)), 60)
 		}
 		if base == "" {
 			base = "Support conversation"
@@ -2922,7 +2885,7 @@ func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.Suppor
 		}
 		var textChunk strings.Builder
 		if text != "" {
-			textChunk.WriteString(text)
+			textChunk.WriteString(markdownPlainText(text))
 			htmlChunks = append(htmlChunks, renderMessageMarkdownToHTML(text))
 		}
 		if len(msg.Attachments) > 0 {
@@ -3018,7 +2981,7 @@ func renderSupportEmailHiddenPreheader(messages []model.SupportMessage, workspac
 
 func supportEmailPreviewText(messages []model.SupportMessage, workspaceName string) string {
 	for _, msg := range messages {
-		if preview := truncateSupportEmailPreview(collapseSupportEmailPreviewWhitespace(msg.Content)); preview != "" {
+		if preview := truncateSupportEmailPreview(collapseSupportEmailPreviewWhitespace(markdownPlainText(msg.Content))); preview != "" {
 			return preview
 		}
 	}

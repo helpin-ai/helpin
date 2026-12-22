@@ -18,10 +18,12 @@ import {
   ArrowUpRight01Icon as _ArrowUpRight01Icon,
   AtIcon as _AtIcon,
   ArrowExpandIcon as _ArrowExpandIcon,
+  ArrowExpand01Icon as _ArrowExpand01Icon,
   ArrowLeft02Icon as _ArrowLeft02Icon,
   ArrowReloadHorizontalIcon as _ArrowReloadHorizontalIcon,
   ArrowRight02Icon as _ArrowRight02Icon,
   ArrowShrinkIcon as _ArrowShrinkIcon,
+  ArrowShrink02Icon as _ArrowShrink02Icon,
   ArrowTurnBackwardIcon as _ArrowTurnBackwardIcon,
   ArrowTurnDownIcon as _ArrowTurnDownIcon,
   ArrowTurnForwardIcon as _ArrowTurnForwardIcon,
@@ -301,6 +303,7 @@ export const ArrowDown01Icon: IconComponent = ({ className, style }) => (
 );
 export const ArrowDown02Icon = /* @__PURE__ */ hi(_ArrowDown02Icon);
 export const ArrowExpandIcon = /* @__PURE__ */ hi(_ArrowExpandIcon);
+export const ArrowExpand01Icon = /* @__PURE__ */ hi(_ArrowExpand01Icon);
 export const ArrowLeft01Icon: IconComponent = ({ className, style }) => (
   <svg className={className} style={style} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path d="M15 6L9 12L15 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -315,6 +318,7 @@ export const ArrowRight01Icon: IconComponent = ({ className, style }) => (
 );
 export const ArrowRight02Icon = /* @__PURE__ */ hi(_ArrowRight02Icon);
 export const ArrowShrinkIcon = /* @__PURE__ */ hi(_ArrowShrinkIcon);
+export const ArrowShrink02Icon = /* @__PURE__ */ hi(_ArrowShrink02Icon);
 export const ArrowTurnBackwardIcon = /* @__PURE__ */ hi(_ArrowTurnBackwardIcon);
 export const ArrowTurnDownIcon = /* @__PURE__ */ hi(_ArrowTurnDownIcon);
 export const ArrowTurnForwardIcon = /* @__PURE__ */ hi(_ArrowTurnForwardIcon);

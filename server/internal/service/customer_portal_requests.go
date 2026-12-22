@@ -467,7 +467,7 @@ func portalMessageFromViewer(msg *model.SupportMessage, viewer *model.SupportPor
 // projectPortalMessage returns the customer-safe message. Every automated
 // reply carries the one assistant name; people keep their name and avatar.
 func projectPortalMessage(msg *model.SupportMessage, assistant string) PortalMessage {
-	public := PortalMessage{ID: msg.ID, Content: msg.Content, SenderType: msg.SenderType, SenderName: msg.SenderDisplayName, SenderAvatar: msg.SenderAvatarURL, CreatedAt: msg.CreatedAt}
+	public := PortalMessage{ID: msg.ID, Content: model.CustomerChatContent(msg.SenderType, msg.Content), SenderType: msg.SenderType, SenderName: msg.SenderDisplayName, SenderAvatar: msg.SenderAvatarURL, CreatedAt: msg.CreatedAt}
 	// A merged inbound email shows only its customer-safe text, never the
 	// quoted history another participant's email carried.
 	var mergeProjection struct {

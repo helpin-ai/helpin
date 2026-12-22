@@ -5,7 +5,7 @@ import { LogoImg } from './LogoImg';
 import type { Message, Attachment, WidgetConfig } from '../types';
 import { renderMarkdown, sanitizeUrl } from '../utils/markdownRenderer';
 import { AskAgentAvatar } from './AskAgentAvatar';
-import { ChevronDownIcon, DownloadIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons';
+import { ChevronDownIcon, DownloadIcon, FileIcon, ThumbsDownIcon, ThumbsUpIcon } from './icons';
 
 interface MessageBubbleProps {
   message: Message;
@@ -53,14 +53,25 @@ function VideoAttachment({ url, name }: { url: string; name: string }) {
     : <video src={url} controls playsInline preload="metadata" aria-label={name} onError={() => setFailed(true)} />;
 }
 
+// A file without a URL (a draft in the reply preview) shows its name, not a link.
+function isFileRow(attachment: Attachment): boolean {
+  return !attachment.url || !isImageType(attachment.fileType);
+}
+
 function FileAttachments({ attachments }: { attachments: Attachment[] }) {
-  const files = attachments.filter(a => a.url && !isImageType(a.fileType));
+  const files = attachments.filter(isFileRow);
   if (files.length === 0) return null;
   return (
     <div className="helpin-message-attachments">
-      {files.map((att, i) => (
+      {files.map((att, i) => !att.url ? (
+        <div key={att.id || i} className="helpin-attachment-file" title={att.fileName}>
+          <FileIcon size={16} />
+          <span className="helpin-attachment-filename"><AttachmentFilename name={att.fileName} /></span>
+          {att.fileSize > 0 && <span className="helpin-attachment-size">{formatFileSize(att.fileSize)}</span>}
+        </div>
+      ) : (
         <div key={att.id || i} className={att.fileType.startsWith('video/') ? 'helpin-attachment-video' : undefined}>
-        {att.fileType.startsWith('video/') && <VideoAttachment url={att.url!} name={att.fileName} />}
+        {att.fileType.startsWith('video/') && <VideoAttachment url={att.url} name={att.fileName} />}
         <a
           className="helpin-attachment-file"
           href={att.url}
@@ -240,7 +251,7 @@ export const MessageBubble: FunctionComponent<MessageBubbleProps> = ({
     ? message.emailVisibleText
     : message.content;
   const hasTextContent = displayContent.trim().length > 0;
-  const hasFiles = message.attachments?.some(a => a.url && !isImageType(a.fileType)) ?? false;
+  const hasFiles = message.attachments?.some(isFileRow) ?? false;
   const hasImages = message.attachments?.some(a => a.url && isImageType(a.fileType)) ?? false;
   const hasSources = Boolean(message.sources && message.sources.length > 0);
   const hasLinkPreviews = Boolean(message.linkPreviews && message.linkPreviews.length > 0);

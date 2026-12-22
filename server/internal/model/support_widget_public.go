@@ -67,7 +67,7 @@ func PublicWidgetMessage(m *SupportMessage) *WidgetMessage {
 	}
 	result := &WidgetMessage{
 		ID: m.ID, ClientMessageID: m.ClientMessageID, ConversationID: m.ConversationID,
-		Content: m.Content, SenderType: m.SenderType, MessageType: m.MessageType,
+		Content: CustomerChatContent(m.SenderType, m.Content), SenderType: m.SenderType, MessageType: m.MessageType,
 		SystemEventType: m.SystemEventType, SenderName: m.SenderDisplayName, SenderAvatar: m.SenderAvatarURL,
 		Metadata: PublicWidgetMetadata(m.Metadata), EmailVisibleText: m.EmailVisibleText,
 		EmailQuotedText: m.EmailQuotedText, EmailHasQuotedContent: m.EmailHasQuotedContent,
@@ -123,7 +123,7 @@ func PublicWidgetConversations(conversations []SupportConversation) []WidgetConv
 		}
 		conversation := WidgetConversation{
 			Merged: c.MergedIntoID != nil, ID: c.ID, Subject: c.Subject, Status: c.Status, FlowState: c.FlowState, AIState: c.AIState, HandoffState: c.HandoffState, HandoffStartedAt: c.AIEscalatedAt,
-			LastMessage: c.LastMessage, UnreadCount: c.UnreadCount, OpenedByUserID: c.OpenedByUserID,
+			LastMessage: composerPreview(c.LastMessage), UnreadCount: c.UnreadCount, OpenedByUserID: c.OpenedByUserID,
 			OpenedByDisplayName: c.OpenedByDisplayName, OpenedByAvatarURL: c.OpenedByAvatarURL, OpenedByStatus: c.OpenedByStatus,
 			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		}
@@ -185,4 +185,15 @@ func PublicWidgetMetadata(raw string) string {
 		return "{}"
 	}
 	return string(encoded)
+}
+
+// composerPreview is a last-message preview without the composer's <u> and
+// <br> tags. A preview line never shows formatting, so this is safe for
+// customer-written text too.
+func composerPreview(content *string) *string {
+	if content == nil {
+		return nil
+	}
+	preview := StripComposerMarkup(*content)
+	return &preview
 }

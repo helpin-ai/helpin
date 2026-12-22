@@ -3,6 +3,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { TableMap } from '@tiptap/pm/tables';
 import Text from '@tiptap/extension-text';
+import Underline from '@tiptap/extension-underline';
 import { Markdown, type MarkdownNodeSpec } from 'tiptap-markdown';
 
 const SupportMarkdownText = Text.extend({
@@ -17,6 +18,43 @@ const SupportMarkdownText = Text.extend({
           state.text(text, !inAutolink);
         },
       } satisfies MarkdownNodeSpec,
+    };
+  },
+});
+
+type MarkdownIt = {
+  inline: {
+    ruler: { before(name: string, rule: string, fn: (state: InlineState, silent: boolean) => boolean): void };
+  };
+};
+type InlineState = { src: string; pos: number; push(type: string, tag: string, nesting: number): { content: string } };
+
+// The only HTML the composer writes: <u> for underline and <br> for a line
+// break inside a table cell. Typed angle brackets are saved as &lt; and &gt;,
+// so these tags always come from formatting. Raw HTML stays off otherwise.
+const COMPOSER_HTML_RE = /^<(?:\/?u|br\s*\/?)>/i;
+const composerHtmlParsers = new WeakSet<MarkdownIt>();
+
+function parseComposerHtml(markdownit: MarkdownIt) {
+  if (composerHtmlParsers.has(markdownit)) return;
+  composerHtmlParsers.add(markdownit);
+  markdownit.inline.ruler.before('autolink', 'support_composer_html', (state, silent) => {
+    if (state.src.charCodeAt(state.pos) !== 0x3c) return false;
+    const match = COMPOSER_HTML_RE.exec(state.src.slice(state.pos));
+    if (!match) return false;
+    if (!silent) state.push('html_inline', '', 0).content = match[0];
+    state.pos += match[0].length;
+    return true;
+  });
+}
+
+const SupportUnderline = Underline.extend({
+  addStorage() {
+    return {
+      markdown: {
+        serialize: { open: '<u>', close: '</u>', mixable: true, expelEnclosingWhitespace: true },
+        parse: { setup: parseComposerHtml },
+      },
     };
   },
 });
@@ -43,7 +81,8 @@ const SupportMarkdownTable = Table.extend({
               const cell = table.nodeAt(pos);
               const markdown = cell && !seen.has(pos) ? serializer.serialize(cell) : '';
               seen.add(pos);
-              cells.push(markdown.replace(/\\?\n+/g, ' ').replace(/\|/g, '\\|'));
+              // GFM cells are one line, so paragraphs and line breaks become <br>.
+              cells.push(markdown.trim().replace(/\\?\n+/g, '<br>').replace(/\|/g, '\\|'));
               if (row === 0) separators.push(alignedSeparator[cell?.attrs.align] ?? '---');
             }
             state.write(`| ${cells.join(' | ')} |`);
@@ -99,7 +138,7 @@ export function createSupportComposerExtensions() {
       text: false,
       heading: false,
       codeBlock: false,
-      horizontalRule: false,
+      underline: false,
       link: {
         openOnClick: false,
         autolink: true,
@@ -109,6 +148,7 @@ export function createSupportComposerExtensions() {
       },
     }),
     SupportMarkdownText,
+    SupportUnderline,
     SupportMarkdownTable,
     TableRow,
     TableHeader,

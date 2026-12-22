@@ -74,6 +74,18 @@ describe('MessageBubble', () => {
     } finally { rendered.cleanup(); }
   });
 
+  it.each([['user', true], ['customer', false]] as const)('formats composer tags for a %s message: %s', (senderType, formatted) => {
+    const rendered = renderBubble({
+      id: 'm', workspace_id: 'ws', conversation_id: 'c', sender_type: senderType, message_type: 'reply', is_internal: false,
+      content: 'Use <u>this</u> and<br>that', created_at: '2026-09-24T10:00:00Z', updated_at: '2026-09-24T10:00:00Z',
+    });
+    try {
+      const body = rendered.container.querySelector('.prose-chat');
+      expect(!!body?.querySelector('u') && !!body?.querySelector('br')).toBe(formatted);
+      if (!formatted) expect(body?.textContent).toContain('Use <u>this</u> and<br>that');
+    } finally { rendered.cleanup(); }
+  });
+
   it('attributes a private Telegram message to its own channel after a merge', () => {
     const rendered = renderBubble({
       id: 'telegram-dm', workspace_id: 'ws', conversation_id: 'merged', via_channel: 'telegram',

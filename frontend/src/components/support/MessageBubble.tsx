@@ -18,6 +18,7 @@ import { getMessageDelivery } from './messageDelivery';
 import { memo, useCallback, useMemo, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkComposerHtml } from './remarkComposerHtml';
 import { CheckmarkCircle02Icon, ArrowDown01Icon, LinkSquare01Icon, File01Icon, RotateLeft01Icon, StickyNote01Icon, CancelCircleIcon, Mail01Icon, TelegramIcon, UserIcon, ZapIcon, Timer01Icon } from '@/lib/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -46,6 +47,9 @@ import { SupportLink } from './SupportLink';
 import { supportChannel } from '@/lib/supportChannels';
 
 const MARKDOWN_REMARK_PLUGINS = [remarkGfm];
+// Only the reply composer writes <u> and <br> on purpose. In anyone else's text
+// they are literal characters.
+const COMPOSER_REMARK_PLUGINS = [remarkGfm, remarkComposerHtml];
 const RESTORE_SUPPORT_DRAFT_EVENT = 'support:restore-draft';
 
 export function sanitizeSupportShortcutSeed(content: string): string {
@@ -417,6 +421,7 @@ export const MessageBubble = memo(function MessageBubble({
   const isCustomer = effectiveSenderType === 'customer';
   const isAI = effectiveSenderType === 'ai';
   const isAgent = effectiveSenderType === 'agent';
+  const remarkPlugins = effectiveSenderType === 'user' ? COMPOSER_REMARK_PLUGINS : MARKDOWN_REMARK_PLUGINS;
   const isInternal = message.is_internal;
   const fromSlack = supportMetadataString(message.metadata, 'via') === 'slack';
   const slackPermalink = fromSlack ? supportMetadataString(message.metadata, 'slack_permalink') : null;
@@ -672,7 +677,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const renderCardMarkdown = (text: string) => (
     <div className="prose-chat [overflow-wrap:anywhere]">
-      <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} components={markdownComponents}>{text}</Markdown>
+      <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>{text}</Markdown>
     </div>
   );
   const aiActivity = getSupportAIActivity(message);
@@ -975,7 +980,7 @@ export const MessageBubble = memo(function MessageBubble({
                   </div>
                   {hasDisplayContent && (
                     <div className="prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
-                      <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
+                      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
                     </div>
                   )}
                   {(suggestedReply || investigationReport?.engineering) && (
@@ -989,7 +994,7 @@ export const MessageBubble = memo(function MessageBubble({
                         <details>
                           <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-amber-100">Engineering details</summary>
                           <div className="prose-chat mt-2 text-body text-amber-900 dark:text-amber-200">
-                            <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
+                            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
                           </div>
                         </details>
                       )}
@@ -1103,7 +1108,7 @@ export const MessageBubble = memo(function MessageBubble({
                             data-chat-tone={isCustomer ? 'customer' : 'agent'}
                             data-has-table={hasTableContent ? 'true' : 'false'}
                           >
-                            <Markdown remarkPlugins={MARKDOWN_REMARK_PLUGINS} components={markdownComponents}>{visibleContent}</Markdown>
+                            <Markdown remarkPlugins={remarkPlugins} components={markdownComponents}>{visibleContent}</Markdown>
                           </div>
                         )
                       )}

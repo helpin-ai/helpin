@@ -1,5 +1,6 @@
 import { memo, useState, type KeyboardEvent } from 'react';
 import { ConversationPriorityBadge, ConversationRowOperations } from './ConversationRowOperations';
+import { stripComposerMarkup } from './replyPreviewContent';
 import { ArrowTurnBackwardIcon, BotIcon, CheckmarkCircle02Icon, CustomerSupportIcon, StickyNote01Icon } from '@/lib/icons';
 import { supportChannel } from '@/lib/supportChannels';
 import type { TicketSource } from '@/lib/pm-types/support';
@@ -497,7 +498,7 @@ export const ConversationRow = memo(function ConversationRow({
                 <>
                   <span className="inline-block w-[3px] h-3.5 align-middle rounded-full bg-blue-500 mr-1.5" />
                   <span className="text-blue-600 dark:text-blue-400 font-medium">Draft: </span>
-                  <span className="min-w-0 truncate text-muted-foreground">{draftContent}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">{stripComposerMarkup(draftContent)}</span>
                 </>
               ) : isNotePreview(conversation.last_message) ? (
                 <>
