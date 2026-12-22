@@ -204,6 +204,9 @@
 /api/docs/import/{jobId}/status
 /api/docs/linked-docs/{objectType}/{objectId}
 /api/docs/redirects
+/api/docs/redirects/imports
+/api/docs/redirects/imports/{import_id}
+/api/docs/redirects/targets
 /api/docs/search
 /api/docs/shared/{shareToken}
 /api/docs/spaces
