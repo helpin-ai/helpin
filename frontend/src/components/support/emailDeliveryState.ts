@@ -20,6 +20,7 @@ export type EmailAddressState = {
   address: string;
   version: string;
   blocked: boolean;
+  skipped?: boolean;
   at?: string;
   reason?: string;
   bounce_count: number;
@@ -34,6 +35,7 @@ export type EmailAddressState = {
     | 'spam'
     | 'unconfirmed_recipient'
     | 'manual'
+    | 'reserved_domain'
     | 'complaint'
     | 'inactive'
     | 'unverified'
@@ -49,6 +51,7 @@ export type EmailRecipient = {
 export type MessageActivity = { recipients: EmailRecipient[]; history: DeliveryEvent[] };
 export type DeliveryView = {
   addresses: Record<string, EmailAddressState>;
+  sample_conversation?: boolean;
   audience?: string;
   unsent?: Record<
     string,
@@ -80,6 +83,7 @@ export const useThreadDelivery = () => useContext(Context);
 export const lookupAddress = (view: DeliveryView | undefined, address?: string | null) =>
   view?.addresses?.[address?.trim().toLowerCase() ?? ''];
 const reasons: Record<string, string> = {
+  reserved_domain: 'Helpin doesn’t email sample addresses',
   hard_bounce: 'Hard bounce',
   soft_bounce: 'Temporary delivery failure',
   complaint: 'An email was reported as spam',

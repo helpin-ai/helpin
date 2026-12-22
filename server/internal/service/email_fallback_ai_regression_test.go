@@ -111,7 +111,7 @@ func TestFollowUpEmailUsesActualWorkspaceDisplayName(t *testing.T) {
 			settings.EmailFallbackEnabled = true
 			settings.EmailFallbackFromName = "Configured Brand"
 			env := setupEmailFallbackTestEnvWithRedis(t, settings, tt.name == "handoff")
-			conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Status: "open", CustomerEmail: strPtr("customer@example.com")}
+			conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Status: "open", CustomerEmail: strPtr("customer@recipient.test")}
 			if err := env.convRepo.Create(context.Background(), conv); err != nil {
 				t.Fatal(err)
 			}
@@ -278,7 +278,7 @@ func TestAIEmailsOfferTeamReplyLink(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			settings := model.DefaultSupportInboxSettings()
 			settings.EmailFallbackEnabled = true
-			conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Status: "open", CustomerEmail: strPtr("customer@example.com"), AIState: strPtr("pending"), Channel: "email", Source: "email"}
+			conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Status: "open", CustomerEmail: strPtr("customer@recipient.test"), AIState: strPtr("pending"), Channel: "email", Source: "email"}
 			if tt.change != nil {
 				tt.change(conv, &settings)
 			}

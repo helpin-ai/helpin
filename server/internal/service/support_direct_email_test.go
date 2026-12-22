@@ -29,9 +29,9 @@ func TestDirectEmailTranscriptChecksActualDestination(t *testing.T) {
 	svc, conv, sent := setupSupportTranscriptTest(t)
 	db := svc.conversationRepo.DB()
 	ctx := context.Background()
-	const blocked = "other@example.com"
+	const blocked = "other@recipient.test"
 	recordDirectEmailBlock(t, db, conv.WorkspaceID, blocked, "bounce", "hard_bounce")
-	_, err := svc.SendSupportConversationTranscript(ctx, conv.WorkspaceID, conv.ID, "Other@Example.com", "")
+	_, err := svc.SendSupportConversationTranscript(ctx, conv.WorkspaceID, conv.ID, "Other@Recipient.test", "")
 	if !errors.Is(err, ErrEmailRecipientBlocked) || sent.To != "" {
 		t.Fatalf("blocked transcript, err=%v sent=%q", err, sent.To)
 	}
@@ -60,7 +60,7 @@ func TestDirectEmailWidgetBlockPreservesAnonymousSession(t *testing.T) {
 	if err := svc.sessionRepo.Create(ctx, session); err != nil {
 		t.Fatal(err)
 	}
-	const address = "visitor@example.com"
+	const address = "visitor@recipient.test"
 	recordDirectEmailBlock(t, svc.conversationRepo.DB(), conv.WorkspaceID, address, "spam_complaint", "complaint")
 	resp, err := svc.SendWidgetConversationTranscript(ctx, session.SessionToken, conv.ID, address)
 	if !errors.Is(err, ErrEmailRecipientBlocked) || resp != nil || sent.To != "" {
@@ -124,18 +124,25 @@ func TestDirectEmailPortalPreservesRequestWithoutSending(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		eligible bool
+		sample   bool
 	}{
 		{name: "plain receipt"},
 		{name: "request confirmation", eligible: true},
+		{name: "sample receipt", sample: true},
+		{name: "sample confirmation", eligible: true, sample: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, db, sender, ws := setupCustomerPortalService(t)
 			ctx := context.Background()
-			const address = "visitor@example.com"
+			address := "visitor@recipient.test"
+			if tc.sample {
+				address = "visitor@example.com"
+			} else {
+				recordDirectEmailBlock(t, db, ws.ID, address, "bounce", "hard_bounce")
+			}
 			if tc.eligible {
 				setPortalContact(t, db, ws.ID, address, portalAccess(model.PortalAccessAllowed))
 			}
-			recordDirectEmailBlock(t, db, ws.ID, address, "bounce", "hard_bounce")
 			key, err := svc.StartAnonymousIntake(ctx, ws, address)
 			if err != nil {
 				t.Fatal(err)
@@ -214,7 +221,7 @@ func TestDirectEmailOrganizationPauseAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := reset.Add(-time.Minute)
-	if err := svc.checkDirectSupportEmail(ctx, conv.WorkspaceID, *conv.CustomerEmail, &before); !errors.Is(err, ErrDeliveryUnavailable) {
+	if err := svc.checkDirectSupportEmail(ctx, conv.WorkspaceID, conv.ID, *conv.CustomerEmail, &before); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatalf("pre-pause work after restore, err=%v", err)
 	}
 	if _, err := svc.SendSupportConversationTranscript(ctx, conv.WorkspaceID, conv.ID, "", ""); err != nil {
@@ -228,7 +235,7 @@ func TestDirectEmailOrganizationPauseAndRestore(t *testing.T) {
 func TestDirectEmailLookupFailureWithholdsMail(t *testing.T) {
 	svc, db, sender, ws := setupCustomerPortalService(t)
 	ctx := context.Background()
-	const address = "visitor@example.com"
+	const address = "visitor@recipient.test"
 	key, err := svc.StartAnonymousIntake(ctx, ws, address)
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +248,7 @@ func TestDirectEmailLookupFailureWithholdsMail(t *testing.T) {
 	if len(sender.sent) != 0 {
 		t.Fatal("sent a receipt without checking the destination")
 	}
-	if err := svc.inbox.checkDirectSupportEmail(ctx, ws.ID, address, nil); !errors.Is(err, ErrDeliveryUnavailable) {
+	if err := svc.inbox.checkDirectSupportEmail(ctx, ws.ID, uuid.NewString(), address, nil); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatalf("policy lookup failed, got %v", err)
 	}
 }

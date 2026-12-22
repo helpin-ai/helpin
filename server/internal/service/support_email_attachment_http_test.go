@@ -115,7 +115,7 @@ func TestSupportEmailDownloadRejectsUntrustedRenewal(t *testing.T) {
 		name, path, body, site string
 		status                 int
 	}{
-		{"destination override", endpoint, form + "&to=other@example.com", "", 400},
+		{"destination override", endpoint, form + "&to=other@recipient.test", "", 400},
 		{"query token", endpoint + "?" + form, "", "", 400},
 		{"duplicate token", endpoint, form + "&" + form, "", 400},
 		{"cross site", endpoint, form, "cross-site", 400},

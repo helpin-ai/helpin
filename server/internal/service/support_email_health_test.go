@@ -63,7 +63,7 @@ func TestEmailHealthOrganizationPauseAndRestore(t *testing.T) {
 	for _, a := range recipients[:4] {
 		bounce(a)
 	}
-	check := func(id string) error { return checkDeliveryAddresses(db, id, []string{"new@example.org"}) }
+	check := func(id string) error { return checkDeliveryAddresses(db, id, []string{"new@recipient.test"}) }
 	if err := check(sibling); err != nil {
 		t.Fatal(err)
 	}

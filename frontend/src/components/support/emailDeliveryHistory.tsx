@@ -88,7 +88,7 @@ function blockExplanation(state: EmailAddressState) {
 }
 
 export function EmailWarning({ state }: { state?: EmailAddressState }) {
-  if (!state?.blocked) return null;
+  if (!state?.blocked || state.skipped) return null;
   const status = state.at ? 'Email blocked · ' + formatTimestamp(state.at) : 'Email blocked';
   const label = [status, blockExplanation(state)].filter(Boolean).join('\n');
   return (
@@ -232,6 +232,7 @@ export function EmailRecovery({
       if (!unblock) await client.invalidateQueries({ queryKey: ['support', scope.workspaceId] });
     },
   });
+  if (state?.reason === 'reserved_domain') return null;
   if (unblock && !state.can_unblock)
     return (
       <Hint name="Unblock email unavailable" label={unblockHint(state, scope)}>

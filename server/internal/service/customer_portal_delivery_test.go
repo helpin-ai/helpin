@@ -35,7 +35,7 @@ func TestCustomerPortalAgentReplyReachesIneligibleSubmitterByEmail(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := portal.StartAnonymousIntake(ctx, ws, "submitter@example.com")
+	token, err := portal.StartAnonymousIntake(ctx, ws, "submitter@recipient.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +79,12 @@ func TestCustomerPortalAgentReplyReachesIneligibleSubmitterByEmail(t *testing.T)
 		if err := json.Unmarshal(body, &captured); err != nil {
 			return nil, err
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-portal-1","To":"submitter@example.com"}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-portal-1","To":"submitter@recipient.test"}`))}, nil
 	})})
 	if err := env.service.fireEmail(ctx, conversation.ID, queued); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(captured.To, "submitter@example.com") || !strings.Contains(captured.TextBody, "We fixed the export.") {
+	if !strings.Contains(captured.To, "submitter@recipient.test") || !strings.Contains(captured.TextBody, "We fixed the export.") {
 		t.Fatalf("reply not emailed to submitter: to=%q body=%q", captured.To, captured.TextBody)
 	}
 	if strings.Contains(captured.TextBody, "support portal") {

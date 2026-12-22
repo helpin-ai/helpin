@@ -30,6 +30,42 @@ var ErrDeliveryUnavailable = errors.New("email recovery unavailable")
 const postmarkBlockedMessage = "Postmark blocked email delivery. Review the recipients."
 const legacyPostmarkBlockedMessage = "The provider blocked email delivery. Review the recipients."
 
+const sampleAddressReason = "reserved_domain"
+
+// Match only reserved example domains at a label boundary. Leave malformed
+// addresses to normal validation and never guess from the mailbox name.
+func sampleEmailAddress(address string) bool {
+	address = strings.TrimSpace(address)
+	at := strings.LastIndexByte(address, '@')
+	if at < 1 {
+		return false
+	}
+	domain := strings.ToLower(address[at+1:])
+	for _, root := range []string{"example.com", "example.net", "example.org", "example"} {
+		if domain == root || strings.HasSuffix(domain, "."+root) {
+			parsed, err := mail.ParseAddress(address)
+			return err == nil && strings.EqualFold(parsed.Address, address)
+		}
+	}
+	return false
+}
+
+// Never mutate the conversation's saved defaults or an earlier frozen audience.
+func withoutSampleCopies(addresses []string) []string {
+	return slices.DeleteFunc(slices.Clone(addresses), sampleEmailAddress)
+}
+
+// Older drafts and pending messages may predate automatic copy filtering.
+func (r supportMessageEmailRecipients) withoutSamples() supportMessageEmailRecipients {
+	return supportMessageEmailRecipients{CC: withoutSampleCopies(r.CC), BCC: withoutSampleCopies(r.BCC)}
+}
+
+// A retry addressed only to a failed copy cannot bypass a required sample.
+func hasRequiredSample(c *model.SupportConversation) bool {
+	return sampleEmailAddress(derefString(c.CustomerEmail)) ||
+		slices.ContainsFunc(c.MergeEmailRecipients, sampleEmailAddress)
+}
+
 type BlockedRecipientsError struct{ Addresses []string }
 
 func (e *BlockedRecipientsError) Error() string { return ErrEmailRecipientBlocked.Error() }
@@ -50,6 +86,7 @@ type EmailEligibility struct {
 	Address               string     `json:"address"`
 	Version               string     `json:"version"`
 	Blocked               bool       `json:"blocked"`
+	Skipped               bool       `json:"skipped,omitempty"`
 	Reason                string     `json:"reason,omitempty"`
 	At                    *time.Time `json:"at,omitempty"`
 	recentBounces         int
@@ -179,11 +216,18 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 		st.Version = deliveryID(ws, address, "legacy", reason)
 	}
 	for _, st := range states {
+		// A local restriction is not a provider event and cannot be unblocked.
+		if sampleEmailAddress(st.Address) {
+			st.Blocked, st.Reason, st.At = true, sampleAddressReason, nil
+			continue
+		}
 		st.AdminOnly = st.Blocked && (st.Reason == "hard_bounce" || st.Reason == "inactive") && (st.BounceCount > 1 || slices.ContainsFunc(st.History, func(item EmailHistoryItem) bool { return item.Kind == "unblocked" }))
 	}
 	return states, nil
 }
+
 func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
+	// A new outbound conversation has no ID until after this check.
 	return checkSendEnvelope(db, ws, addresses, nil)
 }
 
@@ -192,7 +236,7 @@ func checkDeliveryAddresses(db *gorm.DB, ws string, addresses []string) error {
 // The final decision uses the same lock order and pause cutoff as queued replies.
 // Release the locks before calling the external sender, which can itself need
 // a database connection to resolve the current application mail settings.
-func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, workspaceID, address string, requestedAt *time.Time) error {
+func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, workspaceID, conversationID, address string, requestedAt *time.Time) error {
 	if s == nil || s.conversationRepo == nil {
 		return ErrDeliveryUnavailable
 	}
@@ -200,13 +244,13 @@ func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, works
 	recipients := []string{address}
 	var err error
 	if requestedAt == nil {
-		err = checkDeliveryAddresses(db, workspaceID, recipients)
+		err = checkConversationEnvelope(ctx, db, workspaceID, conversationID, recipients, nil)
 	} else {
 		err = db.Transaction(func(tx *gorm.DB) error {
 			if err := repository.LockSupportRouting(tx, workspaceID); err != nil {
 				return err
 			}
-			return checkSendEnvelope(tx, workspaceID, recipients, requestedAt)
+			return checkConversationEnvelope(ctx, tx, workspaceID, conversationID, recipients, requestedAt)
 		})
 	}
 	switch {
@@ -219,6 +263,22 @@ func (s *SupportInboxService) checkDirectSupportEmail(ctx context.Context, works
 		slog.ErrorContext(ctx, "support email policy check failed", "workspace_id", workspaceID, "error", err)
 		return ErrDeliveryUnavailable
 	}
+}
+
+// Even a real destination must not receive mail from a sample thread.
+// Use the caller's transaction for the final check immediately before dispatch.
+func checkConversationEnvelope(ctx context.Context, db *gorm.DB, ws, id string, addresses []string, queuedAt *time.Time) error {
+	if id == "" {
+		return ErrDeliveryUnavailable
+	}
+	sample, err := repository.NewSampleDataRepository(db).IsSampleSupportConversation(ctx, ws, id)
+	if err != nil {
+		return errors.New("unable to verify conversation, try again")
+	}
+	if sample {
+		return ErrEmailRecipientBlocked
+	}
+	return checkSendEnvelope(db.WithContext(ctx), ws, addresses, queuedAt)
 }
 
 func checkSendEnvelope(db *gorm.DB, ws string, addresses []string, queuedAt *time.Time) error {
@@ -271,8 +331,9 @@ func replyEnvelope(c *model.SupportConversation, req model.CreateMessageRequest)
 		}
 	}
 	omit = append(omit, required...)
-	cc = normalizeSupportEmailListExcluding(cc, omit...)
-	return cc, normalizeSupportEmailListExcluding(req.BCCEmails, append(omit, cc...)...), nil
+	cc = normalizeSupportEmailListExcluding(withoutSampleCopies(cc), omit...)
+	bcc := normalizeSupportEmailListExcluding(withoutSampleCopies(req.BCCEmails), append(omit, cc...)...)
+	return cc, bcc, nil
 }
 func checkReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversation, req model.CreateMessageRequest) error {
 	return checkQueuedReplyPolicy(ctx, db, c, req, nil)
@@ -301,5 +362,5 @@ func checkQueuedReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportCo
 		return err
 	}
 	addresses = append(addresses, normalizeSupportEmailListExcluding(append(cc, bcc...), excluded...)...)
-	return checkSendEnvelope(db.WithContext(ctx), c.WorkspaceID, addresses, queuedAt)
+	return checkConversationEnvelope(ctx, db, c.WorkspaceID, c.ID, addresses, queuedAt)
 }
