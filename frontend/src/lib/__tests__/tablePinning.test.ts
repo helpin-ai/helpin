@@ -1,37 +1,43 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  TABLE_GROUP_ROW_INNER,
-  TABLE_HEADER_CELL_ACTIONS,
-  TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_LEFT_NAME,
-  TABLE_PINNED_HEADER_RIGHT,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
-} from '@/lib/tableStyles';
+import { getTablePinning } from '../tablePinning';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const select = { id: 'select', width: 36 };
+const displayId = { id: 'displayId', width: 92 };
+const name = { id: 'name', width: 340 };
+const email = { id: 'email', width: 200 };
+const actions = { id: 'actions', width: 36 };
 
-describe('table column pinning', () => {
-  it('tags every horizontally pinned token with a hook class the stylesheet can unpin', () => {
-    for (const token of [TABLE_PINNED_LEFT, TABLE_PINNED_LEFT_NAME, TABLE_PINNED_HEADER_LEFT, TABLE_PINNED_HEADER_LEFT_NAME]) {
-      expect(token).toContain('shared-table-pinned-left');
-    }
-    for (const token of [TABLE_PINNED_RIGHT, TABLE_PINNED_HEADER_RIGHT, TABLE_HEADER_CELL_ACTIONS]) {
-      expect(token).toContain('shared-table-pinned-right');
-    }
-    expect(TABLE_GROUP_ROW_INNER).toContain('shared-table-group-inner');
+describe('responsive table pinning', () => {
+  it.each([265, 285, 320, 390, 564])('keeps company pinned with %i usable pixels', width => {
+    expect(getTablePinning(width, [name, actions])).toMatchObject({
+      identity: 'name', maxWidth: Math.floor(width * 0.4), offset: 0, threshold: 0, actions: 0,
+    });
   });
 
-  it('drops pinning below md so narrow viewports can scroll the whole row', () => {
-    const css = readFileSync(resolve(__dirname, '../../index.css'), 'utf8');
-    const rule = css.slice(css.indexOf('@media (max-width: 767px)'));
-    expect(rule).toContain('.shared-table-pinned-left');
-    expect(rule).toContain('.shared-table-pinned-right');
-    expect(rule).toContain('.shared-table-group-inner');
-    expect(rule).toContain('position: static !important');
+  it('lets the checkbox and ID scroll away before the task name sticks', () => {
+    const columns = [select, displayId, name, actions];
+    expect(getTablePinning(390, columns, true)).toMatchObject({
+      prefix: [], threshold: 128, offset: 0, maxWidth: 156, actions: 0,
+    });
+    expect(getTablePinning(1184, columns, true)).toMatchObject({
+      prefix: [select, displayId], threshold: 0, offset: 128, maxWidth: 309, actions: 36,
+    });
+  });
+
+  it('uses the rendered order and widths, including optional and resized columns', () => {
+    const type = { id: 'typeIcon', width: 40 };
+    expect(getTablePinning(1200, [displayId, name]).offset).toBe(92);
+    expect(getTablePinning(1200, [displayId, type, name]).offset).toBe(132);
+    expect(getTablePinning(1200, [{ ...displayId, width: 320 }, type, name], true)).toMatchObject({
+      offset: 0, threshold: 360,
+    });
+    expect(getTablePinning(1200, [select, email, { id: 'phone', width: 90 }, name])).toMatchObject({
+      offset: 0, threshold: 326,
+    });
+  });
+
+  it('falls back to email only if the person field is hidden', () => {
+    expect(getTablePinning(390, [select, email, name])).toMatchObject({ identity: 'name', threshold: 236 });
+    expect(getTablePinning(390, [select, email])).toMatchObject({ identity: 'email', threshold: 36 });
   });
 });

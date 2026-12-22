@@ -28,7 +28,7 @@ export function RedirectPath({ base, path }: LinkProps) {
   );
 }
 
-export function RedirectDestination({ base, path, page }: LinkProps & { page?: RedirectTarget }) {
+export function RedirectDestination({ base, path, page, showPath = false }: LinkProps & { page?: RedirectTarget; showPath?: boolean }) {
   if (!page) return <RedirectPath base={base} path={path} />;
   return (
     <div className="min-w-0">
@@ -36,6 +36,7 @@ export function RedirectDestination({ base, path, page }: LinkProps & { page?: R
         <span className="truncate text-sm font-medium" title={page.path}>{page.title}</span>
         <RedirectLink base={base} path={page.path} label={page.title} />
       </div>
+      {showPath && page.path && <code className="block text-xs text-muted-foreground">{page.path}</code>}
       <div className="truncate text-xs text-muted-foreground">{page.space_name} · <code>{page.public_id}</code></div>
     </div>
   );

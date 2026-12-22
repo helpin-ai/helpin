@@ -1297,14 +1297,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
+            <Table aria-label="Teams" scrollColumns={[210, 182, 132, 165, 94, 115]}>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-[280px]">Name</TableHead>
-                  <TableHead className="w-[140px]">Handle</TableHead>
-                  <TableHead className="w-[120px]">Members</TableHead>
-                  <TableHead className="w-[180px]">Team Manager</TableHead>
-                  <TableHead className="w-[100px]">Workflow</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Handle</TableHead>
+                  <TableHead>Members</TableHead>
+                  <TableHead>Team Manager</TableHead>
+                  <TableHead>Workflow</TableHead>
                   <TableHead>Docs Spaces</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1316,6 +1316,12 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     <TableRow
                       key={team.id}
                       className="cursor-pointer"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                        event.preventDefault();
+                        event.currentTarget.click();
+                      }}
                       onClick={() => {
                         setSelectedTeamId(team.id);
                         if (currentWorkspace?.slug) {
@@ -1328,14 +1334,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                       }}
                     >
                       <TableCell>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 [&>span:first-child]:shrink-0">
                           <TeamBadge name={team.name} color={team.color} />
                           <span className="font-medium">{team.name}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         {team.handle ? (
-                          <span className="font-mono text-xs text-muted-foreground">@{team.handle}</span>
+                          <span className="font-mono text-xs whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">@{team.handle}</span>
                         ) : (
                           <span className="text-xs text-muted-foreground/50">&mdash;</span>
                         )}

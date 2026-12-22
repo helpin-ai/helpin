@@ -156,8 +156,8 @@ function AISettingsContent({
           description="Add models from a connected provider, or connect a new one."
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
-          <Table>
+        <div className="overflow-hidden rounded-lg border">
+          <Table aria-label="AI models" scrollColumns={[200, 164, 145, 105, 130, 82]}>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
                 <TableHead>Model</TableHead>

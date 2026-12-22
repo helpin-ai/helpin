@@ -58,18 +58,12 @@ import {
   TABLE_GROUP_ROW,
   TABLE_GROUP_ROW_INNER,
   TABLE_HEADER_CELL_SORTABLE,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
-  TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_LEFT_NAME,
   TABLE_ROW_ACTION_HOVER,
   TABLE_EDITABLE_CELL,
   ROW_HEIGHT,
   GROUP_ROW_HEIGHT,
   computeAutoFitColumnWidth,
   dynamicCellStyle,
-  pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle,
   TABLE_HEADER_CELL_ACTIONS,
@@ -241,6 +235,7 @@ export function DealsTable({
             <>
               <button
                 type="button"
+                aria-label={name}
                 className={`flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left ${TABLE_NAME_TEXT} transition-colors hover:bg-muted/80`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -248,7 +243,7 @@ export function DealsTable({
                 }}
               >
                 <TableMonogram name={name} shape="square" />
-                <span className="min-w-0 truncate">{name}</span>
+                <span title={name} className="min-w-0 truncate">{name}</span>
               </button>
               <TableCellCopyAction value={name} label="Copy deal name" />
             </>
@@ -384,8 +379,8 @@ export function DealsTable({
     return vis;
   }, [displayProps]);
   const columnVisibilityVersion = useMemo(
-    () => JSON.stringify(columnVisibility),
-    [columnVisibility],
+    () => JSON.stringify([groupBy, columnVisibility]),
+    [groupBy, columnVisibility],
   );
 
   const grouping: GroupingState = useMemo(() => {
@@ -427,17 +422,17 @@ export function DealsTable({
   );
 
   const virtualizer = useVirtualizer({
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize,
     overscan: 20,
   });
 
-  const displayIdWidth = columnSizing['displayId'] ?? table.getColumn('displayId')?.getSize() ?? 92;
-
+  const visibleHeaders = table.getHeaderGroups()[0]?.headers;
   const summaryColumns = useMemo<TableSummaryColumnSpec<CRMDeal>[]>(() => {
-    const visibleHeaders = table.getHeaderGroups()[0]?.headers ?? [];
-    return visibleHeaders
+    return (visibleHeaders ?? [])
       .filter((h) => !h.column.getIsGrouped())
       .map((header) => {
         const colId = header.column.id;
@@ -467,16 +462,12 @@ export function DealsTable({
           runtimeSize,
           isResized,
           minFlexWidth: 200,
-          pinnedLeftOffset:
-            colId === 'displayId' ? 0 : colId === 'name' ? displayIdWidth : undefined,
-          isPinnedLeftEdge: colId === 'name',
-          isPinnedRight: colId === 'actions',
           isActions: colId === 'actions',
           valueType,
           getValue,
         };
       });
-  }, [table, columnSizing, columnVisibilityVersion, displayIdWidth, stageMap]);
+  }, [visibleHeaders, columnSizing, stageMap]);
 
   if (isLoading) {
     return (
@@ -530,8 +521,15 @@ export function DealsTable({
       </div>
 
       {/* Table */}
-      <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="flex min-h-full min-w-fit flex-col">
+      <div
+        ref={tableSurfaceRef}
+        data-table-surface="deals"
+        role="region"
+        aria-label="Deals table"
+        tabIndex={0}
+        className={TABLE_CONTAINER}
+      >
+        <div className="shared-table-sheet flex min-h-full flex-col">
           {/* Header */}
           <div className={TABLE_HEADER}>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -543,26 +541,13 @@ export function DealsTable({
                   const isResized = !!columnSizing[header.column.id];
                   const canSort = header.column.getCanSort();
                   const colId = header.column.id;
-                  const pinnedClass =
-                    colId === 'displayId'
-                      ? TABLE_PINNED_HEADER_LEFT
-                      : colId === 'name'
-                        ? TABLE_PINNED_HEADER_LEFT_NAME
-                        : '';
-                  const pinnedSt =
-                    colId === 'displayId'
-                      ? pinnedStyle('left', 0)
-                      : colId === 'name'
-                        ? pinnedStyle('left', displayIdWidth)
-                        : colId === 'actions'
-                          ? pinnedStyle('right', 0)
-                          : {};
                   if (colId === 'actions') {
                     return (
                       <div
                         key={header.id}
+                        data-column={header.column.id}
                         className={TABLE_HEADER_CELL_ACTIONS}
-                        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+                        style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                         aria-hidden="true"
                       />
                     );
@@ -570,8 +555,9 @@ export function DealsTable({
                   return (
                     <div
                       key={header.id}
-                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-                      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+                      data-column={header.column.id}
+                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+                      style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                     >
                       <TableColumnHeader
                         header={header}
@@ -603,17 +589,17 @@ export function DealsTable({
               return (
                 <div
                   key={row.id}
+                  ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
                   style={{ ...virtualRowStyle(virtualRow.start), contain: 'paint', willChange: 'transform' }}
                 >
                   {isGrouped ? (
-                    <MemoGroupHeaderRow row={row} stageMap={stageMap} groupBy={groupBy} />
+                    <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} stageMap={stageMap} groupBy={groupBy} />
                   ) : (
                     <MemoDataRow
                       pending={isPending(row.original.id)}
                       key={`${row.id}:${columnVisibilityVersion}`}
                       row={row}
-                      displayIdWidth={displayIdWidth}
                       columnSizing={columnSizing}
                       columnSizingVersion={effectiveColumnSizingVersion}
                       columnVisibilityVersion={columnVisibilityVersion}
@@ -641,10 +627,12 @@ export function DealsTable({
 
 const MemoGroupHeaderRow = memo(function GroupHeaderRow({
   row,
+  expanded,
   stageMap,
   groupBy,
 }: {
   row: Row<CRMDeal>;
+  expanded: boolean;
   stageMap: Map<string, CRMPipelineStage>;
   groupBy: GroupByOption;
 }) {
@@ -663,12 +651,14 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
   }
 
   return (
-    <div
-      className={TABLE_GROUP_ROW}
+    <button
+      type="button"
+      aria-expanded={expanded}
+      className={`${TABLE_GROUP_ROW} w-full text-left`}
       onClick={() => row.toggleExpanded()}
     >
       <span className={TABLE_GROUP_ROW_INNER}>
-        {row.getIsExpanded() ? (
+        {expanded ? (
           <ArrowDown01Icon className="h-3.5 w-3.5 text-muted-foreground" />
         ) : (
           <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" />
@@ -680,7 +670,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
           {totalAmount && ` \u00B7 ${totalAmount}`}
         </span>
       </span>
-    </div>
+    </button>
   );
 });
 
@@ -689,7 +679,6 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
 interface DealDataRowProps {
   pending: boolean;
   row: Row<CRMDeal>;
-  displayIdWidth: number;
   columnSizing: Record<string, number>;
   columnSizingVersion: string;
   columnVisibilityVersion: string;
@@ -700,7 +689,6 @@ function areDealDataRowPropsEqual(prev: DealDataRowProps, next: DealDataRowProps
     prev.pending === next.pending &&
     prev.row.id === next.row.id &&
     prev.row.original === next.row.original &&
-    prev.displayIdWidth === next.displayIdWidth &&
     prev.columnSizingVersion === next.columnSizingVersion &&
     prev.columnVisibilityVersion === next.columnVisibilityVersion
   );
@@ -709,7 +697,6 @@ function areDealDataRowPropsEqual(prev: DealDataRowProps, next: DealDataRowProps
 const MemoDataRow = memo(function DataRow({
   pending,
   row,
-  displayIdWidth,
   columnSizing,
   columnSizingVersion,
   columnVisibilityVersion,
@@ -722,28 +709,13 @@ const MemoDataRow = memo(function DataRow({
         if (cell.column.getIsGrouped()) return null;
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         const colId = cell.column.id;
-        const pinnedClass =
-          colId === 'displayId'
-            ? TABLE_PINNED_LEFT
-            : colId === 'name'
-              ? TABLE_PINNED_LEFT_NAME
-              : colId === 'actions'
-                ? TABLE_PINNED_RIGHT
-                : '';
-        const pinnedSt =
-          colId === 'displayId'
-            ? pinnedStyle('left', 0)
-            : colId === 'name'
-              ? pinnedStyle('left', displayIdWidth)
-              : colId === 'actions'
-                ? pinnedStyle('right', 0)
-                : {};
         const isEditableCol = EDITABLE_DEAL_COLUMNS.has(colId);
         return (
           <div
             key={cell.id}
-            className={`${TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''} ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+            data-column={cell.column.id}
+            className={`${TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''}`}
+            style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
           >
             {flexRender(cell.column.columnDef.cell, cell.getContext())}
           </div>

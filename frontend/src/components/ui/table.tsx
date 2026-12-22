@@ -2,19 +2,55 @@
 
 import * as React from "react"
 
+import { useTableSurface } from "@/hooks/useTableSurface"
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+type TableProps = React.ComponentProps<"table"> & {
+  /** Opt into a scrollable sheet. Widths are in visual column order, in pixels. */
+  scrollColumns?: readonly number[]
+  /** Zero-based. A selection checkbox may precede the pinned field. */
+  stickyColumn?: 0 | 1
+}
+
+// Keep long paths and DNS values readable in the space beside the sticky cell.
+function getColumnWidths(columns: readonly number[], stickyColumn: number) {
+  const stickyWidth = `min(var(--table-name-max), ${columns[stickyColumn]}px)`
+  return columns.map((width, index) => {
+    if (index === stickyColumn) return stickyWidth
+    if (width <= 120) return `${width}px`
+    return `min(${width}px, max(120px, var(--table-width) - ${stickyWidth}))`
+  })
+}
+
+function Table({ className, scrollColumns, stickyColumn = 0, children, style, ...props }: TableProps) {
+  const surface = useTableSurface()
+  const widths = scrollColumns && getColumnWidths(scrollColumns, stickyColumn)
   return (
     <div
       data-slot="table-container"
       className="relative w-full overflow-x-auto"
+      {...(widths && {
+        ref: surface,
+        role: "region",
+        "aria-label": props["aria-label"],
+        tabIndex: 0,
+        "data-table-surface": "records",
+        "data-sticky-column": stickyColumn,
+      })}
     >
       <table
         data-slot="table"
         className={cn("w-full caption-bottom text-table tabular-nums", className)}
+        style={widths ? { minWidth: `calc(${widths.join(" + ")})`, ...style } : style}
         {...props}
-      />
+      >
+        {widths && (
+          <colgroup>
+            {widths.map((width, index) => <col key={index} style={{ width }} />)}
+          </colgroup>
+        )}
+        {children}
+      </table>
     </div>
   )
 }

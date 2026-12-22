@@ -1,0 +1,238 @@
+/* The viewport owns both axes. Size columns against the available table area,
+   which can be much smaller than the window with the sidebar or a drawer open. */
+[data-table-surface] {
+  --table-shadow: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --table-width: 100cqi;
+  --table-offset: 0px;
+  --table-name-max: 40cqi;
+  position: relative;
+  isolation: isolate;
+  container: table / inline-size;
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: var(--table-pinned-width, 0px) var(--table-actions-width, 0px);
+  scroll-padding-block: var(--table-header-height, 38px) 36px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--quiet-meta-separator) transparent;
+  background: var(--table-surface);
+}
+
+.dark [data-table-surface] { --table-shadow: rgb(0 0 0 / 28%); }
+
+[data-table-surface]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+[data-table-surface][data-more]:not([data-pin-actions])::before {
+  content: "";
+  display: block;
+  position: sticky;
+  z-index: 25;
+  top: 0;
+  left: calc(100% - 13px);
+  width: 13px;
+  height: var(--table-height);
+  margin-bottom: calc(-1 * var(--table-height));
+  background: linear-gradient(to left, var(--table-shadow), transparent);
+  pointer-events: none;
+}
+
+[data-table-surface] :is(.shared-table-header, thead) {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  background: var(--table-header-bg);
+}
+[data-table-surface][data-down] :is(.shared-table-header, thead) {
+  box-shadow: 0 1px var(--table-border-header), 0 4px 7px -5px var(--table-shadow);
+}
+
+/* Opaque surfaces keep text from showing through without clipping individual
+   virtual cells on every scroll. The same rules apply to the summary row. */
+[data-table-surface] [data-column="name"],
+[data-sticky-column="0"] tr > :first-child:not([colspan]),
+[data-sticky-column="1"] tr > :nth-child(2):not([colspan]),
+[data-table-surface][data-pin-email] [data-column="email"],
+[data-table-surface][data-prefix~="select"] [data-column="select"],
+[data-table-surface][data-prefix~="displayId"] [data-column="displayId"],
+[data-table-surface][data-prefix~="typeIcon"] [data-column="typeIcon"],
+[data-table-surface][data-prefix~="email"] [data-column="email"] {
+  position: sticky;
+  left: var(--table-offset);
+  z-index: 4;
+  background-color: var(--table-cell-surface, var(--table-surface));
+}
+
+[data-table-surface] :is(.shared-table-header, thead) { --table-cell-surface: var(--table-header-bg); }
+[data-table-surface] .shared-table-header [data-column]:hover { background-color: var(--table-header-hover); }
+[data-table-surface] :is(.shared-table-row, tbody tr):hover { --table-cell-surface: var(--table-row-hover); }
+[data-table-surface] :is(.shared-table-row, tbody tr)[data-state="selected"] {
+  --table-cell-surface: var(--table-row-selected);
+  background-color: var(--table-cell-surface);
+}
+[data-table-surface][data-prefix~="select"] [data-column="select"] { left: var(--table-select-left); }
+[data-table-surface][data-prefix~="displayId"] [data-column="displayId"] { left: var(--table-displayId-left); }
+[data-table-surface][data-prefix~="typeIcon"] [data-column="typeIcon"] { left: var(--table-typeIcon-left); }
+[data-table-surface][data-prefix~="email"] [data-column="email"] { left: var(--table-email-left); }
+
+[data-table-surface] [data-column="actions"] {
+  position: relative;
+  left: auto;
+  margin-left: auto;
+  z-index: auto;
+  border-left: 1px solid var(--table-border-subtle);
+}
+[data-table-surface][data-pin-actions] [data-column="actions"] {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  background-color: var(--table-cell-surface, var(--table-surface));
+}
+[data-table-surface][data-pin-actions][data-more] [data-column="actions"] {
+  box-shadow: -1px 0 var(--table-border-header), -5px 0 7px -4px var(--table-shadow);
+}
+[data-table-surface][data-scrolled] [data-column="name"],
+[data-sticky-column="0"][data-scrolled] tr > :first-child:not([colspan]),
+[data-sticky-column="1"][data-scrolled] tr > :nth-child(2):not([colspan]),
+[data-table-surface][data-scrolled][data-pin-email] [data-column="email"] {
+  box-shadow: 1px 0 var(--table-border-header), 5px 0 7px -4px var(--table-shadow);
+}
+
+.shared-table-sheet {
+  width: 100%;
+  min-width: max-content;
+}
+.shared-table-sheet [data-column="name"],
+[data-pin-email] .shared-table-sheet [data-column="email"] {
+  min-width: min(155px, var(--table-name-max));
+  max-width: var(--table-name-max);
+}
+.shared-table-sheet .shared-table-group {
+  display: flex;
+  background: var(--table-header-bg);
+}
+.shared-table-group > .shared-table-row { flex: 1; min-width: 0; }
+.shared-table-sheet .shared-table-group-inner {
+  max-width: var(--table-width);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.shared-table-sheet .shared-table-row [data-column="name"] :is(button, .truncate) {
+  min-width: 0;
+  line-height: 18px;
+}
+.shared-table-sheet [data-column="actions"] { padding-inline: 0; justify-content: center; }
+.shared-table-sheet [data-column="actions"] button { min-width: 28px; }
+[data-table-surface="tasks"] .shared-table-row [data-column="displayId"] { padding-inline: 7px; }
+
+@container table (width < 665px) {
+  .shared-table-sheet div.shared-table-row {
+    height: auto;
+    min-height: 44px;
+    align-items: stretch;
+  }
+  .shared-table-sheet .shared-table-row > [data-column] {
+    padding-block: 5px;
+    height: auto;
+  }
+  .shared-table-sheet [data-column="name"] .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .shared-table-sheet [data-column="name"] > button { padding-block: 1px; }
+  [data-table-surface="companies"] .shared-table-row [data-column="name"] {
+    padding-inline: 7px;
+  }
+  [data-table-surface="companies"] [data-column="name"] > button { gap: 5px; }
+  [data-table-surface="companies"] [data-column="name"] .truncate { overflow-wrap: normal; }
+  .shared-table-sheet [data-column="name"] [data-cell-copy-action] { right: 2px; }
+  .shared-table-sheet :is([data-column="select"], [data-column="actions"]) button { opacity: 1; }
+  .shared-table-sheet [data-column="select"] button::after { inset: -9px; }
+  .shared-table-sheet [data-column="displayId"] { max-width: 86px; padding-inline: 7px; }
+  .shared-table-sheet [data-column="ownerName"] { max-width: 168px; }
+  .shared-table-sheet [data-column="priorityIcon"] { max-width: 111px; }
+  [data-table-surface="contacts"]:not([data-pin-email]) [data-column="email"] {
+    max-width: min(182px, var(--table-width) - var(--table-name-max) - 36px);
+  }
+  [data-table-surface="companies"] [data-column="domain"] { max-width: calc(var(--table-width) - var(--table-name-max)); }
+  [data-table-surface="companies"] [data-column="createdAt"] { max-width: calc(var(--table-width) - var(--table-name-max) - 36px); }
+}
+
+@container table (width < 355px) {
+  .shared-table-sheet [data-column="name"] { padding-inline: 7px; }
+  .shared-table-sheet [data-column="name"] .truncate { -webkit-line-clamp: 3; }
+  [data-table-surface="companies"] [data-column="name"] .truncate { overflow-wrap: anywhere; }
+  .shared-table-sheet [data-column="name"] > button { gap: 4px; }
+  .shared-table-sheet [data-column="name"] > button > svg { width: 14px; height: 14px; }
+}
+
+.label-table .shared-table-row {
+  height: auto;
+  min-height: 52px;
+}
+.label-table .shared-table-row [data-column] { padding-block: 7px; }
+.label-table [data-column="name"] { flex-grow: 1; }
+.label-table :is([data-column="tasks"], [data-column="epics"]) {
+  flex-grow: 1;
+  min-width: 165px;
+}
+@container table (width < 665px) {
+  .label-table :is([data-column="tasks"], [data-column="epics"]) { max-width: 165px; }
+}
+
+/* Native record tables retain their column associations and spanning detail rows. */
+[data-table-surface="records"], [data-table-surface="agents"] {
+  max-height: max(225px, calc(100dvh - 226px));
+}
+[data-table-surface="records"] > table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+[data-table-surface="records"] :is(td, th) {
+  min-width: 0;
+  max-width: none;
+  padding-inline: 11px;
+  border-bottom: 1px solid var(--table-border-subtle);
+  font-size: 12px;
+  line-height: 17px;
+  vertical-align: middle;
+}
+[data-table-surface="records"] th {
+  height: 36px;
+  font-weight: 500;
+  border-bottom-color: var(--table-border-header);
+}
+[data-table-surface="records"] td { height: 44px; padding-block: 9px; }
+[data-table-surface="records"] tbody tr:last-child td { border-bottom: 0; }
+[data-table-surface="records"] tbody tr:hover { background-color: var(--table-row-hover); }
+[data-sticky-column="0"] td:first-child:not([colspan]),
+[data-sticky-column="1"] td:nth-child(2) {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-sticky-column="0"] td:first-child:not([colspan]) .truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-table-surface="records"] tr:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+[data-table-surface="records"] table:has(tbody tr:only-child > td[colspan]:only-child) {
+  min-width: 0 !important;
+  table-layout: auto;
+}
+[data-table-surface="records"] table:has(tbody tr:only-child > td[colspan]:only-child) :is(thead, colgroup) { display: none; }
+[data-table-surface="records"] tbody tr:only-child > td[colspan]:only-child { white-space: normal; padding-block: 22px; }
+
+@container table (width < 355px) {
+  [data-sticky-column="0"] tr > :first-child,
+  [data-sticky-column="1"] tr > :nth-child(2) { padding-inline: 7px; }
+}
