@@ -407,7 +407,15 @@ export function ProposalReviewView({
               <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
                 <ProposalByline proposal={proposal} authorNames={authorNames} />
               </div>
-              <p className="text-sm leading-relaxed">{proposal.summary}</p>
+              {/* Keep the description with its row when the queue is visible. */}
+              <p
+                className={cn(
+                  'text-sm leading-relaxed',
+                  pendingProposals.length > 1 && index >= 0 && (expanded ? 'hidden' : '@[710px]:hidden'),
+                )}
+              >
+                {proposal.summary}
+              </p>
               {!!proposal.sources?.length && (
                 <div className="flex flex-col items-start gap-1">
                   {proposal.sources.map((s, i) => {
@@ -494,9 +502,7 @@ export function ProposalReviewView({
                             ? names[kind]
                             : proposalScopeLabel(p.scope)}
                         </span>
-                        {!active && (
-                          <span className="mt-1 line-clamp-2 text-muted-foreground">{p.summary}</span>
-                        )}
+                        <span className="mt-1 block text-muted-foreground leading-relaxed">{p.summary}</span>
                       </button>
                     )
                   })}

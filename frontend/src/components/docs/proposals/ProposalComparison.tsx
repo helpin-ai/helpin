@@ -1,5 +1,5 @@
 import { createContext, useContext, Fragment, useState, type ReactNode } from 'react'
-import { Tick01Icon, Cancel01Icon } from '@/lib/icons'
+import { Tick01Icon, Cancel01Icon, MinusSignIcon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import type { DocsProposalDecision } from '@/lib/docsTypes'
 import type { Units } from './proposalCompare'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
@@ -221,6 +221,27 @@ function sequence(
   return output
 }
 
+function ChangeMarker({ kind, row = false }: { kind: 'added' | 'removed' | 'edited'; row?: boolean }) {
+  const Icon = kind === 'added' ? PlusSignIcon : kind === 'removed' ? MinusSignIcon : PencilEdit01Icon
+  const label = kind === 'added' ? 'Added' : kind === 'removed' ? 'Removed' : 'Edited'
+  return (
+    <span
+      role="img"
+      aria-label={row ? 'Row ' + kind : label}
+      data-label={row ? undefined : label}
+      className={
+        kind === 'added'
+          ? 'review-marker review-add'
+          : kind === 'removed'
+            ? 'review-marker review-remove'
+            : 'review-marker review-edit'
+      }
+    >
+      <Icon className="size-3" aria-hidden="true" />
+    </span>
+  )
+}
+
 function Grid({ left, right, clean }: Pair & { clean: boolean }) {
   const { compact } = useContext(Options)
   const rows =
@@ -252,11 +273,7 @@ function Grid({ left, right, clean }: Pair & { clean: boolean }) {
               rowSpan={Number(cell.attrs?.rowspan ?? 1)}
               data-edit={changed ? '' : undefined}
             >
-              {j === 0 && kind && (
-                <span className="float-left mr-2 font-semibold" aria-label={'Row ' + kind}>
-                  {kind === 'added' ? '+' : kind === 'removed' ? '−' : '✎'}
-                </span>
-              )}
+              {j === 0 && kind && <ChangeMarker kind={kind} row />}
               {kind && j === children(b ?? a).length - 1 && <Controls node={(b ?? a)!} />}
               <Rich left={changed ? old : undefined} right={cell} clean={!changed} />
             </Tag>
@@ -356,7 +373,7 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
   if (!clean && (!left || !right))
     return (
       <div data-edit="" data-kind={left ? 'removed' : 'added'} className="my-1 border-l-2 px-3 py-1">
-        <small className="font-medium">{left ? '− Removed' : '+ Added'}</small>
+        <ChangeMarker kind={left ? 'removed' : 'added'} />
         <Rich right={n} clean />
       </div>
     )

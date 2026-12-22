@@ -139,3 +139,52 @@
     opacity: 1;
   }
 }
+
+/* Keep review metadata out of the article's selectable text. */
+.proposal-rich .review-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 20px;
+  width: 20px;
+  border-radius: 5px;
+  user-select: none;
+  vertical-align: middle;
+  float: left;
+  margin-inline-end: 8px;
+}
+.proposal-rich .review-marker[data-label] {
+  float: none;
+  width: auto;
+  padding-inline: 6px;
+  font: 650 11px/1 var(--font-sans);
+  letter-spacing: 0.02em;
+}
+.proposal-rich .review-marker[data-label]::after {
+  content: attr(data-label);
+}
+.proposal-rich .review-add {
+  background: #bbf7d0;
+  color: #14532d;
+}
+.proposal-rich .review-remove {
+  background: #fecdd3;
+  color: #881337;
+}
+.proposal-rich .review-edit {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.dark .proposal-rich .review-add {
+  background: #14532d;
+  color: #bbf7d0;
+}
+.dark .proposal-rich .review-remove {
+  background: #881337;
+  color: #fecdd3;
+}
+.dark .proposal-rich .review-edit {
+  background: #1e3a8a;
+  color: #bfdbfe;
+}
