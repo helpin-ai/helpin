@@ -210,6 +210,20 @@ describe('board refresh after a drop', () => {
     expect(isLocalBoardMove('trace-filtered')).toBe(false)
   })
 
+  it('does not show a failed drag on another board the user opened meanwhile', async () => {
+    usePMBoardStore.setState({ columns: [boardColumn('backlog', 0, 3, 3), boardColumn('todo', 1, 2, 2)] })
+    mockedTaskService.move.mockResolvedValue({ data: null, error: 'Gateway timeout', status: 504 } as never)
+    let finishReload: (value: ReturnType<typeof ok<never[]>>) => void = () => {}
+    mockedTaskService.listBoard.mockReturnValue(new Promise((resolve) => { finishReload = resolve as never }) as never)
+
+    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'backlog-0', fromStateId: 'backlog', toStateId: 'todo', toIndex: 0 })
+    usePMBoardStore.setState({ teamId: 'team-b', error: null })
+    finishReload(ok([]))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(usePMBoardStore.getState().error).toBeNull()
+  })
+
   it('forgets a failed drag and reloads the board after rolling back', async () => {
     const columns = [boardColumn('backlog', 0, 3, 3), boardColumn('todo', 1, 2, 2)]
     usePMBoardStore.setState({ columns })

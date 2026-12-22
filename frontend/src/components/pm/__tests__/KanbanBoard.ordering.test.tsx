@@ -18,6 +18,7 @@ import {
   getTaskDropPlaceholderPreview,
   hasDragPreviewChanged,
   parseTaskDropPlaceholderId,
+  resolveBoardDropCommitTarget,
   resolveBoardDropTarget,
 } from '../KanbanBoard.dnd'
 
@@ -527,6 +528,26 @@ describe('getTaskDropPlaceholderHeight', () => {
 
   it('falls back when there is no measured dragged rect', () => {
     expect(getTaskDropPlaceholderHeight(null)).toBe(PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT)
+  })
+})
+
+describe('resolveBoardDropCommitTarget', () => {
+  const tasks = (...ids: string[]) => ids.map((id) => ({ id }))
+  const columns = [
+    { id: 'todo', stateType: 'unstarted', tasks: tasks('a', 'b', 'c', 'd') },
+    { id: 'doing', stateType: 'started', tasks: tasks('x', 'y') },
+  ]
+  const base = { activeId: 'a', fromColumnId: 'todo', columns }
+
+  it('drops on the placeholder even when the pointer is now below the middle of the hovered card', () => {
+    const args = { ...base, overId: 'c', pointerBelowMid: true, previewTarget: { fromColumnId: 'todo', toColumnId: 'todo', toIndex: 1 } }
+    expect(resolveBoardDropCommitTarget(args)).toEqual({ toColumnId: 'todo', toIndex: 1 })
+    expect(resolveBoardDropTarget(args)).toEqual({ toColumnId: 'todo', toIndex: 2 })
+  })
+
+  it('uses the pointer when the placeholder has not reached the hovered column yet', () => {
+    const args = { ...base, overId: 'x', pointerBelowMid: false, previewTarget: { fromColumnId: 'todo', toColumnId: 'todo', toIndex: 0 } }
+    expect(resolveBoardDropCommitTarget(args)).toEqual({ toColumnId: 'doing', toIndex: 0 })
   })
 })
 

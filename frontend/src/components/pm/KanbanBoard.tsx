@@ -48,7 +48,7 @@ import { buildSwimlanes, parseGridDragId, parseGridDropId, type BoardColumnDef }
 import { STATE_TYPE_GROUPS } from './stateTypeGroups';
 import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
 import { createPMDnDTraceID } from '@/lib/pmDnDDebug';
-import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useOverlayTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget, buildColumnRows, type ColumnRow } from './KanbanBoard.dnd';
+import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useOverlayTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropCommitTarget, resolveBoardDropTarget, buildColumnRows, type ColumnRow } from './KanbanBoard.dnd';
 import { BoardDataContext, BoardCallbacksContext, DragPreviewContext } from './KanbanBoard.contexts';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { ACTIVE_RUN_STATUSES } from '@/components/pm/agentRunConstants';
@@ -96,7 +96,7 @@ function TaskDropPlaceholder({ columnId, index, height }: { columnId: string; in
     />;
 }
 
-const CARD_ESTIMATE_HEIGHT = 128;
+const CARD_ESTIMATE_HEIGHT = 150;
 const GROUP_LABEL_ESTIMATE_HEIGHT = 24;
 const COLUMN_ROW_GAP = 8;
 const COLUMN_OVERSCAN_ROWS = 6;
@@ -861,7 +861,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
       const overIdx = overColumn?.tasks.findIndex((s) => s.id === overId) ?? -1;
       const r = active.rect.current.translated;
       const belowMid = overIdx >= 0 && r ? r.top + r.height / 2 > over.rect.top + over.rect.height / 2 : false;
-      const finalTarget = resolveBoardDropTarget({
+      const finalTarget = resolveBoardDropCommitTarget({
         activeId,
         previewTarget: dragManager.getDropTarget(),
         fromColumnId: fromStateId,

@@ -627,6 +627,23 @@ export function commitDropBeforeClearingPreview<T>({
   }
 }
 
+/**
+ * Final slot for a drop: where the placeholder shows, as long as it is in the column under the pointer.
+ * `onDragOver` runs only when the hovered item changes, so recomputing the slot from the pointer at drop time
+ * can disagree with the placeholder the user sees and save the card one slot off.
+ */
+export function resolveBoardDropCommitTarget(args: Parameters<typeof resolveBoardDropTarget>[0]) {
+  const { overId, columns, previewTarget } = args;
+  const overColumnId = parseTaskDropPlaceholderId(overId)?.columnId
+    ?? columns.find((column) => column.id === overId || column.tasks.some((task) => task.id === overId))?.id;
+  if (previewTarget && previewTarget.toColumnId === overColumnId) {
+    // Hovering the dragged card itself resolves to the stored placeholder target.
+    const shown = resolveBoardDropTarget({ ...args, overId: args.activeId });
+    if (shown) return shown;
+  }
+  return resolveBoardDropTarget(args);
+}
+
 /** One row of a windowed board column: a card, a Done-column group label, or the drop placeholder. */
 export type ColumnRow =
   | { kind: 'task'; key: string; task: Task }
