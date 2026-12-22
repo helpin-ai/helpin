@@ -125,7 +125,7 @@ import { ArticleLocalePillRail } from '@/components/docs/helpcenter/ArticleLocal
 import { MissingArticleTranslationDialog } from '@/components/docs/helpcenter/MissingArticleTranslationDialog'
 import { PublishSlugDialog } from '@/components/docs/helpcenter/PublishSlugDialog'
 import { PendingProposalBadge } from '@/components/docs/proposals/PendingProposalBadge'
-import { ProposalReviewView } from '@/components/docs/proposals/ProposalReviewView'
+import { ProposalReviewView, type ReviewPosition } from '@/components/docs/proposals/ProposalReviewView'
 import { InlineProposalReview } from '@/components/docs/InlineProposalReview'
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog'
 import { CommentThread } from '@/components/pm/CommentThread'
@@ -148,6 +148,11 @@ import { collectMermaidSources } from '@/components/editor/mermaidContent'
 import { UserAvatar } from '@/components/pm/UserAvatar'
 import { loadCoverageHandoffContent } from '@/components/support/coverage/coverageHandoff'
 import { useRegisterPageContext, type PageContextScopeOption } from '@/components/command-bar/pageContext'
+
+function nextPending(proposals: DocsChangeProposal[], id: string) {
+  const index = proposals.findIndex(item => item.id === id)
+  return proposals[index + 1] ?? proposals.find(item => item.id !== id)
+}
 
 function docStatusColor(status: string): string {
   switch (status) {
@@ -508,6 +513,7 @@ export function DocsDocumentDetail({
     () => changeProposals.find((proposal) => proposal.block_id === focusedBlockId) ?? changeProposals[0] ?? null,
     [changeProposals, focusedBlockId],
   )
+  const [resumeReview, setResumeReview] = useState<(ReviewPosition & { id: string }) | null>(null)
   const activeReviewProposal = proposalSearchId ? searchedChangeProposal : null
   const documentCommandContext = useMemo(
     () => buildDocsDocumentCommandContext(doc),
@@ -736,7 +742,7 @@ export function DocsDocumentDetail({
       await discardChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
       toast.success('Proposal rejected')
       setProposalStatusMessage('Proposal discarded.')
-      if (activeReviewProposal) setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
+      if (activeReviewProposal) setProposalSearchId(nextPending(changeProposals, proposal.id)?.id ?? null, true)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to discard proposal')
     }
@@ -1087,7 +1093,7 @@ export function DocsDocumentDetail({
     }
     toast.success(message)
     setProposalStatusMessage(message)
-    setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
+    setProposalSearchId(nextPending(changeProposals, proposal.id)?.id ?? null, true)
   }
 
   const handlePublish = async () => {
@@ -1777,11 +1783,13 @@ export function DocsDocumentDetail({
             }
             canEdit={canEditDocs && !effectiveReadOnly}
             applying={applyChangeProposal.isPending || publishDoc.isPending || decideChange.isPending}
-            onDecision={async (decision) => {
+            resume={resumeReview?.id === activeReviewProposal.id ? resumeReview : undefined}
+            onDecision={async (decision, position) => {
               if (waitingForEditorSave || decideChange.isPending) return
               try {
                 const { remaining } = await decideChange.mutateAsync({ proposalId: activeReviewProposal.id, decision })
-                const next = remaining[0] ?? changeProposals.find(p => p.id !== activeReviewProposal.id)
+                const next = remaining[0] ?? nextPending(changeProposals, activeReviewProposal.id)
+                setResumeReview(remaining[0] ? { id: remaining[0].id, ...position } : null)
                 const message = decision.action === 'accept' ? 'Change accepted' : 'Change rejected'
                 toast.success(message)
                 setProposalStatusMessage(message)
@@ -1798,7 +1806,10 @@ export function DocsDocumentDetail({
             initialSlug={isExternalHelpCenter && doc?.status === 'draft' ? doc.hc_slug || suggestDocsSlug(doc.title ?? 'untitled') : undefined}
             publishing={publishingProposal}
             onDiscard={handleDiscardChangeProposal}
-            onSelectProposal={(id) => setProposalSearchId(id, true)}
+            onSelectProposal={(id) => {
+              setResumeReview(null)
+              setProposalSearchId(id, true)
+            }}
           />
         )
       ) : (

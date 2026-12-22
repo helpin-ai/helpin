@@ -268,10 +268,28 @@ describe('Proposal decisions', () => {
       decide,
     )
     act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Accept row a"]')!.click())
-    expect(decide).toHaveBeenCalledWith({ action: 'accept', kind: 'replace', before: [1], after: [2] })
+    expect(decide).toHaveBeenCalledWith(
+      { action: 'accept', kind: 'replace', before: [1], after: [2] },
+      { index: 1, compact: false },
+    )
     act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Reject row b"]')!.click())
-    expect(decide).toHaveBeenCalledWith({ action: 'reject', kind: 'add', before: [1], after: [1] })
+    expect(decide).toHaveBeenCalledWith(
+      { action: 'reject', kind: 'add', before: [1], after: [1] },
+      { index: 0, compact: false },
+    )
   })
+  it('shows a phrase replacement with one arrow across a shared space', () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const view = renderView(
+      proposal({
+        base_content: paragraph('Press z to snooze.'),
+        content: paragraph('Press z for snooze options.'),
+      }),
+    )
+    expect(view.querySelector('del')?.textContent).toBe('to snooze.')
+    expect(view.querySelector('ins')?.textContent).toBe('for snooze options.')
+  })
+
   it('can reject an individual paragraph within a multi-block insertion', () => {
     const decide = vi.fn()
     const view = renderView(
@@ -287,6 +305,9 @@ describe('Proposal decisions', () => {
       decide,
     )
     act(() => view.querySelector<HTMLButtonElement>('[aria-label="Reject paragraph 2"]')!.click())
-    expect(decide).toHaveBeenCalledWith({ action: 'reject', kind: 'add', before: [0], after: [1] })
+    expect(decide).toHaveBeenCalledWith(
+      { action: 'reject', kind: 'add', before: [0], after: [1] },
+      { index: 1, compact: false },
+    )
   })
 })

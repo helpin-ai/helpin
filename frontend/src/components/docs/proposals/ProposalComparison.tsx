@@ -131,6 +131,26 @@ function Words({ left, right }: { left: Node; right: Node }) {
       prev.text = (prev.text ?? '') + node.text
     else nodes.push({ ...node })
   }
+  // A shared space between two replacements should not split a phrase into two arrows.
+  for (let k = groups.length - 3; k >= 2; k--) {
+    const gap = groups[k]!
+    if (gap.kind !== 'kept' || !gap.nodes.every((n) => n.type === 'text' && /^ +$/.test(n.text ?? '')))
+      continue
+    const old = groups[k - 2]!,
+      updated = groups[k - 1]!,
+      nextOld = groups[k + 1]!,
+      nextUpdated = groups[k + 2]!
+    if (
+      old.kind !== 'deleted' ||
+      updated.kind !== 'added' ||
+      nextOld.kind !== 'deleted' ||
+      nextUpdated.kind !== 'added'
+    )
+      continue
+    old.nodes.push(...gap.nodes, ...nextOld.nodes)
+    updated.nodes.push(...gap.nodes, ...nextUpdated.nodes)
+    groups.splice(k, 3)
+  }
   return groups.map(({ kind, nodes }, idx) => {
     const value = nodes.map((node, k) => (
       <Fragment key={k}>
@@ -469,9 +489,13 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
         <>
           {metadata}
           <List start={Number(n.attrs?.start ?? 1)}>
-            {pairs.map((pair, i) => (
-              <li key={i}>{render(pair, i)}</li>
-            ))}
+            {pairs.map((pair: Pair, i) =>
+              compact && !clean && equal(pair.left, pair.right) ? null : (
+                <li key={i} value={compact && List === 'ol' ? Number(n.attrs?.start ?? 1) + i : undefined}>
+                  {render(pair, i)}
+                </li>
+              ),
+            )}
           </List>
         </>
       )

@@ -1,5 +1,5 @@
 import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft02Icon,
   LayoutTwoColumnIcon,
@@ -39,6 +39,20 @@ function proposalSourceHref(
   return null
 }
 
+export type ReviewPosition = { index: number; compact: boolean }
+
+function editsIn(canvas: HTMLElement | null) {
+  return canvas?.querySelectorAll<HTMLElement>(
+    '[data-review-change]:not([data-review-change] [data-review-change])',
+  )
+}
+
+function focusEdit(edit: HTMLElement) {
+  edit.tabIndex = -1
+  edit.focus({ preventScroll: true })
+  edit.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+}
+
 export function ProposalReviewView({
   proposal,
   authorNames,
@@ -56,6 +70,7 @@ export function ProposalReviewView({
   workspaceSlug,
   onBack,
   onApply,
+  resume,
   onDecision,
   onAcceptPublish,
   initialSlug,
@@ -79,7 +94,8 @@ export function ProposalReviewView({
   workspaceSlug: string
   onBack: () => void
   onApply: () => void
-  onDecision?: (decision: DocsProposalDecision) => void
+  resume?: ReviewPosition
+  onDecision?: (decision: DocsProposalDecision, position: ReviewPosition) => void
   onAcceptPublish?: (slug?: string) => void
   initialSlug?: string
   publishing?: boolean
@@ -89,15 +105,17 @@ export function ProposalReviewView({
   const titleRef = useRef<HTMLHeadingElement | null>(null)
 
   const [mode, setMode] = useState('Changes')
-  const [compact, setCompact] = useState(false)
+  const [compact, setCompact] = useState(resume?.compact ?? false)
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [slug, setSlug] = useState(initialSlug ?? '')
   const publishMessage = 'This publishes the entire article, including any other unpublished edits.'
 
   const [expanded, setExpanded] = useState(false)
+  const queue = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
-  const [cursor, setCursor] = useState(-1)
+  const [cursor, setCursor] = useState(resume?.index ?? -1)
+  const restoring = useRef(!!resume)
   const block = blocks?.find((b) => b.id === proposal.block_id)
   const live = proposal.scope === 'document' ? currentContent : block?.content
   const pair = sides(proposal, live)
@@ -149,12 +167,24 @@ export function ProposalReviewView({
           : overlapping
             ? 'Another proposal affects this location. Check both before accepting.'
             : '')
-  useEffect(() => {
-    titleRef.current?.focus()
-  }, [proposal.id])
+  useLayoutEffect(() => {
+    titleRef.current?.focus({ preventScroll: true })
+    const active = queue.current?.querySelector<HTMLElement>('[aria-current]')
+    active?.scrollIntoView?.({ block: 'nearest' })
+  }, [proposal.id, expanded])
+  useLayoutEffect(() => {
+    if (!restoring.current || checking) return
+    restoring.current = false
+    const edits = editsIn(canvas.current)
+    if (!edits?.length) return
+    const index = Math.min(cursor, edits.length - 1)
+    setCursor(index)
+    focusEdit(edits[index]!)
+  }, [checking, cursor])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
+        e.repeat ||
         busy ||
         menuOpen ||
         e.altKey ||
@@ -163,7 +193,9 @@ export function ProposalReviewView({
         e.shiftKey ||
         e.defaultPrevented ||
         (e.target instanceof HTMLElement &&
-          e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog]'))
+          e.target.closest(
+            'input,textarea,select,[contenteditable=true],[role=dialog],[role=menu],[role=listbox]',
+          ))
       )
         return
       const target = e.key === 'j' ? next : e.key === 'k' ? previous : null
@@ -176,23 +208,57 @@ export function ProposalReviewView({
     return () => window.removeEventListener('keydown', key)
   }, [busy, menuOpen, next, previous, onSelectProposal])
   function jump(direction: number) {
-    const edits = canvas.current?.querySelectorAll<HTMLElement>(
-      '[data-review-change]:not([data-review-change] [data-review-change])',
-    )
+    const edits = editsIn(canvas.current)
     if (!edits?.length) return
     const position =
       cursor < 0 && direction < 0 ? edits.length - 1 : (cursor + direction + edits.length) % edits.length
     setCursor(position)
-    const edit = edits[position]!
-    edit.tabIndex = -1
-    edit.focus({ preventScroll: true })
-    edit.scrollIntoView({ block: 'center', inline: 'nearest' })
+    focusEdit(edits[position]!)
   }
   const position = blocks?.findIndex((b) => b.id === proposal.block_id) ?? -1
   const nearby = (offset: number) => asProposalBlockNode(blocks?.[position + offset]?.content)
-  const showAround = position >= 0 && proposal.scope !== 'document' && !issue && !compact && mode !== 'Source'
+  const showAround =
+    position >= 0 &&
+    proposal.scope !== 'document' &&
+    !issue &&
+    !(compact && mode === 'Changes') &&
+    mode !== 'Source'
   const before = showAround && proposal.scope !== 'insert_after' ? nearby(-1) : null
   const after = showAround ? nearby(1) : null
+  const details = (
+    <>
+      <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+        <ProposalByline proposal={proposal} authorNames={authorNames} />
+      </div>
+      {!!proposal.sources?.length && (
+        <div className="flex flex-col items-start gap-1">
+          {proposal.sources.map((s, i) => {
+            const href = proposalSourceHref(s, workspaceSlug)
+            const pr = href?.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/i)
+            return href ? (
+              <a
+                key={i}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                <Link01Icon className="mr-1 inline size-3" />
+                {pr
+                  ? 'View PR #' + pr[1]
+                  : s.label || (s.type === 'coverage_gap' ? 'View coverage gap' : 'View document')}{' '}
+                ↗
+              </a>
+            ) : (
+              <span key={i} className="text-xs">
+                {s.label}
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </>
+  )
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div role="status" className="sr-only">
@@ -224,6 +290,7 @@ export function ProposalReviewView({
                 aria-pressed={mode === m}
                 onClick={() => {
                   setCursor(-1)
+                  if (m !== mode && canvas.current) canvas.current.scrollTop = 0
                   setMode(m)
                 }}
               >
@@ -243,7 +310,7 @@ export function ProposalReviewView({
           <div ref={canvas} className="min-h-0 flex-1 overflow-auto">
             <div
               className={cn(
-                'mx-auto max-w-3xl space-y-4 px-4 py-6 @[710px]:px-8',
+                'mx-auto max-w-3xl space-y-3 px-4 py-4 @[710px]:px-8',
                 mode === 'Side by side' && 'max-w-none',
               )}
             >
@@ -251,9 +318,9 @@ export function ProposalReviewView({
                 {title || proposalScopeLabel(proposal.scope)}
               </h1>
               {mode === 'Changes' && !unchanged && structured && (
-                <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-background py-1 text-xs text-muted-foreground">
-                  <span className="mr-auto tabular-nums" aria-live="polite">
-                    {cursor >= 0 ? (
+                <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
+                  <span className="ml-auto pr-2 tabular-nums" aria-live="polite">
+                    {cursor >= 0 && units.size > 1 ? (
                       'Change ' + (cursor + 1) + ' of ' + units.size
                     ) : units.size ? (
                       <>
@@ -266,23 +333,36 @@ export function ProposalReviewView({
                       summary || proposalScopeLabel(proposal.scope)
                     )}
                   </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="px-1 text-xs @[460px]:px-3"
-                    aria-pressed={compact}
-                    onClick={() => {
-                      setCursor(-1)
-                      setCompact(!compact)
-                    }}
-                  >
-                    {compact ? 'Show all' : 'Changes only'}
-                  </Button>
+                  {(compact ||
+                    before ||
+                    after ||
+                    ['table', 'doc', 'bulletList', 'orderedList', 'taskList'].includes(
+                      pair.left?.type ?? '',
+                    )) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="order-first px-2 text-xs aria-pressed:bg-muted aria-pressed:text-foreground"
+                      aria-pressed={compact}
+                      onClick={() => {
+                        setCursor(-1)
+                        setCompact(!compact)
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        className="flex size-3.5 items-center justify-center rounded-[3px] border border-current text-[11px]"
+                      >
+                        {compact ? '✓' : ''}
+                      </span>
+                      Changes only
+                    </Button>
+                  )}
                   {units.size > 0 && (
                     <div
                       role="group"
                       aria-label="Changes in this proposal"
-                      className="flex items-center border-l pl-1 ml-auto"
+                      className="flex items-center border-l pl-1"
                     >
                       {units.size > 1 && (
                         <QuickTooltip label="Previous change">
@@ -379,12 +459,15 @@ export function ProposalReviewView({
                           if (!d.before.length) {
                             if (d.action === 'accept') onApply()
                             else onDiscard()
-                          } else onDecision(d)
+                          } else {
+                            const index = [...units.values()].findIndex((u) => u.before === d.before)
+                            onDecision(d, { index: Math.max(0, index), compact })
+                          }
                         }
                       : undefined
                   }
                   workspaceId={proposal.workspace_id}
-                  compact={compact}
+                  compact={mode === 'Changes' && compact}
                   mode={mode}
                   context={proposal.scope === 'insert_after' ? (context ?? undefined) : undefined}
                 />
@@ -408,9 +491,20 @@ export function ProposalReviewView({
         <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
           <header className="flex min-h-10 items-center gap-1 border-b px-4 py-1">
             <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
-              {index >= 0
-                ? 'Proposal ' + (index + 1) + ' of ' + pendingProposals.length
-                : 'Proposal · ' + proposal.status}
+              {index >= 0 ? (
+                pendingProposals.length > 1 ? (
+                  <>
+                    <span className="hidden @[710px]:inline">Proposals ({pendingProposals.length})</span>
+                    <span className="@[710px]:hidden">
+                      Proposal {index + 1} of {pendingProposals.length}
+                    </span>
+                  </>
+                ) : (
+                  'Proposal'
+                )
+              ) : (
+                'Proposal · ' + proposal.status
+              )}
             </h2>
             {pendingProposals.length > 1 && (
               <Button
@@ -424,46 +518,19 @@ export function ProposalReviewView({
               </Button>
             )}
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-            <div className={cn('space-y-3 p-4', expanded && 'hidden @[710px]:block')}>
-              <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-                <ProposalByline proposal={proposal} authorNames={authorNames} />
-              </div>
-              {/* Keep the description with its row when the queue is visible. */}
-              <p
-                className={cn(
-                  'text-sm leading-relaxed',
-                  pendingProposals.length > 1 && index >= 0 && (expanded ? 'hidden' : '@[710px]:hidden'),
-                )}
-              >
-                {proposal.summary}
-              </p>
-              {!!proposal.sources?.length && (
-                <div className="flex flex-col items-start gap-1">
-                  {proposal.sources.map((s, i) => {
-                    const href = proposalSourceHref(s, workspaceSlug)
-                    const pr = href?.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/i)
-                    return href ? (
-                      <a
-                        key={i}
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-medium text-primary hover:underline"
-                      >
-                        <Link01Icon className="mr-1 inline size-3" />
-                        {pr
-                          ? 'View PR #' + pr[1]
-                          : s.label ||
-                            (s.type === 'coverage_gap' ? 'View coverage gap' : 'View document')}{' '}
-                        ↗
-                      </a>
-                    ) : (
-                      <span key={i} className="text-xs">
-                        {s.label}
-                      </span>
-                    )
-                  })}
+          <div ref={queue} className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
+            <div
+              className={cn(
+                'space-y-3 px-4 py-3 empty:hidden',
+                !warning && pendingProposals.length > 1 && index >= 0 && '@[710px]:hidden',
+              )}
+            >
+              {(!expanded || index < 0) && (
+                <div
+                  className={cn('space-y-2', pendingProposals.length > 1 && index >= 0 && '@[710px]:hidden')}
+                >
+                  <p className="text-sm leading-relaxed">{proposal.summary}</p>
+                  {details}
                 </div>
               )}
               {warning && (
@@ -481,7 +548,7 @@ export function ProposalReviewView({
               )}
             </div>
             {pendingProposals.length > 1 && (
-              <nav aria-label="Document proposals" className="border-t py-2">
+              <nav aria-label="Document proposals" className="py-2">
                 <div className={cn(!expanded && 'hidden @[710px]:block')}>
                   {pendingProposals.map((p, i) => {
                     const target = blocks?.find((b) => b.id === p.block_id)
@@ -499,27 +566,36 @@ export function ProposalReviewView({
                     }
                     const active = p.id === proposal.id
                     return (
-                      <button
+                      <div
                         key={p.id}
-                        disabled={busy}
-                        aria-current={active ? 'true' : undefined}
-                        onClick={() => {
-                          setExpanded(false)
-                          onSelectProposal(p.id)
-                        }}
                         className={cn(
-                          'block w-full border-l-2 border-transparent px-4 py-3 text-left text-xs hover:bg-muted',
+                          'border-l-2 border-transparent',
                           active && 'border-foreground bg-muted/60',
                         )}
                       >
-                        <span className="block font-medium">
-                          {i + 1}.{' '}
-                          {p.scope === 'block' && kind && names[kind]
-                            ? names[kind]
-                            : proposalScopeLabel(p.scope)}
-                        </span>
-                        <span className="mt-1 block text-muted-foreground leading-relaxed">{p.summary}</span>
-                      </button>
+                        <button
+                          disabled={busy}
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => {
+                            setExpanded(false)
+                            onSelectProposal(p.id)
+                          }}
+                          className={cn('block w-full px-4 py-3 text-left text-sm hover:bg-muted')}
+                        >
+                          <span className="block font-semibold">
+                            {i + 1}.{' '}
+                            {p.scope === 'block' && kind && names[kind]
+                              ? names[kind]
+                              : proposalScopeLabel(p.scope)}
+                          </span>
+                          <span
+                            className={cn('mt-1 block leading-relaxed', !active && 'text-muted-foreground')}
+                          >
+                            {p.summary}
+                          </span>
+                        </button>
+                        {active && <div className="space-y-2 px-4 pb-3">{details}</div>}
+                      </div>
                     )
                   })}
                 </div>
@@ -535,67 +611,76 @@ export function ProposalReviewView({
             ) : !pending || !canEdit ? (
               <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
             ) : (
-              <div className="flex items-center justify-between gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="px-2 text-xs"
-                  disabled={busy}
-                  onClick={() => onDiscard()}
-                >
-                  {discarding && <Loading01Icon className="animate-spin" />}Reject all
-                </Button>
-                <div className="inline-flex items-center">
-                  <QuickTooltip label="Accept all remaining changes in this proposal without publishing.">
+              <>
+                {index >= 0 && pendingProposals.length > 1 && (
+                  <p className="mb-2 hidden text-xs text-muted-foreground @[710px]:block">
+                    Reviewing proposal {index + 1} of {pendingProposals.length}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <QuickTooltip label="Reject all remaining changes in this proposal.">
                     <Button
+                      variant="ghost"
                       size="sm"
-                      className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
-                      disabled={!canAccept}
-                      onClick={() => onApply()}
+                      className="px-2 text-xs"
+                      disabled={busy}
+                      onClick={() => onDiscard()}
                     >
-                      {applying && <Loading01Icon className="animate-spin" />}Accept all
+                      {discarding && <Loading01Icon className="animate-spin" />}Reject all
                     </Button>
                   </QuickTooltip>
-                  {onAcceptPublish && (
-                    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          size="icon-sm"
-                          className="rounded-l-none border-l-primary-foreground/30"
-                          aria-label="More acceptance options"
-                          disabled={!canAccept}
-                        >
-                          <ArrowDown01Icon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" side="top" className="w-60">
-                        {initialSlug !== undefined && (
-                          <label className="block p-2 text-xs">
-                            Public article URL
-                            <Input
-                              className="mt-1"
-                              value={slug}
-                              onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
-                              onKeyDown={(event) => {
-                                if (event.key !== 'Escape' && event.key !== 'ArrowDown')
-                                  event.stopPropagation()
-                              }}
-                            />
-                          </label>
-                        )}
-                        <DropdownMenuItem
-                          disabled={!canAccept || (initialSlug !== undefined && !slug)}
-                          onSelect={() => onAcceptPublish(initialSlug === undefined ? undefined : slug)}
-                          className="flex-col items-start gap-1"
-                        >
-                          <span className="font-medium">Accept all &amp; publish</span>
-                          <span className="text-xs text-muted-foreground">{publishMessage}</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
+                  <div className="inline-flex items-center">
+                    <QuickTooltip label="Accept all remaining changes in this proposal without publishing.">
+                      <Button
+                        size="sm"
+                        className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
+                        disabled={!canAccept}
+                        onClick={() => onApply()}
+                      >
+                        {applying && <Loading01Icon className="animate-spin" />}Accept all
+                      </Button>
+                    </QuickTooltip>
+                    {onAcceptPublish && (
+                      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            size="icon-sm"
+                            className="rounded-l-none border-l-primary-foreground/30"
+                            aria-label="More acceptance options"
+                            disabled={!canAccept}
+                          >
+                            <ArrowDown01Icon />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" side="top" className="w-60">
+                          {initialSlug !== undefined && (
+                            <label className="block p-2 text-xs">
+                              Public article URL
+                              <Input
+                                className="mt-1"
+                                value={slug}
+                                onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
+                                onKeyDown={(event) => {
+                                  if (event.key !== 'Escape' && event.key !== 'ArrowDown')
+                                    event.stopPropagation()
+                                }}
+                              />
+                            </label>
+                          )}
+                          <DropdownMenuItem
+                            disabled={!canAccept || (initialSlug !== undefined && !slug)}
+                            onSelect={() => onAcceptPublish(initialSlug === undefined ? undefined : slug)}
+                            className="flex-col items-start gap-1"
+                          >
+                            <span className="font-medium">Accept all &amp; publish</span>
+                            <span className="text-xs text-muted-foreground">{publishMessage}</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </footer>
         </aside>

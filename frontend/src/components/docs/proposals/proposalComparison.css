@@ -192,3 +192,25 @@
   background: #1e3a8a;
   color: #bfdbfe;
 }
+
+/* Reserve the marker gutter on every row so keys stay aligned. */
+.proposal-rich table:has(.review-marker) tr > :first-child {
+  padding-inline-start: 2.8rem;
+  min-width: 7em;
+}
+.proposal-rich tr > :first-child > .review-marker {
+  margin-inline-start: -2rem;
+}
+@media (pointer: coarse) {
+  .proposal-rich .proposal-actions button {
+    width: 34px;
+    height: 34px;
+  }
+  .proposal-rich .proposal-actions {
+    gap: 6px;
+  }
+}
+
+.proposal-unit > .proposal-actions {
+  margin: 5px 6px 0 8px;
+}
