@@ -228,18 +228,27 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	resolveApplied := func(tx *gorm.DB) error {
 		return s.proposalRepo.ResolveTx(ctx, tx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID)
 	}
+	content, err := s.applyPending(ctx, proposal, actorID, resolveApplied)
+	if err != nil {
+		return nil, nil, err
+	}
+	return proposal, content, nil
+}
+
+func (s *DocsChangeProposalService) applyPending(ctx context.Context, proposal *model.DocsChangeProposal, actorID string, resolveApplied func(*gorm.DB) error) (*model.DocsContent, error) {
+	var err error
 	var content *model.DocsContent
 	switch proposal.Scope {
 	case "document":
 		// A missing snapshot (including legacy proposals) matches only a
 		// document with no content row. Never overwrite an unverifiable draft.
 		if len(proposal.BaseContent) == 0 && proposal.BaseMarkdown != "" {
-			return nil, nil, ErrDocsContentConflict
+			return nil, ErrDocsContentConflict
 		}
 		content, err = s.contentSvc.SaveVersionedThen(ctx, proposal.DocumentID, proposal.Content, actorID, tiptap.DocumentVersion(proposal.BaseContent), resolveApplied)
 	case "block":
 		if proposal.BlockID == nil || strings.TrimSpace(*proposal.BlockID) == "" {
-			return nil, nil, fmt.Errorf("block_id is required")
+			return nil, fmt.Errorf("block_id is required")
 		}
 		content, err = s.blockSvc.patchThen(ctx, proposal.DocumentID, strings.TrimSpace(*proposal.BlockID), proposal.Revision, proposal.Content, actorID, resolveApplied)
 	case "insert_after":
@@ -247,14 +256,14 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	case "delete_block":
 		blockID := strings.TrimSpace(derefString(proposal.BlockID))
 		if blockID == "" {
-			return nil, nil, fmt.Errorf("block_id is required")
+			return nil, fmt.Errorf("block_id is required")
 		}
 		content, err = s.blockSvc.DeleteAtRevision(ctx, proposal.DocumentID, blockID, proposal.Revision, actorID, resolveApplied)
 	default:
 		err = fmt.Errorf("unsupported proposal scope %q", proposal.Scope)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	proposal.Status = model.DocsChangeProposalStatusApplied
 	proposal.ResolvedBy = &actorID
@@ -274,7 +283,7 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 		}
 	}
 	s.publishProposalEvent("updated", proposal, actorID)
-	return proposal, content, nil
+	return content, nil
 }
 
 // applyInsertAfterProposal adds the proposal's blocks right after its anchor

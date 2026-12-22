@@ -21,6 +21,8 @@ import type {
   UpsertDocsHelpcenterArticleTranslationRequest,
   DocsArticleFeedbackRequest,
   DocsDocument,
+  DocsProposalDecision,
+  DocsChangeProposal,
   ReorderDocsSpacesRequest,
   ReorderDocsCollectionsRequest,
   ReorderDocsDocumentsRequest,
@@ -529,6 +531,23 @@ export function useDocsChangeProposal(wsId: string, docId: string, proposalId?: 
     queryKey: queryKeys.docs.changeProposal(wsId, docId, proposalId ?? ''),
     queryFn: async () => unwrap(await docsService.getChangeProposal(wsId, docId, proposalId!)),
     enabled: !!wsId && !!docId && !!proposalId,
+  })
+}
+
+export function useDecideDocsChangeProposal(wsId: string, docId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ proposalId, decision }: { proposalId: string; decision: DocsProposalDecision }) =>
+      unwrap(await docsService.decideChangeProposal(wsId, docId, proposalId, decision)),
+    onSuccess: async ({ content, proposal, remaining }) => {
+      if (content) qc.setQueryData(queryKeys.docs.content(wsId, docId), content)
+      qc.setQueryData(queryKeys.docs.changeProposal(wsId, docId, proposal.id), proposal)
+      for (const next of remaining) qc.setQueryData(queryKeys.docs.changeProposal(wsId, docId, next.id), next)
+      qc.setQueryData<DocsChangeProposal[]>(queryKeys.docs.changeProposals(wsId, docId), (old) =>
+        [...remaining, ...(old ?? []).filter(p => p.id !== proposal.id && !remaining.some(q => q.id === p.id))])
+      await qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
+    },
+    onError: () => qc.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) }),
   })
 }
 

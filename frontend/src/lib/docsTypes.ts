@@ -261,6 +261,13 @@ export interface DocsChangeProposal {
   updated_at: string;
 }
 
+export interface DocsProposalDecision {
+  action: 'accept' | 'reject';
+  kind: 'add' | 'remove' | 'replace';
+  before: number[];
+  after: number[];
+}
+
 export interface DocsChangeProposalApplyResponse {
   proposal: DocsChangeProposal;
   content: DocsContent;

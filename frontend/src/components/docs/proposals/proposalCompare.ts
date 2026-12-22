@@ -1,4 +1,4 @@
-import type { DocsChangeProposal, DocsBlock } from '@/lib/docsTypes'
+import type { DocsChangeProposal, DocsBlock, DocsProposalDecision } from '@/lib/docsTypes'
 import { diffLines } from '@/lib/markdownDiff'
 import {
   proposalNodeText as text,
@@ -19,17 +19,25 @@ export const fingerprint = (v: unknown) =>
         )
       : o,
   )
-export const equal = (a?: Node, b?: Node) => a === b || fingerprint(a) === fingerprint(b)
+function visibleNode(n?: Node): Node | undefined {
+  if (!n) return n
+  const attrs = { ...n.attrs }
+  delete attrs.blockId
+  return {
+    ...n,
+    attrs: Object.keys(attrs).length ? attrs : undefined,
+    content: n.type === 'doc' ? children(n).map((c) => visibleNode(c)!) : n.content,
+  }
+}
+export const equal = (a?: Node, b?: Node) =>
+  a === b || fingerprint(visibleNode(a)) === fingerprint(visibleNode(b))
 
 export function reviewIssue(p: DocsChangeProposal, blocks?: DocsBlock[], current?: unknown) {
   if (p.status !== 'pending') return ''
   if (p.scope === 'document') {
     if ((current || p.base_markdown) && !p.base_content)
       return 'This older proposal has no verified original. Request a fresh proposal before replacing the draft.'
-    if (
-      current !== undefined &&
-      !equal(asProposalBlockNode(p.base_content) ?? undefined, asProposalBlockNode(current) ?? undefined)
-    )
+    if (current !== undefined && fingerprint(p.base_content) !== fingerprint(current))
       return 'The draft changed. Request a fresh proposal to preserve the latest edits.'
   } else if (blocks) {
     const block = blocks.find((b) => b.id === p.block_id)
@@ -154,4 +162,52 @@ export function describe(p: DocsChangeProposal, current?: unknown) {
     }
   }
   return ''
+}
+
+type Unit = Omit<DocsProposalDecision, 'action'> & { label: string }
+export type Units = Map<Node, Unit>
+
+// A missing node refers to a gap in its parent's sequence. Count only real
+// children on each side so folding context never shifts a server index.
+export function reviewUnits(pair: Pair, scope: string): Units {
+  const units: Units = new Map()
+  function collect({ left, right }: Pair, before: number[], after: number[]) {
+    const node = right ?? left
+    if (!node || equal(left, right)) return
+    const both = left && right && left.type === right.type
+    const doc = node.type === 'doc' && (both || scope === 'insert_after')
+    const list = both && ['bulletList', 'orderedList', 'taskList'].includes(node.type ?? '')
+    const table = both && node.type === 'table'
+    const pairs = table
+      ? tableRows(left!, right!)
+      : doc || list
+        ? align(children(left), children(right))
+        : null
+    if (pairs && before.length < 2) {
+      let i = 0,
+        j = 0
+      for (const entry of pairs) {
+        collect(entry, [...before, i], [...after, j])
+        if (entry.left) i++
+        if (entry.right) j++
+      }
+      return
+    }
+    const label =
+      node.type === 'tableRow'
+        ? 'row ' + key(node)
+        : node.type === 'listItem' || node.type === 'taskItem'
+          ? 'list item'
+          : node.type === 'paragraph'
+            ? 'paragraph'
+            : 'change'
+    units.set(node, {
+      label: node.type === 'tableRow' ? label : label + ' ' + (units.size + 1),
+      before,
+      after,
+      kind: !left ? 'add' : !right ? 'remove' : 'replace',
+    })
+  }
+  collect(pair, [], [])
+  return units
 }

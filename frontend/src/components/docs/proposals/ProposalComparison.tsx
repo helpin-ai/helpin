@@ -1,4 +1,8 @@
 import { createContext, useContext, Fragment, useState, type ReactNode } from 'react'
+import { Tick01Icon, Cancel01Icon } from '@/lib/icons'
+import type { DocsProposalDecision } from '@/lib/docsTypes'
+import type { Units } from './proposalCompare'
+import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import { Button } from '@/components/ui/button'
 import { NwdiagBlock } from '@/components/editor/NwdiagBlock'
 import { MermaidBlock } from '@/components/editor/MermaidBlock'
@@ -12,7 +16,49 @@ import { ImagePane } from './ProposalImage'
 import { align, children, equal, tableRows, fingerprint, type Pair } from './proposalCompare'
 import './proposalComparison.css'
 
-const Options = createContext<{ compact: boolean; workspaceId?: string }>({ compact: false })
+type Actions = { units?: Units; onDecision?: (decision: DocsProposalDecision) => void }
+const Options = createContext<Actions & { compact: boolean; workspaceId?: string }>({ compact: false })
+
+function Controls({ node }: { node: Node }) {
+  const { units, onDecision } = useContext(Options)
+  const unit = units?.get(node)
+  if (!unit || !onDecision) return null
+  const { label, ...selection } = unit
+  return (
+    <span className="proposal-actions">
+      {(['reject', 'accept'] as const).map((action) => {
+        const accept = action === 'accept'
+        const title = (accept ? 'Accept ' : 'Reject ') + label
+        return (
+          <QuickTooltip key={action} label={title}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className={
+                accept ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
+              }
+              aria-label={title}
+              onClick={() => onDecision({ ...selection, action })}
+            >
+              {accept ? <Tick01Icon /> : <Cancel01Icon />}
+            </Button>
+          </QuickTooltip>
+        )
+      })}
+    </span>
+  )
+}
+
+function DecisionBlock({ node, children: body }: { node?: Node; children: ReactNode }) {
+  const { units, onDecision } = useContext(Options)
+  if (!node || !onDecision || !units?.has(node)) return body
+  return (
+    <div className="proposal-unit">
+      <Controls node={node} />
+      {body}
+    </div>
+  )
+}
 
 function inline(node: Node) {
   let out: ReactNode = node.text
@@ -211,6 +257,7 @@ function Grid({ left, right, clean }: Pair & { clean: boolean }) {
                   {kind === 'added' ? '+' : kind === 'removed' ? '−' : '✎'}
                 </span>
               )}
+              {kind && j === children(b ?? a).length - 1 && <Controls node={(b ?? a)!} />}
               <Rich left={changed ? old : undefined} right={cell} clean={!changed} />
             </Tag>
           )
@@ -347,7 +394,14 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
         <del>{JSON.stringify(attrs(left))}</del> → <ins>{JSON.stringify(attrs(right))}</ins>
       </small>
     ) : null
-  const render = (p: Pair, i: number) => <Rich key={i} {...p} clean={clean} />
+  const render = (p: Pair, i: number) =>
+    clean ? (
+      <Rich key={i} {...p} clean />
+    ) : (
+      <DecisionBlock key={i} node={p.right ?? p.left}>
+        <Rich {...p} />
+      </DecisionBlock>
+    )
   const body = () => {
     if (
       !children(n).length &&
@@ -429,7 +483,9 @@ export function ProposalComparison({
   compact,
   workspaceId,
   context,
-}: {
+  units,
+  onDecision,
+}: Actions & {
   pair: Pair
   mode: string
   compact: boolean
@@ -437,7 +493,9 @@ export function ProposalComparison({
   context?: Node
 }) {
   return (
-    <Options.Provider value={{ compact, workspaceId }}>
+    <Options.Provider
+      value={{ compact, workspaceId, units, onDecision: mode === 'Changes' ? onDecision : undefined }}
+    >
       <div className="proposal-rich @container">
         {context && (
           <div className="mb-3 border-b pb-3 text-muted-foreground">
@@ -446,7 +504,17 @@ export function ProposalComparison({
           </div>
         )}
         {mode === 'Changes' ? (
-          <Rich {...pair} />
+          <DecisionBlock node={pair.right ?? pair.left}>
+            {!pair.left && pair.right?.type === 'doc' ? (
+              children(pair.right).map((right, i) => (
+                <DecisionBlock key={i} node={right}>
+                  <Rich right={right} />
+                </DecisionBlock>
+              ))
+            ) : (
+              <Rich {...pair} />
+            )}
+          </DecisionBlock>
         ) : mode === 'Side by side' ? (
           <Both {...pair} />
         ) : (mode === 'Current' ? pair.left : pair.right) ? (

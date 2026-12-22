@@ -75,6 +75,7 @@ import {
   useDocsChangeProposal,
   useDocsChangeProposals,
   useApplyDocsChangeProposal,
+  useDecideDocsChangeProposal,
   useDiscardDocsChangeProposal,
 } from '@/hooks/queries'
 import { cn, timeAgo } from '@/lib/utils'
@@ -465,6 +466,7 @@ export function DocsDocumentDetail({
 
   const saveContent = useSaveDocsContent(wsId)
   const createRepairVersion = useCreateDocsVersion(wsId)
+  const decideChange = useDecideDocsChangeProposal(wsId, docId)
   const applyChangeProposal = useApplyDocsChangeProposal(wsId)
   const discardChangeProposal = useDiscardDocsChangeProposal(wsId)
 
@@ -1774,7 +1776,20 @@ export function DocsDocumentDetail({
                 : (content?.content_text ?? '')
             }
             canEdit={canEditDocs && !effectiveReadOnly}
-            applying={applyChangeProposal.isPending || publishDoc.isPending}
+            applying={applyChangeProposal.isPending || publishDoc.isPending || decideChange.isPending}
+            onDecision={async (decision) => {
+              if (waitingForEditorSave || decideChange.isPending) return
+              try {
+                const { remaining } = await decideChange.mutateAsync({ proposalId: activeReviewProposal.id, decision })
+                const next = remaining[0] ?? changeProposals.find(p => p.id !== activeReviewProposal.id)
+                const message = decision.action === 'accept' ? 'Change accepted' : 'Change rejected'
+                toast.success(message)
+                setProposalStatusMessage(message)
+                setProposalSearchId(next?.id ?? null, true)
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Could not save this decision.')
+              }
+            }}
             discarding={discardChangeProposal.isPending}
             workspaceSlug={wsSlug}
             onBack={() => setProposalSearchId(null)}

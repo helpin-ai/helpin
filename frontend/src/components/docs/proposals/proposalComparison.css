@@ -108,3 +108,34 @@
 .proposal-rich div[data-kind='removed'] {
   border-color: #f43f5e;
 }
+
+.proposal-rich .proposal-actions {
+  float: right;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  margin: -2px 0 0 8px;
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.proposal-unit {
+  display: flow-root;
+  min-height: 30px;
+}
+.proposal-rich tr[data-kind='removed'] td:last-child:has(.proposal-actions) {
+  text-decoration: none;
+}
+.proposal-rich tr[data-kind='removed'] td:last-child p {
+  text-decoration: line-through;
+}
+@media (hover: hover) and (pointer: fine) {
+  .proposal-actions {
+    opacity: 0;
+  }
+  .proposal-unit:is(:hover, :focus-within) > .proposal-actions,
+  .proposal-rich tr:is(:hover, :focus-within) > :last-child > .proposal-actions {
+    opacity: 1;
+  }
+}

@@ -90,3 +90,7 @@ func (r *DocsChangeProposalRepository) ResolveTx(ctx context.Context, tx *gorm.D
 	}
 	return nil
 }
+
+func (r *DocsChangeProposalRepository) Transaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return r.db.WithContext(ctx).Transaction(fn)
+}

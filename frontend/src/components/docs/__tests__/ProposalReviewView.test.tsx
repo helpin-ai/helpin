@@ -36,6 +36,7 @@ function renderView(
   item: DocsChangeProposal,
   onAcceptPublish?: (slug?: string) => void,
   initialSlug?: string,
+  onDecision = vi.fn(),
 ): HTMLElement {
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -44,6 +45,7 @@ function renderView(
     root.render(
       <TooltipProvider>
         <ProposalReviewView
+          onDecision={onDecision}
           onAcceptPublish={onAcceptPublish}
           initialSlug={initialSlug}
           proposal={item}
@@ -227,7 +229,9 @@ describe('Structured proposal review', () => {
   it('blocks legacy whole-document replacements without a verifiable base', () => {
     const view = renderView(proposal({ scope: 'document', base_markdown: 'Old', content_markdown: 'New' }))
     expect(view.querySelector('[role=alert]')?.textContent).toContain('no verified original')
-    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept')?.disabled).toBe(true)
+    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept all')?.disabled).toBe(
+      true,
+    )
   })
 })
 
@@ -235,32 +239,54 @@ describe('Proposal decisions', () => {
   const item = proposal({ scope: 'insert_after', content_markdown: 'New section' })
   it('shows only Accept for editors without publish access and hides the draft explanation', () => {
     const view = renderView(item)
-    expect(view.textContent).not.toContain('Accept and publish')
+    expect(view.textContent).not.toContain('Accept all & publish')
     expect(view.textContent).not.toContain('draft')
-    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept')?.disabled).toBe(false)
+    expect([...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept all')?.disabled).toBe(
+      false,
+    )
   })
-  it('confirms the whole article before publishing', () => {
-    const publish = vi.fn()
-    const view = renderView(item, publish)
-    act(() =>
-      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
-    )
-    expect(publish).not.toHaveBeenCalled()
-    const dialog = document.querySelector('[role=alertdialog]')!
-    expect(dialog.textContent).toContain('entire article')
-    act(() =>
-      [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
-    )
-    expect(publish).toHaveBeenCalledOnce()
+
+  it('keeps publication behind the split button, without a confirmation dialog', () => {
+    const view = renderView(item, vi.fn())
+    expect(view.querySelector('[aria-label="More acceptance options"]')).toBeTruthy()
+    expect(view.textContent).not.toContain('Accept all & publish')
+    act(() => [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept all')!.click())
+    expect(document.querySelector('[role=alertdialog]')).toBeNull()
   })
-  it('keeps acceptance pending when first publication is canceled', () => {
-    const publish = vi.fn()
-    const view = renderView(item, publish, 'new-section')
-    act(() =>
-      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept and publish')!.click(),
+  it('targets row positions after an insertion and keeps rejection independent', () => {
+    const decide = vi.fn()
+    const view = renderView(
+      proposal({
+        base_content: table([['a', 'Original']]),
+        content: table([
+          ['b', 'New'],
+          ['a', 'Edited'],
+        ]),
+      }),
+      undefined,
+      undefined,
+      decide,
     )
-    expect(document.querySelector<HTMLInputElement>('#publish-slug')?.value).toBe('new-section')
-    act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click())
-    expect(publish).not.toHaveBeenCalled()
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Accept row a"]')!.click())
+    expect(decide).toHaveBeenCalledWith({ action: 'accept', kind: 'replace', before: [1], after: [2] })
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Reject row b"]')!.click())
+    expect(decide).toHaveBeenCalledWith({ action: 'reject', kind: 'add', before: [1], after: [1] })
+  })
+  it('can reject an individual paragraph within a multi-block insertion', () => {
+    const decide = vi.fn()
+    const view = renderView(
+      proposal({
+        scope: 'insert_after',
+        content: {
+          type: 'doc',
+          content: ['One', 'Two'].map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+        },
+      }),
+      undefined,
+      undefined,
+      decide,
+    )
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label="Reject paragraph 2"]')!.click())
+    expect(decide).toHaveBeenCalledWith({ action: 'reject', kind: 'add', before: [0], after: [1] })
   })
 })

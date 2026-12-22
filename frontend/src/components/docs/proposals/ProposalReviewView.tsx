@@ -7,16 +7,23 @@ import {
   Link01Icon,
   Loading01Icon,
   ArrowUp02Icon,
+  ArrowDown01Icon,
   ArrowDown02Icon,
 } from '@/lib/icons'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
-import { PublishSlugDialog } from '@/components/docs/helpcenter/PublishSlugDialog'
+import { Input } from '@/components/ui/input'
+import { sanitizeDocsSlugInput } from '@/lib/docsSlugs'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { DocsChangeProposal, DocsBlock } from '@/lib/docsTypes'
-import { ConfirmDialog } from '@/components/pm/ConfirmDialog'
+import type { DocsChangeProposal, DocsBlock, DocsProposalDecision } from '@/lib/docsTypes'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu'
 import { ProposalComparison, Rich } from './ProposalComparison'
-import { sides, reviewIssue, describe, equal, fingerprint } from './proposalCompare'
+import { sides, reviewIssue, describe, equal, fingerprint, reviewUnits } from './proposalCompare'
 import { asProposalBlockNode, proposalDiffRows, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
 function proposalSourceHref(
@@ -49,6 +56,7 @@ export function ProposalReviewView({
   workspaceSlug,
   onBack,
   onApply,
+  onDecision,
   onAcceptPublish,
   initialSlug,
   publishing,
@@ -71,6 +79,7 @@ export function ProposalReviewView({
   workspaceSlug: string
   onBack: () => void
   onApply: () => void
+  onDecision?: (decision: DocsProposalDecision) => void
   onAcceptPublish?: (slug?: string) => void
   initialSlug?: string
   publishing?: boolean
@@ -81,18 +90,25 @@ export function ProposalReviewView({
 
   const [mode, setMode] = useState('Changes')
   const [compact, setCompact] = useState(false)
-  const [confirm, setConfirm] = useState<'Accept' | 'Reject' | 'Accept and publish' | null>(null)
+
+  const [menuOpen, setMenuOpen] = useState(false)
   const [slug, setSlug] = useState(initialSlug ?? '')
   const publishMessage = 'This publishes the entire article, including any other unpublished edits.'
-  const publishingFirst = confirm === 'Accept and publish' && initialSlug !== undefined
+
   const [expanded, setExpanded] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
   const cursor = useRef(-1)
   const block = blocks?.find((b) => b.id === proposal.block_id)
   const live = proposal.scope === 'document' ? currentContent : block?.content
   const pair = sides(proposal, live)
+  const units = useMemo(
+    () => reviewUnits({ left: pair.left, right: pair.right }, proposal.scope),
+    [pair.left, pair.right, proposal.scope],
+  )
   const issue = reviewIssue(proposal, blocks, currentContent)
-  const summary = describe(proposal, live)
+  const summary =
+    describe(proposal, live) ||
+    (units.size ? units.size + ' ' + (units.size === 1 ? 'change' : 'changes') + ' remaining' : '')
   const pending = proposal.status === 'pending'
   const index = pendingProposals.findIndex((p) => p.id === proposal.id)
   const busy = applying || discarding || publishing
@@ -140,7 +156,7 @@ export function ProposalReviewView({
     const key = (e: KeyboardEvent) => {
       if (
         busy ||
-        confirm ||
+        menuOpen ||
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -158,7 +174,7 @@ export function ProposalReviewView({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [busy, confirm, next, previous, onSelectProposal])
+  }, [busy, menuOpen, next, previous, onSelectProposal])
   function jump(direction: number) {
     const edits = canvas.current?.querySelectorAll<HTMLElement>('[data-edit]:not([data-edit] [data-edit])')
     if (!edits?.length) return
@@ -181,8 +197,8 @@ export function ProposalReviewView({
       <div role="status" className="sr-only">
         Reviewing proposal {proposal.summary}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col @[780px]:flex-row">
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col @[710px]:flex-row">
+        <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1">
             <Button
               size="icon-sm"
@@ -226,7 +242,7 @@ export function ProposalReviewView({
           <div ref={canvas} className="min-h-0 flex-1 overflow-auto">
             <div
               className={cn(
-                'mx-auto max-w-3xl space-y-4 px-4 py-6 @[780px]:px-8',
+                'mx-auto max-w-3xl space-y-4 px-4 py-6 @[710px]:px-8',
                 mode === 'Side by side' && 'max-w-none',
               )}
             >
@@ -324,6 +340,17 @@ export function ProposalReviewView({
                 <ProposalComparison
                   key={mode}
                   pair={pair}
+                  units={units}
+                  onDecision={
+                    canAccept && onDecision
+                      ? (d) => {
+                          if (!d.before.length) {
+                            if (d.action === 'accept') onApply()
+                            else onDiscard()
+                          } else onDecision(d)
+                        }
+                      : undefined
+                  }
                   workspaceId={proposal.workspace_id}
                   compact={compact}
                   mode={mode}
@@ -346,7 +373,7 @@ export function ProposalReviewView({
             </div>
           </div>
         </section>
-        <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[780px]:max-h-none @[780px]:w-[300px] @[780px]:border-l @[780px]:border-t-0">
+        <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
           <header className="flex items-center gap-1 border-b px-4 py-1">
             <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
               Proposed changes{' '}
@@ -428,13 +455,13 @@ export function ProposalReviewView({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="w-full @[780px]:hidden"
+                  className="w-full @[710px]:hidden"
                   aria-expanded={expanded}
                   onClick={() => setExpanded(!expanded)}
                 >
                   All proposals ({pendingProposals.length})
                 </Button>
-                <div className={cn(!expanded && 'hidden @[780px]:block')}>
+                <div className={cn(!expanded && 'hidden @[710px]:block')}>
                   {pendingProposals.map((p, i) => {
                     const target = blocks?.find((b) => b.id === p.block_id)
                     const kind = target?.type ?? asProposalBlockNode(p.content)?.type
@@ -477,7 +504,7 @@ export function ProposalReviewView({
               </nav>
             )}
           </div>
-          <footer className="shrink-0 space-y-2 border-t p-3">
+          <footer className="shrink-0 border-t px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             {publishing ? (
               <p role="status" className="flex items-center gap-2 text-xs">
                 <Loading01Icon className="size-4 animate-spin" />
@@ -486,97 +513,71 @@ export function ProposalReviewView({
             ) : !pending || !canEdit ? (
               <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
             ) : (
-              <div className="flex flex-wrap items-center justify-end gap-1">
+              <div className="flex items-center justify-between gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="mr-auto px-2 text-xs"
+                  className="px-2 text-xs"
                   disabled={busy}
-                  onClick={() => setConfirm('Reject')}
+                  onClick={() => onDiscard()}
                 >
-                  {discarding && <Loading01Icon className="animate-spin" />}Reject
+                  {discarding && <Loading01Icon className="animate-spin" />}Reject all
                 </Button>
-                <QuickTooltip label="Save this proposal to the draft without publishing.">
-                  <Button
-                    variant={onAcceptPublish ? 'outline' : 'default'}
-                    className="px-3 text-xs"
-                    size="sm"
-                    disabled={!canAccept}
-                    onClick={() => setConfirm('Accept')}
-                  >
-                    {applying && <Loading01Icon className="animate-spin" />}Accept
-                  </Button>
-                </QuickTooltip>
-                {onAcceptPublish && (
-                  <Button
-                    size="sm"
-                    className="px-3 text-xs"
-                    disabled={!canAccept}
-                    onClick={() => setConfirm('Accept and publish')}
-                  >
-                    Accept and publish
-                  </Button>
-                )}
+                <div className="inline-flex items-center">
+                  <QuickTooltip label="Accept all remaining changes in this proposal without publishing.">
+                    <Button
+                      size="sm"
+                      className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
+                      disabled={!canAccept}
+                      onClick={() => onApply()}
+                    >
+                      {applying && <Loading01Icon className="animate-spin" />}Accept all
+                    </Button>
+                  </QuickTooltip>
+                  {onAcceptPublish && (
+                    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="icon-sm"
+                          className="rounded-l-none border-l-primary-foreground/30"
+                          aria-label="More acceptance options"
+                          disabled={!canAccept}
+                        >
+                          <ArrowDown01Icon />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" side="top" className="w-60">
+                        {initialSlug !== undefined && (
+                          <label className="block p-2 text-xs">
+                            Public article URL
+                            <Input
+                              className="mt-1"
+                              value={slug}
+                              onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
+                              onKeyDown={(event) => {
+                                if (event.key !== 'Escape' && event.key !== 'ArrowDown')
+                                  event.stopPropagation()
+                              }}
+                            />
+                          </label>
+                        )}
+                        <DropdownMenuItem
+                          disabled={!canAccept || (initialSlug !== undefined && !slug)}
+                          onSelect={() => onAcceptPublish(initialSlug === undefined ? undefined : slug)}
+                          className="flex-col items-start gap-1"
+                        >
+                          <span className="font-medium">Accept all &amp; publish</span>
+                          <span className="text-xs text-muted-foreground">{publishMessage}</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
               </div>
             )}
           </footer>
         </aside>
       </div>
-      {publishingFirst && (
-        <PublishSlugDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setConfirm(null)
-          }}
-          title="Accept and publish this article?"
-          description={[publishMessage, 'Confirm the public URL.', warning].filter(Boolean).join(' ')}
-          slug={slug}
-          onSlugChange={setSlug}
-          confirmLabel="Accept and publish"
-          isPublishing={!canAccept}
-          onConfirm={() => {
-            if (canAccept && slug) {
-              setConfirm(null)
-              onAcceptPublish?.(slug)
-            }
-          }}
-        />
-      )}
-      <ConfirmDialog
-        open={!!confirm && !publishingFirst}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null)
-        }}
-        title={
-          confirm === 'Accept and publish'
-            ? 'Accept and publish this article?'
-            : (confirm ?? 'Review') + ' this proposal?'
-        }
-        description={
-          <>
-            {proposal.summary}
-            <br />
-            {confirm === 'Accept and publish'
-              ? publishMessage
-              : confirm === 'Accept'
-                ? 'This applies all changes in the proposal.'
-                : 'This removes the proposal and leaves the draft unchanged.'}
-            {warning && (
-              <>
-                <br />
-                {warning}
-              </>
-            )}
-          </>
-        }
-        variant={confirm === 'Reject' ? 'destructive' : 'default'}
-        confirmLabel={confirm ?? 'Confirm'}
-        onConfirm={() => {
-          if (confirm === 'Accept' && canAccept) onApply()
-          if (confirm === 'Accept and publish' && canAccept) onAcceptPublish?.()
-          if (confirm === 'Reject' && pending && canEdit && !busy) onDiscard()
-        }}
-      />
     </div>
   )
 }
