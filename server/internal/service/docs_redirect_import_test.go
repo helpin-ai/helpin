@@ -15,7 +15,8 @@ const redirectWS = mirrorWritesWorkspaceID
 func redirectFixture(t *testing.T) (*DocsHelpcenterService, *gorm.DB) {
 	t.Helper()
 	db := seedMirrorWritesHelpCenter(t, model.SpaceTypeExternalCapable)
-	if err := db.AutoMigrate(&model.DocsRedirectImport{}); err != nil {
+	// The model's now() default is PostgreSQL only, so SQLite needs its own DDL.
+	if err := db.Exec(`CREATE TABLE docs_redirect_imports (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, filename TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, snapshot TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, restored_at DATETIME)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("UPDATE docs_collections SET public_id = '1234abcd'").Error; err != nil {
