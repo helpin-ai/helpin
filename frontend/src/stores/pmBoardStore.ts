@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import type {
+  ColumnTasksResponse,
   CreateTaskRequest,
   PMView,
   Task,
@@ -330,6 +331,48 @@ const buildApiFilters = (teamId: string | null, filters: BoardFilters): Record<s
 const sortColumns = (data: TaskStateColumn[]) =>
   [...data].sort((a, b) => a.state.position - b.state.position);
 
+/** Trace IDs of drags made in this tab. Their websocket echoes need no board refresh: moveTask already reconciled them. */
+const localMoveTraceIDs = new Set<string>();
+const LOCAL_MOVE_TRACE_TTL_MS = 60_000;
+
+export function isLocalBoardMove(traceID: unknown) {
+  return typeof traceID === 'string' && localMoveTraceIDs.has(traceID);
+}
+
+function rememberLocalBoardMove(traceID: string) {
+  localMoveTraceIDs.add(traceID);
+  setTimeout(() => localMoveTraceIDs.delete(traceID), LOCAL_MOVE_TRACE_TTL_MS);
+}
+
+function forgetLocalBoardMove(traceID: string) {
+  localMoveTraceIDs.delete(traceID);
+}
+
+/** Upper bound for the cards a refresh keeps per column; deeper columns reload from one page again. */
+const MAX_REFRESH_COLUMN_DEPTH = 250;
+
+/** Loaded card count per column, so a refresh does not drop cards the user scrolled to. */
+const getLoadedColumnDepths = (columns: TaskStateColumn[]) =>
+  new Map(columns.map((column) => [column.state.id, column.tasks.length]));
+
+/** Cards a refresh must fetch beyond the first page so a column keeps its loaded depth. */
+export const getRefreshTopUp = (column: Pick<TaskStateColumn, 'tasks' | 'has_more'>, depth = 0) =>
+  column.has_more ? Math.max(0, Math.min(depth, MAX_REFRESH_COLUMN_DEPTH) - column.tasks.length) : 0;
+
+const appendColumnPage = (column: TaskStateColumn, page: ColumnTasksResponse): TaskStateColumn => {
+  const existingIds = new Set(column.tasks.map((task) => task.id));
+  const tasks = sortTasks([...column.tasks, ...page.tasks.filter((task) => !existingIds.has(task.id))], column.state.state_type);
+  return {
+    ...column,
+    tasks,
+    task_groups: isGroupedColumn(column) ? mergeTaskGroups(column.task_groups, page.task_groups) : column.task_groups,
+    has_more: tasks.length < page.total,
+  };
+};
+
+/** A drag reconciled locally needs no websocket refresh unless filters make the saved order differ from the view. */
+const boardFiltersActive = (filters: BoardFilters) => Object.values(filters).some(Boolean);
+
 export function resolveBoardTeamId(
   accessibleIds: string[],
   workflows: WorkflowWithStates[],
@@ -379,17 +422,15 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     options: {
       errorMessage: string;
       initial?: boolean;
+      /** Loaded card count per column to keep; filter changes and first loads start from one page. */
+      keepDepths?: Map<string, number>;
     },
   ) => {
     const requestId = ++latestBoardFetchRequest;
     set({ error: null, columnLoading: {} });
 
-    const boardRes = await pmTaskService.listBoard(
-      args.workspaceId,
-      args.workflowId,
-      buildApiFilters(args.teamId, args.filters),
-      PER_STATE_LIMIT,
-    );
+    const apiFilters = buildApiFilters(args.teamId, args.filters);
+    const boardRes = await pmTaskService.listBoard(args.workspaceId, args.workflowId, apiFilters, PER_STATE_LIMIT);
 
     if (requestId != latestBoardFetchRequest) {
       return null;
@@ -403,7 +444,23 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       return null;
     }
 
-    const columns = sortColumns(boardRes.data);
+    let columns = sortColumns(boardRes.data);
+    if (options.keepDepths) {
+      // Fetch the extra pages only for columns the user scrolled deeper than the first page.
+      // Columns that grew from a load-more finishing during this refresh keep that depth too.
+      const loadedNow = getLoadedColumnDepths(get().columns);
+      const depths = options.keepDepths;
+      columns = await Promise.all(columns.map(async (column) => {
+        const depth = Math.max(depths.get(column.state.id) ?? 0, loadedNow.get(column.state.id) ?? 0);
+        const topUp = getRefreshTopUp(column, depth);
+        if (!topUp) return column;
+        const page = await pmTaskService.listBoardColumn(args.workspaceId, column.state.id, column.tasks.length, topUp, apiFilters);
+        return page.data ? appendColumnPage(column, page.data) : column;
+      }));
+      if (requestId != latestBoardFetchRequest) {
+        return null;
+      }
+    }
     set({
       columns,
       loading: false,
@@ -510,7 +567,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
 
   refreshBoard: async () => {
     cancelPendingFilterFetch();
-    const { workspaceId, workflow, teamId, filters } = get();
+    const { workspaceId, workflow, teamId, filters, columns } = get();
     const workflowId = workflow?.workflow.id;
     if (!workspaceId || !workflowId) return;
     await runBoardFetch(
@@ -520,7 +577,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
         teamId,
         filters,
       },
-      { errorMessage: 'Failed to refresh board' },
+      { errorMessage: 'Failed to refresh board', keepDepths: getLoadedColumnDepths(columns) },
     );
   },
 
@@ -735,6 +792,18 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
     const moveCtx = { workflowId: get().workflow?.workflow.id, teamId: get().teamId };
     const targetStateType = snapshot.find((column) => column.state.id === toStateId)?.state.state_type;
     const traceID = debugTraceID ?? createPMDnDTraceID();
+    // Filtered views send filtered indexes, so the server can save another order; keep the echo refresh there.
+    if (!boardFiltersActive(get().filters)) rememberLocalBoardMove(traceID);
+    const rollBack = (error: string) => {
+      // The server may still have applied the move, and its echo may already have been skipped.
+      forgetLocalBoardMove(traceID);
+      set({ columns: snapshot, error });
+      // refreshBoard clears the error when it starts, so show it again once the reload finishes,
+      // unless the user moved to another board meanwhile.
+      void get().refreshBoard().then(() => {
+        if (!contextChanged()) set({ error });
+      });
+    };
     const contextChanged = () => {
       const s = get();
       return s.workflow?.workflow.id !== moveCtx.workflowId || s.teamId !== moveCtx.teamId;
@@ -799,7 +868,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       const reorderPayload = { position: toIndex, debug_trace_id: traceID };
       const reorderRes = await pmTaskService.reorder(workspaceId, taskId, reorderPayload);
       if (reorderRes.error && !contextChanged()) {
-        set({ columns: snapshot, error: reorderRes.error ?? 'Failed to reorder task' });
+        rollBack(reorderRes.error ?? 'Failed to reorder task');
         return false;
       }
       return true;
@@ -812,9 +881,7 @@ export const usePMBoardStore = create<PMBoardState>((set, get) => {
       movePayload,
     );
     if (moveRes.error) {
-      if (!contextChanged()) {
-        set({ columns: snapshot, error: moveRes.error ?? 'Failed to move task' });
-      }
+      if (!contextChanged()) rollBack(moveRes.error ?? 'Failed to move task');
       return false;
     }
 

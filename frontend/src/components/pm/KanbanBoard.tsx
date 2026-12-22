@@ -2,7 +2,8 @@ import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
 import { QuietSegmentedToggle } from '@/components/design-system/quiet-segmented-toggle';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from '@tanstack/react-router';
 import {
   DndContext,
@@ -47,7 +48,7 @@ import { buildSwimlanes, parseGridDragId, parseGridDropId, type BoardColumnDef }
 import { STATE_TYPE_GROUPS } from './stateTypeGroups';
 import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
 import { createPMDnDTraceID } from '@/lib/pmDnDDebug';
-import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget } from './KanbanBoard.dnd';
+import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useOverlayTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropCommitTarget, resolveBoardDropTarget, buildColumnRows, type ColumnRow } from './KanbanBoard.dnd';
 import { BoardDataContext, BoardCallbacksContext, DragPreviewContext } from './KanbanBoard.contexts';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { ACTIVE_RUN_STATUSES } from '@/components/pm/agentRunConstants';
@@ -75,9 +76,11 @@ interface ColumnProps {
   isLoadingMore: boolean;
 }
 
+// Re-measure droppables during a drag (the drop placeholder moves cards), but not while idle:
+// with Always, every card mounted by column scrolling re-measured every droppable on the board.
 const PM_BOARD_DND_MEASURING = {
   droppable: {
-    strategy: MeasuringStrategy.Always,
+    strategy: MeasuringStrategy.WhileDragging,
   },
 };
 
@@ -93,36 +96,81 @@ function TaskDropPlaceholder({ columnId, index, height }: { columnId: string; in
     />;
 }
 
-function renderTaskCardsWithPlaceholder({
+const CARD_ESTIMATE_HEIGHT = 150;
+const GROUP_LABEL_ESTIMATE_HEIGHT = 24;
+const COLUMN_ROW_GAP = 8;
+const COLUMN_OVERSCAN_ROWS = 6;
+
+/**
+ * Renders only the cards near the visible part of a column. Every mounted card adds React fibers that
+ * dnd-kit context changes walk, plus a droppable that collision detection and re-measuring visit on
+ * pointer moves, so a board with hundreds of loaded cards hitched each time a drag crossed columns.
+ */
+function VirtualColumnRows({
   columnId,
-  tasks,
-  placeholderIndex,
+  rows,
   placeholderHeight,
-  renderTask }: {
+  scrollRef,
+}: {
   columnId: string;
-  tasks: Task[];
-  placeholderIndex: number | null;
+  rows: ColumnRow[];
   placeholderHeight: number;
-  renderTask: (task: Task) => ReactNode }) {
-  const boundedIndex = placeholderIndex == null
-    ? null
-    : Math.max(0, Math.min(placeholderIndex, tasks.length));
-  const rendered: ReactNode[] = [];
-  for (let index = 0; index <= tasks.length; index++) {
-    if (boundedIndex === index) {
-      rendered.push(
-        <TaskDropPlaceholder
-          key="__pm-board-drop-placeholder"
-          columnId={columnId}
-          index={index}
-          height={placeholderHeight}
-        />);
-    }
-    if (index < tasks.length) {
-      rendered.push(renderTask(tasks[index]!));
-    }
-  }
-  return rendered;
+  scrollRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { findTeamName, findTeamColor } = useContext(BoardDataContext)!;
+  // Keep the row that holds keyboard focus mounted when it scrolls out of view, so focus does not fall to the page.
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const focusedIndex = focusedKey == null ? -1 : rows.findIndex((row) => row.key === focusedKey);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (index) => {
+      const row = rows[index];
+      if (row?.kind === 'group') return GROUP_LABEL_ESTIMATE_HEIGHT;
+      if (row?.kind === 'placeholder') return placeholderHeight;
+      return CARD_ESTIMATE_HEIGHT;
+    },
+    getItemKey: (index) => rows[index]?.key ?? index,
+    gap: COLUMN_ROW_GAP,
+    overscan: COLUMN_OVERSCAN_ROWS,
+    // Let React batch scroll updates with the next frame instead of rendering inside each scroll event.
+    useFlushSync: false,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      return focusedIndex < 0 || indexes.includes(focusedIndex) ? indexes : [...indexes, focusedIndex].sort((a, b) => a - b);
+    },
+  });
+
+  return (
+    <div className="relative w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((item) => {
+        const row = rows[item.index];
+        if (!row) return null;
+        return (
+          <div
+            key={row.key}
+            ref={virtualizer.measureElement}
+            data-index={item.index}
+            onFocus={() => setFocusedKey(row.key)}
+            // Focus moving inside the row (card to its buttons) must not unmount the row mid-move.
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedKey(null);
+            }}
+            className="absolute top-0 left-0 w-full"
+            style={{ transform: `translateY(${item.start}px)` }}
+          >
+            {row.kind === 'task' ? (
+              <TaskCard task={row.task} teamName={findTeamName(row.task.team_id)} teamColor={findTeamColor(row.task.team_id)} />
+            ) : row.kind === 'placeholder' ? (
+              <TaskDropPlaceholder columnId={columnId} index={row.index} height={placeholderHeight} />
+            ) : (
+              <div className="rounded-md bg-muted px-3 py-1 text-center text-xs font-semibold text-muted-foreground">{row.label}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function AutomatedStateIndicator({ compact = false }: { compact?: boolean }) {
@@ -157,7 +205,7 @@ function AutomatedStateIndicator({ compact = false }: { compact?: boolean }) {
 }
 
 const Column = memo(function Column({ column, collapsed, isLoadingMore }: ColumnProps) {
-  const { automatedStateIds, findTeamName, findTeamColor } = useContext(BoardDataContext)!;
+  const { automatedStateIds } = useContext(BoardDataContext)!;
   const callbacksRef = useContext(BoardCallbacksContext)!;
   const dragManager = useContext(DragPreviewContext)!;
 
@@ -178,6 +226,10 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
 
   // Memoize sortable items from preview tasks
   const sortableItems = useMemo(() => tasks.map((s) => s.id), [tasks]);
+  const rows = useMemo(
+    () => buildColumnRows({ groupedTasks, tasks, placeholderIndex: dropPlaceholderIndex }),
+    [groupedTasks, tasks, dropPlaceholderIndex],
+  );
 
   useEffect(() => {
     if (!column.has_more || isLoadingMore || !scrollRef.current || !loadMoreRef.current) return;
@@ -277,22 +329,12 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
             isOver,
           })}
         >
-          {groupedTasks.length > 0
-            ? groupedTasks.map((group) => (
-                <div key={group.key} className="space-y-2">
-                  <div className="rounded-md bg-muted px-3 py-1 text-center text-xs font-semibold text-muted-foreground">{group.label}</div>
-                  {group.tasks.map((task) => (
-                    <TaskCard key={task.id} task={task} teamName={findTeamName(task.team_id)} teamColor={findTeamColor(task.team_id)} />
-                  ))}
-                </div>
-              ))
-            : renderTaskCardsWithPlaceholder({
-                columnId: column.state.id,
-                tasks,
-                placeholderIndex: dropPlaceholderIndex,
-                placeholderHeight: dropPlaceholderHeight,
-                renderTask: (task) => <TaskCard key={task.id} task={task} teamName={findTeamName(task.team_id)} teamColor={findTeamColor(task.team_id)} />,
-              })}
+          <VirtualColumnRows
+            columnId={column.state.id}
+            rows={rows}
+            placeholderHeight={dropPlaceholderHeight}
+            scrollRef={scrollRef}
+          />
 
           {column.has_more ? (
             <div ref={loadMoreRef} className="flex h-8 items-center justify-center text-xs text-muted-foreground">
@@ -319,7 +361,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
 Column.displayName = 'Column';
 
 const DragOverlayCard = memo(function DragOverlayCard({ manager, resolveTeamName, resolveTeamColor, showStateBadge }: { manager: DragPreviewManager; resolveTeamName: (id?: string) => string | undefined; resolveTeamColor: (id?: string) => string | null | undefined; showStateBadge: boolean }) {
-  const activeTask = useActiveTask(manager);
+  const activeTask = useOverlayTask(manager);
   if (!activeTask) return null;
   return <TaskCard task={activeTask} isOverlay teamName={resolveTeamName(activeTask.team_id)} teamColor={resolveTeamColor(activeTask.team_id)} showStateBadge={showStateBadge} />;
 });
@@ -819,7 +861,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
       const overIdx = overColumn?.tasks.findIndex((s) => s.id === overId) ?? -1;
       const r = active.rect.current.translated;
       const belowMid = overIdx >= 0 && r ? r.top + r.height / 2 > over.rect.top + over.rect.height / 2 : false;
-      const finalTarget = resolveBoardDropTarget({
+      const finalTarget = resolveBoardDropCommitTarget({
         activeId,
         previewTarget: dragManager.getDropTarget(),
         fromColumnId: fromStateId,

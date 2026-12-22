@@ -236,6 +236,52 @@ describe('TaskCard', () => {
     }
   })
 
+  it.each([
+    ['severity', (container: HTMLElement) => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Major')!, 'critical', { severity: 'critical' }],
+    ['priority', (container: HTMLElement) => container.querySelector<HTMLElement>('button[aria-label="Priority: High"]')!, 'low', { priority: 'low' }],
+  ] as const)('mounts the %s menu only when opened and saves the choice', async (_name, findTrigger, choice, patch) => {
+    const task = buildTask({ severity: 'major' })
+    const savedTask = { ...task, ...patch }
+    vi.mocked(pmTaskService.update).mockResolvedValue({ data: { task: savedTask }, error: null } as Awaited<ReturnType<typeof pmTaskService.update>>)
+    const { container, root, callbacks } = renderTaskCard(task)
+    try {
+      expect(document.querySelector('[role="option"]')).toBeNull()
+      await act(async () => findTrigger(container).click())
+      await act(async () => document.querySelector<HTMLElement>(`[role="option"][data-value="${choice}"]`)!.click())
+      expect(pmTaskService.update).toHaveBeenCalledWith('workspace-1', 'task-1', patch)
+      expect(callbacks.onTaskPatched).toHaveBeenCalledWith(savedTask)
+      expect(callbacks.onOpen).not.toHaveBeenCalled()
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+    }
+  })
+
+  it('mounts label tooltips only after the pointer rests on the card, and not during a drag pass', () => {
+    vi.useFakeTimers()
+    const { container, root } = renderTaskCard(buildTask({ deadline: '2026-05-08' }))
+    try {
+      const article = container.querySelector('article')!
+      const dueDate = () => Array.from(container.querySelectorAll('span')).find((span) => span.textContent?.includes('May'))!
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, buttons: 1 })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, buttons: 0 })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(dueDate().getAttribute('data-state')).toBe('closed')
+
+      act(() => { article.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body })) })
+      expect(dueDate().hasAttribute('data-state')).toBe(false)
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+      vi.useRealTimers()
+    }
+  })
+
   it('reports a failed epic save without changing the board task', async () => {
     const task = buildTask({ epic_id: 'epic-1', epic_name: 'Current epic' })
     const epics = [{ id: 'epic-1', name: 'Current epic', color: '#e2564a', team_id: 'team-1' }] as Epic[]

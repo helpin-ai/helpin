@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { isViewingNotificationTarget } from '@/lib/notificationView'
 import { useWebSocket, type DocsPresenceSnapshot, type WSEvent, type WSSend, type PresenceSnapshot } from './useWebSocket'
-import { usePMBoardStore } from '@/stores/pmBoardStore'
+import { isLocalBoardMove, usePMBoardStore } from '@/stores/pmBoardStore'
 import { useSupportPresenceStore } from '@/stores/supportPresenceStore'
 import { useSupportInboxStore } from '@/stores/supportInboxStore'
 import { useDocsPresenceStore } from '@/stores/docsPresenceStore'
@@ -356,7 +356,8 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
         if (!patched) scheduleRefresh()
       } else if (event.action === 'moved' || event.action === 'reordered') {
         // Position changes renumber siblings; patching only the moved task leaves stale ordering.
-        scheduleRefresh()
+        // A drag from this tab was already applied by moveTask, so its echo needs no refresh.
+        if (!isLocalBoardMove(event.data?.debug_trace_id)) scheduleRefresh()
       } else {
         // For created/updated, fetch the updated task and patch it in
         pmTaskService.get(workspaceId, event.entity_id).then((res) => {
