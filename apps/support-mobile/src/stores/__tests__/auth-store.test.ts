@@ -71,16 +71,18 @@ test('me() network error: serverUnreachable is true, user stays null, session is
 test('a rate-limited session check keeps stored tokens until a retry succeeds', async () => {
   const storage = createMemorySessionStorage({ accessToken: 'at', refreshToken: 'rt' })
   configureSessionStorage(storage)
-  mockMe.mockResolvedValueOnce({ data: null, error: 'Too many requests', status: 429 })
+  const retryAt = Date.now() + 20_000
+  mockMe.mockResolvedValueOnce({ data: null, error: 'Too many requests', status: 429, retryAt })
     .mockResolvedValueOnce({ data: testUser, error: null })
 
   await bootstrapAuth()
-  expect(useAuthStore.getState()).toMatchObject({ user: null, loading: false, serverUnreachable: true })
+  expect(useAuthStore.getState()).toMatchObject({ user: null, loading: false, serverUnreachable: true, sessionRetryAt: retryAt })
   expect(storage.getAccessToken()).toBe('at')
   expect(storage.getRefreshToken()).toBe('rt')
 
   await bootstrapAuth()
   expect(useAuthStore.getState()).toMatchObject({ user: testUser, loading: false, serverUnreachable: false })
+  expect(useAuthStore.getState().sessionRetryAt).toBeUndefined()
 })
 
 test('a rejected session on retry still clears stored tokens', async () => {

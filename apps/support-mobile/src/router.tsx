@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { rateLimitMessage, useRetryCountdown } from '@helpin-ai/support-core'
 import type { User } from '@mobile/lib/types'
 import {
   Link,
@@ -267,6 +268,8 @@ function RootRealtimeMount() {
 function SessionRetry() {
   const [retrying, setRetrying] = useState(false)
   const [storageError, setStorageError] = useState(false)
+  const retryAt = useAuthStore((state) => state.sessionRetryAt)
+  const seconds = useRetryCountdown(retryAt, retry)
 
   async function retry() {
     setRetrying(true)
@@ -280,12 +283,20 @@ function SessionRetry() {
     }
   }
 
+  if (retryAt && !storageError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center px-6 text-center">
+        <h1 className="text-headline tabular-nums">{seconds ? rateLimitMessage(seconds) : 'Retrying…'}</h1>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-2 px-6 text-center">
       <h1 className="text-headline">Couldn’t check your session</h1>
       <p role="status" className="max-w-xs text-footnote text-muted-foreground">
         {storageError ? 'Couldn’t load your saved session. Try again.'
-          : 'Your session is saved. Check your connection or wait a minute and try again.'}
+          : 'Check your connection and try again.'}
       </p>
       <Pressable
         className="px-4 text-body font-medium text-primary"

@@ -17,8 +17,9 @@ func AuthenticatedRateLimit(limiter *ratelimit.Limiter) func(http.Handler) http.
 			userID := GetUserID(r.Context())
 			if !limiter.Allow(r.Context(), "api", userID, false) ||
 				(expensiveAPIRequest(r) && !limiter.Allow(r.Context(), "api", userID, true)) {
-				w.Header().Set("Retry-After", "60")
-				writeError(w, http.StatusTooManyRequests, "rate limit exceeded, retry shortly")
+				const retryAfter = "60"
+				w.Header().Set("Retry-After", retryAfter)
+				writeErrorCode(w, http.StatusTooManyRequests, "Too many requests. Try again in "+retryAfter+" seconds.", "rate_limited")
 				return
 			}
 			next.ServeHTTP(w, r)

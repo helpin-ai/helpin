@@ -1,6 +1,6 @@
 import { BlockedConversationRecipients } from '@/lib/blockedConversationRecipients'
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
-import { isConversationUnavailableError, SupportConversationLoadError } from '@/lib/supportConversationError';
+import { conversationRetryAt, isConversationUnavailableError, SupportConversationLoadError } from '@/lib/supportConversationError';
 import type { CreateTaskFromConversationRequest, UpdateSupportNoteRequest } from '@/lib/pmTypes';
 import type { CustomerPortalCompanyRole, CustomerPortalContactAccessValue, CustomerPortalRole, WidgetOriginSettings } from '@/lib/pmTypes';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
@@ -178,7 +178,7 @@ async function loadConversationListPage(
   filters?: SupportConversationFilters & { page?: number; per_page?: number },
 ): Promise<ConversationListResponse> {
   const res = await supportService.listConversations(workspaceId, filters);
-  if (res.error) throw new Error(res.error);
+  if (res.error) throw new SupportConversationLoadError(res.error, res.status, res.retryAt);
   const data = res.data;
   if (data && 'data' in data && Array.isArray(data.data)) {
     return data as ConversationListResponse;
@@ -501,6 +501,8 @@ export function useSupportConversationSearch(
 export function useInfiniteConversations(workspaceId: string, filters?: SupportConversationFilters, enabled = true) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.support.conversations(workspaceId), 'infinite', filters] as const,
+    // The list retries a throttled read when its countdown reaches zero.
+    retry: (count, error) => !conversationRetryAt(error) && count < 1,
     queryFn: async ({ pageParam }): Promise<ConversationListResponse> =>
       loadConversationListPage(workspaceId, {
         ...filters,
