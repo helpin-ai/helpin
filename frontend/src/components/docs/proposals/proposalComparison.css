@@ -120,6 +120,10 @@
   background: var(--background);
   box-shadow: 0 0 0 1px var(--border);
 }
+.proposal-actions svg,
+.proposal-actions svg path {
+  stroke-width: 3;
+}
 .proposal-unit {
   display: flow-root;
   min-height: 30px;

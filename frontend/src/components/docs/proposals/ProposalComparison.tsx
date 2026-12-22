@@ -35,12 +35,14 @@ function Controls({ node }: { node: Node }) {
               variant="ghost"
               size="icon-xs"
               className={
-                accept ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
+                accept
+                  ? 'text-emerald-700 hover:bg-emerald-500/15 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-400/20 dark:hover:text-emerald-200'
+                  : 'text-rose-700 hover:bg-rose-500/15 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-400/20 dark:hover:text-rose-200'
               }
               aria-label={title}
               onClick={() => onDecision({ ...selection, action })}
             >
-              {accept ? <Tick01Icon /> : <Cancel01Icon />}
+              {accept ? <Tick01Icon className="size-4" /> : <Cancel01Icon className="size-4" />}
             </Button>
           </QuickTooltip>
         )
