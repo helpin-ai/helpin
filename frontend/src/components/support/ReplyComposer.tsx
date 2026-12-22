@@ -2598,6 +2598,9 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           attachmentIds={doneAttachments.map((attachment) => attachment.attachmentId!)}
           senderName={user?.full_name}
           senderAvatar={user?.avatar_url}
+          to={deliveryRecipientEmails}
+          cc={ccRecipients}
+          translateTo={outgoingTranslation.enabled ? outgoingTranslation.options.data?.languages[outgoingTranslation.language] || 'the customer’s language' : undefined}
         />
       )}
       {!isNote && (translationFailureConversation === conversationId || outgoingTranslation.options.isError) && (

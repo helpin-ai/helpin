@@ -24,6 +24,17 @@ describe('MessageBubble', () => {
     expect(link.querySelector('.helpin-compact-filename__ending')?.textContent).toBe('_v12.3.pdf');
   });
 
+  it('shows a file without a URL as an icon and name, not a link', () => {
+    const { container } = render(<MessageBubble message={createMessage({
+      role: 'agent', content: '',
+      attachments: [{ fileKey: '', fileName: 'Invoice.pdf', fileType: 'application/pdf', fileSize: 0 }],
+    })} />);
+    const row = container.querySelector('.helpin-attachment-file');
+    expect(row?.textContent).toContain('Invoice');
+    expect(row?.querySelector('svg')).toBeTruthy();
+    expect(container.querySelector('a')).toBeNull();
+  });
+
   it('renders customer message', () => {
     const { container } = render(<MessageBubble message={createMessage({ role: 'customer' })} />);
     expect(container.textContent).toContain('Hello world');

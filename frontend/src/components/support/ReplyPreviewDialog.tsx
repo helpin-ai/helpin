@@ -43,6 +43,9 @@ export function ReplyPreviewDialog({
   attachmentIds,
   senderName,
   senderAvatar,
+  to,
+  cc,
+  translateTo,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -56,6 +59,11 @@ export function ReplyPreviewDialog({
   attachmentIds: string[];
   senderName?: string;
   senderAvatar?: string;
+  /** The composer's own recipient lists, including merged recipients and without exclusions. */
+  to: string[];
+  cc: string[];
+  /** Language name when the reply is translated on send. The preview shows the original text. */
+  translateTo?: string;
 }) {
   const tabs = useMemo<PreviewTab[]>(() => {
     const list: PreviewTab[] = [];
@@ -110,6 +118,12 @@ export function ReplyPreviewDialog({
           </Tabs>
         </div>
 
+        {translateTo && markdown.trim() && (
+          <p role="note" className="border-b border-border px-5 py-2 text-xs text-muted-foreground sm:px-6">
+            Your reply will be translated to {translateTo} before sending.
+          </p>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40">
           {activeTab === 'chat' && (
             <div key="chat" className="flex justify-center p-4 duration-200 animate-in fade-in-0 motion-reduce:animate-none sm:p-6">
@@ -130,6 +144,8 @@ export function ReplyPreviewDialog({
                 workspaceId={workspaceId}
                 conversationId={conversationId}
                 request={request}
+                to={to}
+                cc={cc}
                 width={width}
               />
             </div>
@@ -251,11 +267,13 @@ function ChatPreview({ workspaceId, markdown, attachments, senderName, senderAva
   );
 }
 
-function EmailPreview({ open, workspaceId, conversationId, request, width }: {
+function EmailPreview({ open, workspaceId, conversationId, request, to, cc, width }: {
   open: boolean;
   workspaceId: string;
   conversationId: string;
   request: { content: string; delivery_mode: SupportReplyDeliveryMode; attachment_ids?: string[] };
+  to: string[];
+  cc: string[];
   width: PreviewWidth;
 }) {
   const preview = useQuery({
@@ -291,7 +309,13 @@ function EmailPreview({ open, workspaceId, conversationId, request, width }: {
             <dt className="text-muted-foreground">From</dt>
             <dd className="truncate">{preview.data.from}</dd>
             <dt className="text-muted-foreground">To</dt>
-            <dd className="truncate">{preview.data.to || 'No email address yet'}</dd>
+            <dd className="[overflow-wrap:anywhere]">{to.join(', ') || 'No email address yet'}</dd>
+            {cc.length > 0 && (
+              <>
+                <dt className="text-muted-foreground">CC</dt>
+                <dd className="[overflow-wrap:anywhere]">{cc.join(', ')}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Subject</dt>
             <dd className="font-medium">{preview.data.subject}</dd>
           </dl>

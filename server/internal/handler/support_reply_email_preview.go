@@ -46,6 +46,9 @@ func (h *SupportInboxHandler) SendReplyTestEmail(w http.ResponseWriter, r *http.
 
 func writeReplyEmailError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, service.ErrEmailRecipientBlocked):
+		writeError(w, http.StatusConflict, "Your email address is marked invalid or blocked, so the test was not sent.")
+	case writeDeliveryConflict(w, err):
 	case errors.Is(err, service.ErrSupportInboxClearNotFound):
 		writeError(w, http.StatusNotFound, "conversation not found")
 	case errors.Is(err, service.ErrReplyTestEmailLimit):

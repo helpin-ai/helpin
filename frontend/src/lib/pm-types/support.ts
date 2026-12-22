@@ -1028,7 +1028,6 @@ export interface SupportReplyEmailPreviewRequest {
 export interface SupportReplyEmailPreview {
   subject: string;
   from: string;
-  to: string;
   html: string;
   text: string;
   /** Files sent as email attachments rather than links. */

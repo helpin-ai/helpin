@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +29,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(mode: SupportReplyDeliveryMode, showChat = true) {
+async function render(mode: SupportReplyDeliveryMode, showChat = true, props: Partial<ComponentProps<typeof ReplyPreviewDialog>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
@@ -45,6 +45,9 @@ async function render(mode: SupportReplyDeliveryMode, showChat = true) {
             showChat={showChat}
             attachments={[]}
             attachmentIds={[]}
+            to={['customer@example.com']}
+            cc={[]}
+            {...props}
           />
         </TooltipProvider>
       </QueryClientProvider>,
@@ -56,7 +59,7 @@ const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => t
 const button = (text: string) => [...document.querySelectorAll('button')].find((element) => element.textContent?.includes(text));
 
 beforeEach(() => {
-  mocks.preview.mockResolvedValue({ data: { subject: 'Billing', from: 'Sam - Acme <help@acme.test>', to: 'customer@example.com', html: '<p>Hi <u>there</u></p>', text: 'Hi there', attachments: [] }, error: null });
+  mocks.preview.mockResolvedValue({ data: { subject: 'Billing', from: 'Sam - Acme <help@acme.test>', html: '<p>Hi <u>there</u></p>', text: 'Hi there', attachments: [] }, error: null });
   mocks.sendTest.mockResolvedValue({ data: { sent_to: 'sam@example.com', remaining_today: 19 }, error: null });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -82,6 +85,21 @@ describe('ReplyPreviewDialog', () => {
     expect(mocks.preview).toHaveBeenCalledWith('ws', 'conv', { content: 'Hi <u>there</u>', delivery_mode: 'email_only', attachment_ids: undefined });
     await vi.waitFor(() => expect(document.querySelector('[data-testid="email-body"]')?.textContent).toBe('<p>Hi <u>there</u></p>'));
     expect(document.body.textContent).toContain('Billing');
+  });
+
+  it('lists every recipient the composer sends to', async () => {
+    await render('email_only', true, { to: ['customer@example.com', 'merged@example.com'], cc: ['boss@example.com'] });
+    await vi.waitFor(() => expect(document.querySelector('dl')).not.toBeNull());
+    const rows = [...document.querySelectorAll('dt')].map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    expect(rows).toContain('To: customer@example.com, merged@example.com');
+    expect(rows).toContain('CC: boss@example.com');
+  });
+
+  it('says when the reply is translated before sending', async () => {
+    await render('chat_and_email', true, { translateTo: 'German' });
+    expect(document.querySelector('[role="note"]')?.textContent).toBe('Your reply will be translated to German before sending.');
+    await render('chat_and_email', true, { translateTo: 'German', markdown: '' });
+    expect(document.querySelector('[role="note"]')).toBeNull();
   });
 
   it('hides the chat tab when chat goes to Slack or Telegram', async () => {

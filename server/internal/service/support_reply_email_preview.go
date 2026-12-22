@@ -69,7 +69,7 @@ func (s *SupportInboxService) PreviewReplyEmail(ctx context.Context, workspaceID
 		}
 	}
 	return &model.SupportReplyEmailPreview{
-		Subject: draft.Subject, From: draft.From, To: derefString(conv.CustomerEmail),
+		Subject: draft.Subject, From: draft.From,
 		HTML: draft.HTML, Text: draft.Text, Attachments: names,
 	}, nil
 }
@@ -78,6 +78,7 @@ func (s *SupportInboxService) PreviewReplyEmail(ctx context.Context, workspaceID
 // verified address. It records no message and no email log, so the
 // conversation's subject and threading are unchanged.
 func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceID, conversationID, userID string, req model.SupportReplyEmailPreviewRequest) (*model.SupportReplyTestEmailResult, error) {
+	requestedAt := time.Now().UTC()
 	if strings.TrimSpace(req.Content) == "" && len(req.AttachmentIDs) == 0 {
 		return nil, ErrReplyTestEmailEmpty
 	}
@@ -99,6 +100,11 @@ func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceI
 	if !fallback.ReplyDeliveryAvailable() {
 		return nil, ErrReplyEmailPreviewUnavailable
 	}
+	// Pauses and recipient blocks apply to test emails too. Check before using
+	// up a daily slot, and again right before the send.
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, user.Email, nil); err != nil {
+		return nil, err
+	}
 	remaining, err := fallback.takeReplyTestEmailSlot(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -107,6 +113,9 @@ func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceI
 	msg = prepared[0]
 	draft, err := fallback.composeReplyEmail(ctx, conv, msg)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, user.Email, &requestedAt); err != nil {
 		return nil, err
 	}
 	if err := fallback.sendReplyTestEmail(ctx, conv, draft, attachments, user.Email); err != nil {

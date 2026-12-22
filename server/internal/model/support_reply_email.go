@@ -9,11 +9,11 @@ type SupportReplyEmailPreviewRequest struct {
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 }
 
-// SupportReplyEmailPreview is the email a draft reply would produce.
+// SupportReplyEmailPreview is the email a draft reply would produce. The reply
+// composer already holds the recipient lists, so they are not repeated here.
 type SupportReplyEmailPreview struct {
 	Subject     string   `json:"subject"`
 	From        string   `json:"from"`
-	To          string   `json:"to"`
 	HTML        string   `json:"html"`
 	Text        string   `json:"text"`
 	Attachments []string `json:"attachments"`

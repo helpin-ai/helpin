@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -71,8 +74,8 @@ func TestPreviewReplyEmail_RendersWithoutSaving(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PreviewReplyEmail() error = %v", err)
 	}
-	if preview.Subject != "Billing" || preview.To != "customer@example.com" {
-		t.Errorf("subject/to = %q/%q, want Billing/customer@example.com", preview.Subject, preview.To)
+	if preview.Subject != "Billing" {
+		t.Errorf("subject = %q, want Billing", preview.Subject)
 	}
 	if !strings.HasPrefix(preview.From, "Owner - Acme Support <") {
 		t.Errorf("from = %q, want the teammate and workspace name", preview.From)
@@ -182,6 +185,47 @@ func TestSendReplyTestEmail_GoesOnlyToTeammate(t *testing.T) {
 	if err != nil || len(logs) != 0 {
 		t.Errorf("email logs = %d (err %v), want none", len(logs), err)
 	}
+}
+
+func (f *replyPreviewFixture) assertNothingSent(t *testing.T) {
+	t.Helper()
+	if len(f.sends) != 0 {
+		t.Errorf("provider calls = %d, want 0", len(f.sends))
+	}
+	for _, key := range f.env.redisServer.Keys() {
+		if strings.HasPrefix(key, "helpin:support:reply-test-email:") {
+			t.Errorf("daily slot used: %s", key)
+		}
+	}
+}
+
+func TestSendReplyTestEmail_RespectsOrganizationPause(t *testing.T) {
+	f := setupReplyPreviewFixture(t, true)
+	db := f.env.convRepo.DB()
+	org := uuid.NewString()
+	mustExec(t, db, "UPDATE workspaces SET organization_id=? WHERE id=?", org, _replyPreviewWorkspace)
+	pause := model.SupportEmailHealthChange{
+		ID: uuid.NewString(), Scope: "organization:" + org,
+		WorkspaceID: _replyPreviewWorkspace, Status: "paused", CreatedAt: time.Now().UTC().Add(-time.Minute),
+	}
+	if err := db.Create(&pause).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.SendReplyTestEmail(context.Background(), _replyPreviewWorkspace, _replyPreviewConv, _replyPreviewOwner, model.SupportReplyEmailPreviewRequest{Content: "Hi"})
+	if !errors.Is(err, ErrEmailSendingPaused) {
+		t.Errorf("error = %v, want ErrEmailSendingPaused", err)
+	}
+	f.assertNothingSent(t)
+}
+
+func TestSendReplyTestEmail_RespectsRecipientBlock(t *testing.T) {
+	f := setupReplyPreviewFixture(t, true)
+	recordDirectEmailBlock(t, f.env.convRepo.DB(), _replyPreviewWorkspace, "owner@example.com", "spam_complaint", "complaint")
+	_, err := f.svc.SendReplyTestEmail(context.Background(), _replyPreviewWorkspace, _replyPreviewConv, _replyPreviewOwner, model.SupportReplyEmailPreviewRequest{Content: "Hi"})
+	if !errors.Is(err, ErrEmailRecipientBlocked) {
+		t.Errorf("error = %v, want ErrEmailRecipientBlocked", err)
+	}
+	f.assertNothingSent(t)
 }
 
 func TestSendReplyTestEmail_RequiresVerifiedEmail(t *testing.T) {
