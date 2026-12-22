@@ -117,7 +117,7 @@ echo '{"target_collection_public_id":"1234abcd"}' |
   helpin docs redirects update --id "$REDIRECT_ID" --file - --idempotency-key move-old-guide-2
 ```
 
-Writes affect public routing immediately. Use the actual public IDs from `targets` and reuse an idempotency key only to retry the same request. The [MCP guide](../public-mcp-server.md#78-help-center-operations) lists the available source filters.
+Writes affect public routing immediately. Use the actual public IDs from `targets` and reuse an idempotency key only to retry the same request. The [MCP guide](https://github.com/helpin-ai/helpin/blob/develop/docs/public-mcp-server.md#78-help-center-operations) lists the available source filters.
 
 ### Review a CSV and restore an import
 
