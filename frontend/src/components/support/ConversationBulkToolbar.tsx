@@ -38,7 +38,7 @@ interface Props {
   onSelectLoaded: () => void;
   onClear: () => void;
   onBusyChange: (busy: boolean) => void;
-  onCompleted: (ids: string[]) => void;
+  onCompleted: (ids: string[], resolveRetryAt?: number) => void;
 }
 
 export function ConversationBulkToolbar({ workspaceId, userId, conversations, loadedCount, allLoadedSelected, hasMore, loadingSelection, canEdit, moveOptions, onSelectLoaded, onClear, onBusyChange, onCompleted }: Props) {
@@ -127,6 +127,12 @@ export function ConversationBulkToolbar({ workspaceId, userId, conversations, lo
         queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxes(workspaceId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.support.workspaceUnread() }),
       ]);
+      if (mounted.current && action.type === 'status' && action.status === 'resolved'
+        && result.failed.length && result.failed.every((failure) => failure.retryAt)) {
+        const retryAt = result.failed.reduce((latest, failure) => Math.max(latest, failure.retryAt ?? 0), 0);
+        onCompleted(result.succeeded, retryAt);
+        return;
+      }
       if (mounted.current) onCompleted(result.succeeded);
       if (result.failed.length > 0) {
         toast.error(`${result.failed.length} conversation${result.failed.length === 1 ? '' : 's'} could not be updated`, {

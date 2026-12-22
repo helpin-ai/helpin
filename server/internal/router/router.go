@@ -191,7 +191,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		AllowedOrigins:   corsOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Workspace-ID", "Idempotency-Key"},
-		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset"},
+		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset", "Retry-After"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	})

@@ -4,6 +4,7 @@ import {
   getAccessToken,
   getRefreshToken,
   hydrateSessionStorage,
+  rateLimitRetryAt,
 } from '@helpin-ai/support-core'
 import { authService } from '@mobile/lib/services/auth-service'
 import { unregisterPush } from '@mobile/push/push-registration'
@@ -14,30 +15,30 @@ interface AuthState {
   user: User | null
   loading: boolean
   serverUnreachable: boolean
+  sessionRetryAt?: number
 }
 
-export const useAuthStore = create<AuthState>(() => ({
-  user: null,
-  loading: true,
-  serverUnreachable: false,
-}))
+const signedOut = { user: null, loading: false, serverUnreachable: false, sessionRetryAt: undefined }
+
+export const useAuthStore = create<AuthState>(() => ({ ...signedOut, loading: true }))
 
 export async function bootstrapAuth(): Promise<void> {
   await hydrateSessionStorage()
   if (!getAccessToken() && !getRefreshToken()) {
-    useAuthStore.setState({ user: null, loading: false, serverUnreachable: false })
+    useAuthStore.setState(signedOut)
     return
   }
-  const { data, error, isNetworkError, status } = await authService.me()
+  const { data, error, isNetworkError, status, retryAt } = await authService.me()
   if (data && !error) {
-    useAuthStore.setState({ user: data, loading: false, serverUnreachable: false })
+    useAuthStore.setState({ ...signedOut, user: data })
   } else if (status === 429 || isNetworkError) {
     // A temporary failure to check the session must leave both tokens intact.
-    useAuthStore.setState({ loading: false, serverUnreachable: true })
+    const sessionRetryAt = status === 429 ? retryAt ?? rateLimitRetryAt() : undefined
+    useAuthStore.setState({ loading: false, serverUnreachable: true, sessionRetryAt })
   } else {
     // Genuine auth failure (401, invalid token) — clear session
     await clearSession()
-    useAuthStore.setState({ user: null, loading: false, serverUnreachable: false })
+    useAuthStore.setState(signedOut)
   }
 }
 
@@ -54,7 +55,7 @@ export async function signOut(): Promise<void> {
   try {
     await clearSession()
   } finally {
-    useAuthStore.setState({ user: null, serverUnreachable: false })
+    useAuthStore.setState(signedOut)
     // Tear down realtime: RootRealtimeMount (router.tsx) keys its websocket on
     // useWorkspaceStore's currentWorkspace.id. Leaving it populated after the
     // tokens are cleared would keep a token-less socket looping reconnect
