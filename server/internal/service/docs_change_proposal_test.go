@@ -104,7 +104,7 @@ func setupDocsChangeProposalServiceTestDB(t *testing.T) *gorm.DB {
 			revision INTEGER NOT NULL DEFAULT 0,
 			summary TEXT NOT NULL,
 			content_markdown TEXT NOT NULL,
-			base_markdown TEXT NOT NULL DEFAULT '',
+			base_content BLOB, base_markdown TEXT NOT NULL DEFAULT '',
 			content BLOB NOT NULL,
 			sources BLOB NOT NULL DEFAULT '[]',
 			created_by TEXT NOT NULL,
@@ -365,7 +365,7 @@ func setupBlockProposalApplyTest(t *testing.T) (*DocsChangeProposalService, *rep
 		revision INTEGER NOT NULL DEFAULT 0,
 		summary TEXT NOT NULL,
 		content_markdown TEXT NOT NULL,
-		base_markdown TEXT NOT NULL DEFAULT '',
+		base_content BLOB, base_markdown TEXT NOT NULL DEFAULT '',
 		content BLOB NOT NULL,
 		sources BLOB NOT NULL DEFAULT '[]',
 		created_by TEXT NOT NULL,
@@ -972,4 +972,70 @@ func TestPublishDocumentChangeProposalCommandBlockScopes(t *testing.T) {
 func proposalCommandInput(scope, blockID string, revision int, content string) string {
 	return fmt.Sprintf(`{"scope":%q,"document_id":"doc-1","block_id":%q,"revision":%d,"content":%q,"summary":"Change"}`,
 		scope, blockID, revision, content)
+}
+
+func TestDocsProposalStaleDocComparison(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := setupBlockProposalApplyTest(t)
+	p, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{Scope: "document", DocumentID: "doc-1", Summary: "Change", ContentMarkdown: "Earlier proposal", Content: tiptap.MarkdownToJSON("Earlier proposal"), CreatedBy: "agent-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.contentSvc.Save(ctx, "doc-1", tiptap.MarkdownToJSON("Later human revision"), "user-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.BaseChanged(ctx, p) {
+		t.Fatal("expected changed base")
+	}
+	_, _, err = svc.Apply(ctx, "ws-1", "doc-1", p.ID, "user-1")
+	if !errors.Is(err, ErrDocsContentConflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	r, err := svc.contentSvc.Get(ctx, "doc-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(r.ContentText) != "Later human revision" {
+		t.Fatal(r.ContentText)
+	}
+}
+
+func TestDocsProposalStatusFailure(t *testing.T) {
+	for _, scope := range []string{"block", "document"} {
+		t.Run(scope, func(t *testing.T) {
+			ctx := context.Background()
+			svc, pr, br, bl := setupBlockProposalApplyTest(t)
+			md := "Replacement text"
+			req := model.CreateDocsChangeProposalRequest{Scope: scope, DocumentID: "doc-1", Summary: "Change", ContentMarkdown: md, Content: tiptap.MarkdownToJSON(md), CreatedBy: "agent-1"}
+			if scope == "block" {
+				req.BlockID = &bl[0].ID
+				req.Revision = bl[0].Revision
+				raw, err := commandProposalBlockContentFromMarkdown(bl[0].Content, md)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Content = raw
+			}
+			p, err := svc.Create(ctx, "ws-1", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.BaseContent) == 0 {
+				t.Fatal("missing original structured content")
+			}
+			failNextProposalStatusUpdate(t, br.GetDB())
+			_, _, applyErr := svc.Apply(ctx, "ws-1", "doc-1", p.ID, "user-1")
+			r, err := svc.contentSvc.Get(ctx, "doc-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err = pr.GetByID(ctx, "ws-1", p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if applyErr == nil || p.Status != "pending" || strings.Contains(r.ContentText, md) {
+				t.Fatalf("scope %s, error %v, text %q, status %s", scope, applyErr, r.ContentText, p.Status)
+			}
+		})
+	}
 }

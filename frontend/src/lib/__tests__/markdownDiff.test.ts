@@ -28,7 +28,9 @@ describe('buildMarkdownDiff', () => {
     const deleted = rows[0]
     const added = rows[1]
     if (deleted.kind === 'kept' || added.kind === 'kept') throw new Error('expected changed rows')
-    expect(deleted.segments.filter((segment) => segment.changed).map((segment) => segment.text)).toEqual(['5'])
+    expect(deleted.segments.filter((segment) => segment.changed).map((segment) => segment.text)).toEqual([
+      '5',
+    ])
     expect(added.segments.filter((segment) => segment.changed).map((segment) => segment.text)).toEqual(['10'])
     expect(deleted.segments.map((segment) => segment.text).join('')).toBe('Refunds take 5 days.')
     expect(added.segments.map((segment) => segment.text).join('')).toBe('Refunds take 10 days.')
@@ -45,4 +47,16 @@ describe('buildMarkdownDiff', () => {
     const rows = buildMarkdownDiff('Old content', 'Entirely different text')
     expect(kinds(rows)).toEqual(['deleted', 'added'])
   })
+})
+
+it('retains the unchanged middle beyond the matrix budget', () => {
+  const middle = Array(2000).fill('Same').join('\n')
+  expect(
+    buildMarkdownDiff('Old\n' + middle + '\nOld', 'New\n' + middle + '\nNew').filter(
+      (r) => r.kind === 'kept',
+    ),
+  ).toHaveLength(2000)
+})
+it('preserves explicit Markdown breaks', () => {
+  expect(kinds(buildMarkdownDiff('Line  ', 'Line'))).toEqual(['deleted', 'added'])
 })

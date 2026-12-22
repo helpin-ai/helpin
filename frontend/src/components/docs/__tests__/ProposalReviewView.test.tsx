@@ -9,7 +9,7 @@ import type { DocsProposalAnchor } from '../ProposalAnchorExtension'
 import { ProposalReviewView } from '../proposals/ProposalReviewView'
 import type { DocsChangeProposal } from '@/lib/docsTypes'
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('@/components/editor/NwdiagBlock', () => ({ NwdiagBlock: () => null }))
 vi.mock('@/components/editor/MermaidBlock', () => ({ MermaidBlock: () => null }))
@@ -74,65 +74,59 @@ afterEach(() => {
 })
 
 describe('InlineProposalReview', () => {
-  it('blocks acceptance during autosave or another apply while allowing rejection', () => {
+  it('opens the exact proposal after autosave and keeps decisions in review', () => {
     const root = createRoot(document.createElement('div'))
     roots.push(root)
     const container = document.createElement('div')
     const editor = {
       commands: {
-        setProposalAnchors: (anchors: DocsProposalAnchor[]) => container.replaceChildren(...anchors.map(a => a.dom)),
+        setProposalAnchors: (anchors: DocsProposalAnchor[]) =>
+          container.replaceChildren(...anchors.map((a) => a.dom)),
       },
     } as unknown as Editor
-    const proposals = [proposal({ scope: 'insert_after', content_markdown: 'New step' })]
-    const onApply = vi.fn()
-    const render = (waitingForSave: boolean, applyingProposalId: string | null = null) => {
-      act(() => root.render(
-        <InlineProposalReview
-          editor={editor}
-          proposals={proposals}
-          authorNames={new Map()}
-          blocks={[]}
-          canEdit
-          waitingForSave={waitingForSave}
-          applyingProposalId={applyingProposalId}
-          discardingProposalId={null}
-          onApply={onApply}
-          onDiscard={vi.fn()}
-        />,
-      ))
-    }
-
+    const proposals = [proposal({}), proposal({ id: 'other' })]
+    const onReview = vi.fn()
+    const render = (waitingForSave: boolean) =>
+      act(() =>
+        root.render(
+          <InlineProposalReview
+            editor={editor}
+            proposals={proposals}
+            waitingForSave={waitingForSave}
+            onReview={onReview}
+          />,
+        ),
+      )
     render(true)
-    const accept = container.querySelector<HTMLButtonElement>('[aria-label="Accept proposed change"]')!
-    expect(accept.disabled).toBe(true)
-    expect(container.querySelector<HTMLButtonElement>('[aria-label="Reject proposed change"]')?.disabled).toBe(false)
-    accept.click()
-    render(false, 'another-proposal')
-    expect(accept.disabled).toBe(true)
-    expect(onApply).not.toHaveBeenCalled()
+    const button = container.querySelectorAll('button')[1]!
+    button.click()
+    expect(onReview).not.toHaveBeenCalled()
     render(false)
-    expect(accept.disabled).toBe(false)
-    accept.click()
-    expect(onApply).toHaveBeenCalledWith('proposal-1')
+    button.click()
+    expect(onReview).toHaveBeenCalledWith('other')
   })
 })
 
 describe('ProposalReviewView', () => {
   it('shows only the added lines for an insert, keeping the anchor block out of the diff', () => {
-    const container = renderView(proposal({
-      scope: 'insert_after',
-      base_markdown: 'Step 2: Click New post.',
-      content_markdown: 'Step 2a: Choose the channels.',
-    }))
+    const container = renderView(
+      proposal({
+        scope: 'insert_after',
+        base_markdown: 'Step 2: Click New post.',
+        content_markdown: 'Step 2a: Choose the channels.',
+      }),
+    )
     expect(diffRows(container)).toEqual([{ kind: 'added', text: 'Step 2a: Choose the channels.' }])
   })
 
   it('shows only the removed lines for a delete', () => {
-    const container = renderView(proposal({
-      scope: 'delete_block',
-      base_markdown: 'Note: Use the legacy calendar.',
-      content_markdown: '',
-    }))
+    const container = renderView(
+      proposal({
+        scope: 'delete_block',
+        base_markdown: 'Note: Use the legacy calendar.',
+        content_markdown: '',
+      }),
+    )
     expect(diffRows(container)).toEqual([{ kind: 'deleted', text: 'Note: Use the legacy calendar.' }])
   })
 
@@ -140,5 +134,93 @@ describe('ProposalReviewView', () => {
     const container = renderView(proposal({ scope: 'insert_after', content_markdown: 'New step' }))
     expect(container.textContent).toContain('New blocks')
     expect(container.textContent).not.toContain('insert_after')
+  })
+})
+
+function table(rows: string[][]) {
+  return {
+    type: 'table',
+    content: [['ID', 'Value'], ...rows].map((row, i) => ({
+      type: 'tableRow',
+      content: row.map((text) => ({
+        type: i ? 'tableCell' : 'tableHeader',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+      })),
+    })),
+  }
+}
+describe('Structured proposal review', () => {
+  it('isolates one changed cell and one added row, preserving neighboring rows', () => {
+    const view = renderView(
+      proposal({
+        base_content: table([
+          ['a', 'First'],
+          ['b', 'Second'],
+        ]),
+        content: table([
+          ['a', 'First'],
+          ['c', 'Third'],
+          ['b', 'New value'],
+        ]),
+      }),
+    )
+    expect(view.textContent).toContain('1 cell edited · 1 row added')
+    expect(view.querySelectorAll('tr[data-kind=added]')).toHaveLength(1)
+    expect(view.querySelectorAll('td[data-edit]')).toHaveLength(1)
+    expect(view.querySelector('del')?.textContent).toBe('Second')
+    expect(view.querySelector('ins')?.textContent).toBe('New value')
+    const click = (label: string) =>
+      act(() =>
+        Array.from(view.querySelectorAll('button'))
+          .find((b) => b.textContent === label)!
+          .click(),
+      )
+    click('Side by side')
+    expect(view.querySelector('td[colspan="2"]')?.textContent).toBe('—')
+    click('Proposed')
+    expect(view.querySelector('table')?.textContent).not.toContain('Second')
+    click('Current')
+    expect(view.querySelector('table')?.textContent).not.toContain('Third')
+  })
+  it('falls back to separate rendered tables for ambiguous identities', () => {
+    const view = renderView(
+      proposal({
+        base_content: table([
+          ['a', 'One'],
+          ['a', 'Two'],
+        ]),
+        content: table([['a', 'One']]),
+      }),
+    )
+    expect(view.querySelectorAll('table')).toHaveLength(2)
+    expect(view.textContent).toContain('cannot be matched')
+  })
+  it('shows changed link targets, even when the words match', () => {
+    const link = (href: string) => ({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Learn more', marks: [{ type: 'link', attrs: { href } }] }],
+    })
+    const view = renderView(proposal({ base_content: link('/old'), content: link('/new') }))
+    expect(view.querySelector('del')?.textContent).toContain('/old')
+    expect(view.querySelector('ins')?.textContent).toContain('/new')
+  })
+  it('labels real pull requests and renders untrusted URLs as plain labels', () => {
+    const view = renderView(
+      proposal({
+        sources: [
+          { type: 'url', label: 'Code', url: 'https://github.com/example/project/pull/42' },
+          { type: 'url', label: 'Other', url: 'javascript:void(0)' },
+        ],
+      }),
+    )
+    expect(view.querySelectorAll('a')).toHaveLength(1)
+    expect(view.querySelector('a')?.textContent).toContain('View PR #42')
+  })
+  it('blocks legacy whole-document replacements without a verifiable base', () => {
+    const view = renderView(proposal({ scope: 'document', base_markdown: 'Old', content_markdown: 'New' }))
+    expect(view.querySelector('[role=alert]')?.textContent).toContain('no verified original')
+    expect(
+      [...view.querySelectorAll('button')].find((b) => b.textContent === 'Accept proposal')?.disabled,
+    ).toBe(true)
   })
 })

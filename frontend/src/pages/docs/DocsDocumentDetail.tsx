@@ -392,7 +392,7 @@ export function DocsDocumentDetail({
   const wsId = workspace?.id ?? ''
   const wsSlug = workspace?.slug ?? ''
   const proposalSearchId = routeSearch.proposal ?? null
-  const setProposalSearchId = useCallback((next: string | null) => {
+  const setProposalSearchId = useCallback((next: string | null, replace = false) => {
     if (!wsSlug || !docId) return
     navigate({
       to: '/w/$slug/docs/documents/$docId',
@@ -401,7 +401,7 @@ export function DocsDocumentDetail({
         ...prev,
         proposal: next ?? undefined,
       }),
-      replace: false,
+      replace,
     })
   }, [docId, navigate, wsSlug])
   const linkedCoverageDraft = useRef<string | null>(null)
@@ -421,8 +421,8 @@ export function DocsDocumentDetail({
   const currentUserId = useAuthStore((s) => s.user?.id)
 
   const { data: doc, isLoading: docLoading } = useDocsDocument(wsId, docId)
-  const { data: blocks = [] } = useDocsBlocks(wsId, docId)
-  const { data: content, isLoading: contentLoading } = useDocsContent(wsId, docId)
+  const { data: blocks = [], isLoading: blocksLoading, isError: blocksError } = useDocsBlocks(wsId, docId)
+  const { data: content, isLoading: contentLoading, isError: contentError } = useDocsContent(wsId, docId)
   const mermaidSources = useMemo(
     () => collectMermaidSources(content?.content as JSONContent | null | undefined),
     [content?.content],
@@ -446,13 +446,20 @@ export function DocsDocumentDetail({
       cancelled = true
     }
   }, [mermaidPreloadKey, mermaidSources])
-  const { data: changeProposals = [] } = useDocsChangeProposals(wsId, docId)
+  const { data: changeProposals = [], isSuccess: proposalsReady, isError: proposalsError, refetch: retryProposals } = useDocsChangeProposals(wsId, docId)
   const {
     data: searchedChangeProposal,
     isLoading: searchedChangeProposalLoading,
     isError: searchedChangeProposalError,
     error: searchedChangeProposalFetchError,
-  } = useDocsChangeProposal(wsId, docId, proposalSearchId)
+  } = useDocsChangeProposal(wsId, docId, proposalSearchId === 'first' ? null : proposalSearchId)
+  // Resolve the space filter shortcut once. Keep the actual ID in shared URLs.
+  const firstPending = changeProposals[0]?.id
+  useEffect(() => {
+    if (proposalSearchId === 'first' && (proposalsReady || proposalsError)) {
+      setProposalSearchId(firstPending ?? null, true)
+    }
+  }, [proposalSearchId, proposalsReady, proposalsError, firstPending, setProposalSearchId])
   const { data: localesConfig } = useDocsHelpcenterLocales(wsId)
   const { data: articleTranslations = [] } = useDocsHelpcenterArticleTranslations(wsId, docId)
 
@@ -460,8 +467,7 @@ export function DocsDocumentDetail({
   const createRepairVersion = useCreateDocsVersion(wsId)
   const applyChangeProposal = useApplyDocsChangeProposal(wsId)
   const discardChangeProposal = useDiscardDocsChangeProposal(wsId)
-  const applyingProposalId = applyChangeProposal.isPending ? applyChangeProposal.variables?.proposalId ?? null : null
-  const discardingProposalId = discardChangeProposal.isPending ? discardChangeProposal.variables?.proposalId ?? null : null
+
   const updateDoc = useUpdateDocsDocument(wsId)
   const publishDoc = usePublishDocsDocument(wsId)
   const unpublishDoc = useUnpublishDocsDocument(wsId)
@@ -731,10 +737,11 @@ export function DocsDocumentDetail({
     if (!proposal) return
     try {
       await applyChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal applied')
+      toast.success('Proposal saved to draft')
       setProposalStatusMessage('Proposal applied. The document has been updated.')
-      if (activeReviewProposal) setProposalSearchId(null)
+      if (activeReviewProposal) setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
     } catch (err) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
       const message = err instanceof Error ? err.message : 'Failed to apply proposal'
       toast.error(
         message.includes('stale')
@@ -744,58 +751,22 @@ export function DocsDocumentDetail({
             : message,
       )
     }
-  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave])
+  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave, queryClient, wsId])
 
   const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
     const proposal = proposalId
       ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
       : activeReviewProposal ?? visibleChangeProposal
     if (!proposal) return
-    if (!window.confirm("Discard this proposal? You'll lose this draft.")) return
     try {
       await discardChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal discarded')
+      toast.success('Proposal rejected')
       setProposalStatusMessage('Proposal discarded.')
-      if (activeReviewProposal) setProposalSearchId(null)
+      if (activeReviewProposal) setProposalSearchId(changeProposals.find(item => item.id !== proposal.id)?.id ?? null, true)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to discard proposal')
     }
   }, [activeReviewProposal, changeProposals, discardChangeProposal, docId, setProposalSearchId, visibleChangeProposal])
-
-  // A deep link to a pending block proposal (?proposal=<id>) resolves to the
-  // inline card rather than the standalone review screen, which is now only
-  // used for document-scope rewrites.
-  useEffect(() => {
-    if (!proposalSearchId || !activeReviewProposal) return
-    if (!isBlockScopedProposal(activeReviewProposal.scope) || activeReviewProposal.status !== 'pending') return
-    const blockId = activeReviewProposal.block_id?.trim()
-    if (!blockId || !editorInstance || editorInstance.isDestroyed) return
-    setProposalSearchId(null)
-    requestAnimationFrame(() => {
-      if (!editorInstance || editorInstance.isDestroyed) return
-      editorInstance.view.dom
-        .querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    })
-  }, [activeReviewProposal, editorInstance, proposalSearchId, setProposalSearchId])
-
-  // Block proposals are reviewed inline, so the banner jumps to the block
-  // rather than opening a separate review screen.
-  const handleRevealChangeProposal = useCallback((proposal: DocsChangeProposal) => {
-    const blockId = isBlockScopedProposal(proposal.scope) ? proposal.block_id?.trim() : ''
-    if (!blockId || !editorInstance || editorInstance.isDestroyed) {
-      setProposalSearchId(proposal.id)
-      return
-    }
-    const target = editorInstance.view.dom.querySelector<HTMLElement>(
-      `[data-block-id="${CSS.escape(blockId)}"]`,
-    )
-    if (!target) {
-      setProposalSearchId(proposal.id)
-      return
-    }
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [editorInstance, setProposalSearchId])
 
   // Title state — keep a local draft only for the active document.
   const [titleDraftState, setTitleDraftState] = useState<{ docId: string; value: string } | null>(null)
@@ -1728,18 +1699,21 @@ export function DocsDocumentDetail({
         </div>
       )}
 
-      {!previewVersion && visibleChangeProposal && (
+      {!previewVersion && proposalsError && (
+        <div role="alert" className="border-b px-4 py-2 text-sm">Could not load pending proposals. <Button variant="ghost" size="sm" onClick={() => void retryProposals()}>Retry</Button></div>
+      )}
+      {!proposalSearchId && !previewVersion && visibleChangeProposal && (
         <DocsPendingProposalsBanner
           proposal={visibleChangeProposal}
           count={changeProposals.length}
-          reviewLabel={isBlockScopedProposal(visibleChangeProposal.scope) ? 'Jump to change' : 'Review'}
-          onReview={() => handleRevealChangeProposal(visibleChangeProposal)}
+          reviewLabel={waitingForEditorSave ? 'Saving…' : 'Review changes'}
+          onReview={() => !waitingForEditorSave && setProposalSearchId(visibleChangeProposal.id)}
         />
       )}
 
       {/* Main content area */}
       {proposalSearchId ? (
-        searchedChangeProposalLoading ? (
+        proposalSearchId === 'first' || searchedChangeProposalLoading ? (
           <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
             <Loading01Icon className="mr-2 h-4 w-4 animate-spin" />
             Loading proposal…
@@ -1760,6 +1734,13 @@ export function DocsDocumentDetail({
           </div>
         ) : (
           <ProposalReviewView
+            key={activeReviewProposal.id}
+            title={doc?.title}
+            blocks={blocksLoading ? undefined : blocks}
+            currentContent={content?.content}
+            checking={waitingForEditorSave || (activeReviewProposal.scope === 'document' ? contentLoading : blocksLoading)}
+            loadFailed={activeReviewProposal.scope === 'document' ? contentError : blocksError}
+            onRetry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })}
             proposal={activeReviewProposal}
             authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
@@ -1775,7 +1756,7 @@ export function DocsDocumentDetail({
             onBack={() => setProposalSearchId(null)}
             onApply={handleApplyChangeProposal}
             onDiscard={handleDiscardChangeProposal}
-            onSelectProposal={setProposalSearchId}
+            onSelectProposal={(id) => setProposalSearchId(id, true)}
           />
         )
       ) : (
@@ -1810,17 +1791,10 @@ export function DocsDocumentDetail({
           />
           {!previewVersion && (
             <InlineProposalReview
-              authorNames={proposalAuthorNames}
               editor={editorInstance}
               proposals={changeProposals}
-              blocks={blocks}
-              canEdit={canEditDocs && !effectiveReadOnly}
               waitingForSave={waitingForEditorSave}
-              applyingProposalId={applyingProposalId}
-              discardingProposalId={discardingProposalId}
-              workspaceId={wsId}
-              onApply={handleApplyChangeProposal}
-              onDiscard={handleDiscardChangeProposal}
+              onReview={setProposalSearchId}
             />
           )}
           {previewVersion ? (

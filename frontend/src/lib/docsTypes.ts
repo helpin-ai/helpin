@@ -251,6 +251,7 @@ export interface DocsChangeProposal {
   summary: string;
   content_markdown: string;
   base_markdown?: string;
+  base_content?: unknown;
   content: unknown;
   sources?: DocsChangeProposalSource[];
   created_by: string;
