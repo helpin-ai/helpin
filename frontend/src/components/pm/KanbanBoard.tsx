@@ -48,7 +48,7 @@ import { buildSwimlanes, parseGridDragId, parseGridDropId, type BoardColumnDef }
 import { STATE_TYPE_GROUPS } from './stateTypeGroups';
 import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
 import { createPMDnDTraceID } from '@/lib/pmDnDDebug';
-import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget, buildColumnRows, type ColumnRow } from './KanbanBoard.dnd';
+import { DragPreviewManager, PM_BOARD_DRAG_ACTIVATION_DISTANCE, PM_BOARD_DRAG_OVER_THROTTLE_MS, createPMBoardCollisionDetection, useActiveTask, useOverlayTask, useColumnDragPreview, useColumnDropPlaceholderIndex, useDropPlaceholderHeight, commitDropBeforeClearingPreview, getBaseDragSourceColumnId, getDragStartTaskRect, getPMBoardScrollContainerClassName, getStateColumnTaskGroupsForRender, getTaskDropPlaceholderId, getTaskDropPlaceholderPreview, hasDragPreviewChanged, resolveBoardDropTarget, buildColumnRows, type ColumnRow } from './KanbanBoard.dnd';
 import { BoardDataContext, BoardCallbacksContext, DragPreviewContext } from './KanbanBoard.contexts';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { ACTIVE_RUN_STATUSES } from '@/components/pm/agentRunConstants';
@@ -361,7 +361,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
 Column.displayName = 'Column';
 
 const DragOverlayCard = memo(function DragOverlayCard({ manager, resolveTeamName, resolveTeamColor, showStateBadge }: { manager: DragPreviewManager; resolveTeamName: (id?: string) => string | undefined; resolveTeamColor: (id?: string) => string | null | undefined; showStateBadge: boolean }) {
-  const activeTask = useActiveTask(manager);
+  const activeTask = useOverlayTask(manager);
   if (!activeTask) return null;
   return <TaskCard task={activeTask} isOverlay teamName={resolveTeamName(activeTask.team_id)} teamColor={resolveTeamColor(activeTask.team_id)} showStateBadge={showStateBadge} />;
 });

@@ -280,6 +280,20 @@ describe('DragPreviewManager', () => {
     expect(manager.getDropPlaceholderHeight()).toBe(PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT)
   })
 
+  it('keeps the dropped card for the overlay drop animation while ending the drag', () => {
+    const manager = new DragPreviewManager()
+    const dragged = { id: 'task-a' } as never
+    const next = { id: 'task-b' } as never
+
+    manager.setActiveTask(dragged)
+    manager.clear()
+    expect(manager.getActiveTask()).toBeNull()
+    expect(manager.getOverlayTask()).toBe(dragged)
+
+    manager.setActiveTask(next)
+    expect(manager.getOverlayTask()).toBe(next)
+  })
+
   it('clears stored cross-column targets when preview overrides are cleared', () => {
     const manager = new DragPreviewManager()
 

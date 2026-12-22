@@ -103,6 +103,9 @@ export function getDragStartTaskRect({
 
 export class DragPreviewManager {
   private activeTask: Task | null = null;
+  // The drag overlay keeps showing the last dragged card after a drop: dnd-kit hides the real card while the
+  // overlay plays its drop animation, so an empty overlay makes the card blink out for that animation.
+  private overlayTask: Task | null = null;
   private columnOverrides = new Map<string, Task[]>();
   private dropTarget: PreviewDropTarget | null = null;
   private dropPlaceholderHeight = PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT;
@@ -113,6 +116,7 @@ export class DragPreviewManager {
 
   setActiveTask(task: Task | null) {
     this.activeTask = task;
+    if (task) this.overlayTask = task;
     if (task === null) {
       this.dropTarget = null;
       this.dropPlaceholderHeight = PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT;
@@ -165,6 +169,11 @@ export class DragPreviewManager {
 
   getActiveTask(): Task | null {
     return this.activeTask;
+  }
+
+  /** Card for the drag overlay: the active card, or the last one while its drop animation plays. */
+  getOverlayTask(): Task | null {
+    return this.activeTask ?? this.overlayTask;
   }
 
   getColumnTasks(columnId: string): Task[] | null {
@@ -282,6 +291,13 @@ export function useActiveTask(manager: DragPreviewManager | null | undefined): T
     () => manager ? manager.getActiveTask() : null,
     [manager],
   );
+  return useSyncExternalStore(subscribe, getSnapshot, () => null);
+}
+
+/** The card the drag overlay renders, kept after the drop so the drop animation is not empty. */
+export function useOverlayTask(manager: DragPreviewManager): Task | null {
+  const subscribe = useCallback((cb: () => void) => manager.subscribeGlobal(cb), [manager]);
+  const getSnapshot = useCallback(() => manager.getOverlayTask(), [manager]);
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
