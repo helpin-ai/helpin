@@ -97,7 +97,7 @@ export function ProposalReviewView({
 
   const [expanded, setExpanded] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
-  const cursor = useRef(-1)
+  const [cursor, setCursor] = useState(-1)
   const block = blocks?.find((b) => b.id === proposal.block_id)
   const live = proposal.scope === 'document' ? currentContent : block?.content
   const pair = sides(proposal, live)
@@ -176,13 +176,14 @@ export function ProposalReviewView({
     return () => window.removeEventListener('keydown', key)
   }, [busy, menuOpen, next, previous, onSelectProposal])
   function jump(direction: number) {
-    const edits = canvas.current?.querySelectorAll<HTMLElement>('[data-edit]:not([data-edit] [data-edit])')
+    const edits = canvas.current?.querySelectorAll<HTMLElement>(
+      '[data-review-change]:not([data-review-change] [data-review-change])',
+    )
     if (!edits?.length) return
-    cursor.current =
-      cursor.current < 0 && direction < 0
-        ? edits.length - 1
-        : (cursor.current + direction + edits.length) % edits.length
-    const edit = edits[cursor.current]!
+    const position =
+      cursor < 0 && direction < 0 ? edits.length - 1 : (cursor + direction + edits.length) % edits.length
+    setCursor(position)
+    const edit = edits[position]!
     edit.tabIndex = -1
     edit.focus({ preventScroll: true })
     edit.scrollIntoView({ block: 'center', inline: 'nearest' })
@@ -222,7 +223,7 @@ export function ProposalReviewView({
                 )}
                 aria-pressed={mode === m}
                 onClick={() => {
-                  cursor.current = -1
+                  setCursor(-1)
                   setMode(m)
                 }}
               >
@@ -251,30 +252,61 @@ export function ProposalReviewView({
               </h1>
               {mode === 'Changes' && !unchanged && structured && (
                 <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-background py-1 text-xs text-muted-foreground">
-                  <span className="mr-auto">{summary || proposalScopeLabel(proposal.scope)}</span>
+                  <span className="mr-auto tabular-nums" aria-live="polite">
+                    {cursor >= 0 ? (
+                      'Change ' + (cursor + 1) + ' of ' + units.size
+                    ) : units.size ? (
+                      <>
+                        <span className="@[460px]:hidden">
+                          {units.size} {units.size === 1 ? 'change' : 'changes'}
+                        </span>
+                        <span className="hidden @[460px]:inline">{summary}</span>
+                      </>
+                    ) : (
+                      summary || proposalScopeLabel(proposal.scope)
+                    )}
+                  </span>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-xs"
+                    className="px-1 text-xs @[460px]:px-3"
                     aria-pressed={compact}
                     onClick={() => {
-                      cursor.current = -1
+                      setCursor(-1)
                       setCompact(!compact)
                     }}
                   >
                     {compact ? 'Show all' : 'Changes only'}
                   </Button>
-                  {[-1, 1].map((dir) => (
-                    <Button
-                      key={dir}
-                      variant="ghost"
-                      size="sm"
-                      aria-label={dir < 0 ? 'Previous edit' : 'Next edit'}
-                      onClick={() => jump(dir)}
+                  {units.size > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Changes in this proposal"
+                      className="flex items-center border-l pl-1 ml-auto"
                     >
-                      {dir < 0 ? <ArrowUp02Icon /> : <ArrowDown02Icon />}
-                    </Button>
-                  ))}
+                      {units.size > 1 && (
+                        <QuickTooltip label="Previous change">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Previous change"
+                            onClick={() => jump(-1)}
+                          >
+                            <ArrowUp02Icon />
+                          </Button>
+                        </QuickTooltip>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="px-2 text-xs text-foreground"
+                        onClick={() => jump(1)}
+                      >
+                        {units.size === 1 ? 'Find change' : 'Next change'}
+                        <ArrowDown02Icon />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
               {before && ['paragraph', 'heading'].includes(before.type ?? '') && (
@@ -374,36 +406,26 @@ export function ProposalReviewView({
           </div>
         </section>
         <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
-          <header className="flex items-center gap-1 border-b px-4 py-1">
+          <header className="flex min-h-10 items-center gap-1 border-b px-4 py-1">
             <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
-              Proposed changes{' '}
-              <span className="font-normal text-muted-foreground">
-                {index >= 0 ? index + 1 + ' of ' + pendingProposals.length : proposal.status}
-              </span>
+              {index >= 0
+                ? 'Proposal ' + (index + 1) + ' of ' + pendingProposals.length
+                : 'Proposal · ' + proposal.status}
             </h2>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Previous proposal"
-              title="Previous proposal (K)"
-              disabled={!previous || busy}
-              onClick={() => previous && onSelectProposal(previous.id)}
-            >
-              <ArrowUp02Icon />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label="Next proposal"
-              title="Next proposal (J)"
-              disabled={!next || busy}
-              onClick={() => next && onSelectProposal(next.id)}
-            >
-              <ArrowDown02Icon />
-            </Button>
+            {pendingProposals.length > 1 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-1 text-xs @[710px]:hidden"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? 'Close list' : 'Switch proposal'}
+              </Button>
+            )}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-            <div className="space-y-3 p-4">
+            <div className={cn('space-y-3 p-4', expanded && 'hidden @[710px]:block')}>
               <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
                 <ProposalByline proposal={proposal} authorNames={authorNames} />
               </div>
@@ -460,15 +482,6 @@ export function ProposalReviewView({
             </div>
             {pendingProposals.length > 1 && (
               <nav aria-label="Document proposals" className="border-t py-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="w-full @[710px]:hidden"
-                  aria-expanded={expanded}
-                  onClick={() => setExpanded(!expanded)}
-                >
-                  All proposals ({pendingProposals.length})
-                </Button>
                 <div className={cn(!expanded && 'hidden @[710px]:block')}>
                   {pendingProposals.map((p, i) => {
                     const target = blocks?.find((b) => b.id === p.block_id)
@@ -490,7 +503,10 @@ export function ProposalReviewView({
                         key={p.id}
                         disabled={busy}
                         aria-current={active ? 'true' : undefined}
-                        onClick={() => onSelectProposal(p.id)}
+                        onClick={() => {
+                          setExpanded(false)
+                          onSelectProposal(p.id)
+                        }}
                         className={cn(
                           'block w-full border-l-2 border-transparent px-4 py-3 text-left text-xs hover:bg-muted',
                           active && 'border-foreground bg-muted/60',

@@ -53,10 +53,10 @@ function Controls({ node }: { node: Node }) {
 
 function DecisionBlock({ node, children: body }: { node?: Node; children: ReactNode }) {
   const { units, onDecision } = useContext(Options)
-  if (!node || !onDecision || !units?.has(node)) return body
+  if (!node || !units?.has(node)) return body
   return (
-    <div className="proposal-unit">
-      <Controls node={node} />
+    <div className="proposal-unit" data-review-change="" data-edit="">
+      {onDecision && <Controls node={node} />}
       {body}
     </div>
   )
@@ -262,7 +262,12 @@ function Grid({ left, right, clean }: Pair & { clean: boolean }) {
   function row({ left: a, right: b }: Pair, i: number) {
     const kind = clean ? '' : !a ? 'added' : !b ? 'removed' : equal(a, b) ? '' : 'edited'
     return (
-      <tr key={i} data-kind={kind} data-edit={kind && kind !== 'edited' ? '' : undefined}>
+      <tr
+        key={i}
+        data-kind={kind}
+        data-review-change={kind ? '' : undefined}
+        data-edit={kind ? '' : undefined}
+      >
         {children(b ?? a).map((cell, j) => {
           const Tag = cell.type === 'tableHeader' ? 'th' : 'td'
           const old = children(a)[j]
@@ -513,7 +518,12 @@ export function ProposalComparison({
 }) {
   return (
     <Options.Provider
-      value={{ compact, workspaceId, units, onDecision: mode === 'Changes' ? onDecision : undefined }}
+      value={{
+        compact,
+        workspaceId,
+        units: mode === 'Changes' ? units : undefined,
+        onDecision: mode === 'Changes' ? onDecision : undefined,
+      }}
     >
       <div className="proposal-rich @container">
         {context && (
