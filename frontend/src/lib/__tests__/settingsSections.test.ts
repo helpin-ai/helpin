@@ -9,6 +9,19 @@ function visibleSectionIDs(canManageSettings: boolean) {
 }
 
 describe('getSettingsSidebarGroups', () => {
+  it('lists Email delivery once under Workspace for administrators of enabled email modules', () => {
+    const groups = (permissions: string[], modules: ('crm' | 'support')[]) =>
+      getSettingsSidebarGroups(true, new Set(permissions), modules)
+        .filter(group => group.sections.some(section => section.id === 'email-delivery'))
+        .map(group => group.label);
+    expect(groups(['crm.admin'], ['crm'])).toEqual(['Workspace']);
+    expect(groups(['support.admin'], ['support'])).toEqual(['Workspace']);
+    expect(groups(['support.admin', 'crm.admin'], ['support', 'crm'])).toEqual(['Workspace']);
+    expect(groups(['crm.admin'], ['support'])).toEqual([]);
+    expect(groups(['support.admin'], ['crm'])).toEqual([]);
+    expect(groups(['support.edit', 'crm.edit'], ['support', 'crm'])).toEqual([]);
+  });
+
   it('shows global translation settings to support administrators', () => {
     const ids = (permissions: string[]) => getSettingsSidebarGroups(true, new Set(permissions), ['support']).flatMap(group => group.sections.map(section => section.id));
     expect(ids(['support.admin'])).toContain('support-translation');

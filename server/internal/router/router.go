@@ -1016,6 +1016,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 				// Read
 				r.With(requirePerm(authorization.PermSettingsRead)).Get("/", h.Settings.GetAll)
+				r.With(authorization.RequireAnyPermission(authz, authorization.PermSupportAdmin, authorization.PermCRMAdmin)).Post("/email-delivery/search", h.SupportInbox.WorkspaceEmailDelivery)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations", h.Settings.GetAIAutomations)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations/executions", h.Settings.GetAIAutomationExecutions)
 				r.With(requirePerm(authorization.PermModuleAccessManage)).Get("/module-access", h.Settings.GetModuleAccess)

@@ -209,6 +209,16 @@ func (s *SupportInboxService) EmailHealth(ctx context.Context, ws string, detail
 	if err != nil || (details && !admin) {
 		return nil, ErrDeliveryUnavailable
 	}
+	now := time.Now().UTC()
+	v, err := s.emailHealthSummary(ctx, ws, admin, details, now)
+	if err != nil || !details {
+		return v, err
+	}
+	return s.withRecentBounces(ctx, ws, actor.WorkspaceMemberID, actor.Role, v, now, offset)
+}
+
+// Keep the provider's short monitoring windows independent of the history filter.
+func (s *SupportInboxService) emailHealthSummary(ctx context.Context, ws string, admin, details bool, now time.Time) (*EmailHealthView, error) {
 	db := s.conversationRepo.DB().WithContext(ctx)
 	scope, err := repository.SupportEmailScope(db, ws, false)
 	if err != nil {
@@ -222,7 +232,6 @@ func (s *SupportInboxService) EmailHealth(ctx context.Context, ws string, detail
 	if !details {
 		return v, nil
 	}
-	now := time.Now().UTC()
 	m, err := emailMetrics(db, scope, last, now)
 	if err != nil {
 		return nil, err
@@ -237,7 +246,11 @@ func (s *SupportInboxService) EmailHealth(ctx context.Context, ws string, detail
 	if v.Status == "" || v.Status == "restored" {
 		v.Status = "healthy"
 	}
-	rows, err := s.conversationRepo.RecentEmailBounces(ctx, ws, actor.WorkspaceMemberID, actor.Role, now.Add(-24*time.Hour), offset)
+	return v, nil
+}
+
+func (s *SupportInboxService) withRecentBounces(ctx context.Context, ws, member, role string, v *EmailHealthView, now time.Time, offset int) (*EmailHealthView, error) {
+	rows, err := s.conversationRepo.RecentEmailBounces(ctx, ws, member, role, now.Add(-24*time.Hour), offset)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +266,7 @@ func (s *SupportInboxService) EmailHealth(ctx context.Context, ws string, detail
 				break
 			}
 		}
-		if !private {
+		if !private && !sampleEmailAddress(r.Address) {
 			r.BCC = nil
 			v.Bounces = append(v.Bounces, r)
 		}

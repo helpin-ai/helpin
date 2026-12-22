@@ -64,9 +64,9 @@ export const path = ({ id, crm }: DeliveryScope) =>
   crm ? `/crm/contacts/${id}` : `/support/inbox/conversations/${id}`;
 export const query = (ws: string) => '?workspace_id=' + encodeURIComponent(ws);
 export const deliveryKey = (ws: string) => ['email-delivery', ws] as const;
-export function useEmailDelivery(scope: DeliveryScope) {
+export function useEmailDeliveryQuery(scope: DeliveryScope) {
   const user = useAuthStore((s) => s.user?.id);
-  const result = useQuery({
+  return useQuery({
     queryKey: [...deliveryKey(scope.workspaceId), user, path(scope)],
     queryFn: async () =>
       unwrap(await api.get<DeliveryView>(path(scope) + '/email-delivery' + query(scope.workspaceId))),
@@ -76,6 +76,10 @@ export function useEmailDelivery(scope: DeliveryScope) {
     gcTime: 0,
     refetchInterval: 30000,
   });
+}
+
+export function useEmailDelivery(scope: DeliveryScope) {
+  const result = useEmailDeliveryQuery(scope);
   return result.isError ? undefined : result.data;
 }
 export const Context = createContext<DeliveryView | undefined>(undefined);
@@ -92,3 +96,42 @@ const reasons: Record<string, string> = {
   legacy: 'Reason unavailable',
 };
 export const deliveryReason = (reason?: string) => reasons[reason ?? ''] ?? 'Reason unavailable';
+
+export class DeliveryCheckError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export async function unblockEmail(
+  scope: DeliveryScope,
+  state: EmailAddressState,
+  key: string,
+  verified: boolean,
+) {
+  const result = await api.post(
+    path(scope) +
+      '/email-blocks/' +
+      encodeURIComponent(state.version) +
+      '/unblock' +
+      query(scope.workspaceId),
+    {
+      idempotency_key: key,
+      address: state.address,
+      verified,
+    },
+  );
+  if (
+    result.error &&
+    (result.code === 'email_provider_suppressed' ||
+      result.code === 'email_provider_check_failed' ||
+      result.code === 'postmark_manual_block' ||
+      result.code === 'postmark_spam_complaint')
+  ) {
+    throw new DeliveryCheckError(result.error, result.code);
+  }
+  return unwrap(result);
+}

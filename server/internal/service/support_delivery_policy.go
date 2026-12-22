@@ -96,6 +96,8 @@ type EmailEligibility struct {
 	AdminOnly             bool               `json:"admin_only"`
 	History               []EmailHistoryItem `json:"history,omitempty"`
 	block                 model.SupportDeliveryEvent
+	// A contact flag can supersede an earlier event without replacing its details.
+	legacyBlock bool
 	// A send rejected with 406 has no message ID. Keep the last unresolved
 	// bounce to verify a matching receipt, including an archived bounce.
 	hardBounce *model.SupportDeliveryEvent
@@ -200,6 +202,7 @@ func deliveryPolicy(db *gorm.DB, ws string, addresses []string) (map[string]*Ema
 			continue
 		}
 		st.Blocked = true
+		st.legacyBlock = true
 		if reason == "hard bounce: hardbounce" && c.EmailStatusUpdatedAt != nil {
 			at := c.EmailStatusUpdatedAt.UTC()
 			st.At = &at

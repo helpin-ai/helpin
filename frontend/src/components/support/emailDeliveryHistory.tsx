@@ -21,6 +21,8 @@ import { formatTimestamp } from './helpers';
 import {
   Context,
   deliveryKey,
+  DeliveryCheckError,
+  unblockEmail,
   deliveryReason,
   lookupAddress,
   path,
@@ -103,6 +105,10 @@ function repeatedBounceLabel(state: EmailAddressState) {
   return state.reason === 'inactive' ? 'Repeated delivery block' : 'Repeated hard bounce';
 }
 
+export function UnblockHint({ state, scope }: { state: EmailAddressState; scope: DeliveryScope }) {
+  return unblockHint(state, scope);
+}
+
 function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
   const contact = deliveryContact();
   // Older servers only return the block type and the repeated-bounce flag.
@@ -133,15 +139,6 @@ function unblockHint(state: EmailAddressState, scope: DeliveryScope) {
       return `We can’t verify this block. ${contact}`;
     default:
       return `This email can’t be unblocked here. ${contact}`;
-  }
-}
-
-class DeliveryCheckError extends Error {
-  readonly code: string;
-
-  constructor(message: string, code: string) {
-    super(message);
-    this.code = code;
   }
 }
 
@@ -202,26 +199,13 @@ export function EmailRecovery({
   const mutation = useMutation({
     mutationFn: async () => {
       if (expected !== token) throw new Error('Delivery changed. Check the recipients.');
-      const url = unblock
-        ? '/email-blocks/' + state?.version + '/unblock'
-        : '/messages/' + messageId + '/email-attempts';
-      const result = await api.post(path(scope) + url + query(scope.workspaceId), {
+      if (unblock && state) return unblockEmail(scope, state, key, verified);
+      const url = '/messages/' + messageId + '/email-attempts';
+      return unwrap(await api.post(path(scope) + url + query(scope.workspaceId), {
         idempotency_key: key,
-        ...(unblock
-          ? { address, verified }
-          : { address: unsent ? '' : address, attempt: unsent ? messageId : recipient?.attempt }),
-      });
-      if (
-        unblock &&
-        result.error &&
-        (result.code === 'email_provider_suppressed' ||
-          result.code === 'email_provider_check_failed' ||
-          result.code === 'postmark_manual_block' ||
-          result.code === 'postmark_spam_complaint')
-      ) {
-        throw new DeliveryCheckError(result.error, result.code);
-      }
-      return unwrap(result);
+        address: unsent ? '' : address,
+        attempt: unsent ? messageId : recipient?.attempt,
+      }));
     },
     onSuccess: () => {
       setOpen(false);

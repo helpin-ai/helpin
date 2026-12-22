@@ -45,7 +45,7 @@ func TestEmailHealthOrganizationPauseAndRestore(t *testing.T) {
 	// The same transport has primary, CC, and private recipients. Duplicated
 	// webhooks must never trigger extra pauses or leak BCCs in the review list.
 	to := *c.CustomerEmail
-	recipients := []string{to, "one@example.org", "two@example.org", "three@example.org", "private@example.org"}
+	recipients := []string{to, "one@recipient.test", "two@recipient.test", "three@recipient.test", "private@recipient.test"}
 	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: ws, ConversationID: c.ID, Direction: "outbound", ToEmail: to,
 		CCEmails: model.DocsStringArray(recipients[1:4]), BCCEmails: model.DocsStringArray(recipients[4:]),
 		MessageIDs: model.DocsStringArray{uuid.NewString()}, PostmarkMessageID: strPtr("provider"), CreatedAt: now.Add(-time.Hour), Status: "sent"}
@@ -185,7 +185,7 @@ func TestEmailHealthAlertEmailAndReplay(t *testing.T) {
 	if err := db.Model(&model.Notification{}).Where("status='unread'").Count(&count).Error; err != nil || count != 3 || len(mailer.sent) != 3 {
 		t.Fatalf("notifications=%d mail=%v err=%v", count, mailer.sent, err)
 	}
-	if !strings.Contains(mailer.sent[0].textBody, "3.2%") || !strings.Contains(mailer.sent[0].textBody, "/settings/inboxes-routing?tab=delivery") {
+	if !strings.Contains(mailer.sent[0].textBody, "3.2%") || !strings.Contains(mailer.sent[0].textBody, "/settings/email-delivery?type=support") {
 		t.Fatal("missing rate or link")
 	}
 	seedNotificationServiceUser(t, db, "user-2", "other@example.com", "Admin", now)

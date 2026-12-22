@@ -91,6 +91,7 @@ import { Route as AuthenticatedWSlugSettingsGeneralRouteImport } from './routes/
 import { Route as AuthenticatedWSlugSettingsExternalToolsRouteImport } from './routes/_authenticated/w/$slug/settings/external-tools'
 import { Route as AuthenticatedWSlugSettingsExternalMcpRouteImport } from './routes/_authenticated/w/$slug/settings/external-mcp'
 import { Route as AuthenticatedWSlugSettingsExternalAgentsRouteImport } from './routes/_authenticated/w/$slug/settings/external-agents'
+import { Route as AuthenticatedWSlugSettingsEmailDeliveryRouteImport } from './routes/_authenticated/w/$slug/settings/email-delivery'
 import { Route as AuthenticatedWSlugSettingsDeliveryRouteImport } from './routes/_authenticated/w/$slug/settings/delivery'
 import { Route as AuthenticatedWSlugSettingsCustomerPortalRouteImport } from './routes/_authenticated/w/$slug/settings/customer-portal'
 import { Route as AuthenticatedWSlugSettingsCrmPipelinesRouteImport } from './routes/_authenticated/w/$slug/settings/crm-pipelines'
@@ -615,6 +616,12 @@ const AuthenticatedWSlugSettingsExternalAgentsRoute =
     path: '/settings/external-agents',
     getParentRoute: () => AuthenticatedWSlugRoute,
   } as any)
+const AuthenticatedWSlugSettingsEmailDeliveryRoute =
+  AuthenticatedWSlugSettingsEmailDeliveryRouteImport.update({
+    id: '/settings/email-delivery',
+    path: '/settings/email-delivery',
+    getParentRoute: () => AuthenticatedWSlugRoute,
+  } as any)
 const AuthenticatedWSlugSettingsDeliveryRoute =
   AuthenticatedWSlugSettingsDeliveryRouteImport.update({
     id: '/settings/delivery',
@@ -1097,6 +1104,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug/settings/crm-pipelines': typeof AuthenticatedWSlugSettingsCrmPipelinesRoute
   '/w/$slug/settings/customer-portal': typeof AuthenticatedWSlugSettingsCustomerPortalRoute
   '/w/$slug/settings/delivery': typeof AuthenticatedWSlugSettingsDeliveryRoute
+  '/w/$slug/settings/email-delivery': typeof AuthenticatedWSlugSettingsEmailDeliveryRoute
   '/w/$slug/settings/external-agents': typeof AuthenticatedWSlugSettingsExternalAgentsRoute
   '/w/$slug/settings/external-mcp': typeof AuthenticatedWSlugSettingsExternalMcpRoute
   '/w/$slug/settings/external-tools': typeof AuthenticatedWSlugSettingsExternalToolsRoute
@@ -1239,6 +1247,7 @@ export interface FileRoutesByTo {
   '/w/$slug/settings/crm-pipelines': typeof AuthenticatedWSlugSettingsCrmPipelinesRoute
   '/w/$slug/settings/customer-portal': typeof AuthenticatedWSlugSettingsCustomerPortalRoute
   '/w/$slug/settings/delivery': typeof AuthenticatedWSlugSettingsDeliveryRoute
+  '/w/$slug/settings/email-delivery': typeof AuthenticatedWSlugSettingsEmailDeliveryRoute
   '/w/$slug/settings/external-agents': typeof AuthenticatedWSlugSettingsExternalAgentsRoute
   '/w/$slug/settings/external-mcp': typeof AuthenticatedWSlugSettingsExternalMcpRoute
   '/w/$slug/settings/external-tools': typeof AuthenticatedWSlugSettingsExternalToolsRoute
@@ -1388,6 +1397,7 @@ export interface FileRoutesById {
   '/_authenticated/w/$slug/settings/crm-pipelines': typeof AuthenticatedWSlugSettingsCrmPipelinesRoute
   '/_authenticated/w/$slug/settings/customer-portal': typeof AuthenticatedWSlugSettingsCustomerPortalRoute
   '/_authenticated/w/$slug/settings/delivery': typeof AuthenticatedWSlugSettingsDeliveryRoute
+  '/_authenticated/w/$slug/settings/email-delivery': typeof AuthenticatedWSlugSettingsEmailDeliveryRoute
   '/_authenticated/w/$slug/settings/external-agents': typeof AuthenticatedWSlugSettingsExternalAgentsRoute
   '/_authenticated/w/$slug/settings/external-mcp': typeof AuthenticatedWSlugSettingsExternalMcpRoute
   '/_authenticated/w/$slug/settings/external-tools': typeof AuthenticatedWSlugSettingsExternalToolsRoute
@@ -1539,6 +1549,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/crm-pipelines'
     | '/w/$slug/settings/customer-portal'
     | '/w/$slug/settings/delivery'
+    | '/w/$slug/settings/email-delivery'
     | '/w/$slug/settings/external-agents'
     | '/w/$slug/settings/external-mcp'
     | '/w/$slug/settings/external-tools'
@@ -1681,6 +1692,7 @@ export interface FileRouteTypes {
     | '/w/$slug/settings/crm-pipelines'
     | '/w/$slug/settings/customer-portal'
     | '/w/$slug/settings/delivery'
+    | '/w/$slug/settings/email-delivery'
     | '/w/$slug/settings/external-agents'
     | '/w/$slug/settings/external-mcp'
     | '/w/$slug/settings/external-tools'
@@ -1829,6 +1841,7 @@ export interface FileRouteTypes {
     | '/_authenticated/w/$slug/settings/crm-pipelines'
     | '/_authenticated/w/$slug/settings/customer-portal'
     | '/_authenticated/w/$slug/settings/delivery'
+    | '/_authenticated/w/$slug/settings/email-delivery'
     | '/_authenticated/w/$slug/settings/external-agents'
     | '/_authenticated/w/$slug/settings/external-mcp'
     | '/_authenticated/w/$slug/settings/external-tools'
@@ -2488,6 +2501,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/external-agents'
       fullPath: '/w/$slug/settings/external-agents'
       preLoaderRoute: typeof AuthenticatedWSlugSettingsExternalAgentsRouteImport
+      parentRoute: typeof AuthenticatedWSlugRoute
+    }
+    '/_authenticated/w/$slug/settings/email-delivery': {
+      id: '/_authenticated/w/$slug/settings/email-delivery'
+      path: '/settings/email-delivery'
+      fullPath: '/w/$slug/settings/email-delivery'
+      preLoaderRoute: typeof AuthenticatedWSlugSettingsEmailDeliveryRouteImport
       parentRoute: typeof AuthenticatedWSlugRoute
     }
     '/_authenticated/w/$slug/settings/delivery': {
@@ -3169,6 +3189,7 @@ interface AuthenticatedWSlugRouteChildren {
   AuthenticatedWSlugSettingsCrmPipelinesRoute: typeof AuthenticatedWSlugSettingsCrmPipelinesRoute
   AuthenticatedWSlugSettingsCustomerPortalRoute: typeof AuthenticatedWSlugSettingsCustomerPortalRoute
   AuthenticatedWSlugSettingsDeliveryRoute: typeof AuthenticatedWSlugSettingsDeliveryRoute
+  AuthenticatedWSlugSettingsEmailDeliveryRoute: typeof AuthenticatedWSlugSettingsEmailDeliveryRoute
   AuthenticatedWSlugSettingsExternalAgentsRoute: typeof AuthenticatedWSlugSettingsExternalAgentsRoute
   AuthenticatedWSlugSettingsExternalMcpRoute: typeof AuthenticatedWSlugSettingsExternalMcpRoute
   AuthenticatedWSlugSettingsExternalToolsRoute: typeof AuthenticatedWSlugSettingsExternalToolsRoute
@@ -3261,6 +3282,8 @@ const AuthenticatedWSlugRouteChildren: AuthenticatedWSlugRouteChildren = {
     AuthenticatedWSlugSettingsCustomerPortalRoute,
   AuthenticatedWSlugSettingsDeliveryRoute:
     AuthenticatedWSlugSettingsDeliveryRoute,
+  AuthenticatedWSlugSettingsEmailDeliveryRoute:
+    AuthenticatedWSlugSettingsEmailDeliveryRoute,
   AuthenticatedWSlugSettingsExternalAgentsRoute:
     AuthenticatedWSlugSettingsExternalAgentsRoute,
   AuthenticatedWSlugSettingsExternalMcpRoute:

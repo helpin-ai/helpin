@@ -36,7 +36,7 @@ export function EmailPauseBanner({
       {canReview && !inSettings && (
         <a
           className="font-medium hover:underline"
-          href={`/w/${encodeURIComponent(slug)}/settings/inboxes-routing?tab=delivery`}
+          href={`/w/${encodeURIComponent(slug)}/settings/email-delivery?type=support`}
         >
           Review details
         </a>
