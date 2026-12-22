@@ -2,6 +2,7 @@ import { systemStatusEnabled } from '@edition/config';
 import { billingSettingsSections } from '@edition/settings';
 import type { FC, CSSProperties } from 'react';
 import type { Permission, WorkspaceModule } from '@/lib/types';
+import { emailDeliveryAccess } from './emailDeliveryAccess';
 import { workspaceSurface } from './workspaceSurface';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
@@ -95,6 +96,7 @@ const Server = hi(ServerStack01Icon);
 
 export type SettingsSection =
   | 'ai'
+  | 'email-delivery'
   | 'general'
   | 'members'
   | 'teams'
@@ -261,6 +263,14 @@ const allSettingsSections: SettingsSectionMeta[] = [
     icon: Access,
     group: 'Workspace',
     requiredPermission: 'module_access.manage',
+  },
+  {
+    id: 'email-delivery',
+    label: 'Email delivery',
+    description: 'Review blocked addresses and delivery issues.',
+    keywords: ['email', 'blocks', 'bounces', 'opt-outs', 'unsubscribed'],
+    icon: EmailAccounts,
+    group: 'Workspace',
   },
   // Server services on a Community install; platform-managed on other editions.
   ...(systemStatusEnabled ? [SYSTEM_STATUS_SECTION, SERVER_SECTION] : []),
@@ -557,6 +567,10 @@ export function getSettingsSidebarGroups(canManageSettings: boolean, permissionS
   for (const section of SETTINGS_ROUTE_SECTIONS) {
     const module = workspaceSurface(buildSettingsRoutePath('workspace', section.id));
     if (section.id === 'support-channels' && modules && !modules.includes('support')) continue;
+    if (section.id === 'email-delivery') {
+      const { support, crm } = emailDeliveryAccess(permissionSet, modules);
+      if (!support && !crm) continue;
+    }
     if (section.id === 'external-tools') {
       const access = externalToolsAccess(canManageSettings, permissionSet, modules);
       if (!access.apps && !access.mcp) continue;

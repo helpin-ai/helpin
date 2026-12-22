@@ -2092,6 +2092,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		}
 		validationAudience := conv
 		if op := opts.recovery; op != nil && op.Kind == "resend" {
+			if hasRequiredSample(conv) {
+				return ErrEmailRecipientBlocked
+			}
 			copy := *conv
 			copy.CustomerEmail = &op.Address
 			copy.MergeEmailRecipients = nil
@@ -2264,17 +2267,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if err != nil {
 		return err
 	}
-	emailRecipients := supportMessageEmailRecipientsFromMetadata(pending[len(pending)-1].Metadata)
+	last := pending[len(pending)-1]
+	emailRecipients := supportMessageEmailRecipientsFromMetadata(last.Metadata)
 	var mergeAudience struct {
 		Emails []string `json:"merge_email_recipients"`
 		Shared bool     `json:"merge_shared"`
 	}
-	if err := json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &mergeAudience); err == nil && mergeAudience.Shared {
-		emailRecipients.CC = normalizeSupportEmailListExcluding(append(emailRecipients.CC, mergeAudience.Emails...), derefString(conv.CustomerEmail))
+	var requiredCC []string
+	if err := json.Unmarshal([]byte(last.Metadata), &mergeAudience); err == nil && mergeAudience.Shared {
+		requiredCC = normalizeSupportEmailListExcluding(mergeAudience.Emails, derefString(conv.CustomerEmail))
 	}
-	if explicitDeliveryMetadata(pending[len(pending)-1]).Audience == "" && !opts.explicitEmail && len(emailRecipients.CC) == 0 && len(conv.EmailCC) > 0 {
-		emailRecipients.CC = normalizeSupportEmailListExcluding([]string(conv.EmailCC), strings.TrimSpace(derefString(conv.CustomerEmail)))
+	if !opts.explicitEmail && explicitDeliveryMetadata(last).Audience == "" && len(emailRecipients.CC) == 0 && len(requiredCC) == 0 {
+		emailRecipients.CC = normalizeSupportEmailListExcluding(conv.EmailCC, derefString(conv.CustomerEmail))
 	}
+	// Legacy batches may contain unfiltered defaults or frozen copies. Merged
+	// recipients are required even though the provider carries them as Cc.
+	emailRecipients = emailRecipients.withoutSamples()
+	emailRecipients.CC = append(emailRecipients.CC, requiredCC...)
 	chatLink, _ := s.buildChatLink(ctx, conv)
 	if !pending[len(pending)-1].CustomerChatVisible() {
 		chatLink = ""
@@ -2453,7 +2462,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		if opts.recovery != nil {
 			queuedAt = opts.recovery.CreatedAt
 		}
-		if err := checkSendEnvelope(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...), &queuedAt); err != nil {
+		if err := checkConversationEnvelope(ctx, tx, conv.WorkspaceID, conv.ID, append(all, emailRecipients.BCC...), &queuedAt); err != nil {
 			if emailBudgetHold(err) {
 				if opts.recovery != nil {
 					return err

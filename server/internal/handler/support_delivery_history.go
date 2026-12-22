@@ -79,3 +79,27 @@ func (h *SupportInboxHandler) EmailHealth(details bool) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, v)
 	}
 }
+
+// WorkspaceEmailDelivery uses a request body so recipient searches stay out of URLs.
+func (h *SupportInboxHandler) WorkspaceEmailDelivery(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	var f service.EmailDeliveryFilter
+	if err := decodeJSON(r, &f); err != nil ||
+		(f.Tab != "blocks" && f.Tab != "recent") ||
+		(f.Source != "all" && f.Source != "support" && f.Source != "crm") ||
+		(f.Period != "day" && f.Period != "week") ||
+		f.Offset < 0 || f.Offset > 1000000 || len(f.Search) > 512 {
+		writeError(w, http.StatusBadRequest, "Invalid email delivery filter.")
+		return
+	}
+	result, err := h.supportService.WorkspaceEmailDelivery(r.Context(), getWorkspaceID(r), f)
+	if errors.Is(err, service.ErrDeliveryUnavailable) {
+		writeError(w, http.StatusForbidden, "Email delivery is unavailable.")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Could not load email delivery.")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}

@@ -503,7 +503,7 @@ func TestSupportFollowUpPostgresOriginalDelivery(t *testing.T) {
 	now := svc.now()
 	mustExec(t, db, `DELETE FROM support_ai_follow_ups`)
 	mustExec(t, db, `UPDATE support_widget_installations SET settings=settings || '{"ai_reply_channels":"both"}'::jsonb`)
-	mustExec(t, db, `UPDATE support_conversations SET customer_email='person@example.com'`)
+	mustExec(t, db, `UPDATE support_conversations SET customer_email='person@recipient.test'`)
 	mustExec(t, db, `UPDATE support_messages SET via_channel='email',metadata='{"delivery_mode":"email_only"}'`)
 	var inst model.SupportWidgetInstallation
 	if err := db.First(&inst).Error; err != nil {
@@ -523,7 +523,7 @@ func TestSupportFollowUpPostgresOriginalDelivery(t *testing.T) {
 	}
 	// Neither a pending email nor a receipt for a different message proves delivery.
 	check(0)
-	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: e.WorkspaceID, ConversationID: e.ConversationID, Direction: "outbound", MessageIDs: model.DocsStringArray{uuid.NewString()}, ToEmail: "person@example.com", Status: "sent", CreatedAt: now.Add(-25 * time.Hour)}
+	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: e.WorkspaceID, ConversationID: e.ConversationID, Direction: "outbound", MessageIDs: model.DocsStringArray{uuid.NewString()}, ToEmail: "person@recipient.test", Status: "sent", CreatedAt: now.Add(-25 * time.Hour)}
 	if err := db.Create(&log).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestSupportFollowUpPostgresOriginalDelivery(t *testing.T) {
 	check(0)
 	mustExec(t, db, `UPDATE support_email_logs SET conversation_id=?,to_email='other@example.com'`, e.ConversationID)
 	check(0)
-	mustExec(t, db, `UPDATE support_email_logs SET to_email='person@example.com'`)
+	mustExec(t, db, `UPDATE support_email_logs SET to_email='person@recipient.test'`)
 	for _, status := range []string{"blocked", "failed", "bounced", "spam_complaint", "pending"} {
 		mustExec(t, db, `UPDATE support_email_logs SET status=?`, status)
 		check(0)

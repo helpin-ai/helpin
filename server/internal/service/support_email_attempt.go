@@ -53,6 +53,9 @@ func (s *SupportInboxService) validateRecovery(ctx context.Context, op model.Sup
 	if err != nil || c == nil || s.emailFallbackService == nil || c.EmailUnsubscribed || c.Status == "spam" || c.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed {
 		return ErrDeliveryUnavailable
 	}
+	if hasRequiredSample(c) {
+		return ErrEmailRecipientBlocked
+	}
 	msg, err := s.messageRepo.GetByID(ctx, op.MessageID)
 	if err != nil || msg == nil || msg.WorkspaceID != ws || msg.ConversationID != id || msg.IsInternal || msg.MessageType != "reply" || msg.SenderType == "customer" || msg.DeliveryMode() == model.SupportDeliveryChatOnly || msg.MergeRevision != c.MergeRevision {
 		return ErrDeliveryUnavailable
@@ -66,12 +69,12 @@ func (s *SupportInboxService) validateRecovery(ctx context.Context, op model.Sup
 		if !recoverableUnsent(meta, *msg, c) || op.ParentID != msg.ID || op.Address != "" {
 			return ErrDeliveryUnavailable
 		}
-		r := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
+		r := supportMessageEmailRecipientsFromMetadata(msg.Metadata).withoutSamples()
 		if len(r.BCC) > 0 {
 			return ErrDeliveryUnavailable
 		}
 		a := append([]string{derefString(c.CustomerEmail)}, c.MergeEmailRecipients...)
-		return checkDeliveryAddresses(db, ws, append(append(a, r.CC...), r.BCC...))
+		return checkConversationEnvelope(ctx, db, ws, id, append(a, r.CC...), nil)
 	}
 	logs, err := s.emailLogRepo.ListByMessageIDs(ctx, ws, []string{msg.ID})
 	if err != nil {
@@ -91,7 +94,7 @@ func (s *SupportInboxService) validateRecovery(ctx context.Context, op model.Sup
 		if !slices.Contains(emailAddresses(c), op.Address) {
 			return ErrEmailAudienceChanged
 		}
-		return checkDeliveryAddresses(db, ws, []string{op.Address})
+		return checkConversationEnvelope(ctx, db, ws, id, []string{op.Address}, nil)
 	}
 	return ErrDeliveryUnavailable
 }

@@ -604,7 +604,7 @@ func (s *SupportInboxService) SendSupportConversationTranscript(ctx context.Cont
 
 func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, workspaceID string, conversation *model.SupportConversation, recipientEmail, sentByName string, messages []model.SupportMessage) error {
 	requestedAt := time.Now().UTC()
-	if err := s.checkDirectSupportEmail(ctx, workspaceID, recipientEmail, nil); err != nil {
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conversation.ID, recipientEmail, nil); err != nil {
 		return err
 	}
 	workspaceName := "Support"
@@ -635,7 +635,7 @@ func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, wo
 	}
 	subject := supportTranscriptSubject(workspaceName, conversation)
 	client := s.emailFallbackService.emailClient
-	if err := s.checkDirectSupportEmail(ctx, workspaceID, recipientEmail, &requestedAt); err != nil {
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conversation.ID, recipientEmail, &requestedAt); err != nil {
 		return err
 	}
 	if len(attachments) == 0 {

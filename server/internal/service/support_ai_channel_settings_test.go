@@ -157,7 +157,7 @@ func TestSupportFollowUpUsesSelectedChannels(t *testing.T) {
 				}
 				if effectiveChannel == "email" {
 					seedWorkspace(t, db, "ws", "Example", "example", "owner")
-					mustExec(t, db, `UPDATE support_conversations SET customer_email='person@example.com'`)
+					mustExec(t, db, `UPDATE support_conversations SET customer_email='person@recipient.test'`)
 					recordFollowUpEmail(t, db, e.SourceMessageID, svc.now())
 				}
 				status, err := svc.Complete(context.Background(), run, e.ID, d)

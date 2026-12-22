@@ -41,7 +41,7 @@ func TestSupportDeliveryPostmarkRejectedSubmission(t *testing.T) {
 			ws, addr, inbox := c.WorkspaceID, *c.CustomerEmail, env.service.supportInboxService
 			ctx := postmarkRecoveryActor(t, env, ws, model.RoleMember)
 			if multi {
-				c.EmailCC = model.DocsStringArray{"other@example.com"}
+				c.EmailCC = model.DocsStringArray{"other@recipient.test"}
 				if err := env.convRepo.Update(ctx, c); err != nil {
 					t.Fatal(err)
 				}
@@ -83,7 +83,7 @@ func TestSupportDeliveryPostmarkRejectedSubmission(t *testing.T) {
 				t.Fatal("unconfirmed send or provider check")
 			}
 			if multi {
-				if len(v.Unsent) > 0 || st.Blocked || v.Addresses["other@example.com"].Blocked {
+				if len(v.Unsent) > 0 || st.Blocked || v.Addresses["other@recipient.test"].Blocked {
 					t.Fatalf("ambiguous rejection attributed: %+v", v)
 				}
 				return
@@ -187,9 +187,9 @@ func TestSupportDeliveryPostmarkInactiveCRM(t *testing.T) {
 // A live bounce can replace a missing webhook, but only when the exact
 // Postmark message is also a local Support email to this recipient.
 func TestSupportDeliveryPostmarkLiveBounce(t *testing.T) {
-	const addr = "customer@example.com"
-	const suppression = `{"Suppressions":[{"EmailAddress":"customer@example.com","SuppressionReason":"HardBounce","Origin":"Recipient","CreatedAt":"2026-03-20T10:00:00Z"}]}`
-	const bounce = `{"ID":91,"ServerID":42,"Email":"customer@example.com","MessageID":"original","MessageStream":"outbound","Type":"HardBounce","Inactive":true,"CanActivate":true,"BouncedAt":"2026-03-20T10:00:00.002Z"}`
+	const addr = "customer@recipient.test"
+	const suppression = `{"Suppressions":[{"EmailAddress":"customer@recipient.test","SuppressionReason":"HardBounce","Origin":"Recipient","CreatedAt":"2026-03-20T10:00:00Z"}]}`
+	const bounce = `{"ID":91,"ServerID":42,"Email":"customer@recipient.test","MessageID":"original","MessageStream":"outbound","Type":"HardBounce","Inactive":true,"CanActivate":true,"BouncedAt":"2026-03-20T10:00:00.002Z"}`
 	for _, tc := range []struct {
 		name string
 		want error
@@ -212,7 +212,7 @@ func TestSupportDeliveryPostmarkLiveBounce(t *testing.T) {
 				log.WorkspaceID = uuid.NewString()
 			}
 			if tc.name == "wrong address" {
-				log.ToEmail = "other@example.com"
+				log.ToEmail = "other@recipient.test"
 			}
 			if err := env.emailLogRepo.Create(ctx, &log); err != nil {
 				t.Fatal(err)

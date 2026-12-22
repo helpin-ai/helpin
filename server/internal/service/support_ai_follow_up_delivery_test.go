@@ -20,7 +20,7 @@ func setupEmailFollowUp(t *testing.T, provider *lifecycleJev) (*SupportFollowUpS
 		seedWorkspace(t, db, "ws", "Example", "example", "owner")
 	}
 	mustExec(t, db, `UPDATE support_widget_installations SET settings=json_set(settings,'$.ai_reply_channels','both')`)
-	mustExec(t, db, `UPDATE support_conversations SET customer_email='person@example.com'`)
+	mustExec(t, db, `UPDATE support_conversations SET customer_email='person@recipient.test'`)
 	mustExec(t, db, `UPDATE support_messages SET via_channel='email',metadata='{"delivery_mode":"email_only"}'`)
 	mustExec(t, db, `UPDATE support_ai_follow_ups SET sequence_version=2,second_delay_hours=24,close_hours=1`)
 	decision.ClosureNotice = "We'll close this conversation shortly. Reply anytime to reopen it."
@@ -31,7 +31,7 @@ func setupEmailFollowUp(t *testing.T, provider *lifecycleJev) (*SupportFollowUpS
 func recordFollowUpEmail(t *testing.T, db *gorm.DB, messageID string, at time.Time) {
 	t.Helper()
 	mustExec(t, db, `INSERT INTO support_email_logs(id,workspace_id,conversation_id,direction,message_ids,to_email,status,created_at)
- VALUES (?,'ws','conv','outbound',?,'person@example.com','sent',?)`, "log-"+messageID, model.DocsStringArray{"other", messageID}, at)
+ VALUES (?,'ws','conv','outbound',?,'person@recipient.test','sent',?)`, "log-"+messageID, model.DocsStringArray{"other", messageID}, at)
 }
 
 func assertFollowUpStopped(t *testing.T, db *gorm.DB, reason string, public int64) {
@@ -54,10 +54,10 @@ func TestSupportFollowUpStopsBeforeAssessment(t *testing.T) {
 		{"blocked before dispatch", `UPDATE support_messages SET metadata='{"email_delivery_status":"blocked"}'`, "follow_up_delivery_failed"},
 		{"bounce", `UPDATE support_email_logs SET bounced_at=CURRENT_TIMESTAMP`, "follow_up_delivery_failed"},
 		{"failed", `UPDATE support_email_logs SET status='failed'`, "follow_up_delivery_failed"},
-		{"primary changed", `UPDATE support_conversations SET customer_email='new@example.com'`, "follow_up_delivery_failed"},
+		{"primary changed", `UPDATE support_conversations SET customer_email='new@recipient.test'`, "follow_up_delivery_failed"},
 		{"complaint", `UPDATE support_email_logs SET status='spam_complaint'`, "follow_up_delivery_failed"},
-		{"recipient blocked", `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','person@example.com','bounce','hard_bounce',CURRENT_TIMESTAMP)`, "follow_up_recipient_blocked"},
-		{"copy blocked", `UPDATE support_conversations SET email_cc='{"copy@example.com"}'; INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','copy@example.com','spam_complaint','complaint',CURRENT_TIMESTAMP)`, "follow_up_recipient_blocked"},
+		{"recipient blocked", `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','person@recipient.test','bounce','hard_bounce',CURRENT_TIMESTAMP)`, "follow_up_recipient_blocked"},
+		{"copy blocked", `UPDATE support_conversations SET email_cc='{"copy@recipient.test"}'; INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','copy@recipient.test','spam_complaint','complaint',CURRENT_TIMESTAMP)`, "follow_up_recipient_blocked"},
 		{"unconfirmed primary", `UPDATE support_conversations SET primary_recipient_state='unconfirmed'`, "follow_up_recipient_blocked"},
 		{"paused", `INSERT INTO support_email_health_changes(id,scope,workspace_id,status,created_at) VALUES ('pause','workspace:ws','ws','paused',CURRENT_TIMESTAMP)`, "follow_up_email_held"},
 		{"restored after scheduling", `INSERT INTO support_email_health_changes(id,scope,workspace_id,status,reset_at,created_at) VALUES ('restore','workspace:ws','ws','active','2026-09-10','2026-09-10')`, "follow_up_email_held"},
@@ -126,7 +126,7 @@ func TestSupportFollowUpRechecksEmailAfterAssessment(t *testing.T) {
 	})
 	t.Run("runtime", func(t *testing.T) {
 		svc, db, run, e, d := setupEmailFollowUp(t, nil)
-		mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','person@example.com','inactive','inactive',CURRENT_TIMESTAMP)`)
+		mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','ws','person@recipient.test','inactive','inactive',CURRENT_TIMESTAMP)`)
 		if _, err := svc.Complete(context.Background(), run, e.ID, d); err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +139,7 @@ func TestSupportFollowUpEmailSequence(t *testing.T) {
 		t.Run(tc, func(t *testing.T) {
 			svc, db, run, e, d := setupEmailFollowUp(t, nil)
 			ctx := context.Background()
-			mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','other','person@example.com','inactive','inactive',CURRENT_TIMESTAMP)`)
+			mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('block','other','person@recipient.test','inactive','inactive',CURRENT_TIMESTAMP)`)
 			for range 2 {
 				if status, err := svc.Complete(ctx, run, e.ID, d); err != nil || status != "waiting" {
 					t.Fatalf("first reminder=%s err=%v", status, err)
@@ -158,13 +158,13 @@ func TestSupportFollowUpEmailSequence(t *testing.T) {
 					t.Fatalf("missing reminder %d: %+v", stage, row)
 				}
 				msg, err := svc.chat.messageRepo.GetByID(ctx, *id)
-				if err != nil || msg.DeliveryMode() != model.SupportDeliveryEmailOnly || explicitDeliveryMetadata(*msg).Audience == "" || explicitDeliveryMetadata(*msg).To != "person@example.com" {
+				if err != nil || msg.DeliveryMode() != model.SupportDeliveryEmailOnly || explicitDeliveryMetadata(*msg).Audience == "" || explicitDeliveryMetadata(*msg).To != "person@recipient.test" {
 					t.Fatalf("unbound reminder %d: %+v err=%v", stage, msg, err)
 				}
 				mustExec(t, db, `UPDATE support_conversations SET last_public_message_id=?`, *id)
 				recordFollowUpEmail(t, db, *id, *at)
 				if stage == 1 && tc == "blocked before final notice" {
-					mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('current','ws','person@example.com','inactive','inactive',CURRENT_TIMESTAMP)`)
+					mustExec(t, db, `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) VALUES ('current','ws','person@recipient.test','inactive','inactive',CURRENT_TIMESTAMP)`)
 				}
 				if stage == 2 && tc == "bounce before closure" {
 					mustExec(t, db, `UPDATE support_email_logs SET status='bounced' WHERE id='log-source'`)
@@ -223,7 +223,7 @@ func TestSupportFollowUpDispatchRechecksQueuedReminder(t *testing.T) {
 		{"cancelled", `UPDATE support_ai_follow_ups SET status='cancelled'`, 0},
 		{"policy disabled", `UPDATE support_widget_installations SET settings=json_set(settings,'$.ai_follow_up_enabled',json('false'))`, 0},
 		{"late bounce", `UPDATE support_email_logs SET status='bounced'`, 0},
-		{"address changed", `UPDATE support_conversations SET customer_email='new@example.com'`, 0},
+		{"address changed", `UPDATE support_conversations SET customer_email='new@recipient.test'`, 0},
 		{"new block", `INSERT INTO support_delivery_events(id,workspace_id,address,kind,reason,occurred_at) SELECT 'block',workspace_id,customer_email,'bounce','hard_bounce',CURRENT_TIMESTAMP FROM support_conversations`, 0},
 		{"fresh reply in same queue", `UPDATE support_conversations SET last_public_message_id='new',last_public_sender_type='user'`, 1},
 	} {

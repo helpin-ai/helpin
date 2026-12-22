@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SupportTranslationSendError } from '@/lib/supportTranslationError';
 import { EmailPauseContext } from '../emailHealth';
+import { Context as DeliveryContext, type DeliveryView } from '../emailDeliveryState';
 import { ReplyComposer } from '../ReplyComposer';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -40,7 +41,11 @@ vi.mock('@/hooks/queries/useWorkspaces', () => ({
 vi.mock('@/hooks/queries/useSupportTranslation', () => ({
  useSupportTranslationOptions: () => ({ data: { available: mocks.translation, languages: { en: 'English', de: 'German' }, conversation: { customer_language: 'de' }, preference: { reading_language: 'en', auto_translate_incoming: true, auto_translate_outgoing: true } } }),
 }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: mocks.empty }) }));
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: () => ({ data: mocks.empty }),
+  useQueryClient: () => ({}),
+  useMutation: () => mocks.mutation,
+}));
 vi.mock('@/stores/dockStore', () => ({ useDockStore: () => null }));
 vi.mock('@/stores/authStore', () => ({ useAuthStore: () => null }));
 vi.mock('@/stores/workspaceStore', () => ({ useWorkspaceStore: () => null }));
@@ -188,6 +193,65 @@ describe('ReplyComposer AI loading state', () => {
     act(() => useSupportInboxStore.setState({ replyMode: 'note' }));
     await act(async () => { button('Add Note').click(); });
     expect(mocks.send.mock.calls[0][0].auto_translate).toBeUndefined();
+  });
+
+  function showDelivery(view: DeliveryView) {
+    act(() => {
+      root.render(
+        <DeliveryContext.Provider value={view}>
+          <TooltipProvider><ReplyComposer workspaceId="ws-1" conversationId="conv-1" emailDeliveryEnabled /></TooltipProvider>
+        </DeliveryContext.Provider>,
+      );
+    });
+  }
+
+  const sample = {
+    address: 'billing@example.com', reason: 'reserved_domain', blocked: true, skipped: true,
+    version: '', bounce_count: 0, admin_only: false, can_unblock: false,
+  };
+
+  it('shows a skipped sample Cc once and sends only the remaining copies', async () => {
+    setup(true);
+    mocks.conversation = {
+      source: 'email', customer_email: 'ben@recipient.test',
+      email_cc: [' Billing@Example.com ', sample.address, 'copy@recipient.test'],
+    };
+    showDelivery({ addresses: { [sample.address]: sample }, audience: 'revision' });
+    const notice = container.querySelector('[data-support-delivery-notice]')!;
+    expect(notice.querySelector('p')?.textContent).toBe('Only emailed to ben@recipient.test · Cc copy@recipient.test');
+    expect(notice.textContent?.match(/Skipped billing@example.com \(sample address\)/g)).toHaveLength(1);
+    expect(notice.textContent).not.toMatch(/Exclude|Undo|Unblock/);
+    expect(button('Send').disabled).toBe(false);
+    await act(async () => button('Send').click());
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ cc_emails: ['copy@recipient.test'], expected_audience: 'revision' }));
+  });
+
+  it('keeps real Cc blocks actionable alongside a skipped sample', async () => {
+    setup(true);
+    const blocked = { ...sample, address: 'failed@recipient.test', reason: 'hard_bounce', skipped: false };
+    mocks.conversation = { source: 'email', customer_email: 'ben@recipient.test', email_cc: [blocked.address, sample.address] };
+    showDelivery({ addresses: { [blocked.address]: blocked, [sample.address]: sample } });
+    expect(button('Send').disabled).toBe(true);
+    expect(container.textContent).toContain('failed@recipient.test is blocked.');
+    act(() => button('Exclude for this reply').click());
+    expect(button('Send').disabled).toBe(false);
+    await act(async () => button('Send').click());
+    expect(mocks.send.mock.calls[0][0].excluded_emails).toEqual([blocked.address]);
+    expect(mocks.send.mock.calls[0][0].cc_emails).toBeUndefined();
+  });
+
+  it.each(['primary', 'merged', 'demo'])('blocks %s sample email but leaves notes available', (kind) => {
+    setup(true);
+    mocks.conversation = {
+      source: 'email', customer_email: kind === 'primary' ? sample.address : 'ben@recipient.test',
+      merge_email_recipients: kind === 'merged' ? [sample.address] : [],
+    };
+    showDelivery({ sample_conversation: kind === 'demo', addresses: { [sample.address]: { ...sample, skipped: false } } });
+    expect(button('Send').disabled).toBe(true);
+    expect(container.textContent).toContain(kind === 'demo' ? 'sample conversations' : 'sample address');
+    expect(container.textContent).not.toMatch(/Skipped|Unblock|Exclude for this reply/);
+    act(() => useSupportInboxStore.setState({ replyMode: 'note' }));
+    expect(button('Add Note').disabled).toBe(false);
   });
 
   it('shows merged email recipients once in the original delivery notice', () => {
