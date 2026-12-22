@@ -92,6 +92,34 @@ function findCommandItem(label: string) {
 }
 
 describe('TaskFilters', () => {
+  const deactivated: AssignableMember = {
+    id: 'former', user_id: 'old-user', display_name: 'Kim Guest', email: '', role: '', status: 'revoked',
+  };
+
+  it('offers owner status filters and requires opting in to former names', () => {
+    const rendered = renderFilters({ assignableMembers: [deactivated] });
+    clickElement(rendered.container.querySelector('button'));
+    clickElement(findCommandItem('Owner'));
+    expect(findCommandItem('Has deactivated owner')).toBeTruthy();
+    expect(findCommandItem('No active owner')).toBeTruthy();
+    expect(findCommandItem('Kim Guest')).toBeUndefined();
+    clickElement(document.querySelector('[role="switch"]'));
+    clickElement(findCommandItem('Kim Guest (Deactivated)'));
+    expect(rendered.onChange).toHaveBeenCalledWith(expect.objectContaining({ owner_member_ids: 'former' }));
+    rendered.cleanup();
+  });
+
+  it('renders a saved former owner and allows deselecting it with the switch off', () => {
+    const rendered = renderFilters({ assignableMembers: [deactivated], externalFilters: { owner_member_ids: 'former' } });
+    const label = 'Kim Guest (Deactivated)';
+    clickElement(Array.from(rendered.container.querySelectorAll('button')).find(button => button.textContent === label));
+    expect(document.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    clickElement(findCommandItem(label));
+    expect(rendered.container.textContent).not.toContain(label);
+    rendered.cleanup();
+  });
+
+
   it('waits for the filter menu before looking up CRM and Support options', () => {
     requests.clear();
     const rendered = renderFilters();

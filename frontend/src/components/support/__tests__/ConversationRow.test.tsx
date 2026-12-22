@@ -259,6 +259,28 @@ describe('ConversationRow', () => {
     cleanup()
   })
 
+  it.each([
+    { sender: 'ai', pending: true },
+    { sender: 'user', pending: false },
+  ] as const)('shows a read handoff with the latest public reply from $sender', ({ sender, pending }) => {
+    useSupportInboxStore.setState({ navFilter: 'inbox' })
+    const { container, cleanup } = renderRow(conversation({
+      system_tags: ['ai_handoff'], unread_count: 0, needs_human_reply: pending,
+      customer_awaiting_response: pending, last_message_sender_type: sender,
+      last_message: pending ? 'I’ll bring in a teammate.' : 'I’ve fixed the issue.',
+    }))
+    try {
+      expect(container.querySelector('[data-conversation-customer-name]')?.classList.contains('font-bold')).toBe(pending)
+      expect(container.querySelector('p')?.classList.contains('font-bold')).toBe(pending)
+      expect(container.textContent?.includes('Needs reply')).toBe(pending)
+      expect(container.textContent).not.toContain('unread')
+      expect(container.querySelector('[aria-label="Customer replied"]')).toBeNull()
+      expect(container.querySelector('[aria-label="AI handed off to team"]')).not.toBeNull()
+    } finally {
+      cleanup()
+    }
+  })
+
   it('renders AI resolved as a compact status icon', () => {
     const { container, cleanup } = renderRow(conversation({
       status: 'resolved',

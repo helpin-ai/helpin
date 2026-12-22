@@ -327,7 +327,7 @@ export function CRMTasksWorkspace({ workspaceId, objectType, objectId, onOpenTas
   const [epics, setEpics] = useState<EpicWithStats[]>([]);
   const [sprints, setSprints] = useState<SprintWithStats[]>([]);
   const { teams } = useAccessibleTeams(workspaceId);
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { directory: assignableMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const { userMemberships } = useWorkspaceTeams(workspaceId);
   const { data: workflows = [] } = useWorkflows(workspaceId);
   const displayInit = useBoardDisplayStore((state) => state.init);

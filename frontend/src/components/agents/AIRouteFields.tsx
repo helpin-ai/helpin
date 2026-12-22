@@ -6,7 +6,7 @@ import { AIConnectionPolicyNotice } from "./AIConnectionPolicyNotice";
 import { AIModelCombobox } from "./AIModelCombobox";
 import { ProviderIcon } from "./ProviderIcon";
 import { AI_MODELS } from "@/generated/aiModels";
-import { connectionStatusInfo, providerControls, providerShortLabel } from "@/lib/aiProviders";
+import { connectionDisplayName, connectionStatusInfo, providerControls, providerShortLabel } from "@/lib/aiProviders";
 import type { AIConnection } from "@/lib/services/aiConnectionService";
 import type { AIProfileRoute } from "@/lib/services/aiProfileService";
 import { Label } from "@/components/ui/label";
@@ -79,20 +79,23 @@ export function AIRouteFields({
           <SelectContent>
             {connections.map((entry) => {
               const reason = unavailableReason(entry);
+              const name = connectionDisplayName(entry);
+              const provider = providerShortLabel(entry.provider);
+              const detail = entry.funding === "managed" ? "Managed" : name === provider ? "" : provider;
               return (
                 <SelectItem
                   key={entry.id}
                   value={entry.id}
-                  textValue={entry.name}
+                  textValue={name}
                   disabled={entry.policy?.allowed === false}
                 >
                   <span className="flex min-w-0 flex-1 items-center gap-2">
                     <ProviderIcon provider={entry.provider} className="h-3.5 w-3.5 shrink-0" />
                     <span className="min-w-0">
-                      <span className="block">{entry.name}</span>
+                      <span className="block truncate">{name}</span>
                       {reason && <span className="block text-xs text-muted-foreground">{reason}</span>}
                     </span>
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{providerShortLabel(entry.provider)}</span>
+                    {detail && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{detail}</span>}
                   </span>
                 </SelectItem>
               );
@@ -102,7 +105,7 @@ export function AIRouteFields({
         {connections.length === 0 && emptyHint && (
           <p className="text-xs text-muted-foreground">{emptyHint}</p>
         )}
-        <AIConnectionPolicyNotice policy={connection?.policy} />
+        <AIConnectionPolicyNotice policy={connection?.policy} inModelChooser />
         {connection?.endpoint && (
           <p className="break-all text-xs text-muted-foreground">
             Endpoint: {connection.endpoint.id} ·{" "}

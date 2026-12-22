@@ -30,11 +30,14 @@ func (s *EmailFallbackService) fireEmailWithOptions(ctx context.Context, convers
 		if msg.CancellableUntil != nil && s.now().Before(*msg.CancellableUntil) {
 			continue
 		}
-		var merged struct {
-			Shared bool `json:"merge_shared"`
+		var routing struct {
+			Shared     bool   `json:"merge_shared"`
+			FollowUpID string `json:"support_follow_up_id"`
 		}
-		_ = json.Unmarshal([]byte(msg.Metadata), &merged)
-		if !msg.ExplicitEmailDelivery() && !merged.Shared {
+		_ = json.Unmarshal([]byte(msg.Metadata), &routing)
+		// Isolate reminders so cancelling an old one cannot discard a fresh
+		// reply in the same queue. Widget copies retain their presence checks.
+		if !msg.ExplicitEmailDelivery() && !routing.Shared && routing.FollowUpID == "" {
 			legacy = append(legacy, msg.ID)
 			continue
 		}
@@ -44,7 +47,7 @@ func (s *EmailFallbackService) fireEmailWithOptions(ctx context.Context, convers
 			}
 		}
 		explicitOpts := opts
-		explicitOpts.explicitEmail = msg.ExplicitEmailDelivery() || merged.Shared
+		explicitOpts.explicitEmail = msg.ExplicitEmailDelivery() || routing.Shared
 		if err := s.fireEmailBatch(ctx, conversationID, []string{msg.ID}, explicitOpts); err != nil && firstErr == nil {
 			firstErr = err
 		}

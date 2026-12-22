@@ -12,7 +12,11 @@ import type { WorkspaceTeam, TeamUserMembership } from '@/lib/types';
 
 vi.mock('@/hooks/queries', () => ({ useOrganizationMembers: () => ({ data: [] }), useWorkspaceMemberPresenceMap: () => ({ data: new Map() }) }));
 vi.mock('@/hooks/queries/useSettings', () => ({ useWorkspaceModuleAccess: () => ({ data: { grants: [{ id: 'grant', module: 'support', subject_type: 'team', subject_id: 'team-1' }] }, isLoading: false, isError: false }) }));
-vi.mock('@/lib/services/workspacesService', () => ({ workspacesService: { removeMember: vi.fn().mockResolvedValue({ data: null, error: null }), listMembers: vi.fn().mockResolvedValue({ data: [
+vi.mock('@/lib/services/workspacesService', () => ({ workspacesService: {
+  listDeactivatedMembers: vi.fn().mockResolvedValue({ data: [], error: null }),
+  memberTaskImpact: vi.fn().mockResolvedValue({ data: { open: 3, sole_active: 2 }, error: null }),
+  offboardMember: vi.fn().mockResolvedValue({ data: null, error: null }),
+  removeMember: vi.fn().mockResolvedValue({ data: null, error: null }), listMembers: vi.fn().mockResolvedValue({ data: [
   { id: 'owner-member', user_id: 'owner', full_name: 'Workspace Owner', email: 'owner@example.com', role: 'owner' },
   { id: 'member-1', user_id: 'ada', full_name: 'Ada Lovelace', email: 'ada@example.com', role: 'member' },
 ], error: null }) } }));
@@ -47,6 +51,36 @@ describe('MembersTab', () => {
     await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')).find(button => button.textContent === 'Remove member')!.click());
     expect(workspacesService.removeMember).toHaveBeenCalledWith('ws-1', 'member-1');
     expect(container.textContent).not.toContain('Ada Lovelace');
+    act(() => root.unmount());
+  });
+
+  it('shows impact and keeps former members separate from open task handoff choices', async () => {
+    useAuthStore.setState({ user: { id: 'owner', full_name: 'Owner', email: 'owner@example.com' } });
+    vi.mocked(workspacesService.listDeactivatedMembers).mockResolvedValueOnce({ data: [
+      { id: 'old', user_id: 'old-user', display_name: 'Kim Guest', email: '', role: '', status: 'revoked' },
+    ], error: null });
+    const client = new QueryClient();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<QueryClientProvider client={client}><TooltipProvider>
+      <MembersTab workspaceId="ws-1" editable canEditTasks teams={[]} userMemberships={[]} />
+    </TooltipProvider></QueryClientProvider>));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(container.querySelector('[aria-label="Deactivated members"]')?.textContent).toContain('Kim Guest');
+    expect(container.querySelector('[aria-label="Remove Kim Guest"]')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Remove Ada Lovelace"]')!.click());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain('3 open tasks');
+    expect(dialog.textContent).toContain('2 with no other active owner');
+    expect(dialog.querySelector<HTMLInputElement>('[value="keep"]')?.checked).toBe(true);
+    const confirm = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === 'Remove member')!;
+    act(() => dialog.querySelector<HTMLInputElement>('[value="reassign"]')!.click());
+    expect(confirm.disabled).toBe(true);
+    act(() => dialog.querySelector<HTMLInputElement>('[value="remove"]')!.click());
+    await act(async () => confirm.click());
+    expect(workspacesService.offboardMember).toHaveBeenCalledWith('ws-1', 'member-1', { action: 'remove' });
     act(() => root.unmount());
   });
 

@@ -31,7 +31,9 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/components/pm/my-work/AISuggestions', () => ({ AISuggestions: () => <div>Meeting follow-up suggestions</div> }))
 
-vi.mock('@/hooks/queries/useWorkspaces', () => ({ useWorkspaceMembers: () => ({data: [{id:'sara',full_name:'Sara Khan',email:'sara@example.com'}]}) }))
+vi.mock('@/hooks/useAssignableWorkspaceMembers', () => ({ useAssignableWorkspaceMembers: () => ({
+  directory: [{id:'sara',display_name:'Sara Khan',email:'sara@example.com',status:'revoked'}],
+}) }))
 
 vi.mock('@/hooks/useTitle', () => ({
   useTitle: vi.fn(),
@@ -348,7 +350,7 @@ describe('MyWorkPage', () => {
     vi.mocked(pmTaskService.list).mockResolvedValue(taskListResponse([{...task,owner_member_ids:['sara']}]))
     const {container,root}=await renderPage()
     await act(async()=>{Array.from(container.querySelectorAll('[role="tab"]')).find(node=>node.textContent==='Requested by me')?.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))})
-    expect(container.textContent).toContain('Sara Khan')
+    expect(container.textContent).toContain('Sara Khan (Deactivated)')
     await act(async()=>{
       const input=container.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'Sara')

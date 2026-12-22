@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
@@ -13,6 +12,8 @@ import (
 
 type slackShortcutJob struct {
 	Command, Requester string
+	FileDraft          string             `json:",omitempty"`
+	ThreadAction       *slackThreadAction `json:",omitempty"`
 	Message            slack.Message
 	Inbox              *inboxCreateInteraction `json:",omitempty"`
 }
@@ -58,7 +59,7 @@ func (s *SlackService) acceptShortcut(ctx context.Context, v SlackAction) (any, 
 	}
 	subject := model.SupportChannelSubjectKey(a.ID, m.User)
 	job := model.SupportInboundJob{ID: inboundStableID("slack_shortcut:" + v.Trigger + ":" + v.Callback), Kind: "slack_shortcut", WorkspaceID: &a.WorkspaceID, ChannelAccountID: &a.ID, SubjectKey: &subject, Payload: string(payload), Status: "pending", AvailableAt: s.channels.now()}
-	return map[string]any{}, s.channels.jobs.Create(ctx, &job)
+	return map[string]any{}, s.channels.enqueueJob(ctx, &job)
 }
 
 func (s *SlackService) shortcutJob(ctx context.Context, job *model.SupportInboundJob) error {
@@ -85,6 +86,12 @@ func (s *SlackService) shortcutJob(ctx context.Context, job *model.SupportInboun
 	m.Channel, m.CurrentChannelID = route.ChannelID, route.CurrentChannelID
 	request := m
 	request.User = payload.Requester
+	if payload.Command == "attach_task_files" {
+		return s.applyFileAttachment(ctx, a, token, route, request, payload.FileDraft)
+	}
+	if payload.ThreadAction != nil {
+		return s.applyThreadAction(ctx, a, token, request, *payload.ThreadAction)
+	}
 	if route.Purpose == "inbox" {
 		return s.private(ctx, token, request, "The channel settings changed. Choose the shortcut again.")
 	}
@@ -154,13 +161,25 @@ func (s *SlackService) linkView(ctx context.Context, a *model.SupportChannelAcco
 	if err != nil {
 		return nil, err
 	}
-	view := map[string]any{"type": "modal", "callback_id": "helpin_link_task", "private_metadata": string(meta), "title": slackText("Link task"), "submit": slackText("Link"), "close": slackText("Cancel"), "blocks": []any{inputBlock("key", "Task key", "", false)}}
+	allowSync := route.AllowsTaskThreads()
+	if allowSync {
+		support, err := s.repo.SupportThreadOrigin(ctx, a, route.ChannelID+":"+m.Root())
+		if err != nil {
+			return nil, err
+		}
+		allowSync = support == nil
+	}
+	view := threadLinkView(string(meta), inputBlock("key", "Task title, key or Helpin link", "", false), allowSync, "")
 	return map[string]any{}, s.api.Call(ctx, token, "views.open", map[string]any{"trigger_id": v.Trigger, "view": view}, nil)
 }
 
 func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, error) {
 	invalid := func(message string) (any, error) {
-		return map[string]any{"response_action": "errors", "errors": map[string]string{"key": message}}, nil
+		field := "key"
+		if _, ok := v.View.State.Values["match"]; ok {
+			field = "match"
+		}
+		return map[string]any{"response_action": "errors", "errors": map[string]string{field: message}}, nil
 	}
 	var thread model.SlackThread
 	if err := json.Unmarshal([]byte(v.View.Metadata), &thread); err != nil {
@@ -188,33 +207,49 @@ func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, erro
 	if !pm {
 		return invalid("Project management is unavailable.")
 	}
-	key := strings.TrimSpace(v.View.State.Values["key"]["value"].Value)
-	match := slackTaskKey.FindStringSubmatch(key)
-	if len(match) != 3 || match[0] != key || !strings.EqualFold(match[1], s.tasks.GetWorkspaceKey(ctx, a.WorkspaceID)) {
-		return invalid("Enter a task key from this workspace.")
-	}
-	id, err := strconv.Atoi(match[2])
-	if err != nil {
-		return invalid("Enter a valid task key.")
-	}
-	task, err := s.tasks.GetByDisplayID(ctx, a.WorkspaceID, id)
-	if err != nil || task == nil {
-		return invalid("This task is unavailable.")
-	}
 	route, err := s.repo.EffectiveRoute(ctx, a.ID, thread.Channel)
 	if err != nil {
 		return nil, err
 	}
-	if route == nil {
+	if route == nil || route.Purpose == "inbox" {
 		return invalid("This channel is no longer connected.")
 	}
 	c, err := s.repo.SupportThread(ctx, a, thread.Channel+":"+thread.Root)
 	if err != nil {
 		return nil, err
 	}
+	allowSync := c == nil && route.AllowsTaskThreads()
+	mode := v.View.State.Values["mode"]["value"].Selected.Value
+	if !allowSync && mode != "" && mode != model.SlackLinked {
+		return invalid("This thread is reserved for Support. Choose another thread to sync task replies.")
+	}
+	task, next, err := s.resolveLinkSelection(ctx, a, v, allowSync)
+	if err != nil || next != nil {
+		return next, err
+	}
+	if task == nil {
+		return invalid("No accessible tasks matched. Try a different title, key or Helpin link.")
+	}
 	token, err := s.channels.decryptToken(a)
 	if err != nil {
 		return nil, err
+	}
+	if allowSync {
+		d, err := s.repo.Discussion(ctx, a.ID, thread.Channel, thread.Root)
+		if err != nil {
+			return nil, err
+		}
+		if d.TaskID != "" && d.TaskID != task.Task.ID {
+			return invalid("This thread is already linked to a different task.")
+		}
+		if mode == "" {
+			mode = model.SlackLinked
+		}
+		mode, err = s.setThreadMode(ctx, a, token, thread, task, threadSettings{user: v.User.ID, link: d.LinkID, mode: mode})
+		if err != nil {
+			return invalid(threadFailure(err))
+		}
+		return s.taskReviewReceipt(ctx, a.WorkspaceID, task.Task.ID, task.Task.TaskKey, threadReceipt(mode)), nil
 	}
 	ctx = model.WithSlackSource(ctx, s.sourceURL(ctx, token, route.CurrentChannelID, thread.Root))
 	if c == nil {
@@ -226,7 +261,7 @@ func (s *SlackService) submitLink(ctx context.Context, v SlackAction) (any, erro
 			return invalid("This thread is already linked to a different task.")
 		}
 		if current == "" {
-			if err := s.repo.LinkTask(ctx, a.ID, thread.Channel, thread.Root, task.Task.ID, actor.UserID); err != nil {
+			if err := s.repo.LinkTask(ctx, thread, task.Task.ID, actor.UserID); err != nil {
 				return nil, err
 			}
 		}

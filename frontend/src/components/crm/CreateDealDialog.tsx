@@ -6,10 +6,11 @@ import { DealStageSelect } from './DealStageSelect';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { QuietPrimaryAction, QuietTextAction, QuietUnderlineInput, quietUnderlineControlClassName } from '@/components/design-system/quiet';
+import { QuietTextAction, QuietUnderlineInput, quietUnderlineControlClassName } from '@/components/design-system/quiet';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useCreateDeal, usePipelines } from '@/hooks/queries';
@@ -139,7 +140,9 @@ function CreateDealForm({ onOpenChange, companyContext, contactContext, initialP
   };
   return <Dialog open onOpenChange={next => { if (!createDeal.isPending) onOpenChange(next); }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
-      <DialogHeader className="border-b border-quiet-divider-strong pb-3"><DialogTitle className="text-[20px] font-semibold tracking-[-0.018em]">Create deal</DialogTitle></DialogHeader>
+      <DialogHeader>
+        <DialogTitle creation>Create deal</DialogTitle>
+      </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-4">
         <fieldset disabled={createDeal.isPending} className="min-w-0 space-y-4">
           <Field label="Company">{company ? <div className="flex items-center gap-2 border-b border-quiet-field py-2 text-sm"><span className="min-w-0 flex-1 truncate">{company.name}</span><QuietTextAction type="button" disabled={entityDraft || resolving || !!pendingPerson} onClick={() => selectCompany(null)}>Change</QuietTextAction></div> : <DealEntityPicker workspaceId={wsId} kind="company" onDraftChange={setEntityDraft} onSelect={selectCompany} disabled={entityDraft || resolving || !!pendingPerson} />}</Field>
@@ -164,7 +167,14 @@ function CreateDealForm({ onOpenChange, companyContext, contactContext, initialP
             <Field label="Expected close date" id="closeDate"><QuietUnderlineInput id="closeDate" type="date" value={closeDate} onChange={e => setCloseDate(e.target.value)} /></Field>
           </div>
         </fieldset>
-        <DialogFooter className="border-t border-quiet-divider-strong pt-3"><QuietTextAction type="button" disabled={createDeal.isPending} onClick={() => onOpenChange(false)}>Cancel</QuietTextAction><QuietPrimaryAction type="submit" disabled={createDeal.isPending || entityDraft || resolving || !!pendingPerson || !name.trim() || (!company && !people.length) || !effective.pipelineId || !effective.stageId}>{createDeal.isPending ? 'Creating…' : 'Create deal'}</QuietPrimaryAction></DialogFooter>
+        <FormActions
+          type="submit"
+          pending={createDeal.isPending}
+          disabled={entityDraft || resolving || !!pendingPerson || !name.trim() || (!company && !people.length) || !effective.pipelineId || !effective.stageId}
+          onCancel={() => onOpenChange(false)}
+        >
+          Create deal
+        </FormActions>
       </form>
     </DialogContent>
   </Dialog>;

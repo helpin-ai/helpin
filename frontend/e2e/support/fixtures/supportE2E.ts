@@ -382,6 +382,10 @@ export async function installSupportAppMocks(page: Page, options: MockOptions = 
     if (method === 'GET' && ['/api/automation/agents', '/api/docs/spaces', '/api/docs/collections', '/api/automation/runs'].includes(path)) {
       return fulfillJSON(route, [])
     }
+    if (method === 'GET' && path === '/api/support/improvements/rebuild') {
+      if (url.searchParams.get('section') === 'sources') return fulfillJSON(route, [])
+      return fulfillJSON(route, { run: null, items: [], total: 0 })
+    }
     if (method === 'GET' && path === '/api/support/coverage/summary') {
       return fulfillJSON(route, { new_gaps_this_week: 0, top_recurring_gaps: 0, gaps_fixed_this_week: 0, total_open_gaps: 0, total_evidence_count: 0, handoffs_after_fixes: 0 })
     }

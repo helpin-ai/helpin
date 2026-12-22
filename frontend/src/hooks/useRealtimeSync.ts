@@ -52,7 +52,7 @@ const TYPING_TIMEOUT_MS = 10_000
 const AI_THINKING_TIMEOUT_MS = 3 * 60_000
 const DOC_EDITING_TIMEOUT_MS = 20_000
 const AGENT_RUN_PAUSE_REASONS = new Set(['none', 'human_input', 'human_approval', 'authentication', 'awaiting_user_message'])
-const SUPPORT_CONVERSATION_STATUSES = new Set(['open', 'waiting_on_customer', 'resolved', 'spam'])
+const SUPPORT_CONVERSATION_STATUSES = new Set(['open', 'waiting_on_customer', 'waiting_on_team', 'resolved', 'spam'])
 
 function supportConversationStatusPatchFromEvent(event: WSEvent): SupportConversationStatusPatch | null {
   const status = event.data?.status
@@ -74,6 +74,7 @@ function supportConversationStatusPatchFromEvent(event: WSEvent): SupportConvers
     conversationId: event.entity_id,
     oldStatus,
     status: status as ConversationStatus,
+    waitingSince: typeof event.data?.waiting_since === 'string' ? event.data.waiting_since : undefined,
     flowState,
     updatedAt,
     mailboxId,
@@ -372,7 +373,12 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
     }
 
     // Invalidate TanStack Query cache for the affected entity
-    if (event.entity === 'task') {
+    if (event.entity === 'workspace_member') {
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.members(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.assignableMembers(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: ['pm', workspaceId] })
+      scheduleRefresh()
+    } else if (event.entity === 'task') {
       queryClient.invalidateQueries({ queryKey: queryKeys.pm.task(workspaceId, event.entity_id) })
       queryClient.invalidateQueries({ queryKey: ['pm', workspaceId, 'tasks'] })
       queryClient.invalidateQueries({ queryKey: queryKeys.pm.sprintPlanning(workspaceId) })
@@ -776,6 +782,7 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
           (current) => moveConversationToTopForMessageActivity(current, {
             conversationId: parentId,
             messageId: event.entity_id,
+            isAIHandoff: event.actor_id === 'ai:escalation',
             timestamp: typeof event.data?.created_at === 'string' ? event.data.created_at : event.sent_at ?? new Date().toISOString(),
             message: event.data,
           }),

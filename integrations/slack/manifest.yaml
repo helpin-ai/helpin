@@ -41,6 +41,8 @@ oauth_config:
   redirect_urls:
     - https://app.helpin.ai/oauth/slack/callback
   scopes:
+    user:
+      - chat:write
     bot:
       - assistant:write
       - im:history
@@ -68,6 +70,7 @@ settings:
       - message.groups
       - channel_id_changed
       - app_uninstalled
+      - tokens_revoked
   interactivity:
     is_enabled: true
     request_url: https://api.helpin.ai/api/slack/actions

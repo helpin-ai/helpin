@@ -250,9 +250,7 @@ export function SupportRailNav({
                             className={`${trailingMenuButtonClassName} ${
                               isMenuOpen
                                 ? 'opacity-100'
-                                : (mailbox.needs_human_reply_count ?? 0) > 0
-                                  ? 'opacity-0 group-hover/mailbox:opacity-100'
-                                  : 'opacity-0 group-hover/mailbox:opacity-100'
+                                : 'opacity-0 group-hover/mailbox:opacity-100'
                             }`}
                           >
                             <MoreVerticalIcon className="h-3.5 w-3.5" />

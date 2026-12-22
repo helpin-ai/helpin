@@ -74,7 +74,7 @@ describe('ReplyComposer AI loading state', () => {
     act(() => { root.render(<EmailPauseContext.Provider value={paused}><TooltipProvider><ReplyComposer workspaceId="ws-1" conversationId="conv-1" emailDeliveryEnabled={emailDeliveryEnabled} /></TooltipProvider></EmailPauseContext.Provider>); });
   }
   function button(label: string) {
-    const found = [...container.querySelectorAll('button')].find((element) => element.textContent === label);
+    const found = [...container.querySelectorAll('button')].find((element) => element.getAttribute('aria-label') === label || element.textContent === label);
     if (!found) throw new Error(`Missing ${label} button`);
     return found;
   }

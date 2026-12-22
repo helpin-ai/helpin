@@ -33,7 +33,7 @@ type APIError struct {
 
 func (e *APIError) Error() string { return fmt.Sprintf("Slack request failed (%s)", e.Code) }
 
-// Call invokes a JSON Web API method with a bot token.
+// Call invokes a JSON Web API method with a Slack access token.
 func (c *Client) Call(ctx context.Context, token, method string, input, output any) error {
 	body, err := json.Marshal(input)
 	if err != nil {
@@ -81,16 +81,35 @@ func (c *Client) do(req *http.Request, out any) error {
 	return nil
 }
 
+// UserGrant is the personally approved part of a Slack OAuth response.
+type UserGrant struct {
+	ID        string `json:"id"`
+	Token     string `json:"access_token"`
+	TokenType string `json:"token_type"`
+	Scope     string `json:"scope"`
+	ExpiresIn int64  `json:"expires_in"`
+}
+
 // Installation contains values returned by the OAuth code exchange.
 type Installation struct {
 	Token     string                    `json:"access_token"`
 	BotUserID string                    `json:"bot_user_id"`
 	Team      struct{ ID, Name string } `json:"team"`
-	User      struct{ ID string }       `json:"authed_user"`
+	User      UserGrant                 `json:"authed_user"`
 }
 
 // Exchange uses Slack's single-use authorization code to acquire a bot installation.
 func (c *Client) Exchange(ctx context.Context, clientID, secret, redirect, code string) (Installation, error) {
+	out, err := c.ExchangeUser(ctx, clientID, secret, redirect, code)
+	if err == nil && (out.Token == "" || out.BotUserID == "") {
+		err = errors.New("Slack returned an incomplete installation")
+	}
+	return out, err
+}
+
+// ExchangeUser supports OAuth v2 responses without a new bot installation.
+// Only authed_user.access_token may be used for a personal post.
+func (c *Client) ExchangeUser(ctx context.Context, clientID, secret, redirect, code string) (Installation, error) {
 	v := url.Values{"redirect_uri": {redirect}, "code": {code}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"oauth.v2.access", bytes.NewBufferString(v.Encode()))
 	var out Installation
@@ -99,7 +118,7 @@ func (c *Client) Exchange(ctx context.Context, clientID, secret, redirect, code 
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(clientID, secret)
-	if err = c.do(req, &out); err == nil && (out.Token == "" || out.Team.ID == "" || out.BotUserID == "") {
+	if err = c.do(req, &out); err == nil && out.Team.ID == "" {
 		err = errors.New("Slack returned an incomplete installation")
 	}
 	return out, err

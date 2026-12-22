@@ -142,12 +142,18 @@ func TestMCPTaskStateChangeAttribution(t *testing.T) {
 	}
 }
 
+func TestMCPCreateTaskWithoutRunContext(t *testing.T) {
+	env := newPMCommandTestEnvWithTeams(t, createTeamA, createTeamB)
+	if _, err := executeMCPCommandTool(t, env.service, env.workspaceID, env.actorID, "create_task", `{"name":"From MCP","team_id":"`+createTeamA+`"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMCPPMCommandToolsWithoutRunContext(t *testing.T) {
 	tests := []struct {
 		tool      string
 		arguments string
 	}{
-		{"create_task", `{"name":"From MCP","team_id":"team-a"}`},
 		{"update_task_state", `{"task_id":"task-a","state_id":"state-a"}`},
 		{"set_task_dependencies", `{"dependencies":[{"source_task_id":"task-a","target_task_id":"task-a2"}]}`},
 		{"add_task_comment", `{"task_id":"task-a","content":"Hi"}`},

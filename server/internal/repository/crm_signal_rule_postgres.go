@@ -224,7 +224,7 @@ func (r *CRMSignalRepository) urgentIssueOpenDealCandidates(ctx context.Context,
 		JOIN crm_deals d ON d.workspace_id = c.workspace_id
 		JOIN crm_pipeline_stages ps ON ps.id = d.stage_id AND ps.stage_type = 'open'
 		WHERE c.crm_company_id IS NOT NULL AND c.priority IN ('urgent', 'high')
-			AND c.status IN ('open', 'waiting_on_customer') AND EXISTS (
+			AND c.status IN ('open', 'waiting_on_customer', 'waiting_on_team') AND EXISTS (
 				SELECT 1 FROM crm_associations a WHERE a.workspace_id = c.workspace_id AND (
 					(a.from_object_type = 'deal' AND a.from_object_id = d.id AND a.to_object_type = 'company' AND a.to_object_id = c.crm_company_id)
 					OR (a.to_object_type = 'deal' AND a.to_object_id = d.id AND a.from_object_type = 'company' AND a.from_object_id = c.crm_company_id)

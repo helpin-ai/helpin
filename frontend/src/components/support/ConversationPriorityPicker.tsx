@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts'
+import { SupportShortcutTooltip } from './SupportShortcutTooltip'
+import { onSupportShortcut } from '@/lib/supportShortcuts'
 import { PriorityIcon } from '@/lib/pmConstants'
 import type { ConversationPriority } from '@/lib/pmTypes'
 
@@ -34,9 +35,11 @@ export function ConversationPriorityPicker({
 
   return (
     <Select open={open} onOpenChange={setOpen} value={value} onValueChange={(next) => onChange(next as ConversationPriority)} disabled={disabled}>
-      <SelectTrigger ref={triggerRef} aria-label="Priority" title={shortcutConversationId ? `Priority (${supportShortcutLabel('priority')})` : undefined} className="h-7 w-auto min-w-[110px] gap-1.5 border-none px-1.5 text-xs font-medium shadow-none hover:bg-quiet-hover">
-        <SelectValue />
-      </SelectTrigger>
+      <SupportShortcutTooltip label="Priority" action={shortcutConversationId && !disabled ? 'priority' : undefined} menuOpen={open}>
+        <SelectTrigger ref={triggerRef} aria-label="Priority" className="h-7 w-auto min-w-[110px] gap-1.5 border-none px-1.5 text-xs font-medium shadow-none hover:bg-quiet-hover">
+          <SelectValue />
+        </SelectTrigger>
+      </SupportShortcutTooltip>
       <SelectContent align="end">
         {CONVERSATION_PRIORITY_OPTIONS.map((option) => (
           <SelectItem key={option.value} value={option.value}>

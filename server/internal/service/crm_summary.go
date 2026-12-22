@@ -1108,7 +1108,7 @@ func prioritizeCompanySupport(rows []model.SupportConversation, limit int) []mod
 	result := make([]model.SupportConversation, 0, min(limit, len(rows)))
 	for _, wantActive := range []bool{true, false} {
 		for _, row := range rows {
-			isActive := row.Status == model.SupportConversationStatusOpen || row.Status == model.SupportConversationStatusWaitingOnCustomer
+			isActive := row.Status == model.SupportConversationStatusOpen || model.IsSupportWaitingStatus(row.Status)
 			if isActive == wantActive {
 				result = append(result, row)
 				if len(result) == limit {

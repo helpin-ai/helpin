@@ -22,6 +22,7 @@ const maxSupportFileSize = 100 * 1024 * 1024 // 100 MiB, displayed as 100 MB.
 type SupportAttachmentService struct {
 	attachmentRepo *repository.SupportAttachmentRepository
 	s3Client       *storage.S3Client
+	emailLinks     *supportEmailAttachmentLinks
 }
 
 // NewSupportAttachmentService creates a new SupportAttachmentService.

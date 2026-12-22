@@ -27,6 +27,7 @@ import {
   Tick01Icon,
 } from '@/lib/icons';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import {
   QuietDropdownOptions,
@@ -45,6 +46,7 @@ export interface PMFilterOption {
   label: string;
   icon?: ReactNode;
   labelClassName?: string;
+  deactivated?: boolean;
 }
 
 export interface PMFilterDefinition<K extends string> {
@@ -54,6 +56,7 @@ export interface PMFilterDefinition<K extends string> {
   singleSelect?: boolean;
   searchableValues?: boolean;
   contentClassName?: string;
+  missingLabel?: string;
   /**
    * options (default) picks values from a list; number compares against a
    * typed number with the operators in PM_FILTER_NUMBER_OPERATORS.
@@ -123,6 +126,55 @@ const NUMBER_OPERATOR_NAMES: Record<PMFilterNumberOperator, string> = {
   is_empty: 'is empty',
 };
 
+function FilterOptions<K extends string>({ definition, selected, onToggle, header }: {
+  definition: PMFilterDefinition<K>;
+  selected: string[];
+  onToggle: (value: string) => void;
+  header?: ReactNode;
+}) {
+  const [showDeactivated, setShowDeactivated] = useState(false);
+  return (
+    <QuietDropdownOptions
+      header={header}
+      footer={definition.options.some(option => option.deactivated) && (
+        <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-border/60 px-3 py-2.5 text-ui text-muted-foreground">
+          Show deactivated members
+          <Switch size="sm" onKeyDown={event => event.stopPropagation()} checked={showDeactivated} onCheckedChange={setShowDeactivated} />
+        </label>
+      )}
+      searchPlaceholder={`Search ${definition.label.toLowerCase()}...`}
+    >
+      <QuietDropdownEmpty>No results.</QuietDropdownEmpty>
+      <QuietDropdownGroup>
+        {definition.options.map((option) => {
+          const isSelected = selected.includes(option.value);
+          if (option.deactivated && !showDeactivated && !isSelected) return null;
+          return (
+            <QuietDropdownItem
+              key={option.value}
+              value={option.value}
+              keywords={[option.label]}
+              onSelect={() => onToggle(option.value)}
+            >
+              <div
+                className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'}`}
+              >
+                {isSelected ? <Tick01Icon className="h-3 w-3" /> : null}
+              </div>
+              {option.icon ? (
+                <span className="mr-1.5 shrink-0">{option.icon}</span>
+              ) : null}
+              <span className={cn("min-w-0 flex-1 truncate", option.deactivated && 'text-muted-foreground', option.labelClassName)}>
+                {option.label}
+              </span>
+            </QuietDropdownItem>
+          );
+        })}
+      </QuietDropdownGroup>
+    </QuietDropdownOptions>
+  );
+}
+
 function PMFilterValueSelect<K extends string>({
   definition,
   selected,
@@ -136,7 +188,7 @@ function PMFilterValueSelect<K extends string>({
   const selectedLabels = selected.map(
     (value) =>
       definition.options.find((option) => option.value === value)?.label ??
-      value,
+      definition.missingLabel ?? value,
   );
 
   return (
@@ -157,36 +209,7 @@ function PMFilterValueSelect<K extends string>({
         className={cn(definition.searchableValues ? 'w-80' : 'w-52', 'p-0', definition.contentClassName)}
         align="start"
       >
-        <QuietDropdownOptions
-          searchPlaceholder={`Search ${definition.label.toLowerCase()}...`}
-        >
-          <QuietDropdownEmpty>No results.</QuietDropdownEmpty>
-          <QuietDropdownGroup>
-            {definition.options.map((option) => {
-              const isSelected = selected.includes(option.value);
-              return (
-                <QuietDropdownItem
-                  key={option.value}
-                  value={option.value}
-                  keywords={[option.label]}
-                  onSelect={() => onToggle(option.value)}
-                >
-                  <div
-                    className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'}`}
-                  >
-                    {isSelected ? <Tick01Icon className="h-3 w-3" /> : null}
-                  </div>
-                  {option.icon ? (
-                    <span className="mr-1.5 shrink-0">{option.icon}</span>
-                  ) : null}
-                  <span className={cn("min-w-0 flex-1 truncate", option.labelClassName)}>
-                    {option.label}
-                  </span>
-                </QuietDropdownItem>
-              );
-            })}
-          </QuietDropdownGroup>
-        </QuietDropdownOptions>
+        <FilterOptions definition={definition} selected={selected} onToggle={onToggle} />
       </PopoverContent>
     </Popover>
   );
@@ -324,9 +347,14 @@ export function PMFilterTrigger<K extends string>({
         align="start"
       >
         {selectedDefinition ? (
-          <QuietDropdownOptions
+          <FilterOptions
             key={selectedDefinition.key}
-            searchPlaceholder={`Search ${selectedDefinition.label.toLowerCase()}...`}
+            definition={selectedDefinition}
+            selected={values[selectedDefinition.key] ?? []}
+            onToggle={value => {
+              onToggle(selectedDefinition.key, value);
+              if (selectedDefinition.singleSelect) handleOpenChange(false);
+            }}
             header={
               <div className="flex items-center gap-1 border-b border-border/70 px-1.5 py-1">
                 <Button
@@ -344,41 +372,7 @@ export function PMFilterTrigger<K extends string>({
                 </span>
               </div>
             }
-          >
-            <QuietDropdownEmpty>No results.</QuietDropdownEmpty>
-            <QuietDropdownGroup>
-              {selectedDefinition.options.map((option) => {
-                const isSelected =
-                  values[selectedDefinition.key]?.includes(option.value) ??
-                  false;
-                return (
-                  <QuietDropdownItem
-                    key={option.value}
-                    value={option.value}
-                    keywords={[option.label]}
-                    onSelect={() => {
-                      onToggle(selectedDefinition.key, option.value);
-                      if (selectedDefinition.singleSelect) {
-                        handleOpenChange(false);
-                      }
-                    }}
-                  >
-                    <div
-                      className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'}`}
-                    >
-                      {isSelected ? <Tick01Icon className="h-3 w-3" /> : null}
-                    </div>
-                    {option.icon ? (
-                      <span className="mr-1.5 shrink-0">{option.icon}</span>
-                    ) : null}
-                    <span className={cn("min-w-0 flex-1 truncate", option.labelClassName)}>
-                      {option.label}
-                    </span>
-                  </QuietDropdownItem>
-                );
-              })}
-            </QuietDropdownGroup>
-          </QuietDropdownOptions>
+          />
         ) : (
           <QuietDropdownOptions key="fields" searchPlaceholder="Filter by...">
             {loadingOptions

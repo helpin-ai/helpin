@@ -61,6 +61,7 @@ const crmAssociationTypes: CRMObjectType[] = ['contact', 'company', 'deal'];
 const supportStatusDotClass: Record<ConversationStatus, string> = {
   open: 'bg-blue-500',
   waiting_on_customer: 'bg-purple-500',
+  waiting_on_team: 'bg-indigo-500',
   resolved: 'bg-green-500',
   spam: 'bg-red-500',
 };

@@ -153,14 +153,16 @@ func TestQueryParametersAreTyped(t *testing.T) {
 func TestSupportConversationQueryForwardsInboxFilter(t *testing.T) {
 	backend := &fakeBackend{}
 	handler := newTestHandler(t, backend, nil)
-	rec := do(handler, http.MethodGet, "/support/conversations?inbox_id=billing&needs_human_reply=false&priority=urgent&tag_ids=vip&tag_ids=refund&status=open&search=refund&offset=2", "", nil)
+	rec := do(handler, http.MethodGet, "/support/conversations?filter=waiting&inbox_id=billing&needs_human_reply=false&priority=urgent&tag_ids=vip&tag_ids=refund&status=waiting_on_team&search=refund&offset=2", "", nil)
 	if rec.Code != http.StatusOK || backend.tool != "list_support_conversations" {
 		t.Fatalf("status %d tool %s body %s", rec.Code, backend.tool, rec.Body)
 	}
 	if !reflect.DeepEqual(backend.args["tag_ids"], []any{"vip", "refund"}) || backend.args["priority"] != "urgent" {
 		t.Fatalf("priority and tags = %#v", backend.args)
 	}
-	if backend.args["inbox_id"] != "billing" || backend.args["needs_human_reply"] != false || backend.args["status"] != "open" || backend.args["search"] != "refund" || backend.args["offset"] != float64(2) {
+	if backend.args["filter"] != "waiting" || backend.args["status"] != "waiting_on_team" ||
+		backend.args["inbox_id"] != "billing" || backend.args["needs_human_reply"] != false ||
+		backend.args["search"] != "refund" || backend.args["offset"] != float64(2) {
 		t.Fatalf("args = %#v", backend.args)
 	}
 }
@@ -384,6 +386,51 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 	}
 	if rec := do(handler, http.MethodDelete, "/tasks", "", nil); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("method status %d", rec.Code)
+	}
+}
+
+func TestHelpCenterRedirectRoutes(t *testing.T) {
+	backend := &fakeBackend{}
+	handler := newTestHandler(t, backend, nil)
+	const path = "/help-center/redirects"
+	rec := do(handler, http.MethodGet, path+"?source=helpscout&search=guide&page=2&per_page=5", "", nil)
+	if rec.Code != http.StatusOK || backend.tool != "list_help_center_redirects" ||
+		backend.args["source"] != "helpscout" || backend.args["search"] != "guide" ||
+		backend.args["page"] != float64(2) || backend.args["per_page"] != float64(5) {
+		t.Fatalf("list: %d %s %#v", rec.Code, backend.tool, backend.args)
+	}
+	rec = do(handler, http.MethodPost, path,
+		`{"source_path":"/old","target_collection_slug":"docs"}`,
+		map[string]string{"User-Agent": "helpin-cli/1.0", "Idempotency-Key": "redirect-1"})
+	if rec.Code != http.StatusCreated || backend.tool != "create_help_center_redirect" ||
+		backend.args["source_path"] != "/old" || backend.args["target_collection_slug"] != "docs" ||
+		backend.args["idempotency_key"] != "redirect-1" || backend.requestSource.RequestClient != "CLI" ||
+		backend.requestSource.AccessRoute != model.MCPRouteREST {
+		t.Fatalf("create: %d %s %#v %#v", rec.Code, backend.tool, backend.args, backend.requestSource)
+	}
+}
+
+func TestHelpCenterRedirectMigrationRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, body, name string
+		write                    bool
+	}{
+		{"GET", "/targets?search=docs", "", "list_help_center_redirect_targets", false},
+		{"PATCH", "/rule", `{"target_article_public_id":"deadbeef"}`, "update_help_center_redirect", true},
+		{"POST", "/preview", `{"csv":"source_path,target_path\n/a,/c/b"}`, "preview_help_center_redirect_import", false},
+		{"POST", "/imports", `{"csv":"source_path,target_path\n/a,/c/b","token":"preview","selected_rows":[1]}`, "apply_help_center_redirect_import", true},
+		{"GET", "/imports", "", "list_help_center_redirect_imports", false},
+		{"GET", "/imports/batch", "", "get_help_center_redirect_backup", false},
+		{"POST", "/imports/batch/restore", "", "restore_help_center_redirect_import", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := &fakeBackend{}
+			rec := do(newTestHandler(t, backend, nil), tc.method, "/help-center/redirects"+tc.path, tc.body, nil)
+			_, hasKey := backend.args["idempotency_key"]
+			if rec.Code < 200 || rec.Code >= 300 || backend.tool != tc.name || hasKey != tc.write {
+				t.Fatalf("%d %s %#v", rec.Code, backend.tool, backend.args)
+			}
+		})
 	}
 }
 

@@ -58,7 +58,7 @@ type SupportSLAPolicy struct {
 	// configured; otherwise targets run on calendar time.
 	BusinessHours bool `json:"business_hours" gorm:"not null;default:false"`
 	// PauseWhileWaiting stops the resolution clock while the conversation is
-	// waiting on the customer or snoozed.
+	// explicitly waiting on the customer after a teammate reply.
 	PauseWhileWaiting bool `json:"pause_while_waiting" gorm:"not null"`
 	// WarnBeforeMinutes warns this many minutes before a target is due; nil
 	// turns warnings off. It must be shorter than every target.

@@ -120,7 +120,7 @@ func (s *SupportTagJobService) process(ctx context.Context, job model.SupportTag
 	if err != nil {
 		return err
 	}
-	state := supportJevTagState(message, history)
+	state := s.jev.tagState(message, history)
 	policy := s.policy()
 	assessment, err := s.jev.assessCustomerReply(ctx, job.WorkspaceID, job.ConversationID, message, history, askPriority)
 	if err != nil {
@@ -147,7 +147,7 @@ func (s *SupportTagJobService) process(ctx context.Context, job model.SupportTag
 		if err != nil {
 			return "", err
 		}
-		if !supportTagJobEligible(job, &current, &source, latest) || source.Content != message.Content || !source.CreatedAt.Equal(message.CreatedAt) || supportJevTagState(&source, latest) != state {
+		if !supportTagJobEligible(job, &current, &source, latest) || source.Content != message.Content || !source.CreatedAt.Equal(message.CreatedAt) || s.jev.tagState(&source, latest) != state {
 			return "stale", nil
 		}
 		// Stable lock ordering also serializes tag renames/deletions during commit.

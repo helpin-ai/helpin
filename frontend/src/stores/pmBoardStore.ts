@@ -207,6 +207,7 @@ const taskMatchesFilters = (task: Task, teamId: string | null, filters: BoardFil
 };
 
 const hasAmbiguousPatchFilters = (filters: BoardFilters) => Boolean(
+  filters.owner_member_ids?.split(',').some(id => ['no_active_owner', 'has_deactivated_owner', 'unassigned'].includes(id)) ||
 	filters.label_id ||
 	filters.contact_id ||
 	filters.company_id ||

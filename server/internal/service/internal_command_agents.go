@@ -543,9 +543,22 @@ func (s *InternalCommandService) executeDockLaunch(ctx context.Context, meta mod
 	}
 
 	planSteps := make([]model.CommandBarPlanStep, 0, len(steps))
+	params := dispatchPlanParams{parentChatRunID: &chatRun.ID, dockChatID: chatRun.DockChatID, supportConversationID: supportConversationID}
 	for i, step := range steps {
 		if step.Instructions == "" {
 			return nil, fmt.Errorf("step %d requires instructions", i+1)
+		}
+		if normalizeCommandBarTargetType(step.Target.Type) == "support_coverage_gap" {
+			if len(steps) != 1 || step.UseCommandAgent || step.Target.ID == "" || kind != orchestratorRunDock {
+				return nil, errCommandInput("delegate the attached improvement to the documentation agent in one step")
+			}
+			if err := s.authorizeCoverageDelegation(ctx, meta, chatRun, step.Target.ID); err != nil {
+				return nil, err
+			}
+			if err := s.agentService.RequireActorCanUseAgent(ctx, meta.WorkspaceID, step.AgentID, internalCommandActor(meta)); err != nil {
+				return nil, err
+			}
+			params.coverageGapID = step.Target.ID
 		}
 		agentID := step.AgentID
 		agentName := ""
@@ -578,6 +591,9 @@ func (s *InternalCommandService) executeDockLaunch(ctx context.Context, meta mod
 			targetID = meta.WorkspaceID
 		}
 		instructions := withDockChildHandoffInstruction(step.Instructions)
+		if params.coverageGapID != "" {
+			instructions += "\nThis is an Ask Agent delegation. Use create_document with content for a new draft or publish_document_change_proposal to propose edits to an existing article. Do not publish or resolve. Report review_ready with the document and proposal IDs, or report routed or blocked."
+		}
 		if kind == orchestratorRunSupport {
 			instructions = withSupportChildHandoffInstruction(step.Instructions)
 			if codeCheck {
@@ -603,7 +619,7 @@ func (s *InternalCommandService) executeDockLaunch(ctx context.Context, meta mod
 		Text:        text,
 		PageContext: model.CommandBarPageContext{EntityType: "workspace", EntityID: meta.WorkspaceID},
 		Steps:       planSteps,
-	}, dispatchPlanParams{parentChatRunID: &chatRun.ID, dockChatID: chatRun.DockChatID, supportConversationID: supportConversationID})
+	}, params)
 	if err != nil {
 		return nil, repairDockLaunchError(err)
 	}
@@ -685,7 +701,7 @@ func dockLaunchStepSchema() map[string]any {
 				"type":        "object",
 				"description": "Explicit entity the sub-agent should act on. Use the exact task or other referenced entity; use workspace only for genuinely workspace-scoped work.",
 				"properties": map[string]any{
-					"type": map[string]any{"type": "string", "enum": []string{"workspace", "task", "epic", "sprint", "objective", "document", "crm_deal", "crm_contact", "repository", "support_conversation"}, "description": "Target entity type."},
+					"type": map[string]any{"type": "string", "enum": []string{"workspace", "task", "epic", "sprint", "objective", "document", "crm_deal", "crm_contact", "repository", "support_conversation", "support_coverage_gap"}, "description": "Use support_coverage_gap only for a single documentation agent run from the attached improvement."},
 					"id":   map[string]any{"type": "string", "description": "Target entity ID. Required except for workspace, whose ID is derived from trusted run context."},
 				},
 				"required":             []string{"type"},

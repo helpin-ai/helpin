@@ -180,6 +180,7 @@ vi.mock('@/hooks/useAccessibleTeams', () => ({
 vi.mock('@/hooks/useAssignableWorkspaceMembers', () => ({
   useAssignableWorkspaceMembers: () => ({
     members: [],
+    directory: [{ id: 'former', display_name: 'Former owner', status: 'revoked' }],
   }),
 }))
 
@@ -468,7 +469,7 @@ describe('CreateTaskModal', () => {
       await act(async () => epicOptions[0].click())
       if (!supportSource) await settleDraftCheck()
       await act(async () => {
-        Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Save')!.click()
+        Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Create task')!.click()
       })
       expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ team_id: 'team-1', epic_id: 'epic-core' }))
     } finally {
@@ -611,7 +612,7 @@ describe('CreateTaskModal', () => {
 
     expect(container.textContent).toContain('Also save this task as a reusable template after it is created.')
     expect(container.querySelectorAll('[aria-label="Explain Save as template"]').length).toBe(1)
-    expect(container.textContent).toContain('Save & create another')
+    expect(container.textContent).toContain('Create & start another')
     expect(container.textContent).not.toContain('Discard')
 
     act(() => {
@@ -742,7 +743,7 @@ describe('CreateTaskModal', () => {
     const titleInput = container.querySelector('#task-title') as HTMLInputElement | null
     const saveAsTemplateToggle = findCheckboxByText(container, 'Save as template')
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(titleInput).toBeTruthy()
@@ -810,7 +811,7 @@ describe('CreateTaskModal', () => {
 
     const titleInput = container.querySelector('#task-title') as HTMLInputElement | null
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(titleInput).toBeTruthy()
@@ -853,7 +854,7 @@ describe('CreateTaskModal', () => {
       await act(async () => { root.render(<CreateTaskModal open onOpenChange={vi.fn()} workspaceId="ws-1" workflow={workflow} initialStateId="state-1" initialTeamId="team-1" onCreate={onCreate} />) })
       await act(async () => { setInputValue(container.querySelector<HTMLInputElement>('#task-title')!, 'Save without waiting') })
       await settleDraftCheck()
-      const save = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Save')!
+      const save = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Create task')!
       expect(save.disabled).toBe(false)
       await act(async () => { save.click() })
       expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ name: 'Save without waiting' }))
@@ -888,7 +889,7 @@ describe('CreateTaskModal', () => {
 
     const titleInput = container.querySelector('#task-title') as HTMLInputElement | null
     const saveAndCreateAnotherButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save & create another',
+      (button) => button.textContent === 'Create & start another',
     ) as HTMLButtonElement | undefined
 
     expect(titleInput).toBeTruthy()
@@ -984,7 +985,7 @@ describe('CreateTaskModal', () => {
 
     const markdownTextarea = container.querySelector('textarea') as HTMLTextAreaElement | null
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(markdownTextarea).toBeTruthy()
@@ -1206,7 +1207,7 @@ describe('CreateTaskModal', () => {
       (button) => button.textContent?.includes('Bug intake'),
     ) as HTMLButtonElement | undefined
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(titleInput).toBeTruthy()
@@ -1283,7 +1284,7 @@ describe('CreateTaskModal', () => {
       (button) => button.textContent?.includes('Bug intake'),
     ) as HTMLButtonElement | undefined
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(templateButton).toBeTruthy()
@@ -1335,6 +1336,7 @@ describe('CreateTaskModal', () => {
           estimate: 3,
           label_ids: JSON.stringify(['label-1', 'label-2']),
           owner_member_id: 'owner-1',
+          owner_member_ids: '["owner-1","former"]',
           epic_id: 'epic-1',
           sprint_id: 'sprint-1',
           workflow_state_id: 'support-state-triage',
@@ -1378,7 +1380,7 @@ describe('CreateTaskModal', () => {
       (button) => button.textContent?.includes('Support intake'),
     ) as HTMLButtonElement | undefined
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(templateButton).toBeTruthy()
@@ -1535,7 +1537,7 @@ describe('CreateTaskModal', () => {
       (button) => button.textContent?.includes('Support chore'),
     ) as HTMLButtonElement | undefined
     const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save',
+      (button) => button.textContent === 'Create task',
     ) as HTMLButtonElement | undefined
 
     expect(templateButton).toBeTruthy()
@@ -1663,7 +1665,7 @@ describe('CreateTaskModal', () => {
     await act(async () => { pending.resolve(draft) })
     expect(title.value).toBe('My edited title')
     expect(onPrepared).toHaveBeenCalledWith(draft, 'team-1')
-    const save = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Save')!
+    const save = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Create task')!
     await act(async () => { save.click() })
     expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ name: 'My edited title', description: '<p>Short brief</p>', workflow_id: 'workflow-1', team_id: 'team-1' }))
     expect(prepareDraft).toHaveBeenCalledTimes(1)

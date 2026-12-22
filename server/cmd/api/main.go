@@ -771,6 +771,7 @@ func main() {
 	emailFallbackService.SetEmailLinkScanner(supportLinkPreviewService)
 	supportMessageActionsService := service.NewSupportMessageActionsService(supportMessageRepo, emailFallbackService, supportEmailLogRepo, wsPublisher)
 	supportAttachmentService := service.NewSupportAttachmentService(supportAttachmentRepo, s3Client)
+	supportAttachmentService.ConfigureEmailLinks(cfg.JWTSecret, publicAPIBaseURL(cfg))
 	emailFallbackService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetAttachmentService(supportAttachmentService)
 	supportInboxService.SetLinkPreviewService(supportLinkPreviewService)
@@ -880,7 +881,8 @@ func main() {
 		}
 		pmJevProvider = jevClient
 		jevService, jevErr := service.NewSupportJevService(service.SupportJevConfig{
-			HandoffMode: cfg.JevHandoffMode, FollowUpMode: cfg.JevFollowUpMode,
+			ContextBudgets: cfg.JevContextBudgets,
+			HandoffMode:    cfg.JevHandoffMode, FollowUpMode: cfg.JevFollowUpMode,
 			HandoffThreshold: cfg.JevHandoffThreshold, FollowUpThreshold: cfg.JevFollowUpThreshold,
 			RoutingMode: cfg.JevRoutingMode, TagsMode: cfg.JevTagsMode, WorkspaceIDs: strings.Split(cfg.JevWorkspaceIDs, ","),
 			RoutingThreshold: cfg.JevRoutingThreshold, TagThreshold: cfg.JevTagThreshold, DailyLimit: cfg.JevDailyLimit,
@@ -895,7 +897,7 @@ func main() {
 	}
 	supportTagJobs := service.NewSupportTagJobService(repository.NewSupportTagJobRepository(db), supportMessageRepo, supportConversationRepo, supportInstallRepo, supportJevService, editionServices.Entitlements)
 
-	jevProductDecisions, jevProductErr := service.NewJevDecisionService(pmJevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, strings.Split(cfg.JevWorkspaceIDs, ","))
+	jevProductDecisions, jevProductErr := service.NewJevDecisionService(pmJevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, cfg.JevContextBudgets, strings.Split(cfg.JevWorkspaceIDs, ","))
 	if jevProductErr != nil {
 		fatalWithSentry("configure product decisions", jevProductErr)
 	}
@@ -905,7 +907,8 @@ func main() {
 		SetTranslationProviderConfigured(supportLLMRouter.HasChatProvider("openrouter"))
 	supportInboxService.SetTranslationMetrics(metrics)
 	pmTriageService, pmTriageErr := service.NewPMTriageService(service.PMTriageConfig{
-		Mode: cfg.JevPMMode, Threshold: cfg.JevPMThreshold, DailyLimit: cfg.JevPMDailyLimit,
+		ContextBudgets: cfg.JevContextBudgets,
+		Mode:           cfg.JevPMMode, Threshold: cfg.JevPMThreshold, DailyLimit: cfg.JevPMDailyLimit,
 		WorkspaceIDs: strings.Split(cfg.JevWorkspaceIDs, ","),
 	}, pmJevProvider, repository.NewPMTriageRepository(db), repository.NewAIExecutionUsageRepository(db), pmTaskRepo, workspaceRepo, pmLabelRepo, supportInboxService)
 	if pmTriageErr != nil {
@@ -1418,7 +1421,7 @@ func main() {
 	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, supportConversationRepo, wsPublisher)
-	commandService.SetSupportAttachmentRepository(supportAttachmentRepo)
+	commandService.SetSupportAttachmentService(supportAttachmentService)
 	commandService.SetAttachmentMediaAnalyzer(supportLLMProvider)
 	commandService.SetSupportOperationalServices(supportInboxService, supportTagService)
 	commandService.SetCRMReadServices(crmContactService, crmSignalService)
@@ -1617,6 +1620,7 @@ func main() {
 		fatalWithSentry("invalid coverage v2 rollout policy", err)
 	}
 	supportCoverageService := service.NewSupportCoverageService(supportCoverageRepo)
+	supportCoverageService.SetImprovementAccess(authzService, docsSpaceService, docsHelpcenterService)
 	commandService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportCoverageService(supportCoverageService)
 	agentRuntimeHostService.SetSupportTeamAvailability(supportAIService)
@@ -1698,6 +1702,7 @@ func main() {
 	workspaceService := service.NewWorkspaceService(workspaceRepo, pmAttachmentRepo, s3Client, compositeDefaults)
 	workspaceService.SetEmailVerificationRequired(cfg.EmailVerificationRequired)
 	workspaceService.SetSubscriptionGrantRevoker(aiConnectionService)
+	workspaceService.SetTaskService(pmTaskService)
 	workspaceService.SetProductAnalyticsService(productAnalytics)
 	workspaceService.SetWebsiteDefaultsApplier(supportInboxService)
 	workspaceService.SetOrganizationRoles(orgRepo)
@@ -1724,7 +1729,7 @@ func main() {
 		repository.NewSupportChannelAccountRepository(db), channelJobs, channelAdapters,
 		service.SupportChannelConfig{
 			EncryptionKey:    resolveChannelEncryptionKey(cfg),
-			PublicAPIBaseURL: channelPublicAPIBaseURL(cfg),
+			PublicAPIBaseURL: publicAPIBaseURL(cfg),
 			// Telegram requires HTTPS webhooks; only a local Bot API fake runs without.
 			RequireHTTPS: cfg.TelegramAPIBaseURL == "",
 		}).SetInboxService(supportInboxService)
@@ -1807,6 +1812,10 @@ func main() {
 		SetMediaAnalyzer(pmAttachmentService, supportLLMProvider)
 	publicShareRepo := repository.NewPublicShareRepository(db)
 	slackService.SetAskAgent(dockChatService)
+	slackService.SetFiles(pmAttachmentService, supportLLMProvider)
+	if agentRuntimeProjectionService != nil {
+		agentRuntimeProjectionService.SetSlackAnswerHook(slackService.WakeAgentReply)
+	}
 	automationInventoryService.SetActivitySources(agentRunMessageRepo, dockChatService, docsSpaceService, authzService)
 	dockChatService.SetFlowBuilder(ruleEngine, flowTemplateRegistry, flowTemplateInstaller)
 	commandService.SetFlowBuilderChat(dockChatService)
@@ -2879,9 +2888,9 @@ func resolvePMImportEncryptionKey(cfg *config.Config) []byte {
 	return nil
 }
 
-// channelPublicAPIBaseURL follows external agents' upload links:
+// publicAPIBaseURL follows external agents' upload links:
 // PUBLIC_API_BASE_URL, then CLI_PUBLIC_BASE_URL, then APP_BASE_URL.
-func channelPublicAPIBaseURL(cfg *config.Config) string {
+func publicAPIBaseURL(cfg *config.Config) string {
 	for _, value := range []string{cfg.PublicAPIBaseURL, cfg.CLIPublicBaseURL, cfg.AppBaseURL} {
 		if value = strings.TrimSpace(value); value != "" {
 			return value

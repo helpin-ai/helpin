@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -56,52 +57,30 @@ func (r *SupportCoverageRepository) ListGapsByIDs(ctx context.Context, workspace
 }
 
 func (r *SupportCoverageRepository) ListOpenGapsForClusterRebuild(ctx context.Context, workspaceID string, limit int) ([]model.SupportCoverageGapListItem, error) {
-	return r.openGapCandidates(ctx, workspaceID, "", nil, limit)
-}
-
-func (r *SupportCoverageRepository) OpenGapsForConversation(ctx context.Context, workspaceID, conversationID string) ([]model.SupportCoverageGapListItem, error) {
-	if conversationID == "" {
-		return nil, nil
-	}
-	return r.openGapCandidates(ctx, workspaceID, conversationID, nil, 30)
+	return r.openGapCandidates(ctx, workspaceID, nil, limit)
 }
 
 func (r *SupportCoverageRepository) OpenGapsForPairs(ctx context.Context, workspaceID string, ids []string) ([]model.SupportCoverageGapListItem, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	return r.openGapCandidates(ctx, workspaceID, "", ids, len(ids))
+	return r.openGapCandidates(ctx, workspaceID, ids, len(ids))
 }
 
-func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, workspaceID, conversationID string, ids []string, limit int) ([]model.SupportCoverageGapListItem, error) {
+func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, workspaceID string, ids []string, limit int) ([]model.SupportCoverageGapListItem, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
 	evidenceCutoff := time.Now().AddDate(0, 0, -30)
-	customerNeedExpr := "''"
-	if r.db.Dialector.Name() == "postgres" {
-		customerNeedExpr = "COALESCE(latest_evidence.metadata ->> 'customer_need', '')"
-	} else if r.db.Dialector.Name() == "sqlite" {
-		customerNeedExpr = "COALESCE(json_extract(latest_evidence.metadata, '$.customer_need'), '')"
-	}
 	var items []model.SupportCoverageGapListItem
-	q := r.db.WithContext(ctx).
-		Table("support_coverage_gaps g").
+	q := r.gapCandidateQuery(ctx, workspaceID).
 		Joins("JOIN (?) sc ON sc.id=g.id AND sc.audience IS NOT NULL", r.pairScopes(ctx, workspaceID, ids)).
-		Select(`g.*, sc.audience AS pair_audience,
+		Select(r.gapCandidateColumns()+`, sc.audience AS pair_audience,
 			COALESCE(t.title, '') AS topic_title,
-			COALESCE(t.canonical_title, t.title, '') AS canonical_title,
 			COALESCE(latest_evidence.excerpt, '') AS evidence_text,
-			`+customerNeedExpr+` AS customer_need_text,
 			(SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id AND s.workspace_id=g.workspace_id) AS suggestion_count,
-			(SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id AND ga.workspace_id = g.workspace_id ORDER BY ga.document_id LIMIT 1) AS related_article_id,
 			(SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.workspace_id=g.workspace_id AND e.created_at > ?) AS evidence_30d`, evidenceCutoff).
-		Joins("LEFT JOIN support_coverage_topics t ON t.id = g.topic_id").
-		Joins("LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id AND e2.workspace_id = g.workspace_id ORDER BY e2.created_at DESC, e2.id ASC LIMIT 1)").
-		Where("g.workspace_id = ? AND g.status = ?", workspaceID, model.SupportCoverageGapStatusOpen)
-	if conversationID != "" {
-		q = applyCoverageConversationFilter(q, "g", conversationID)
-	}
+		Where("g.status = ?", model.SupportCoverageGapStatusOpen)
 	if len(ids) > 0 {
 		q = q.Where("g.id IN ?", ids)
 	}
@@ -111,103 +90,6 @@ func (r *SupportCoverageRepository) openGapCandidates(ctx context.Context, works
 		Find(&items).Error
 	if err != nil {
 		return nil, fmt.Errorf("list open gaps for cluster rebuild: %w", err)
-	}
-	return items, nil
-}
-
-func (r *SupportCoverageRepository) FindNearestOpenGapsByEmbedding(ctx context.Context, workspaceID, embedding, provider, modelName, version string, dimensions int, limit int) ([]model.SupportCoverageGapListItem, error) {
-	if workspaceID == "" {
-		return nil, fmt.Errorf("workspace_id is required")
-	}
-	if embedding == "" || r.db.Dialector.Name() != "postgres" {
-		return []model.SupportCoverageGapListItem{}, nil
-	}
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	return r.findNearestGapsByEmbedding(ctx, workspaceID, embedding, provider, modelName, version, dimensions, model.SupportCoverageGapStatusOpen, nil, limit)
-}
-
-func (r *SupportCoverageRepository) FindNearestRecentClosedGapsByEmbedding(ctx context.Context, workspaceID, embedding, provider, modelName, version string, dimensions int, since time.Time, limit int) ([]model.SupportCoverageGapListItem, error) {
-	if workspaceID == "" {
-		return nil, fmt.Errorf("workspace_id is required")
-	}
-	if embedding == "" || r.db.Dialector.Name() != "postgres" {
-		return []model.SupportCoverageGapListItem{}, nil
-	}
-	if since.IsZero() {
-		return []model.SupportCoverageGapListItem{}, nil
-	}
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	return r.findNearestGapsByEmbedding(ctx, workspaceID, embedding, provider, modelName, version, dimensions, model.SupportCoverageGapStatusDone, &since, limit)
-}
-
-func (r *SupportCoverageRepository) ListRecentDoneGapsForRecurrence(ctx context.Context, workspaceID string, since time.Time, limit int) ([]model.SupportCoverageGapListItem, error) {
-	if workspaceID == "" {
-		return nil, fmt.Errorf("workspace_id is required")
-	}
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
-	}
-	var items []model.SupportCoverageGapListItem
-	q := r.db.WithContext(ctx).
-		Table("support_coverage_gaps g").
-		Select(`g.*,
-			COALESCE(t.title, '') AS topic_title,
-			COALESCE(t.canonical_title, t.title, '') AS canonical_title`).
-		Joins("LEFT JOIN support_coverage_topics t ON t.id = g.topic_id").
-		Where("g.workspace_id = ? AND g.status = ? AND g.closed_at >= ?", workspaceID, model.SupportCoverageGapStatusDone, since)
-	err := applyHideRawEventDetectionGaps(q, "g").
-		Order("g.closed_at DESC, g.last_seen_at DESC").
-		Limit(limit).
-		Find(&items).Error
-	if err != nil {
-		return nil, fmt.Errorf("list recent done gaps for recurrence: %w", err)
-	}
-	return items, nil
-}
-
-func (r *SupportCoverageRepository) findNearestGapsByEmbedding(ctx context.Context, workspaceID, embedding, provider, modelName, version string, dimensions int, status string, closedSince *time.Time, limit int) ([]model.SupportCoverageGapListItem, error) {
-	evidenceCutoff := time.Now().AddDate(0, 0, -30)
-	customerNeedExpr := "COALESCE(latest_evidence.metadata ->> 'customer_need', '')"
-	baseSQL := `
-		SELECT g.*,
-		       COALESCE(t.title, '') AS topic_title,
-		       COALESCE(t.canonical_title, t.title, '') AS canonical_title,
-		       COALESCE(latest_evidence.excerpt, '') AS evidence_text,
-		       ` + customerNeedExpr + ` AS customer_need_text,
-		       (SELECT COUNT(*) FROM support_gap_suggestions s WHERE s.gap_id = g.id) AS suggestion_count,
-		       (SELECT ga.document_id FROM support_coverage_gap_articles ga WHERE ga.gap_id = g.id AND ga.workspace_id = g.workspace_id ORDER BY ga.document_id LIMIT 1) AS related_article_id,
-		       (SELECT COUNT(DISTINCT COALESCE(e.conversation_id, e.id)) FROM support_gap_evidence e WHERE e.gap_id = g.id AND e.created_at > ?) AS evidence_30d
-		FROM support_coverage_gaps g
-		LEFT JOIN support_coverage_topics t ON t.id = g.topic_id
-		LEFT JOIN support_gap_evidence latest_evidence ON latest_evidence.id = (
-			SELECT e2.id FROM support_gap_evidence e2 WHERE e2.gap_id = g.id AND e2.workspace_id = g.workspace_id ORDER BY e2.created_at DESC, e2.id ASC LIMIT 1
-		)
-		WHERE g.workspace_id = ?
-		  AND g.status = ?
-		  AND COALESCE(g.metadata ->> 'source', '') <> ?
-		  AND g.embedding IS NOT NULL
-		  AND g.embedding_provider = ?
-		  AND g.embedding_model = ?
-		  AND g.embedding_version = ?
-		  AND g.embedding_dimensions = ?
-	`
-	args := []interface{}{evidenceCutoff, workspaceID, status, model.SupportCoverageGapSourceEventDetection, provider, modelName, version, dimensions}
-	if closedSince != nil {
-		baseSQL += " AND g.closed_at >= ?"
-		args = append(args, *closedSince)
-	}
-	baseSQL += `
-		ORDER BY g.embedding <=> CAST(? AS vector) ASC, g.last_seen_at DESC
-		LIMIT ?
-	`
-	args = append(args, embedding, limit)
-	var items []model.SupportCoverageGapListItem
-	if err := r.db.WithContext(ctx).Raw(baseSQL, args...).Scan(&items).Error; err != nil {
-		return nil, fmt.Errorf("find nearest coverage gaps by embedding: %w", err)
 	}
 	return items, nil
 }
@@ -640,72 +522,27 @@ func (r *SupportCoverageRepository) UpdateGapKnowledgeMatch(ctx context.Context,
 	return nil
 }
 
-func (r *SupportCoverageRepository) MarkGapRecurrenceWatch(ctx context.Context, workspaceID, gapID string, occurredAt time.Time) error {
-	if workspaceID == "" || gapID == "" {
-		return fmt.Errorf("workspace_id and gap_id are required")
-	}
-	var gap model.SupportCoverageGap
-	if err := r.db.WithContext(ctx).Where("id = ? AND workspace_id = ?", gapID, workspaceID).First(&gap).Error; err != nil {
-		return fmt.Errorf("load gap recurrence metadata: %w", err)
-	}
-	metadata := map[string]any{}
-	if len(gap.Metadata) > 0 {
-		_ = json.Unmarshal(gap.Metadata, &metadata)
-	}
-	count := 0
-	switch value := metadata["post_close_evidence_count"].(type) {
-	case float64:
-		count = int(value)
-	case int:
-		count = value
-	}
-	count++
-	metadata["recurrence_watch"] = true
-	metadata["post_close_evidence_count"] = count
-	metadata["last_post_close_evidence_at"] = occurredAt.UTC().Format(time.RFC3339)
-	updates := map[string]interface{}{
-		"metadata":     mustMarshalRawMessage(metadata),
-		"last_seen_at": occurredAt,
-		"updated_at":   time.Now(),
-	}
-	if count >= 3 && gap.Status == model.SupportCoverageGapStatusDone {
-		updates["status"] = model.SupportCoverageGapStatusOpen
-		updates["closed_at"] = nil
-		updates["closed_evidence_count"] = nil
-		metadata["recurrence_reopened"] = true
-		metadata["post_close_evidence_count"] = 0
-		updates["metadata"] = mustMarshalRawMessage(metadata)
-	}
-	if err := r.db.WithContext(ctx).Model(&model.SupportCoverageGap{}).Where("id = ? AND workspace_id = ?", gapID, workspaceID).Updates(updates).Error; err != nil {
-		return fmt.Errorf("mark gap recurrence watch: %w", err)
-	}
-	return nil
-}
-
 func (r *SupportCoverageRepository) MarkGapSplitReviewNeeded(ctx context.Context, workspaceID, gapID, reason string) error {
 	if workspaceID == "" || gapID == "" {
 		return fmt.Errorf("workspace_id and gap_id are required")
 	}
-	var gap model.SupportCoverageGap
-	if err := r.db.WithContext(ctx).Where("id = ? AND workspace_id = ?", gapID, workspaceID).First(&gap).Error; err != nil {
-		return fmt.Errorf("load gap split metadata: %w", err)
-	}
-	metadata := map[string]any{}
-	if len(gap.Metadata) > 0 {
-		_ = json.Unmarshal(gap.Metadata, &metadata)
-	}
-	metadata["split_review_needed"] = true
-	metadata["split_review_reason"] = reason
-	if err := r.db.WithContext(ctx).
-		Model(&model.SupportCoverageGap{}).
-		Where("id = ? AND workspace_id = ?", gapID, workspaceID).
-		Updates(map[string]interface{}{
-			"metadata":   mustMarshalRawMessage(metadata),
-			"updated_at": time.Now(),
-		}).Error; err != nil {
-		return fmt.Errorf("mark gap split review needed: %w", err)
-	}
-	return nil
+	// Recurrence and review flags share one JSON object. Read it under the
+	// same lock so a concurrent split check cannot restore stale flags.
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		gap, err := lockedCoverageGap(tx, workspaceID, gapID)
+		if err != nil {
+			return err
+		}
+		metadata, err := coverageGapMetadata(gap.Metadata)
+		if err != nil {
+			return err
+		}
+		metadata["split_review_needed"] = json.RawMessage("true")
+		metadata["split_review_reason"] = mustMarshalRawMessage(reason)
+		return tx.Model(&model.SupportCoverageGap{}).
+			Where("id = ? AND workspace_id = ?", gapID, workspaceID).
+			Update("metadata", mustMarshalRawMessage(metadata)).Error
+	})
 }
 
 func (r *SupportCoverageRepository) CountEvidenceSince(ctx context.Context, gapID string, since time.Time) (int64, error) {
@@ -733,9 +570,7 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 	evidenceAllExpr := metrics.evidenceAll
 	distinctCustomers30dExpr := metrics.customers30d
 	distinctCustomersAllExpr := metrics.customersAll
-	actionableBonusExpr := supportCoverageActionableBonusExpr(r.db.Dialector.Name())
-	kbBonusExpr := "CASE WHEN g.nearest_content_score <= 0 THEN 2 WHEN g.failure_mode IN ('no_retrieval', 'weak_retrieval') AND g.nearest_content_score > 0 THEN 2 ELSE 0 END"
-	impactExpr := fmt.Sprintf("((%s) * 4 + (%s) * 12 + (%s) + COALESCE(g.confidence, 0) * 2 + %s + %s)", evidence30dExpr, distinctCustomers30dExpr, evidenceAllExpr, kbBonusExpr, actionableBonusExpr)
+	impactExpr := supportCoveragePriorityExpr(metrics, r.db.Dialector.Name())
 	followFields := ""
 	if filter.ImprovementView == "following" {
 		followFields = `, f.decision AS follow_decision, f.followed_at, (SELECT COUNT(*) FROM (
@@ -864,6 +699,8 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 
 	if filter.ImprovementView == "following" {
 		q = q.Order("new_conversations DESC, g.last_seen_at DESC, f.followed_at DESC")
+	} else if filter.ImprovementView == "ignored" || filter.ImprovementView == "resolved" {
+		q = q.Order("g.closed_at DESC, g.id")
 	}
 	q = q.Order("computed_impact_score DESC").
 		Order("evidence_30d DESC, g.last_seen_at DESC, g.id").
@@ -879,6 +716,13 @@ func (r *SupportCoverageRepository) ListGaps(ctx context.Context, workspaceID st
 		items[idx].SplitReviewNeeded, items[idx].RecurrenceReopened = supportCoverageGapReviewFlags(items[idx].Metadata)
 	}
 	return items, total, nil
+}
+
+func supportCoveragePriorityExpr(m coverageMetricExpressions, dialect string) string {
+	actionableBonusExpr := supportCoverageActionableBonusExpr(dialect)
+	kbBonusExpr := "CASE WHEN g.nearest_content_score <= 0 THEN 2 WHEN g.failure_mode IN ('no_retrieval', 'weak_retrieval') AND g.nearest_content_score > 0 THEN 2 ELSE 0 END"
+	return fmt.Sprintf("((%s) * 4 + (%s) * 12 + (%s) + COALESCE(g.confidence, 0) * 2 + %s + %s)", m.evidence30d, m.customers30d, m.evidenceAll, kbBonusExpr, actionableBonusExpr)
+
 }
 
 func supportCoverageActionableBonusExpr(dialect string) string {
@@ -1005,11 +849,17 @@ func (r *SupportCoverageRepository) GetGapDetail(ctx context.Context, workspaceI
 	}
 
 	var evidence []model.SupportGapEvidenceView
-	if err := r.db.WithContext(ctx).
-		Table("support_gap_evidence AS e").
-		Select(`e.*, COALESCE(sm.sender_type, '') AS sender_role,
+	sources := r.db.WithContext(ctx).Table("support_gap_evidence AS e")
+	fields := `e.*, COALESCE(sm.sender_type, '') AS sender_role,
 			COALESCE(sc.customer_name, '') AS customer_name,
-			COALESCE(sc.customer_email, '') AS customer_email`).
+			COALESCE(sc.customer_email, '') AS customer_email`
+	// Keep subject lines out of background jobs and inaccessible inboxes.
+	if actor := authorization.GetActor(ctx); actor != nil && actor.WorkspaceID == workspaceID && actor.WorkspaceMemberID != "" {
+		readable := readableImprovementConversations(r.db.WithContext(ctx), *actor).Select("c.id, c.subject, c.display_id")
+		sources = sources.Joins("LEFT JOIN (?) AS visible ON visible.id = e.conversation_id AND e.workspace_id = ?", readable, workspaceID)
+		fields += ", visible.display_id AS conversation_number, visible.subject AS conversation_title"
+	}
+	if err := sources.Select(fields).
 		Joins("LEFT JOIN support_messages sm ON sm.id = e.message_id AND sm.workspace_id = e.workspace_id").
 		Joins("LEFT JOIN support_conversations sc ON sc.id = e.conversation_id AND sc.workspace_id = e.workspace_id").
 		Where("e.gap_id = ? AND e.workspace_id = ?", gapID, workspaceID).
@@ -1068,18 +918,10 @@ func (r *SupportCoverageRepository) GetGapDetail(ctx context.Context, workspaceI
 		return nil, fmt.Errorf("list gap articles: %w", err)
 	}
 
-	// Resolve article titles from documents table.
-	for i := range relatedArticles {
-		var doc struct{ Title string }
-		if err := r.db.WithContext(ctx).Table("docs_documents").Select("title").Where("id = ?", relatedArticles[i].DocumentID).First(&doc).Error; err == nil {
-			relatedArticles[i].ArticleTitle = doc.Title
-		}
-	}
-
 	var statusChangedByName string
 	if gap.StatusChangedBy != nil && *gap.StatusChangedBy != "" {
 		var user struct{ Name string }
-		if err := r.db.WithContext(ctx).Table("users").Select("name").Where("id = ?", *gap.StatusChangedBy).First(&user).Error; err == nil {
+		if err := r.db.WithContext(ctx).Table("users").Select("full_name AS name").Where("id = ?", *gap.StatusChangedBy).Take(&user).Error; err == nil {
 			statusChangedByName = user.Name
 		}
 	}
@@ -1168,7 +1010,7 @@ func (r *SupportCoverageRepository) UpdateSuggestionResult(ctx context.Context, 
 	return nil
 }
 
-// DiscardSuggestion sets a suggestion to rejected and reverts its gap to open.
+// Discarding a draft must not undo a separate team decision about the gap.
 func (r *SupportCoverageRepository) DiscardSuggestion(ctx context.Context, suggestionID, workspaceID string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var suggestion model.SupportGapSuggestion
@@ -1182,12 +1024,9 @@ func (r *SupportCoverageRepository) DiscardSuggestion(ctx context.Context, sugge
 			return fmt.Errorf("reject suggestion: %w", err)
 		}
 		if err := tx.Model(&model.SupportCoverageGap{}).
-			Where("id = ? AND workspace_id = ?", suggestion.GapID, workspaceID).
-			Updates(map[string]interface{}{
-				"status":     model.SupportCoverageGapStatusOpen,
-				"updated_at": time.Now(),
-			}).Error; err != nil {
-			return fmt.Errorf("revert gap status: %w", err)
+			Where("id = ? AND workspace_id = ? AND status = ?", suggestion.GapID, workspaceID, model.SupportCoverageGapStatusOpen).
+			Update("updated_at", time.Now()).Error; err != nil {
+			return fmt.Errorf("update gap timestamp: %w", err)
 		}
 		return nil
 	})
@@ -1277,87 +1116,6 @@ func (r *SupportCoverageRepository) FindOpenGapByConversation(ctx context.Contex
 		return nil, fmt.Errorf("find open gap by conversation: %w", err)
 	}
 	return &gap, nil
-}
-
-// UpdateGapStatus sets the status of a gap.
-func (r *SupportCoverageRepository) UpdateGapStatus(ctx context.Context, workspaceID, gapID, status, userID string, issueResolved *bool) error {
-	now := time.Now()
-	updates := map[string]interface{}{
-		"status":            status,
-		"status_changed_by": userID,
-		"status_changed_at": now,
-		"updated_at":        now,
-	}
-	if status == model.SupportCoverageGapStatusDone || status == model.SupportCoverageGapStatusRejected {
-		updates["closed_at"] = now
-		updates["closed_evidence_count"] = gorm.Expr("evidence_count")
-	} else if status == model.SupportCoverageGapStatusOpen {
-		updates["closed_at"] = nil
-		updates["closed_evidence_count"] = nil
-		updates["rejection_reason"] = nil
-	}
-	if issueResolved != nil {
-		updates["issue_resolved"] = *issueResolved
-	}
-	result := r.db.WithContext(ctx).
-		Model(&model.SupportCoverageGap{}).
-		Where("id = ? AND workspace_id = ?", gapID, workspaceID).
-		Updates(updates)
-	if result.Error != nil {
-		return fmt.Errorf("update gap status: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("gap not found")
-	}
-	return nil
-}
-
-func (r *SupportCoverageRepository) MarkGapDone(ctx context.Context, workspaceID, gapID, documentID string, evidence30d int) error {
-	now := time.Now()
-	result := r.db.WithContext(ctx).
-		Model(&model.SupportCoverageGap{}).
-		Where("id = ? AND workspace_id = ? AND status = ?", gapID, workspaceID, model.SupportCoverageGapStatusOpen).
-		Updates(map[string]interface{}{
-			"status":                model.SupportCoverageGapStatusDone,
-			"closed_at":             now,
-			"closed_evidence_count": evidence30d,
-			"result_document_id":    documentID,
-			"status_changed_at":     now,
-			"updated_at":            now,
-		})
-	if result.Error != nil {
-		return fmt.Errorf("mark gap done: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return ErrGapAlreadyClosed
-	}
-	return nil
-}
-
-func (r *SupportCoverageRepository) MarkGapRejected(ctx context.Context, workspaceID, gapID, userID string, rejectionReason *string, evidence30d int) error {
-	now := time.Now()
-	updates := map[string]interface{}{
-		"status":                model.SupportCoverageGapStatusRejected,
-		"closed_at":             now,
-		"closed_evidence_count": evidence30d,
-		"status_changed_by":     userID,
-		"status_changed_at":     now,
-		"updated_at":            now,
-	}
-	if rejectionReason != nil {
-		updates["rejection_reason"] = *rejectionReason
-	}
-	result := r.db.WithContext(ctx).
-		Model(&model.SupportCoverageGap{}).
-		Where("id = ? AND workspace_id = ? AND status = ?", gapID, workspaceID, model.SupportCoverageGapStatusOpen).
-		Updates(updates)
-	if result.Error != nil {
-		return fmt.Errorf("mark gap rejected: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return ErrGapAlreadyClosed
-	}
-	return nil
 }
 
 // ReclassifyGap changes the v1 gap type.

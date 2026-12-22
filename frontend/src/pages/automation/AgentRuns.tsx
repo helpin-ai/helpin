@@ -14,6 +14,7 @@ import {
 } from '@/lib/icons';
 
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
+import { QuietPageTitle } from '@/components/design-system/quiet';
 import { CodingSessionDrawer } from '@/components/pm/CodingSession/CodingSessionDrawer';
 import { ACTIVE_RUN_STATUSES, getAgentRunDisplayStatus } from '@/components/pm/agentRunConstants';
 import { Badge } from '@/components/ui/badge';
@@ -216,7 +217,7 @@ export function AgentRunsPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold">Agent Runs</h1>
+          <QuietPageTitle>Agent Runs</QuietPageTitle>
           <p className="text-sm text-muted-foreground">
             Current and previous runs across this workspace. Interactive runs open in the shared chat drawer.
           </p>

@@ -23,6 +23,7 @@ func TestJevFlowConditionGatesAndRecordsActivity(t *testing.T) {
 		{name: "low confidence", mode: "primary", choice: "match", outcome: "uncertain", probability: .6},
 		{name: "shadow", mode: "shadow", choice: "match", outcome: "shadow", probability: .99},
 		{name: "off", mode: "off", choice: "match", outcome: "unavailable", probability: .99},
+		{name: "oversized event", mode: "primary", choice: "match", outcome: "input_limit", probability: .99},
 		{name: "provider error", mode: "primary", choice: "match", outcome: "unavailable", probability: .99, providerError: true},
 		{name: "malformed", mode: "primary", choice: "match", outcome: "unavailable", probability: .99, malformed: true},
 		{name: "edited rule", mode: "primary", choice: "match", outcome: "stale", probability: .99, stale: true},
@@ -60,6 +61,9 @@ func TestJevFlowConditionGatesAndRecordsActivity(t *testing.T) {
 			if tc.wrongWorkspace {
 				event.WorkspaceID = "other"
 			}
+			if tc.outcome == "input_limit" {
+				event.ReleaseName = strings.Repeat("字", 4_001)
+			}
 			got := engine.matchesSemanticCondition(context.Background(), rule, event, nil)
 			if got != (tc.outcome == "matched") {
 				t.Fatalf("allowed=%v", got)
@@ -81,6 +85,9 @@ func TestJevFlowConditionGatesAndRecordsActivity(t *testing.T) {
 			}
 			if tc.wrongWorkspace && provider.calls != 0 {
 				t.Fatal("cross-workspace evidence disclosed")
+			}
+			if tc.outcome == "input_limit" && provider.calls != 0 {
+				t.Fatal("oversized event sent to provider")
 			}
 			if tc.name == "no match" {
 				rule.StopOnMatch = true

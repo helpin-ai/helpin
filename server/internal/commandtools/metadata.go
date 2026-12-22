@@ -240,13 +240,14 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.list_conversation_messages",
 		Alias:       "list_conversation_messages",
 		Category:    "Support",
-		Description: "List support conversation messages newest-first by page, returned in chronological reading order with attachment URLs. Support runs also receive attachment_analysis with image/video observations, or attachment_analysis_error if media could not be read.",
+		Description: "Fetch missing support history or attachments. Pages start at the newest messages and read chronologically. Request attachment_analysis only when file contents are needed.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"conversation_id": map[string]any{"type": "string", "description": "Optional conversation ID. Defaults to the current conversation target."},
-				"limit":           map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum messages to return. Defaults to the newest 20, max 100."},
-				"offset":          map[string]any{"type": "integer", "minimum": 0, "description": "Number of newer messages to skip. Use next_offset to load the previous page."},
+				"conversation_id":             map[string]any{"type": "string", "description": "Optional conversation ID. Defaults to the current conversation target."},
+				"limit":                       map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum messages to return. Defaults to the newest 20, max 100."},
+				"offset":                      map[string]any{"type": "integer", "minimum": 0, "description": "Number of newer messages to skip. Use next_offset to load the previous page."},
+				"include_attachment_analysis": map[string]any{"type": "boolean", "description": "Analyze images, videos, PDFs, Word documents, plain text, logs, Markdown, CSV and JSON on this page. Defaults to false in live support chats. Documents require true."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -330,7 +331,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "pm.create_task",
 		Alias:       "create_task",
 		Category:    "PM / Tasks",
-		Description: "Create a single task for a team, optionally targeting a specific workflow and stage. If workflow_id or state_id are omitted, they are resolved from the team workflow defaults.",
+		Description: "Create one task for a team. Only name and team_id are required. Use the team's default workflow and stage unless specified. Omit unused IDs or pass null. Never invent IDs or use placeholder strings.",
 		InputSchema: createTaskSchema(),
 	},
 	{
@@ -809,9 +810,10 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.list_conversations",
 		Alias:       "list_support_conversations",
 		Category:    "Support / Discovery",
-		Description: "List a bounded set of support conversations with optional status, priority, inbox, and search filters.",
+		Description: "List support conversations by queue, status, priority, mailbox or search text.",
 		InputSchema: operationalListSchema(map[string]any{
-			"status":   map[string]any{"type": "string"},
+			"filter":   SupportQueueFilterSchema(),
+			"status":   SupportStatusFilterSchema(),
 			"priority": map[string]any{"type": "string"},
 			"inbox_id": optionalIDSchema("Optional inbox or mailbox ID filter."),
 			"query":    map[string]any{"type": "string", "maxLength": 500},
@@ -940,10 +942,10 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 		CommandName: "support.set_conversation_status",
 		Alias:       "set_support_conversation_status",
 		Category:    "Support / Triage",
-		Description: "Change a support conversation's status: open, waiting_on_customer, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.",
+		Description: "Change a support conversation's status: open, waiting_on_customer, waiting_on_team, resolved or spam. Resolving ends a snooze; customers may be asked to rate a resolved conversation.",
 		InputSchema: closedObjectSchema(map[string]any{
 			"conversation_id": optionalIDSchema("Support conversation ID."),
-			"status":          map[string]any{"type": "string", "enum": []string{"open", "waiting_on_customer", "resolved", "spam"}},
+			"status":          map[string]any{"type": "string", "enum": []string{"open", "waiting_on_customer", "waiting_on_team", "resolved", "spam"}},
 		}, []string{"conversation_id", "status"}),
 	},
 	{
@@ -1627,7 +1629,18 @@ func docsMoveDocumentSchema() map[string]any {
 	}
 }
 
+func optionalTaskUUID(description string) map[string]any {
+	return map[string]any{
+		"type":        []string{"string", "null"},
+		"format":      "uuid",
+		"minLength":   1,
+		"description": description + " Omit or pass null when unused. Please do not send an empty string or the string \"none\".",
+	}
+}
+
 func createTaskSchema() map[string]any {
+	checklistItem := checklistItemCreateSchema()
+	checklistItem["properties"].(map[string]any)["assignee_id"] = optionalTaskUUID("Optional workspace user ID assigned to the checklist item.")
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -1659,41 +1672,26 @@ func createTaskSchema() map[string]any {
 				"description": "Optional task severity.",
 				"enum":        taskSeverityValues(),
 			},
-			"epic_id": map[string]any{
-				"type":        "string",
-				"description": "Optional epic ID to link the task to. Omit this field when no epic is configured; do not send an empty string.",
-				"minLength":   1,
-			},
-			"sprint_id": map[string]any{
-				"type":        "string",
-				"description": "Optional sprint ID to link the task to. Omit this field when no sprint is configured; do not send an empty string.",
-				"minLength":   1,
-			},
+			"epic_id":   optionalTaskUUID("Epic UUID to link to this task."),
+			"sprint_id": optionalTaskUUID("Sprint UUID to link to this task."),
 			"team_id": map[string]any{
 				"type":        "string",
-				"description": "Team ID that owns the task",
+				"format":      "uuid",
+				"description": "Team UUID that owns the task",
 				"minLength":   1,
 			},
-			"workflow_id": map[string]any{
-				"type":        "string",
-				"description": "Optional workflow ID override. Omit this field to use the resolved team workflow; do not send an empty string.",
-				"minLength":   1,
-			},
-			"state_id": map[string]any{
-				"type":        "string",
-				"description": "Optional workflow state ID override. Omit this field to use the workflow default state; do not send an empty string.",
-				"minLength":   1,
-			},
+			"workflow_id": optionalTaskUUID("Workflow UUID to override the team default."),
+			"state_id":    optionalTaskUUID("State UUID to override the workflow default."),
 			"owner_member_ids": map[string]any{
 				"type":        "array",
 				"description": "Optional workspace member IDs to assign as owners",
-				"items":       map[string]any{"type": "string", "minLength": 1},
+				"items":       map[string]any{"type": "string", "format": "uuid", "minLength": 1},
 				"maxItems":    100,
 			},
 			"label_ids": map[string]any{
 				"type":        "array",
 				"description": "Optional label IDs to attach to the task",
-				"items":       map[string]any{"type": "string", "minLength": 1},
+				"items":       map[string]any{"type": "string", "format": "uuid", "minLength": 1},
 				"maxItems":    100,
 			},
 			"deadline": map[string]any{
@@ -1712,13 +1710,9 @@ func createTaskSchema() map[string]any {
 				"type":        "array",
 				"description": "Optional checklist items to create with the task.",
 				"maxItems":    100,
-				"items":       checklistItemCreateSchema(),
+				"items":       checklistItem,
 			},
-			"support_conversation_id": map[string]any{
-				"type":        "string",
-				"description": "Support conversation the task comes from. Pass it whenever you create a task for a support conversation: the task is linked to it, gets its contact and company links, and the conversation shows it was created. Do not call link_support_conversation_task afterwards.",
-				"minLength":   1,
-			},
+			"support_conversation_id": optionalTaskUUID("Only for a task from a Support inbox conversation. Pass that conversation's UUID to link the task, copy contact and company links and record the creation in the thread. Do not call link_support_conversation_task afterwards."),
 		},
 		"required":             []string{"name", "team_id"},
 		"additionalProperties": false,

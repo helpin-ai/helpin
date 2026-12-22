@@ -19,6 +19,19 @@ type SupportCoverageAnalysisRepository struct {
 	db *gorm.DB
 }
 
+// Keep the database default for legacy writers. GORM replaces a false bool
+// tagged default:true during Create, so write our explicit classification
+// through a field without that default, including for skipped messages.
+type coverageAnalysisInsert struct {
+	*model.SupportCoverageConversationAnalysis
+	IsSupportQuery bool
+}
+
+// TableName also works on the zero value GORM uses for schema discovery.
+func (coverageAnalysisInsert) TableName() string {
+	return model.SupportCoverageConversationAnalysis{}.TableName()
+}
+
 func NewSupportCoverageAnalysisRepository(db *gorm.DB) *SupportCoverageAnalysisRepository {
 	return &SupportCoverageAnalysisRepository{db: db}
 }
@@ -207,7 +220,11 @@ func (r *SupportCoverageAnalysisRepository) RecordConversationAnalysis(ctx conte
 	if strings.TrimSpace(analysis.Embedding) == "" {
 		insert = insert.Omit("Embedding")
 	}
-	if err := insert.Create(analysis).Error; err != nil {
+	row := coverageAnalysisInsert{
+		SupportCoverageConversationAnalysis: analysis,
+		IsSupportQuery:                      analysis.IsSupportQuery,
+	}
+	if err := insert.Create(&row).Error; err != nil {
 		var raceExisting model.SupportCoverageConversationAnalysis
 		if findErr := r.db.WithContext(ctx).
 			Where("workspace_id = ? AND conversation_id = ? AND transcript_hash = ? AND analyzer_version = ?",
@@ -244,6 +261,26 @@ func (r *SupportCoverageAnalysisRepository) SetConversationAnalysisGap(ctx conte
 	return nil
 }
 
+// Discovery and materialization must agree on which findings can be
+// attached. A conversation may have become spam or merged since extraction.
+func (r *SupportCoverageAnalysisRepository) unmaterializedGapAnalyses(ctx context.Context, minConfidence float64) *gorm.DB {
+	q := r.db.WithContext(ctx).Model(&model.SupportCoverageConversationAnalysis{}).
+		Where("has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ? AND analyzer_version NOT LIKE '%:before:%'",
+			true, model.SupportCoverageConversationAnalysisStatusAnalyzed, minConfidence)
+	if r.db.Dialector.Name() == "postgres" {
+		sources := r.db.WithContext(ctx).Table("support_conversations sc").Select("1").
+			Where("sc.workspace_id = support_coverage_conversation_analyses.workspace_id AND sc.id = support_coverage_conversation_analyses.conversation_id").
+			Where("sc.merged_into_id IS NULL AND sc.status <> ?", model.SupportConversationStatusSpam).
+			Where(NotSampleDataSQL("sc.id"))
+		q = q.Where("EXISTS (?)", sources)
+	}
+	return q
+}
+
+func (r *SupportCoverageAnalysisRepository) ListUnmaterializedWorkspacesAfter(ctx context.Context, after string, minConfidence float64, limit int) ([]string, error) {
+	return coverageWorkspaceIDsAfter(r.unmaterializedGapAnalyses(ctx, minConfidence), after, limit)
+}
+
 // ListUnmaterializedGapAnalyses lists analysed gaps with at least
 // minConfidence that are not yet attached to a gap, across runs. Findings from
 // retried or interrupted runs would otherwise never become gaps; filtering by
@@ -256,12 +293,8 @@ func (r *SupportCoverageAnalysisRepository) ListUnmaterializedGapAnalyses(ctx co
 		limit = 1000
 	}
 	var analyses []model.SupportCoverageConversationAnalysis
-	query := r.db.WithContext(ctx)
-	if r.db.Dialector.Name() == "postgres" {
-		query = query.Where(`EXISTS (SELECT 1 FROM support_conversations sc WHERE sc.workspace_id = support_coverage_conversation_analyses.workspace_id AND sc.id = support_coverage_conversation_analyses.conversation_id AND sc.merged_into_id IS NULL)`)
-	}
-	if err := query.Where("workspace_id = ? AND has_gap = ? AND gap_id IS NULL AND status = ? AND confidence >= ?",
-		workspaceID, true, model.SupportCoverageConversationAnalysisStatusAnalyzed, minConfidence).
+	if err := r.unmaterializedGapAnalyses(ctx, minConfidence).
+		Where("workspace_id = ?", workspaceID).
 		Order("created_at ASC, id ASC").
 		Limit(limit).
 		Find(&analyses).Error; err != nil {

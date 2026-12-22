@@ -1346,8 +1346,10 @@ func (s *AgentService) ensureBuiltInAgent(ctx context.Context, workspaceID, acto
 			presetKey == model.AgentPresetDocumentationAgent ||
 			presetKey == model.AgentPresetAskAgent ||
 			presetKey == model.AgentPresetSupportAgent ||
+			presetKey == model.AgentPresetHelpAssistant ||
 			presetKey == model.AgentPresetCommandAgent) &&
 			presetVersionKey == productDefaultVersionKey &&
+			trimPtr(existing.AIProfileID) == nil &&
 			strings.TrimSpace(derefString(existing.Provider)) == model.AgentModelProviderOpenRouter &&
 			(isLegacyDeepSeekFlashModel(derefString(existing.Model)) ||
 				strings.TrimSpace(derefString(existing.Model)) == "z-ai/glm-5.3-flash:exacto") {
@@ -4646,7 +4648,7 @@ func supportCoverageGapAgentInstructions(detail *model.SupportCoverageGapDetail)
 		"- Prefer improving linked docs for weak or conflicting gaps; avoid creating duplicate articles.",
 		"- For missing docs, write the right document type and place it in the appropriate collection or propose where it belongs.",
 		"- For needs_review gaps, summarize the ambiguity and ask for clarification or create a review checkpoint before drafting.",
-		"- Finish every run by calling complete_support_coverage_gap with the disposition: resolved for a verified fix, review_ready for a durable draft or proposal, routed for a completed non-doc investigation, or blocked when required source access is unavailable.",
+		"- Finish every run by calling complete_support_coverage_gap with the disposition: review_ready for a durable draft or proposal, routed for a completed non-doc investigation, or blocked when required source access is unavailable. Use resolved only for a verified fix outside an Ask Agent delegation.",
 	}, "\n")
 }
 
@@ -6816,8 +6818,6 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	if groupID := commandBarRunGroupFromContext(ctx); groupID != "" {
 		startReq.GroupID = groupID
 	}
-	startReq.Model = selectedModel
-	startReq.ModelCredential = credential
 	if auditActorID := s.auditActorIDForRun(ctx, run); auditActorID != "" {
 		startReq.Metadata["audit_actor_id"] = auditActorID
 	}
@@ -6838,12 +6838,19 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
 		}
-		resolvedMCP, err = s.externalMCPService.ResolveRunAttachments(ctx, params.workspaceID, selectedExternalTools)
+		optional := optionalAskConnections(run, params.agent)
+		resolvedMCP, err = s.externalMCPService.resolveRunAttachments(ctx, params.workspaceID, selectedExternalTools, optional)
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
 		}
 		startReq.MCPServers = resolvedMCP.Servers
+		if optional {
+			if err := s.configureAskConnections(ctx, run, &startReq, resolvedMCP); err != nil {
+				s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
+				return nil, err
+			}
+		}
 	}
 	// Registration and external tool resolution may involve network waits.
 	// Recheck revocation before submission; the post-bind check closes the
@@ -6858,6 +6865,7 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 		_ = s.markAgentIdle(ctx, params.workspaceID, params.agent.ID)
 		return nil, err
 	}
+	bindRuntimeRunModel(&startReq, *registeredRuntimeAgent, selectedModel, credential)
 	runtimeRun, err := runtimeLauncher.StartRun(ctx, startReq)
 	if err != nil && shouldRetryAgentRuntimeStart(err) {
 		slog.WarnContext(ctx, "retrying agent runtime start after transient failure", "error", err, "run_id", run.ID, "agent_id", params.agent.ID)

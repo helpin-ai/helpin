@@ -178,6 +178,7 @@ export function patchConversationDetailPersonalRead(
 type SupportMessageActivityPatch = {
   conversationId: string;
   messageId?: string;
+  isAIHandoff?: boolean;
   timestamp: string;
   message?: {
     content?: unknown;
@@ -191,6 +192,7 @@ type SupportMessageActivityPatch = {
 
 export type SupportConversationStatusPatch = {
   conversationId: string;
+  waitingSince?: string | null;
   oldStatus?: ConversationStatus | string | null;
   status: ConversationStatus;
   flowState?: SupportConversation['flow_state'];
@@ -215,7 +217,8 @@ function patchConversationForMessageActivity(
   conversation: SupportConversation,
   patch: SupportMessageActivityPatch,
 ): SupportConversation {
-  if (patch.message?.system_event_type === 'teammate_joined') return conversation;
+  if (patch.message?.system_event_type === 'teammate_joined' || patch.message?.system_event_type === 'waiting_marked'
+    || patch.message?.system_event_type === 'waiting_stopped') return conversation;
   const activityAt = conversation.list_last_activity_at ?? conversation.list_last_message_at ?? conversation.created_at;
   const advancesActivity = Date.parse(patch.timestamp) > Date.parse(activityAt);
   const isListReply = patch.message && !patch.message.system_event_type &&
@@ -244,6 +247,11 @@ function patchConversationForMessageActivity(
   }
 
   const senderType = patch.message?.sender_type as MessageSenderType;
+  // The handoff reply can arrive before the conversation ownership refresh.
+  const handoff = senderType === 'ai' && patch.isAIHandoff === true && conversation.status === 'open';
+  const awaitingReply = senderType === 'customer' || handoff;
+  const needsHumanReply = awaitingReply && conversation.status !== 'resolved' && conversation.status !== 'spam'
+    && (handoff || !conversationAIControlsResponse(conversation));
   const content = typeof patch.message?.content === 'string' ? patch.message.content : '';
   // Realtime carries the full body, not the server's cleaned snippet. Use the
   // subject until the immediately following list refetch resolves rich content.
@@ -255,17 +263,18 @@ function patchConversationForMessageActivity(
 
   return {
     ...next,
+    ...(senderType === 'customer' && (conversation.status === 'waiting_on_customer' || conversation.status === 'waiting_on_team')
+      && (!conversation.waiting_since || Date.parse(patch.timestamp) >= Date.parse(conversation.waiting_since))
+      ? { status: 'open' as const, waiting_since: null, snoozed_until: null } : {}),
     last_message: advancesMessage ? preview : conversation.last_message,
     last_message_sender_type: senderType,
     last_public_message_id: patch.messageId ?? conversation.last_public_message_id,
     last_public_message_at: patch.timestamp,
     last_public_sender_type: senderType,
     last_message_sender_display_name: senderDisplayName,
-    awaiting_reply: senderType === 'customer',
-    customer_awaiting_response: senderType === 'customer',
-    needs_human_reply: senderType === 'customer'
-      ? conversation.status !== 'resolved' && conversation.status !== 'spam' && !conversationAIControlsResponse(conversation)
-      : false,
+    awaiting_reply: awaitingReply,
+    customer_awaiting_response: awaitingReply,
+    needs_human_reply: needsHumanReply,
     last_customer_message_id: senderType === 'customer' && patch.messageId
       ? patch.messageId
       : conversation.last_customer_message_id,
@@ -363,6 +372,9 @@ function patchConversationForStatus(
   return {
     ...conversation,
     status: patch.status,
+    waiting_since: patch.status === 'waiting_on_customer' || patch.status === 'waiting_on_team'
+      ? patch.waitingSince ?? (patch.status === conversation.status ? conversation.waiting_since : null)
+      : null,
     flow_state: patch.flowState ?? conversation.flow_state,
     mailbox_id: patch.mailboxId === undefined ? conversation.mailbox_id : patch.mailboxId,
     updated_at: patch.updatedAt ?? conversation.updated_at,

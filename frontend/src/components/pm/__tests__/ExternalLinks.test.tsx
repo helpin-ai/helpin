@@ -35,7 +35,7 @@ function makeLink(id: string, url: string, title: string): ExternalLink {
   }
 }
 
-async function renderExternalLinks(links: ExternalLink[]) {
+async function renderExternalLinks(links: ExternalLink[], flat = false) {
   vi.mocked(pmExternalLinkService.listByEntity)
     .mockResolvedValueOnce({ data: links, error: null, status: 200 })
 
@@ -46,7 +46,7 @@ async function renderExternalLinks(links: ExternalLink[]) {
   await act(async () => {
     root?.render(
       <TooltipProvider>
-        <ExternalLinks workspaceId="ws-1" entityType="task" entityId="task-1" />
+        <ExternalLinks workspaceId="ws-1" entityType="task" entityId="task-1" flat={flat} />
       </TooltipProvider>,
     )
   })
@@ -82,6 +82,22 @@ describe('ExternalLinks', () => {
     expect(newTabLink?.textContent).toBe('Fix task sync')
     expect(newTabLink?.href).toBe('https://github.com/helpin-ai/helpin/pull/31')
     expect(container?.querySelector('[data-slot="tooltip-trigger"]')).toBeTruthy()
+  })
+
+  it('opens and focuses the inline input from a collapsed task drawer section', async () => {
+    await renderExternalLinks([], true)
+    const header = container!.querySelector<HTMLElement>('[aria-expanded]')!
+    const add = container!.querySelector<HTMLButtonElement>('[aria-label="Add external link"]')!
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(container?.textContent).not.toContain('No external links')
+    act(() => add.click())
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    const input = container!.querySelector<HTMLInputElement>('input[type="url"]')!
+    expect(document.activeElement).toBe(input)
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(container?.querySelector('input')).toBeNull()
+    expect(container?.textContent).toContain('Add a link')
+    expect(container?.textContent).not.toContain('No external links')
   })
 
   it('opens the link input from the heading action', async () => {

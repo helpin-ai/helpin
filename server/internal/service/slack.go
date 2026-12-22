@@ -24,6 +24,8 @@ type SlackConfig struct{ ClientID, ClientSecret, SigningSecret, RedirectURL stri
 type SlackService struct {
 	notifications *NotificationService
 	dock          slackAskAgent
+	mediaLLM      dockChatMediaLLM
+	attachments   *PMAttachmentService
 	triage        *PMTriageService
 	insights      *PMTaskInsightsService
 	tasks         *PMTaskService
@@ -41,6 +43,10 @@ func NewSlackService(channels *SupportChannelService, repo *repository.SlackRepo
 	s := &SlackService{channels: channels, repo: repo, api: slack.NewClient(), cfg: cfg}
 	channels.slack = s
 	return s
+}
+
+func (s *SlackService) SetFiles(attachments *PMAttachmentService, provider dockChatMediaLLM) {
+	s.attachments, s.mediaLLM = attachments, provider
 }
 
 func (s *SlackService) SetAskAgent(dock *DockChatService) { s.dock = dock }
@@ -79,7 +85,7 @@ func (s *SlackService) StartInstall(ctx context.Context, workspace, user string)
 	if err = s.repo.SaveState(ctx, hash, workspace, user); err != nil {
 		return "", err
 	}
-	params := url.Values{"client_id": {s.cfg.ClientID}, "redirect_uri": {s.cfg.RedirectURL}, "state": {raw}, "scope": {"assistant:write,im:history,app_mentions:read,channels:read,channels:join,groups:read,channels:history,groups:history,chat:write,reactions:write,files:read,files:write,users:read,users:read.email,commands"}}
+	params := url.Values{"client_id": {s.cfg.ClientID}, "redirect_uri": {s.cfg.RedirectURL}, "state": {raw}, "user_scope": {slackTaskReplyScope}, "scope": {"assistant:write,im:history,app_mentions:read,channels:read,channels:join,groups:read,channels:history,groups:history,chat:write,reactions:write,files:read,files:write,users:read,users:read.email,commands"}}
 	return "https://slack.com/oauth/v2/authorize?" + params.Encode(), nil
 }
 
@@ -121,6 +127,23 @@ func (s *SlackService) CompleteInstall(ctx context.Context, workspace, user, raw
 	if err != nil {
 		return err
 	}
+	if err = s.saveSlackInstallation(ctx, a, user, token, grant, create); err != nil {
+		return err
+	}
+	// The installer can authorize only their own replies. An absent grant or
+	// an existing different account link must not break the bot connection.
+	if grant.User.Token != "" {
+		a.Handle = grant.BotUserID
+		if err := s.saveReplyGrant(ctx, a, user, grant.User); err != nil {
+			s.channels.logger.WarnContext(ctx, "Slack installed without personal task reply authorization", "workspace_id", workspace)
+		}
+	}
+	return nil
+}
+
+func (s *SlackService) saveSlackInstallation(ctx context.Context, a *model.SupportChannelAccount, user, token string, grant slack.Installation, create bool) error {
+	var err error
+	workspace := a.WorkspaceID
 	if !create && a.DisabledAt != nil {
 		err := s.repo.Reactivate(ctx, a, token, grant.BotUserID, grant.Team.Name, user)
 		if err != nil && isUniqueConstraintViolation(err) {
@@ -161,6 +184,12 @@ type SlackChannel struct {
 	PendingShared bool   `json:"is_pending_ext_shared"`
 	IsArchived    bool   `json:"is_archived"`
 	IsMember      bool   `json:"is_member"`
+	IsIM          bool   `json:"is_im"`
+	IsMPIM        bool   `json:"is_mpim"`
+}
+
+func (c SlackChannel) internalTaskChannel(id string) bool {
+	return c.ID == id && c.Name != "" && c.IsMember && !c.IsArchived && !c.IsShared && !c.PendingShared && !c.IsIM && !c.IsMPIM
 }
 
 // AvailableChannels lists public channels and the bot's private channels across Slack's paged response.
@@ -269,7 +298,7 @@ func (s *SlackService) Configure(ctx context.Context, workspace string, row mode
 		row.MailboxID, err = s.channels.mailboxSelection(ctx, workspace, row.MailboxID)
 	case "pm":
 		if info.Channel.IsShared || info.Channel.PendingShared {
-			return fmt.Errorf("%w: choose an internal channel for PM", ErrChannelInvalid)
+			return fmt.Errorf("%w: choose an internal channel for task defaults", ErrChannelInvalid)
 		}
 		row.CRMCompanyID = nil
 		row.MailboxID = nil
@@ -301,7 +330,7 @@ func (s *SlackService) Configure(ctx context.Context, workspace string, row mode
 	row.AccountID = a.ID
 	row.ChannelName = info.Channel.Name
 	err = s.repo.SetRoute(ctx, row, preserveCompany)
-	if errors.Is(err, repository.ErrSlackInboxAlreadyShared) {
+	if errors.Is(err, repository.ErrSlackInboxAlreadyShared) || errors.Is(err, repository.ErrSlackRuleExists) {
 		return fmt.Errorf("%w: %v", ErrChannelInvalid, err)
 	}
 	return err

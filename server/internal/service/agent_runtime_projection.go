@@ -109,16 +109,17 @@ type AgentRuntimeProjectionService struct {
 	playbookExecution   atomic.Pointer[CRMPlaybookExecutionService]
 	// a2aProjector is attached after the NATS consumer may already run.
 	a2aProjector atomic.Pointer[ExternalA2AService]
-	// supportChatRunHook is set after the NATS consumer may already be
-	// running, so access is atomic.
+	// Both hooks can be installed after the NATS consumer starts.
 	supportChatRunHook atomic.Pointer[supportChatRunHookFunc]
-	wsPublisher          websocket.EventPublisher
-	appID                string
-	eventProtocol        string
-	now                  func() time.Time
-	v2ReplayMu           sync.Mutex
-	v2ReplayThrough      map[string]int64
-	projectionLocks      [128]sync.Mutex
+	slackAnswerHook    atomic.Pointer[slackAnswerHookFunc]
+
+	wsPublisher     websocket.EventPublisher
+	appID           string
+	eventProtocol   string
+	now             func() time.Time
+	v2ReplayMu      sync.Mutex
+	v2ReplayThrough map[string]int64
+	projectionLocks [128]sync.Mutex
 }
 
 // agentRuntimeEventA2ATask reports an external A2A agent's task state.
@@ -215,6 +216,15 @@ func (s *AgentRuntimeProjectionService) SetSupportChatRunHook(hook supportChatRu
 		s.supportChatRunHook.Store(&hook)
 	}
 	return s
+}
+
+type slackAnswerHookFunc func(context.Context, *model.AgentRunMessage)
+
+// SetSlackAnswerHook can be called after the runtime consumer has started.
+func (s *AgentRuntimeProjectionService) SetSlackAnswerHook(hook slackAnswerHookFunc) {
+	if hook != nil {
+		s.slackAnswerHook.Store(&hook)
+	}
 }
 
 func (s *AgentRuntimeProjectionService) SetRunFinalizers(finalizers *AgentRunFinalizerService) *AgentRuntimeProjectionService {
@@ -611,6 +621,8 @@ func reconciliationEventForRuntimeRun(runtimeRun *AgentRuntimeRun, localRun mode
 		event.Type = agentruntime.EventRunStarted
 	case model.AgentRunStatusPaused:
 		event.Type = agentruntime.EventRunPaused
+		// The snapshot has no pause timestamp. Its start time belongs to the run.
+		event.SentAt = time.Time{}
 		if strings.TrimSpace(runtimeRun.PauseReason) != "" {
 			event.Data["pause_reason"] = strings.TrimSpace(runtimeRun.PauseReason)
 		}
@@ -760,16 +772,33 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		}
 	case agentruntime.EventRunResumed:
 		if !suppressLifecycle {
+			changed = setUnavailableAskConnections(run, nil) || changed
 			run.CompletedAt = nil
 			changed = setRunStatus(run, model.AgentRunStatusRunning, model.AgentRunPauseReasonNone) || changed
 			changed = clearRuntimeResumeStage(run) || changed
 		}
 	case agentruntime.EventRunPaused:
 		if !suppressLifecycle {
+			previousStatus, previousReason := run.Status, run.PauseReason
 			pauseReason := normalizeRuntimePauseReason(eventDataString(event.Data, "pause_reason"))
-			changed = setRunStatus(run, model.AgentRunStatusPaused, pauseReason) || changed
+			setRunStatus(run, model.AgentRunStatusPaused, pauseReason)
 			changed = clearRuntimeResumeStage(run) || changed
 			changed = clearRuntimePauseStage(run) || changed
+			if runtimeRunID := strings.TrimSpace(derefString(run.ExternalRuntimeID)); runtimeRunID != "" && isRuntimeHumanPause(run) {
+				if err := s.reconcileRuntimeTranscript(ctx, run, runtimeRunID); err != nil {
+					return err
+				}
+			}
+			newPause := previousStatus != run.Status || previousReason != run.PauseReason
+			if newPause {
+				run.PausedAt = nil
+			}
+			// A repeated pause event or a reconciliation sweep must not reset the clock.
+			if run.PausedAt == nil && !event.SentAt.IsZero() {
+				run.PausedAt = &now
+				changed = true
+			}
+			changed = changed || newPause
 		}
 	case agentruntime.EventRunCompleted:
 		changed = clearRuntimeResumeStage(run) || changed
@@ -815,6 +844,10 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		}
 		changed = setRunStatus(run, model.AgentRunStatusCancelled, model.AgentRunPauseReasonNone) || changed
 	case agentruntime.EventUsageCheckpoint:
+	case "mcp.tools_unavailable":
+		if !wasTerminal {
+			changed = projectUnavailableAskConnections(run, event) || changed
+		}
 	case "workspace.prepared":
 		if applyRuntimeWorkspacePrepared(run, event) {
 			changed = true
@@ -866,13 +899,6 @@ func (s *AgentRuntimeProjectionService) ApplyEvent(ctx context.Context, event Ag
 		return nil
 	}
 
-	if strings.TrimSpace(event.Type) == agentruntime.EventRunPaused && isRuntimeHumanPause(run) {
-		if runtimeRunID := strings.TrimSpace(derefString(run.ExternalRuntimeID)); runtimeRunID != "" {
-			if err := s.reconcileRuntimeTranscript(ctx, run, runtimeRunID); err != nil {
-				return err
-			}
-		}
-	}
 	if isTerminalRuntimeEvent(event.Type) {
 		if err := s.cancelPendingRuntimeInteractions(ctx, run, now); err != nil {
 			return err
@@ -1546,7 +1572,7 @@ func (s *AgentRuntimeProjectionService) mirrorAssistantMessageCompleted(ctx cont
 			"answer_bytes", len(content), "answer_sha256", fmt.Sprintf("%x", sha256.Sum256([]byte(content))),
 			"runtime_revision", eventDataString(event.Data, "runtime_revision"), "event_sequence", event.SequenceNo)
 	}
-	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	s.notifyMessageChange(ctx, run, message)
 	return nil
 }
 
@@ -1773,10 +1799,15 @@ func (s *AgentRuntimeProjectionService) reconcileRuntimeTranscript(ctx context.C
 	if s == nil || run == nil || s.agentRuntimeClient == nil {
 		return nil
 	}
+	blockedAnswer := false
 	if s.runMessageRepo != nil {
 		messages, err := s.agentRuntimeClient.ListMessages(ctx, runtimeRunID)
 		if err != nil {
 			return fmt.Errorf("list runtime messages: %w", err)
+		}
+		if run.PauseReason == model.AgentRunPauseReasonHumanInput && run.DockChatID != nil &&
+			run.TargetType == "workspace" && run.TargetID == run.WorkspaceID && !isSlackDockRun(run) && !isFlowBuilderRun(run) {
+			blockedAnswer = latestDockAnswerBlocked(messages)
 		}
 		for _, message := range messages {
 			if err := s.createRuntimeMessage(ctx, run, message); err != nil {
@@ -1801,9 +1832,18 @@ func (s *AgentRuntimeProjectionService) reconcileRuntimeTranscript(ctx context.C
 			return fmt.Errorf("list runtime interactions: %w", err)
 		}
 		for _, interaction := range interactions {
+			if normalizeRuntimeInteractionStatus(interaction.Status) == model.AgentRunInteractionStatusPending {
+				blockedAnswer = false
+			}
 			if err := s.upsertRuntimeInteraction(ctx, run, interaction); err != nil {
 				return err
 			}
+		}
+		// Native finish_turn(blocked) pauses even when only an external
+		// change can unblock the work. Keep the chat open for a follow-up
+		// without asking for an answer to a nonexistent question.
+		if blockedAnswer {
+			run.PauseReason = model.AgentRunPauseReasonUserMessage
 		}
 	}
 	return nil
@@ -1829,7 +1869,7 @@ func (s *AgentRuntimeProjectionService) createRuntimeMessage(ctx context.Context
 			if err := s.runMessageRepo.Update(ctx, &message); err != nil {
 				return err
 			}
-			s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+			s.notifyMessageChange(ctx, run, &message)
 			return nil
 		}
 		if agentRunMessageMatchesRuntimeMessage(message, runtimeMessage, runtimeMessageID) {
@@ -1870,7 +1910,7 @@ func (s *AgentRuntimeProjectionService) createRuntimeMessage(ctx context.Context
 	if err := s.runMessageRepo.Create(ctx, message); err != nil {
 		return err
 	}
-	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	s.notifyMessageChange(ctx, run, message)
 	return nil
 }
 
@@ -2773,6 +2813,10 @@ func isTerminalRuntimeEvent(eventType string) bool {
 
 func setRunStatus(run *model.AgentRun, status, pauseReason string) bool {
 	changed := false
+	if status != model.AgentRunStatusPaused && run.PausedAt != nil {
+		run.PausedAt = nil
+		changed = true
+	}
 	if strings.TrimSpace(run.Status) != status {
 		run.Status = status
 		changed = true
@@ -3089,6 +3133,16 @@ func clampInt64(value int64) int {
 		return int(maxIntValue)
 	}
 	return int(value)
+}
+
+// Both live events and transcript reconciliation can persist the final answer.
+func (s *AgentRuntimeProjectionService) notifyMessageChange(ctx context.Context, run *model.AgentRun, message *model.AgentRunMessage) {
+	s.notifyRunChange(ctx, run, model.AgentRunChangeMessage)
+	if message.Role == "assistant" && message.MessageType == "assistant_final" && message.DockChatSequence != nil && isSlackDockRun(run) {
+		if hook := s.slackAnswerHook.Load(); hook != nil {
+			(*hook)(ctx, message)
+		}
+	}
 }
 
 // notifyRunChange preserves compatibility with repository adapters that only

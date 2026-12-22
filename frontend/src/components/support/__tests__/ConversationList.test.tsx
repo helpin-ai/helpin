@@ -69,7 +69,7 @@ describe('ConversationList presence resync', () => {
       navFilter: 'inbox',
       selectedMailboxId: 'all',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
         mailboxIds: [],
         tagIds: [],
@@ -457,7 +457,7 @@ describe('ConversationList presence resync', () => {
       navFilter: 'mine',
       selectedMailboxId: 'mailbox-billing',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me'],
         mailboxIds: [],
         tagIds: [],
@@ -486,7 +486,7 @@ describe('ConversationList presence resync', () => {
     useSupportInboxStore.setState({
       navFilter: 'mine',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me'],
         mailboxIds: [],
         tagIds: [],
@@ -551,7 +551,7 @@ describe('ConversationList presence resync', () => {
     useSupportInboxStore.setState({
       navFilter: 'mine',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me'],
         mailboxIds: [],
         tagIds: [],
@@ -598,7 +598,7 @@ describe('ConversationList presence resync', () => {
     useSupportInboxStore.setState({
       navFilter: 'mine',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me'],
         mailboxIds: [],
         tagIds: [],
@@ -631,27 +631,27 @@ describe('ConversationList presence resync', () => {
   })
 
   it('keeps the selected conversation open when a customer reply removes it from Waiting', () => {
-    useSupportInboxStore.setState({ navFilter: 'waiting', selectedConversationId: 'conv-1', conversationListFilters: { states: ['waiting_on_customer'], assignment: [], mailboxIds: [], tagIds: [], aiStates: [], sort: 'newest' } })
+    useSupportInboxStore.setState({ navFilter: 'waiting', selectedConversationId: 'conv-1', conversationListFilters: { states: ['waiting_on_customer', 'waiting_on_team'], assignment: [], mailboxIds: [], tagIds: [], aiStates: [], sort: 'newest' } })
     const result = mockUseInfiniteConversations()
-    const conversation = { id: 'conv-1', status: 'open', last_public_sender_type: 'user', customer_awaiting_response: false }
+    const conversation = { id: 'conv-1', status: 'waiting_on_customer', last_public_sender_type: 'user', customer_awaiting_response: false }
     mockUseInfiniteConversations.mockReturnValue({ ...result, data: { pages: [{ data: [conversation] }] } })
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
     act(() => root.render(<ConversationList workspaceId="ws-1" userId="user-1" autoSelectFirst />))
     expect(container.querySelector('[data-conversation-id="conv-1"]')).not.toBeNull()
-    mockUseInfiniteConversations.mockReturnValue({ ...result, data: { pages: [{ data: [{ ...conversation, last_public_sender_type: 'customer', customer_awaiting_response: true }] }] } })
+    mockUseInfiniteConversations.mockReturnValue({ ...result, data: { pages: [{ data: [{ ...conversation, status: 'open', last_public_sender_type: 'customer', customer_awaiting_response: true }] }] } })
     act(() => root.render(<ConversationList workspaceId="ws-1" userId="user-1" autoSelectFirst />))
     expect(container.querySelector('[data-conversation-id="conv-1"]')).toBeNull()
     expect(useSupportInboxStore.getState().selectedConversationId).toBe('conv-1')
     act(() => root.unmount())
   })
 
-  it('requests the derived Waiting view', () => {
+  it('requests both Waiting groups with independent pagination', () => {
     useSupportInboxStore.setState({
       navFilter: 'waiting',
       conversationListFilters: {
-        states: ['waiting_on_customer'],
+        states: ['waiting_on_customer', 'waiting_on_team'],
         assignment: [],
         mailboxIds: [],
         tagIds: [],
@@ -669,8 +669,9 @@ describe('ConversationList presence resync', () => {
     })
 
     expect(mockUseInfiniteConversations).toHaveBeenCalledWith('ws-1', {
-      filter: 'waiting',
+      filter: 'waiting', statuses: 'waiting_on_customer',
     })
+    expect(mockUseInfiniteConversations).toHaveBeenCalledWith('ws-1', { filter: 'waiting', statuses: 'waiting_on_team' }, true)
 
     act(() => root.unmount())
   })
@@ -688,7 +689,7 @@ describe('ConversationList presence resync', () => {
       selectedMailboxId: 'mailbox-billing',
       searchQuery: 'refund',
       conversationListFilters: {
-        states: ['waiting_on_customer'],
+        states: ['waiting_on_customer', 'waiting_on_team'],
         assignment: ['unassigned'],
         mailboxIds: [],
         tagIds: ['tag-billing'],
@@ -714,7 +715,8 @@ describe('ConversationList presence resync', () => {
       const priorityButton = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent === label) as HTMLButtonElement
       act(() => priorityButton.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     }
-    expect(mockUseInfiniteConversations).toHaveBeenLastCalledWith('ws-1', expect.objectContaining({ priority: 'high,urgent' }))
+    expect(mockUseInfiniteConversations).toHaveBeenCalledWith('ws-1', expect.objectContaining({ priority: 'high,urgent', statuses: 'waiting_on_customer' }))
+    expect(mockUseInfiniteConversations).toHaveBeenCalledWith('ws-1', expect.objectContaining({ priority: 'high,urgent', statuses: 'waiting_on_team' }), true)
 
     const saveAsViewButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Save as new view') as HTMLButtonElement
     act(() => {
@@ -741,7 +743,7 @@ describe('ConversationList presence resync', () => {
       is_shared: shared,
       filters: {
         nav_filter: 'waiting',
-        states: 'waiting_on_customer',
+        states: 'waiting_on_customer,waiting_on_team',
         mailbox_id: 'mailbox-billing',
         search: 'refund',
         assignment: 'unassigned',
@@ -774,7 +776,7 @@ describe('ConversationList presence resync', () => {
     expect(Array.from(document.body.querySelectorAll('button')).some((button) => button.textContent === 'Save as new view')).toBe(false)
     expect(Array.from(document.body.querySelectorAll('button')).some((button) => button.textContent === 'Update view')).toBe(false)
 
-    const waitingButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Waiting') as HTMLButtonElement
+    const waitingButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Waiting on customer') as HTMLButtonElement
     act(() => {
       waitingButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -806,7 +808,7 @@ describe('ConversationList presence resync', () => {
       filterButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
 
-    const waitingButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Waiting') as HTMLButtonElement
+    const waitingButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Waiting on customer') as HTMLButtonElement
     act(() => {
       waitingButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -819,13 +821,13 @@ describe('ConversationList presence resync', () => {
 
     expect(useSupportInboxStore.getState().builtinViewFilters['nav:inbox']).toEqual({
       nav_filter: 'inbox',
-      states: 'open',
+      states: 'open,waiting_on_customer',
     })
     expect(updateBuiltinView).toHaveBeenCalledWith({
       view_key: 'nav:inbox',
       filters: {
         nav_filter: 'inbox',
-        states: 'open',
+        states: 'open,waiting_on_customer',
       },
     }, expect.any(Object))
     expect(filterButton.querySelector('.bg-primary')).toBeNull()
@@ -845,7 +847,7 @@ describe('ConversationList presence resync', () => {
       navFilter: 'inbox',
       selectedMailboxId: 'mailbox-billing',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
         mailboxIds: [],
         tagIds: [],
@@ -885,7 +887,7 @@ describe('ConversationList presence resync', () => {
 
     expect(useSupportInboxStore.getState().builtinViewFilters['team:mailbox-billing']).toEqual({
       nav_filter: 'inbox',
-      states: 'open,waiting_on_customer',
+      states: 'open',
       mailbox_id: 'mailbox-billing',
       sort: 'oldest',
     })
@@ -893,7 +895,7 @@ describe('ConversationList presence resync', () => {
       view_key: 'team:mailbox-billing',
       filters: {
         nav_filter: 'inbox',
-        states: 'open,waiting_on_customer',
+        states: 'open',
         mailbox_id: 'mailbox-billing',
         sort: 'oldest',
       },
@@ -919,7 +921,7 @@ describe('ConversationList presence resync', () => {
       builtinViewFilters: {
         'team:mailbox-billing': {
           nav_filter: 'inbox',
-          states: 'open,waiting_on_customer',
+          states: 'open',
           mailbox_id: 'mailbox-billing',
           search: 'invoice',
         },
@@ -953,7 +955,7 @@ describe('ConversationList presence resync', () => {
     expect(useSupportInboxStore.getState().selectedMailboxId).toBe('mailbox-billing')
     expect(useSupportInboxStore.getState().searchQuery).toBe('invoice')
     expect(useSupportInboxStore.getState().conversationListFilters).toEqual({
-      states: ['open', 'waiting_on_customer'],
+      states: ['open'],
       assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
       mailboxIds: [],
       tagIds: [],
@@ -978,7 +980,7 @@ describe('ConversationList presence resync', () => {
       navFilter: 'waiting',
       searchQuery: 'refund',
       conversationListFilters: {
-        states: ['waiting_on_customer'],
+        states: ['waiting_on_customer', 'waiting_on_team'],
         assignment: ['unassigned'],
         mailboxIds: [],
         tagIds: ['tag-billing'],
@@ -1030,9 +1032,9 @@ describe('ConversationList presence resync', () => {
     expect(document.body.textContent).toContain('Billing followups filters')
 
     const openButton = Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent === 'Open') as HTMLButtonElement
-    act(() => {
-      openButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
+    expect(openButton.disabled).toBe(true)
+    const priority = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent === 'High') as HTMLButtonElement
+    act(() => priority.click())
 
     expect(useSupportInboxStore.getState().activeCustomViewId).toBe('view-billing')
     expect(useSupportInboxStore.getState().customViewDirty).toBe(true)
@@ -1048,7 +1050,8 @@ describe('ConversationList presence resync', () => {
       id: 'view-billing',
       filters: {
         nav_filter: 'waiting',
-        states: 'waiting_on_customer,open',
+        states: 'waiting_on_customer,waiting_on_team',
+        priority: 'high',
         search: 'refund',
         assignment: 'unassigned',
         tag_ids: 'tag-billing',
@@ -1066,7 +1069,7 @@ describe('ConversationList presence resync', () => {
       navFilter: 'inbox',
       selectedMailboxId: 'mailbox-billing',
       conversationListFilters: {
-        states: ['open', 'waiting_on_customer'],
+        states: ['open'],
         assignment: ['me', 'mentioned_me', 'opened_by_me', 'unassigned', 'others'],
         mailboxIds: [],
         tagIds: [],
@@ -1174,7 +1177,7 @@ describe('ConversationList presence resync', () => {
     useSupportInboxStore.setState({
       navFilter: 'waiting',
       conversationListFilters: {
-        states: ['waiting_on_customer'],
+        states: ['waiting_on_customer', 'waiting_on_team'],
         assignment: [],
         mailboxIds: [],
         tagIds: [],

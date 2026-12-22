@@ -201,8 +201,8 @@ func TestCreateConversationMessageHumanReplyReopensResolvedConversationForCustom
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if updated.Status != model.SupportConversationStatusWaitingOnCustomer {
-		t.Fatalf("status = %q, want %q", updated.Status, model.SupportConversationStatusWaitingOnCustomer)
+	if updated.Status != model.SupportConversationStatusOpen {
+		t.Fatalf("status = %q, want %q", updated.Status, model.SupportConversationStatusOpen)
 	}
 	if updated.ResolvedAt != nil {
 		t.Fatalf("resolved_at = %#v, want nil", updated.ResolvedAt)

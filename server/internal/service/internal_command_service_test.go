@@ -362,9 +362,9 @@ func TestCreateTaskCommandTreatsEmptyOptionalIDsAsOmitted(t *testing.T) {
 	seedWorkspaceMember(t, db, "member-1", "ws-1", "actor-1", "actor@example.com", "Actor", "admin")
 	now := time.Now()
 	mustExec(t, db, `INSERT INTO workspace_teams (id, workspace_id, name, team_type, default_task_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"team-1", "ws-1", "Marketing", "marketing", "chore", now, now)
+		createTeamA, "ws-1", "Marketing", "marketing", "chore", now, now)
 	mustExec(t, db, `INSERT INTO pm_workflows (id, workspace_id, name, team_id, default_state_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"wf-1", "ws-1", "Marketing Workflow", "team-1", "state-1", now, now)
+		"wf-1", "ws-1", "Marketing Workflow", createTeamA, "state-1", now, now)
 	mustExec(t, db, `INSERT INTO pm_workflow_states (id, workflow_id, name, state_type, position, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		"state-1", "wf-1", "To Do", model.PMStateTypeUnstarted, 0, true, now, now)
 
@@ -394,7 +394,7 @@ func TestCreateTaskCommandTreatsEmptyOptionalIDsAsOmitted(t *testing.T) {
 		TargetID:    "ws-1",
 	}, "pm.create_task", json.RawMessage(`{
 		"name":"Weekly competitor digest",
-		"team_id":"team-1",
+		"team_id":"`+createTeamA+`",
 		"task_type":"chore",
 		"epic_id":"",
 		"workflow_id":"",

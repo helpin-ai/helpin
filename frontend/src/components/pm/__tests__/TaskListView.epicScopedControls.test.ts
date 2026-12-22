@@ -93,6 +93,22 @@ describe('TaskListView epic-scoped task helpers', () => {
     }).map((task) => task.id)).toEqual(['task-2']);
   });
 
+  it('uses the same deactivated and unassigned rules as the workspace board', () => {
+    const tasks = [
+      { ...baseTask, id: 'empty', owner_member_ids: [] },
+      { ...baseTask, id: 'sole', owner_member_ids: ['former'] },
+      { ...baseTask, id: 'mixed', owner_member_ids: ['former', 'member-1'] },
+      baseTask,
+    ];
+    const matching = (owner: string) => filterTaskListLocalTasks(tasks, {
+      filters: filters({ owner }), query: '', ownerNameMap: new Map(), sprintNameMap: new Map(), stateNameMap: new Map(),
+      members: [{ id: 'former', role: '', email: '', display_name: 'Kim Guest', status: 'revoked' }],
+    }).map(task => task.id);
+    expect(matching('no_active_owner')).toEqual(['empty', 'sole']);
+    expect(matching('has_deactivated_owner')).toEqual(['sole', 'mixed']);
+    expect(matching(TASK_LIST_FILTER_UNASSIGNED)).toEqual(['empty']);
+  });
+
   it('patches and merges inline updates without losing unrelated task data', () => {
     const tasks: Task[] = [baseTask, { ...baseTask, id: 'task-2', task_key: 'PM-2', name: 'Second task' }];
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1191,32 +1192,36 @@ func (s *DocsHelpcenterService) sourceArticleHasUnpublishedChanges(ctx context.C
 		return false, err
 	}
 
+	return articleSourceChanged(doc, art, publication, content), nil
+}
+
+func articleSourceChanged(doc *model.DocsDocument, art *model.DocsHelpcenterArticle, publication *model.DocsHelpcenterArticlePublication, content *model.DocsContent) bool {
 	if strings.TrimSpace(doc.Title) != strings.TrimSpace(publication.Title) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(doc.Excerpt) != stringPtrTrimmed(publication.Excerpt) {
-		return true, nil
+		return true
 	}
 	if strings.TrimSpace(art.Slug) != strings.TrimSpace(publication.Slug) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(derivedSEOTitle(doc.Title, art.SEOTitle)) != stringPtrTrimmed(publication.SEOTitle) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(derivedSEODescription(doc.Excerpt, art.SEODescription)) != stringPtrTrimmed(publication.SEODescription) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGTitle) != stringPtrTrimmed(publication.OGTitle) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGDescription) != stringPtrTrimmed(publication.OGDescription) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGImageURL) != stringPtrTrimmed(publication.OGImageURL) {
-		return true, nil
+		return true
 	}
 	if stringPtrTrimmed(art.OGImageAlt) != stringPtrTrimmed(publication.OGImageAlt) {
-		return true, nil
+		return true
 	}
 
 	var currentContent json.RawMessage
@@ -1224,9 +1229,9 @@ func (s *DocsHelpcenterService) sourceArticleHasUnpublishedChanges(ctx context.C
 		currentContent = content.Content
 	}
 	if !publicationContentEqual(currentContent, publication.Content) {
-		return true, nil
+		return true
 	}
-	return false, nil
+	return false
 }
 
 func (s *DocsHelpcenterService) ensureUniqueSourcePublicationSlug(ctx context.Context, spaceID, locale, documentID, base string) (string, error) {
@@ -2613,99 +2618,7 @@ func (s *DocsHelpcenterService) PreviewArticleHTML(ctx context.Context, workspac
 	}, nil
 }
 
-// ListRedirects returns paginated redirects for a workspace.
-func (s *DocsHelpcenterService) ListRedirects(ctx context.Context, workspaceID string, filter model.DocsRedirectFilter) ([]model.DocsRedirect, int64, error) {
-	items, total, err := s.redirectRepo.List(ctx, workspaceID, filter)
-	if err != nil {
-		return nil, 0, err
-	}
-	s.hydrateRedirectTargetPaths(ctx, workspaceID, items)
-	return items, total, nil
-}
-
-// CreateRedirect creates a manual redirect.
-func (s *DocsHelpcenterService) CreateRedirect(ctx context.Context, workspaceID string, req model.CreateDocsRedirectRequest) (*model.DocsRedirect, error) {
-	req.SourcePath = normalizeDocsRedirectSourcePath(req.SourcePath)
-	if req.SourcePath == "" || req.SourcePath[0] != '/' {
-		return nil, fmt.Errorf("source_path must start with /")
-	}
-	if req.TargetCollectionSlug == "" {
-		return nil, fmt.Errorf("target_collection_slug is required")
-	}
-	redirect := &model.DocsRedirect{
-		WorkspaceID:          workspaceID,
-		SourcePath:           req.SourcePath,
-		TargetCollectionSlug: req.TargetCollectionSlug,
-		TargetArticleSlug:    req.TargetArticleSlug,
-		Type:                 model.RedirectTypeManual,
-	}
-	if err := s.redirectRepo.Create(ctx, redirect); err != nil {
-		return nil, err
-	}
-	// Resolve and persist canonical target_path after creation.
-	s.hydrateRedirectTargetPath(ctx, workspaceID, redirect)
-	if redirect.TargetPath != nil && *redirect.TargetPath != "" {
-		if _, err := s.redirectRepo.Update(ctx, redirect.ID, map[string]interface{}{"target_path": *redirect.TargetPath}); err != nil {
-			slog.WarnContext(ctx, "persist redirect target_path failed", "redirect_id", redirect.ID, "error", err)
-		}
-	}
-	s.InvalidateHelpcenterCacheForWorkspace(ctx, workspaceID)
-	return redirect, nil
-}
-
 // DeleteRedirect removes a redirect by ID.
-// UpdateRedirect updates a redirect's target fields.
-func (s *DocsHelpcenterService) UpdateRedirect(ctx context.Context, workspaceID, id string, req model.UpdateDocsRedirectRequest) (*model.DocsRedirect, error) {
-	if err := s.requireRedirectInWorkspace(ctx, workspaceID, id); err != nil {
-		return nil, err
-	}
-	updates := map[string]interface{}{}
-	if req.SourcePath != nil {
-		normalized := normalizeDocsRedirectSourcePath(*req.SourcePath)
-		if normalized == "" || normalized[0] != '/' {
-			return nil, fmt.Errorf("source_path must start with /")
-		}
-		updates["source_path"] = normalized
-	}
-	slugChanged := false
-	if req.TargetCollectionSlug != nil {
-		if *req.TargetCollectionSlug == "" {
-			return nil, fmt.Errorf("target_collection_slug is required")
-		}
-		updates["target_collection_slug"] = *req.TargetCollectionSlug
-		slugChanged = true
-	}
-	if req.TargetArticleSlug != nil {
-		if *req.TargetArticleSlug == "" {
-			updates["target_article_slug"] = nil
-		} else {
-			updates["target_article_slug"] = *req.TargetArticleSlug
-		}
-		slugChanged = true
-	}
-	// Clear stale target_path when slug fields change so resolution
-	// falls back to slug rebuild until recomputed.
-	if slugChanged {
-		updates["target_path"] = nil
-	}
-	if len(updates) == 0 {
-		return nil, fmt.Errorf("no fields to update")
-	}
-	redirect, err := s.redirectRepo.Update(ctx, id, updates)
-	if err != nil {
-		return nil, err
-	}
-	// Recompute and persist target_path after slug changes.
-	s.hydrateRedirectTargetPath(ctx, redirect.WorkspaceID, redirect)
-	if slugChanged && redirect.TargetPath != nil && *redirect.TargetPath != "" {
-		if _, err := s.redirectRepo.Update(ctx, redirect.ID, map[string]interface{}{"target_path": *redirect.TargetPath}); err != nil {
-			slog.WarnContext(ctx, "persist redirect target_path failed", "redirect_id", redirect.ID, "error", err)
-		}
-	}
-	s.InvalidateHelpcenterCacheForWorkspace(ctx, redirect.WorkspaceID)
-	return redirect, nil
-}
-
 func (s *DocsHelpcenterService) DeleteRedirect(ctx context.Context, workspaceID, id string) error {
 	if err := s.requireRedirectInWorkspace(ctx, workspaceID, id); err != nil {
 		return err
@@ -2730,7 +2643,10 @@ func (s *DocsHelpcenterService) requireRedirectInWorkspace(ctx context.Context, 
 	return nil
 }
 
-// ResolvePublicPath resolves a legacy or imported URL path to a redirect target.
+// Propagate invalid chains to the outermost lookup. A plain empty target on
+// a repeated path would make the caller fall back to the cycle's next hop.
+var errInvalidRedirectChain = errors.New("invalid help center redirect chain")
+
 func (s *DocsHelpcenterService) resolvePublicPathUncached(ctx context.Context, workspaceID, path string) (string, error) {
 	cfg, err := s.hcRepo.GetConfig(ctx, workspaceID)
 	if err != nil {
@@ -2740,7 +2656,11 @@ func (s *DocsHelpcenterService) resolvePublicPathUncached(ctx context.Context, w
 		return "", nil
 	}
 
-	return s.resolvePublicPathTarget(ctx, cfg, workspaceID, path, map[string]struct{}{}, 0)
+	target, err := s.resolvePublicPathTarget(ctx, cfg, workspaceID, path, map[string]struct{}{}, 0)
+	if errors.Is(err, errInvalidRedirectChain) {
+		return "", nil
+	}
+	return target, err
 }
 
 // SubmitFeedback records article feedback and updates counts.
@@ -2816,12 +2736,6 @@ func (s *DocsHelpcenterService) collectionPublicID(ctx context.Context, collecti
 	return collection.PublicID
 }
 
-func (s *DocsHelpcenterService) hydrateRedirectTargetPaths(ctx context.Context, workspaceID string, redirects []model.DocsRedirect) {
-	for i := range redirects {
-		s.hydrateRedirectTargetPath(ctx, workspaceID, &redirects[i])
-	}
-}
-
 // setRedirectTargetPath computes and sets the canonical PublicID-backed
 // target_path on a redirect from the given entity PublicIDs. If a
 // PublicID is empty, target_path is left nil (legacy slug fallback).
@@ -2845,44 +2759,6 @@ func setRedirectTargetPathLocalized(redirect *model.DocsRedirect, cfg *model.Doc
 	}
 }
 
-func (s *DocsHelpcenterService) hydrateRedirectTargetPath(ctx context.Context, workspaceID string, redirect *model.DocsRedirect) {
-	if redirect == nil {
-		return
-	}
-
-	targetPath, err := s.resolveRedirectTargetPath(ctx, workspaceID, redirect)
-	if err != nil || targetPath == "" {
-		return
-	}
-	redirect.TargetPath = &targetPath
-}
-
-func (s *DocsHelpcenterService) resolveRedirectTargetPath(ctx context.Context, workspaceID string, redirect *model.DocsRedirect) (string, error) {
-	if redirect == nil {
-		return "", nil
-	}
-	// Prefer the pre-computed PublicID-backed target path when present.
-	// Fall back to legacy slug-based path rebuild for old rows.
-	var target string
-	if redirect.TargetPath != nil && *redirect.TargetPath != "" {
-		target = *redirect.TargetPath
-	} else {
-		target = buildDocsRedirectPath(redirect.TargetCollectionSlug, redirect.TargetArticleSlug)
-	}
-	if target == "" || target == "/" {
-		return target, nil
-	}
-
-	resolved, err := s.ResolvePublicPath(ctx, workspaceID, target)
-	if err != nil {
-		return "", err
-	}
-	if resolved != "" {
-		return resolved, nil
-	}
-	return target, nil
-}
-
 func (s *DocsHelpcenterService) resolvePublicPathTarget(
 	ctx context.Context,
 	cfg *model.DocsHelpcenterConfig,
@@ -2895,11 +2771,8 @@ func (s *DocsHelpcenterService) resolvePublicPathTarget(
 	if normalizedPath == "" {
 		return "", nil
 	}
-	if depth > 8 {
-		return "", nil
-	}
-	if _, exists := seen[normalizedPath]; exists {
-		return "", nil
+	if _, exists := seen[normalizedPath]; exists || depth > 8 {
+		return "", errInvalidRedirectChain
 	}
 	seen[normalizedPath] = struct{}{}
 
@@ -2915,11 +2788,13 @@ func (s *DocsHelpcenterService) resolvePublicPathTarget(
 			target = buildDocsRedirectPath(redirect.TargetCollectionSlug, redirect.TargetArticleSlug)
 		}
 		if target == "" || target == normalizedPath {
-			return "", nil
+			return "", errInvalidRedirectChain
 		}
 		if resolved, err := s.resolveDynamicPublicPath(ctx, cfg, workspaceID, target); err != nil {
 			return "", err
-		} else if resolved != "" && resolved != normalizedPath {
+		} else if _, repeats := seen[resolved]; repeats {
+			return "", errInvalidRedirectChain
+		} else if resolved != "" {
 			return resolved, nil
 		}
 		if resolved, err := s.resolvePublicPathTarget(ctx, cfg, workspaceID, target, seen, depth+1); err != nil {

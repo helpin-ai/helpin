@@ -74,15 +74,16 @@ func TestPublicWidgetMessagesRejectPrivateAndRoutingMessages(t *testing.T) {
 
 func TestPublicWidgetConversationsExcludeStaffState(t *testing.T) {
 	secret, preview, name := "PRIVATE_REFERENCE", "Public preview", "Alex"
-	input := []SupportConversation{{ID: "c", Subject: "Question", CRMContactID: &secret, LinkedTaskID: &secret, AIActiveRunID: &secret, Priority: "PRIVATE_PRIORITY", ListLastMessagePreview: &secret, LastMessage: &preview, OpenedByDisplayName: &name, UnreadCount: 2}}
+	since := time.Now()
+	input := []SupportConversation{{ID: "c", Status: SupportConversationStatusWaitingOnTeam, WaitingSince: &since, Subject: "Question", CRMContactID: &secret, LinkedTaskID: &secret, AIActiveRunID: &secret, Priority: "PRIVATE_PRIORITY", ListLastMessagePreview: &secret, LastMessage: &preview, OpenedByDisplayName: &name, UnreadCount: 2}}
 	b, err := json.Marshal(PublicWidgetConversations(input))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "PRIVATE_") {
+	if strings.Contains(string(b), "PRIVATE_") || strings.Contains(string(b), "waiting_") {
 		t.Fatalf("staff data leaked: %s", b)
 	}
-	for _, want := range []string{"Public preview", "Alex", `"unread_count":2`} {
+	for _, want := range []string{`"status":"open"`, "Public preview", "Alex", `"unread_count":2`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("lost public summary: %s", want)
 		}

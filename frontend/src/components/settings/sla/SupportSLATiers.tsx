@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
+import { QuietIconAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
+import { FormActions } from '@/components/design-system/form-actions'
 import { useConfirm } from '@/components/ui/confirm-dialog'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -36,7 +37,7 @@ function SLATierDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{tier ? 'Edit tier' : 'New SLA tier'}</DialogTitle>
+          <DialogTitle creation={!tier}>{tier ? 'Edit tier' : 'New SLA tier'}</DialogTitle>
           <DialogDescription>Give companies a tier, then add SLA policies for it.</DialogDescription>
         </DialogHeader>
         {open ? <SLATierForm key={tier?.id ?? 'new'} tier={tier} saving={saving} onCancel={() => onOpenChange(false)} onSave={onSave} /> : null}
@@ -65,10 +66,15 @@ function SLATierForm({ tier, saving, onCancel, onSave }: { tier: SupportSLATier 
         <Label htmlFor="sla-tier-description" className="text-sm font-medium text-quiet-text-secondary">Description</Label>
         <QuietUnderlineInput id="sla-tier-description" value={description} maxLength={300} placeholder="Optional, for example: Enterprise plan" onChange={(event) => setDescription(event.target.value)} />
       </div>
-      <DialogFooter className="border-t border-quiet-divider-strong pt-3">
-        <QuietTextAction type="button" disabled={saving} onClick={onCancel}>Cancel</QuietTextAction>
-        <QuietPrimaryAction type="submit" disabled={saving || !trimmed}>{saving ? 'Saving…' : tier ? 'Save tier' : 'Create tier'}</QuietPrimaryAction>
-      </DialogFooter>
+      <FormActions
+        type="submit"
+        onCancel={onCancel}
+        pending={saving}
+        pendingLabel={tier ? 'Saving…' : 'Creating…'}
+        disabled={!trimmed}
+      >
+        {tier ? 'Save tier' : 'Create tier'}
+      </FormActions>
     </form>
   )
 }

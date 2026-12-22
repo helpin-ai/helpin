@@ -686,7 +686,11 @@ func (s *PMRecurringTemplateService) generateTaskFromTemplate(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	task, err := s.taskService.Create(ctx, createReq, actorID)
+	createReq.OwnerMemberIDs, err = s.taskService.inheritedOwnerIDs(ctx, tmpl.WorkspaceID, createReq.OwnerMemberIDs)
+	var task *model.TaskDetail
+	if err == nil {
+		task, err = s.taskService.Create(ctx, createReq, actorID)
+	}
 	finishedAt := time.Now().UTC()
 	run.FinishedAt = &finishedAt
 	if err != nil {

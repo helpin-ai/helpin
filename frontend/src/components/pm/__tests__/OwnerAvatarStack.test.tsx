@@ -21,6 +21,19 @@ describe('OwnerAvatarStack', () => {
     return { container, root }
   }
 
+  it('keeps the name and deactivation status visible on an existing owner', () => {
+    const { container, root } = renderOwnerAvatarStack(
+      <OwnerAvatarStack memberIds={['old']} members={[{
+        id: 'old', user_id: 'old-user', display_name: 'Kim Guest', email: '', role: '', status: 'revoked',
+      }]} />,
+    )
+    expect(container.querySelector('[data-owner-avatar-stack]')?.getAttribute('aria-label')).toBe('Kim Guest (Deactivated)')
+    expect(container.querySelector('[data-owner-single-name]')?.textContent).toBe('Kim Guest (Deactivated)')
+    expect(container.querySelector('[data-owner-avatar]')?.textContent).toBe('KG')
+    act(() => root.unmount())
+    container.remove()
+  })
+
   it('shows avatar and name inline for one owner', () => {
     const nameMap = new Map([['member-a', 'Alice Adams']])
 

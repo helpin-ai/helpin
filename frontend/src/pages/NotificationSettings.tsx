@@ -1,7 +1,8 @@
 import { MODULE_NOTIFICATION_SECTIONS } from '@/lib/slackNotificationRows';
 import { useNotificationPreferences } from '@/hooks/queries/useNotifications';
 import { usePermissions, useWorkspaceAccess } from '@/hooks/queries/useSession';
-import { SlackConnectionNotice, useSlackNotificationSettings } from '@/components/settings/SlackNotificationSettings';
+import { SlackConnectionNotice } from '@/components/settings/SlackNotificationSettings';
+import { useSlackNotificationSettings } from '@/hooks/queries/useSlackNotificationSettings';
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';

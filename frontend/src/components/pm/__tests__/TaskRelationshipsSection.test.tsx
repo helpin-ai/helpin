@@ -122,7 +122,8 @@ describe('TaskRelationshipsSection', () => {
 
   it('opens the relationship modal from the heading action', async () => {
     const onComposerOpenChange = vi.fn();
-    renderSection({ onComposerOpenChange });
+    renderSection({ flat: true, onComposerOpenChange });
+    expect(container.querySelector('h3')?.textContent).toBe('Related tasks');
 
     const addButton = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Add task relationship"]',
@@ -163,7 +164,7 @@ describe('TaskRelationshipsSection', () => {
     expect(createButton?.disabled).toBe(false);
   });
 
-  it('uses the relationship icon as the relationship-type menu trigger', async () => {
+  it('keeps the relationship indicator visible and offers type changes from the row menu', async () => {
     associations.task_relationships.relates_to = [
       {
         relationship_id: 'rel-1',
@@ -185,6 +186,7 @@ describe('TaskRelationshipsSection', () => {
     );
 
     expect(relationshipTrigger).toBeTruthy();
+    expect(container.querySelector('[role="img"][aria-label="Relates to"]')).toBeTruthy();
     expect(container.textContent).not.toContain('Relates to');
 
     await act(async () => {
@@ -239,11 +241,12 @@ describe('TaskRelationshipsSection', () => {
     const relationshipTrigger = firstRow?.querySelector('button[aria-label="Change relationship: Relates to"]');
     expect(taskId?.className).toContain('font-mono');
     expect(taskId?.className).not.toContain('opacity-0');
-    expect(firstRow?.className).not.toContain('hover:');
+    expect(firstRow?.className).toContain('row-action-area');
     expect(firstTaskLink?.className).not.toContain('hover:');
     expect(firstTaskLink?.firstElementChild).toBe(taskId);
     expect(firstTaskLink?.lastElementChild?.textContent).toBe('Related task 1');
-    expect(firstRow?.lastElementChild).toBe(relationshipTrigger);
+    expect(firstRow?.lastElementChild?.contains(relationshipTrigger ?? null)).toBe(true);
+    expect(firstTaskLink?.contains(relationshipTrigger ?? null)).toBe(false);
 
     const moreButton = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent?.trim() === 'Show 1 more',

@@ -1,7 +1,6 @@
 package improvement
 
 import (
-	"errors"
 	"sort"
 	"strings"
 )
@@ -29,6 +28,12 @@ type Judgment struct {
 	Decisions []Verdict `json:"decisions"`
 }
 
+// JudgmentError is a finite diagnostic code. Never include a model answer,
+// a candidate ID, or any of the evidence in a receipt.
+type JudgmentError string
+
+func (e JudgmentError) Error() string { return string(e) }
+
 // Validate requires complete coverage of the specific shortlist. A technical
 // failure does not count as a vote for either a merge or a separation.
 func (j Judgment) Validate(candidates []Candidate) error {
@@ -37,21 +42,28 @@ func (j Judgment) Validate(candidates []Candidate) error {
 		want[c.ID] = true
 	}
 	if len(candidates) == 0 || len(j.Decisions) != len(candidates) {
-		return errors.New("incomplete improvement assessment")
+		return JudgmentError("candidate_count")
 	}
 	for _, d := range j.Decisions {
-		if !want[d.ID] || !(d.Confidence >= 0 && d.Confidence <= 1) || strings.TrimSpace(d.Reason) == "" || len(d.Reason) > 1200 || len(d.Scope) > 800 || len(d.Change) > 1200 {
-			return errors.New("invalid improvement assessment")
+		switch {
+		case !want[d.ID]:
+			return JudgmentError("candidate_id")
+		case !(d.Confidence >= 0 && d.Confidence <= 1):
+			return JudgmentError("confidence")
+		case strings.TrimSpace(d.Reason) == "":
+			return JudgmentError("reason")
+		case len(d.Reason) > 1200 || len(d.Scope) > 800 || len(d.Change) > 1200:
+			return JudgmentError("answer_length")
 		}
 		delete(want, d.ID)
 		switch d.Verdict {
 		case Same:
 			if strings.TrimSpace(d.Scope) == "" || strings.TrimSpace(d.Change) == "" {
-				return errors.New("missing shared correction or scope")
+				return JudgmentError("shared_change")
 			}
 		case Related, Partial, Different, Uncertain:
 		default:
-			return errors.New("unrecognized improvement verdict")
+			return JudgmentError("verdict")
 		}
 	}
 	return nil
@@ -147,6 +159,7 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 	pending := map[string]bool{}
 	blocked := map[string]string{}
 	edges := map[Pair]Verdict{}
+	direct := map[string][]Verdict{}
 	for _, q := range queries {
 		a, ok := assessed[q.Fingerprint]
 		if !ok {
@@ -161,24 +174,36 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 			blocked[q.ID] = "Needs a second decision"
 			continue
 		}
-		partial, full := false, false
-		for _, d := range a.Decisions {
-			if d.unresolved() {
-				blocked[q.ID] = "Confirm which conditions apply"
-				break
-			}
-			if d.Verdict == Partial {
-				partial = true
-			}
-			if d.Verdict == Same {
-				full = true
-				edges[Key(q.ID, d.ID)] = d
+		var partial, unresolved *Verdict
+		// Traverse the requested shortlist order, even if a model returned
+		// the same decisions in reverse. An unresolved alternative prevents a
+		// combination but should not hide a verified pair from the reviewer.
+		byID := make(map[string]*Verdict, len(a.Decisions))
+		for i := range a.Decisions {
+			byID[a.Decisions[i].ID] = &a.Decisions[i]
+		}
+		for _, candidate := range q.Candidates {
+			d := byID[candidate.ID]
+			switch {
+			case d.unresolved():
+				if unresolved == nil || d.Verdict == Uncertain && unresolved.Verdict != Uncertain {
+					unresolved = d
+				}
+			case d.Verdict == Partial:
+				if partial == nil {
+					partial = d
+				}
+			case d.Verdict == Same:
+				edges[Key(q.ID, d.ID)] = *d
+				direct[q.ID] = append(direct[q.ID], *d)
 			}
 		}
 		// A partial overlap with a different item must not veto an exact
 		// fix. The complete-group check still rejects a partial member.
-		if partial && !full && blocked[q.ID] == "" {
-			blocked[q.ID] = "Check the separate part of the request"
+		if unresolved != nil {
+			blocked[q.ID] = "Confirm which conditions apply. " + unresolved.Reason
+		} else if partial != nil && len(direct[q.ID]) == 0 {
+			blocked[q.ID] = "Check the separate part of the request. " + partial.Reason
 		}
 	}
 	groups := map[string][]string{}
@@ -272,6 +297,11 @@ func (idx *Index) Reconcile(queries []Query, assessed map[string]Assessment) Rep
 			}
 		}
 		if m.Outcome == "review" {
+			if proofs := direct[id]; m.ReviewTarget == "" && len(proofs) == 1 {
+				// This is an evidence link only. Do not select an unverified
+				// group representative, change membership or count a reduction.
+				m.ReviewTarget = proofs[0].ID
+			}
 			report.Unresolved++
 		}
 		if m.Outcome == "unchanged" || m.Outcome == "attach" || m.Outcome == "combine" {

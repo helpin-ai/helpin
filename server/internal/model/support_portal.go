@@ -157,21 +157,16 @@ type SupportPortalRequest struct {
 // PortalRequestStatusActive is a portal request waiting on the team.
 const PortalRequestStatusActive = "active"
 
-// PortalRequestStatus exposes the customer-facing lifecycle. Open requests
-// awaiting a customer reply share the inbox's derived Waiting view.
-func PortalRequestStatus(status, lastPublicSenderType string, customerAwaitingResponse bool) string {
+// PortalRequestStatus keeps internal waits private. Only an explicit customer wait asks for action.
+func PortalRequestStatus(status string) string {
 	switch NormalizeSupportConversationStatus(status) {
 	case SupportConversationStatusResolved:
 		return SupportConversationStatusResolved
 	case SupportConversationStatusWaitingOnCustomer:
 		return SupportConversationStatusWaitingOnCustomer
-	case SupportConversationStatusOpen:
-		if lastPublicSenderType == "user" && !customerAwaitingResponse {
-			return SupportConversationStatusWaitingOnCustomer
-		}
 	default:
+		return PortalRequestStatusActive
 	}
-	return PortalRequestStatusActive
 }
 
 // PortalMessagePreview turns message text (often Markdown) into a short

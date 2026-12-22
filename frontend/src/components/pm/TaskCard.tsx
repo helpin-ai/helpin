@@ -274,7 +274,7 @@ function TaskCardComponent({
   const currentOwnerName = useMemo(() => {
     if (ownerMemberIds.length === 0) return null;
     return ownerMemberIds
-      .map((ownerId) => ownerNameMap?.get(ownerId) ?? ownerId)
+      .map((ownerId) => ownerNameMap?.get(ownerId) ?? 'Unknown owner')
       .join(', ');
   }, [ownerMemberIds, ownerNameMap]);
   const shouldShowAgentRow = vis.agent && !!task.latest_run_agent_id;
@@ -322,9 +322,11 @@ function TaskCardComponent({
         const result = await pmTaskService.update(workspaceId, task.id, { owner_member_ids: ownerIds });
         if (result.data?.task) {
           (onTaskPatched ?? onOwnerChanged)?.(result.data.task);
+        } else {
+          toast.error(result.error || 'Failed to update owners');
         }
       } catch {
-        // Board will show stale data until next refresh
+        toast.error('Failed to update owners');
       }
     },
     [workspaceId, task.id, onTaskPatched, onOwnerChanged],
@@ -441,7 +443,8 @@ function TaskCardComponent({
         }
       }}
       className={cn(
-        'group/card relative shrink-0 rounded-lg border border-border/60 bg-card shadow-sm transition-all overflow-hidden',
+        // isolate: without it, each column scroll step caused 85-330 ms paint long tasks in Chrome on large boards.
+        'group/card relative isolate shrink-0 rounded-lg border border-border/60 bg-card shadow-sm transition-all overflow-hidden',
         !isOverlay && 'cursor-grab touch-none select-none active:cursor-grabbing',
         'hover:border-border hover:shadow-md',
         isDragging && 'opacity-50',
@@ -710,7 +713,7 @@ function TaskCardComponent({
         <div data-task-card-footer-owners="true" data-no-task-card-drag="true" className="flex min-w-0 items-center gap-1.5">
           {/* Assignee avatar / assign button */}
           {vis.assignee && (assignableMembers && workspaceId ? (
-            <MultiMemberPickerPopover
+            <MultiMemberPickerPopover allowRemoveUnavailable
               values={ownerMemberIds}
               members={assignableMembers}
               onChange={(nextOwnerIds) => {

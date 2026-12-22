@@ -13,10 +13,15 @@ import (
 	"strings"
 	"time"
 
+	sdk "github.com/helpin-ai/agent-runtime-go"
+
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 const aiModelsCacheTTL = 6 * time.Hour
+
+// Codex uses the client version to select compatible subscription models.
+const chatGPTModelsClientVersion = "0.179.0"
 
 // ConnectionModels refreshes lazily, keeping successful results when a provider
 // fails. It never mutates routes, visibility, defaults, or commercial catalogs.
@@ -75,11 +80,7 @@ func (s *AIConnectionService) ConnectionModels(ctx context.Context, workspace, u
 	if err != nil {
 		return nil, err
 	}
-	authToken := credential.APIKey
-	if c.Provider == "openai_chatgpt" {
-		authToken = credential.AccessToken
-	}
-	models, err := discoverProviderModels(ctx, s.modelHTTP, c.Provider, authToken)
+	models, err := discoverProviderModels(ctx, s.modelHTTP, c.Provider, credential)
 	if err != nil {
 		// Provider bodies and transport errors can contain secrets: don't expose them.
 		slog.WarnContext(ctx, "AI model discovery failed", "workspace_id", workspace, "connection_id", id, "provider", c.Provider)
@@ -130,37 +131,55 @@ type providerModelPage struct {
 
 // Fixed provider URLs and disabled redirects prevent discovery from forwarding
 // credentials to user-controlled endpoints. No paid completion is performed.
-func discoverProviderModels(ctx context.Context, client *http.Client, provider, key string) ([]model.DiscoveredAIModel, error) {
-	endpoint := ""
+func modelDiscoveryRequest(ctx context.Context, provider string, credential *sdk.ModelCredential, cursor string) (*http.Request, error) {
+	var endpoint string
+	headers := make(http.Header)
 	switch provider {
-	case "openai", "openai_chatgpt":
+	case "openai":
 		endpoint = "https://api.openai.com/v1/models"
+		headers.Set("Authorization", "Bearer "+credential.APIKey)
+	case "openai_chatgpt":
+		if strings.TrimSpace(credential.AccessToken) == "" || strings.TrimSpace(credential.AccountID) == "" {
+			return nil, errors.New("missing ChatGPT discovery credential")
+		}
+		endpoint = "https://chatgpt.com/backend-api/codex/models?client_version=" + chatGPTModelsClientVersion
+		headers.Set("Authorization", "Bearer "+credential.AccessToken)
+		headers.Set("ChatGPT-Account-ID", credential.AccountID)
+		headers.Set("Accept", "application/json")
+		headers.Set("Originator", "helpin")
+		headers.Set("Version", chatGPTModelsClientVersion)
+		headers.Set("User-Agent", "Helpin-Model-Discovery/1.0")
 	case "anthropic":
 		endpoint = "https://api.anthropic.com/v1/models?limit=1000"
+		if cursor != "" {
+			endpoint += "&after_id=" + url.QueryEscape(cursor)
+		}
+		headers.Set("x-api-key", credential.APIKey)
+		headers.Set("anthropic-version", "2023-06-01")
 	case "openrouter":
 		endpoint = "https://openrouter.ai/api/v1/models"
+		headers.Set("Authorization", "Bearer "+credential.APIKey)
 	default:
 		return nil, errors.New("model discovery is unsupported")
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header = headers
+	return req, nil
+}
+
+func discoverProviderModels(ctx context.Context, client *http.Client, provider string, credential *sdk.ModelCredential) ([]model.DiscoveredAIModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	models := []model.DiscoveredAIModel{}
 	seen := map[string]bool{}
 	cursor := ""
 	for page := 0; page < 50; page++ {
-		address := endpoint
-		if cursor != "" {
-			address += "&after_id=" + url.QueryEscape(cursor)
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		req, err := modelDiscoveryRequest(ctx, provider, credential, cursor)
 		if err != nil {
 			return nil, err
-		}
-		if provider == "anthropic" {
-			req.Header.Set("x-api-key", key)
-			req.Header.Set("anthropic-version", "2023-06-01")
-		} else {
-			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		response, err := client.Do(req)
 		if err != nil {

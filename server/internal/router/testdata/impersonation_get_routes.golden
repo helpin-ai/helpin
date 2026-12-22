@@ -371,6 +371,7 @@
 /api/pm/tasks/{id}/delivery-target
 /api/pm/tasks/{id}/git-links
 /api/pm/tasks/{id}/links
+/api/pm/tasks/{id}/slack-threads
 /api/pm/tasks/{id}/standing-brief
 /api/pm/tasks/{id}/updates
 /api/pm/tasks/{taskId}/recurring-template
@@ -424,9 +425,11 @@
 /api/support/coverage/v2/signals
 /api/support/coverage/v2/topics
 /api/support/coverage/v2/topics/{topicId}
+/api/support/email-attachments/download
 /api/support/email/image-proxy
 /api/support/imports
 /api/support/improvements/
+/api/support/improvements/rebuild
 /api/support/improvements/replay
 /api/support/improvements/{gapId}
 /api/support/inbox/attachments/policy
@@ -518,7 +521,9 @@
 /api/workspaces/{id}/key-history
 /api/workspaces/{id}/me
 /api/workspaces/{id}/members
+/api/workspaces/{id}/members/deactivated
 /api/workspaces/{id}/members/presence
+/api/workspaces/{id}/members/{memberId}/task-impact
 /api/workspaces/{id}/my-membership
 /api/workspaces/{id}/my-role
 /api/workspaces/{id}/sample-data

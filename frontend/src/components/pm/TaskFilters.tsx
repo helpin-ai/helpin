@@ -7,10 +7,9 @@ import type { Priority, Severity, TaskType, Label, EpicWithStats, SprintWithStat
 import type { AssignableMember, TeamUserMembership } from '@/lib/types';
 import { usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
 import { isDefaultView } from '@/lib/pmDefaultViews';
-import { buildAssignableMemberOptions } from '@/lib/assignableMembers';
 import { useCompanies, useContacts, useConversations, useDeals } from '@/hooks/queries';
 import { OwnerAvatarFilterRow } from './OwnerAvatarFilterRow';
-import { filterAssignableMembersForTeam } from '@/components/pm/task-detail/taskFilterMembers';
+import { filterAssignableMembersForTeam, taskMemberFilterOptions, taskOwnerFilterOptions } from '@/components/pm/task-detail/taskFilterMembers';
 import { SaveViewDialog } from './SaveViewDialog';
 import {
   PMFilterBar,
@@ -171,11 +170,6 @@ export function TaskFilterProvider({
       return { value: t, label: cfg.label, icon: <Icon className={`h-3.5 w-3.5 ${cfg.color}`} /> };
     });
 
-    const memberOptions: FilterOption[] = buildAssignableMemberOptions(assignableMembers).map((m) => ({
-      value: m.id,
-      label: m.name,
-    }));
-
     const labelOptions: FilterOption[] = labels.map((l) => ({
       value: l.id,
       label: l.name,
@@ -233,8 +227,8 @@ export function TaskFilterProvider({
       { key: 'priority' as FilterKey, label: 'Priority', options: priorityOptions },
       { key: 'severity' as FilterKey, label: 'Severity', options: severityOptions },
       { key: 'task_type' as FilterKey, label: 'Type', options: typeOptions },
-      { key: 'owner_member_ids' as FilterKey, label: 'Owner', options: memberOptions, searchableValues: true },
-      { key: 'requester_member_id' as FilterKey, label: 'Requester', options: memberOptions, searchableValues: true },
+      { key: 'owner_member_ids' as FilterKey, label: 'Owner', options: taskOwnerFilterOptions(assignableMembers), missingLabel: 'Unknown owner', searchableValues: true },
+      { key: 'requester_member_id' as FilterKey, label: 'Requester', options: taskMemberFilterOptions(assignableMembers), missingLabel: 'Unknown requester', searchableValues: true },
       { key: 'label_id' as FilterKey, label: 'Label', options: labelOptions, searchableValues: true },
       { key: 'epic_id' as FilterKey, label: 'Epic', options: epicOptions, searchableValues: true, contentClassName: EPIC_PICKER_WIDTH },
       { key: 'sprint_id' as FilterKey, label: 'Sprint', options: sprintOptions, searchableValues: true },
@@ -370,7 +364,7 @@ function suggestViewName(
     const values = filterState[def.key];
     if (!values || values.length === 0) continue;
     if (values.length === 1) {
-      const label = def.options.find((o) => o.value === values[0])?.label ?? values[0];
+      const label = def.options.find((o) => o.value === values[0])?.label ?? def.missingLabel ?? values[0];
       parts.push(`${def.label}: ${label}`);
     } else {
       parts.push(`${def.label} (${values.length})`);

@@ -39,7 +39,7 @@ function LabelDialog({
   onOpenChange,
   initial,
   teams,
-  title,
+  editing,
   onSave,
   saving,
 }: {
@@ -47,7 +47,7 @@ function LabelDialog({
   onOpenChange: (open: boolean) => void;
   initial: LabelFormState;
   teams: Array<{ id: string; name: string }>;
-  title: string;
+  editing: boolean;
   onSave: (form: LabelFormState) => void;
   saving: boolean;
 }) {
@@ -74,9 +74,9 @@ function LabelDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle creation={!editing}>{editing ? 'Edit Label' : 'Create Label'}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div data-form-body="inline" className="space-y-4 pb-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Name</label>
               <Input
@@ -352,16 +352,11 @@ export function LabelsPage() {
       </header>
 
       {/* Filter bar */}
-      <div className="flex items-center gap-3">
-        <QuietSearchInput
-          containerClassName="max-w-xs flex-1"
-          placeholder="Filter Labels by name"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <QuietSearchInput toolbar placeholder="Search labels" value={search} onValueChange={setSearch} />
+        <div className="flex max-w-full items-center gap-2 max-sm:w-full">
           <Select value={scopeFilter} onValueChange={setScopeFilter}>
-            <SelectTrigger className="h-8 w-[220px] text-sm">
+            <SelectTrigger className="h-8 w-[220px] min-w-0 text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -379,7 +374,7 @@ export function LabelsPage() {
             checked={onlyArchived}
             onCheckedChange={(checked) => setOnlyArchived(checked === true)}
           />
-          <label htmlFor="only-archived" className="text-sm text-muted-foreground cursor-pointer select-none">
+          <label htmlFor="only-archived" className="shrink-0 text-sm text-muted-foreground cursor-pointer select-none">
             Only Archived
           </label>
         </div>
@@ -435,7 +430,7 @@ export function LabelsPage() {
             : emptyForm
         }
         teams={teams}
-        title={editingLabel ? 'Edit Label' : 'Create Label'}
+        editing={!!editingLabel}
         onSave={handleSave}
         saving={saving}
       />

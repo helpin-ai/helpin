@@ -8,15 +8,20 @@ import (
 // ─── Gap categories (broad taxonomy, backend-only in v1) ───────────────────
 
 const (
-	SupportCoverageGapCategoryKnowledge  = "knowledge"
-	SupportCoverageGapCategoryStructure  = "structure"
-	SupportCoverageGapCategoryConflict   = "conflict"
-	SupportCoverageGapCategoryContext    = "context"
-	SupportCoverageGapCategoryAction     = "action"
-	SupportCoverageGapCategoryWorkflow   = "workflow"
-	SupportCoverageGapCategoryPolicy     = "policy"
-	SupportCoverageGapCategoryEvaluation = "evaluation"
-	SupportCoverageGapCategoryUnknown    = "unknown"
+	SupportCoverageGapCategoryKnowledge          = "knowledge"
+	SupportCoverageGapCategoryIncorrectKnowledge = "incorrect_knowledge"
+	SupportCoverageGapCategoryOutdatedKnowledge  = "outdated_knowledge"
+	SupportCoverageGapCategoryIncorrectData      = "incorrect_data"
+	SupportCoverageGapCategoryActionFailed       = "action_failed"
+	SupportCoverageGapCategoryBug                = "bug"
+	SupportCoverageGapCategoryStructure          = "structure"
+	SupportCoverageGapCategoryConflict           = "conflict"
+	SupportCoverageGapCategoryContext            = "context"
+	SupportCoverageGapCategoryAction             = "action"
+	SupportCoverageGapCategoryWorkflow           = "workflow"
+	SupportCoverageGapCategoryPolicy             = "policy"
+	SupportCoverageGapCategoryEvaluation         = "evaluation"
+	SupportCoverageGapCategoryUnknown            = "unknown"
 )
 
 // ─── V1 gap types (docs-focused, exposed in UI) ───────────────────────────
@@ -74,6 +79,14 @@ const (
 	SupportCoverageGapStatusHumanOnly = "human_only"
 )
 
+// SupportCoverageStatusUpdate describes an explicit decision in the coverage UI.
+type SupportCoverageStatusUpdate struct {
+	Status          string  `json:"status"`
+	FromStatus      string  `json:"from_status"`
+	IssueResolved   *bool   `json:"issue_resolved"`
+	RejectionReason *string `json:"rejection_reason"`
+}
+
 // ─── Gap sources ───────────────────────────────────────────────────────────
 
 const (
@@ -86,6 +99,7 @@ const (
 const (
 	SupportCoverageSuggestionCreateArticle = "create_article"
 	SupportCoverageSuggestionUpdateArticle = "update_article"
+	SupportCoverageSuggestionReplaceBlock  = "replace_block"
 	SupportCoverageSuggestionMergeArticle  = "merge_article"
 )
 
@@ -138,6 +152,8 @@ func (SupportCoverageTopic) TableName() string { return "support_coverage_topics
 
 // SupportCoverageGap represents a durable blocker preventing
 // autonomous resolution. V1 exposes only docs-related gap types.
+// IssueResolved is nil before review, false after ignoring or reopening,
+// and true after resolution. Duplicate review relies on this distinction.
 type SupportCoverageGap struct {
 	ID                       string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID              string          `json:"workspace_id" gorm:"type:uuid;not null;index:idx_support_coverage_gaps_workspace_status_seen,priority:1"`
@@ -212,32 +228,35 @@ func (SupportGapEvidence) TableName() string { return "support_gap_evidence" }
 // .Table()/.Select() in repository queries.
 type SupportGapEvidenceView struct {
 	SupportGapEvidence
-	SenderRole    string `json:"sender_role" gorm:"column:sender_role"`
-	CustomerName  string `json:"customer_name" gorm:"column:customer_name"`
-	CustomerEmail string `json:"customer_email" gorm:"column:customer_email"`
+	ConversationNumber int    `json:"conversation_number,omitempty" gorm:"column:conversation_number"`
+	ConversationTitle  string `json:"conversation_title,omitempty" gorm:"column:conversation_title"`
+	SenderRole         string `json:"sender_role" gorm:"column:sender_role"`
+	CustomerName       string `json:"customer_name" gorm:"column:customer_name"`
+	CustomerEmail      string `json:"customer_email" gorm:"column:customer_email"`
 }
 
 // SupportGapSuggestion is a proposed fix linked to a gap.
 type SupportGapSuggestion struct {
-	ID                 string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	GapID              string          `json:"gap_id" gorm:"type:uuid;not null;index"`
-	WorkspaceID        string          `json:"workspace_id" gorm:"type:uuid;not null"`
-	SuggestionType     string          `json:"suggestion_type" gorm:"not null"`
-	Status             string          `json:"status" gorm:"not null;default:'draft'"`
-	Title              string          `json:"title" gorm:"not null;default:''"`
-	Content            json.RawMessage `json:"content" gorm:"type:jsonb"`
-	EvidenceSummary    string          `json:"evidence_summary" gorm:"type:text;not null;default:''"`
-	TargetSpaceID      *string         `json:"target_space_id" gorm:"type:uuid"`
-	TargetCollectionID *string         `json:"target_collection_id" gorm:"type:uuid"`
-	TargetDocumentID   *string         `json:"target_document_id" gorm:"type:uuid"`
-	ResultDocumentID   *string         `json:"result_document_id" gorm:"type:uuid"`
-	ResultArticleID    *string         `json:"result_article_id" gorm:"type:uuid"`
-	AppliedAt          *time.Time      `json:"applied_at"`
-	IsActive           bool            `json:"is_active" gorm:"not null;default:true"`
-	SupersededAt       *time.Time      `json:"superseded_at"`
-	Metadata           json.RawMessage `json:"metadata" gorm:"type:jsonb;not null;default:'{}'"`
-	CreatedAt          time.Time       `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt          time.Time       `json:"updated_at" gorm:"autoUpdateTime"`
+	ID                  string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	GapID               string          `json:"gap_id" gorm:"type:uuid;not null;index"`
+	WorkspaceID         string          `json:"workspace_id" gorm:"type:uuid;not null"`
+	SuggestionType      string          `json:"suggestion_type" gorm:"not null"`
+	Status              string          `json:"status" gorm:"not null;default:'draft'"`
+	Title               string          `json:"title" gorm:"not null;default:''"`
+	Content             json.RawMessage `json:"content" gorm:"type:jsonb"`
+	EvidenceSummary     string          `json:"evidence_summary" gorm:"type:text;not null;default:''"`
+	TargetSpaceID       *string         `json:"target_space_id" gorm:"type:uuid"`
+	TargetCollectionID  *string         `json:"target_collection_id" gorm:"type:uuid"`
+	TargetDocumentID    *string         `json:"target_document_id" gorm:"type:uuid"`
+	TargetDocumentTitle string          `json:"target_document_title,omitempty" gorm:"-"`
+	ResultDocumentID    *string         `json:"result_document_id" gorm:"type:uuid"`
+	ResultArticleID     *string         `json:"result_article_id" gorm:"type:uuid"`
+	AppliedAt           *time.Time      `json:"applied_at"`
+	IsActive            bool            `json:"is_active" gorm:"not null;default:true"`
+	SupersededAt        *time.Time      `json:"superseded_at"`
+	Metadata            json.RawMessage `json:"metadata" gorm:"type:jsonb;not null;default:'{}'"`
+	CreatedAt           time.Time       `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt           time.Time       `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 func (SupportGapSuggestion) TableName() string { return "support_gap_suggestions" }
@@ -390,10 +409,14 @@ type SupportCoverageGapFilter struct {
 
 // SupportCoverageGapListItem is a row in the gap inbox table.
 type SupportCoverageGapListItem struct {
-	PairAudience     string     `json:"-" gorm:"column:pair_audience"`
-	FollowDecision   string     `json:"follow_decision,omitempty"`
-	FollowedAt       *time.Time `json:"followed_at,omitempty"`
-	NewConversations int        `json:"new_conversations,omitempty"`
+	HumanAfterAI30d     int        `json:"human_after_ai_30d,omitempty" gorm:"column:human_after_ai_30d"`
+	ImprovementCategory string     `json:"improvement_category,omitempty" gorm:"column:improvement_category"`
+	WorkStatuses        []string   `json:"work_statuses,omitempty" gorm:"-"`
+	HasAgentChat        bool       `json:"has_agent_chat,omitempty" gorm:"-"`
+	PairAudience        string     `json:"-" gorm:"column:pair_audience"`
+	FollowDecision      string     `json:"follow_decision,omitempty"`
+	FollowedAt          *time.Time `json:"followed_at,omitempty"`
+	NewConversations    int        `json:"new_conversations,omitempty"`
 	SupportCoverageGap
 	TopicTitle       string  `json:"topic_title"`
 	CanonicalTitle   string  `json:"canonical_title"`
@@ -419,8 +442,26 @@ type SupportCoverageImpactMetrics struct {
 	ImpactExplanation    string `json:"impact_explanation" gorm:"-"`
 }
 
-// SupportCoverageGapDetail is the full gap detail with evidence
-// and suggestions.
+// SupportImprovementDetail adds the current destinations of work, scoped to
+// the reader. These fields are never copied into agent prompts or stored chats.
+type SupportImprovementDetail struct {
+	*SupportCoverageGapDetail
+	AgentChat   string                   `json:"agent_chat,omitempty"`
+	RelatedWork []SupportImprovementWork `json:"related_work"`
+}
+
+type SupportImprovementWork struct {
+	Kind            string   `json:"kind"`
+	ID              string   `json:"id"`
+	Title           string   `json:"title"`
+	Status          string   `json:"status"`
+	ProposalIDs     []string `json:"proposal_ids,omitempty"`
+	ConversationIDs []string `json:"conversation_ids,omitempty"`
+	Owners          []string `json:"owners,omitempty"`
+	Team            string   `json:"team,omitempty"`
+}
+
+// SupportCoverageGapDetail is the full gap detail with evidence and suggestions.
 type SupportCoverageGapDetail struct {
 	SupportCoverageImpactMetrics
 	SupportCoverageGap

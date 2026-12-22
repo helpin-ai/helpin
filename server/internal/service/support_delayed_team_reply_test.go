@@ -18,10 +18,12 @@ func TestDelayedTeamReply(t *testing.T) {
 		age                  time.Duration
 		status, sender, kind string
 		internal             bool
+		requestedHuman       bool
 		want                 bool
 	}{
 		{name: "before deadline", age: 4 * time.Minute, status: "open"},
 		{name: "at deadline", age: 5 * time.Minute, status: "open", want: true},
+		{name: "human requested and still waiting", age: 6 * time.Minute, status: "open", requestedHuman: true, want: true},
 		{name: "human reply", age: 6 * time.Minute, status: "open", sender: "user", kind: "reply"},
 		{name: "agent reply", age: 6 * time.Minute, status: "open", sender: "agent", kind: "reply"},
 		{name: "internal note", age: 6 * time.Minute, status: "open", sender: "user", kind: "note", internal: true, want: true},
@@ -34,6 +36,9 @@ func TestDelayedTeamReply(t *testing.T) {
 			now := time.Now().UTC()
 			at := now.Add(-tc.age)
 			conv := &model.SupportConversation{WorkspaceID: "delay-ws", Subject: "Waiting", Status: tc.status, Channel: "widget", AIEscalatedAt: &at, AIState: strPtr("escalated"), HumanTakeover: boolPtr(true)}
+			if tc.requestedHuman {
+				conv.CustomerRequestedHumanAt = &at
+			}
 			cr := repository.NewSupportConversationRepository(db)
 			mr := repository.NewSupportMessageRepository(db)
 			if err := cr.Create(ctx, conv); err != nil {

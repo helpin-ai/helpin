@@ -274,7 +274,10 @@ func (s *SlackService) internalSupportAnswer(ctx context.Context, a *model.Suppo
 	}
 	blocks := []any{map[string]any{"type": "section", "text": slackText(truncate(info, 2800))}}
 	if ai := inbox.supportAIService; !a.AIRepliesDisabled && ai != nil && ai.llmProvider != nil {
-		evidence, err := json.Marshal(map[string]any{"question": m.Text, "subject": conv.Subject, "status": conv.Status, "messages": lines})
+		evidence, err := json.Marshal(map[string]any{
+			"question": m.Text, "subject": conv.Subject, "status": conv.Status, "messages": lines,
+			"page_context": slackTurnContext(m, route.ChannelName),
+		})
 		if err != nil {
 			return err
 		}

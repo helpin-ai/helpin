@@ -192,13 +192,17 @@ func (s *CustomerPortalService) sendIntakeReceipt(ctx context.Context, ws *Porta
 	if s.sender == nil {
 		return
 	}
-	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, time.Now().Add(-time.Hour))
+	now := time.Now().UTC()
+	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, now.Add(-time.Hour))
 	if err != nil {
 		slog.ErrorContext(ctx, "portal intake receipt throttle lookup failed", "workspace_id", ws.ID, "error", err)
 		return
 	}
 	if forEmail > portalLinksPerAddressPerHour || forWorkspace > portalLinksPerWorkspaceHour {
 		slog.InfoContext(ctx, "portal intake receipt throttled", "workspace_id", ws.ID)
+		return
+	}
+	if !s.allowRequestEmail(ctx, ws.ID, address, &now) {
 		return
 	}
 	if err := s.sender.SendEmail(address, "We received your support request",
@@ -295,7 +299,7 @@ func (s *CustomerPortalService) RequestDetail(ctx context.Context, access *Porta
 		return nil, err
 	}
 	assistant := s.assistantName(ctx, &access.Workspace)
-	status := model.PortalRequestStatus(conv.Status, derefString(conv.LastPublicSenderType), conv.CustomerAwaitingResponse)
+	status := model.PortalRequestStatus(conv.Status)
 	detail := &PortalRequestDetail{ReplyExpectedBy: s.replyExpectedBy(ctx, &access.Workspace, conv.ID, status), Reference: reference, Number: conv.DisplayID, Subject: conv.Subject, Status: status, LastActivityAt: conv.CreatedAt, CanReply: conv.AnonymizedAt == nil, Messages: []PortalMessage{}, Own: request.Own}
 	if !request.Own {
 		detail.RequesterName = s.portalRequesterName(ctx, conv)

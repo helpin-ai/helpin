@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -40,6 +41,70 @@ func (r *SupportAttachmentRepository) GetByID(ctx context.Context, id string) (*
 		return nil, fmt.Errorf("get support attachment: %w", err)
 	}
 	return &attachment, nil
+}
+
+// GetForEmailDownload rechecks the original public reply and its attachment on
+// each visit. A link must not follow a file reassigned to another message.
+func (r *SupportAttachmentRepository) GetForEmailDownload(
+	ctx context.Context, workspaceID, conversationID, messageID, attachmentID string,
+) (*model.SupportAttachment, error) {
+	var file model.SupportAttachment
+	err := r.db.WithContext(ctx).Table("support_attachments AS a").
+		Select("a.storage_key, a.file_name, a.content_type").
+		Joins("JOIN support_messages AS m ON m.id = a.message_id AND m.workspace_id = a.workspace_id AND m.conversation_id = a.conversation_id").
+		Joins("JOIN support_conversations AS c ON c.id = m.conversation_id AND c.workspace_id = m.workspace_id").
+		Joins("JOIN workspaces AS w ON w.id = c.workspace_id").
+		Where("a.workspace_id = ? AND a.conversation_id = ? AND a.message_id = ? AND a.id = ?",
+			workspaceID, conversationID, messageID, attachmentID).
+		Where("a.is_uploaded = true AND a.storage_key <> '' AND c.anonymized_at IS NULL").
+		Where("m.deleted_at IS NULL AND m.is_internal = false AND m.system_event_type IS NULL").
+		Where("m.message_type = 'reply' AND m.sender_type IN ?", []string{"user", "agent", "ai"}).
+		Take(&file).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get support email attachment: %w", err)
+	}
+	return &file, nil
+}
+
+// EmailLinkDelivery returns the original To address only while that same
+// customer and public reply still belong to the unmerged conversation.
+func (r *SupportAttachmentRepository) EmailLinkDelivery(
+	ctx context.Context, workspaceID, conversationID, messageID, deliveryID, linkSuffix string,
+) (*model.SupportEmailLog, error) {
+	query := r.db.WithContext(ctx).Table("support_email_logs AS l").
+		Joins("JOIN support_conversations AS c ON c.workspace_id = l.workspace_id AND c.id = l.conversation_id").
+		Joins("JOIN support_messages AS m ON m.workspace_id = c.workspace_id AND m.conversation_id = c.id AND m.id = ?", messageID).
+		Where("l.workspace_id = ? AND l.conversation_id = ? AND l.direction = 'outbound'", workspaceID, conversationID).
+		Where("l.postmark_message_id IS NOT NULL AND l.bounced_at IS NULL AND l.status IN ?", []string{"sent", "delivered", "opened"}).
+		Where("c.merged_into_id IS NULL AND c.merge_revision = m.merge_revision AND c.anonymized_at IS NULL").
+		Where("c.status <> 'spam' AND c.email_unsubscribed = false AND c.primary_recipient_state <> ?", model.SupportPrimaryRecipientStateUnconfirmed).
+		Where("lower(trim(l.to_email)) = lower(trim(c.customer_email)) AND trim(l.to_email) <> ''")
+	if deliveryID != "" {
+		query = query.Select("l.id, l.to_email, l.message_ids").Where("l.id = ?", deliveryID)
+	} else {
+		// The first version of managed links predates the sealed delivery ID.
+		// Match the exact link in memory to keep the token out of SQL logs.
+		query = query.Select("l.id, l.to_email, l.message_ids, l.stripped_text").Order("l.created_at ASC")
+		if r.db.Dialector.Name() == "postgres" {
+			query = query.Where("? = ANY(l.message_ids)", messageID)
+		}
+	}
+	var rows []model.SupportEmailLog
+	if err := query.Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("lookup attachment email delivery: %w", err)
+	}
+	for i := range rows {
+		if !slices.Contains(rows[i].MessageIDs, messageID) {
+			continue
+		}
+		if deliveryID != "" || (linkSuffix != "" && strings.Contains(rows[i].StrippedText+"\n", linkSuffix+"\n")) {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // ConfirmUpload marks a support attachment as uploaded.

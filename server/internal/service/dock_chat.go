@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -467,6 +468,11 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 		}
 	}
 
+	// Check after delivery deduplication so a lost retry acknowledgement can
+	// still be recovered. A second tab must not repeat a superseded request.
+	if req.RetryOfRunID != "" && derefString(chat.ActiveRunID) != req.RetryOfRunID {
+		return nil, fmt.Errorf("this chat has moved on. Refresh it before trying again")
+	}
 	references, err := normalizeDockChatReferences(req.References)
 	if err != nil {
 		return nil, err
@@ -483,6 +489,9 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 	analysis, err := s.analyzeDockChatMedia(ctx, workspaceID, userID, content, append(append([]dockChatMediaAttachment{}, attachments...), sourceAttachments...))
 	if err != nil {
 		return nil, err
+	}
+	if req.AttachmentAnalysis != "" {
+		analysis = strings.TrimSpace(analysis + "\n\n" + req.AttachmentAnalysis)
 	}
 	composed := composeDockChatTurn(content, req.PageContext, references, attachments, sourceAttachments, analysis)
 	if chat.FlowBuilder != nil {
@@ -504,6 +513,9 @@ func (s *DockChatService) sendMessageLocked(ctx context.Context, workspaceID, us
 		}
 	}
 
+	if req.RetryOfRunID != "" && (currentRun == nil || currentRun.Status != model.AgentRunStatusFailed) {
+		return nil, fmt.Errorf("this chat has moved on. Refresh it before trying again")
+	}
 	if currentRun != nil {
 		if err := requireAIConnectionRunOwner(currentRun, userID); err != nil {
 			return nil, err
@@ -596,6 +608,23 @@ func (s *DockChatService) ListMessages(ctx context.Context, workspaceID, userID,
 	if err != nil {
 		return nil, err
 	}
+	// A startup failure can leave no assistant message. Anchor the marker
+	// to the next launch so it survives pagination without adding a fake turn.
+	var launches []string
+	for _, message := range messages {
+		if message.Role == "user" && message.MessageType == "prompt" && message.DockChatSequence != nil && *message.DockChatSequence > 1 {
+			launches = append(launches, message.RunID)
+		}
+	}
+	if len(launches) > 0 {
+		successors, err := s.chatRepo.FailedPredecessors(ctx, workspaceID, chat.ID, launches)
+		if err != nil {
+			return nil, err
+		}
+		for i, message := range messages {
+			messages[i].PreviousRunFailed = message.Role == "user" && message.MessageType == "prompt" && slices.Contains(successors, message.RunID)
+		}
+	}
 	return &model.DockChatMessageListResponse{Messages: compactDockChatMessagePage(messages), NextBefore: nextBefore}, nil
 }
 
@@ -635,7 +664,11 @@ func (s *DockChatService) runUsesCurrentScopedTools(ctx context.Context, chat *m
 	if err := json.Unmarshal(run.Input, &input); err != nil {
 		return false, nil
 	}
-	return input.ExecutionEnabled == s.effectiveChatExecution(ctx, chat, userID) && sameNormalizedToolSet(input.AllowedTools, current), nil
+	if input.ExecutionEnabled != s.effectiveChatExecution(ctx, chat, userID) || !sameNormalizedToolSet(input.AllowedTools, current) {
+		return false, nil
+	}
+	restored, err := s.agentService.askConnectionRestored(ctx, run)
+	return !restored, err
 }
 
 func sameNormalizedToolSet(left, right []string) bool {

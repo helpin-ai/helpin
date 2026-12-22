@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/agentcontract"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
@@ -54,7 +55,7 @@ func compactDockChatMessagePage(messages []model.AgentRunMessage) []model.AgentR
 			assistantGroup = assistantGroup[:0]
 			return
 		}
-		activityCount := dockAssistantActivityCount(assistantGroup)
+		activityCount, outcome := dockAssistantActivity(assistantGroup)
 		hasWork := len(assistantGroup) > 1 || activityCount > 0
 		if hasWork {
 			duration := final.CreatedAt.Sub(intervalStartedAt)
@@ -74,6 +75,7 @@ func compactDockChatMessagePage(messages []model.AgentRunMessage) []model.AgentR
 					MessageID:     workTarget.ID,
 					DurationMs:    duration.Milliseconds(),
 					ActivityCount: activityCount,
+					Outcome:       outcome,
 					SubtaskJobIDs: dockSubtaskJobIDs(assistantGroup),
 				},
 			})
@@ -129,29 +131,129 @@ func finalDockAssistantMessage(messages []model.AgentRunMessage) model.AgentRunM
 	return messages[len(messages)-1]
 }
 
-func dockAssistantActivityCount(messages []model.AgentRunMessage) int {
+func dockAssistantActivity(messages []model.AgentRunMessage) (int, string) {
 	count := 0
+	var work dockTurnWork
 	for _, message := range messages {
 		if isDockChatDecision(message) {
 			count++
 			continue
 		}
 		var segments []model.CodingSessionLiveTurnSegment
+		hasToolSegments := false
 		if len(message.TurnSegments) > 0 && json.Unmarshal(message.TurnSegments, &segments) == nil {
 			for _, segment := range segments {
 				if segment.Kind == "tool_call" || segment.Kind == "reasoning" {
 					count++
 				}
+				if call := segment.ToolCall; segment.Kind == "tool_call" && call != nil {
+					hasToolSegments = true
+					failed := call.Result != nil && derefString(call.Result.Error) != ""
+					work.record(call.ToolName, call.Status, failed, json.RawMessage(call.ArgsText))
+				}
 			}
 		}
-		if len(message.ToolInvocations) > 0 && len(segments) == 0 {
-			var invocations []json.RawMessage
-			if json.Unmarshal(message.ToolInvocations, &invocations) == nil {
-				count += len(invocations)
-			}
+		if !hasToolSegments {
+			count += work.recordInvocations(message.ToolInvocations)
 		}
 	}
-	return count
+	return count, work.outcome()
+}
+
+// Keep only display evidence. Tool inputs, errors and answer text stay out of
+// the compact summary. A successful retry supersedes an earlier failed step.
+type dockTurnWork struct {
+	finish string
+	failed map[dockWorkStep]bool
+}
+
+// A correction can change optional links. Do not clear the failure if a
+// different task succeeds in the same turn.
+type dockWorkStep struct {
+	tool, team, target string
+}
+
+func dockStep(name string, input json.RawMessage) dockWorkStep {
+	if name == "finish_turn" {
+		return dockWorkStep{tool: name}
+	}
+	if name == "create_task" {
+		var task struct {
+			TeamID string `json:"team_id"`
+			Name   string `json:"name"`
+		}
+		if json.Unmarshal(input, &task) == nil && task.Name != "" {
+			return dockWorkStep{tool: name, team: strings.TrimSpace(task.TeamID), target: strings.TrimSpace(task.Name)}
+		}
+	}
+	return dockWorkStep{tool: name, target: string(input)}
+}
+
+func (w *dockTurnWork) recordInvocations(raw json.RawMessage) int {
+	var calls []runtimeToolInvocation
+	if len(raw) == 0 || json.Unmarshal(raw, &calls) != nil {
+		return 0
+	}
+	for _, call := range calls {
+		w.record(call.ToolName, call.Status, call.Error != "", call.Input)
+	}
+	return len(calls)
+}
+
+func (w *dockTurnWork) record(name, status string, failed bool, input json.RawMessage) {
+	name = strings.TrimPrefix(strings.TrimSpace(name), agentcontract.HelpinMCPToolPrefix)
+	if failed || status == "failed" || status == "error" {
+		if w.failed == nil {
+			w.failed = make(map[dockWorkStep]bool)
+		}
+		w.failed[dockStep(name, input)] = true
+		return
+	}
+	if status != "completed" && status != "succeeded" && status != "success" && status != "ok" {
+		return
+	}
+	if len(w.failed) > 0 {
+		delete(w.failed, dockStep(name, input))
+	}
+	if name == "finish_turn" {
+		var finish struct {
+			Outcome string `json:"outcome"`
+		}
+		if json.Unmarshal(input, &finish) == nil && (finish.Outcome == "blocked" || finish.Outcome == "completed") {
+			w.finish = finish.Outcome
+		}
+	}
+}
+
+func (w *dockTurnWork) outcome() string {
+	if w.finish == "blocked" {
+		return "blocked"
+	}
+	if len(w.failed) > 0 {
+		return "steps_failed"
+	}
+	return w.finish
+}
+
+// Native execution stores tool invocations on the progress message and
+// publishes the final answer separately. Never inherit a prior turn's pause.
+func latestDockAnswerBlocked(messages []AgentRuntimeMessage) bool {
+	answered := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		message := messages[i]
+		if message.Role == "user" {
+			break
+		}
+		if message.Role != "assistant" {
+			continue
+		}
+		answered = answered || message.MessageType == "assistant_final"
+		var work dockTurnWork
+		if work.recordInvocations(message.ToolInvocations) > 0 {
+			return answered && work.finish == "blocked"
+		}
+	}
+	return false
 }
 
 // dockSubtaskJobIDs returns the subtask jobs spawned in a turn's messages, in

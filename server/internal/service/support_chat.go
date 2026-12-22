@@ -17,15 +17,9 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
 
-const (
-	// supportChatMaxAITurns is an absolute per-conversation ceiling on AI
-	// turns, in addition to the configured answer-turn limit.
-	supportChatMaxAITurns = 30
-
-	supportChatCarryForwardTurns = 20
-	supportChatCarryForwardChar  = 500
-	supportChatCarryForwardTotal = 6000
-)
+// supportChatMaxAITurns is an absolute per-conversation ceiling on AI
+// turns, in addition to the configured answer-turn limit.
+const supportChatMaxAITurns = 30
 
 // SupportChatService owns the conversation↔chat-run lifecycle.
 type SupportChatService struct {
@@ -195,14 +189,25 @@ func (s *SupportChatService) HandleVisitorMessage(ctx context.Context, workspace
 	if err != nil {
 		return err
 	}
-	// Use the same quote-safe content for the triggering turn as for retained context.
-	for _, visible := range history {
-		if visible.ID == msg.ID {
-			copy := *msg
-			copy.Content = visible.Content
-			msg = &copy
+	// Use the same audience and quote-safe projection for both parts of the
+	// turn. Later arrivals are handled by their own delivery, never as history.
+	sourceIndex := -1
+	for i := range history {
+		if history[i].ID == msg.ID {
+			sourceIndex = i
+			visible := history[i]
+			visible.Attachments = msg.Attachments
+			msg = &visible
 			break
 		}
+	}
+	if sourceIndex < 0 {
+		// A deleted or no-longer-shared message must not fall back to the event body.
+		return s.processingRepo.MarkCompleted(ctx, processing.ID, nil, 0)
+	}
+	turn := newSupportChatTurn(history[:sourceIndex], *msg)
+	if turn.content == "" {
+		return s.processingRepo.MarkCompleted(ctx, processing.ID, nil, 0)
 	}
 	sanitized := sanitizeConversationHistory(history, msg.ID)
 	if countAgentAITurns(sanitized, agentID) >= supportChatMaxAITurns ||
@@ -261,17 +266,16 @@ func (s *SupportChatService) HandleVisitorMessage(ctx context.Context, workspace
 		}
 	}
 
-	composed := strings.TrimSpace(msg.Content)
 	if feedback := supportVisitorFeedbackContext(history, *msg); feedback != "" {
-		composed = feedback + "\n\n" + composed
+		turn.content = feedback + "\n\n" + turn.content
 	}
-	return s.startOrResumeChatRun(ctx, conv, agent, processing, composed)
+	return s.startOrResumeChatRun(ctx, conv, agent, processing, turn)
 }
 
 // startOrResumeChatRun delivers one composed turn into the conversation's
 // chat run, creating or succeeding it as needed. Mirrors the dock lifecycle
 // with one difference: a message arriving mid-turn is deferred, not rejected.
-func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *model.SupportConversation, agent *model.Agent, processing *model.AIMessageProcessing, composed string) error {
+func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *model.SupportConversation, agent *model.Agent, processing *model.AIMessageProcessing, turn supportChatTurn) error {
 	workspaceID := conv.WorkspaceID
 	var currentRun *model.AgentRun
 	if conv.AIActiveRunID != nil && strings.TrimSpace(*conv.AIActiveRunID) != "" {
@@ -284,16 +288,16 @@ func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *mod
 
 	switch {
 	case currentRun == nil || !model.IsAgentRunActiveStatus(currentRun.Status):
-		return s.startSupportChatRun(ctx, conv, agent, composed, currentRun, nil)
+		return s.startSupportChatRun(ctx, conv, agent, turn, currentRun, nil)
 	case model.IsAgentRunPausedStatus(currentRun.Status):
 		if currentRun.PauseReason != model.AgentRunPauseReasonUserMessage {
 			// Paused on an interaction (approval etc.) — park the message;
 			// the pause hook or sweep delivers it when the turn settles.
 			return s.processingRepo.MarkDeferred(ctx, processing.ID)
 		}
-		if _, err := s.agentService.SendRunMessage(ctx, workspaceID, currentRun.ID, "", model.SendAgentRunMessageRequest{Content: composed}); err != nil {
+		if _, err := s.agentService.SendRunMessage(ctx, workspaceID, currentRun.ID, "", model.SendAgentRunMessageRequest{Content: turn.resumeContent()}); err != nil {
 			if isChatRunExpiredError(err) {
-				return s.startSupportChatRun(ctx, conv, agent, composed, currentRun, nil)
+				return s.startSupportChatRun(ctx, conv, agent, turn, currentRun, nil)
 			}
 			return fmt.Errorf("resume chat run: %w", err)
 		}
@@ -306,7 +310,7 @@ func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *mod
 
 // startSupportChatRun creates a (possibly successor) chat run for the
 // conversation with transcript carry-forward and repoints ai_active_run_id.
-func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *model.SupportConversation, agent *model.Agent, composed string, previousRun *model.AgentRun, pendingEvidence []model.SupportRunEvidence) error {
+func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *model.SupportConversation, agent *model.Agent, turn supportChatTurn, previousRun *model.AgentRun, pendingEvidence []model.SupportRunEvidence) error {
 	if !supportAIConversationSupported(conv) {
 		return nil
 	}
@@ -322,15 +326,13 @@ func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *mode
 		return nil
 	}
 	workspaceID := conv.WorkspaceID
-	additional := composed
+	additional, err := s.supportChatLaunchContent(ctx, turn, previousRun)
+	if err != nil {
+		return err
+	}
 	var parentRunID *string
-	if previousRun != nil || conv.AIResumedAt != nil || conv.AITurnCount > 0 {
-		if carry := s.buildCarryForward(ctx, workspaceID, conv.ID, previousRun); carry != "" {
-			additional = carry + "\n\n" + composed
-		}
-		if previousRun != nil {
-			parentRunID = &previousRun.ID
-		}
+	if previousRun != nil {
+		parentRunID = &previousRun.ID
 	}
 
 	now := time.Now().UTC()
@@ -377,46 +379,6 @@ func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *mode
 	}
 	s.agentService.publishRunEvent(run, "")
 	return nil
-}
-
-// buildCarryForward renders recent transcript so a successor run keeps the
-// conversation thread (support_messages is the canonical transcript — it
-// includes teammate/system messages the run transcript wouldn't).
-func (s *SupportChatService) buildCarryForward(ctx context.Context, workspaceID, conversationID string, previousRun *model.AgentRun) string {
-	messages, err := s.messageRepo.ListForSupportAI(ctx, workspaceID, conversationID, false)
-	if err != nil {
-		messages = nil
-	}
-	if len(messages) > supportChatCarryForwardTurns {
-		messages = messages[len(messages)-supportChatCarryForwardTurns:]
-	}
-	var b strings.Builder
-	b.WriteString("<previous_conversation>\n")
-	b.WriteString("This support conversation continues from an earlier session (previous run ")
-	if previousRun != nil {
-		b.WriteString(strings.TrimSpace(previousRun.Status))
-	} else {
-		b.WriteString("none; earlier replies are in the transcript")
-	}
-	b.WriteString("). Recent transcript:\n")
-	total := 0
-	for _, message := range messages {
-		content := strings.TrimSpace(message.Content)
-		if content == "" || message.IsInternal {
-			continue
-		}
-		if len(content) > supportChatCarryForwardChar {
-			content = content[:supportChatCarryForwardChar] + "…"
-		}
-		line := message.SenderType + ": " + content + "\n"
-		if total+len(line) > supportChatCarryForwardTotal {
-			break
-		}
-		b.WriteString(line)
-		total += len(line)
-	}
-	b.WriteString("</previous_conversation>")
-	return b.String()
 }
 
 // Email delivery of a widget reply does not authorize AI to answer inbound email.

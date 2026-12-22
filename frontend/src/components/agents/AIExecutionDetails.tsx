@@ -1,4 +1,4 @@
-import { AIUsagePricing } from "@edition/ai";
+import { aiUsagePricingText } from "@edition/ai";
 import type { AIExecutionPolicySnapshot } from "@/lib/services/aiConnectionService";
 import { providerShortLabel } from "@/lib/aiProviders";
 
@@ -28,6 +28,7 @@ export function AIExecutionDetails({
     typeof policy.funding_mode === "string"
       ? (policy as unknown as AIExecutionPolicySnapshot)
       : undefined;
+  const usage = aiUsagePricingText(pricing);
   return (
     <details className="px-3.5 py-2 text-xs text-quiet-text-secondary">
       <summary className="cursor-pointer">
@@ -47,7 +48,7 @@ export function AIExecutionDetails({
             Endpoint: {endpoint.id} · {endpoint.auth_mode === "none" ? "No authentication" : "API key"}
           </p>
         )}
-        <AIUsagePricing policy={pricing} />
+        {usage && <p>{usage}</p>}
       </div>
     </details>
   );

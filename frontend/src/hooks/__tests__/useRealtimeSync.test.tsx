@@ -1064,6 +1064,39 @@ describe('useRealtimeSync task ordering events', () => {
     }
   })
 
+  it('keeps an AI handoff actionable until a teammate replies without changing personal unread', () => {
+    const client = new QueryClient()
+    const key = queryKeys.support.conversations('ws-1')
+    client.setQueryData(key, { data: [{
+      id: 'thread', status: 'open', flow_state: 'ai_handling', created_at: '2026-09-11T09:00:00Z',
+      unread_count: 0, customer_awaiting_response: true, needs_human_reply: false,
+    }] })
+    const root = createRoot(document.createElement('div'))
+    const send = (actor: string, sender: string, second: number, internal = false) => {
+      act(() => captured.onEvent?.({
+        action: 'created', entity: 'support_conversation_message', entity_id: `msg-${second}`,
+        workspace_id: 'ws-1', parent_id: 'thread', actor_id: actor,
+        data: { sender_type: sender, message_type: 'reply', is_internal: internal,
+          content: 'Message', created_at: `2026-09-11T09:00:0${second}Z` },
+      }))
+      return client.getQueryData<ConversationListResponse>(key)?.data[0]
+    }
+    try {
+      act(() => root.render(<QueryClientProvider client={client}><Harness workspaceId="ws-1" /></QueryClientProvider>))
+      expect(send('ai', 'ai', 1)).toMatchObject({ needs_human_reply: false })
+      expect(send('ai:escalation', 'ai', 2)).toMatchObject({
+        last_public_sender_type: 'ai', customer_awaiting_response: true,
+        needs_human_reply: true, unread_count: 0,
+      })
+      expect(send('user-2', 'user', 3, true)).toMatchObject({ needs_human_reply: true })
+      expect(send('user-2', 'user', 4)).toMatchObject({ needs_human_reply: false, unread_count: 0 })
+      expect(send('ai:escalation', 'ai', 2)).toMatchObject({ needs_human_reply: false })
+    } finally {
+      act(() => root.unmount())
+      client.clear()
+    }
+  })
+
   it('invalidates filtered Waiting lists so new teammate replies can enter an empty view', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const waitingKey = ['support', 'ws-1', 'conversations', 'infinite', { filter: 'waiting' }]

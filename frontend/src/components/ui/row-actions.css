@@ -1,0 +1,34 @@
+/* Move the mask, not the content. The hit target and truncation stay in place. */
+@media (hover: hover) {
+  .row-action-content {
+    mask-image: linear-gradient(to left, transparent 24px, black 48px);
+    mask-repeat: no-repeat;
+    mask-size: calc(100% + 48px) 100%;
+    mask-position: left center;
+    transition: mask-position 150ms;
+  }
+
+  .row-action-controls {
+    position: absolute;
+    right: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms;
+  }
+
+  :is(.row-action-area, [data-row-hover]):is(
+    :hover,
+    :focus-visible,
+    :has(:focus-visible),
+    :has(.row-action-controls [aria-expanded="true"])
+  ) {
+    .row-action-content { mask-position: right center; }
+    .row-action-controls { opacity: 1; pointer-events: auto; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-action-content, .row-action-controls {
+    transition: none;
+  }
+}

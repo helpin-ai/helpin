@@ -67,6 +67,7 @@ import { TaskDescriptionContent } from '@/components/pm/TaskDescriptionContent';
 import { Attachments } from '@/components/pm/Attachments';
 import { ChecklistItems } from '@/components/pm/ChecklistItems';
 import { ExternalLinks } from '@/components/pm/ExternalLinks';
+import { TaskSlackThreads } from '@/components/pm/task-detail/TaskSlackThreads';
 import {
   diffRemovedInlineAttachmentIds,
   extractInlineAttachmentIds,
@@ -640,10 +641,10 @@ function TaskDetailPanelBody({
   const [allLabels, setAllLabels] = useState<Label[]>([]);
   const [relationshipComposerOpen, setRelationshipComposerOpen] = useState(false);
   const { teams } = useAccessibleTeams(workspaceId);
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
+  const { members: assignableMembers, directory: taskMembers } = useAssignableWorkspaceMembers(workspaceId, { history: true });
   const memberNameMap = useMemo(
-    () => buildAssignableMemberNameMap(assignableMembers),
-    [assignableMembers],
+    () => buildAssignableMemberNameMap(taskMembers),
+    [taskMembers],
   );
   const teamSprintsEnabled = useMemo(() => teams.find((t) => t.id === form.team_id)?.sprints_enabled !== false, [teams, form.team_id]);
   const mentionTeams = useMemo(
@@ -1597,9 +1598,9 @@ function TaskDetailPanelBody({
 
             {/* Owner */}
             <MetadataRow icon={UserIcon} label="Owners">
-              <MultiMemberPickerPopover
+              <MultiMemberPickerPopover allowRemoveUnavailable
                 values={form.owner_member_ids}
-                members={assignableMembers}
+                members={taskMembers}
                 onChange={(nextOwnerIds) => {
                   updateField('owner_member_ids', nextOwnerIds, { owner_member_ids: nextOwnerIds });
                 }}
@@ -1610,7 +1611,7 @@ function TaskDetailPanelBody({
                         <OwnerAvatarStack
                           memberIds={form.owner_member_ids}
                           nameMap={memberNameMap}
-                          members={assignableMembers}
+                          members={taskMembers}
                           size="sm"
                           max={3}
                           singleAvatarClassName="h-4 w-4"
@@ -1636,7 +1637,7 @@ function TaskDetailPanelBody({
                   updateField('requester_member_id', val, { requester_member_id: val });
                 }}
                 renderTrigger={() => {
-                  const selectedMember = findAssignableMember(assignableMembers, form.requester_member_id);
+                  const selectedMember = findAssignableMember(taskMembers, form.requester_member_id);
                   return (
                     <>
                       {selectedMember ? (
@@ -1856,76 +1857,85 @@ function TaskDetailPanelBody({
             />
           ) : null}
 
-          <details id="task-related-section" className="-mx-4 mt-4 border-t border-border/60 px-4 pt-4" open>
-            <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-foreground/70">
-              Related
-            </summary>
-            <div className="mt-3 space-y-0">
-              <TaskRelationshipsSection
-                workspaceId={workspaceId}
-                taskId={taskDetail.task.id}
-                taskName={taskDetail.task.name}
-                taskDisplayId={taskDetail.task.display_id}
-                workflowId={taskDetail.task.workflow_id}
-                workflowStateId={taskDetail.task.workflow_state_id}
-                epicId={taskDetail.task.epic_id}
-                sprintId={taskDetail.task.sprint_id}
-                teamId={taskDetail.task.team_id}
-                taskType={taskDetail.task.task_type}
-                priority={taskDetail.task.priority}
-                severity={taskDetail.task.severity}
-                externalBlocker={form.blocker}
-                onExternalBlockerChange={(value) => updateField('blocker', value, { blocker: value || undefined })}
-                composerOpen={relationshipComposerOpen}
-                onComposerOpenChange={setRelationshipComposerOpen}
-                hideDocs
-                flat
-                showExternalBlocker={false}
-                visible
-              />
+          <div id="task-related-section" className="-mx-4 mt-4 divide-y divide-border/50 border-t border-border/60">
+            <TaskRelationshipsSection
+              canEdit={canEdit}
+              workspaceId={workspaceId}
+              taskId={taskDetail.task.id}
+              taskName={taskDetail.task.name}
+              taskDisplayId={taskDetail.task.display_id}
+              workflowId={taskDetail.task.workflow_id}
+              workflowStateId={taskDetail.task.workflow_state_id}
+              epicId={taskDetail.task.epic_id}
+              sprintId={taskDetail.task.sprint_id}
+              teamId={taskDetail.task.team_id}
+              taskType={taskDetail.task.task_type}
+              priority={taskDetail.task.priority}
+              severity={taskDetail.task.severity}
+              externalBlocker={form.blocker}
+              onExternalBlockerChange={(value) => updateField('blocker', value, { blocker: value || undefined })}
+              composerOpen={relationshipComposerOpen}
+              onComposerOpenChange={setRelationshipComposerOpen}
+              hideDocs
+              flat
+              showExternalBlocker={false}
+              visible
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                section="docs"
-              />
+            <AssociationsPanel
+              canEdit={canEdit}
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              section="docs"
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <ExternalLinks
-                workspaceId={workspaceId}
-                entityType="task"
-                entityId={taskDetail.task.id}
-                flat
-              />
+            <TaskSlackThreads
+              key={taskDetail.task.id}
+              workspaceId={workspaceId}
+              taskId={taskDetail.task.id}
+              currentUserId={currentUser?.id}
+              canEdit={canEdit}
+              onChange={reloadComments}
+              onOpenDiscussion={id => {
+                selectView('overview');
+                if (!comments.some(entry => entry.comment.id === id)) void reloadComments();
+              }}
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                excludeDocs
-                section="support"
-              />
+            <ExternalLinks
+              canEdit={canEdit}
+              workspaceId={workspaceId}
+              entityType="task"
+              entityId={taskDetail.task.id}
+              flat
+            />
 
-              <div className="my-2 h-px bg-border/60" />
-              <AssociationsPanel
-                objectType="task"
-                objectId={taskDetail.task.id}
-                workspaceId={workspaceId}
-                excludeDocs
-                section="crm"
-              />
-            </div>
-          </details>
+            <AssociationsPanel
+              canEdit={canEdit}
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              excludeDocs
+              section="support"
+            />
+
+            <AssociationsPanel
+              canEdit={canEdit}
+              objectType="task"
+              objectId={taskDetail.task.id}
+              workspaceId={workspaceId}
+              excludeDocs
+              section="crm"
+            />
+          </div>
         </aside>
       </div>
 
       <Dialog open={saveTemplateDialogOpen} onOpenChange={setSaveTemplateDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Save as template</DialogTitle>
+            <DialogTitle creation>Save as template</DialogTitle>
             <DialogDescription>
               Create a reusable task template from the current task.
             </DialogDescription>
@@ -1952,7 +1962,7 @@ function TaskDetailPanelBody({
       <Dialog open={recurringDialogOpen} onOpenChange={setRecurringDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{recurringSummary ? 'Edit recurring template' : 'Make task recurring'}</DialogTitle>
+            <DialogTitle creation={!recurringSummary}>{recurringSummary ? 'Edit recurring template' : 'Make task recurring'}</DialogTitle>
             <DialogDescription>
               {recurringSummary
                 ? 'Update the schedule and future generation behavior for this recurring task.'
@@ -2038,6 +2048,12 @@ export function TaskDetailPanel({
         className="h-dvh overflow-hidden p-0 data-[side=right]:w-screen data-[side=right]:!max-w-none lg:data-[side=right]:w-[80vw] lg:data-[side=right]:!max-w-[1200px]"
         showCloseButton={false}
         onOpenAutoFocus={(e) => e.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          // The sheet listens during capture, before the inline editor can handle Escape.
+          if (event.target instanceof HTMLElement && event.target.hasAttribute('data-task-inline-escape')) {
+            event.preventDefault();
+          }
+        }}
         onPointerDownOutside={(event) => {
           if (isInsideSonnerToast(event.target)) {
             event.preventDefault();

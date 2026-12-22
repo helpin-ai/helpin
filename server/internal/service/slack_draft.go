@@ -92,7 +92,24 @@ func (s *SlackService) prepareTaskDraft(ctx context.Context, a *model.SupportCha
 		_, d.SourceHash = supportPMTriageEvidence(conv, history)
 		d.Title = conv.Subject
 	} else {
+		if d.TeamID != nil && !canAccessTeam(ctx, d.TeamID) {
+			d.TeamID, d.EpicID = nil, nil
+		}
+		if !d.Direct && route.AllowsTaskThreads() {
+			var info struct{ Channel SlackChannel }
+			if err := s.api.Get(ctx, token, "conversations.info", url.Values{"channel": {m.Destination()}}, &info); err == nil && info.Channel.internalTaskChannel(m.Destination()) {
+				d.Thread.ChannelLabel = info.Channel.Name
+			}
+		}
 		history, d.HistoryNotice = s.draftThreadHistory(ctx, token, m)
+		if len(m.Files) > 0 {
+			observations, err := s.analyzeSlackFiles(ctx, a, token, route, m)
+			if err != nil {
+				return s.inboxCreateNotice(ctx, token, m, view, err.Error())
+			}
+			history = append(history, model.SupportMessage{SenderType: "customer", MessageType: "reply", Content: observations})
+			d.HistoryNotice = strings.TrimSpace(d.HistoryNotice + " This draft uses the Slack files. The originals stay in Slack.")
+		}
 		if len(history) > 0 {
 			d.Title = truncate(history[0].Content, 120)
 		}
@@ -116,6 +133,11 @@ func (s *SlackService) prepareTaskDraft(ctx context.Context, a *model.SupportCha
 		if err == nil && generated != nil {
 			d.Title, d.Description, d.TaskType, d.Priority = generated.Title, generated.Description, generated.TaskType, generated.Priority
 			manualExcerpt = false
+		}
+	}
+	if conv == nil && len(m.Files) != 0 {
+		if match := slackFileDraft.FindStringSubmatch(m.Text); len(match) > 2 && strings.EqualFold(match[2], "bug") {
+			d.TaskType = "bug"
 		}
 	}
 	if conv == nil && manualExcerpt && d.HistoryNotice == "" {
@@ -227,10 +249,10 @@ func selectBlock(id, label string, options []map[string]any, initial string, opt
 	return map[string]any{"type": "input", "block_id": id, "label": slackText(label), "element": field, "optional": optional}
 }
 
-func enumOptions(values ...string) []map[string]any {
+func slackTaskOptions(icon func(string) string, values ...string) []map[string]any {
 	opts := make([]map[string]any, 0, len(values))
 	for _, v := range values {
-		opts = append(opts, map[string]any{"text": slackText(v), "value": v})
+		opts = append(opts, map[string]any{"text": slackText(icon(v) + " " + slackTaskValue(v)), "value": v})
 	}
 	return opts
 }

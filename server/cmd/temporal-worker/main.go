@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/aipolicy"
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/cache"
 	"github.com/helpin-ai/helpin/server/internal/config"
 	"github.com/helpin-ai/helpin/server/internal/crawler"
 	"github.com/helpin-ai/helpin/server/internal/crmsignal"
@@ -503,6 +505,14 @@ func main() {
 	docsHelpcenterService.SetSearchRepository(docsHelpcenterSearchRepo)
 	docsHelpcenterService.SetPublicationArtifactDependencies(artifactRepo, s3Client)
 	docsHelpcenterService.SetPublicationAttachmentRepository(pmAttachmentRepo)
+	if redisClient != nil {
+		// Imports write redirects outside the API process. Use the same
+		// workspace tags and invalidation channel as the public servers.
+		docsHelpcenterService.SetHelpcenterCache(cache.NewTiered(cache.TieredConfig{
+			L1: cache.NewLRU(1), L2: cache.NewRedis(redisClient, "hc"), Redis: redisClient,
+			Channel: "cache:hc:invalidate", PodID: "docs-import-worker",
+		}))
+	}
 	docsDocumentService.SetHelpcenterService(docsHelpcenterService)
 	docsSpaceService.SetHelpcenterSync(docsHelpcenterService)
 	docsImportService := service.NewDocsImportService(
@@ -616,7 +626,7 @@ func main() {
 	commandService.SetDocsOrganizationServices(docsSpaceService, docsCollectionService)
 	commandService.SetDocsBlockService(docsBlockService)
 	commandService.SetSupportDependencies(supportMessageRepo, conversationRepo, wsPublisher)
-	commandService.SetSupportAttachmentRepository(repository.NewSupportAttachmentRepository(db))
+	commandService.SetSupportAttachmentService(service.NewSupportAttachmentService(repository.NewSupportAttachmentRepository(db), s3Client))
 	commandService.SetCRMReadServices(
 		service.NewCRMContactService(crmContactRepo).SetNotificationService(notificationService),
 		crmSignalService,
@@ -689,7 +699,7 @@ func main() {
 		}
 		jevProvider = client
 	}
-	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, strings.Split(cfg.JevWorkspaceIDs, ","))
+	jevDecisions, err := service.NewJevDecisionService(jevProvider, repository.NewJevDecisionRepository(db), repository.NewAIExecutionUsageRepository(db), cfg.JevProductPolicies, cfg.JevContextBudgets, strings.Split(cfg.JevWorkspaceIDs, ","))
 	if err != nil {
 		fatalWithSentry("configure product decisions", err)
 	}
@@ -761,6 +771,14 @@ func main() {
 		}
 	}
 	log.Printf("temporal workers started for namespace=%s queues=%v", cfg.TemporalNamespace, queueNames(queueConfigs))
+	coverageScheduleCtx, stopCoverageSchedule := context.WithCancel(context.Background())
+	coverageScheduleDone := make(chan struct{})
+	go func() {
+		defer close(coverageScheduleDone)
+		if slices.Contains(queueNames(queueConfigs), temporalapp.QueueAutomation) {
+			supportCoverageDailyAnalyzer.MaintainDailyAnalysis(coverageScheduleCtx)
+		}
+	}()
 	scheduleCtx, scheduleCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	if err := temporalapp.NewRunEngine(temporalClient, cfg.TemporalNamespace).EnsureScheduledEvents(scheduleCtx); err != nil {
 		slog.Error("failed to ensure shared scheduled event delivery", "error", err)
@@ -794,6 +812,8 @@ func main() {
 	<-stopCh
 
 	log.Println("shutting down temporal workers")
+	stopCoverageSchedule()
+	<-coverageScheduleDone
 	gitGraceCleanupCancel()
 	for _, sharedWorker := range workers {
 		sharedWorker.Stop()
@@ -900,8 +920,16 @@ func newTemporalWorker(client tclient.Client, taskQueue string, concurrency int,
 		})
 	}
 	w.RegisterWorkflow(temporalapp.CoverageDailyAnalysisWorkflow)
+	w.RegisterWorkflow(temporalapp.CoverageAnalysisPageWorkflow)
 	w.RegisterWorkflow(temporalapp.CoverageWorkspaceAnalysisWorkflow)
+	w.RegisterWorkflow(temporalapp.ImprovementRebuildWorkflow)
 	if coverageAnalysisActivities != nil {
+		w.RegisterActivityWithOptions(coverageAnalysisActivities.RebuildImprovements, activity.RegisterOptions{
+			Name: temporalapp.ImprovementRebuildActivity,
+		})
+		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacePageActivity, activity.RegisterOptions{
+			Name: temporalapp.CoverageListWorkspacePageActivity,
+		})
 		w.RegisterActivityWithOptions(coverageAnalysisActivities.ListWorkspacesActivity, activity.RegisterOptions{
 			Name: temporalapp.CoverageListAnalysisWorkspacesActivity,
 		})

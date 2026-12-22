@@ -783,6 +783,11 @@ func (r *WorkspaceRepository) UpdateSupportTaskPreferences(ctx context.Context, 
 
 // RemoveMember revokes an active workspace member and clears membership-specific state.
 func (r *WorkspaceRepository) RemoveMember(ctx context.Context, workspaceID, memberID string) error {
+	return r.RemoveMemberWithTasks(ctx, workspaceID, memberID, nil)
+}
+
+// RemoveMemberWithTasks performs an optional open-task handoff in the same transaction as revocation.
+func (r *WorkspaceRepository) RemoveMemberWithTasks(ctx context.Context, workspaceID, memberID string, handoff func(*PMTaskRepository, string) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		member, err := r.getMembershipByIDTx(tx, workspaceID, memberID)
 		if err != nil {
@@ -811,12 +816,18 @@ func (r *WorkspaceRepository) RemoveMember(ctx context.Context, workspaceID, mem
 			}
 		}
 
-		if err := tx.Model(&model.WorkspaceMember{}).
-			Where("workspace_id = ? AND id = ?", workspaceID, memberID).
-			Update("status", model.WorkspaceMemberStatusRevoked).Error; err != nil {
-			return fmt.Errorf("revoke workspace member: %w", err)
+		result := tx.Model(&model.WorkspaceMember{}).
+			Where("workspace_id = ? AND id = ? AND status = ?", workspaceID, memberID, model.WorkspaceMemberStatusActive).
+			Update("status", model.WorkspaceMemberStatusRevoked)
+		if result.Error != nil {
+			return fmt.Errorf("revoke workspace member: %w", result.Error)
 		}
-
+		if result.RowsAffected != 1 {
+			return fmt.Errorf("member no longer active")
+		}
+		if handoff != nil && member.UserID != nil {
+			return handoff(&PMTaskRepository{db: tx, inMutationTransaction: true}, *member.UserID)
+		}
 		return nil
 	})
 }
@@ -1020,7 +1031,7 @@ func (r *WorkspaceRepository) ListAssignableMembers(ctx context.Context, workspa
 			wm.accepted_at
 		`).
 		Joins("LEFT JOIN users u ON u.id = wm.user_id").
-		Where("wm.workspace_id = ? AND wm.status <> ?", workspaceID, model.WorkspaceMemberStatusRevoked).
+		Where("wm.workspace_id = ? AND wm.status IN ?", workspaceID, []string{model.WorkspaceMemberStatusActive, model.WorkspaceMemberStatusPending}).
 		Order("CASE wm.status WHEN 'active' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, LOWER(COALESCE(NULLIF(wm.display_name, ''), u.full_name, wm.email)) ASC, LOWER(wm.email) ASC").
 		Scan(&members).Error
 	if err != nil {

@@ -16,7 +16,7 @@ var ErrCoverageDraftReview = errors.New("coverage proposal needs review")
 // WithCoverageProposal locks the gap and rechecks the proposal before any write.
 // Document creation/content and the receipt share the same transaction, so retries
 // cannot append twice and a failed receipt cannot leave a partially applied fix.
-func (r *SupportCoverageRepository) WithCoverageProposal(ctx context.Context, workspaceID, suggestionID string, apply func(*gorm.DB, *model.SupportGapSuggestion) error) error {
+func (r *SupportCoverageRepository) WithCoverageProposal(ctx context.Context, workspaceID, suggestionID string, apply func(*gorm.DB, *model.SupportCoverageGap, *model.SupportGapSuggestion) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var suggestion model.SupportGapSuggestion
 		if err := tx.Where("id = ? AND workspace_id = ?", suggestionID, workspaceID).First(&suggestion).Error; err != nil {
@@ -41,7 +41,7 @@ func (r *SupportCoverageRepository) WithCoverageProposal(ctx context.Context, wo
 		if gap.Status != model.SupportCoverageGapStatusOpen {
 			return fmt.Errorf("%w: reopen the gap before saving a proposal", ErrCoverageDraftReview)
 		}
-		return apply(tx, &suggestion)
+		return apply(tx, &gap, &suggestion)
 	})
 }
 

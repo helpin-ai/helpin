@@ -498,7 +498,7 @@ export function useSupportConversationSearch(
   });
 }
 
-export function useInfiniteConversations(workspaceId: string, filters?: SupportConversationFilters) {
+export function useInfiniteConversations(workspaceId: string, filters?: SupportConversationFilters, enabled = true) {
   return useInfiniteQuery({
     queryKey: [...queryKeys.support.conversations(workspaceId), 'infinite', filters] as const,
     queryFn: async ({ pageParam }): Promise<ConversationListResponse> =>
@@ -514,7 +514,7 @@ export function useInfiniteConversations(workspaceId: string, filters?: SupportC
       }
       return lastPage.page + 1;
     },
-    enabled: !!workspaceId,
+    enabled: !!workspaceId && enabled,
     staleTime: 15_000,
   });
 }
@@ -1318,7 +1318,7 @@ type ConversationStatusHandoff = { shouldAdvanceSelection: boolean; nextConversa
 export function useUpdateConversationStatus(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ conversationId, status }: { conversationId: string; status: ConversationStatus }) =>
+    mutationFn: ({ conversationId, status }: { conversationId: string; status: ConversationStatus; keepView?: boolean }) =>
       supportService.updateConversationStatus(workspaceId, conversationId, status).then(unwrap),
     // Start the hand-off on click, so the thread is already leaving when the
     // server's "resolved" notice arrives over the websocket.
@@ -1348,6 +1348,7 @@ export function useUpdateConversationStatus(workspaceId: string) {
         const patch = {
           conversationId,
           status: data.status,
+          waitingSince: data.waiting_since ?? null,
           flowState: data.flow_state,
           updatedAt: data.updated_at,
           mailboxId: data.mailbox_id ?? null,
@@ -1365,6 +1366,7 @@ export function useUpdateConversationStatus(workspaceId: string) {
       };
 
       const invalidateAfterStatusChange = () => {
+        queryClient.invalidateQueries({ queryKey: queryKeys.support.messages(workspaceId, conversationId) });
         queryClient.invalidateQueries({ queryKey: queryKeys.support.conversations(workspaceId) });
         queryClient.invalidateQueries({ queryKey: queryKeys.support.conversation(workspaceId, conversationId) });
         queryClient.invalidateQueries({ queryKey: queryKeys.support.unreadStats(workspaceId) });
@@ -1389,7 +1391,7 @@ export function useUpdateConversationStatus(workspaceId: string) {
           invalidateAfterStatusChange();
         }, CONVERSATION_HANDOFF_DELAY_MS);
         return;
-      } else if (status === 'open' && currentState.selectedConversationId === conversationId) {
+      } else if (status === 'open' && !variables.keepView && currentState.selectedConversationId === conversationId) {
         currentState.showReopenedConversationInInbox(conversationId, data?.mailbox_id ?? null);
       }
 

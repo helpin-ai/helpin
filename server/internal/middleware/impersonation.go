@@ -44,6 +44,7 @@ var impersonationBlockedGETs = []*regexp.Regexp{
 	// Private attachment and recording handlers can return reusable storage URLs.
 	regexp.MustCompile(`^/api/pm/attachments/[^/]+/content/?$`),
 	regexp.MustCompile(`^/api/crm/email/attachments/[^/]+/download/?$`),
+	regexp.MustCompile(`^/api/support/email-attachments/download/?$`),
 	regexp.MustCompile(`^/api/crm/meetings/[^/]+/recording/?$`),
 	regexp.MustCompile(`^/api/agent-artifacts/[^/]+/content-url/?$`),
 	// Bulk exports.

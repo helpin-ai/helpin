@@ -377,6 +377,16 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		}
 
 		// ---- Public routes ----
+		if h.SupportAttachment != nil {
+			r.Route("/support/email-attachments", func(r chi.Router) {
+				r.Use(middleware.OmitSentryRequest, authorization.RequireDeploymentAccess(authz))
+				if h.WidgetRateLimit != nil {
+					r.Use(h.WidgetRateLimit)
+				}
+				r.Get("/download", h.SupportAttachment.EmailDownload)
+				r.Post("/renew", h.SupportAttachment.RenewEmailDownload)
+			})
+		}
 		if h.SupportTeamReply != nil {
 			// The "Ask our team to reply" page from AI emails; the token is the credential.
 			r.Route("/public/support/team-reply/{token}", func(r chi.Router) {
@@ -943,6 +953,10 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.Patch("/me/support-task-preferences", h.Workspace.UpdateSupportTaskPreferences)
 				r.Get("/members", h.Workspace.ListMembers)
 				r.Get("/members/presence", h.Workspace.ListMemberPresence)
+				r.With(requirePerm(authorization.PermWorkspaceRead)).Get("/members/deactivated", h.Workspace.ListDeactivatedMembers)
+				handoff := r.With(requirePerm(authorization.PermWorkspaceMembersManage), requireModule(model.ModulePM), requirePerm(authorization.PermPMEdit))
+				handoff.Get("/members/{memberId}/task-impact", h.Workspace.MemberTaskImpact)
+				handoff.Post("/members/{memberId}/offboard", h.Workspace.OffboardMember)
 				r.Get("/assignable-members", h.Workspace.ListAssignableMembers)
 				r.Get("/key-history", h.Workspace.GetKeyHistory)
 				if h.Setup != nil {
@@ -1144,6 +1158,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Use(middleware.RequireWorkspaceID)
 					r.Use(wsActive)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/link", h.Slack.Link)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/authorize", h.Slack.StartTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/complete", h.Slack.CompleteTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Delete("/task-replies", h.Slack.DisableTaskReplies)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Get("/notifications", h.Slack.NotificationPreferences)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Patch("/notifications", h.Slack.UpdateNotificationPreferences)
 					r.Group(func(r chi.Router) {
@@ -1536,12 +1553,18 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				if h.SupportCoverage != nil {
 					r.Route("/improvements", func(r chi.Router) {
 						r.Use(h.SupportCoverage.ImprovementsPreview.Require)
+						rebuild := r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit))
+						rebuild.Get("/rebuild", h.SupportCoverage.RebuildImprovements)
+						rebuild.Post("/rebuild", h.SupportCoverage.RebuildImprovements)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/replay", h.SupportCoverage.PreviewImprovements)
 						r.With(requirePerm(authorization.PermSupportRead), requirePerm(authorization.PermSupportEdit)).Post("/replay/check", h.SupportCoverage.CheckImprovement)
 						r.With(requirePerm(authorization.PermSupportRead)).Get("/", h.SupportCoverage.ListImprovements)
-						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetGap)
+						r.With(requirePerm(authorization.PermSupportRead), h.SupportCoverage.RequireImprovementSource).Get("/{gapId}", h.SupportCoverage.GetImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), requirePerm(authorization.PermDocsEdit), h.SupportCoverage.RequireImprovementSource).Post("/drafts/{suggestionId}/save", h.SupportCoverage.SaveImprovementDraft)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/resolution", h.SupportCoverage.ResolveImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/resolution", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusDone))
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/ignore", h.SupportCoverage.IgnoreImprovement)
+						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/ignore", h.SupportCoverage.RestoreImprovement(model.SupportCoverageGapStatusRejected))
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Put("/{gapId}/follow", h.SupportCoverage.FollowImprovement)
 						r.With(requirePerm(authorization.PermSupportEdit), h.SupportCoverage.RequireImprovementSource).Delete("/{gapId}/follow", h.SupportCoverage.UnfollowImprovement)
 					})
@@ -1683,6 +1706,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/counts", h.PMTask.CountByState)
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/display/{displayID}", h.PMTask.GetByDisplayID)
 				r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/{id}", h.PMTask.Get)
+				if h.Slack != nil {
+					r.With(requirePerm(authorization.PermPMRead)).Get("/tasks/{id}/slack-threads", h.Slack.TaskThreads)
+					r.With(requirePerm(authorization.PermPMEdit)).Post("/tasks/{id}/slack-threads", h.Slack.SaveTaskThread)
+					r.With(requirePerm(authorization.PermPMEdit)).Patch("/tasks/{id}/slack-threads/{link}", h.Slack.SaveTaskThread)
+					r.With(requirePerm(authorization.PermPMEdit)).Delete("/tasks/{id}/slack-threads/{link}", h.Slack.RemoveTaskThread)
+				}
 				if h.PMTriage != nil {
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/task-drafts/triage", h.PMTriage.AnalyzeDraft)
 					r.With(requirePerm(authorization.PermPMEdit)).Post("/tasks/{id}/triage", h.PMTriage.AnalyzeTask)
@@ -2060,6 +2089,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 					// Redirect management
 					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects", h.Docs.ListRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/targets", h.Docs.RedirectTargets)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/preview", h.Docs.PreviewRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports", h.Docs.ApplyRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports", h.Docs.RedirectImports)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports/{import_id}", h.Docs.RedirectBackup)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports/{import_id}/restore", h.Docs.RestoreRedirects)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects", h.Docs.CreateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Patch("/redirects/{id}", h.Docs.UpdateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/redirects/{id}", h.Docs.DeleteRedirect)

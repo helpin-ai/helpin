@@ -51,7 +51,7 @@ test('inherits context and owner, generates editable name, saves primary and add
  await page.getByRole('button',{name:'Create deal',exact:true}).click();
  await expect.poll(()=>writes.length).toBe(1);
  await expect(page.getByText('Deal created',{exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Copy Deal ID',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Copy Deal ID DEAL-42',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Open',exact:true})).toBeVisible();
  expect(writes[0]).not.toHaveProperty('probability');
  expect(writes[0]).toMatchObject({company_id:'acme',contact_id:'sam',contact_ids:['alex'],name:'Custom opportunity',revenue_type:'annual',amount:1200,owner_member_id:'member-1',pipeline_id:'sales',stage_id:'lead'});

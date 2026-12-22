@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { optionalColumns, type Column, type Columns, type useActivityColumns } from './useActivityColumns';
 import {
   ActivityResultsDrawer,
   ActivityWorkLink,
@@ -7,7 +8,6 @@ import {
 } from './ActivityWorkLinks';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { flowConditionOutcomeLabel } from '@/components/automation/FlowSemanticConditionField';
-import { QuietTextAction } from '@/components/design-system/quiet';
 import { getAgentRunDisplayStatus } from '@/components/pm/agentRunConstants';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,11 +18,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { BotIcon, ColumnsThreeCogIcon, Tick01Icon } from '@/lib/icons';
+import { BotIcon, ColumnsThreeCogIcon } from '@/lib/icons';
 import type { Agent } from '@/lib/pmTypes';
 import type { AutomationTriggerExecutionListItem as Activity } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import {
+  activityAction,
+  activityOutcome,
   buildExecutionFlowHref,
   describeActivity,
   formatAttentionWaitDuration,
@@ -31,33 +33,6 @@ import {
   startOfDay,
 } from './automationActivityRunPresentation';
 import './automationActivityTable.css';
-
-const optionalColumns = { actor: 'Started by', step: 'Last step', id: 'Run ID' };
-type Column = keyof typeof optionalColumns;
-export const defaultActivityColumns = { actor: true, step: false, id: false };
-type Columns = typeof defaultActivityColumns;
-const storageKey = 'helpin.automation.activity.columns.v1';
-
-export function useActivityColumns() {
-  const [columns, setColumns] = useState<Columns>(() => {
-    try {
-      const value = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      return { actor: value.actor !== false, step: value.step === true, id: value.id === true };
-    } catch {
-      return defaultActivityColumns;
-    }
-  });
-  function toggle(column: Column) {
-    const next = { ...columns, [column]: !columns[column] };
-    setColumns(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* Storage is optional. */
-    }
-  }
-  return { columns, toggle };
-}
 
 export function ActivityColumnsMenu({ columns, toggle }: ReturnType<typeof useActivityColumns>) {
   return (
@@ -90,6 +65,9 @@ export function ActivityColumnsMenu({ columns, toggle }: ReturnType<typeof useAc
 
 const attentionStyle = 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400';
 const statusStyles: Record<string, string> = {
+  reply_sent: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  handed_off: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
+  blocked: attentionStyle,
   completed: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   failed: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400',
   running: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400',
@@ -99,6 +77,7 @@ const statusStyles: Record<string, string> = {
   awaiting_auth: attentionStyle,
 };
 const statusLabels: Record<string, string> = {
+  manual_pause: 'Paused',
   awaiting_approval: 'Needs approval',
   awaiting_input: 'Needs input',
   awaiting_auth: 'Needs sign-in',
@@ -139,8 +118,8 @@ interface TableProps {
   workspaceSlug?: string;
   onOpenRun: (id: string) => void;
   onOpenFlow: (href: string) => void;
-  onApprove: (id: string) => void;
-  approvingRunId: string | null;
+  onResume: (id: string, chatId?: string) => void;
+  resumingRunId: string | null;
   canAct: boolean;
 }
 
@@ -153,8 +132,8 @@ function ActivityRow({
   onOpenRun,
   onResults,
   onOpenFlow,
-  onApprove,
-  approvingRunId,
+  onResume,
+  resumingRunId,
   canAct,
 }: Omit<TableProps, 'items'> & {
   item: Activity;
@@ -175,65 +154,76 @@ function ActivityRow({
     ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     : '—';
   const duration = needsYou
-    ? formatAttentionWaitDuration(item.run_created_at || item.fired_at)
+    ? formatAttentionWaitDuration(item.waiting_since)
     : formatDuration(item.started_at, item.completed_at);
   const id = item.run_id;
-  const status = item.run_status
+  const runtimeStatus = item.run_status
     ? getAgentRunDisplayStatus({
         status: item.run_status,
         pause_reason: item.pause_reason || 'none',
         approval_state: 'not_required',
       })
     : item.status;
-  const action = { awaiting_approval: 'Approve', awaiting_auth: 'Sign in', awaiting_input: 'Respond' }[
-    status
-  ];
+  const status = activityOutcome(item, runtimeStatus);
+  const badge = <RunStatus status={status} error={item.error_message} />;
+  const action = activityAction(item, status);
+  const manual = status === 'manual_pause' && !!item.manual_resume;
+  const resuming = manual && (resumingRunId === id || item.manual_resume === 'pending');
+  const supportSubject = item.trigger_type === 'support_chat' && !!item.target_title;
+  const replyLink = supportSubject && primary?.entity_type === 'support_conversation' &&
+    primary.entity_id === item.target_id && primary.action === 'Replied in';
+  const sourceLabel = supportSubject ? 'Open conversation' : item.chat_id && item.chat_title === title ? 'Open chat' : source.label;
   const headline = item.condition_outcome ? flowConditionOutcomeLabel(item.condition_outcome) : title;
-  const step = item.last_step && humanize(item.last_step);
+  const step = item.last_step && item.last_step !== 'finish_turn' ? humanize(item.last_step) : undefined;
   return (
     <tr className="activity-run">
       <td>
-        {id ? (
-          <button className="activity-headline" type="button" title={headline} onClick={() => onOpenRun(id)}>
-            {headline}
-          </button>
-        ) : (
-          <span
-            className="activity-headline"
-            title={item.condition_assessment_id && `Assessment ${item.condition_assessment_id}`}
-          >
-            {headline}
-          </span>
-        )}
-        <div className="activity-context">
-          {primary ? (
-            <ActivityWorkLink
-              href={primary.href}
-              kind={primary.entity_type}
-              action={primary.action}
-              label={primary.title}
-            />
-          ) : source.href ? (
-            <ActivityWorkLink href={source.href} kind={source.kind} label={source.label} />
-          ) : (
-            source.label && <span title={source.label}>{source.label}</span>
-          )}
-          {results.length > 1 && (
-            <button
-              type="button"
-              className="activity-more"
-              aria-haspopup="dialog"
-              aria-label={`Show all ${results.length} results for ${headline}`}
-              onClick={(event) => onResults(item.execution_id, event.currentTarget)}
-            >
-              +{results.length - 1} more
-            </button>
-          )}
-          {flowHref && (
-            <button type="button" title={`Open flow · ${flow}`} onClick={() => onOpenFlow(flowHref)}>
-              {flow === headline ? 'Open flow' : flow}
-            </button>
-          )}
+        <div className={needsYou ? 'activity-with-status' : undefined}>
+          <div className="min-w-0">
+            {id ? (
+              <button className="activity-headline" type="button" title={headline} onClick={() => onOpenRun(id)}>
+                {headline}
+              </button>
+            ) : (
+              <span
+                className="activity-headline"
+                title={item.condition_assessment_id && `Assessment ${item.condition_assessment_id}`}
+              >
+                {headline}
+              </span>
+            )}
+            <div className="activity-context">
+              {primary ? (
+                <ActivityWorkLink
+                  href={primary.href}
+                  kind={primary.entity_type}
+                  action={replyLink ? undefined : primary.action}
+                  label={replyLink ? 'View reply' : primary.title}
+                />
+              ) : source.href ? (
+                <ActivityWorkLink href={source.href} kind={source.kind} label={sourceLabel} />
+              ) : (
+                !supportSubject && source.label && <span title={source.label}>{source.label}</span>
+              )}
+              {results.length > 1 && (
+                <button
+                  type="button"
+                  className="activity-more"
+                  aria-haspopup="dialog"
+                  aria-label={`Show all ${results.length} results for ${headline}`}
+                  onClick={(event) => onResults(item.execution_id, event.currentTarget)}
+                >
+                  +{results.length - 1} more
+                </button>
+              )}
+              {flowHref && (
+                <button type="button" title={`Open flow · ${flow}`} onClick={() => onOpenFlow(flowHref)}>
+                  {flow === headline ? 'Open flow' : flow}
+                </button>
+              )}
+            </div>
+          </div>
+          {needsYou && badge}
         </div>
         <div className="activity-mobile-meta">
           {[
@@ -241,7 +231,7 @@ function ActivityRow({
             trigger,
             item.actor_name && `By ${item.actor_name}`,
             time,
-            needsYou ? `Waiting ${duration}` : duration !== '—' && duration,
+            duration !== '—' && (needsYou ? `Waiting ${duration}` : duration),
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -250,32 +240,21 @@ function ActivityRow({
         {columns.id && id && <div className="activity-mobile-meta break-all">Run ID · {id}</div>}
       </td>
       <td>
-        <RunStatus status={status} error={item.error_message} />
-        {item.local_execution && action && <div className="mt-1 text-xs">Continue in CLI</div>}
+        {!needsYou && badge}
+        {item.local_execution && action && <div className="text-xs">Continue in CLI</div>}
         {!item.local_execution && item.run_status && id && action && canAct && (
-          <div className="mt-1">
-            {action === 'Approve' ? (
-              <QuietTextAction
-                type="button"
-                className="h-6 gap-1 px-1 text-xs font-medium underline decoration-quiet-divider-strong underline-offset-4 hover:decoration-current"
-                disabled={approvingRunId !== null}
-                aria-busy={approvingRunId === id}
-                onClick={() => onApprove(id)}
-              >
-                {approvingRunId !== id && <Tick01Icon aria-hidden="true" className="size-3.5" />}
-                {approvingRunId === id ? 'Approving…' : 'Approve'}
-              </QuietTextAction>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-6 px-2 text-xs"
-                onClick={() => onOpenRun(id)}
-              >
-                {action}
-              </Button>
-            )}
+          <div className={needsYou ? 'activity-action' : 'mt-1'}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={needsYou ? 'h-7 min-w-[78px] px-3 text-xs font-medium text-foreground' : 'h-6 px-2 text-xs'}
+              disabled={resuming || (manual && resumingRunId !== null)}
+              aria-busy={resuming}
+              onClick={() => manual ? onResume(id, item.chat_id) : onOpenRun(id)}
+            >
+              {resuming ? 'Resuming…' : action}
+            </Button>
           </div>
         )}
       </td>
@@ -314,7 +293,11 @@ function ActivityRow({
           {time}
         </time>
       </td>
-      <td className="tabular-nums" title={needsYou ? 'Elapsed since the run was created' : undefined}>
+      <td className="tabular-nums" title={needsYou
+        ? item.waiting_since && duration !== '—'
+          ? 'Waiting since ' + new Date(item.waiting_since).toLocaleString()
+          : 'Pause time unavailable'
+        : undefined}>
         {duration}
       </td>
       {columns.step && (
@@ -345,12 +328,12 @@ export function AutomationActivityTable({ items, ...props }: TableProps) {
   }
   const headers: [string, number][] = [
     ['Activity', 0],
-    ['Status', 124],
+    [needsYou ? 'Action' : 'Outcome', needsYou ? 106 : 124],
     ['Agent or flow', 154],
-    ['Trigger', 160],
-    ...(columns.actor ? [['Started by', 134] as [string, number]] : []),
+    ['Trigger', 142],
+    ...(columns.actor ? [['Started by', 111] as [string, number]] : []),
     ['Started', 85],
-    [needsYou ? 'Waiting' : 'Duration', 76],
+    [needsYou ? 'Waiting' : 'Duration', needsYou ? 90 : 82],
   ];
   if (columns.step) headers.push(['Last step', 178]);
   if (columns.id) headers.push(['Run ID', 270]);
@@ -364,8 +347,8 @@ export function AutomationActivityTable({ items, ...props }: TableProps) {
     <>
       <div className="activity-scroll" role="region" aria-label="Activity history" tabIndex={0}>
         <table
-          className="activity-table"
-          style={{ minWidth: headers.reduce((width, [, size]) => width + size, 264) }}
+          className={cn('activity-table', needsYou && 'activity-queue')}
+          style={{ minWidth: headers.reduce((width, [, size]) => width + size, needsYou ? 364 : 264) }}
         >
           <caption className="sr-only">{needsYou ? 'Runs needing your attention' : 'All activity'}</caption>
           <colgroup>

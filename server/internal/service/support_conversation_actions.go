@@ -80,10 +80,10 @@ func NormalizeSupportConversationActions(actions model.SupportConversationAction
 	if actions.Status != nil {
 		status := model.NormalizeSupportConversationStatus(*actions.Status)
 		switch status {
-		case model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusResolved:
+		case model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam, model.SupportConversationStatusResolved:
 			actions.Status = &status
 		default:
-			return actions, invalidSupportActions("status must be open, waiting_on_customer or resolved")
+			return actions, invalidSupportActions("status must be open, waiting_on_customer, waiting_on_team or resolved")
 		}
 	}
 	if actions.Priority != nil {

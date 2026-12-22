@@ -59,7 +59,7 @@ func TestSupportWaitingPostgresCounters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TABLE workspaces(id uuid PRIMARY KEY); CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE support_inbox_views(id uuid PRIMARY KEY)`)
+	exec(`CREATE TABLE workspaces(id uuid PRIMARY KEY); CREATE TABLE users(id uuid PRIMARY KEY); CREATE TABLE support_inbox_views(id uuid PRIMARY KEY, filters jsonb, view_type text)`)
 	if err := db.AutoMigrate(&model.SupportConversation{}, &model.SupportMessage{}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,13 +82,12 @@ func TestSupportWaitingPostgresCounters(t *testing.T) {
 		exec(`INSERT INTO support_conversation_user_states(workspace_id, conversation_id, user_id, manually_unread, relevance_mask) VALUES (?, ?, ?, TRUE, 1)`, ws, row.id, user)
 	}
 	exec(`INSERT INTO support_inbox_state_rollouts(workspace_id, mode) VALUES (?, 'v2')`, ws)
-	repo := repository.NewSupportConversationRepository(db)
 	check := func(total, unread int, scope *string) {
 		t.Helper()
 		// Both the production counter read and rollout fallback must agree.
 		for _, mode := range []string{"v2", "legacy"} {
 			exec(`UPDATE support_inbox_state_rollouts SET mode=? WHERE workspace_id=?`, mode, ws)
-			stats, err := repo.GetUnreadStats(context.Background(), ws, user, "", model.RoleOwner, scope)
+			stats, err := repository.NewSupportConversationRepository(db).GetUnreadStats(context.Background(), ws, user, "", model.RoleOwner, scope)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -109,44 +108,48 @@ func TestSupportWaitingPostgresCounters(t *testing.T) {
 	exec(`INSERT INTO support_conversations(id,workspace_id,display_id,subject,status,support_state_version) VALUES (?, ?, 2, 'Historical', 'open', 0)`, historical, ws)
 	exec(`INSERT INTO support_messages(id,workspace_id,conversation_id,sender_type,message_type,content,is_internal,created_at) VALUES (?, ?, ?, 'user','reply','Public answer',FALSE,'2026-09-11T09:00:00Z'), (?, ?, ?, 'user','reply','Internal note',TRUE,'2026-09-11T09:01:00Z')`, uuid.NewString(), ws, historical, uuid.NewString(), ws, historical)
 	migrate("202609110002_support_waiting_view.sql")
-	check(3, 2, nil)
-	var historicalRow model.SupportConversation
-	if err := db.First(&historicalRow, "id = ?", historical).Error; err != nil {
-		t.Fatal(err)
+	migrate("202610250005_support_snooze_and_sla.sql")
+	migrate("20261217220736491769_support_snoozed_total.sql")
+	exec("UPDATE support_conversations SET snoozed_until=now()+interval '1 hour' WHERE id=?", legacy)
+	exec("INSERT INTO support_conversation_slas (conversation_id,workspace_id,paused_since,paused_seconds) VALUES (?,?,now(),3600)", conv, ws)
+	exec("INSERT INTO support_inbox_views VALUES (?, jsonb_build_object('states','open,waiting_on_customer','nav_filter','inbox'), 'default')", uuid.NewString())
+	const migration = "20261218110000000000_support_explicit_waiting.sql"
+	migrate(migration)
+	check(0, 0, nil)
+	var old model.SupportConversation
+	if err := db.First(&old, "id = ?", legacy).Error; err != nil || old.Status != "open" || old.SnoozedUntil == nil || old.WaitingSince != nil {
+		t.Fatalf("legacy wait: %+v %v", old, err)
 	}
-	if historicalRow.LastPublicSenderType == nil || *historicalRow.LastPublicSenderType != "user" || historicalRow.Status != "open" || historicalRow.SupportStateVersion != 0 {
-		t.Fatalf("historical public projection: %+v", historicalRow)
+	var count int
+	if err := db.Raw("SELECT count(*) FROM support_inbox_views WHERE filters->>'states' IS NOT NULL").Scan(&count).Error; err != nil || count != 0 {
+		t.Fatalf("stale built-in filters: %d %v", count, err)
 	}
-	exec(`UPDATE support_conversations SET status='resolved' WHERE id=?`, historical)
-
-	for range 2 {
-		migrate("202609110002_support_waiting_view.sql")
-		check(2, 2, nil)
+	if err := db.Raw("SELECT count(*) FROM support_sla_work JOIN support_conversation_slas USING(conversation_id) WHERE conversation_id=? AND paused_seconds=3600", conv).Scan(&count).Error; err != nil || count != 1 {
+		t.Fatalf("missed pause: %d %v", count, err)
 	}
-	exec(`UPDATE support_conversation_user_states SET manually_unread=FALSE WHERE conversation_id=?`, conv)
-	check(2, 1, nil)
-	// A sender-only update must trigger counter maintenance, even with awaiting=false on both sides.
-	exec(`UPDATE support_conversations SET last_public_sender_type='ai' WHERE id=?`, conv)
+	exec("UPDATE support_conversations SET status='waiting_on_customer' WHERE id=?", conv)
 	check(1, 1, nil)
-	exec(`UPDATE support_conversations SET last_public_sender_type='user' WHERE id=?`, conv)
-	check(2, 1, nil)
-	for range 2 {
-		exec(`UPDATE support_conversations SET last_public_sender_type='customer', customer_awaiting_response=TRUE, needs_human_reply=TRUE WHERE id=?`, conv)
-		check(1, 1, nil)
-		exec(`UPDATE support_conversations SET last_public_sender_type='user', customer_awaiting_response=FALSE, needs_human_reply=FALSE WHERE id=?`, conv)
-		check(2, 1, nil)
+	var first, again model.SupportConversation
+	if err := db.First(&first, "id = ?", conv).Error; err != nil || first.WaitingSince == nil {
+		t.Fatalf("no start: %v", err)
 	}
-	exec(`UPDATE support_conversations SET mailbox_id=? WHERE id=?`, mailbox, conv)
-	check(1, 0, &mailbox)
+	exec("UPDATE support_conversations SET status='waiting_on_customer', last_public_sender_type='user' WHERE id=?", conv)
+	migrate(migration)
+	if err := db.First(&again, "id = ?", conv).Error; err != nil || again.WaitingSince == nil || !first.WaitingSince.Equal(*again.WaitingSince) {
+		t.Fatalf("follow-up changed wait: %+v %v", again, err)
+	}
+	exec("UPDATE support_conversations SET status='waiting_on_team',mailbox_id=? WHERE id=?", mailbox, conv)
+	check(1, 1, &mailbox)
 	shared := ""
-	check(1, 1, &shared)
-	for _, status := range []string{"resolved", "spam", "open"} {
-		exec(`UPDATE support_conversations SET status=? WHERE id=?`, status, conv)
-		if status == "open" {
-			check(2, 1, nil)
-		} else {
-			check(1, 1, nil)
-		}
+	check(0, 0, &shared)
+	exec("UPDATE support_conversations SET snoozed_until=now()+interval '1 hour' WHERE id=?", conv)
+	check(0, 0, nil)
+	exec("UPDATE support_conversations SET snoozed_until=NULL WHERE id=?", conv)
+	check(1, 1, nil)
+	exec("UPDATE support_conversations SET status='resolved' WHERE id=?", conv)
+	check(0, 0, nil)
+	var resolved model.SupportConversation
+	if err := db.First(&resolved, "id = ?", conv).Error; err != nil || resolved.WaitingSince != nil {
+		t.Fatalf("stale wait: %+v %v", resolved, err)
 	}
-
 }

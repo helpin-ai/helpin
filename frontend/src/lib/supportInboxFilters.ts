@@ -24,7 +24,7 @@ function matchesConversationSLAFilter(conversation: SupportConversation, filter:
   const due = conversation.sla?.next_due_at;
   return Boolean(due && !conversation.sla?.breached && new Date(due).getTime() - now < SLA_DUE_SOON_MS);
 }
-export type ConversationStateFilter = 'open' | 'waiting_on_customer' | 'resolved' | 'spam';
+export type ConversationStateFilter = 'open' | 'waiting_on_customer' | 'waiting_on_team' | 'resolved' | 'spam';
 export type ConversationAIStateFilter = 'handling' | 'handoff' | 'resolved';
 
 export interface ConversationListFilters {
@@ -67,16 +67,18 @@ export type ConversationListRequestFilters = {
   request_type_ids?: string;
 };
 
+export function isFixedStateView(view: NavFilter): boolean {
+  return view === 'waiting' || view === 'resolved' || view === 'spam';
+}
+
+export const WAITING_STATES = ['waiting_on_customer', 'waiting_on_team'] as const;
+
 export function defaultStatesForNav(navFilter: NavFilter): ConversationStateFilter[] {
   switch (navFilter) {
-    case 'inbox':
-      return ['open', 'waiting_on_customer'];
-    case 'mine':
-      return ['open', 'waiting_on_customer'];
     case 'waiting':
-      return ['waiting_on_customer'];
+      return [...WAITING_STATES];
     case 'snoozed':
-      return ['open', 'waiting_on_customer'];
+      return ['open', ...WAITING_STATES];
     case 'resolved':
     case 'resolved_by_ai':
       return ['resolved'];
@@ -207,7 +209,7 @@ export function normalizeConversationListFilters(
 ): ConversationListFilters {
   const defaults = defaultConversationListFiltersForNav(navFilter);
   return {
-    states: filters?.states && filters.states.length > 0 ? filters.states : defaults.states,
+    states: !isFixedStateView(navFilter) && filters?.states && filters.states.length > 0 ? filters.states : defaults.states,
     assignment: filters && 'assignment' in filters ? normalizeAssignmentFilters(filters.assignment) : defaults.assignment,
     mailboxIds: filters?.mailboxIds ?? defaults.mailboxIds,
     tagIds: filters?.tagIds ?? defaults.tagIds,
@@ -290,11 +292,12 @@ function parseViewAssignmentFilters(value: unknown, navFilter: NavFilter): Conve
   return normalizeAssignmentFilters(value);
 }
 
-function parseViewStates(value: unknown, navFilter: NavFilter): ConversationStateFilter[] {
-  if (typeof value !== 'string') return defaultStatesForNav(navFilter);
+export function parseViewStates(value: unknown, navFilter: NavFilter): ConversationStateFilter[] {
+  if (isFixedStateView(navFilter) || typeof value !== 'string') return defaultStatesForNav(navFilter);
   const states = parseViewStringList(value).filter((state): state is ConversationStateFilter =>
     state === 'open' ||
     state === 'waiting_on_customer' ||
+    state === 'waiting_on_team' ||
     state === 'resolved' ||
     state === 'spam'
   );
@@ -412,7 +415,6 @@ export function buildConversationListRequestFilters({
         f.filter = 'mine';
         break;
       case 'waiting':
-        // Preserve the saved Waiting default while deriving membership from public replies.
         f.filter = 'waiting';
         break;
       case 'snoozed':
@@ -430,6 +432,9 @@ export function buildConversationListRequestFilters({
     }
   } else {
     switch (navFilter) {
+      case 'inbox':
+        if (!shouldBroadenInboxForAIStates && selectedStates.includes('open')) f.filter = 'inbox';
+        break;
       case 'mine':
         f.filter = 'mine';
         break;
@@ -517,6 +522,7 @@ export function filterSupportConversations(
     statusFilter?: string;
     userId?: string;
     searchQuery: string;
+    states?: ConversationStateFilter[];
     sortOrder?: ConversationSortOrder;
     skipViewFilter?: boolean;
     aiStates?: ConversationAIStateFilter[];
@@ -540,6 +546,8 @@ export function filterSupportConversations(
     result = result.filter((conversation) => wanted.includes(conversation.request_type_id ?? 'none'));
   }
 
+  const states = options.states;
+  if (states?.length) result = result.filter(({ status }) => states.includes(status));
   if (statusFilter !== 'all') {
     result = result.filter((conversation) => conversation.status === statusFilter);
   }
@@ -552,10 +560,7 @@ export function filterSupportConversations(
     } else if (navFilter === 'mine') {
       result = result.filter((conversation) => isMineActionableConversation(conversation, userId));
     } else if (navFilter === 'waiting') {
-      result = result.filter((conversation) => conversation.status === 'waiting_on_customer' || (
-        conversation.status === 'open' && conversation.last_public_sender_type === 'user' &&
-        !conversation.customer_awaiting_response
-      ));
+      result = result.filter(({ status }) => status === 'waiting_on_customer' || status === 'waiting_on_team');
     } else if (navFilter === 'resolved') {
       result = result.filter((conversation) => conversation.status === 'resolved');
     } else if (navFilter === 'spam') {
@@ -592,6 +597,7 @@ export function filterSupportConversations(
   }
 
   result.sort((a, b) => {
+    if (navFilter === 'waiting' && a.status !== b.status) return a.status === 'waiting_on_customer' ? -1 : 1;
     const resolvedStatuses = new Set(['resolved']);
     const aResolved = resolvedStatuses.has(a.status) ? 1 : 0;
     const bResolved = resolvedStatuses.has(b.status) ? 1 : 0;
@@ -600,6 +606,11 @@ export function filterSupportConversations(
       const aDue = a.sla?.next_due_at ? new Date(a.sla.next_due_at).getTime() : Number.POSITIVE_INFINITY;
       const bDue = b.sla?.next_due_at ? new Date(b.sla.next_due_at).getTime() : Number.POSITIVE_INFINITY;
       if (aDue !== bDue) return aDue < bDue ? -1 : 1;
+    }
+    if (navFilter === 'waiting' && sortOrder !== 'sla') {
+      const first = a.waiting_since ? Date.parse(a.waiting_since) : 0;
+      const second = b.waiting_since ? Date.parse(b.waiting_since) : 0;
+      return sortOrder === 'oldest' ? second - first : first - second;
     }
     const aTime = new Date(a.list_last_activity_at ?? a.list_last_message_at ?? a.created_at).getTime();
     const bTime = new Date(b.list_last_activity_at ?? b.list_last_message_at ?? b.created_at).getTime();

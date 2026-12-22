@@ -36,12 +36,12 @@ const purposes = {
   support: 'Receive customer requests from Slack',
   mixed: 'Receive customer requests from Slack',
   inbox: 'Handle Helpin inboxes in Slack',
-  pm: 'Project work',
+  pm: 'Task defaults',
 }
 const purposeTooltips: Record<SlackPurpose, string> = {
   support: 'New Slack threads become Helpin support conversations.',
   mixed: 'Mention @Helpin or choose “Create support request” in Slack.',
-  pm: 'Create and follow Helpin tasks in Slack.',
+  pm: 'Prefill the team or epic for tasks created in these channels.',
   inbox: 'Share new conversations from selected inboxes with your support team.',
 }
 const emptyRoute: SlackRoute = {
@@ -57,6 +57,7 @@ const errorText = (error: unknown) =>
 
 const inboxList = new Intl.ListFormat('en', { type: 'disjunction' })
 const sharedInboxNames = new Intl.ListFormat('en', { type: 'conjunction' })
+const ruleFieldClass = 'px-0 [&>span:first-child]:hidden max-sm:grid max-sm:grid-cols-1 max-sm:gap-0 max-sm:[&>span]:w-auto'
 const ruleNameClass = 'font-semibold text-foreground'
 const entityWords = { inbox: /\binbox(?:es)?\b/i, team: /\bteams?\b/i, epic: /\bepics?\b/i }
 
@@ -78,7 +79,7 @@ function describeRule(route: SlackRoute, inboxName: (id?: string | null) => stri
       return <>Each new conversation in {inboxes.length ? inboxes : 'the selected inboxes'} gets its own thread here.</>
     }
     case 'pm':
-      if (!route.team_id && !route.epic_id) return 'Create and follow Helpin tasks here. Choose a team when creating a task.'
+      if (!route.team_id && !route.epic_id) return 'Choose the team and epic when creating a task.'
       return <>Tasks created here default to {route.team_id && ruleDestination('team', team)}{route.team_id && route.epic_id && ' and '}{route.epic_id && ruleDestination('epic', epic)}.</>
   }
 }
@@ -219,6 +220,11 @@ export function SlackChannels({
             </Button>
           )}
         </header>
+        {data?.configured && (
+          <p className="mt-2 text-xs text-quiet-text-secondary">
+            {data.connected ? 'Reauthorizing' : 'Connecting'} also asks Slack to post your synced task replies as you. Each teammate approves their own account.
+          </p>
+        )}
         {data?.connected && (
           <div className="mt-3 border-t">
             <label className="flex items-center justify-between gap-3 border-b py-3 text-sm">
@@ -232,6 +238,7 @@ export function SlackChannels({
             <div className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-medium">Channel rules</h3>
+                {hasPM && <p className="text-xs text-muted-foreground">Invite @Helpin to an internal Slack channel to link and sync task threads. Rules are optional.</p>}
               </div>
               <Button
                 size="sm"
@@ -323,19 +330,53 @@ function RouteDialog({
   onSaved: () => void
 }) {
   const [route, setRoute] = useState(initial)
+  const client = useQueryClient()
+  const [channelIds, setChannelIds] = useState<string[]>([])
+  const multiple = !initial.channel_id && route.purpose !== 'inbox'
+  const targets = multiple ? channelIds : route.channel_id ? [route.channel_id] : []
+  const channelLabel = multiple ? 'Slack channels' : 'Slack channel'
   const { teams } = useAccessibleTeams(workspaceId)
   const { data: scopes } = useInboxScopes(workspaceId, hasSupport)
   const { data: epics } = useEpics(route.purpose === 'pm' ? workspaceId : '', {
     team_id: route.team_id ?? undefined,
     archived: false,
   })
-  const selected = channels.data?.find(c => c.id === route.channel_id)
+  const selected = targets.length === 1 ? channels.data?.find(c => c.id === targets[0]) : undefined
+  const channelOptions = (channels.data ?? [])
+    .filter(c => !(c.is_ext_shared || c.is_pending_ext_shared) || route.purpose === 'support' || route.purpose === 'mixed')
+    .map(c => {
+      const existing = !initial.channel_id && rules.find(rule => rule.channel_id === c.id)
+      return {
+        value: c.id, disabled: !!existing,
+        label: slackChannelLabel(c.name) + (c.is_ext_shared ? ' · Slack Connect' : '') + (existing ? ' · Already configured' : ''),
+      }
+    })
   const inboxIds = route.mailbox_ids ?? []
   const publicFeed = route.purpose === 'inbox' && selected && !selected.is_private && !selected.is_ext_shared && !selected.is_pending_ext_shared
   const publicTeamInboxes = !!publicFeed && inboxIds.some(id => id !== 'shared')
   const warningId = useId()
   const save = useMutation({
-    mutationFn: () => slackService.save(workspaceId, { ...route, public_team_inboxes: publicTeamInboxes }),
+    mutationFn: async () => {
+      const failures = []
+      for (const id of targets) {
+        try {
+          await slackService.save(workspaceId, {
+            ...route, channel_id: id, public_team_inboxes: publicTeamInboxes,
+            ...(!initial.channel_id ? { create_only: true } : {}),
+            ...(multiple && !selected?.is_ext_shared ? { crm_company_id: null } : {}),
+          })
+        } catch (error) {
+          failures.push({ id, error })
+        }
+      }
+      if (!failures.length) return
+      if (failures.length < targets.length) {
+        setChannelIds(failures.map(f => f.id))
+        void client.invalidateQueries({ queryKey: ['slack', workspaceId] })
+      }
+      if (targets.length === 1) throw failures[0].error
+      throw new Error(`Saved ${targets.length - failures.length} of ${targets.length} rules. Check the remaining channels and try again. ${errorText(failures[0].error)}`)
+    },
     onSuccess: onSaved,
   })
   const remove = useMutation({
@@ -364,130 +405,146 @@ function RouteDialog({
         if (!open && !pending) onClose()
       }}
     >
-      <DialogContent aria-describedby={undefined} className="grid-cols-1 sm:max-w-2xl">
+      <DialogContent aria-describedby={undefined} className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle creation={!readOnly && !initial.channel_id}>
             {readOnly ? 'View channel rule' : initial.channel_id ? 'Edit channel rule' : 'Add channel rule'}
           </DialogTitle>
         </DialogHeader>
-        <QuietPropertyRow label="Purpose" value={
-          <QuietSelect label="Channel purpose" value={route.purpose === 'mixed' ? 'support' : route.purpose} disabled={readOnly}
-            options={(['support', 'inbox', 'pm'] as const).filter(purpose => readOnly ? purpose === initial.purpose : purpose === 'pm' ? hasPM : hasSupport && (purpose !== 'inbox' || canManageFeed))
-              .map(value => ({ value, label: purposes[value], tooltip: purposeTooltips[value] }))}
-            onChange={value => setRoute({ ...route, purpose: value as SlackPurpose, channel_id: initial.channel_id || '' })} />
-        } />
-        {route.purpose === 'inbox' && <QuietPropertyRow label="Inboxes" value={
-          <QuietFilterDropdown label="Inboxes" multiple showSelectedNames selected={route.mailbox_ids ?? []} disabled={readOnly}
-            options={inboxOptions} emptyLabel="Choose inboxes"
-            onChange={mailbox_ids => setRoute({ ...route, mailbox_ids })} />
-        } />}
-        <QuietPropertyRow label="Slack channel" value={
-          <QuietFilterDropdown label="Slack channel" value={route.channel_id} emptyLabel="Choose channel" popoverClassName="w-80"
-            disabled={!!initial.channel_id}
-            options={(channels.data ?? []).filter(c => !(c.is_ext_shared || c.is_pending_ext_shared) || route.purpose === 'support' || route.purpose === 'mixed')
-              .map(c => ({value:c.id, label:slackChannelLabel(c.name) + (c.is_ext_shared ? ' · Slack Connect' : '')}))}
-            footer={<div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-              <span>Missing a private channel? Run <code className="whitespace-nowrap">/invite @Helpin</code> there.</span>
-              <button type="button" className="shrink-0 font-medium text-foreground hover:underline disabled:opacity-50" disabled={channels.isFetching}
-                onClick={() => void channels.refetch()}>{channels.isFetching ? 'Refreshing…' : 'Refresh'}</button>
-            </div>}
-            onChange={channel_id => setRoute({ ...route, channel_id })} />
-        } />
-        {channels.isError && <p role="alert" className="text-xs text-destructive">{errorText(channels.error)}</p>}
-        {showWarning && (
-          <div id={warningId} role="status" className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-            <Alert01Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <div className="min-w-0 break-words">
-              <p><strong>{slackChannelLabel(selected.name)} is public.</strong> People across your Slack workspace can read customer messages, files, and internal notes from {inboxSummary}, even without access in Helpin.</p>
-              {inboxIds.length > 2 && namedInboxes.length === inboxIds.length && <p className="mt-1">{sharedInboxNames.format(namedInboxes)}</p>}
+        <fieldset className="grid min-w-0 grid-cols-1 gap-1" disabled={pending}>
+          <QuietPropertyRow className={ruleFieldClass} label="Purpose" value={
+            <QuietSelect label="Channel purpose" value={route.purpose === 'mixed' ? 'support' : route.purpose} disabled={readOnly || pending}
+              options={(['support', 'inbox', 'pm'] as const).filter(purpose => readOnly ? purpose === initial.purpose : purpose === 'pm' ? hasPM : hasSupport && (purpose !== 'inbox' || canManageFeed))
+                .map(value => ({ value, label: purposes[value], tooltip: purposeTooltips[value] }))}
+              onChange={value => {
+                setChannelIds([])
+                save.reset()
+                setRoute({ ...route, purpose: value as SlackPurpose, channel_id: initial.channel_id, crm_company_id: null })
+              }} />
+          } />
+          {route.purpose === 'inbox' && <QuietPropertyRow className={ruleFieldClass} label="Inboxes" value={
+            <QuietFilterDropdown label="Inboxes" multiple showSelectedNames selected={route.mailbox_ids ?? []} disabled={readOnly}
+              options={inboxOptions} emptyLabel="Choose inboxes"
+              onChange={mailbox_ids => setRoute({ ...route, mailbox_ids })} />
+          } />}
+          <QuietPropertyRow className={ruleFieldClass} label={channelLabel} value={
+            <QuietFilterDropdown label={channelLabel} emptyLabel={multiple ? 'Choose channels' : 'Choose channel'} popoverClassName="w-80"
+              disabled={!!initial.channel_id || pending}
+              options={channelOptions}
+              {...(multiple ? {
+                multiple: true as const, selected: channelIds, showSelectedNames: true,
+                onChange: (ids: string[]) => {
+                  setChannelIds(ids)
+                  setRoute({ ...route, crm_company_id: null })
+                  save.reset()
+                },
+              } : {
+                value: route.channel_id, onChange: (channel_id: string) => setRoute({ ...route, channel_id }),
+              })}
+              footer={<div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+                <span>Missing a private channel? Run <code className="whitespace-nowrap">/invite @Helpin</code> there.</span>
+                <button type="button" className="shrink-0 font-medium text-foreground hover:underline disabled:opacity-50" disabled={channels.isFetching}
+                  onClick={() => void channels.refetch()}>{channels.isFetching ? 'Refreshing…' : 'Refresh'}</button>
+              </div>} />
+          } />
+          {channels.isError && <p role="alert" className="text-xs text-destructive">{errorText(channels.error)}</p>}
+          {showWarning && (
+            <div id={warningId} role="status" className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+              <Alert01Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 break-words">
+                <p><strong>{slackChannelLabel(selected.name)} is public.</strong> People across your Slack workspace can read customer messages, files, and internal notes from {inboxSummary}, even without access in Helpin.</p>
+                {inboxIds.length > 2 && namedInboxes.length === inboxIds.length && <p className="mt-1">{sharedInboxNames.format(namedInboxes)}</p>}
+              </div>
             </div>
-          </div>
-        )}
-        {(route.purpose === 'support' || route.purpose === 'mixed') && <QuietPropertyRow label="Create a conversation" value={
-          <QuietSelect label="Create a conversation" value={route.purpose}
-            options={[{value:'support', label:'Every new customer thread'}, {value:'mixed', label:'Only on request'}]}
-            onChange={value => setRoute({ ...route, purpose: value as SlackPurpose })} />
-        } />}
-        {route.purpose === 'pm' ? (
-          <>
-            <QuietPropertyRow
-              label="Default team"
+          )}
+          {(route.purpose === 'support' || route.purpose === 'mixed') && <QuietPropertyRow className={ruleFieldClass} label="Create a conversation" value={
+            <QuietSelect label="Create a conversation" value={route.purpose}
+              options={[{value:'support', label:'Every new customer thread'}, {value:'mixed', label:'Only on request'}]}
+              onChange={value => setRoute({ ...route, purpose: value as SlackPurpose })} />
+          } />}
+          {route.purpose === 'pm' ? (
+            <>
+              <QuietPropertyRow className={ruleFieldClass}
+                label="Default team"
+                value={
+                  <QuietSelect
+                    label="Default team"
+                    value={route.team_id ?? 'none'}
+                    options={[
+                      { value: 'none', label: 'Choose on creation' },
+                      ...options(teams),
+                    ]}
+                    onChange={(id) =>
+                      setRoute({
+                        ...route,
+                        team_id: id === 'none' ? null : id,
+                        epic_id: null,
+                      })
+                    }
+                  />
+                }
+              />
+              <QuietPropertyRow className={ruleFieldClass}
+                label="Default epic"
+                value={
+                  <QuietSelect
+                    label="Default epic"
+                    value={route.epic_id ?? 'none'}
+                    options={[
+                      { value: 'none', label: 'None' },
+                      ...options(epics?.map((e) => e.epic)),
+                    ]}
+                    onChange={(id) => {
+                      const epic = epics?.find(item => item.epic.id === id)?.epic
+                      setRoute({ ...route, epic_id: id === 'none' ? null : id, team_id: epic?.team_id ?? route.team_id })
+                    }}
+                  />
+                }
+              />
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Choose a team or epic to prefill for new tasks. You can change either in Slack before saving.</p>
+            </>
+          ) : route.purpose !== 'inbox' && (
+            <QuietPropertyRow className={ruleFieldClass}
+              label="Support inbox"
               value={
                 <QuietSelect
-                  label="Default team"
-                  value={route.team_id ?? 'none'}
+                  label="Support inbox"
+                  value={route.mailbox_id ?? 'default'}
                   options={[
-                    { value: 'none', label: 'Choose on creation' },
-                    ...options(teams),
+                    { value: 'default', label: 'Main inbox' },
+                    ...options(scopes?.mailboxes),
                   ]}
                   onChange={(id) =>
                     setRoute({
                       ...route,
-                      team_id: id === 'none' ? null : id,
-                      epic_id: null,
+                      mailbox_id: id === 'default' ? null : id,
                     })
                   }
                 />
               }
             />
-            <QuietPropertyRow
-              label="Default epic"
+          )}
+          {hasCRM && (route.purpose === 'support' || route.purpose === 'mixed') && selected?.is_ext_shared && (
+            <QuietPropertyRow className={ruleFieldClass}
+              label={<span title="Default CRM company for new conversations">CRM company</span>}
               value={
-                <QuietSelect
-                  label="Default epic"
-                  value={route.epic_id ?? 'none'}
-                  options={[
-                    { value: 'none', label: 'None' },
-                    ...options(epics?.map((e) => e.epic)),
-                  ]}
-                  onChange={(id) =>
-                    setRoute({ ...route, epic_id: id === 'none' ? null : id })
-                  }
-                />
+                <div className="flex min-w-0 items-center gap-2 pl-1.5 [&>[role=combobox]]:min-w-0 [&>[role=combobox]]:flex-1">
+                  <CRMRecordPicker
+                    workspaceId={workspaceId}
+                    targetType="crm_company"
+                    value={route.crm_company_id ?? ''}
+                    onChange={(id) => setRoute({ ...route, crm_company_id: id })}
+                  />
+                  {route.crm_company_id && (
+                    <QuietTextAction onClick={() => setRoute({ ...route, crm_company_id: null })} aria-label="Clear default company">
+                      Clear
+                    </QuietTextAction>
+                  )}
+                </div>
               }
             />
-          </>
-        ) : route.purpose !== 'inbox' && (
-          <QuietPropertyRow
-            label="Support inbox"
-            value={
-              <QuietSelect
-                label="Support inbox"
-                value={route.mailbox_id ?? 'default'}
-                options={[
-                  { value: 'default', label: 'Main inbox' },
-                  ...options(scopes?.mailboxes),
-                ]}
-                onChange={(id) =>
-                  setRoute({
-                    ...route,
-                    mailbox_id: id === 'default' ? null : id,
-                  })
-                }
-              />
-            }
-          />
-        )}
-        {hasCRM && (route.purpose === 'support' || route.purpose === 'mixed') && selected?.is_ext_shared && (
-          <QuietPropertyRow
-            label={<span title="Default CRM company for new conversations">CRM company</span>}
-            value={
-              <div className="flex min-w-0 items-center gap-2 pl-1.5 [&>[role=combobox]]:min-w-0 [&>[role=combobox]]:flex-1">
-                <CRMRecordPicker
-                  workspaceId={workspaceId}
-                  targetType="crm_company"
-                  value={route.crm_company_id ?? ''}
-                  onChange={(id) => setRoute({ ...route, crm_company_id: id })}
-                />
-                {route.crm_company_id && (
-                  <QuietTextAction onClick={() => setRoute({ ...route, crm_company_id: null })} aria-label="Clear default company">
-                    Clear
-                  </QuietTextAction>
-                )}
-              </div>
-            }
-          />
-        )}
+          )}
+        </fieldset>
         {(save.error || remove.error) && (
           <p role="alert" className="text-sm text-destructive">
             {errorText(save.error || remove.error)}
@@ -502,7 +559,9 @@ function RouteDialog({
                 if (
                   await confirm({
                     title: 'Remove this rule?',
-                    description: initial.purpose === 'inbox' ? 'Helpin will stop sharing conversations and updates in this channel.' : 'New requests will use the workspace defaults.',
+                    description: initial.purpose === 'inbox' ? 'Helpin will stop sharing conversations and updates in this channel.'
+                      : initial.purpose === 'pm' ? 'New tasks will no longer use these defaults. Linked threads will keep their sync settings.'
+                        : 'New requests will use the workspace defaults.',
                     confirmText: 'Remove',
                     variant: 'destructive',
                   })
@@ -518,10 +577,11 @@ function RouteDialog({
           </Button>
           {!readOnly && <Button
             aria-describedby={showWarning ? warningId : undefined}
-            disabled={!route.channel_id || pending || (route.purpose === 'inbox' && (!selected || !inboxIds.length))}
+            disabled={!targets.length || pending || (route.purpose === 'inbox' && (!selected || !inboxIds.length))
+              || (route.purpose === 'pm' && !route.team_id && !route.epic_id)}
             onClick={() => save.mutate()}
           >
-            Save rule
+            {pending ? 'Saving…' : targets.length > 1 ? `Save ${targets.length} rules` : 'Save rule'}
           </Button>}
         </DialogFooter>
       </DialogContent>

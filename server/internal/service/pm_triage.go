@@ -21,10 +21,11 @@ import (
 
 // PMTriageConfig controls the independently capped PM decision pilot.
 type PMTriageConfig struct {
-	Mode         string
-	Threshold    float64
-	DailyLimit   int
-	WorkspaceIDs []string
+	ContextBudgets decision.ContextBudgets
+	Mode           string
+	Threshold      float64
+	DailyLimit     int
+	WorkspaceIDs   []string
 }
 
 // PMTriageService evaluates existing tasks and public support feedback.
@@ -86,21 +87,22 @@ func (s *PMTriageService) Analyze(ctx context.Context, workspaceID, sourceKind, 
 func (s *PMTriageService) analyzeSource(ctx context.Context, actor *authorization.Actor, source *pmTriageSource, view *model.PMTriageView) (*model.PMTriageView, error) {
 	workspaceID := actor.WorkspaceID
 	view.SourceHash = source.hash
-	if len(source.input.Text) > 8000 || strings.TrimSpace(source.input.Text) == "" {
+	budget := s.config.ContextBudgets.Tokens("pm")
+	if !decision.FitsState(source.input.Text, budget) {
 		view.Status = "input_limit"
 		return view, nil
 	}
 	if err := s.addOptions(ctx, workspaceID, source); err != nil {
 		return nil, err
 	}
-	candidates, err := s.tasks.FindTriageCandidates(ctx, repository.PMTriageScope{WorkspaceID: workspaceID, TeamIDs: actor.TeamIDs(), AllTeams: isPrivileged(actor)}, source.taskID, source.input.Text)
-	if err != nil {
-		return nil, err
-	}
-	request, err := pmtriage.Build(source.input)
+	request, err := pmtriage.Build(source.input, budget)
 	if err != nil {
 		view.Status = "input_limit"
 		return view, nil
+	}
+	candidates, err := s.tasks.FindTriageCandidates(ctx, repository.PMTriageScope{WorkspaceID: workspaceID, TeamIDs: actor.TeamIDs(), AllTeams: isPrivileged(actor)}, source.taskID, source.input.Text)
+	if err != nil {
+		return nil, err
 	}
 	for _, task := range candidates {
 		if len(source.input.Candidates) == 10 {
@@ -108,7 +110,7 @@ func (s *PMTriageService) analyzeSource(ctx context.Context, actor *authorizatio
 		}
 		candidate := pmtriage.Candidate{ID: task.ID, Name: task.Name, Description: pmTriageText(task.Description)}
 		source.input.Candidates = append(source.input.Candidates, candidate)
-		next, buildErr := pmtriage.Build(source.input)
+		next, buildErr := pmtriage.Build(source.input, budget)
 		if buildErr != nil {
 			source.input.Candidates = source.input.Candidates[:len(source.input.Candidates)-1]
 			continue

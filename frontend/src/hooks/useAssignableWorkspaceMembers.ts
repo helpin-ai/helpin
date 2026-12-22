@@ -1,59 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useAssignableMembers } from '@/hooks/queries/useWorkspaces';
+import { queryKeys } from '@/lib/queryKeys';
+import { unwrap } from '@/lib/queryUtils';
 import { workspacesService } from '@/lib/services/workspacesService';
 import type { AssignableMember } from '@/lib/types';
 
-let cachedWorkspaceId: string | null = null;
-let cachedMembers: AssignableMember[] = [];
-let fetchPromise: Promise<void> | null = null;
+const empty: AssignableMember[] = [];
 
-export function useAssignableWorkspaceMembers(workspaceId: string | undefined) {
-  const [fetchedMembers, setFetchedMembers] = useState<AssignableMember[]>([]);
-  const [loading, setLoading] = useState(false);
-  const members = cachedWorkspaceId === workspaceId && cachedMembers.length > 0
-    ? cachedMembers
-    : fetchedMembers;
+export function useDeactivatedMembers(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.workspaces.deactivatedMembers(workspaceId),
+    queryFn: async () => unwrap(await workspacesService.listDeactivatedMembers(workspaceId)),
+    enabled: enabled && !!workspaceId,
+  });
+}
 
-  useEffect(() => {
-    if (!workspaceId) return;
+// Keep assignment candidates separate from the display directory. Only consumers
+// rendering past assignments or saved filters need the extra membership data.
+export function useAssignableWorkspaceMembers(workspaceId: string | undefined, options?: { history: boolean }) {
+  const active = useAssignableMembers(workspaceId ?? '');
+  const history = useDeactivatedMembers(workspaceId ?? '', !!options?.history);
+  const former = options?.history ? history.data ?? empty : empty;
+  const candidates = active.data ?? empty;
+  const members = useMemo(() => {
+    if (!former.length) return candidates;
+    const formerIds = new Set(former.map(member => member.id));
+    return candidates.filter(member => !formerIds.has(member.id));
+  }, [candidates, former]);
+  const directory = useMemo(() => former.length ? [...members, ...former] : members, [members, former]);
 
-    if (cachedWorkspaceId === workspaceId && cachedMembers.length > 0) {
-      let cancelled = false;
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    let cancelled = false;
-
-    const load = async () => {
-      if (!fetchPromise || cachedWorkspaceId !== workspaceId) {
-        setLoading(true);
-        fetchPromise = (async () => {
-          const { data } = await workspacesService.listAssignableMembers(workspaceId);
-          if (data) {
-            cachedWorkspaceId = workspaceId;
-            cachedMembers = data;
-          }
-        })();
-      }
-
-      await fetchPromise;
-      fetchPromise = null;
-      if (cancelled) return;
-      setFetchedMembers(cachedMembers);
-      setLoading(false);
-    };
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId]);
-
-  return { members, loading };
+  return { members, directory, loading: active.isLoading };
 }

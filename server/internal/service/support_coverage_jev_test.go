@@ -45,6 +45,9 @@ func TestJevCoverageClassificationPreservesGroundedGeneration(t *testing.T) {
 			if len(generator.requests) != 1 {
 				t.Fatal("narrative generation skipped or duplicated")
 			}
+			if p.calls > 0 && p.states[0] != generator.requests[0].Messages[0].Content {
+				t.Fatal("classification and analysis received different evidence")
+			}
 			constrained := strings.Contains(generator.requests[0].SystemPrompt, "server has classified")
 			if constrained != (scenario == "primary") {
 				t.Fatalf("unexpected primary guidance: %v", constrained)
@@ -65,6 +68,12 @@ func TestJevCoverageClassificationRequiresConsistentCorrectiveSurface(t *testing
 	}{
 		{"missing knowledge", "knowledge", "content", true},
 		{"missing account data", "context", "data", true},
+		{"confirmed bug", "bug", "action", true},
+		{"bug misrouted to docs", "bug", "content", false},
+		{"wrong guidance", "incorrect_knowledge", "content", true},
+		{"obsolete guidance", "outdated_knowledge", "content", true},
+		{"wrong use of data", "incorrect_data", "data", true},
+		{"failed operation", "action_failed", "action", true},
 		{"missing action", "action", "action", true},
 		{"missing policy", "policy", "policy", true},
 		{"knowledge misrouted to action", "knowledge", "action", false},
@@ -76,7 +85,7 @@ func TestJevCoverageClassificationRequiresConsistentCorrectiveSurface(t *testing
 			decisions, provider, _, _ := setupJevDecisionTest(t, "primary")
 			provider.choices = map[string]string{"conversation_type": "support_query", "gap_category": tc.category, "gap_kind": tc.kind}
 			analyzer := NewSupportCoverageDailyAnalyzer(nil, "test", "test").SetJevDecisions(decisions)
-			got := analyzer.classifyCoverageWithJev(context.Background(), CoverageConversationAnalysisInput{WorkspaceID: "workspace", ConversationID: "conversation"})
+			got := analyzer.classifyCoverageWithJev(context.Background(), "workspace", "conversation", "{}")
 			if (got != nil) != tc.accepted {
 				t.Fatalf("classification accepted = %v, want %v", got != nil, tc.accepted)
 			}

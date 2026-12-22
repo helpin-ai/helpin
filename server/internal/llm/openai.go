@@ -230,17 +230,17 @@ func (p *OpenAIProvider) buildChatCompletionBody(
 	if reasoning != nil {
 		body["reasoning"] = reasoning
 	}
+	strictSchema := jsonMode && jsonSchemaStrict && len(jsonSchema) > 0
 	if p.usesMaxCompletionTokens(modelName) {
 		body["max_completion_tokens"] = maxTokens
 	} else {
 		body["max_tokens"] = maxTokens
-		// With require_parameters, OpenRouter rejects every Sol endpoint
-		// when temperature is present, even when its value is zero.
-		if modelName != "openai/gpt-6.2-sol" {
+		// Even a zero temperature excludes endpoints that don't support it.
+		if modelName != "openai/gpt-6.2-sol" && modelName != "openai/gpt-6.3-astra" && !(strictSchema && modelName == "openai/gpt-6-luna") {
 			body["temperature"] = temperature
 		}
 	}
-	if jsonMode && jsonSchemaStrict && len(jsonSchema) > 0 {
+	if strictSchema {
 		body["response_format"] = map[string]any{
 			"type": "json_schema",
 			"json_schema": map[string]any{
@@ -318,7 +318,7 @@ func buildOpenAIMessage(message Message) map[string]any {
 
 func (p *OpenAIProvider) usesMaxCompletionTokens(modelName string) bool {
 	model := strings.ToLower(strings.TrimSpace(modelName))
-	return strings.HasPrefix(model, "gpt-5")
+	return strings.HasPrefix(model, "gpt-5") || model == "gpt-6.3-astra" || model == "gpt-6.2-sol"
 }
 
 func (p *OpenAIProvider) CreateEmbeddings(ctx context.Context, req EmbeddingRequest) (*EmbeddingResponse, error) {

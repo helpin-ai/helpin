@@ -117,6 +117,10 @@ func PublicWidgetMessages(messages []SupportMessage) []WidgetMessage {
 func PublicWidgetConversations(conversations []SupportConversation) []WidgetConversation {
 	result := make([]WidgetConversation, 0, len(conversations))
 	for _, c := range conversations {
+		// A team wait is internal. Keep the public conversation active.
+		if c.Status == SupportConversationStatusWaitingOnTeam {
+			c.Status = SupportConversationStatusOpen
+		}
 		conversation := WidgetConversation{
 			Merged: c.MergedIntoID != nil, ID: c.ID, Subject: c.Subject, Status: c.Status, FlowState: c.FlowState, AIState: c.AIState, HandoffState: c.HandoffState, HandoffStartedAt: c.AIEscalatedAt,
 			LastMessage: composerPreview(c.LastMessage), UnreadCount: c.UnreadCount, OpenedByUserID: c.OpenedByUserID,

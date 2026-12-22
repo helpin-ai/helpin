@@ -66,9 +66,7 @@ func supportCommandError(err error) error {
 }
 
 func supportConversationWriteResult(conversation *model.SupportConversation) json.RawMessage {
-	result := compactSupportConversation(conversation)
-	result["snoozed_until"] = conversation.SnoozedUntil
-	return mustJSON(result)
+	return mustJSON(compactSupportConversation(conversation))
 }
 
 func (s *InternalCommandService) executeSupportSetConversationStatus(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
@@ -81,10 +79,10 @@ func (s *InternalCommandService) executeSupportSetConversationStatus(ctx context
 	}
 	status := model.NormalizeSupportConversationStatus(req.Status)
 	switch status {
-	case model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer,
+	case model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam,
 		model.SupportConversationStatusResolved, model.SupportConversationStatusSpam:
 	default:
-		return nil, errCommandInput("status must be open, waiting_on_customer, resolved or spam")
+		return nil, errCommandInput("status must be open, waiting_on_customer, waiting_on_team, resolved or spam")
 	}
 	id, scoped, err := s.supportWritableConversation(ctx, meta, req.ConversationID)
 	if err != nil {

@@ -304,7 +304,7 @@ function ExternalAgentEditDialog({ workspaceId, agent, onClose }: { workspaceId:
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !update.isPending) onClose(); }}>
       <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
-        <DialogHeader className="border-b border-quiet-divider-strong pb-3">
+        <DialogHeader className="pr-8">
           <DialogTitle className="text-[20px] font-semibold tracking-[-0.018em]">Edit {agent.name}</DialogTitle>
         </DialogHeader>
         <form className="space-y-5" onSubmit={(event) => void submit(event)}>
@@ -344,7 +344,7 @@ function ExternalAgentTokenDialog({ workspaceId, agent, onClose }: { workspaceId
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !update.isPending) onClose(); }}>
       <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
-        <DialogHeader className="border-b border-quiet-divider-strong pb-3">
+        <DialogHeader className="pr-8">
           <DialogTitle className="text-[20px] font-semibold tracking-[-0.018em]">Rotate token for {agent.name}</DialogTitle>
         </DialogHeader>
         <form className="space-y-5" onSubmit={(event) => void submit(event)}>

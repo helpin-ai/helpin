@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   useConnectionModels,
@@ -7,38 +7,37 @@ import {
 import {
   useAIProfiles,
   useAISettings,
-  useEnableAIModel,
-  useSetAIModelVisibility,
+  type useEnableAIModel,
+  type useSetAIModelVisibility,
 } from "@/hooks/queries/useAIProfiles";
 import type {
   AIConnection,
   DiscoveredAIModel,
 } from "@/lib/services/aiConnectionService";
 import type { AIProfile } from "@/lib/services/aiProfileService";
-import { catalogLabel, chatGPTAccountLabel, modelCatalogFor, providerLabel, providerShortLabel } from "@/lib/aiProviders";
+import { catalogLabel, chatGPTAccountLabel, modelCatalogFor, connectionDisplayName, discoveredModelLabel } from "@/lib/aiProviders";
 import {
-  Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { QuietSearchInput } from "@/components/design-system/quiet";
-import { Input } from "@/components/ui/input";
+import { QuietIconAction, QuietPrimaryAction, QuietSearchInput, QuietUnderlineInput } from "@/components/design-system/quiet";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
 import { ArrowLeft01Icon, ArrowReloadHorizontalIcon } from "@/lib/icons";
+import { ProviderIcon } from "./ProviderIcon";
 import { AISetupHelp } from "./AISetupHelp";
 import { AIModelNewBadge } from "./AIModelNewBadge";
 import { AIConfiguredModelRow } from "./AIConfiguredModelRow";
 import { AIProfileEditor } from "./AIProfileEditor";
 import { AIConnectionPolicyNotice } from "./AIConnectionPolicyNotice";
 
-export function AIConnectionModelsDialog({
+export function AIConnectionModelsPanel({
   workspaceId,
   connection,
   connections,
   canManage,
+  save,
+  visibility,
   onRemove,
   onBack,
   onClose,
@@ -47,6 +46,8 @@ export function AIConnectionModelsDialog({
   connection: AIConnection;
   connections: AIConnection[];
   canManage: boolean;
+  save: ReturnType<typeof useEnableAIModel>;
+  visibility: ReturnType<typeof useSetAIModelVisibility>;
   onRemove: (profile: AIProfile) => void;
   onBack: () => void;
   onClose: () => void;
@@ -63,12 +64,8 @@ export function AIConnectionModelsDialog({
     refreshOnOpen: canRefresh,
   });
   const refresh = useRefreshConnectionModels(workspaceId, connection.id);
-  const save = useEnableAIModel(workspaceId);
-  const visibility = useSetAIModelVisibility(workspaceId);
   const settings = useAISettings(workspaceId);
-  const busy =
-    save.isPending ||
-    visibility.isPending;
+  const busy = save.isPending || visibility.isPending;
   const existing = (profiles.data ?? []).filter(
     (p) => p.primary.connection_id === connection.id,
   );
@@ -88,7 +85,10 @@ export function AIConnectionModelsDialog({
             ].map((m) => [m.id, m]),
           ).values(),
         ]
-      : (discovered.data?.models ?? []);
+      : (discovered.data?.models ?? []).map((model) => ({
+          ...model,
+          name: discoveredModelLabel(connection.provider, model),
+        }));
   const availableIDs = new Set(available.map((m) => m.id));
   const query = search.trim().toLowerCase();
   const matches = (name: string, id: string) =>
@@ -99,7 +99,7 @@ export function AIConnectionModelsDialog({
   const newRows = available.filter(
     (m) => !known.has(m.id) && matches(m.name, m.id),
   );
-  const recentCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const [recentCutoff] = useState(() => Date.now() - 7 * 24 * 60 * 60 * 1000);
   const recentDiscoveries = new Map(
     available.flatMap((model) => {
       const discoveredAt = Date.parse(model.discovered_at ?? "");
@@ -110,6 +110,22 @@ export function AIConnectionModelsDialog({
     ...savedRows.map((profile) => ({ id: profile.primary.model.model, profile, model: null })),
     ...newRows.map((model) => ({ id: model.id, profile: null, model })),
   ].sort((a, b) => (recentDiscoveries.get(b.id) ?? 0) - (recentDiscoveries.get(a.id) ?? 0));
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchBar = useRef<HTMLDivElement>(null);
+  const [showSearch, setShowSearch] = useState(false);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || search) return;
+    const measure = () => {
+      // Include the space the search bar would release if we hid it.
+      const available = list.clientHeight + (searchBar.current?.offsetHeight ?? 0);
+      setShowSearch(list.scrollHeight > available + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [rows.length, search, showSearch]);
   const editable = canManage && !profiles.isPending && !profiles.isError;
   const canEnable =
     editable &&
@@ -151,219 +167,196 @@ export function AIConnectionModelsDialog({
       );
     }
   }
+  const account = chatGPTAccountLabel(connection);
   const customID = custom.trim();
   const customExists = known.has(customID);
 
   return (
     <>
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open && !busy) onClose();
-        }}
-      >
-        <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[780px]">
-          <DialogHeader className="border-b px-6 py-4 text-left">
-            <Button size="sm" variant="ghost" className="w-fit" disabled={busy} onClick={onBack}><ArrowLeft01Icon className="size-4" />Connections</Button>
-            <DialogTitle>{connection.funding === "managed" ? providerShortLabel(connection.provider) : connection.name} models</DialogTitle>
-            <DialogDescription>{chatGPTAccountLabel(connection) ?? (connection.funding === "managed" ? "Helpin-managed" : providerLabel(connection.provider))}</DialogDescription>
-          </DialogHeader>
-          <div className="flex items-center gap-2 px-6 py-3">
-            <QuietSearchInput
-              aria-label="Search models"
-              placeholder="Search models…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              containerClassName="flex-1"
-            />
-            {canManage && liveDiscovery && (
-              <QuickTooltip label="Models refresh when you open this chooser. Refresh again to check for new models; your saved choices stay unchanged.">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Refresh models"
-                  disabled={
-                    refresh.isPending ||
-                    discovered.isFetching ||
-                    connection.status !== "connected"
-                  }
-                  onClick={() => void refreshList()}
-                >
-                  <ArrowReloadHorizontalIcon
-                    className={
-                      refresh.isPending || discovered.isFetching
-                        ? "size-4 animate-spin"
-                        : "size-4"
-                    }
-                  />
-                </Button>
-              </QuickTooltip>
-            )}
+      <DialogHeader className="shrink-0 px-6 py-4 text-left">
+        <div className="flex items-center gap-2 pr-8">
+          <QuietIconAction aria-label="Back to connections" disabled={busy} onClick={onBack}>
+            <ArrowLeft01Icon className="size-4" />
+          </QuietIconAction>
+          <ProviderIcon provider={connection.provider} className="size-5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="truncate leading-6">{connectionDisplayName(connection)}</DialogTitle>
+            {account && <p className="truncate text-xs text-muted-foreground">{account}</p>}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto border-y px-6">
-            <AIConnectionPolicyNotice policy={connection.policy} hideManagedPricing />
-            {(discovered.data?.warning || discovered.isError) && (
+          {canManage && liveDiscovery && (
+            <QuickTooltip label="Check for new models">
+              <QuietIconAction
+                aria-label="Refresh models"
+                disabled={refresh.isPending || discovered.isFetching || !canRefresh}
+                onClick={() => void refreshList()}
+              >
+                <ArrowReloadHorizontalIcon
+                  className={refresh.isPending || discovered.isFetching ? "size-4 animate-spin" : "size-4"}
+                />
+              </QuietIconAction>
+            </QuickTooltip>
+          )}
+        </div>
+      </DialogHeader>
+      {showSearch && (
+        <div ref={searchBar} className="shrink-0 px-6 pb-3">
+          <QuietSearchInput
+            aria-label="Search models"
+            placeholder="Search models…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      )}
+      <div ref={listRef} role="region" aria-label="Models" className="min-h-0 overflow-y-auto border-t px-6" style={{ height: search ? "85dvh" : undefined }}>
+        <AIConnectionPolicyNotice policy={connection.policy} inModelChooser />
+        {(discovered.data?.warning || discovered.isError) && (
+          <p
+            role="status"
+            className="py-3 text-xs text-amber-700 dark:text-amber-400"
+          >
+            {discovered.data?.warning ?? "Could not load available models."}{" "}
+            <button
+              className="underline"
+              disabled={refresh.isPending || discovered.isFetching}
+              onClick={() => void refreshList()}
+            >
+              Retry
+            </button>
+          </p>
+        )}
+        {profiles.isError ? (
+          <p role="alert" className="py-4 text-sm">
+            Could not load saved models.{" "}
+            <button
+              className="underline"
+              onClick={() => void profiles.refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        ) : profiles.isPending ? (
+          <p role="status" className="py-4 text-sm text-muted-foreground">
+            Loading saved models…
+          </p>
+        ) : (
+          <>
+            {rows.map(({ id: modelID, profile, model }) => {
+              const isNew = recentDiscoveries.has(modelID);
+              if (profile) {
+                const isDefault =
+                  (settings.data?.personal_default_profile_id || settings.data?.default_profile_id) === profile.id;
+                const notListed =
+                  discovered.data?.source === "provider" &&
+                  !discovered.data.stale &&
+                  !availableIDs.has(modelID);
+                return (
+                  <AIConfiguredModelRow
+                    key={profile.id}
+                    profile={profile}
+                    isDefault={isDefault}
+                    notListed={notListed}
+                    isNew={isNew}
+                    editable={editable}
+                    busy={busy}
+                    onEdit={() => setEditing(profile)}
+                    onRemove={() => onRemove(profile)}
+                    onVisibility={(shown) => void toggle(profile, shown)}
+                  />
+                );
+              }
+              return (
+                <div
+                  key={model.id}
+                  className="flex items-center gap-3 border-b py-3 last:border-0"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <p className="truncate text-sm">{model.name}</p>
+                    {isNew && <AIModelNewBadge />}
+                  </div>
+                  <Button variant="outline" size="sm" aria-label={`Add ${model.name}`}
+                    disabled={!canEnable || busy} onClick={() => void enable(model)}>Add</Button>
+                </div>
+              );
+            })}
+            {discovered.isPending && (
               <p
                 role="status"
-                className="py-3 text-xs text-amber-700 dark:text-amber-400"
+                className="py-4 text-sm text-muted-foreground"
               >
-                {discovered.data?.warning ?? "Could not load available models."}{" "}
-                <button
-                  className="underline"
-                  disabled={refresh.isPending || discovered.isFetching}
-                  onClick={() => void refreshList()}
-                >
-                  Retry
-                </button>
+                Finding models…
               </p>
             )}
-            {profiles.isError ? (
-              <p role="alert" className="py-4 text-sm">
-                Could not load saved models.{" "}
-                <button
-                  className="underline"
-                  onClick={() => void profiles.refetch()}
-                >
-                  Retry
-                </button>
-              </p>
-            ) : profiles.isPending ? (
-              <p role="status" className="py-4 text-sm text-muted-foreground">
-                Loading saved models…
-              </p>
-            ) : (
-              <>
-                {rows.map(({ id: modelID, profile, model }) => {
-                  const isNew = recentDiscoveries.has(modelID);
-                  if (profile) {
-                    const isDefault =
-                      (settings.data?.personal_default_profile_id || settings.data?.default_profile_id) === profile.id;
-                    const notListed =
-                      discovered.data?.source === "provider" &&
-                      !discovered.data.stale &&
-                      !availableIDs.has(modelID);
-                    return (
-                      <AIConfiguredModelRow
-                        key={profile.id}
-                        profile={profile}
-                        isDefault={isDefault}
-                        notListed={notListed}
-                        isNew={isNew}
-                        editable={editable}
-                        busy={busy}
-                        onEdit={() => setEditing(profile)}
-                        onRemove={() => onRemove(profile)}
-                        onVisibility={(shown) => void toggle(profile, shown)}
-                      />
-                    );
-                  }
-                  return (
-                    <div
-                      key={model.id}
-                      className="flex items-center gap-3 border-b py-3 last:border-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm">{model.name}</p>
-                          {isNew && <AIModelNewBadge />}
-                        </div>
-                        {model.id !== model.name && (
-                          <p className="truncate text-xs text-muted-foreground">
-                            {model.id}
-                          </p>
-                        )}
-                      </div>
-                      <Button variant="outline" size="sm" aria-label={`Add ${model.name}`}
-                        disabled={!canEnable || busy} onClick={() => void enable(model)}>Add</Button>
-                    </div>
-                  );
-                })}
-                {discovered.isPending && (
-                  <p
-                    role="status"
-                    className="py-4 text-sm text-muted-foreground"
-                  >
-                    Finding models…
-                  </p>
-                )}
-                {!discovered.isPending &&
-                  savedRows.length + newRows.length === 0 && (
-                    <p className="py-6 text-center text-sm text-muted-foreground">
-                      {query ? "No matching models." : "No models listed yet."}
-                    </p>
-                  )}
-              </>
-            )}
-          </div>
-          {settings.isError && connection.scope === "workspace" && (
-            <p className="px-6 pt-3 text-xs text-destructive">
-              Could not load the workspace default.{" "}
-              <button
-                className="underline"
-                onClick={() => void settings.refetch()}
-              >
-                Retry
-              </button>
-            </p>
-          )}
-          <div className="px-6 py-4">
-            {canManage &&
-            connection.funding !== "managed" ? (
-              <details>
-                <summary className="cursor-pointer text-sm text-muted-foreground">
-                  Add a model by ID
-                </summary>
-                <form
-                  className="mt-3 flex items-center gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (customID && !customExists && canEnable && !busy)
-                      void enable({
-                        id: customID,
-                        name:
-                          catalogLabel(connection.provider, customID) ??
-                          customID,
-                      });
-                  }}
-                >
-                  <Input
-                    aria-label="Model ID"
-                    placeholder="Exact model ID"
-                    maxLength={200}
-                    value={custom}
-                    onChange={(e) => setCustom(e.target.value)}
-                  />
-                  <AISetupHelp
-                    label="About custom model IDs"
-                    description={connection.provider === "openai_chatgpt"
-                      ? "Use the exact subscription-runtime ID if a model is missing after refresh. The model must be available to your connected ChatGPT account."
-                      : "Use the exact ID from your provider when discovery does not list a model. Provider access and runtime support are still required."}
-                  />
-                  <Button
-                    size="sm"
-                    disabled={!customID || customExists || !canEnable || busy}
-                  >
-                    {customExists ? "Already added" : "Add"}
-                  </Button>
-                </form>
-              </details>
-            ) : (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                {canManage
-                  ? "Supported models"
-                  : "Managed by your workspace admins"}
-                {!canManage && (
-                  <AISetupHelp
-                    label="About available models"
-                    description="Ask an administrator to change shared model visibility. You can manage your own personal connections in Settings."
-                  />
-                )}
-              </span>
-            )}
-          </div>
-          <div className="flex justify-end border-t px-6 py-3"><Button size="sm" disabled={busy} onClick={onClose}>Done</Button></div>
-        </DialogContent>
-      </Dialog>
+            {!discovered.isPending &&
+              savedRows.length + newRows.length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  {query ? "No matching models." : "No models listed yet."}
+                </p>
+              )}
+          </>
+        )}
+      </div>
+      {settings.isError && connection.scope === "workspace" && (
+        <p className="px-6 pt-3 text-xs text-destructive">
+          Could not load the workspace default.{" "}
+          <button
+            className="underline"
+            onClick={() => void settings.refetch()}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {canManage && connection.funding !== "managed" && (
+        <details className="shrink-0 border-t px-6 py-4">
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Add a model by ID
+          </summary>
+          <form
+            className="mt-3 flex min-w-0 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (customID && !customExists && canEnable && !busy)
+                void enable({
+                  id: customID,
+                  name:
+                    catalogLabel(connection.provider, customID) ??
+                    customID,
+                });
+            }}
+          >
+            <QuietUnderlineInput
+              aria-label="Model ID"
+              placeholder="Exact model ID"
+              maxLength={200}
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+            />
+            <AISetupHelp
+              label="About custom model IDs"
+              description="Use the exact ID of a model available to this account."
+            />
+            <Button
+              size="sm"
+              disabled={!customID || customExists || !canEnable || busy}
+            >
+              {customExists ? "Already added" : "Add"}
+            </Button>
+          </form>
+        </details>
+      )}
+      {!canManage && (
+        <span className="flex items-center gap-1 border-t px-6 py-4 text-xs text-muted-foreground">
+          Managed by your workspace admins
+          <AISetupHelp
+            label="About available models"
+            description="Ask an administrator to change shared model visibility. You can manage your own personal connections in Settings."
+          />
+        </span>
+      )}
+      <div className="flex shrink-0 justify-end border-t px-6 py-3">
+        <QuietPrimaryAction disabled={busy} onClick={onClose}>Done</QuietPrimaryAction>
+      </div>
       {editing && (
         <AIProfileEditor
           workspaceId={workspaceId}

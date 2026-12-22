@@ -1,4 +1,4 @@
-// Fictional records shared by all six captures.
+// Fictional records shared by the Slack captures.
 import { WORKSPACE_ID as ws, ORGANIZATION_ID, CONVERSATION_ID, buildConversation, SUPPORT_INSTALLATION } from '../../e2e/support/fixtures/supportE2E.ts'
 
 export const now = '2026-11-20T10:25:00Z'
@@ -36,6 +36,13 @@ const detail = { task, state, owners: [people[1]], followers: [], requester_memb
 const comments = [{
   author: people[1], reply_count: 0, reactions: [], replies: [],
   comment: { id: 'comment-1', entity_type: 'task', entity_id: task.id, author_id: people[1].id, body: 'The discount calculation is fixed. The regression check passes with FALL20. Ready for review.', created_at: time('10:18'), updated_at: time('10:18'), slack_discussion_channel: 'payments', slack_permalink: 'https://northstar-example.slack.com/archives/C2/p1795169880000000' },
+}, {
+  author: people[0], reply_count: 2, reactions: [],
+  comment: { id: 'comment-2', entity_type: 'task', entity_id: task.id, author_id: people[0].id, body: 'Slack discussion in #checkout-qa', created_at: time('10:10'), updated_at: time('10:10'), slack_discussion_channel: 'checkout-qa', slack_permalink: 'https://northstar-example.slack.com/archives/C4/p1795169080000000' },
+  replies: ['Can we try a fresh cart too?', 'Confirmed on both the saved cart and a new one.'].map((body, i) => ({
+    author: people[i], reply_count: 0, reactions: [], replies: [],
+    comment: { id: 'reply-' + i, parent_id: 'comment-2', entity_type: 'task', entity_id: task.id, author_id: people[i].id, body, created_at: time(i ? '10:14' : '10:11'), updated_at: time('10:14'), slack_permalink: 'https://northstar-example.slack.com/archives/C4/p179516908000000' + (i + 1) },
+  })),
 }]
 const thread = [
   ['10:02', 'Lena Park', 'We’re seeing an error at checkout when a customer applies FALL20. The same order goes through without the code.'],
@@ -92,7 +99,11 @@ const fixtures = new Map(Object.entries({
   '/api/settings': { settings: { id: 'settings', workspace_id: ws, notifications_enabled: true }, teams: [team], people: [], memberships: [], user_memberships: [], managers: [], job_role_criteria: [], invitation_team_preassignments: [], team_estimate_settings: [], team_field_visibility: [], team_repo_defaults: [] },
   '/api/slack/': { configured: true, connected: true, ai_enabled: true, workspace_name: workspace.name, routes },
   '/api/crm/companies/acme': { id: 'acme', name: 'Acme', domain: 'acme.example' },
-  '/api/slack/channels': routes.map(r => ({ id: r.channel_id, name: r.channel_name, is_ext_shared: ['support', 'mixed'].includes(r.purpose), is_private: true, is_member: true })).concat([{ id: 'C4', name: 'customer-support', is_private: false, is_member: false, is_ext_shared: false }]),
+  '/api/slack/channels': routes.map(r => ({ id: r.channel_id, name: r.channel_name, is_ext_shared: ['support', 'mixed'].includes(r.purpose), is_private: true, is_member: true })).concat([
+    { id: 'C7', name: 'checkout-qa', is_private: true, is_member: true, is_ext_shared: false },
+    { id: 'C8', name: 'releases', is_private: false, is_member: true, is_ext_shared: false },
+    { id: 'C4', name: 'customer-support', is_private: false, is_member: false, is_ext_shared: false },
+  ]),
   '/api/support/channels': [{ provider: 'telegram', id: 'telegram-1', workspace_id: ws, handle: 'northstar_support_bot', display_name: 'Northstar Support', status: 'active', mailbox_id: mailbox.id, ai_replies_disabled: true, last_event_at: time('09:54') }],
   '/api/settings/module-access': { modules: [], grants: [] }, [inbox + '/mailboxes']: [mailbox, billingMailbox], [inbox + '/routing-usage']: { triage_enabled: false, exhausted: false },
   [inbox + '/attachments/policy']: { max_bytes: 10485760, content_types: ['image/png', 'application/pdf'] },
@@ -107,13 +118,18 @@ const fixtures = new Map(Object.entries({
     channels: ['slack'], other_conversations: [], total_conversations: 1, session_created_at: null,
   },
   [conversation + '/assignees']: members,
-  [conversation + '/associations']: { tasks: [{ object_type: 'task', object_id: task.id, title: task.name, display_id: task.task_key, status: state.name, workflow_state_id: state.id }], crm_records: [], support_conversations: [], docs: [] },
+  [conversation + '/associations']: { tasks: [{ association_id: 'ticket-checkout', object_type: 'task', object_id: task.id, title: task.name, display_id: task.task_key, status: state.name, workflow_state_id: state.id }], crm_records: [], support_conversations: [], docs: [] },
   [conversation]: conversations[0], [conversation + '/messages']: messages, [conversation + '/message-pages']: { data: messages, has_more: false },
   [conversation + '/translation']: { available: false, preference: {}, conversation: {}, languages: {} },
   [conversation + '/ai-run/interactions']: { interactions: [] },
   '/api/pm/tasks/board': [{ state, tasks: [task], task_count: 1, point_total: 0, has_more: false }],
-  [taskPath + '/associations']: { task_relationships: { blocked_by: [], blocking: [], relates_to: [], related_by: [], duplicates: [], duplicated_by: [] }, tasks: [], crm_records: [], docs: [], support_conversations: [{ object_type: 'support_conversation', object_id: CONVERSATION_ID, title: conversations[0].subject, display_id: '#1042' }] },
+  [taskPath + '/associations']: { task_relationships: { blocked_by: [], blocking: [], relates_to: [], related_by: [], duplicates: [], duplicated_by: [] }, tasks: [], crm_records: [], docs: [], support_conversations: [{ association_id: 'ticket-checkout', object_type: 'support_conversation', object_id: CONVERSATION_ID, title: conversations[0].subject, display_id: 'T-' + conversations[0].display_id, status: conversations[0].status }] },
   [taskPath + '/triage']: { status: 'disabled' },
+  [taskPath + '/slack-threads']: { connected: true, threads: [
+    { id: 'payments', channel: 'payments', mode: 'two_way', can_send: true, project: true, replies: 0, comment_id: 'comment-1', permalink: comments[0].comment.slack_permalink },
+    { id: 'qa', channel: 'checkout-qa', mode: 'import', can_send: null, project: true, replies: 2, comment_id: 'comment-2', permalink: 'https://northstar-example.slack.com/archives/C4/p1795169080000000' },
+    { id: 'release', channel: 'release-planning-and-coordination', mode: 'linked', can_send: null, project: false, replies: 0, permalink: 'https://northstar-example.slack.com/archives/C6/p1795168020000000' },
+  ] },
   [taskPath + '/checklist']: ['Reproduce checkout with FALL20', 'Verify the fix on a fresh cart'].map((text, position) => ({
     ...timestamps, id: 'check-' + position, task_id: task.id, text, position, completed: true,
   })),

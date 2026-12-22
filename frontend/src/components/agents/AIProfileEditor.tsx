@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { QuietUnderlineInput } from "@/components/design-system/quiet";
+import { QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from "@/components/design-system/quiet";
 
 const emptyRoute = (): AIProfileRoute => ({
   connection_id: "",
@@ -94,20 +94,22 @@ export function AIProfileEditor({
         if (!open && !save.isPending) onClose();
       }}
     >
-      <DialogContent className="grid max-h-[88vh] gap-0 overflow-hidden p-0 sm:max-w-lg" onOpenAutoFocus={(event) => {
+      <DialogContent variant="flush" className="max-h-[88dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-lg" onOpenAutoFocus={(event) => {
         const nameField = document.getElementById(`${id}-name`);
         if (nameField) { event.preventDefault(); nameField.focus(); }
       }}>
-        <DialogHeader className="space-y-1.5 border-b border-border/60 px-6 py-4 text-left">
-          <DialogTitle>{profile ? `Edit “${profile.name}”` : "Add model"}</DialogTitle>
+        <DialogHeader className="pr-14 pl-6 text-left">
+          <DialogTitle creation={!profile} className="truncate leading-6">{profile ? `Edit “${profile.name}”` : "Add model"}</DialogTitle>
           <div className="flex items-center gap-1">
-            <DialogDescription>{profile?.agent_grant_id ? "Workspace-wide · Your ChatGPT subscription" : scope === "personal" ? "Personal model · Only you" : "Workspace model · Shared with members"}</DialogDescription>
-            <AISetupHelp label="About this model" description={profile?.agent_grant_id ? "Make this model personal to change its subscription or model." : scope === "personal" ? "For your manual runs in this workspace. Changes apply to new runs." : "For workspace members and automation. Changes apply to new runs."} />
+            <DialogDescription>{profile?.agent_grant_id ? "Shared through your ChatGPT subscription" : scope === "personal" ? "Only you can use this model" : "Shared with your workspace"}</DialogDescription>
+            <AISetupHelp label="About this model" description={profile?.agent_grant_id ? "Make this model personal to change its subscription or model." : scope === "personal" ? "Use this model in your chats and manual runs." : "Changes apply to new chats and automation runs."} />
           </div>
         </DialogHeader>
 
         <form
-          className="min-h-0 max-h-[calc(88vh-8.5rem)] space-y-5 overflow-y-auto px-6 py-5"
+          id={`${id}-form`}
+          data-form-body="scroll"
+          className="min-w-0 space-y-5 px-6 py-5"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
@@ -163,24 +165,15 @@ export function AIProfileEditor({
               ))}
           </section>
 
-          <button type="submit" className="sr-only">
-            {profile ? "Save changes" : "Add model"}
-          </button>
         </form>
 
-        <DialogFooter className="border-t border-border/60 px-6 py-3">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={onClose}
-            disabled={save.isPending}
-          >
+        <DialogFooter className="gap-4 border-t border-border/60 px-6 py-3">
+          <QuietTextAction type="button" onClick={onClose} disabled={save.isPending}>
             Cancel
-          </Button>
-          <Button type="button" size="sm" disabled={save.isPending} onClick={() => void submit()}>
+          </QuietTextAction>
+          <QuietPrimaryAction type="submit" form={`${id}-form`} disabled={save.isPending}>
             {save.isPending ? "Saving…" : profile ? "Save changes" : "Add model"}
-          </Button>
+          </QuietPrimaryAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>

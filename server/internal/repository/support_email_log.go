@@ -21,6 +21,23 @@ func NewSupportEmailLogRepository(db *gorm.DB) *SupportEmailLogRepository {
 	return &SupportEmailLogRepository{db: db}
 }
 
+// FollowUpReceipts returns only the evidence needed to advance a reminder.
+// A batch can include more than one message. A later bounce must still win
+// over an earlier acceptance, so do not limit this to the newest log.
+func (r *SupportEmailLogRepository) FollowUpReceipts(ctx context.Context, workspaceID, conversationID, messageID string) ([]model.SupportEmailLog, error) {
+	var rows []model.SupportEmailLog
+	query := r.db.WithContext(ctx).Select("status, to_email, created_at, delivered_at, bounced_at").
+		Where("workspace_id = ? AND conversation_id = ? AND direction = 'outbound'", workspaceID, conversationID)
+	if r.db.Dialector.Name() == "sqlite" {
+		// The SQLite fixture stores StringArray as quoted PostgreSQL array text.
+		query = query.Where(`instr(message_ids, '"' || ? || '"') > 0`, messageID)
+	} else {
+		query = query.Where("? = ANY(message_ids)", messageID)
+	}
+	err := query.Find(&rows).Error
+	return rows, err
+}
+
 // Create inserts a new support email log row.
 func (r *SupportEmailLogRepository) Create(ctx context.Context, log *model.SupportEmailLog) error {
 	if err := r.db.WithContext(ctx).Create(log).Error; err != nil {

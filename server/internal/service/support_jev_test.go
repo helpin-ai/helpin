@@ -255,6 +255,46 @@ func TestJevTagInputExcludesInternalAndFutureMessages(t *testing.T) {
 	}
 }
 
+func TestSupportJevBudgetPrecedesDailyAdmission(t *testing.T) {
+	f := newSupportTriageTestFixture(t, nil, nil)
+	p := &fakeJev{probability: .99}
+	attachJev(t, f, p, "primary", "off")
+	s := f.triageSvc.jev
+	s.config.DailyLimit = 1
+	conv := f.createConversation(t, "pricing", "test@example.com", nil)
+	questions := map[string]decision.Question{"mailbox": {Instructions: "route", Choices: map[string]string{"sales": "Sales", "shared": "Other"}}}
+	// This fits the former byte cap but exceeds the routing token budget.
+	if result, err := s.evaluate(f.ctx, f.workspaceID, conv.ID, strings.Repeat("字", 4_001), "routing", questions); err != nil || result != nil || p.calls != 0 {
+		t.Fatalf("oversized input reached provider: %+v, %v", result, err)
+	}
+	state := strings.Repeat("abc", 8_000)
+	if result, err := s.evaluate(f.ctx, f.workspaceID, conv.ID, state, "routing", questions); err != nil || result == nil || p.calls != 1 || p.states[0] != state {
+		t.Fatalf("expected the daily attempt to remain available: %+v, %v", result, err)
+	}
+}
+
+func TestSupportJevTagBudgetKeepsWholePublicTurns(t *testing.T) {
+	latest := model.SupportMessage{ID: "3", SenderType: "customer", MessageType: "reply", Content: "Still waiting"}
+	history := []model.SupportMessage{
+		{ID: "1", SenderType: "ai", MessageType: "reply", Content: "Checking"},
+		{ID: "2", SenderType: "user", MessageType: "reply", IsInternal: true, Content: "Private"},
+		latest,
+	}
+	s := &SupportJevService{}
+	const newest = "customer: Still waiting"
+	if got := s.tagState(&latest, history); got != "ai: Checking\n"+newest {
+		t.Fatalf("unexpected tag history: %q", got)
+	}
+	s.config.ContextBudgets = decision.ContextBudgets{"tagging": decision.EstimateTokens(newest)}
+	if got := s.tagState(&latest, history); got != newest {
+		t.Fatalf("expected only the newest turn: %q", got)
+	}
+	s.config.ContextBudgets["tagging"]--
+	if got := s.tagState(&latest, history); got != "" {
+		t.Fatalf("classified incomplete or older evidence: %q", got)
+	}
+}
+
 func TestSupportJevReusesSuccessfulDecisionWithoutUsageOrBudget(t *testing.T) {
 	f := newSupportTriageTestFixture(t, nil, nil)
 	p := &fakeJev{probability: .99}

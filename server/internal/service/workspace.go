@@ -27,6 +27,7 @@ var workspaceKeyPattern = regexp.MustCompile(`^[A-Z]{2,5}$`)
 type WorkspaceService struct {
 	allowUnverified    bool
 	subscriptionGrants *AIConnectionService
+	taskService        *PMTaskService
 	workspaceRepo      *repository.WorkspaceRepository
 	productAnalyticsEmitter
 	attachmentRepo      *repository.PMAttachmentRepository
@@ -666,6 +667,10 @@ func (s *WorkspaceService) SetSubscriptionGrantRevoker(connections *AIConnection
 
 // RemoveMember revokes a workspace member with owner/admin safeguards.
 func (s *WorkspaceService) RemoveMember(ctx context.Context, workspaceID, actorID, memberID string) error {
+	return s.removeMember(ctx, workspaceID, actorID, memberID, nil)
+}
+
+func (s *WorkspaceService) removeMember(ctx context.Context, workspaceID, actorID, memberID string, handoff func(*repository.PMTaskRepository, string) error) error {
 	if actorID == "" {
 		return fmt.Errorf("actor is required")
 	}
@@ -704,10 +709,14 @@ func (s *WorkspaceService) RemoveMember(ctx context.Context, workspaceID, actorI
 		return fmt.Errorf("only owners can remove admins")
 	}
 
-	if err := s.workspaceRepo.RemoveMember(ctx, workspaceID, memberID); err != nil {
+	if err := s.workspaceRepo.RemoveMemberWithTasks(ctx, workspaceID, memberID, handoff); err != nil {
 		return err
 	}
 
+	// One workspace refresh also covers a handoff involving many tasks.
+	if s.taskService != nil {
+		s.taskService.wsPublisher.Publish(websocket.Event{Entity: "workspace_member", Action: "updated", WorkspaceID: workspaceID, EntityID: memberID, ActorID: actorID})
+	}
 	if s.subscriptionGrants != nil && targetMember.UserID != nil {
 		if err := s.subscriptionGrants.revokeDepartedMemberRuns(ctx, workspaceID, *targetMember.UserID); err != nil {
 			s.logger.ErrorContext(ctx, "failed to revoke subscription credentials for active runs", "workspace_id", workspaceID, "user_id", *targetMember.UserID, "error", err)

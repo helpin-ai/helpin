@@ -289,7 +289,7 @@ func setupDocsHelpcenterTranslationServiceTestDB(t *testing.T) *gorm.DB {
 			UNIQUE(space_id, locale, slug)
 		)`,
 		`CREATE TABLE docs_redirects (
-			id TEXT PRIMARY KEY,
+			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
 			workspace_id TEXT NOT NULL,
 			source_path TEXT NOT NULL,
 			target_collection_slug TEXT NOT NULL,

@@ -302,7 +302,7 @@ func (r *SupportSLARepository) EnqueueCompanyConversations(ctx context.Context, 
 		WHERE c.workspace_id = ? AND c.crm_company_id IN ? AND c.status IN ? AND c.merged_into_id IS NULL
 		ON CONFLICT (conversation_id) DO UPDATE SET enqueued_at = excluded.enqueued_at`,
 		at, workspaceID, companyIDs,
-		[]string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer}).Error
+		[]string{model.SupportConversationStatusOpen, model.SupportConversationStatusWaitingOnCustomer, model.SupportConversationStatusWaitingOnTeam}).Error
 	if err != nil {
 		return fmt.Errorf("enqueue company conversations for SLA: %w", err)
 	}

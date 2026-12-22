@@ -38,7 +38,7 @@ describe('attachment sending safeguards', () => {
   });
 });
 
-import { useAttachmentUploads, MAX_SUPPORT_FILE_SIZE, type UploadAttachment } from '../hooks/useAttachmentUploads';
+import { useAttachmentUploads, MAX_SUPPORT_FILE_SIZE, SUPPORT_FILE_ACCEPT, type UploadAttachment } from '../hooks/useAttachmentUploads';
 function Harness({ upload, files, scope = 'conversation' }: { upload: UploadAttachment; files: File[]; scope?: string }) {
   const state = useAttachmentUploads(scope, upload);
   return <><button onClick={() => state.select(files)}>Select</button><ComposeBar onSend={state.clear} pendingAttachments={state.pendingAttachments} onRetryAttachment={state.retry} onRemoveAttachment={state.remove} attachmentError={state.validationError} /></>;
@@ -50,6 +50,23 @@ function sizedFile(name: string, size: number, type = 'video/mp4') {
 }
 
 describe('widget attachment lifecycle', () => {
+  it('recognizes support documents without a browser MIME type and preserves explicit types', async () => {
+    const upload = vi.fn().mockResolvedValue({ attachmentId: 'a', url: '/a' });
+    const files = [
+      sizedFile('invoice.pdf', 100, ''), sizedFile('report.DOC', 100, 'application/octet-stream'),
+      sizedFile('report.docx', 100, ''), sizedFile('error.log', 100, ''), sizedFile('payload.json', 100, ''),
+      sizedFile('other.pdf', 100, 'application/zip'),
+    ];
+    const { getByText } = render(<Harness upload={upload} files={files} />);
+    fireEvent.click(getByText('Select'));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(files.length));
+    expect(upload.mock.calls.map(([file]) => file.type)).toEqual([
+      'application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/plain', 'application/json', 'application/zip',
+    ]);
+    expect(SUPPORT_FILE_ACCEPT.split(',')).toEqual(expect.arrayContaining(['.json', '.log', '.doc', '.docx', '.pdf']));
+  });
+
   it('allows exactly 100 MB and rejects larger files before upload', async () => {
     const upload = vi.fn().mockResolvedValue({ attachmentId: 'a', url: '/a' });
     const { getByText } = render(<Harness upload={upload} files={[sizedFile('allowed.mp4', MAX_SUPPORT_FILE_SIZE), sizedFile('large.mp4', MAX_SUPPORT_FILE_SIZE + 1)]} />);

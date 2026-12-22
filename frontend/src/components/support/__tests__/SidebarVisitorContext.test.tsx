@@ -74,7 +74,7 @@ function render(node: React.ReactNode) {
 
   return {
     container,
-    expand: () => act(() => (container.querySelector('[role="button"]') as HTMLElement).click()),
+    expand: () => act(() => (container.querySelector('button[aria-expanded]') as HTMLElement).click()),
     cleanup: () => {
       act(() => root.unmount())
       container.remove()

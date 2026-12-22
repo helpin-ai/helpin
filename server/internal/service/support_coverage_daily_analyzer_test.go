@@ -17,14 +17,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestMergeCoverageWorkspaceIDsPreservesCandidateFairnessAndAddsQueuedWork(t *testing.T) {
-	got := mergeCoverageWorkspaceIDs([]string{"ws-recent", "ws-both"}, []string{"ws-both", "ws-rebuild", ""}, 3)
-	want := []string{"ws-recent", "ws-both", "ws-rebuild"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("merged workspaces = %#v, want %#v", got, want)
-	}
-}
-
 func TestCoverageConversationAnalysisInputExcludesInternalAndParsesAIMetadata(t *testing.T) {
 	flowState := model.SupportConversationFlowStateAssignedToHuman
 	conversation := model.SupportConversation{
@@ -251,9 +243,10 @@ func TestSupportCoverageDailyAnalyzer_AnalyzeConversationParsesGapTypes(t *testi
 			}
 			// OpenRouter routes drop a non-strict schema, so the model would
 			// guess field names and fail the contract on every retry.
-			if !req.JSONSchemaStrict || string(req.ProviderOptions) != coverageStrictSchemaProviderOptions {
+			if !req.JSONSchemaStrict || req.Model != improvementFlash {
 				t.Fatalf("expected a strict schema on schema-enforcing providers: strict=%v options=%s", req.JSONSchemaStrict, req.ProviderOptions)
 			}
+			assertFlashProviderOptions(t, req.ProviderOptions)
 		})
 	}
 }
@@ -689,7 +682,7 @@ func TestSupportCoverageDailyAnalyzer_RunOverridesHumanResolutionInStoredRawOutp
 		Subject:     "Billing update",
 		Status:      model.SupportConversationStatusOpen,
 		UpdatedAt:   base,
-	}, nil)
+	}, nil, time.Now())
 	if err != nil {
 		t.Fatalf("runConversationCoverageAnalysis: %v", err)
 	}
@@ -1205,11 +1198,11 @@ func TestCoverageManualReanalysisDoesNotSkipUnchangedConversation(t *testing.T) 
 	}
 	conversation := model.SupportConversation{ID: "c", WorkspaceID: "ws-1", Subject: "Billing help", Status: "open", UpdatedAt: now}
 	for _, run := range []string{"first", "automatic-repeat"} {
-		if _, err := analyzer.runConversationCoverageAnalysis(context.Background(), "ws-1", run, "", conversation, nil); err != nil {
+		if _, err := analyzer.runConversationCoverageAnalysis(context.Background(), "ws-1", run, "", conversation, nil, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := analyzer.runConversationCoverageAnalysis(withCoverageReanalysis(context.Background(), "request"), "ws-1", "manual-repeat", "", conversation, nil); err != nil {
+	if _, err := analyzer.runConversationCoverageAnalysis(withCoverageReanalysis(context.Background(), "request"), "ws-1", "manual-repeat", "", conversation, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var rows []model.SupportCoverageConversationAnalysis

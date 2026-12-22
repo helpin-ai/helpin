@@ -249,6 +249,9 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 		view.Unsent[msg.ID] = attempt
 	}
 	view.Messages = projectDelivery(logs, events, states, owners, actor.UserID, enabled, attempts)
+	// Only enrich the already filtered message history. Address history may
+	// include other conversations, and Bcc events are private to the sender.
+	s.emailFallbackService.addBounceDetails(ctx, c, logs, events, view.Messages)
 	for mid, m := range view.Messages {
 		if _, ok := recoverable[mid]; !ok {
 			for i := range m.Recipients {

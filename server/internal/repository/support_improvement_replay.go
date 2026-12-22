@@ -50,6 +50,7 @@ type ReplayMessage struct {
 	ConversationID    string
 	SenderType        string
 	SenderDisplayName *string `json:"-"`
+	AutomatedEmail    bool    `json:"-"`
 	MessageType       string
 	Content           string
 	CreatedAt         time.Time
@@ -72,11 +73,14 @@ type ReplayWithheld struct {
 }
 
 type ReplayQueue struct {
-	Pending  int64      `json:"pending"`
-	Stale    int64      `json:"stale"`
-	Eligible int64      `json:"eligible"`
-	Retried  int64      `json:"retried"`
-	Oldest   *time.Time `json:"oldest,omitempty"`
+	Pending     int64      `json:"pending"`
+	Stale       int64      `json:"stale"`
+	Eligible    int64      `json:"eligible"`
+	Retried     int64      `json:"retried"`
+	InProgress  int64      `json:"in_progress"`
+	Waiting     int64      `json:"waiting"`
+	NeedsReview int64      `json:"needs_review"`
+	Oldest      *time.Time `json:"oldest,omitempty"`
 }
 
 // ReadImprovementReplay reads a single consistent snapshot. The explicit
@@ -118,7 +122,7 @@ func readableImprovements(q *gorm.DB, alias string, actor authorization.Actor) *
 }
 
 func (r *SupportCoverageRepository) CanReadImprovement(ctx context.Context, actor authorization.Actor, gapID, suggestionID string) (bool, error) {
-	q := r.db.WithContext(ctx).Table("support_coverage_gaps g").Where("g.status <> ?", model.SupportCoverageGapStatusMerged)
+	q := r.db.WithContext(ctx).Table("support_coverage_gaps g").Where("g.status NOT IN ?", []string{model.SupportCoverageGapStatusMerged, model.SupportCoverageGapStatusArchivedV1})
 	switch {
 	case gapID != "" && suggestionID == "":
 		q = q.Where("g.id=?", gapID)
@@ -200,6 +204,7 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 		// an internal note, quoted merge history or a private system event.
 		public := "COALESCE(" + supportMetadataValueSQL(db, "m", "merge_public_text") + ",m.content)"
 		if err := db.Table("support_messages AS m").Select("m.id,m.conversation_id,m.sender_type,m.sender_display_name,m.message_type,"+
+			"CASE WHEN m.sender_type='customer' AND "+supportMetadataValueSQL(db, "m", "email_ai_suppression_reason")+" IN ('automated_message','delivery_report') THEN TRUE ELSE FALSE END AS automated_email,"+
 			"CASE WHEN m.message_type='reply' AND m.system_event_type IS NULL THEN substr("+public+",1,4800) ELSE '' END AS content,m.created_at").
 			Where("m.workspace_id = ? AND m.conversation_id IN ? AND m.deleted_at IS NULL", ws, threads).
 			Where("((m.is_internal = ? AND ((m.message_type='reply' AND m.system_event_type IS NULL AND m.sender_type IN ?) OR m.message_type IN ?)) OR (m.message_type='system' AND m.system_event_type=?))",
@@ -247,16 +252,20 @@ func (r *SupportCoverageRepository) loadImprovementReplay(ctx context.Context, a
 
 func (r *SupportCoverageRepository) readReplayQueue(ctx context.Context, actor authorization.Actor, ids []string, queue *ReplayQueue) error {
 	ws := actor.WorkspaceID
-	// Compute all four figures from the same authorized pairs. In large
+	// Compute every state from the same authorized pairs. In large
 	// workspaces ordering every candidate by age just to get MIN is costly.
 	now := time.Now().UTC()
 	if err := r.pendingPairs(ctx, ws).Where("source_gap_id IN ? AND target_gap_id IN ?", ids, ids).
 		Select(`MIN(created_at) AS oldest, COUNT(*) AS pending,
-			COUNT(CASE WHEN attempt_count > 0 THEN 1 END) AS retried,
-			COUNT(CASE WHEN `+coveragePairReady+` THEN 1 END) AS eligible`, now, now).
+			COUNT(CASE WHEN attempt_count > 1 THEN 1 END) AS retried,
+			COUNT(CASE WHEN review_required THEN 1 END) AS needs_review,
+			COUNT(CASE WHEN NOT review_required AND lease_until > ? THEN 1 END) AS in_progress,
+			COUNT(CASE WHEN `+coveragePairReady+` THEN 1 END) AS eligible`, now, now, now).
 		Scan(queue).Error; err != nil {
 		return err
 	}
+	// The remaining unclaimed pairs have a future available_at.
+	queue.Waiting = queue.Pending - queue.Eligible - queue.InProgress - queue.NeedsReview
 	if !isElevatedSupportRole(actor.Role) || authorization.GetSupportAgentScope(ctx) != nil {
 		return nil
 	}

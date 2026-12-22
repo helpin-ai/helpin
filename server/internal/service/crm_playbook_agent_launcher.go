@@ -181,12 +181,12 @@ func (s *CRMPlaybookAgentLauncher) StartPlaybookRun(ctx context.Context, request
 		}
 		selectedModel = &accepted.AISelection.Route.Model
 	}
-	request.Model, request.ModelCredential = selectedModel, credential
 	request.AgentID = prepared.agent.ID
 	request.Metadata["crm_playbook_connection_id"] = binding.ConnectionID
 	request.Metadata["crm_playbook_situation_id"] = binding.SituationID
 	request.Metadata["helpin_agent_id"] = binding.AgentID
 	request.TurnPolicy = AgentRuntimeTurnPolicy{Mode: agentRuntimeTurnCompleteOnFinish}
+	bindRuntimeRunModel(&request, *registered, selectedModel, credential)
 	remote, err := client.StartRun(ctx, request)
 	if err != nil || !matchesPlaybookRuntimeRun(remote, stored, binding, client.AppID()) {
 		// The provider may have accepted it. Keep its durable identity and recover

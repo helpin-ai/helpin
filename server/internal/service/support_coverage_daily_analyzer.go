@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/helpin-ai/helpin/server/internal/aipolicy"
+	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -24,6 +24,7 @@ import (
 
 var errCoverageNoPublicSegment = errors.New("coverage conversation has no public segment")
 var errCoverageLLMContract = errors.New("coverage analyzer response violates the actionable finding contract")
+var errCoverageUntracked = errors.New("coverage conversation has no durable attempt")
 
 const (
 	coverageAnalysisMaxMessages     = 80
@@ -44,10 +45,8 @@ const (
 	coverageAnalysisWorkspaceLimit          = 1000
 	coverageAnalysisConversationConcurrency = 4
 	coverageAnalysisCandidatePageSize       = 25
-	// Leave room for models that reason before answering; a reply cut short
-	// by the limit is unreadable JSON.
-	coverageAnalyzeMaxTokens = 4000
-	coverageRefineMaxTokens  = 3000
+	coverageAnalyzeMaxTokens                = 4000
+	coverageRefineMaxTokens                 = 3000
 	// Coverage routes run on OpenRouter, where a schema is only sent in strict
 	// mode. Without it models guessed field names and every retry failed the
 	// contract; require_parameters keeps requests on providers that enforce it.
@@ -73,6 +72,11 @@ type CoverageConversationMessage struct {
 }
 
 type CoverageConversationAnalysisInput struct {
+	// Local only. Never send the sender address to the analyzer.
+	reportSender          bool
+	hasLinkedTask         bool
+	requestedHumanAt      *time.Time
+	RelatedTaskCompleted  bool                          `json:"related_task_completed,omitempty"`
 	Channel               string                        `json:"channel,omitempty"`
 	WorkspaceID           string                        `json:"workspace_id"`
 	ConversationID        string                        `json:"conversation_id"`
@@ -129,6 +133,7 @@ type CoverageConversationAnalysisResult struct {
 	CustomerNeed       string                   `json:"customer_need"`
 	AIFailure          string                   `json:"ai_failure"`
 	HumanResolution    string                   `json:"human_resolution"`
+	AvoidableReplyID   string                   `json:"avoidable_reply_id,omitempty"`
 	DecisionReason     string                   `json:"decision_reason"`
 	SearchQuery        string                   `json:"search_query"`
 	ShouldRunRetrieval bool                     `json:"should_run_retrieval"`
@@ -276,73 +281,13 @@ func (s *SupportCoverageDailyAnalyzer) EnsureDailyAnalysis(ctx context.Context) 
 	return nil
 }
 
-func (s *SupportCoverageDailyAnalyzer) ListWorkspacesForDailyAnalysis(ctx context.Context) ([]string, error) {
-	if s == nil {
-		return nil, nil
-	}
-	var candidateWorkspaces []string
-	if s.conversationRepo != nil {
-		windowEnd := time.Now().UTC().Add(-coverageAnalysisSettleDelay)
-		windowStart := windowEnd.Add(-coverageAnalysisBootstrapWindow)
-		var err error
-		candidateWorkspaces, err = s.conversationRepo.ListWorkspacesForCoverageAnalysisCandidates(ctx, windowStart, windowEnd, coverageAnalysisWorkspaceLimit)
-		if err != nil {
-			return nil, err
-		}
-	}
-	var queuedWorkspaces []string
-	if s.coverageV2Repo != nil {
-		var err error
-		queuedWorkspaces, err = s.coverageV2Repo.ListQueuedWorkspaces(ctx, coverageAnalysisWorkspaceLimit)
-		if err != nil {
-			return nil, err
-		}
-	}
-	merged := mergeCoverageWorkspaceIDs(candidateWorkspaces, queuedWorkspaces, coverageAnalysisWorkspaceLimit)
-	if s.rolloutPolicy == nil {
-		return merged, nil
-	}
-	filtered := make([]string, 0, len(merged))
-	for _, workspaceID := range merged {
-		if s.rolloutPolicy.CaptureEnabled(workspaceID) {
-			filtered = append(filtered, workspaceID)
-		}
-	}
-	return filtered, nil
-}
-
-func mergeCoverageWorkspaceIDs(primary, queued []string, limit int) []string {
-	if limit <= 0 {
-		return nil
-	}
-	merged := make([]string, 0, min(limit, len(primary)+len(queued)))
-	seen := make(map[string]struct{}, len(primary)+len(queued))
-	for _, group := range [][]string{primary, queued} {
-		for _, workspaceID := range group {
-			workspaceID = strings.TrimSpace(workspaceID)
-			if workspaceID == "" {
-				continue
-			}
-			if _, exists := seen[workspaceID]; exists {
-				continue
-			}
-			seen[workspaceID] = struct{}{}
-			merged = append(merged, workspaceID)
-			if len(merged) == limit {
-				return merged
-			}
-		}
-	}
-	return merged
-}
-
-func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx context.Context, workspaceID string) error {
+func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx context.Context, workspaceID string, due time.Time) error {
 	if s.coverageV2Repo == nil {
 		return nil
 	}
 	owner := fmt.Sprintf("coverage-reconcile:%s:%d", workspaceID, time.Now().UTC().UnixNano())
 	for {
-		attempts, err := s.coverageV2Repo.ClaimAttemptsForWorkspace(ctx, workspaceID, owner, time.Now().UTC(), 15*time.Minute, coverageAnalysisCandidatePageSize)
+		attempts, err := s.coverageV2Repo.ClaimAttemptsForWorkspace(ctx, workspaceID, owner, due, 15*time.Minute, coverageAnalysisCandidatePageSize)
 		if err != nil {
 			return err
 		}
@@ -359,19 +304,19 @@ func (s *SupportCoverageDailyAnalyzer) reconcileQueuedCoverageAttempts(ctx conte
 				semaphore <- struct{}{}
 				defer func() { <-semaphore }()
 				if attempt.SourceKind != "conversation" {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, fmt.Errorf("unsupported coverage source kind %q", attempt.SourceKind))
 					return
 				}
 				conversation, loadErr := s.conversationRepo.GetByID(ctx, workspaceID, attempt.SourceID, "", model.RoleOwner)
 				if loadErr != nil {
-					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, model.CoverageFailureCandidateQuery, loadErr)
+					s.markCoverageV2AttemptRetryable(ctx, &attempt, owner, "", model.CoverageFailureCandidateQuery, loadErr)
 					return
 				}
 				if conversation == nil {
 					s.completeCoverageV2Attempt(ctx, &attempt, owner)
 					return
 				}
-				if _, analyzeErr := s.runConversationCoverageAnalysis(ctx, workspaceID, attempt.BatchID, attempt.BatchID, *conversation, &attempt); analyzeErr != nil {
+				if _, analyzeErr := s.runConversationCoverageAnalysis(ctx, workspaceID, attempt.BatchID, attempt.BatchID, *conversation, &attempt, due); analyzeErr != nil {
 					slog.WarnContext(ctx, "queued coverage analysis failed", "workspace_id", workspaceID, "attempt_id", attempt.ID, "failure_class", coverageAnalysisFailureClass(analyzeErr))
 				}
 			}()
@@ -432,11 +377,12 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	if s.rolloutPolicy != nil && !s.rolloutPolicy.CaptureEnabled(workspaceID) {
 		return nil
 	}
+	due := time.Now().UTC()
 	// A manual reassessment selects failed sources itself and gives them a
 	// fresh request identity. Do not first retry the same work under the old
 	// request and budget, then analyze it again in the new batch.
 	if coverageReanalysisRequest(ctx) == "" {
-		if err := s.reconcileQueuedCoverageAttempts(ctx, workspaceID); err != nil {
+		if err := s.reconcileQueuedCoverageAttempts(ctx, workspaceID, due); err != nil {
 			return err
 		}
 	}
@@ -459,6 +405,10 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 		cursorStart = lastCursor.UTC().Add(-coverageAnalysisOverlap)
 	} else if cursorStart.IsZero() {
 		cursorStart = cursorEnd.Add(-coverageAnalysisBootstrapWindow)
+	} else if coverageReanalysisRequest(ctx) == "" {
+		// A workspace's first scheduled run has no cursor. Shift both ends
+		// by the settle delay so it includes the previous run's quiet period.
+		cursorStart = cursorStart.Add(-coverageAnalysisSettleDelay)
 	}
 	if !cursorStart.Before(cursorEnd) {
 		return nil
@@ -500,6 +450,15 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	var gapCountMu sync.Mutex
 	var itemErrors []error
 	var itemErrorsMu sync.Mutex
+	failRun := func(class string, cause error) error {
+		s.markCoverageAnalysisRunFailed(ctx, run.ID, cause)
+		if v2BatchID != "" {
+			batchErr := s.coverageV2Repo.CompleteBatch(ctx, v2BatchID, model.CoverageBatchFailed, conversationCount,
+				conversationCount-len(itemErrors), len(itemErrors), 0, class, "Workspace analysis could not finish.")
+			return errors.Join(cause, batchErr)
+		}
+		return cause
+	}
 	var candidateCursor *repository.CoverageAnalysisCandidateCursor
 	listCandidates := s.conversationRepo.ListCoverageAnalysisCandidatesPage
 	if coverageReanalysisRequest(ctx) != "" && s.coverageV2Repo != nil {
@@ -508,10 +467,10 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	for {
 		conversations, nextCursor, pageErr := listCandidates(ctx, workspaceID, cursorStart, cursorEnd, coverageAnalysisOpenQuietPeriod, candidateCursor, coverageAnalysisCandidatePageSize)
 		if pageErr != nil {
-			s.markCoverageAnalysisRunFailed(ctx, run.ID, pageErr)
-			return pageErr
+			return failRun(model.CoverageFailureCandidateQuery, pageErr)
 		}
 		conversationCount += len(conversations)
+		pageErrorStart := len(itemErrors)
 		var page sync.WaitGroup
 		semaphore := make(chan struct{}, coverageAnalysisConversationConcurrency)
 		for _, conversation := range conversations {
@@ -521,7 +480,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 				defer page.Done()
 				semaphore <- struct{}{}
 				defer func() { <-semaphore }()
-				gapCreated, itemErr := s.runConversationCoverageAnalysis(ctx, workspaceID, run.ID, v2BatchID, conversation, nil)
+				gapCreated, itemErr := s.runConversationCoverageAnalysis(ctx, workspaceID, run.ID, v2BatchID, conversation, nil, due)
 				if itemErr != nil {
 					itemErrorsMu.Lock()
 					itemErrors = append(itemErrors, fmt.Errorf("conversation %s: %w", conversation.ID, itemErr))
@@ -536,6 +495,14 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 			}()
 		}
 		page.Wait()
+		// A read or insert can fail before a retry record exists. Do not
+		// advance the cursor past that source. Completed work is idempotent
+		// when Temporal replays this window.
+		for _, cause := range itemErrors[pageErrorStart:] {
+			if errors.Is(cause, errCoverageUntracked) {
+				return failRun(model.CoverageFailurePersistence, cause)
+			}
+		}
 		if nextCursor == nil {
 			break
 		}
@@ -545,8 +512,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	// attempts in earlier runs.
 	materialized, err := s.materializePendingFindings(ctx, workspaceID)
 	if err != nil {
-		s.markCoverageAnalysisRunFailed(ctx, run.ID, err)
-		return err
+		return failRun(model.CoverageFailurePersistence, err)
 	}
 	if materialized != nil && gapCount == 0 {
 		gapCount = materialized.FindingsScanned
@@ -555,7 +521,7 @@ func (s *SupportCoverageDailyAnalyzer) RunWorkspaceDailyAnalysis(ctx context.Con
 	// recorded attempt that the next run retries. Failing the run would retry
 	// every conversation and hold the cursor back.
 	if err := s.analysisRepo.CompleteRun(ctx, run.ID, conversationCount, gapCount); err != nil {
-		return err
+		return failRun(model.CoverageFailurePersistence, err)
 	}
 	s.checkDuplicatesAfterRun(ctx, workspaceID, materialized)
 	if s.coverageV2Repo == nil || v2BatchID == "" {
@@ -578,49 +544,63 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageAnalysisRunFailed(ctx context
 	}
 }
 
-func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx context.Context, workspaceID, runID, v2BatchID string, conversation model.SupportConversation, claimedAttempt *model.CoverageAnalysisAttempt) (bool, error) {
+func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx context.Context, workspaceID, runID, v2BatchID string, conversation model.SupportConversation, claimedAttempt *model.CoverageAnalysisAttempt, due time.Time) (created bool, analysisErr error) {
 	if claimedAttempt != nil {
 		if _, requestID, ok := strings.Cut(claimedAttempt.AnalyzerVersion, ":reanalysis:"); ok {
 			ctx = withCoverageReanalysis(ctx, requestID)
 		}
 	}
 	v2Attempt := claimedAttempt
-	attemptOwner := runID
+	var attemptOwner string
 	if claimedAttempt != nil {
 		attemptOwner = claimedAttempt.LeaseOwner
 	}
+	// Every error after acquiring a lease must release it and consume exactly
+	// one failure. Otherwise a storage or retrieval fault can retry forever.
+	failureClass := model.CoverageFailurePersistence
+	var input CoverageConversationAnalysisInput
+	defer func() {
+		if analysisErr == nil || v2BatchID == "" {
+			return
+		}
+		if v2Attempt == nil {
+			analysisErr = fmt.Errorf("%w: %w", errCoverageUntracked, analysisErr)
+			return
+		}
+		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner == attemptOwner {
+			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, input.TranscriptHash, failureClass, analysisErr)
+		}
+	}()
 	messages, err := s.messageRepo.ListByConversation(ctx, workspaceID, conversation.ID, true)
 	if err != nil {
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
 		return false, err
 	}
 	traces, err := s.analysisRepo.ListRetrievalTracesByConversation(ctx, workspaceID, conversation.ID)
 	if err != nil {
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
 		return false, err
 	}
-	input, err := BuildCoverageConversationAnalysisInput(conversation, messages, traces)
+	input, err = BuildCoverageConversationAnalysisInput(conversation, messages, traces)
 	if err != nil {
 		if errors.Is(err, errCoverageNoPublicSegment) {
 			s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
 			return false, nil
 		}
-		s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailureCandidateQuery, err)
+		failureClass = model.CoverageFailureCandidateQuery
 		return false, err
 	}
 	if len(input.AIReportedMissingData) > 0 {
 		input.ConnectedTools = s.coverageConnectedTools(ctx, workspaceID)
 	}
 	if v2Attempt == nil && s.coverageV2Repo != nil && v2BatchID != "" {
+		// Redeliveries of the same workspace window reuse runID. A lease
+		// belongs to one delivery, even when both workers see that same run.
+		attemptOwner = uuid.NewString()
 		logicalWorkKey := aiUsageIdempotencyKey(workspaceID, "coverage_work", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1")
-		v2Attempt, err = s.coverageV2Repo.StartAnalysisAttempt(ctx, v2BatchID, workspaceID, logicalWorkKey, "conversation", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1", runID, 15*time.Minute)
+		v2Attempt, err = s.coverageV2Repo.StartAnalysisAttempt(ctx, v2BatchID, workspaceID, logicalWorkKey, "conversation", conversation.ID, input.SegmentID, input.TranscriptHash, coverageAttemptAnalyzerVersion(ctx), "v1", attemptOwner, due, 15*time.Minute)
 		if err != nil {
 			return false, err
 		}
-		if v2Attempt.Status == model.CoverageAttemptSucceeded {
-			return false, nil
-		}
-		if v2Attempt.Status == model.CoverageAttemptLeased && v2Attempt.LeaseOwner != runID {
+		if v2Attempt.Status != model.CoverageAttemptLeased || v2Attempt.LeaseOwner != attemptOwner {
 			return false, nil
 		}
 	}
@@ -656,9 +636,9 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
-	result, raw, err := s.AnalyzeConversation(ctx, input)
+	result, raw, err := s.analyzeConversation(ctx, input, v2Attempt)
 	if err != nil {
-		analysisErr := err.Error()
+		message := err.Error()
 		recordErr := s.recordCoverageConversationAnalysis(ctx, &model.SupportCoverageConversationAnalysis{
 			WorkspaceID:     workspaceID,
 			RunID:           runID,
@@ -666,16 +646,13 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			Status:          model.SupportCoverageConversationAnalysisStatusFailed,
 			TranscriptHash:  input.TranscriptHash,
 			AnalyzerVersion: coverageAnalyzerVersion,
-			ErrorMessage:    &analysisErr,
+			ErrorMessage:    &message,
 			RawOutput:       []byte("{}"),
 		})
-		if v2Attempt != nil {
-			failureClass := coverageAnalysisFailureClass(err)
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, failureClass, err)
-		}
 		if recordErr != nil {
 			return false, recordErr
 		}
+		failureClass = coverageAnalysisFailureClass(err)
 		return false, err
 	}
 	if result == nil {
@@ -683,12 +660,38 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		return false, nil
 	}
 
+	analysis, err := s.buildCoverageAnalysis(ctx, runID, input, result, raw, v2Attempt)
+	if err != nil {
+		if errors.Is(err, errCoverageKnowledgeRetrieval) {
+			failureClass = model.CoverageFailureKnowledgeRetrieval
+		}
+		return false, err
+	}
+	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
+		return false, err
+	}
+	if result.HasGap && v2Attempt != nil {
+		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
+			return false, err
+		}
+	}
+	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
+	return result.HasGap, nil
+}
+
+var errCoverageKnowledgeRetrieval = errors.New("coverage knowledge retrieval failed")
+
+// The daily worker and the isolated rebuild use identical knowledge, reply
+// and recommendation rules. Only the caller decides where to save the result.
+func (s *SupportCoverageDailyAnalyzer) buildCoverageAnalysis(ctx context.Context, runID string, input CoverageConversationAnalysisInput, result *CoverageConversationAnalysisResult, raw json.RawMessage, v2Attempt *model.CoverageAnalysisAttempt) (*model.SupportCoverageConversationAnalysis, error) {
+	workspaceID := input.WorkspaceID
+	var err error
 	// Defense-in-depth: override speculative human_resolution when no human actually replied.
 	if !input.HasHumanReply && result.HumanResolution != "No human response observed" {
 		result.HumanResolution = "No human response observed"
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal overridden analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal overridden analyzer result: %w", err)
 		}
 	}
 
@@ -703,16 +706,16 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap && (result.ShouldRunRetrieval || coverageReanalysisRequest(ctx) != "") {
 		currentMatches, err := s.matchCurrentKnowledgeForAnalysis(ctx, workspaceID, *result)
 		if err != nil {
-			return false, err
+			return nil, fmt.Errorf("%w: %w", errCoverageKnowledgeRetrieval, err)
 		}
 		if len(currentMatches) > 0 {
 			matchedKnowledge = currentMatches
 			refined, err := s.RefineFixBundleWithKnowledge(WithAIUsageMetering(ctx, AIUsageMeteringContext{
 				WorkspaceID:    workspaceID,
 				FeatureKey:     BillingFeatureCoverageGapAnalysis,
-				IdempotencyKey: aiUsageIdempotencyKey(workspaceID, BillingFeatureCoverageGapAnalysis, "refine", conversation.ID, input.TranscriptHash, coverageReanalysisRequest(ctx)),
+				IdempotencyKey: coverageGenerationKey(ctx, input, "refine", v2Attempt),
 				Metadata: map[string]interface{}{
-					"conversation_id": conversation.ID,
+					"conversation_id": input.ConversationID,
 					"action":          "refine",
 				},
 			}), *result, currentMatches)
@@ -720,7 +723,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 				slog.WarnContext(ctx, "coverage fix-bundle refinement failed; using analyzer recommendations",
 					"error", err,
 					"workspace_id", workspaceID,
-					"conversation_id", conversation.ID,
+					"conversation_id", input.ConversationID,
 				)
 			} else if refined != nil {
 				result.RecommendedFixes = refined.RecommendedFixes
@@ -736,7 +739,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if result.HasGap {
 		raw, err = json.Marshal(result)
 		if err != nil {
-			return false, fmt.Errorf("marshal final analyzer result: %w", err)
+			return nil, fmt.Errorf("marshal final analyzer result: %w", err)
 		}
 	}
 	materializationMetadata := json.RawMessage(`{}`)
@@ -761,9 +764,11 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 			"segment_end_message_id":         input.SegmentEndMessageID,
 			"segment_resolved":               input.SegmentResolved,
 			"has_human_reply":                input.HasHumanReply,
+			"human_after_ai_at":              lastHumanReplyAfterAI(input.Messages),
+			"avoidable_reply_at":             input.avoidableReplyAt(result.AvoidableReplyID),
 		})
 		if err != nil {
-			return false, fmt.Errorf("marshal materialization metadata: %w", err)
+			return nil, fmt.Errorf("marshal materialization metadata: %w", err)
 		}
 		materializationMetadata = payload
 	}
@@ -771,7 +776,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	analysis := &model.SupportCoverageConversationAnalysis{
 		WorkspaceID:               workspaceID,
 		RunID:                     runID,
-		ConversationID:            conversation.ID,
+		ConversationID:            input.ConversationID,
 		Status:                    analysisStatus,
 		HasGap:                    result.HasGap,
 		GapKind:                   result.GapKind,
@@ -791,25 +796,22 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 		RawOutput:                 raw,
 		MaterializationMetadata:   materializationMetadata,
 	}
-	if err := s.recordCoverageConversationAnalysis(ctx, analysis); err != nil {
-		return false, err
-	}
-	if result.HasGap && v2Attempt != nil {
-		if err := s.persistCoverageV2Finding(ctx, v2Attempt, conversation, input, *result); err != nil {
-			s.markCoverageV2AttemptRetryable(ctx, v2Attempt, attemptOwner, model.CoverageFailurePersistence, err)
-			return false, err
-		}
-	}
-	s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
-	return result.HasGap, nil
+	return analysis, nil
 }
 
 func coverageAnalysisFailureClass(err error) string {
-	if errors.Is(err, errCoverageLLMContract) {
+	if errors.Is(err, errCoverageIncidentContext) {
+		return model.CoverageFailureCandidateQuery
+	}
+	if errors.Is(err, model.ErrPricingConfigurationMissing) || errors.Is(err, model.ErrModelUnavailableUnderPricing) ||
+		strings.Contains(strings.ToLower(err.Error()), "not configured") {
+		return model.CoverageFailureConfiguration
+	}
+	if errors.Is(err, errCoverageLLMContract) || errors.Is(err, errIncompleteAICompletion) {
 		return model.CoverageFailureLLMContract
 	}
-	if strings.Contains(strings.ToLower(err.Error()), "not configured") {
-		return model.CoverageFailureConfiguration
+	if errors.Is(err, model.ErrAIAllowanceExhausted) || errors.Is(err, model.ErrExecutionStoppedBeforeAllowance) {
+		return model.CoverageFailureLLMPreflight
 	}
 	return model.CoverageFailureLLMProvider
 }
@@ -889,6 +891,9 @@ func BuildCoverageConversationAnalysisInputForSegment(conversation model.Support
 	}
 
 	return CoverageConversationAnalysisInput{
+		reportSender:          automatedReportSender(conversation.CustomerEmail),
+		hasLinkedTask:         conversation.LinkedTaskID != nil,
+		requestedHumanAt:      conversation.CustomerRequestedHumanAt,
 		WorkspaceID:           conversation.WorkspaceID,
 		Channel:               conversation.Channel,
 		ConversationID:        conversation.ID,
@@ -1036,11 +1041,23 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 
 	// A subject is not proof of automation. A customer can paste an error,
 	// reply to a newsletter or ask for help with a delivery failure.
-	if input.Channel != "email" || len(input.Messages) != 1 || input.HasHumanReply {
+	if input.Channel != "email" || input.HasHumanReply {
 		return CoverageLocalClassification{}, false
 	}
 	subject := strings.ToLower(strings.TrimSpace(input.Subject))
+	if unsolicitedPlacementThread(subject, input) {
+		return CoverageLocalClassification{ConversationType: "cold_outreach", ClassificationReason: "Unsolicited placement offer without a product or support request"}, true
+	}
+	if len(input.Messages) != 1 {
+		return CoverageLocalClassification{}, false
+	}
 	body := strings.ToLower(strings.TrimSpace(input.Messages[0].Content))
+	if hasMailRequest(subject, body) {
+		return CoverageLocalClassification{}, false
+	}
+	if isMachineReport(input.reportSender, subject, body) {
+		return CoverageLocalClassification{ConversationType: "transactional", ClassificationReason: "Automated email report without a support request"}, true
+	}
 	if strings.ContainsAny(body+subject, "?？") {
 		return CoverageLocalClassification{}, false
 	}
@@ -1062,33 +1079,40 @@ func classifyCoverageConversationLocally(input CoverageConversationAnalysisInput
 	return CoverageLocalClassification{}, false
 }
 
+// AnalyzeConversation analyzes one conversation outside a scheduled attempt.
 func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
+	return s.analyzeConversation(ctx, input, nil)
+}
+
+func (s *SupportCoverageDailyAnalyzer) analyzeConversation(ctx context.Context, input CoverageConversationAnalysisInput, attempt *model.CoverageAnalysisAttempt) (*CoverageConversationAnalysisResult, json.RawMessage, error) {
 	if s == nil || s.llmProvider == nil {
 		return nil, nil, fmt.Errorf("coverage analyzer llm provider is not configured")
+	}
+	incident, err := s.coverageIncidentContext(ctx, &input)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", errCoverageIncidentContext, err)
 	}
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal analyzer input: %w", err)
 	}
-	classification := s.classifyCoverageWithJev(ctx, input)
+	state := string(inputJSON)
+	classification := s.classifyCoverageWithJev(ctx, input.WorkspaceID, input.ConversationID, state)
 	schema, prompt := classification.constrain(coverageConversationAnalysisJSONSchema(), coverageConversationAnalysisSystemPrompt())
-	generationKey := aiUsageIdempotencyKey(input.WorkspaceID, BillingFeatureCoverageGapAnalysis, "analyze", input.ConversationID, input.TranscriptHash, coverageReanalysisRequest(ctx))
+	generationKey := coverageGenerationKey(ctx, input, "analyze", attempt)
+	if input.RelatedTaskCompleted {
+		generationKey = aiUsageIdempotencyKey(generationKey, "related_task_completed")
+	}
 	if classification != nil {
 		generationKey = aiUsageIdempotencyKey(generationKey, classification.assessmentID)
 	}
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
+	resp, err := completeCoverageAnalysis(ctx, s.llmProvider, attempt, input.TranscriptHash, AICompletionRequest{
 		WorkspaceID:    input.WorkspaceID,
-		ActionKey:      aipolicy.ActionSupportCoverageAnalyze,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
 		IdempotencyKey: generationKey,
 		Metadata: map[string]interface{}{
 			"conversation_id": input.ConversationID,
 			"action":          "analyze",
 		},
-		// Validate the complete contract inside the completion boundary so an
-		// incomplete recommendation also tries the fallback model.
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageAnalysisResponse(response, classification)
 			return err
@@ -1097,14 +1121,11 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 			SystemPrompt: prompt,
 			Messages: []llm.Message{{
 				Role:    "user",
-				Content: string(inputJSON),
+				Content: state,
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageAnalyzeMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       schema,
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageAnalyzeMaxTokens,
+			JSONSchema:  schema,
 		},
 	})
 	if err != nil {
@@ -1115,21 +1136,16 @@ func (s *SupportCoverageDailyAnalyzer) AnalyzeConversation(ctx context.Context, 
 	if err != nil {
 		return nil, nil, err
 	}
+	incident.excludeShippedRepair(result)
+	if !result.HasGap || input.avoidableReplyAt(result.AvoidableReplyID) == nil {
+		result.AvoidableReplyID = ""
+	}
 
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return nil, nil, fmt.Errorf("marshal normalized analyzer result: %w", err)
 	}
 	return result, raw, nil
-}
-
-// validateCoverageJSONResponse validates decisions with no actionable-fix contract.
-func validateCoverageJSONResponse[T any](response *llm.ChatResponse) error {
-	var decoded T
-	if err := llm.UnmarshalResponse(response.Content, &decoded); err != nil {
-		return fmt.Errorf("unreadable model output: %w", err)
-	}
-	return nil
 }
 
 // Decode and normalize identically during provider validation and persistence.
@@ -1158,9 +1174,20 @@ func decodeCoverageAnalysisResponse(response *llm.ChatResponse, classification *
 	return &result, nil
 }
 
+var specificCoverageKinds = map[string]string{
+	model.SupportCoverageGapCategoryIncorrectKnowledge: "content",
+	model.SupportCoverageGapCategoryOutdatedKnowledge:  "content",
+	model.SupportCoverageGapCategoryIncorrectData:      "data",
+	model.SupportCoverageGapCategoryActionFailed:       "action",
+	model.SupportCoverageGapCategoryBug:                "action",
+}
+
 func validateActionableCoverageResult(result CoverageConversationAnalysisResult) error {
 	if !result.HasGap {
 		return nil
+	}
+	if expected := specificCoverageKinds[result.GapCategory]; expected != "" && result.GapKind != expected {
+		return fmt.Errorf("gap category %s requires gap kind %s", result.GapCategory, expected)
 	}
 	if result.CustomerNeed == "" {
 		return fmt.Errorf("customer_need is required")
@@ -1197,7 +1224,7 @@ func (s *SupportCoverageDailyAnalyzer) completeCoverageV2Attempt(ctx context.Con
 	}
 }
 
-func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, failureClass string, attemptErr error) {
+func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx context.Context, attempt *model.CoverageAnalysisAttempt, owner, transcriptHash, failureClass string, attemptErr error) {
 	if s == nil || s.coverageV2Repo == nil || attempt == nil || attempt.Status == model.CoverageAttemptSucceeded {
 		return
 	}
@@ -1205,7 +1232,7 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		Status:          model.CoverageAttemptLeased,
 		RetryBudgetUsed: attempt.RetryBudgetUsed,
 		FailureClass:    attempt.FailureClass,
-	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: 3})
+	}, CoverageAttemptEvent{Kind: CoverageEventFailure, FailureClass: failureClass, MaxRetries: coverageAnalysisAttemptLimit})
 	if transitionErr != nil {
 		slog.WarnContext(ctx, "failed to transition coverage v2 attempt", "attempt_id", attempt.ID, "error", transitionErr)
 		return
@@ -1215,7 +1242,8 @@ func (s *SupportCoverageDailyAnalyzer) markCoverageV2AttemptRetryable(ctx contex
 		at := time.Now().UTC().Add(time.Minute)
 		retryAt = &at
 	}
-	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
+	metadata := coverageRetryMetadata(attempt, transcriptHash, failureClass, attemptErr)
+	if err := s.coverageV2Repo.FailAttempt(ctx, attempt.ID, owner, next.Status, failureClass, sanitizeAIActionFailure(attemptErr), retryAt, next.RetryBudgetUsed, metadata); err != nil && !errors.Is(err, repository.ErrCoverageLeaseLost) {
 		slog.WarnContext(ctx, "failed to mark coverage v2 attempt retryable", "attempt_id", attempt.ID, "error", err)
 	}
 }
@@ -1287,12 +1315,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 		return nil, fmt.Errorf("marshal fix bundle refinement input: %w", err)
 	}
 	metering, _ := AIUsageMeteringFromContext(ctx)
-	resp, err := completeAI(ctx, s.llmProvider, AICompletionRequest{
-		WorkspaceID: metering.WorkspaceID, ActionKey: aipolicy.ActionSupportCoverageRefine,
-		FeatureKey:     BillingFeatureCoverageGapAnalysis,
+	resp, err := completeCoverage(ctx, s.llmProvider, improvementRefine, AICompletionRequest{
+		WorkspaceID:    metering.WorkspaceID,
 		IdempotencyKey: metering.IdempotencyKey, Metadata: metering.Metadata,
-		RequireComplete:    true,
-		RetryInvalidOutput: true,
 		ValidateResponse: func(response *llm.ChatResponse) error {
 			_, err := decodeCoverageFixBundleResponse(response)
 			return err
@@ -1303,12 +1328,9 @@ func (s *SupportCoverageDailyAnalyzer) RefineFixBundleWithKnowledge(ctx context.
 				Role:    "user",
 				Content: string(payloadJSON),
 			}},
-			Temperature:      0.1,
-			MaxTokens:        coverageRefineMaxTokens,
-			JSONMode:         true,
-			JSONSchema:       coverageFixBundleDecisionJSONSchema(),
-			JSONSchemaStrict: true,
-			ProviderOptions:  json.RawMessage(coverageStrictSchemaProviderOptions),
+			Temperature: 0.1,
+			MaxTokens:   coverageRefineMaxTokens,
+			JSONSchema:  coverageFixBundleDecisionJSONSchema(),
 		},
 	})
 	if err != nil {
@@ -1520,6 +1542,7 @@ Use segment_id and segment boundary fields only as analysis context.
 First classify whether the conversation contains a genuine customer or prospect need. Set conversation_type=support_query for customer/prospect questions, support issues, account or billing requests, setup/troubleshooting requests, and product-evaluation questions such as pricing, migration, integration, security, or comparisons.
 
 Set is_support_query=false for newsletters, cold outreach, auto-replies, bounces, transactional notifications with no support request, spam/phishing, internal messages, and emails that are not from someone seeking help or product information. Explain the classification briefly in classification_reason.
+` + coverageOutcomeInstruction + `
 
 If is_support_query=false, set has_gap=false, should_run_retrieval=false, recommended_fixes=[], and leave gap details empty.
 
@@ -1528,12 +1551,16 @@ If is_support_query=true, proceed with gap analysis:
 Visitor feedback is a satisfaction signal attached to a specific AI answer. A thumbs-down alone is not proof of missing or incorrect knowledge: distinguish answer quality, retrieval, account context, unavailable actions, policy, and product limitations using the transcript and traces. A thumbs-up is not proof of factual correctness or resolution. Never create or close a gap solely because of a vote.
 
 Decide from the full conversation outcome, not one message. Treat human replies as the best evidence of what was missing. Use live retrieval traces to diagnose what AI actually searched and saw during the conversation.
+An appropriate handoff, required approval, or a request specifically for a human is not itself a gap. Identify the specific mistake or missing capability that a reusable correction would address. Describe the correction consistently across equivalent requests, independent of customer names, dates or ticket numbers.
+For avoidable_reply_id return the exact message id of the latest public teammate reply (sender_type=user) after AI whose work the primary correction could have safely prevented. Require concrete evidence of the missing answer or operation. Return an empty string for uncertainty, acknowledgements, explicit requests for a person, mandatory review, discretionary exceptions, approval or negotiation, or no gap. A single serious error can justify a gap even without a human reply.
 
 Do not create a gap if the AI correctly resolved the issue. Set should_run_retrieval=true only when current docs, website, or customer-facing content search can materially improve the recommendation.
 
 Prefer knowledge/content gaps only when customer-facing knowledge could reasonably fix the issue. Use data/context when the human used customer, account, order, subscription, or similar data. Use action when the human performed an operation the AI could not perform. Use policy when the human applied judgment, approval, exception, or escalation policy.
 
 ` + coverageMissingDataInstruction + `
+
+Use specific categories only when supported by the evidence. For gap_kind=content distinguish an incorrect statement (incorrect_knowledge) from once-valid guidance invalidated by a change (outdated_knowledge). Use conflict if sources disagree and the truth is unclear. For gap_kind=data use incorrect_data only if AI misinterpreted available account data. For gap_kind=action distinguish an existing AI operation that failed (action_failed) from a missing capability (action). Use bug with gap_kind=action only for a confirmed product malfunction requiring a product fix. A complaint, a failed AI call or a linked task alone cannot establish a bug.
 
 Recommend multiple fixes when one surface alone will not reduce repeated human intervention. Limit to 3 fixes. Mark exactly one fix as primary unless two fixes are equally necessary.
 
@@ -1564,6 +1591,7 @@ func coverageConversationAnalysisJSONSchema() map[string]any {
 			"customer_need",
 			"ai_failure",
 			"human_resolution",
+			"avoidable_reply_id",
 			"decision_reason",
 			"search_query",
 			"should_run_retrieval",
@@ -1576,11 +1604,12 @@ func coverageConversationAnalysisJSONSchema() map[string]any {
 			"classification_reason": map[string]any{"type": "string"},
 			"has_gap":               map[string]any{"type": "boolean"},
 			"gap_kind":              map[string]any{"type": "string", "enum": []string{"", "content", "data", "action", "policy"}},
-			"gap_category":          map[string]any{"type": "string", "enum": []string{"", model.SupportCoverageGapCategoryKnowledge, model.SupportCoverageGapCategoryStructure, model.SupportCoverageGapCategoryConflict, model.SupportCoverageGapCategoryContext, model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryWorkflow, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryEvaluation, model.SupportCoverageGapCategoryUnknown}},
+			"gap_category":          map[string]any{"type": "string", "enum": []string{"", model.SupportCoverageGapCategoryKnowledge, model.SupportCoverageGapCategoryIncorrectKnowledge, model.SupportCoverageGapCategoryOutdatedKnowledge, model.SupportCoverageGapCategoryIncorrectData, model.SupportCoverageGapCategoryActionFailed, model.SupportCoverageGapCategoryBug, model.SupportCoverageGapCategoryStructure, model.SupportCoverageGapCategoryConflict, model.SupportCoverageGapCategoryContext, model.SupportCoverageGapCategoryAction, model.SupportCoverageGapCategoryWorkflow, model.SupportCoverageGapCategoryPolicy, model.SupportCoverageGapCategoryEvaluation, model.SupportCoverageGapCategoryUnknown}},
 			"canonical_title":       map[string]any{"type": "string"},
 			"customer_need":         map[string]any{"type": "string"},
 			"ai_failure":            map[string]any{"type": "string"},
 			"human_resolution":      map[string]any{"type": "string"},
+			"avoidable_reply_id":    map[string]any{"type": "string"},
 			"decision_reason":       map[string]any{"type": "string"},
 			"search_query":          map[string]any{"type": "string"},
 			"should_run_retrieval":  map[string]any{"type": "boolean"},
@@ -1615,6 +1644,7 @@ func coverageFixBundleRefinementSystemPrompt() string {
 Use update_article only when a candidate help article is clearly about the same customer need but is missing, outdated, or unclear. Use update_website_page when a website/content page should answer a prospect, sales, pricing, integration, migration, security, comparison, or pre-purchase question. Use create_article or create_website_page when no candidate covers the same topic.
 
 Preserve data, action, policy, workflow, and agent-instruction recommendations from the first-pass analysis if they remain relevant. Mixed cases may produce multiple fixes, capped at 3. Mark exactly one primary fix unless two fixes are equally necessary.
+Use confirmed current behavior when a product fix superseded an earlier workaround. Do not turn temporary incident instructions into standing guidance.
 
 ` + coverageConfidenceInstruction + `
 
@@ -1673,6 +1703,14 @@ func coverageFixBundleDecisionJSONSchema() map[string]any {
 // resolved event starts a new segment — this handles the email reopen edge
 // case where the customer reply is written before the reopened system event.
 func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *CoverageConversationSegment {
+	segments := coverageConversationSegments(messages)
+	if len(segments) == 0 {
+		return nil
+	}
+	return &segments[len(segments)-1]
+}
+
+func coverageConversationSegments(messages []model.SupportMessage) []CoverageConversationSegment {
 	ordered := sortedCoverageMessages(messages)
 	var segments []CoverageConversationSegment
 	var current *CoverageConversationSegment
@@ -1718,18 +1756,10 @@ func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *Co
 	if current != nil && len(current.PublicMessages) > 0 {
 		segments = append(segments, *current)
 	}
-	if len(segments) == 0 {
-		return nil
+	for i := range segments {
+		segments[i].ID = coverageSegmentID(segments[i])
 	}
-	segment := segments[len(segments)-1]
-	if segment.PublicMessageID == nil {
-		segment.PublicMessageID = map[string]bool{}
-		for _, message := range segment.PublicMessages {
-			segment.PublicMessageID[message.ID] = true
-		}
-	}
-	segment.ID = coverageSegmentID(segment)
-	return &segment
+	return segments
 }
 
 func isCoverageResolvedSystemMessage(message model.SupportMessage) bool {

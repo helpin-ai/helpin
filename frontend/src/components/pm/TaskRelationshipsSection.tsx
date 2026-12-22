@@ -6,27 +6,22 @@ import {
   Copy01Icon,
   File01Icon,
   Loading01Icon,
-  MoreHorizontalIcon,
   PlusSignIcon,
   Shield02Icon,
-  Delete01Icon,
   Alert01Icon,
 } from '@/lib/icons';
 
+import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentPreviewDialog } from '@/components/docs/DocumentPreviewDialog';
 import { CreateTaskModal } from '@/components/pm/CreateTaskModal';
 import { QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchInput, quietRelatedItemTitleClassName, quietRelationshipResultRowClassName } from '@/components/design-system/quiet';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { RowActionArea, RowActionMenu } from '@/components/ui/row-actions';
+import { RemoveLinkMenuItem, SidebarLinkedItem } from '@/components/ui/sidebar-linked-item';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
@@ -78,6 +73,7 @@ interface TaskRelationshipsSectionProps {
   onCountChange?: (count: number) => void;
   hideDocs?: boolean;
   flat?: boolean;
+  canEdit?: boolean;
   showExternalBlocker?: boolean;
 }
 
@@ -175,10 +171,12 @@ export function TaskRelationshipsSection({
   onCountChange,
   hideDocs = false,
   flat = false,
+  canEdit = true,
   showExternalBlocker = true,
 }: TaskRelationshipsSectionProps) {
   const workspace = useWorkspaceStore((state) => state.currentWorkspace);
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const location = useLocation();
   const [popoverTab, setPopoverTab] = useState<'tasks' | 'docs'>('tasks');
   const [query, setQuery] = useState('');
@@ -306,7 +304,9 @@ export function TaskRelationshipsSection({
     relationshipId: string,
     otherTaskId: string,
     newType: TaskRelationshipAction,
+    description: string,
   ) => {
+    if (!await confirm({ title: 'Change relationship?', description, confirmText: 'Change' })) return;
     await deleteRelationship.mutateAsync(relationshipId);
     await createRelationship.mutateAsync({
       relationship_type: newType,
@@ -469,187 +469,173 @@ export function TaskRelationshipsSection({
     return null;
   }
 
+  const relationshipError = associationsQuery.error ? (
+    <div className="border-b border-border/40 px-3 py-2.5 text-sm text-destructive">
+      {(associationsQuery.error as Error).message}
+    </div>
+  ) : null;
+
+  const relationshipList = hasRelationshipContent ? (
+    <div className={flat ? 'space-y-0.5' : 'divide-y divide-border/40'}>
+      {visibleRelationships.map((item) => {
+        const meta = getRelationshipMeta(item.link_type);
+        const Icon = meta.icon;
+        const resolved = item.link_type === 'blocks' && !item.is_active;
+        const relatedTask = item.task;
+        if (!relatedTask) {
+          return null;
+        }
+        const currentType = item.link_type === 'related_by' ? 'relates_to' : item.link_type;
+        return (
+          <RowActionArea
+            key={item.relationship_id}
+            data-testid="related-task-row"
+            className={cn(
+              'rounded-md text-[12.5px] transition-colors hover:bg-quiet-hover has-[:focus-visible]:bg-quiet-hover',
+              resolved && 'opacity-50',
+            )}
+            contentClassName="gap-2 px-1 py-1.5"
+            actions={canEdit && (
+              <RowActionMenu label={`Change relationship: ${meta.label}`}>
+                <DropdownMenuLabel className="text-xs">Update Relationship Type</DropdownMenuLabel>
+                {UPDATE_TYPE_OPTIONS.map((opt) => {
+                  const OptIcon = opt.icon;
+                  return (
+                    <DropdownMenuItem
+                      key={opt.value}
+                      disabled={busy || opt.value === currentType}
+                      onSelect={() => handleUpdateRelationshipType(
+                        item.relationship_id, relatedTask.object_id, opt.value,
+                        `Change the relationship with “${relatedTask.title}” from “${meta.label}” to “${opt.label}”?`,
+                      )}
+                    >
+                      <OptIcon className="size-3.5" />
+                      {opt.label}
+                    </DropdownMenuItem>
+                  );
+                })}
+                <RemoveLinkMenuItem
+                  label="Remove relationship"
+                  description={`Unlink “${relatedTask.title}” from this task? Both tasks will stay in Helpin.`}
+                  onRemove={() => deleteRelationship.mutate(item.relationship_id)}
+                />
+              </RowActionMenu>
+            )}
+          >
+            {workspace?.slug ? (
+              <button
+                type="button"
+                data-testid="related-task-link"
+                onClick={() =>
+                  openTaskRoute(
+                    navigate as never,
+                    location as never,
+                    workspace.slug,
+                    relatedTask.object_id,
+                  )
+                }
+                className="flex min-w-0 flex-1 items-baseline gap-2 text-left"
+              >
+                {(relatedTask.task_key || relatedTask.display_id) ? (
+                  <span data-testid="related-task-id" className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {relatedTask.task_key ?? relatedTask.display_id}
+                  </span>
+                ) : null}
+                <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>
+                  {relatedTask.title}
+                </span>
+              </button>
+            ) : (
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                {(relatedTask.task_key || relatedTask.display_id) ? (
+                  <span data-testid="related-task-id" className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {relatedTask.task_key ?? relatedTask.display_id}
+                  </span>
+                ) : null}
+                <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>
+                  {relatedTask.title}
+                </span>
+              </span>
+            )}
+            <span className="shrink-0" role="img" aria-label={meta.label} title={meta.label}>
+              <Icon className={cn('size-3.5', meta.color)} />
+            </span>
+          </RowActionArea>
+        );
+      })}
+
+      {hiddenRelationshipCount > 0 ? (
+        <button
+          type="button"
+          className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+          onClick={() => setRelationshipsExpanded((current) => !current)}
+        >
+          <ArrowRight01Icon className={cn('h-3 w-3 transition-transform', relationshipsExpanded && 'rotate-90')} />
+          {relationshipsExpanded ? 'Show less' : `Show ${hiddenRelationshipCount} more`}
+        </button>
+      ) : null}
+
+      {/* Linked docs */}
+      {!hideDocs && linkedDocs.map((doc) => (
+        <SidebarLinkedItem
+          key={`doc-${doc.object_id}-${doc.association_id ?? 'f'}`}
+          parent="task"
+          kind="document"
+          name={doc.title}
+          onOpen={() => setPreviewDocId(doc.object_id)}
+          onUnlink={canEdit && doc.association_id ? () => deleteDocAssociation.mutate(doc.association_id!) : undefined}
+        >
+          <File01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>{doc.title}</span>
+        </SidebarLinkedItem>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <section id="task-relationships-section" className={className}>
       <div className={cn(!flat && 'rounded-lg border border-border/60 bg-card')}>
-        <div className={cn('flex items-center justify-between', !flat && 'border-b border-border/40 px-3 py-2')}>
-          <div className="flex items-center gap-1.5">
-            {!flat && <ArrowLeftRightIcon className="h-3.5 w-3.5 text-muted-foreground" />}
-            <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
-              {flat ? 'Tasks' : 'Task Relationships'}
-            </span>
-            {relationshipContentCount > 0 ? (
-              <span className="text-xs font-normal text-muted-foreground">
-                ({relationshipContentCount})
+        {flat ? (
+          <CollapsibleSection
+            title="Related tasks"
+            count={relationshipContentCount}
+            autoOpenWhenPopulated
+            persistKey="task-details.relationships"
+            addLabel="Add task relationship"
+            emptyAddLabel="Link a task"
+            onAdd={() => onComposerOpenChange(true)}
+            beforeAdd={busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+          >
+            {relationshipList}
+          </CollapsibleSection>
+        ) : (
+          <div className="flex items-center justify-between border-b border-border/40 px-3 py-2">
+            <div className="flex items-center gap-1.5">
+              <ArrowLeftRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="text-[12.5px] font-semibold text-foreground/70 uppercase tracking-wide">
+                Task Relationships
               </span>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            {busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
-            <button
-              type="button"
-              className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              onClick={() => onComposerOpenChange(true)}
-              aria-label="Add task relationship"
-            >
-              <span className="text-sm leading-none">+</span>
-            </button>
-          </div>
-        </div>
-
-        {associationsQuery.error ? (
-          <div className="border-b border-border/40 px-3 py-2.5 text-sm text-destructive">
-            {(associationsQuery.error as Error).message}
-          </div>
-        ) : null}
-
-        {relationshipContentCount > 0 ? (
-          <div className={flat ? 'mt-1 space-y-0.5' : 'divide-y divide-border/40'}>
-        {visibleRelationships.map((item) => {
-          const meta = getRelationshipMeta(item.link_type);
-          const Icon = meta.icon;
-          const resolved = item.link_type === 'blocks' && !item.is_active;
-          const relatedTask = item.task;
-          if (!relatedTask) {
-            return null;
-          }
-          return (
-            <div
-              key={item.relationship_id}
-              data-testid="related-task-row"
-              className={cn(
-                'flex items-center gap-2 px-1 py-1 text-[12.5px]',
-                resolved && 'opacity-50',
-              )}
-            >
-              {workspace?.slug ? (
-                <button
-                  type="button"
-                  data-testid="related-task-link"
-                  onClick={() =>
-                    openTaskRoute(
-                      navigate as never,
-                      location as never,
-                      workspace.slug,
-                      relatedTask.object_id,
-                    )
-                  }
-                  className="flex min-w-0 flex-1 items-baseline gap-2 text-left"
-                >
-                  {(relatedTask.task_key || relatedTask.display_id) ? (
-                    <span data-testid="related-task-id" className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                      {relatedTask.task_key ?? relatedTask.display_id}
-                    </span>
-                  ) : null}
-                  <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>
-                    {relatedTask.title}
-                  </span>
-                </button>
-              ) : (
-                <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                  {(relatedTask.task_key || relatedTask.display_id) ? (
-                    <span data-testid="related-task-id" className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                      {relatedTask.task_key ?? relatedTask.display_id}
-                    </span>
-                  ) : null}
-                  <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>
-                    {relatedTask.title}
-                  </span>
+              {relationshipContentCount > 0 ? (
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({relationshipContentCount})
                 </span>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded"
-                    aria-label={`Change relationship: ${meta.label}`}
-                    title={`${meta.label} — change relationship`}
-                  >
-                    <Icon className={cn('h-3.5 w-3.5', meta.color)} />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel className="text-xs">Update Relationship Type</DropdownMenuLabel>
-                  {UPDATE_TYPE_OPTIONS.map((opt) => {
-                    const OptIcon = opt.icon;
-                    return (
-                      <DropdownMenuItem
-                        key={opt.value}
-                        onClick={() => handleUpdateRelationshipType(item.relationship_id, relatedTask.object_id, opt.value)}
-                      >
-                        <OptIcon className="mr-2 h-3.5 w-3.5" />
-                        {opt.label}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={() => deleteRelationship.mutate(item.relationship_id)}
-                  >
-                    <Delete01Icon className="mr-2 h-3.5 w-3.5" />
-                    Remove relationship
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              ) : null}
             </div>
-          );
-        })}
-
-        {hiddenRelationshipCount > 0 ? (
-          <button
-            type="button"
-            className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-            onClick={() => setRelationshipsExpanded((current) => !current)}
-          >
-            <ArrowRight01Icon className={cn('h-3 w-3 transition-transform', relationshipsExpanded && 'rotate-90')} />
-            {relationshipsExpanded ? 'Show less' : `Show ${hiddenRelationshipCount} more`}
-          </button>
-        ) : null}
-
-        {/* Linked docs */}
-        {!hideDocs && linkedDocs.map((doc) => (
-          <div
-            key={`doc-${doc.object_id}-${doc.association_id ?? 'f'}`}
-            className="group flex items-center gap-1.5 px-3 py-2 transition-colors hover:bg-muted/30"
-          >
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              onClick={() => setPreviewDocId(doc.object_id)}
-            >
-              <File01Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Doc</span>
-              <span className={cn('min-w-0 flex-1 truncate', quietRelatedItemTitleClassName)}>{doc.title}</span>
-            </button>
-            {doc.association_id ? (
-              <div className="ml-auto flex shrink-0 items-center">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="h-6 w-6 shrink-0 rounded-md flex items-center justify-center opacity-0 transition-opacity hover:bg-accent group-hover:opacity-100"
-                    >
-                      <MoreHorizontalIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => deleteDocAssociation.mutate(doc.association_id!)}
-                    >
-                      <Delete01Icon className="mr-2 h-3.5 w-3.5" />
-                      Remove link
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            ) : null}
+            <div className="flex items-center gap-1">
+              {busy ? <Loading01Icon className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+              <button
+                type="button"
+                className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => onComposerOpenChange(true)}
+                aria-label="Add task relationship"
+              >
+                <span className="text-sm leading-none">+</span>
+              </button>
+            </div>
           </div>
-        ))}
-          </div>
-        ) : null}
-
+        )}
+        {relationshipError}
+        {!flat && relationshipList}
       </div>
 
       <Dialog open={composerOpen} onOpenChange={onComposerOpenChange}>

@@ -968,6 +968,70 @@ describe('explicit turn delivery in the rendered dock', () => {
 });
 
 describe('Timeline view', () => {
+  it.each(['timeline', 'detailed'] as const)('shows failed work and a successful correction in %s view', (transcriptView) => {
+    useDockStore.setState({ transcriptView });
+    const failed = toolTurn('rejected', 'create_task', 100, 'failed', '{"team_id":"a","name":"Export","sprint_id":"none"}');
+    const render = (steps: CodingSessionLiveTurnSegment[]) => act(() => root.render(<DockTranscript
+      stream={streamWithMessages([
+        userMessage('request', 'Create a task.', 1),
+        { ...assistantMessage('progress', '', 2), message_type: 'assistant_progress', turn_segments: steps },
+        { ...assistantMessage('answer', 'Result.', 3), message_type: 'assistant_final' },
+      ])} active={false} compactAssistantProgress />));
+    render([failed, toolTurn('read', 'list_tasks', 10)]);
+    expect(container.textContent).toContain('Some steps failed');
+    expect(container.textContent).not.toContain('Work completed');
+    render([failed, toolTurn('different', 'create_task', 10, 'completed', '{"team_id":"a","name":"Publish"}')]);
+    expect(container.textContent).toContain('Some steps failed');
+    render([failed, toolTurn('corrected', 'mcp__helpin__create_task', 10, 'completed', '{"team_id":"a","name":"Export"}')]);
+    expect(container.textContent).not.toContain('Some steps failed');
+  });
+
+  it.each(['timeline', 'detailed'] as const)('uses the blocked finish only on its own answer in %s view', (transcriptView) => {
+    useDockStore.setState({ transcriptView });
+    const finish = toolTurn('finish', 'finish_turn', 1, 'completed', '{"outcome":"blocked"}');
+    act(() => root.render(<DockTranscript stream={streamWithMessages([
+      userMessage('request', 'Create a task.', 1),
+      { ...assistantMessage('progress', '', 2), message_type: 'assistant_progress', turn_segments: [toolTurn('list', 'list_teams', 10), finish] },
+      { ...assistantMessage('answer', 'Unavailable.', 3), message_type: 'assistant_final' },
+      userMessage('retry', 'Try again.', 4),
+      { ...assistantMessage('retried', '', 5), message_type: 'assistant_progress', turn_segments: [toolTurn('create', 'create_task', 10)] },
+      { ...assistantMessage('saved', 'Saved.', 6), message_type: 'assistant_final' },
+    ])} active={false} compactAssistantProgress />));
+    expect(container.textContent?.match(/Couldn’t finish/g)).toHaveLength(1);
+    expect(container.textContent).toMatch(/Couldn’t finish.*Unavailable.*Try again.*Saved/);
+    expect(container.textContent).not.toContain('finish_turn');
+  });
+
+  it('keeps the previous failure visible at the next run boundary', () => {
+    useDockStore.setState({ transcriptView: 'timeline' });
+    const retry = { ...userMessage('retry', 'Try again', 2), message_type: 'prompt', previous_run_failed: true };
+    act(() => root.render(<DockTranscript stream={streamWithMessages([
+      userMessage('original', 'Create a task', 1), retry,
+      { ...assistantMessage('answer', 'Saved', 3), message_type: 'assistant_final' },
+    ])} active={false} compactAssistantProgress />));
+    expect(container.textContent).toMatch(/Create a task.*Previous attempt failed.*Try again.*Saved/);
+  });
+
+  it.each([
+    ['blocked', 'Couldn’t finish'],
+    ['steps_failed', 'Some steps failed'],
+    ['completed', 'Work completed'],
+  ] as const)('uses the saved %s outcome even after the chat resumes', (outcome, label) => {
+    useDockStore.setState({ transcriptView: 'timeline' });
+    const summary = { ...assistantMessage('work:previous', '', 2), message_type: 'status',
+      dock_work_summary: { message_id: 'previous', duration_ms: 3000, activity_count: 2, outcome } };
+    act(() => root.render(<DockTranscript stream={streamWithMessages([
+      userMessage('old', 'Create a task.', 1), summary,
+      { ...assistantMessage('previous', 'Result.', 3), message_type: 'assistant_final' },
+      userMessage('new', 'Show my tasks.', 4),
+    ])} active workspaceId="ws-1" chatId="chat-1" compactAssistantProgress runStatus="running" />));
+    const disclosure = container.querySelector('[data-dock-work-disclosure] button');
+    expect(disclosure?.textContent).toContain(label);
+    if (outcome !== 'completed') expect(disclosure?.textContent).not.toContain('Work completed');
+    expect(disclosure?.getAttribute('aria-expanded')).toBe('false');
+    expect(mocks.getMessageWorkDetail).not.toHaveBeenCalled();
+  });
+
   it('keeps repeated approvals inside one stable activity until the final response and next user turn', () => {
     useDockStore.setState({ transcriptView: 'timeline' });
     const messages = [userMessage('request', 'Check the official data.', 1),

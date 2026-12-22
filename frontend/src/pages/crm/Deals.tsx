@@ -236,12 +236,7 @@ export function DealsPage() {
         )}
 
         {/* Search */}
-        <QuietSearchInput
-          containerClassName="w-full sm:w-64"
-          placeholder="Search deals..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <QuietSearchInput toolbar placeholder="Search deals" value={search} onValueChange={setSearch} />
 
         <DealsFilterBar fields={filterFields} value={filterGroup} onChange={setFilterGroup} />
         <div className="ml-auto flex items-center gap-1">

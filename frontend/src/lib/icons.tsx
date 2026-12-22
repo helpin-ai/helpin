@@ -60,6 +60,8 @@ import {
   TextIcon as _TextIcon,
   ArrowMoveUpRightIcon as _ArrowMoveUpRightIcon,
   BubbleChatIcon as _BubbleChatIcon,
+  HourglassIcon as _HourglassIcon,
+  TaskAdd01Icon as _TaskAdd01Icon,
   Clock01Icon as _Clock01Icon,
   Clock02Icon as _Clock02Icon,
   CodeIcon as _CodeIcon,
@@ -110,6 +112,7 @@ import {
   InboxIcon as _InboxIcon,
   InformationCircleIcon as _InformationCircleIcon,
   KanbanIcon as _KanbanIcon,
+  KeyboardIcon as _KeyboardIcon,
   Key01Icon as _Key01Icon,
   LanguageCircleIcon as _LanguageCircleIcon,
   LaptopIcon as _LaptopIcon,
@@ -364,6 +367,8 @@ export const SlackIcon: IconComponent = ({ className, style }) => (
 export const TelegramIcon: IconComponent = ({ className, style }) => (
   <img src={telegramMark} alt="" width={16} height={16} className={className} style={style} />
 );
+export const HourglassIcon = /* @__PURE__ */ hi(_HourglassIcon);
+export const TaskAdd01Icon = /* @__PURE__ */ hi(_TaskAdd01Icon);
 export const Clock01Icon = /* @__PURE__ */ hi(_Clock01Icon);
 export const Clock02Icon = /* @__PURE__ */ hi(_Clock02Icon);
 export const CodeIcon = /* @__PURE__ */ hi(_CodeIcon);
@@ -402,6 +407,7 @@ export const Image01Icon = /* @__PURE__ */ hi(_Image01Icon);
 export const InboxIcon = /* @__PURE__ */ hi(_InboxIcon);
 export const InformationCircleIcon = /* @__PURE__ */ hi(_InformationCircleIcon);
 export const KanbanIcon = /* @__PURE__ */ hi(_KanbanIcon);
+export const KeyboardIcon = /* @__PURE__ */ hi(_KeyboardIcon);
 export const Key01Icon = /* @__PURE__ */ hi(_Key01Icon);
 export const LayoutGridIcon = /* @__PURE__ */ hi(_LayoutGridIcon);
 export const LayoutTable01Icon = /* @__PURE__ */ hi(_LayoutTable01Icon);

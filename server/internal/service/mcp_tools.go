@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/commandtools"
 	"github.com/helpin-ai/helpin/server/internal/iconcatalog"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
@@ -832,6 +833,7 @@ func (s *MCPService) executeSpecialMCPTool(
 	case "list_support_conversations":
 		var input struct {
 			View            string   `json:"view"`
+			Filter          string   `json:"filter"`
 			AssignedTo      string   `json:"assigned_to"`
 			Priority        string   `json:"priority"`
 			TagIDs          []string `json:"tag_ids"`
@@ -849,8 +851,11 @@ func (s *MCPService) executeSpecialMCPTool(
 		if input.Offset < 0 {
 			return nil, fmt.Errorf("offset must be zero or greater")
 		}
+		if !commandtools.ValidSupportQueueFilter(input.Filter) {
+			return nil, fmt.Errorf("%w: filter must be inbox, waiting or snoozed", ErrMCPInvalidArguments)
+		}
 		params := SupportConversationListParams{
-			WorkspaceID: principal.WorkspaceID, Status: input.Status, Search: input.Search,
+			WorkspaceID: principal.WorkspaceID, Filter: input.Filter, Status: input.Status, Search: input.Search,
 			Priority: input.Priority, TagIDs: input.TagIDs,
 			NeedsHumanReply: input.NeedsHumanReply,
 			Pagination:      model.PMPagination{Page: 1, PerPage: input.Limit, Offset: &input.Offset},
@@ -896,6 +901,7 @@ func (s *MCPService) executeSpecialMCPTool(
 					"mailbox_id": item.MailboxID, "mailbox_name": item.MailboxName,
 					"assigned_user_id": item.AssignedUserID, "assigned_agent_id": item.AssignedAgentID,
 					"priority": item.Priority, "needs_human_reply": item.NeedsHumanReply,
+					"waiting_since": item.WaitingSince, "snoozed_until": item.SnoozedUntil,
 					"list_last_activity_at": item.ListLastActivityAt,
 				})
 			}

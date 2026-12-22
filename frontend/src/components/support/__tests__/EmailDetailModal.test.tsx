@@ -136,7 +136,25 @@ describe('EmailDetailModal', () => {
     rendered.cleanup()
   })
 
-  it('shows image attachments as thumbnails with preview navigation in full email dialog', () => {
+  it('retains the complete sent email when the thread has its own HTML', () => {
+    const rendered = renderModal({
+      id: 'log-outbound',
+      message_id: baseMessage.id,
+      direction: 'outbound',
+      subject: 'Reply',
+      from_email: 'support@example.com',
+      to_email: 'alex@example.com',
+      html_body: '<p>Reply with the sent footer</p>',
+      status: 'sent',
+      created_at: baseMessage.created_at,
+    }, { html_body: '<p>Thread copy</p>' })
+
+    expect(rendered.container.textContent).toContain('Reply with the sent footer')
+    expect(rendered.container.textContent).not.toContain('Thread copy')
+    rendered.cleanup()
+  })
+
+  it('shows inbound images inline and as thumbnails with preview navigation', () => {
     const rendered = renderModal(
       {
         id: 'log-attachments',
@@ -146,11 +164,12 @@ describe('EmailDetailModal', () => {
         from_email: 'Taylor <taylor@example.com>',
         to_email: 'Support <support@example.com>',
         stripped_text: 'See attached images.',
-        html_body: '<p>See attached images.</p>',
+        html_body: '<p>See attached images.</p><img alt="Screenshot">',
         status: 'sent',
         created_at: '2026-06-02T10:14:00.000Z',
       },
       {
+        html_body: '<p>See attached images.</p><img alt="Screenshot" src="https://cdn.example.com/screen-one.png">',
         attachments: [
           {
             id: 'img-1',
@@ -180,6 +199,7 @@ describe('EmailDetailModal', () => {
       },
     )
 
+    expect(rendered.container.querySelector('img[alt="Screenshot"]')?.getAttribute('src')).toBe('https://cdn.example.com/screen-one.png')
     const firstThumb = rendered.container.querySelector('img[alt="screen-one.png"]') as HTMLImageElement | null
     expect(firstThumb?.className).toContain('h-full')
     expect(firstThumb?.closest('button')?.className).toContain('h-20')

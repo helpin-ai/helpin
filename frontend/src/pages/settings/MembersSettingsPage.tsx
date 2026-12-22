@@ -17,6 +17,7 @@ function MembersSettingsContent({ workspaceId, organizationId, settings, permiss
       workspaceId={workspaceId}
       organizationId={organizationId}
       editable={permissions.canManageMembers}
+      canEditTasks={permissions.canEdit && permissions.canAccessModule('pm')}
       canManageTeams={permissions.canManageTeams}
       canManageModuleAccess={permissions.canManageModuleAccess}
       teams={settings.teams}

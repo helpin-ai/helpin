@@ -425,7 +425,7 @@ URL-encoded JSON value.
 | Tool | Mode | What it does | Helpin check |
 | --- | --- | --- | --- |
 | `get_support_setup` | Read | Inspects current support setup, browser handoffs, and verification instructions without changing settings | `PermSupportAdmin` + Support module + `helpin.support.read` |
-| `list_support_conversations` | Read | Filters accessible conversations by `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), status, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
+| `list_support_conversations` | Read | Filters accessible conversations by queue (`filter`), `assigned_to` (`me`, `unassigned`, or a `user_id` from `list_workspace_members`), `status`, text, `priority` (low, medium, high, urgent), any of the `tag_ids` from `list_support_tags`, `needs_human_reply` (true or false), and optional `inbox_id` from `list_support_inboxes` (use `shared` for the shared inbox). Set `view=summary` for compact triage rows. The default is `full`. | `PermSupportRead` + Support module |
 | `get_support_conversation` | Read | Loads one conversation inside the connected workspace | `PermSupportRead` + Support module |
 | `list_conversation_messages` | Read | Lists public conversation messages; internal notes are excluded | `PermSupportRead` + Support module |
 | `list_support_conversation_notes` | Read (`helpin.support.write`) | Lists internal teammate notes on an accessible conversation; requires `helpin.support.write` so default `helpin.support.read` connections never see private notes | `PermSupportRead` + Support module + `helpin.support.write` |
@@ -440,6 +440,20 @@ URL-encoded JSON value.
 | `unlink_support_conversation_task` | Write | Unlinks a specific task (by UUID or key like `HEL-12`) or clears the primary linked task on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
 | `unlink_support_conversation_contact` | Write | Clears the linked CRM contact on a conversation | `PermSupportEdit` + Support module + `helpin.support.write` |
 | `ensure_support_tag` | Write | Returns an existing workspace support tag (case-insensitive) or creates it idempotently | `PermSupportEdit` + Support module + `helpin.support.write` |
+
+#### List a Support queue
+
+In `list_support_conversations`, use `filter=inbox` for open conversations in the human queue, `filter=waiting` for both waiting reasons, or `filter=snoozed` for conversations that have been snoozed. Omit `filter` for all accessible unsnoozed conversations. Add `inbox_id` to limit any queue to a mailbox.
+
+For example, to find snoozed conversations waiting on the team, pass these arguments.
+
+```json
+{"filter":"snoozed","status":"waiting_on_team","view":"summary"}
+```
+
+Summary rows include `waiting_since` and `snoozed_until` as timestamps or `null`. Both can be set on the same conversation. Waiting lists customer waits first, then team waits, with the longest waits first within each group. The legacy `status=waiting` still means `waiting_on_customer`.
+
+With write access, use `set_support_conversation_status` or `batch_update_support_conversations` to set `waiting_on_customer` or `waiting_on_team`. Set `open` to stop waiting on a conversation. Use `unsnooze_support_conversation` to wake it.
 
 #### Workspace onboarding with browser handoffs
 
@@ -573,9 +587,24 @@ Not exposed: CRM enrichment and deleting records.
 | --- | --- | --- | --- |
 | `get_help_center_article` | Read | Live state, live slug, unpublished changes, social preview metadata, and reader feedback (helpful, not helpful, views) | `PermDocsRead` + Docs module |
 | `update_help_center_article_metadata` | Publish | Sets social preview title, description, HTTPS image, and alt text; omitted fields are kept and `null` clears | `helpin.docs.publish` + `PermDocsEdit` |
-| `list_help_center_redirects` | Read | Lists redirects with search and pagination | `PermDocsAdmin` |
+| `list_help_center_redirects` | Read | Lists redirects with old path search, creation source filtering, and pagination | `PermDocsAdmin` |
 | `create_help_center_redirect` | Publish | Redirects an old public path to a collection or article after merges or archives | `helpin.docs.publish` + `PermDocsAdmin` |
+| `update_help_center_redirect` | Publish | Changes an old path or destination by `redirect_id` | `helpin.docs.publish` + `PermDocsAdmin` |
+| `list_help_center_redirect_targets` | Read | Finds public articles and collections by title, space, path or public ID | `PermDocsAdmin` |
+| `preview_help_center_redirect_import` | Read | Checks a CSV and returns a review token, candidate pages and row errors | `PermDocsAdmin` |
+| `apply_help_center_redirect_import` | Publish | Backs up and applies the reviewed rows in one transaction | `helpin.docs.publish` + `PermDocsAdmin` |
+| `list_help_center_redirect_imports` | Read | Lists workspace imports and restore dates | `PermDocsAdmin` |
+| `get_help_center_redirect_backup` | Read | Shows the before and after rules and restore conflicts for an `import_id` | `PermDocsAdmin` |
+| `restore_help_center_redirect_import` | Publish | Restores updated rules and removes new rules from an import | `helpin.docs.publish` + `PermDocsAdmin` |
 | `update_help_center_collection_slug` | Publish | Changes a collection's public slug, including slugs that carry section numbers. Redirects the old collection path and each published article path, refreshes the default-locale slug, and clears the public cache | `helpin.docs.publish` + `PermDocsAdmin` + Docs space access |
+
+Use `target_article_public_id`, `target_collection_public_id` or `target_path` to select one published destination. The path may include the locale. The older `target_collection_slug` with optional `target_article_slug` must resolve to one published page. Use `status` with `published` or `missing` to check existing rules.
+
+Preview a UTF-8 `csv` string with header `source_path,target_path`. Inspect the row numbers, live pages, existing rules and ambiguous matches. Preview, history and backup accept `page` and `per_page`. Apply takes the identical `csv`, the preview `token`, an optional `filename` and optional `selected_rows` using one-based data row numbers. Omitting `selected_rows` includes the full file. Resolve or exclude blocked rows first. Rejecting a stale preview or a conflicting restore leaves every rule untouched. See the [CLI examples](community/cli.md#review-a-csv-and-restore-an-import).
+
+Use `source` to filter redirects before pagination. New CSV rules have type `imported` and source `csv`. Use `imported` for all imports, or a provider such as `helpscout` for imports from that provider. Automatic redirects use `auto_article_move`, `auto_collection_rename`, or `slug_change`.
+
+Explicit redirects keep the `manual` rule type. Their `source_system` records the creation channel as `manual`, `mcp`, `cli`, or `api`. Use `source: "legacy"` for older manual rules with no recorded channel. Editing a destination preserves the original source. Helpin recognizes CLI requests by their client identifier, so treat the label as context for troubleshooting. Check the audit log for the acting account.
 
 ## 8. Tool-call execution flow
 

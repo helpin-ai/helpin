@@ -83,7 +83,7 @@ export type CheckResult = {
     scope: string
   }[]
   proposal?: { action: string; change: string; basis: string; test: string; unknowns: string }
-  baseline?: { match_id: string; confidence: number }
+  baseline?: { match_id: string; confidence: number; decided?: boolean }
   usage?: {
     operation: string
     model: string
@@ -107,7 +107,14 @@ export type ReplayMapping = {
 }
 
 export type ReplaySnapshot = {
+  retained_usage?: {
+    checks: number
+    charged_microusd: number
+    unsettled: number
+    from: string
+  }
   policy: string
+  report_version?: string
   revision: string
   captured_at: string
   baseline: {
@@ -129,6 +136,9 @@ export type ReplaySnapshot = {
       stale: number
       eligible: number
       retried: number
+      waiting?: number
+      needs_review?: number
+      in_progress?: number
       oldest?: string
     }
   }

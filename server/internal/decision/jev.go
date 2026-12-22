@@ -15,12 +15,15 @@ import (
 	"time"
 )
 
-// Model pins the evaluated TypeSafe model rather than a moving alias.
-const Model = "jev-1.13.0"
+const (
+	endpoint = "https://api.typesafe.ai/v1/systemone"
+	jev116   = "jev-1.16.0"
 
-// CoverageModel is isolated from routing, tagging and other decisions.
-const CoverageModel = "jev-1.14.0"
-const endpoint = "https://api.typesafe.ai/v1/systemone"
+	// Model pins the default TypeSafe model for Helpin decisions.
+	Model = jev116
+	// CoverageModel can be rolled back independently of routing and tagging.
+	CoverageModel = jev116
+)
 
 // Question defines dynamic choices. IDs are mapped to opaque provider names.
 type Question struct {
@@ -75,8 +78,8 @@ func (c *Jev) DecideManyVersion(ctx context.Context, version, state string, ques
 		return nil, errors.New("unsupported decision version")
 	}
 	start := time.Now()
-	if len(state) == 0 || len(state) > 16000 || len(questions) == 0 || len(questions) > 64 {
-		return nil, errors.New("decision input limits exceeded")
+	if err := ValidateInput(state, questions, MaxQuestionTokens); err != nil {
+		return nil, err
 	}
 	type wireQuestion struct {
 		Type         string            `json:"type"`
@@ -86,9 +89,6 @@ func (c *Jev) DecideManyVersion(ctx context.Context, version, state string, ques
 	wire := map[string]wireQuestion{}
 	mappings := map[string]map[string]string{}
 	for name, q := range questions {
-		if len(q.Choices) < 2 || len(q.Choices) > 255 || strings.TrimSpace(q.Instructions) == "" {
-			return nil, errors.New("invalid decision question")
-		}
 		ids := make([]string, 0, len(q.Choices))
 		for id := range q.Choices {
 			ids = append(ids, id)
@@ -97,9 +97,6 @@ func (c *Jev) DecideManyVersion(ctx context.Context, version, state string, ques
 		criteria := map[string]string{}
 		mapping := map[string]string{}
 		for i, id := range ids {
-			if id == "" || strings.TrimSpace(q.Choices[id]) == "" {
-				return nil, errors.New("invalid decision choice")
-			}
 			alias := fmt.Sprintf("option_%03d", i)
 			criteria[alias] = q.Choices[id]
 			mapping[alias] = id
@@ -115,7 +112,8 @@ func (c *Jev) DecideManyVersion(ctx context.Context, version, state string, ques
 	if err != nil {
 		return nil, errors.New("encode decision request")
 	}
-	if len(payload) > 128000 {
+	// Bound the serialized body separately, allowing for JSON escaping.
+	if len(payload) > 512<<10 {
 		return nil, errors.New("decision payload too large")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, c.timeout)

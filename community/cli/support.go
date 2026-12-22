@@ -99,12 +99,19 @@ func (api publicAPI) resolve(path, key, value string) (string, error) {
 }
 
 const replyQueueExample = "Conversations needing a reply:\n  helpin support conversations list --needs-human-reply --json"
+const supportListExamples = replyQueueExample + `
+
+Waiting on customers or teammates
+  helpin support conversations list --filter waiting
+
+Snoozed conversations waiting on the team
+  helpin support conversations list --filter snoozed --status waiting_on_team --json`
 
 func (a *app) support(args []string) error {
 	const usage = "Usage: helpin support conversations list [options] | tasks <conversation-id> [options]"
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" ||
 		(len(args) == 2 && args[0] == "conversations" && (args[1] == "--help" || args[1] == "-h")) {
-		fmt.Fprintln(a.out, usage+"\n\n"+replyQueueExample)
+		fmt.Fprintln(a.out, usage+"\n\n"+supportListExamples)
 		return nil
 	}
 	if len(args) >= 2 && args[0] == "conversations" && args[1] == "tasks" {
@@ -116,18 +123,19 @@ func (a *app) support(args []string) error {
 	fs := flag.NewFlagSet("support conversations list", flag.ContinueOnError)
 	fs.SetOutput(a.out)
 	fs.Usage = func() {
-		fmt.Fprintln(a.out, "Usage: helpin support conversations list [options]\n\n"+replyQueueExample+"\n\nSet HELPIN_API_TOKEN to a workspace-scoped public API bearer token. HELPIN_API_BASE_URL overrides the hosted /public/v1 endpoint.")
+		fmt.Fprintln(a.out, "Usage: helpin support conversations list [options]\n\n"+supportListExamples+"\n\nSet HELPIN_API_TOKEN to a workspace-scoped public API bearer token. HELPIN_API_BASE_URL overrides the hosted /public/v1 endpoint.")
 		fs.PrintDefaults()
 	}
-	inbox := fs.String("inbox", "", "Inbox name")
-	inboxID := fs.String("inbox-id", "", "Inbox ID or shared")
+	filter := fs.String("filter", "", "Queue to list (inbox, waiting, or snoozed). Omit for all accessible unsnoozed conversations")
+	inbox := fs.String("inbox", "", "Mailbox name")
+	inboxID := fs.String("inbox-id", "", "Mailbox ID or shared")
 	owner := fs.String("assignee", "", "Member display name, me, or unassigned")
 	ownerID := fs.String("assignee-id", "", "Member user ID")
 	var tags, tagIDs listNames
 	fs.Var(&tags, "tag", "Tag name (repeatable)")
 	fs.Var(&tagIDs, "tag-id", "Tag ID (repeatable)")
 	priority := fs.String("priority", "", "low, medium, high, or urgent")
-	status := fs.String("status", "", "Conversation status")
+	status := fs.String("status", "", "One status (open, waiting_on_customer, waiting_on_team, resolved, or spam). Use --filter waiting for both waiting reasons")
 	search := fs.String("search", "", "Conversation search text")
 	reply := fs.Bool("needs-human-reply", false, "Only conversations waiting for a human reply (use =false for the opposite)")
 	view := fs.String("view", "summary", "summary or full")
@@ -142,6 +150,11 @@ func (a *app) support(args []string) error {
 	}
 	if fs.NArg() != 0 || *limit < 1 || *limit > 100 || *offset < 0 || (*view != "summary" && *view != "full") {
 		return errors.New("invalid list options; see --help")
+	}
+	switch *filter {
+	case "", "inbox", "waiting", "snoozed":
+	default:
+		return errors.New("--filter must be inbox, waiting or snoozed")
 	}
 	if (*inbox != "" && *inboxID != "") || (*owner != "" && *ownerID != "") {
 		return errors.New("specify either a name or its ID")
@@ -165,7 +178,10 @@ func (a *app) support(args []string) error {
 		}
 	}
 	q := url.Values{"view": {*view}, "limit": {strconv.Itoa(*limit)}, "offset": {strconv.Itoa(*offset)}}
-	for k, v := range map[string]string{"inbox_id": *inboxID, "assigned_to": *ownerID, "priority": *priority, "status": *status, "search": *search} {
+	for k, v := range map[string]string{
+		"filter": *filter, "inbox_id": *inboxID, "assigned_to": *ownerID,
+		"priority": *priority, "status": *status, "search": *search,
+	} {
 		if v != "" {
 			q.Set(k, v)
 		}
@@ -200,7 +216,9 @@ func printSupportTable(out io.Writer, raw json.RawMessage) error {
 		Data struct {
 			Items []struct {
 				ID, Subject, Priority, Status string
-				NeedsReply                    bool `json:"needs_human_reply"`
+				NeedsReply                    bool   `json:"needs_human_reply"`
+				WaitingSince                  string `json:"waiting_since"`
+				SnoozedUntil                  string `json:"snoozed_until"`
 			}
 			Total int
 			Next  *int `json:"next_offset"`
@@ -210,10 +228,30 @@ func printSupportTable(out io.Writer, raw json.RawMessage) error {
 		return err
 	}
 
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPRIORITY\tSTATUS\tNEEDS REPLY\tSUBJECT")
+	var showWaiting, showSnoozed bool
 	for _, row := range result.Data.Items {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n", supportTableCell(row.ID), supportTableCell(row.Priority), supportTableCell(row.Status), row.NeedsReply, supportTableCell(row.Subject))
+		showWaiting = showWaiting || row.WaitingSince != ""
+		showSnoozed = showSnoozed || row.SnoozedUntil != ""
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	printRow := func(id, priority, status, needsReply, waiting, snoozed, subject string) {
+		cells := []string{id, priority, status, needsReply}
+		if showWaiting {
+			cells = append(cells, waiting)
+		}
+		if showSnoozed {
+			cells = append(cells, snoozed)
+		}
+		cells = append(cells, subject)
+		for i, cell := range cells {
+			cells[i] = supportTableCell(cell)
+		}
+		fmt.Fprintln(w, strings.Join(cells, "\t"))
+	}
+	printRow("ID", "PRIORITY", "STATUS", "NEEDS REPLY", "WAITING SINCE", "SNOOZED UNTIL", "SUBJECT")
+	for _, row := range result.Data.Items {
+		printRow(row.ID, row.Priority, row.Status, strconv.FormatBool(row.NeedsReply),
+			row.WaitingSince, row.SnoozedUntil, row.Subject)
 	}
 	if err := w.Flush(); err != nil {
 		return err

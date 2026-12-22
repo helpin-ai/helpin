@@ -35,8 +35,8 @@ export const supportCoverageService = {
   regenerate: (wsId: string, gapId: string) =>
     api.post<{ status: 'queued' }>(`/support/coverage/gaps/${gapId}/regenerate${qs(wsId)}`, {}),
 
-  updateGapStatus: (wsId: string, gapId: string, status: string, issueResolved?: boolean) =>
-    api.post(`/support/coverage/gaps/${gapId}/status${qs(wsId)}`, { status, issue_resolved: issueResolved }),
+  updateGapStatus: (wsId: string, gapId: string, status: string, fromStatus: string) =>
+    api.post(`/support/coverage/gaps/${gapId}/status${qs(wsId)}`, { status, from_status: fromStatus }),
 
   reclassifyGap: (wsId: string, gapId: string, v1GapType: string) =>
     api.post(`/support/coverage/gaps/${gapId}/reclassify${qs(wsId)}`, { v1_gap_type: v1GapType }),

@@ -60,6 +60,7 @@ afterEach(() => {
   useWorkspaceStore.setState({ currentWorkspace: null });
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -131,9 +132,76 @@ it('opens model selection on a connection and enables a discovered model without
   }],error:null });
   expect(aiConnectionService.refreshModels).toHaveBeenCalledWith('ws', 'c1');
   await act(async () => add!.click());
-  await vi.waitFor(() => expect(document.querySelector('[role="dialog"] [aria-label="Added New model"]')).not.toBeNull());
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[role="dialog"] [aria-label="Added New model"]')).not.toBeNull();
+  });
   expect(aiProfileService.enableModel).toHaveBeenCalledWith('ws', {name:'New model',connection_id:'c1',model:'gpt-new'});
   expect(document.body.textContent).not.toContain('Profile name');
+});
+
+it('keeps one dialog for connections, models and setup, with search hidden on short lists', async () => {
+  vi.mocked(aiConnectionService.list).mockResolvedValue({ data: { enabled: true, connections: [
+    { id: 'managed', name: 'openrouter (managed)', provider: 'openrouter', funding: 'managed', scope: 'workspace', user_id: null, status: 'connected' },
+  ], models: [] }, error: null });
+  vi.mocked(aiConnectionService.models).mockResolvedValue({ data: {
+    models: Array.from({ length: 8 }, (_, i) => ({ id: `model-${i}`, name: `Model ${i}` })),
+    source: 'catalog', stale: false,
+  }, error: null });
+  await render('workspace');
+  await openConnectionList();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const click = async (label: string) => {
+    await act(async () => dialog.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+  };
+  await click('Models for OpenRouter');
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(dialog.querySelectorAll('[aria-label^="Add Model "]')).toHaveLength(8);
+  expect(dialog.querySelector('[aria-label="Search models"]')).toBeNull();
+  expect(dialog.querySelector('[aria-label="Model ID"]')).toBeNull();
+  expect(dialog.textContent).not.toContain('Supported models');
+  await click('Back to connections');
+  expect(document.activeElement).toBe(dialog.querySelector('[aria-label="Models for OpenRouter"]'));
+  await act(async () => Array.from(dialog.querySelectorAll('button')).find(b => b.textContent === 'Connect a provider')!.click());
+  await act(async () => Array.from(dialog.querySelectorAll('button')).find(b => b.textContent === 'OpenRouter API key')!.click());
+  expect(dialog.querySelector('input[type="password"]')).not.toBeNull();
+  await click('Back to providers');
+  expect(dialog.querySelector('input[type="password"]')).toBeNull();
+  await click('Back to connections');
+  expect(document.activeElement?.textContent).toBe('Connect a provider');
+});
+
+it('clears unfinished credentials on Back and opens the new connection in the same dialog', async () => {
+  const connection = { id: 'key', name: 'OpenAI', provider: 'openai', scope: 'personal', user_id: 'me', status: 'connected' } as const;
+  vi.mocked(aiConnectionService.list).mockResolvedValue({ data: {
+    enabled: true, connections: [], models: [{ provider: 'openai', selection_model: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', tier: 'flagship' }],
+  }, error: null });
+  vi.mocked(aiConnectionService.create).mockResolvedValue({ data: { connection }, error: null });
+  vi.mocked(aiConnectionService.models).mockResolvedValue({ data: {
+    models: [{ id: 'gpt-6.3-astra', name: 'gpt-6.3-astra' }], source: 'provider', stale: false,
+  }, error: null });
+  await render('personal');
+  await openConnectionList();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const openForm = () => act(async () => Array.from(dialog.querySelectorAll('button')).find(b => b.textContent === 'OpenAI API key')!.click());
+  const input = () => dialog.querySelector<HTMLInputElement>('input[type="password"]')!;
+  const typeKey = (key: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), key);
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await openForm();
+  await typeKey('abandoned');
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[aria-label="Back to providers"]')!.click());
+  await openForm();
+  expect(input().value).toBe('');
+  await typeKey('test');
+  expect(dialog.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+  await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(aiConnectionService.refreshModels).toHaveBeenCalledWith('ws', 'key');
+  expect(dialog.querySelector('[aria-label="Add GPT-6.3 Astra"]')).not.toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBe(dialog);
 });
 
 it('keeps existing configurations reachable when their connection is unavailable', async () => {
@@ -146,6 +214,7 @@ it('keeps existing configurations reachable when their connection is unavailable
   await act(async () => actions.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true})));
   await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(item => item.textContent === 'Model settings')!.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Edit “Legacy variant”');
+  expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toBe('Shared with your workspace');
 });
 
 it('retries the provider when an automatic refresh returns a cached list with a warning', async () => {
@@ -179,6 +248,8 @@ it('lets a ChatGPT connection add a model by its exact runtime ID', async () => 
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   const input = document.querySelector<HTMLInputElement>('[aria-label="Model ID"]');
   expect(input).not.toBeNull();
+  expect(document.querySelector('[aria-label="Search models"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Refresh models"]')).not.toBeNull();
   expect(aiConnectionService.refreshModels).toHaveBeenCalledWith('ws', 'chatgpt');
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'future-chatgpt-model');
@@ -250,7 +321,8 @@ it('puts recent discoveries before saved models and older choices, without marki
   await openConnectionList();
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Models for Discovery key"]')?.click());
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-  const dialog = Array.from(document.querySelectorAll('[role="dialog"]')).find(el => el.textContent?.includes('Discovery key models'))!;
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector('[data-slot="dialog-title"]')?.textContent).toBe('Discovery key');
   const toggles = Array.from(dialog.querySelectorAll('[aria-label^="Add "],[aria-label^="Added "]'));
   expect(toggles.map(el => el.getAttribute('aria-label'))).toEqual([
     'Add Latest discovery', 'Add Recent discovery', 'Added Saved model', 'Add Baseline model', 'Add Older discovery',
@@ -258,11 +330,15 @@ it('puts recent discoveries before saved models and older choices, without marki
   expect(Array.from(dialog.querySelectorAll('span')).filter(el => el.textContent === 'New')).toHaveLength(2);
 });
 
-it('shows common pricing below the model table without repeating usage tooltips on models or connections', async () => {
-  const pricing = ([
+function noFeePricing() {
+  return ([
     { mode: 'community', funding_mode: 'customer_unbilled' },
     { mode: 'ee', funding_mode: 'customer_funded_flat', flat_tariff: { version: 'v1', currency: 'USD', microusd_per_million: 0, accounting_version: 'v1' } },
   ] as AIExecutionPolicySnapshot[]).find(policy => aiUsagePricingText(policy))!;
+}
+
+it('shows common pricing below the model table without repeating usage tooltips on models or connections', async () => {
+  const pricing = noFeePricing();
   const expected = aiUsagePricingText(pricing)!;
   const policy = { allowed: true, pricing };
   vi.mocked(aiConnectionService.list).mockResolvedValue({ data: { enabled: true, connections: [
@@ -279,6 +355,60 @@ it('shows common pricing below the model table without repeating usage tooltips 
   expect(document.querySelector('[aria-label="Usage details for My model"]')).toBeNull();
   await openConnectionList();
   expect(document.querySelector('[aria-label="Usage details"]')).toBeNull();
+});
+
+it('shows one name per model and keeps the subscription chooser free of repeated fee tips with mixed connections', async () => {
+  const policy = { allowed: true, pricing: noFeePricing() };
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+    return this.getAttribute('aria-label') === 'Models' && this.querySelectorAll('button').length > 8 ? 600 : 0;
+  });
+  const subscription = {
+    id: 'chatgpt', name: 'My subscription', provider: 'openai_chatgpt',
+    scope: 'personal', user_id: 'me', status: 'connected', policy,
+  } as const;
+  vi.mocked(aiConnectionService.list).mockResolvedValue({ data: { enabled: true, connections: [
+    subscription,
+    { id: 'managed', name: 'Managed', provider: 'openai', funding: 'managed', scope: 'workspace', user_id: null, status: 'connected' },
+  ], models: [] }, error: null });
+  const saved = {
+    id: 'saved', workspace_id: 'ws', user_id: 'me', scope: 'personal', name: 'GPT-6.2 Sol', revision: 1,
+    primary: { connection_id: 'chatgpt', model: { provider: 'openai_chatgpt', model: 'gpt-6.2-sol', controls: { reasoning_effort: 'high' } } },
+    fallback: null, primary_policy: policy,
+  } as const;
+  vi.mocked(aiProfileService.list).mockResolvedValue({ data: [
+    saved,
+    { ...saved, id: 'blocked', name: 'Restricted', primary_policy: { allowed: false, message: 'Unavailable in this workspace.' } },
+  ], error: null });
+  vi.mocked(aiConnectionService.models).mockResolvedValue({ data: { models: [
+    { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `other-${i}`, name: `Other ${i}` })),
+  ], source: 'provider', stale: false }, error: null });
+  vi.mocked(aiProfileService.enableModel).mockResolvedValue({ data: null, error: null });
+  await render('personal');
+  expect(document.querySelector('tbody td')?.textContent).toBe('GPT-6.2 Sol - High');
+  expect(document.querySelector('[aria-label="Model usage"]')?.textContent).toContain(aiUsagePricingText(policy.pricing));
+  await openConnectionList();
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Models for My subscription"]')!.click());
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector('[aria-label="Usage details"]')).toBeNull();
+  expect(dialog.textContent).toContain('Unavailable in this workspace.');
+  expect(dialog.textContent?.match(/GPT-6\.2 Sol/g)).toHaveLength(1);
+  expect(dialog.textContent).toContain('GPT-6.3 Astra');
+  expect(dialog.textContent).not.toContain('gpt-6.3-astra');
+  expect(dialog.textContent).not.toContain('GPT-6.2 Astra');
+  const input = dialog.querySelector<HTMLInputElement>('[aria-label="Search models"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'gpt-6.3-astra');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(dialog.textContent).not.toContain('GPT-6.2 Sol');
+  expect(dialog.querySelector('[aria-label="Search models"]')).toBe(input);
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[aria-label="Add GPT-6.3 Astra"]')!.click());
+  expect(aiProfileService.enableModel).toHaveBeenCalledWith('ws', {
+    connection_id: 'chatgpt', model: 'gpt-6.3-astra', name: 'GPT-6.3 Astra',
+  });
 });
 
 it('requires explicit owner confirmation to share one ChatGPT model', async () => {

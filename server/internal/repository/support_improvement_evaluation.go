@@ -81,3 +81,60 @@ func (r *SupportCoverageRepository) SaveEvaluation(ctx context.Context, a author
 	}
 	return nil
 }
+
+// RetainedEvaluationUsage includes the reviewer's receipts from earlier
+// evidence revisions. Results and identifiers from those revisions must
+// never be returned when a source changes or access to it is revoked.
+type RetainedEvaluationUsage struct {
+	Checks          int       `json:"checks"`
+	ChargedMicrousd int64     `json:"charged_microusd"`
+	Unsettled       int       `json:"unsettled"`
+	From            time.Time `json:"from"`
+}
+
+func (r *SupportCoverageRepository) RetainedEvaluationUsage(ctx context.Context, a authorization.Actor, policy string) (*RetainedEvaluationUsage, error) {
+	if a.WorkspaceID == "" || a.UserID == "" || policy == "" {
+		return nil, errors.New("missing review scope")
+	}
+	// Project only numeric receipts. Rows can disappear on expiry, so this
+	// total describes the retained checks and is never used to bill a run.
+	rows, err := r.db.WithContext(ctx).Table(evaluationTable).
+		Select("created_at, result->'usage'").
+		Where("workspace_id=? AND user_id=? AND policy_version=? AND result IS NOT NULL AND expires_at>?", a.WorkspaceID, a.UserID, policy, time.Now().UTC()).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out RetainedEvaluationUsage
+	for rows.Next() {
+		var started time.Time
+		var raw []byte
+		if err := rows.Scan(&started, &raw); err != nil {
+			return nil, err
+		}
+		var receipts []struct {
+			Amount    int64 `json:"charged_microusd"`
+			Unsettled bool  `json:"unsettled"`
+		}
+		if len(raw) > 0 && json.Unmarshal(raw, &receipts) != nil {
+			return nil, errors.New("invalid evaluation receipt")
+		}
+		if out.From.IsZero() || started.Before(out.From) {
+			out.From = started
+		}
+		out.Checks++
+		for _, receipt := range receipts {
+			out.ChargedMicrousd += receipt.Amount
+			if receipt.Unsettled {
+				out.Unsettled++
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.Checks == 0 {
+		return nil, nil
+	}
+	return &out, nil
+}

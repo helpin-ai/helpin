@@ -2,8 +2,8 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -90,7 +90,7 @@ export function CreateCompanyDialog({ open, onOpenChange }: CreateCompanyDialogP
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Company</DialogTitle>
+          <DialogTitle creation>Create Company</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -126,12 +126,14 @@ export function CreateCompanyDialog({ open, onOpenChange }: CreateCompanyDialogP
             <Label htmlFor="description">Description</Label>
             <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Brief description of the company..." />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={createCompany.isPending || !name.trim()}>
-              {createCompany.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            type="submit"
+            pending={createCompany.isPending}
+            disabled={!name.trim()}
+            onCancel={() => onOpenChange(false)}
+          >
+            Create company
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>

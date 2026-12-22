@@ -36,6 +36,7 @@ import {
   HelpCircleIcon,
 } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
+import { FormPrimaryAction, FormSecondaryAction } from "@/components/design-system/form-actions";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { TiptapEditor } from "@/components/ui/tiptap-editor";
@@ -76,7 +77,7 @@ import { TaskStateSelectContent } from '@/components/pm/task-detail/TaskStateSel
 import { UserAvatar } from "@/components/pm/UserAvatar";
 import { filterMentionTeams } from "@/components/pm/mentionSuggestions";
 import { extractInlineAttachmentIds } from "@/components/pm/editorImageAttachments";
-import { buildAssignableMemberNameMap, findAssignableMember } from "@/lib/assignableMembers";
+import { buildAssignableMemberNameMap, findAssignableMember, isDeactivatedMember } from "@/lib/assignableMembers";
 import { pmAttachmentService } from "@/lib/services/pmAttachmentService";
 import { pmRecurringTemplateService } from "@/lib/services/pmRecurringTemplateService";
 import { uploadToS3 } from "@/lib/api";
@@ -362,7 +363,13 @@ export function CreateTaskModal({
   const { teams } = useAccessibleTeams(workspaceId);
   const teamsRef = useRef(teams);
   teamsRef.current = teams;
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(open ? workspaceId : undefined);
+  const { members: assignableMembers, directory } = useAssignableWorkspaceMembers(open ? workspaceId : undefined, {
+    history: form.owner_member_ids.length > 0,
+  });
+  // An old template may include people who can no longer own new work.
+  const ownerIds = useMemo(() => form.owner_member_ids.filter(id =>
+    !isDeactivatedMember(findAssignableMember(directory, id)),
+  ), [directory, form.owner_member_ids]);
   const fieldVis = useTeamFieldVisibilityForTeam(workspaceId, form.team_id || null);
   const { data: access } = useWorkspaceAccess(workspaceId);
   const currentMemberId = access?.membership?.id ?? '';
@@ -772,11 +779,11 @@ export function CreateTaskModal({
   }, [form.team_id, teams]);
 
   const currentOwnerName = useMemo(() => {
-    if (form.owner_member_ids.length === 0) return "No owner";
-    return form.owner_member_ids
+    if (ownerIds.length === 0) return "No owner";
+    return ownerIds
       .map((ownerId) => memberNameMap.get(ownerId) ?? "Unknown")
       .join(", ");
-  }, [form.owner_member_ids, memberNameMap]);
+  }, [ownerIds, memberNameMap]);
 
   const currentRequesterName = useMemo(() => {
     if (!form.requester_member_id) return "No requester";
@@ -935,8 +942,8 @@ export function CreateTaskModal({
           estimate: form.estimate ? Number(form.estimate) : undefined,
           team_id: form.team_id,
           label_ids: labelIds,
-          owner_member_id: form.owner_member_ids[0] || undefined,
-          owner_member_ids: form.owner_member_ids.length > 0 ? JSON.stringify(form.owner_member_ids) : undefined,
+          owner_member_id: ownerIds[0] || undefined,
+          owner_member_ids: ownerIds.length > 0 ? JSON.stringify(ownerIds) : undefined,
           epic_id: form.epic_id || undefined,
           sprint_id: form.sprint_id || undefined,
           workflow_state_id: stateId || undefined,
@@ -975,7 +982,7 @@ export function CreateTaskModal({
           epic_id: form.epic_id || undefined,
           sprint_id: form.sprint_id || undefined,
           team_id: form.team_id,
-          owner_member_ids: form.owner_member_ids.length > 0 ? form.owner_member_ids : undefined,
+          owner_member_ids: selectedTemplateId || ownerIds.length > 0 ? ownerIds : undefined,
           requester_member_id: form.requester_member_id || undefined,
           deadline: form.deadline || undefined,
           attachment_ids: inlineAttachmentIds.length > 0 ? inlineAttachmentIds : undefined,
@@ -1086,11 +1093,13 @@ export function CreateTaskModal({
     canSubmit,
     submitting,
     form,
+    ownerIds,
+    currentWorkspace,
+    navigate,
     stateId,
     descriptionMode,
     saveTaskAsTemplate,
     workspaceId,
-    workflow,
     selectedTemplateId,
     uploadPendingFilesForEntity,
     resolveSubmitWorkflow,
@@ -1099,7 +1108,6 @@ export function CreateTaskModal({
     onCreate,
     onOpenChange,
     onSaveTemplate,
-    pendingFiles,
     recurringDraft,
     sourceMarkdown,
     assignedAgentId,
@@ -1144,7 +1152,6 @@ export function CreateTaskModal({
           retry: () => setDraftRetry(n => n + 1),
           cancel: () => { void handleOpenChange(false); },
         }) : <>
-        <DialogTitle className="sr-only">{isTemplateMode ? 'Task template' : 'Create task'}</DialogTitle>
         {stackedOverDrawer ? (
           <div
             aria-hidden="true"
@@ -1155,6 +1162,7 @@ export function CreateTaskModal({
           {/* Header */}
           <CreateEntityModalHeader
             title={isTemplateMode ? (editingTemplate ? 'Edit template' : 'Create template') : 'Create task'}
+            editing={isTemplateMode && !!editingTemplate}
             onClose={() => handleOpenChange(false)}
           >
               {!isTemplateMode && (
@@ -1679,17 +1687,17 @@ export function CreateTaskModal({
 
                 {/* Owner */}
                 <MetadataRow icon={UserIcon} label="Owners">
-                  <MultiMemberPickerPopover
-                    values={form.owner_member_ids}
+                  <MultiMemberPickerPopover allowRemoveUnavailable
+                    values={ownerIds}
                     members={assignableMembers}
                     onChange={(nextOwnerIds) =>
                       setForm((prev) => ({ ...prev, owner_member_ids: nextOwnerIds }))
                     }
                     renderTrigger={() => (
                       <>
-                        {form.owner_member_ids.length > 0 ? (
+                        {ownerIds.length > 0 ? (
                           <OwnerAvatarStack
-                            memberIds={form.owner_member_ids}
+                            memberIds={ownerIds}
                             nameMap={memberNameMap}
                             members={assignableMembers}
                             size="sm"
@@ -1958,23 +1966,18 @@ export function CreateTaskModal({
             )}
 
             {!isTemplateMode && !supportSource && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => submit(true)}
-                disabled={!canSubmit || submitting}
-              >
-                Save & create another
-              </Button>
+              <FormSecondaryAction onClick={() => submit(true)} disabled={!canSubmit || submitting}>
+                Create &amp; start another
+              </FormSecondaryAction>
             )}
-            <Button
-              type="button"
+            <FormPrimaryAction
               onClick={() => submit(false)}
-              disabled={!canSubmit || submitting}
+              disabled={!canSubmit}
+              pending={submitting}
+              pendingLabel={isTemplateMode ? 'Saving…' : 'Creating…'}
             >
-              {submitting ? <Loading01Icon className="h-4 w-4 animate-spin" /> : null}
-              {submitting ? "Saving..." : assignedAgentId && !isTemplateMode ? "Save & run agent" : "Save"}
-            </Button>
+              {isTemplateMode ? 'Save' : assignedAgentId ? 'Save & run agent' : 'Create task'}
+            </FormPrimaryAction>
           </CreateEntityModalFooter>
         </CreateEntityModalFrame>
         </>}

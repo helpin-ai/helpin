@@ -11,6 +11,7 @@ import (
 	failurepb "go.temporal.io/api/failure/v1"
 	"go.temporal.io/api/serviceerror"
 	workflowpb "go.temporal.io/api/workflow/v1"
+	tclient "go.temporal.io/sdk/client"
 )
 
 const coverageRunErrorMaxLen = 300
@@ -146,10 +147,14 @@ type coverageScheduleState struct {
 // holds the next cron run with a start delay, so its execution time is when
 // the next analysis begins; it is in the past while a run is in progress.
 func (s *SupportCoverageV2Service) scheduleState(ctx context.Context) coverageScheduleState {
-	if s.temporal == nil {
+	return coverageAnalysisSchedule(ctx, s.temporal)
+}
+
+func coverageAnalysisSchedule(ctx context.Context, client tclient.Client) coverageScheduleState {
+	if client == nil {
 		return coverageScheduleState{}
 	}
-	description, err := s.temporal.DescribeWorkflowExecution(ctx, coverageAnalysisWorkflowID, "")
+	description, err := client.DescribeWorkflowExecution(ctx, coverageAnalysisWorkflowID, "")
 	var notFound *serviceerror.NotFound
 	if errors.As(err, &notFound) {
 		return coverageScheduleState{Status: "missing"}
@@ -159,14 +164,60 @@ func (s *SupportCoverageV2Service) scheduleState(ctx context.Context) coverageSc
 		return coverageScheduleState{}
 	}
 	info := description.GetWorkflowExecutionInfo()
-	if info.GetStatus() != enums.WORKFLOW_EXECUTION_STATUS_RUNNING {
+	switch info.GetStatus() {
+	case enums.WORKFLOW_EXECUTION_STATUS_TERMINATED, enums.WORKFLOW_EXECUTION_STATUS_CANCELED:
+		return coverageScheduleState{Status: "stopped"}
+	case enums.WORKFLOW_EXECUTION_STATUS_FAILED, enums.WORKFLOW_EXECUTION_STATUS_TIMED_OUT, enums.WORKFLOW_EXECUTION_STATUS_COMPLETED:
 		return coverageScheduleState{Status: "missing"}
+	case enums.WORKFLOW_EXECUTION_STATUS_RUNNING:
+		// Cron runs waiting for their start time are also reported as running.
+	default:
+		return coverageScheduleState{}
 	}
 	state := coverageScheduleState{Status: "scheduled"}
 	if info.GetExecutionTime() != nil {
 		if next := info.GetExecutionTime().AsTime().UTC(); next.After(time.Now()) {
 			state.NextRunAt = &next
+			return state
+		} else if time.Since(next) >= 12*time.Hour {
+			// A full check interval has elapsed without scheduling the next run.
+			return coverageScheduleState{Status: "delayed"}
 		}
 	}
+	// A registered cron may still be waiting for an automation worker.
+	// Use the workflow task's actual wait, never the age of the last batch:
+	// a quiet workspace can legitimately go days without one.
+	task := description.GetPendingWorkflowTask()
+	if task.GetState() == enums.PENDING_WORKFLOW_TASK_STATE_SCHEDULED &&
+		task.GetScheduledTime() != nil && time.Since(task.GetScheduledTime().AsTime()) >= 15*time.Minute {
+		return coverageScheduleState{Status: "delayed"}
+	}
 	return state
+}
+
+// MaintainDailyAnalysis repairs a missed API bootstrap or a lost cron. Only
+// automation workers run it. A failed read or an operator stop must never
+// trigger another start. Concurrent workers share one Temporal workflow ID.
+func (s *SupportCoverageDailyAnalyzer) MaintainDailyAnalysis(ctx context.Context) {
+	if s == nil || s.temporalClient == nil {
+		return
+	}
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		check, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if coverageAnalysisSchedule(check, s.temporalClient).Status == "missing" {
+			if err := s.EnsureDailyAnalysis(check); err != nil {
+				slog.ErrorContext(ctx, "failed to restore coverage analysis schedule", "error", err)
+			} else {
+				slog.InfoContext(ctx, "ensured coverage analysis schedule")
+			}
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

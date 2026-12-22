@@ -6,15 +6,16 @@ import { describe, expect, it } from 'vitest';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 describe('TaskDetailPanel optional section spacing', () => {
-  it('keeps overview essentials visible and consolidates linked context in Related', () => {
+  it('keeps linked sections visible without a parent collapse control', () => {
     const panelSource = readFileSync(resolve(__dirname, '../../TaskDetailPanel.tsx'), 'utf8');
     const overviewIndex = panelSource.indexOf("activeView === 'overview'");
     const attachmentsIndex = panelSource.indexOf('id="attachments-section"');
     const checklistIndex = panelSource.indexOf('<ChecklistItems');
     const deliverySettingsIndex = panelSource.indexOf('<TaskDeliveryRailSection');
-    const relatedIndex = panelSource.indexOf('<details id="task-related-section"');
+    const relatedIndex = panelSource.indexOf('<div id="task-related-section"');
     const relationshipsIndex = panelSource.indexOf('<TaskRelationshipsSection');
     const docsIndex = panelSource.indexOf('section="docs"');
+    const threadsIndex = panelSource.indexOf('<TaskSlackThreads');
     const externalLinksIndex = panelSource.indexOf('<ExternalLinks', relationshipsIndex);
     const supportIndex = panelSource.indexOf('section="support"');
     const crmIndex = panelSource.indexOf('section="crm"');
@@ -30,12 +31,14 @@ describe('TaskDetailPanel optional section spacing', () => {
     expect(relatedIndex).toBeGreaterThan(checklistIndex);
     expect(relationshipsIndex).toBeGreaterThan(relatedIndex);
     expect(docsIndex).toBeGreaterThan(relationshipsIndex);
-    expect(externalLinksIndex).toBeGreaterThan(docsIndex);
+    expect(threadsIndex).toBeGreaterThan(docsIndex);
+    expect(externalLinksIndex).toBeGreaterThan(threadsIndex);
     expect(supportIndex).toBeGreaterThan(externalLinksIndex);
     expect(crmIndex).toBeGreaterThan(supportIndex);
     expect(panelSource).not.toContain('<TabsList variant="line"');
-    expect(panelSource).toContain('<div className="mt-3 space-y-0">');
-    expect(panelSource).toContain('<div className="my-2 h-px bg-border/60" />');
+    expect(panelSource).not.toContain('<details id="task-related-section"');
+    expect(panelSource.slice(relatedIndex, relationshipsIndex)).toContain('divide-y divide-border/50');
+    expect(panelSource.slice(relationshipsIndex, crmIndex)).not.toContain('my-2 h-px');
     expect(panelSource).toContain('hideDocs');
     expect(panelSource).toContain('flat');
     expect(panelSource).toContain('excludeDocs');

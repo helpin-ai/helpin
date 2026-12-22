@@ -101,7 +101,7 @@ func (e *AutomationRuleEngine) assessFlowCondition(ctx context.Context, rule *mo
 		input.Task = &taskEvidence{ID: task.ID, Title: task.Name, Description: task.Description}
 	}
 	state, err := json.Marshal(input)
-	if err != nil || len(state) > 16000 {
+	if err != nil {
 		return "input_limit", ""
 	}
 	result, err := e.jevDecisions.Decide(ctx, JevDecisionRequest{
@@ -114,6 +114,9 @@ func (e *AutomationRuleEngine) assessFlowCondition(ctx context.Context, rule *mo
 	}
 	if result == nil {
 		return "unavailable", ""
+	}
+	if result.Status == "input_limit" {
+		return "input_limit", ""
 	}
 	if result.Mode == "shadow" {
 		return "shadow", result.ID

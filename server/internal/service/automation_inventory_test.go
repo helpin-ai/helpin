@@ -534,7 +534,7 @@ func TestAutomationActivityIncludesRunsWithoutTriggerExecutions(t *testing.T) {
 			dock_chat_id TEXT,
 			handoff_state TEXT,
 			approval_state TEXT NOT NULL DEFAULT 'not_required',
-			pause_reason TEXT NOT NULL DEFAULT 'none',
+			paused_at DATETIME, pause_reason TEXT NOT NULL DEFAULT 'none',
 			triggered_by_user_id TEXT,
 			status TEXT NOT NULL,
 			workflow_id TEXT,
@@ -766,7 +766,7 @@ func TestAutomationActivityResolvesTargetDisplayInfo(t *testing.T) {
 			created_at DATETIME,
 			updated_at DATETIME
 		)`,
-		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, snoozed_until DATETIME, snoozed_by_user_id TEXT, 
+		`CREATE TABLE support_conversations (channel_account_id TEXT, channel_identity_id TEXT, waiting_since DATETIME, snoozed_until DATETIME, snoozed_by_user_id TEXT,
             merged_into_id TEXT, merge_revision INTEGER NOT NULL DEFAULT 0,
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,

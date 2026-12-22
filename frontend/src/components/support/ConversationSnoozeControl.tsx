@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
+import { ThreadIconButton } from './ThreadIconButton'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { SupportShortcutTooltip } from './SupportShortcutTooltip'
 import { useSnoozeConversation, useUnsnoozeConversation } from '@/hooks/queries/useSupportOperations'
 import { Clock01Icon } from '@/lib/icons'
 import type { SupportConversation } from '@/lib/pmTypes'
 import { isSnoozedConversation } from '@/lib/supportInboxFilters'
-import { onSupportShortcut, supportShortcutLabel } from '@/lib/supportShortcuts'
+import { onSupportShortcut } from '@/lib/supportShortcuts'
 import { SnoozeMenu } from './SnoozeMenu'
 
 /** Keep the same space in the toolbar whether or not a snooze is active. */
@@ -42,22 +43,19 @@ export function ConversationSnoozeControl({
     const label = `Snoozed until ${until}`
     return (
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 w-7 border-quiet-lifecycle/40 p-0 text-quiet-lifecycle hover:text-quiet-lifecycle aria-expanded:text-quiet-lifecycle"
-                aria-label={label}
-                data-testid="snoozed-indicator"
-              >
-                <Clock01Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipTrigger>
-          {!menuOpen && <TooltipContent side="bottom">{label}</TooltipContent>}
-        </Tooltip>
+        <SupportShortcutTooltip label={label} action={disabled ? undefined : 'snooze'} side="bottom" menuOpen={menuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 w-7 max-md:size-11 border-quiet-lifecycle/40 p-0 text-quiet-lifecycle hover:text-quiet-lifecycle aria-expanded:text-quiet-lifecycle"
+              aria-label={label}
+              data-testid="snoozed-indicator"
+            >
+              <Clock01Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+        </SupportShortcutTooltip>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Snoozed until
@@ -81,9 +79,7 @@ export function ConversationSnoozeControl({
       disabled={disabled || snooze.isPending}
       onSnooze={(until) => snooze.mutate({ conversationId: conversation.id, until })}
       trigger={(
-        <Button size="sm" variant="outline" className="h-7 w-7 p-0" disabled={disabled || snooze.isPending} aria-label="Snooze conversation" title={`Snooze (${supportShortcutLabel('snooze')})`}>
-          <Clock01Icon className="h-3.5 w-3.5" />
-        </Button>
+        <ThreadIconButton icon={Clock01Icon} className="size-7 max-md:size-11" label="Snooze conversation" shortcut="snooze" disabled={disabled || snooze.isPending} />
       )}
     />
   )

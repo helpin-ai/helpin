@@ -9,6 +9,8 @@ import type {
   WorkspaceMemberPresenceStatus,
 } from '../types';
 
+export type MemberTaskHandoff = { action: 'remove' } | { action: 'reassign'; replacement_member_id: string };
+
 export const workspacesService = {
   list: (organizationId?: string) =>
     api.get<Workspace[]>(organizationId ? `/workspaces?organization_id=${organizationId}` : '/workspaces'),
@@ -28,6 +30,12 @@ export const workspacesService = {
   getMyRole: (id: string) => api.get<{ role: string }>(`/workspaces/${id}/my-role`),
   getMe: (id: string) => api.get<WorkspaceAccess>(`/workspaces/${id}/me`),
   listMembers: (id: string) => api.get<MemberWithUser[]>(`/workspaces/${id}/members`),
+  listDeactivatedMembers: (id: string) =>
+    api.get<AssignableMember[]>(`/workspaces/${id}/members/deactivated`),
+  memberTaskImpact: (id: string, memberId: string) =>
+    api.get<{ open: number; sole_active: number }>(`/workspaces/${id}/members/${memberId}/task-impact`),
+  offboardMember: (id: string, memberId: string, handoff: MemberTaskHandoff) =>
+    api.post(`/workspaces/${id}/members/${memberId}/offboard`, handoff),
   listMemberPresence: (id: string) => api.get<WorkspaceMemberPresenceStatus[]>(`/workspaces/${id}/members/presence`),
   updateMemberRole: (id: string, memberId: string, data: { role: WorkspaceMember['role'] }) =>
     api.put(`/workspaces/${id}/members/${memberId}`, data),

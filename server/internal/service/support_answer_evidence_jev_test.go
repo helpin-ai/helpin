@@ -46,7 +46,7 @@ func TestJevAnswerEvidencePreservesFallback(t *testing.T) {
 			case "error":
 				p.err = errors.New("unavailable")
 			case "oversize":
-				query = strings.Repeat("x", 16001)
+				query = strings.Repeat("x", 24_001)
 			case "uncertain":
 				p.choices["evidence_0"] = "uncertain"
 			case "low probability":

@@ -638,8 +638,8 @@ func TestSupportConversationRepository(t *testing.T) {
 		if got := stats.AIActive - baseStats.AIActive; got != 1 {
 			t.Fatalf("expected AI active unread count delta 1, got %d", got)
 		}
-		if got := stats.InboxTotal - baseStats.InboxTotal; got != 3 {
-			t.Fatalf("expected inbox workload count delta 3, got %d", got)
+		if got := stats.InboxTotal - baseStats.InboxTotal; got != 2 {
+			t.Fatalf("expected inbox workload count delta 2, got %d", got)
 		}
 		if got := stats.MineTotal - baseStats.MineTotal; got != 1 {
 			t.Fatalf("expected mine workload count delta 1, got %d", got)

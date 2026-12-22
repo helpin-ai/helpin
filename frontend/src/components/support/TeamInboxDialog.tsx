@@ -706,8 +706,8 @@ export function TeamInboxDialog({
 
         {step === 1 && (
           <div className="px-6 pb-2">
-            <DialogHeader className="mb-4">
-              <DialogTitle>{mailbox ? 'Edit Team Inbox' : 'Create Team Inbox'}</DialogTitle>
+            <DialogHeader className="mb-6">
+              <DialogTitle creation={!mailbox}>{mailbox ? 'Edit Team Inbox' : 'Create Team Inbox'}</DialogTitle>
               <DialogDescription>{DIALOG_STEPS[0].description}</DialogDescription>
             </DialogHeader>
 
@@ -825,7 +825,7 @@ export function TeamInboxDialog({
 
         {step === 2 && (
           <div className="max-h-[calc(90svh-8rem)] overflow-y-auto px-6 pb-2 pr-5">
-            <DialogHeader className="mb-4">
+            <DialogHeader className="mb-6">
               <DialogTitle>Members & Assignment</DialogTitle>
               <DialogDescription>
                 Choose who can access this inbox and how conversations are assigned.
@@ -1045,7 +1045,7 @@ export function TeamInboxDialog({
 
         {step === 3 && (
           <div className="max-h-[calc(90svh-8rem)] overflow-y-auto px-6 pb-2 pr-5">
-            <DialogHeader className="mb-4">
+            <DialogHeader className="mb-6">
               <DialogTitle>{DIALOG_STEPS[2].label}</DialogTitle>
               <DialogDescription>
                 Choose whether AI replies in this inbox and how conversations reach it.
@@ -1211,7 +1211,7 @@ export function TeamInboxDialog({
 
         {step === 4 && (
           <div className="px-6 pb-2">
-            <DialogHeader className="mb-4">
+            <DialogHeader className="mb-6">
               <DialogTitle>{createdNewInbox ? 'Your team inbox is ready' : DIALOG_STEPS[3].label}</DialogTitle>
               <DialogDescription>
                 {createdNewInbox ? 'You can set up email and Slack whenever you’re ready.' : DIALOG_STEPS[3].description}

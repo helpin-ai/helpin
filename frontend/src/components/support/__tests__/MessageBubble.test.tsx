@@ -1983,6 +1983,24 @@ it.each(['tag_added', 'tag_removed', 'ai_escalated', 'resolved'] as const)('uses
  finally { rendered.cleanup(); }
 });
 
+it.each(['waiting_marked', 'waiting_stopped'] as const)('emphasizes only the reason for %s', (system_event_type) => {
+  const stopped = system_event_type === 'waiting_stopped'
+  const content = `Alex Morgan ${stopped ? 'stopped' : 'marked'} ‘Waiting on team’.`
+  const rendered = renderBubble({
+    id: 'wait', workspace_id: 'ws-1', conversation_id: 'conv-1',
+    sender_type: 'user', sender_display_name: 'Alex Morgan', message_type: 'system',
+    system_event_type, content, is_internal: true,
+    created_at: '2026-12-18T10:00:00Z', updated_at: '2026-12-18T10:00:00Z',
+  })
+  try {
+    const callout = rendered.container.querySelector('[data-support-system-callout]')
+    expect(callout?.textContent).toContain(content)
+    const reason = callout?.querySelector('strong')
+    expect(reason?.textContent).toBe('Waiting on team')
+    expect(reason?.classList.contains('line-through')).toBe(stopped)
+  } finally { rendered.cleanup() }
+})
+
 it('shows a priority raised by Helpin AI with the Ask Agent avatar', () => {
  const rendered = renderBubble({
   id: 'ai-priority', workspace_id: 'ws-1', conversation_id: 'conv-1',

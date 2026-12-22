@@ -1,3 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/queryKeys';
+import { useDeactivatedMembers } from '@/hooks/useAssignableWorkspaceMembers';
+import { MemberRemovalDialog } from './MemberRemovalDialog';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
@@ -10,6 +14,7 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { EmailChipInput, classifyEmailChipInput, mergeEmailChips } from '@/components/ui/email-chip-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,16 +36,19 @@ import { getMemberModuleAccess } from './memberAccess';
 
 type CreatedInviteLink = { email: string; url: string; emailed: boolean };
 
-export function MembersTab({ workspaceId, organizationId, editable, canManageTeams = false, canManageModuleAccess = false, teams, userMemberships, onRefresh }: {
+export function MembersTab({ workspaceId, organizationId, editable, canEditTasks = false, canManageTeams = false, canManageModuleAccess = false, teams, userMemberships, onRefresh }: {
   workspaceId: string;
   organizationId?: string;
   editable: boolean;
+  canEditTasks?: boolean;
   canManageTeams?: boolean;
   canManageModuleAccess?: boolean;
   teams: WorkspaceTeam[];
   userMemberships: TeamUserMembership[];
   onRefresh?: () => void | Promise<void>;
 }) {
+  const queryClient = useQueryClient();
+  const { data: deactivatedMembers } = useDeactivatedMembers(workspaceId, editable);
   const [members, setMembers] = useState<MemberWithUser[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,6 +105,10 @@ export function MembersTab({ workspaceId, organizationId, editable, canManageTea
 
     return memberships;
   }, [teams, userMemberships]);
+
+  const filteredDeactivated = (deactivatedMembers ?? []).filter(member =>
+    member.display_name.toLowerCase().includes(query.trim().toLowerCase())
+  );
 
   const filteredMembers = useMemo(() => {
     const search = query.trim().toLowerCase();
@@ -289,12 +301,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canManageTea
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {members.length > 0 && (
-            <QuietSearchInput
-              containerClassName="w-full sm:w-60"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members..."
-            />
+            <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
           {editable && (
             <Button size="sm" className="sm:ml-auto" onClick={openInviteDialog}>
@@ -430,34 +437,55 @@ export function MembersTab({ workspaceId, organizationId, editable, canManageTea
             </Table>
           </div>
         )}
+        {editable && filteredDeactivated.length > 0 && (
+          <section aria-label="Deactivated members" className="space-y-2.5">
+            <h3 className="text-sm font-medium">Deactivated members <span className="ml-1 text-muted-foreground">{filteredDeactivated.length}</span></h3>
+            <ul className="divide-y divide-border/60 rounded-lg border border-border">
+              {filteredDeactivated.map(member => (
+                <li key={member.id} className="flex items-center gap-2.5 px-3 py-2.5 text-sm text-muted-foreground">
+                  <UserAvatar name={member.display_name} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style}
+                    avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode}
+                    avatarBackgroundColor={member.avatar_background_color} className="size-7 grayscale" />
+                  <span className="min-w-0 flex-1 truncate">{member.display_name}</span>
+                  <span className="text-xs">No workspace access</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
 
-      <ConfirmDialog
-        open={removingMember !== null}
-        onOpenChange={open => { if (!open) setRemovingMember(null); }}
-        title="Remove member?"
-        description={`${removingMember?.full_name || removingMember?.email || 'This member'} will lose access to this workspace. This does not delete their account.`}
-        confirmLabel="Remove member"
-        onConfirm={() => {
+      {removingMember && <MemberRemovalDialog
+        key={removingMember.id}
+        workspaceId={workspaceId}
+        member={removingMember}
+        members={members}
+        canEditTasks={canEditTasks}
+        busy={!!removingMemberId}
+        onClose={() => setRemovingMember(null)}
+        onConfirm={async handoff => {
           if (!removingMember || removingMemberId || !canRemoveMember(removingMember)) return;
           const member = removingMember;
-          setRemovingMember(null);
           setRemovingMemberId(member.id);
-          void (async () => {
-            try {
-              const { error } = await workspacesService.removeMember(workspaceId, member.id);
-              if (error) throw new Error(error);
-              setMembers(current => current.filter(item => item.id !== member.id));
-              toast.success('Member removed from workspace');
-              void onRefresh?.();
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Could not remove member.');
-            } finally {
-              setRemovingMemberId(null);
-            }
-          })();
+          try {
+            const { error } = handoff
+              ? await workspacesService.offboardMember(workspaceId, member.id, handoff)
+              : await workspacesService.removeMember(workspaceId, member.id);
+            if (error) throw new Error(error);
+            setRemovingMember(null);
+            setMembers(current => current.filter(item => item.id !== member.id));
+            void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.members(workspaceId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.assignableMembers(workspaceId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.pm.tasks(workspaceId) });
+            toast.success('Member removed from workspace');
+            void onRefresh?.();
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : 'Could not remove member.');
+          } finally {
+            setRemovingMemberId(null);
+          }
         }}
-      />
+      />}
 
       {editingMember && <EditMemberDialog
         key={editingMember.id}
@@ -529,9 +557,9 @@ export function MembersTab({ workspaceId, organizationId, editable, canManageTea
           ) : (
             <form onSubmit={handleInvite}>
               <DialogHeader>
-                <DialogTitle>Invite Members</DialogTitle>
+                <DialogTitle creation>Invite Members</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 py-4">
+              <div data-form-body="inline" className="space-y-4 pb-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label>Emails</Label>
@@ -668,10 +696,15 @@ export function MembersTab({ workspaceId, organizationId, editable, canManageTea
                 </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={closeInviteDialog}>Cancel</Button>
-                <Button type="submit" disabled={sending || hasInvalidInviteInput}>{sending ? 'Sending invites...' : 'Send Invites'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={closeInviteDialog}
+                pending={sending}
+                pendingLabel="Sending…"
+                disabled={hasInvalidInviteInput}
+              >
+                Send invites
+              </FormActions>
             </form>
           )}
         </DialogContent>

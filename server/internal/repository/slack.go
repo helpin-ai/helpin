@@ -75,6 +75,10 @@ func (r *SlackRepository) Reactivate(ctx context.Context, a *model.SupportChanne
 		if result.RowsAffected != 1 {
 			return gorm.ErrRecordNotFound
 		}
+		// Reinstalling must not resume sharing discussions from a prior installation.
+		if err := tx.Exec("UPDATE slack_task_threads SET sync_mode='linked',can_send=NULL WHERE account_id=? AND sync_mode IN ('import','two_way')", a.ID).Error; err != nil {
+			return err
+		}
 		// The admin opts channels back in and teammates renew their links.
 		for _, table := range []string{"slack_channel_routes", "slack_task_drafts", "slack_link_grants", "slack_members"} {
 			if err := tx.Exec("DELETE FROM "+table+" WHERE account_id=?", a.ID).Error; err != nil {
@@ -130,6 +134,7 @@ func (r *SlackRepository) EffectiveRoute(ctx context.Context, account, channel s
 	return &model.SlackRoute{AccountID: account, ChannelID: id.RoutingID, CurrentChannelID: id.CurrentID, Purpose: "on_request"}, nil
 }
 
+var ErrSlackRuleExists = errors.New("this Slack channel already has a rule")
 var ErrSlackInboxAlreadyShared = errors.New("an inbox already has a Slack channel rule")
 
 // SetRoute updates the validated destination for one channel.
@@ -152,8 +157,16 @@ func (r *SlackRepository) SetRoute(ctx context.Context, row model.SlackRoute, pr
 		} else {
 			columns = append(columns, "crm_company_id")
 		}
-		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "account_id"}, {Name: "channel_id"}}, DoUpdates: clause.AssignmentColumns(columns)}).Create(&row).Error; err != nil {
-			return err
+		conflict := clause.OnConflict{Columns: []clause.Column{{Name: "account_id"}, {Name: "channel_id"}}, DoNothing: row.CreateOnly}
+		if !row.CreateOnly {
+			conflict.DoUpdates = clause.AssignmentColumns(columns)
+		}
+		saved := tx.Clauses(conflict).Create(&row)
+		if saved.Error != nil {
+			return saved.Error
+		}
+		if saved.RowsAffected == 0 {
+			return ErrSlackRuleExists
 		}
 		if err := tx.Exec("DELETE FROM slack_feed_inboxes WHERE account_id=? AND channel_id=?", row.AccountID, row.ChannelID).Error; err != nil {
 			return err
@@ -257,10 +270,12 @@ func (r *SlackRepository) ThreadTask(ctx context.Context, account, channel, root
 }
 
 // LinkTask establishes a thread link after the caller checks the task audience.
-func (r *SlackRepository) LinkTask(ctx context.Context, account, channel, root, id, actor string) error {
+func (r *SlackRepository) LinkTask(ctx context.Context, thread model.SlackThread, id, actor string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		source, _ := model.SlackSource(ctx)
-		return bindSlackTask(ctx, tx, model.SlackThread{AccountID: account, Channel: channel, Root: root, Permalink: source}, id, actor)
+		if thread.Permalink == "" {
+			thread.Permalink, _ = model.SlackSource(ctx)
+		}
+		return bindSlackTask(ctx, tx, thread, id, actor)
 	})
 }
 
@@ -279,7 +294,7 @@ func bindSlackTask(ctx context.Context, tx *gorm.DB, thread model.SlackThread, i
 		if route.Purpose != "inbox" {
 			return errors.New("the Slack inbox route changed during review")
 		}
-		// A linked support task gets a single receipt. Only PM routes create shared discussions.
+		// A linked support task gets a single receipt.
 		receipt := tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
  SELECT gen_random_uuid(),'slack_pm_delivery',c.workspace_id,t.account_id,
  json_build_object('inbox',t.id,'task',?::text)::text,'pending',now()
@@ -295,24 +310,13 @@ func bindSlackTask(ctx context.Context, tx *gorm.DB, thread model.SlackThread, i
 		}
 		return nil
 	}
-	if route.Purpose != "pm" {
+	// Only an internal task draft has a verified channel label. Support handoffs
+	// and legacy sources keep their original, non-sharing binding.
+	if thread.ChannelLabel == "" || (route.Purpose != "" && route.Purpose != "pm") {
 		return nil
 	}
-	root := model.PMComment{EntityType: "task", EntityID: id, AuthorID: actor, Body: "Replies in this discussion are shared with #" + route.ChannelName + "."}
-	if thread.Permalink != "" {
-		root.SlackPermalink = &thread.Permalink
-	}
-	if err := tx.Create(&root).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec("UPDATE pm_comments SET slack_discussion_channel=? WHERE id=?", route.ChannelName, root.ID).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec("UPDATE slack_task_threads SET comment_id=? WHERE account_id=? AND channel_id=? AND thread_ts=?", root.ID, thread.AccountID, thread.Channel, thread.Root).Error; err != nil {
-		return err
-	}
-	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
- SELECT gen_random_uuid(),'slack_pm_delivery',workspace_id,?,json_build_object('task',?::text,'channel',?::text,'root',?::text)::text,'pending',now() FROM pm_tasks WHERE id=?`, thread.AccountID, id, thread.Channel, thread.Root, id).Error
+	// Creating a task records the source. Only an explicit sync choice shares it.
+	return saveThreadMode(tx, thread, id, actor, thread.ChannelLabel, model.SlackLinked, SlackDiscussion{}, nil)
 }
 
 // BindSlackTask links the discussion inside the task creation transaction.
@@ -379,18 +383,18 @@ func (r *SlackRepository) RecordUpdateRequest(ctx context.Context, c, key string
 }
 
 // SlackDiscussion holds the PM comment and Slack card for one thread.
-type SlackDiscussion struct{ TaskID, CommentID, CardTS string }
+type SlackDiscussion struct{ TaskID, CommentID, CardTS, SyncMode, LinkID string }
 
 // Discussion looks up the current task binding.
 func (r *SlackRepository) Discussion(ctx context.Context, a, channel, root string) (SlackDiscussion, error) {
 	var d SlackDiscussion
-	err := r.db.WithContext(ctx).Table("slack_task_threads").Select("task_id,coalesce(comment_id::text,'') AS comment_id,coalesce(card_ts,'') AS card_ts").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).Scan(&d).Error
+	err := r.db.WithContext(ctx).Table("slack_task_threads").Select("task_id,link_id,coalesce(sync_mode,'') as sync_mode,coalesce(comment_id::text,'') AS comment_id,coalesce(card_ts,'') AS card_ts").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).Scan(&d).Error
 	return d, err
 }
 
 // RecordCard remembers the provider timestamp so changes update the original card.
-func (r *SlackRepository) RecordCard(ctx context.Context, a, channel, root, ts string) error {
-	return r.db.WithContext(ctx).Table("slack_task_threads").Where("account_id=? AND channel_id=? AND thread_ts=?", a, channel, root).UpdateColumn("card_ts", ts).Error
+func (r *SlackRepository) RecordCard(ctx context.Context, a, channel, root, linkID, ts string) error {
+	return r.db.WithContext(ctx).Table("slack_task_threads").Where("account_id=? AND channel_id=? AND thread_ts=? AND link_id=?", a, channel, root, linkID).UpdateColumn("card_ts", ts).Error
 }
 
 // EnsureAgentChat gives concurrent deliveries in one private thread a single Dock conversation.

@@ -130,14 +130,6 @@ describe('buildChecklistMentionOptions', () => {
         type: 'member',
       },
       {
-        avatarUrl: undefined,
-        handle: 'bob.jones',
-        id: 'user-2',
-        label: 'Bob Jones',
-        secondaryText: 'bob@example.com',
-        type: 'member',
-      },
-      {
         handle: 'engineering',
         id: 'team-1',
         label: 'Engineering',

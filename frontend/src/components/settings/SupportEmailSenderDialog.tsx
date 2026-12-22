@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { ArrowDown01Icon, Cancel01Icon, InformationCircleIcon, Loading01Icon } from '@/lib/icons';
 import { QuietDropdown, QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { useCreateSupportEmailSender, useCreateSupportEmailSenderDomain, useUpdateSupportEmailSender, useVerifySupportEmailSender, useVerifySupportEmailSenderDomain } from '@/hooks/queries/useSupport';
 import type { SupportEmailSender, SupportEmailSenderDomain, UpdateSupportEmailSenderRequest } from '@/lib/pmTypes';
@@ -146,8 +146,11 @@ export function SupportEmailSenderDialog({ workspaceId, workspaceName, workspace
     }} onInteractOutside={event => event.preventDefault()}>
       <QuietIconAction className="absolute right-4 top-4 z-10" aria-label="Close sender dialog" onClick={close}><Cancel01Icon /></QuietIconAction>
       {view === 'form' ? <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
-        <div className="shrink-0 space-y-2 px-6 pb-5 pt-7 pr-14"><DialogTitle tabIndex={-1}>{initialSender ? 'Edit sender' : 'Add address'}</DialogTitle><DialogDescription>Choose the address customers see when you reply.</DialogDescription></div>
-        <div className="min-h-0 space-y-6 overflow-y-auto px-6 pb-6">
+        <DialogHeader className="gap-2 px-6 pr-14">
+          <DialogTitle creation={!initialSender} tabIndex={-1}>{initialSender ? 'Edit sender' : 'Add address'}</DialogTitle>
+          <DialogDescription>Choose the address customers see when you reply.</DialogDescription>
+        </DialogHeader>
+        <div data-form-body="scroll" className="space-y-6 px-6 pb-6 pt-5">
           <div><label htmlFor="sender-email" className="mb-1 block text-xs font-medium">Email address</label>
             <QuietUnderlineInput id="sender-email" type="email" autoComplete="off" disabled={Boolean(sender) || busy} value={email} onChange={event => { setEmail(event.target.value); setError(''); }} />
             {ready && <p className="mt-2 text-xs text-quiet-positive">Domain verified. No DNS setup needed.</p>}

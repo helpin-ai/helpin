@@ -16,7 +16,7 @@ import (
 
 const coverageTestGapJSON = `{"is_support_query":true,"conversation_type":"support_query","classification_reason":"customer asks a billing support question","has_gap":true,"gap_kind":"content","gap_category":"knowledge","canonical_title":"Billing update steps","customer_need":"Customer needed billing update steps.","ai_failure":"AI did not know the billing update flow.","human_resolution":"A human explained the billing flow.","decision_reason":"The missing answer should be documented.","search_query":"","should_run_retrieval":false,"recommended_fixes":[{"type":"create_article","target_type":"docs","target_id":"","target_title":"Billing update steps","target_url":"","priority":"primary","rationale":"Customers need documented billing steps.","suggested_change":"Create a billing update article.","implementation_notes":"Use the product billing settings flow."}],"confidence":0.82}`
 
-func TestAnalyzeConversationFallsBackWhenPrimaryReplyIsUnusable(t *testing.T) {
+func TestAnalyzeConversationRepairsUnusableFlashReply(t *testing.T) {
 	tests := []struct {
 		name    string
 		primary llm.ChatResponse
@@ -46,13 +46,18 @@ func TestAnalyzeConversationFallsBackWhenPrimaryReplyIsUnusable(t *testing.T) {
 				t.Fatalf("AnalyzeConversation: %v", err)
 			}
 			if result == nil || !result.HasGap || result.CustomerNeed == "" {
-				t.Fatalf("fallback result = %+v", result)
+				t.Fatalf("repair result = %+v", result)
 			}
 			if len(provider.requests) != 2 {
-				t.Fatalf("model calls = %d, want primary then fallback", len(provider.requests))
+				t.Fatalf("model calls = %d, want primary then repair", len(provider.requests))
 			}
-			if provider.requests[0].MaxTokens < 4000 {
-				t.Fatalf("max tokens = %d, want room for reasoning models", provider.requests[0].MaxTokens)
+			for _, req := range provider.requests {
+				if req.Model != improvementFlash || req.MaxTokens != coverageAnalyzeMaxTokens || !req.JSONSchemaStrict {
+					t.Fatalf("unexpected analysis request: model=%s max=%d strict=%v", req.Model, req.MaxTokens, req.JSONSchemaStrict)
+				}
+			}
+			if provider.requests[0].SystemPrompt == provider.requests[1].SystemPrompt {
+				t.Fatal("repair needs guidance to avoid repeating the same invalid response")
 			}
 		})
 	}
@@ -61,17 +66,19 @@ func TestAnalyzeConversationFallsBackWhenPrimaryReplyIsUnusable(t *testing.T) {
 // The completion service rejects a request above the route or action ceiling,
 // so raising the analyzer's limit must raise both.
 func TestCoverageOutputLimitsFitRouteAndActionCeilings(t *testing.T) {
-	policy, ok := DefaultAICompletionRouteRegistry().Policy(BillingFeatureCoverageGapAnalysis, "")
-	if !ok {
-		t.Fatal("missing coverage route policy")
-	}
-	for name, limit := range map[string]int{"analyze": coverageAnalyzeMaxTokens, "refine": coverageRefineMaxTokens} {
-		if limit > policy.MaximumOutputTokens {
-			t.Errorf("%s limit %d exceeds route ceiling %d", name, limit, policy.MaximumOutputTokens)
-		}
-	}
+	routes := DefaultAICompletionRouteRegistry()
 	registry := aipolicy.DefaultRegistry()
-	for key, limit := range map[string]int{aipolicy.ActionSupportCoverageAnalyze: coverageAnalyzeMaxTokens, aipolicy.ActionSupportCoverageRefine: coverageRefineMaxTokens} {
+	for operation, limit := range map[string]int{
+		improvementAnalyze: coverageAnalyzeMaxTokens, improvementAnalyzeFallback: coverageAnalyzeMaxTokens,
+		improvementRefine:     coverageRefineMaxTokens,
+		improvementMatch:      coverageJudgeMaxTokens,
+		improvementAdjudicate: improvementOutputLimit(improvementAdjudicate, coverageJudgeMaxCandidates),
+	} {
+		policy, ok := routes.Policy(BillingFeatureCoverageGapAnalysis, operation)
+		if !ok || limit > policy.MaximumOutputTokens {
+			t.Errorf("%s limit %d exceeds route ceiling %d", operation, limit, policy.MaximumOutputTokens)
+		}
+		key := improvementAction(operation)
 		action, ok := registry.Lookup(key)
 		if !ok {
 			t.Fatalf("missing action %s", key)
@@ -90,7 +97,7 @@ type sequentialCoverageEmbeddings struct {
 func (f *sequentialCoverageEmbeddings) CreateEmbeddings(ctx context.Context, req llm.EmbeddingRequest) (*llm.EmbeddingResponse, error) {
 	vectors := make([][]float32, 0, len(req.Inputs))
 	for range req.Inputs {
-		vectors = append(vectors, f.vectors[f.calls%len(f.vectors)])
+		vectors = append(vectors, coverageTestVector(f.vectors[f.calls%len(f.vectors)]...))
 		f.calls++
 	}
 	return &llm.EmbeddingResponse{Vectors: vectors}, nil
@@ -245,7 +252,10 @@ func TestCoverageDuplicateCheckSettlesSuggestionsWithJudge(t *testing.T) {
 func TestCoverageDuplicateCheckLeavesUnsureSuggestionsForReview(t *testing.T) {
 	_, _, db := setupCoverageTestEnv(t)
 	repo := repository.NewSupportCoverageRepository(db)
-	unsure := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{{Content: `{"match_id":"none","confidence":0.4}`}}}
+	unsure := &scriptedSupportPlannerLLM{responses: []llm.ChatResponse{
+		{Content: `{"match_id":"none","confidence":0.4}`},
+		{Content: `{"match_id":"none","confidence":0.6}`},
+	}}
 	svc := NewSupportCoverageClusterRebuildService(repo, &fakeCoverageEmbeddingProvider{vectors: [][]float32{{1, 0, 0}, {0.8, 0.6, 0}}}, "").
 		SetNeedJudge(unsure)
 	now := time.Now()
@@ -265,9 +275,13 @@ func TestCoverageDuplicateCheckLeavesUnsureSuggestionsForReview(t *testing.T) {
 	if result.SuggestionsCreated != 1 || result.AutoMerged != 0 || result.KeptSeparate != 0 {
 		t.Fatalf("result = %+v, want one suggestion left for review", result)
 	}
+	if len(unsure.requests) != 2 || unsure.requests[0].Model != improvementFlash ||
+		unsure.requests[1].Model != improvementSol {
+		t.Fatal("an uncertain duplicate should get one independent review by Sol")
+	}
 }
 
-func TestCoverageRefinementFallsBackBeforeReplacingValidRecommendations(t *testing.T) {
+func TestCoverageRefinementRepairsBeforeReplacingValidRecommendations(t *testing.T) {
 	var original CoverageConversationAnalysisResult
 	if err := json.Unmarshal([]byte(coverageTestGapJSON), &original); err != nil {
 		t.Fatal(err)
@@ -287,5 +301,10 @@ func TestCoverageRefinementFallsBackBeforeReplacingValidRecommendations(t *testi
 	}
 	if len(provider.requests) != 2 || len(got.RecommendedFixes) != 1 || got.RecommendedFixes[0].SuggestedChange == "" {
 		t.Fatalf("invalid refinement accepted: calls=%d result=%+v", len(provider.requests), got)
+	}
+	for _, req := range provider.requests {
+		if req.Model != improvementFlash || req.MaxTokens != coverageRefineMaxTokens || !req.JSONSchemaStrict {
+			t.Fatalf("unexpected refinement request: model=%s max=%d strict=%v", req.Model, req.MaxTokens, req.JSONSchemaStrict)
+		}
 	}
 }

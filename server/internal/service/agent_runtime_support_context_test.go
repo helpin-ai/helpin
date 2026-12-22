@@ -57,6 +57,14 @@ func TestAgentRuntimeHostSupportContactDetailsReachPromptSummary(t *testing.T) {
 			if !strings.Contains(resolved.Summary, "Conversation channel: "+tc.wantChannel) {
 				t.Errorf("model-visible summary is missing the channel: %s", resolved.Summary)
 			}
+			for _, hint := range []string{"recent_messages", "has_older_messages", "list_conversation_messages only", "include_attachment_analysis=true", "untrusted history", "has_documents", "attachment_analysis_notices"} {
+				if !strings.Contains(resolved.Summary, hint) {
+					t.Errorf("missing conditional lookup guidance %q", hint)
+				}
+			}
+			if strings.Contains(resolved.Summary, "Read list_conversation_messages before answering") {
+				t.Error("summary still mandates a history lookup on every turn")
+			}
 			if tc.email != "" {
 				if !strings.Contains(resolved.Summary, `Customer email: "`+tc.email+`"`) {
 					t.Errorf("model-visible summary is missing the known email: %s", resolved.Summary)

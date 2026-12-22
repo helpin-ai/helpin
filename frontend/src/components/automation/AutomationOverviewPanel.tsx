@@ -440,13 +440,7 @@ export function TriggerCatalogList({
           </TabsList>
         </Tabs>
 
-        <QuietSearchInput
-          containerClassName="w-full sm:w-64"
-          aria-label="Search triggers"
-          placeholder="Search triggers..."
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+        <QuietSearchInput toolbar placeholder="Search triggers" value={query} onValueChange={setQuery} />
       </div>
 
       {selectedGroup ? (

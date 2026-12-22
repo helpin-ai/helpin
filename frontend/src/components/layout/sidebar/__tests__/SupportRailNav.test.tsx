@@ -80,7 +80,7 @@ function renderSupportRail({
               total: 2,
               my_inbox: 0,
               unassigned: 0,
-              inbox_needs_human_reply: 0,
+              inbox_needs_human_reply: 3,
             }}
             globalUnreadStats={{
               inbox: 3,
@@ -95,14 +95,14 @@ function renderSupportRail({
               total: 3,
               my_inbox: 1,
               unassigned: 1,
-              mine_needs_human_reply: 0,
+              mine_needs_human_reply: 1,
             }}
             inboxScopes={{
               mailboxes: [
                 {
                   id: 'mailbox-test',
                   name: 'Test',
-                  total_count: 2,
+                  total_count: 6,
                   unread_count: 1,
                   needs_human_reply_count: 0,
                 },
@@ -165,12 +165,15 @@ describe('SupportRailNav', () => {
     rendered.cleanup()
   })
 
-  it('uses the separately scoped Inbox count and global Mine count', () => {
+  it('shows open totals for the shared Inbox, global Mine and each team inbox', () => {
     const rendered = renderSupportRail()
+    const count = (label: string) =>
+      buttonByText(rendered.container, label)?.querySelector('[data-slot="support-total-count"]')?.textContent
 
-    expect(buttonByText(rendered.container, 'Inbox')?.textContent).toContain('9')
-    expect(buttonByText(rendered.container, 'Mine')?.textContent).toContain('2')
-    expect(buttonByText(rendered.container, 'Mine')?.textContent).not.toContain('8')
+    expect(count('Inbox')).toBe('9')
+    expect(count('Mine')).toBe('2')
+    expect(count('Test')).toBe('6')
+    expect(buttonByText(rendered.container, 'Inbox')?.getAttribute('aria-description')).toBeNull()
 
     rendered.cleanup()
   })

@@ -4,6 +4,8 @@ import "context"
 
 // SlackRoute maps an opted-in Slack channel to its Helpin destination.
 type SlackRoute struct {
+	// CreateOnly protects bulk setup from a rule added after the channel picker opened.
+	CreateOnly        bool     `json:"create_only,omitempty" gorm:"-"`
 	MailboxIDs        []string `json:"mailbox_ids,omitempty" gorm:"column:mailbox_ids;serializer:json;->;-:migration"`
 	PublicTeamInboxes bool     `json:"public_team_inboxes,omitempty" gorm:"not null;default:false"`
 	AccountID         string   `json:"-" gorm:"primaryKey"`
@@ -19,8 +21,14 @@ type SlackRoute struct {
 
 func (SlackRoute) TableName() string { return "slack_channel_routes" }
 
+// AllowsTaskThreads keeps task defaults optional while reserving Support destinations.
+func (r *SlackRoute) AllowsTaskThreads() bool {
+	return r != nil && (r.Purpose == "pm" || r.Purpose == "on_request")
+}
+
 // SlackThread identifies the intended original thread for an explicitly linked task.
 type SlackThread struct {
+	ChannelLabel        string `json:"channel_label,omitempty"`
 	InboxConversationID string `json:"-"`
 	AccountID           string `json:"account"`
 	Channel             string `json:"channel"`
@@ -41,15 +49,17 @@ func SlackSource(ctx context.Context) (string, bool) {
 
 // SlackNotificationPreferences belong to the linked member of one installation.
 type SlackNotificationPreferences struct {
-	Overrides   JSONB           `json:"-" gorm:"column:notify_categories;type:jsonb"`
-	Categories  map[string]bool `json:"categories,omitempty" gorm:"-"`
-	AccountID   string          `json:"-"`
-	SlackUser   string          `json:"-"`
-	TeamID      string          `json:"team_id,omitempty"`
-	BotUserID   string          `json:"bot_user_id,omitempty"`
-	Linked      bool            `json:"linked"`
-	Assignments bool            `json:"assignments"`
-	Mentions    bool            `json:"mentions"`
+	Overrides               JSONB           `json:"-" gorm:"column:notify_categories;type:jsonb"`
+	Categories              map[string]bool `json:"categories,omitempty" gorm:"-"`
+	AccountID               string          `json:"-"`
+	SlackUser               string          `json:"-"`
+	TeamID                  string          `json:"team_id,omitempty"`
+	BotUserID               string          `json:"bot_user_id,omitempty"`
+	Linked                  bool            `json:"linked"`
+	TaskRepliesAsUser       bool            `json:"task_replies_as_user"`
+	CanAuthorizeTaskReplies bool            `json:"can_authorize_task_replies"`
+	Assignments             bool            `json:"assignments"`
+	Mentions                bool            `json:"mentions"`
 }
 
 type UpdateSlackNotificationPreferences struct {

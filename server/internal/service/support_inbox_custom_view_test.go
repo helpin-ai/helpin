@@ -329,7 +329,7 @@ func TestSupportInboxViewServiceCountsCustomViewsFromSavedFilters(t *testing.T) 
 	}
 }
 
-func TestSupportInboxViewServiceCountsTreatsReorderedDefaultStatesAsDefault(t *testing.T) {
+func TestSupportInboxViewServiceCountsExplicitWaitingAlongsideHumanOpen(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
 	workspaceID := "ws-support-custom-view-reordered-states"
@@ -366,7 +366,7 @@ func TestSupportInboxViewServiceCountsTreatsReorderedDefaultStatesAsDefault(t *t
 	}
 
 	view, err := viewService.Create(ctx, workspaceID, userID, model.RoleOwner, model.CreateSupportInboxViewRequest{
-		Name: "Inbox default states, reordered",
+		Name: "Inbox with customer waits",
 		Filters: model.SupportInboxViewFilters{
 			"nav_filter":  "inbox",
 			"states":      "waiting_on_customer,open",
@@ -386,7 +386,7 @@ func TestSupportInboxViewServiceCountsTreatsReorderedDefaultStatesAsDefault(t *t
 		t.Fatalf("expected one custom view count, got %#v", counts)
 	}
 	if counts[0].ViewID != view.ID || counts[0].TotalCount != 2 {
-		t.Fatalf("expected reordered default states to keep inbox semantics, got %#v", counts[0])
+		t.Fatalf("expected explicit customer waits and human open conversations, got %#v", counts[0])
 	}
 }
 

@@ -11,6 +11,7 @@ export const MACRO_SNOOZE_OPTIONS: { minutes: number; label: string }[] = [
 const STATUS_LABELS: Record<NonNullable<SupportConversationActions['status']>, string> = {
   open: 'reopen',
   waiting_on_customer: 'mark waiting on customer',
+  waiting_on_team: 'mark waiting on team',
   resolved: 'resolve',
 }
 

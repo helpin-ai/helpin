@@ -178,7 +178,7 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 			CommandName: "support.escalate_to_human",
 			Alias:       "escalate_to_human",
 			Category:    "Support",
-			Description: "Hand the conversation to a human teammate. Use when the visitor asks for a human, the request is risky (billing disputes, account deletion, legal), or the permitted research fallback cannot produce a grounded answer. Use this for feature requests or feedback that need team action as well. Include a grounded customer_update when you can also provide a useful answer or workaround. The server saves the team brief and changes ownership together, then sends the checked update with the availability-aware handoff message. Do not announce a handoff yourself. After calling this, end your turn without sending another reply. The teammate fields become a card the support team reads first: keep each one short and plain, say each fact once, and leave a field out when you have nothing new for it.",
+			Description: "Hand the conversation to a human teammate. For a human request or refusal of AI or automated replies, immediately use reason=customer_requested_human and omit customer_update. Also use when the request is risky (billing disputes, account deletion, legal), or the permitted research fallback cannot produce a grounded answer. Use this for feature requests or feedback that need team action as well. For other handoffs, include a grounded customer_update when you can also provide a useful answer or workaround. The server saves the team brief and changes ownership together, then sends the checked update with the availability-aware handoff message. Do not announce a handoff yourself. After calling this, end your turn without sending another reply. The teammate fields become a card the support team reads first: keep each one short and plain, say each fact once, and leave a field out when you have nothing new for it.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -214,6 +214,31 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 
 func (s *InternalCommandService) executeSupportSendReply(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
 	return s.executeSupportReply(ctx, meta, input, false)
+}
+
+// Use the same public projection that the answering agent received. Merged
+// conversations can contain private text the current audience cannot see.
+func (s *SupportAIService) supportReplySource(ctx context.Context, conv *model.SupportConversation, id string) (*model.SupportMessage, error) {
+	if conv.MergeRevision == 0 {
+		msg, err := s.messageRepo.GetByID(ctx, id)
+		if err != nil || msg == nil {
+			return nil, err
+		}
+		if msg.WorkspaceID != conv.WorkspaceID || msg.ConversationID != conv.ID || msg.IsInternal || msg.SenderType != "customer" {
+			return nil, nil
+		}
+		return msg, nil
+	}
+	history, err := s.messageRepo.ListForSupportAI(ctx, conv.WorkspaceID, conv.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	for i := range history {
+		if history[i].ID == id && history[i].SenderType == "customer" {
+			return &history[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // progressOnly shares publication and ownership fences without settling the turn.
@@ -319,7 +344,7 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 	if turn.ValidationRepairUsed {
 		req.ReplyKind = supportReplyKindAnswer
 	}
-	source, err := supportAI.messageRepo.GetByID(ctx, turn.SourceMessageID)
+	source, err := supportAI.supportReplySource(ctx, conv, turn.SourceMessageID)
 	if err != nil {
 		return nil, fmt.Errorf("load support source message: %w", err)
 	}
@@ -344,11 +369,6 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 			slog.WarnContext(ctx, "send_reply: load run evidence failed", "error", listErr, "run_id", run.ID)
 		}
 		evidence = supportEvidenceFromRows(rows)
-	}
-
-	history, err := supportAI.messageRepo.ListByConversation(ctx, meta.WorkspaceID, conversationID, false)
-	if err != nil {
-		history = nil
 	}
 
 	contract := &AIResponseContract{
@@ -439,7 +459,7 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 			"required_confidence", settings.AIConfidenceThreshold,
 			"proposed_confidence", req.Confidence,
 			"source_doc_ids", req.SourceDocIDs)
-		sourceMessageID := s.supportTurnSourceMessageID(ctx, meta.WorkspaceID, conversationID, history)
+		sourceMessageID := source.ID
 		// Keep the held answer so a teammate can check it and send it themselves,
 		// unless the account review found it unsafe or about someone else.
 		held := SupportHandoffBrief{ExpectedRunID: replyRunID}
@@ -463,7 +483,9 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 		}), nil
 	}
 
-	if outcome, err := s.checkSupportReplyActions(ctx, meta, conv, source, turn, content, replyRunID); err != nil || outcome != nil {
+	reviewInput := newSupportReplyReview(source.Content, contract, evidence)
+	reviewInput.AccountVerified = mcpAssessment != nil
+	if outcome, err := s.checkSupportReplyActions(ctx, meta, conv, source, turn, reviewInput, replyRunID); err != nil || outcome != nil {
 		return outcome, err
 	}
 
@@ -644,7 +666,7 @@ func (s *InternalCommandService) executeSupportEscalate(ctx context.Context, met
 	if reason == "" {
 		reason = "agent_requested"
 	}
-	sourceMessageID := s.supportTurnSourceMessageID(ctx, meta.WorkspaceID, conversationID, nil)
+	sourceMessageID := s.supportTurnSourceMessageID(ctx, meta.WorkspaceID, conversationID)
 	var escalationRunID, customerUpdate string
 	brief := SupportHandoffBrief{InvestigationKind: req.InvestigationKind, InvestigationQuestion: req.InvestigationQuestion, InvestigationFocus: req.InvestigationFocus, Issue: req.IssueSummary, AttemptedSteps: req.AttemptedSteps, UnresolvedQuestions: req.UnresolvedQuestions, ReasonNote: req.ReasonNote, UnavailableData: req.UnavailableData}
 	for _, item := range req.Checked {
@@ -667,7 +689,9 @@ func (s *InternalCommandService) executeSupportEscalate(ctx context.Context, met
 		}
 		brief.ExpectedControlVersion = &conv.AIControlVersion
 		brief.ExpectedMessageID = derefString(conv.LastPublicMessageID)
-		customerUpdate = s.checkedSupportHandoffUpdate(ctx, meta, conv, sourceMessageID, req.CustomerUpdate, req.Claims)
+		if systemEventForEscalationReason(reason) != model.SystemEventCustomerRequestedHuman {
+			customerUpdate = s.checkedSupportHandoffUpdate(ctx, meta, conv, sourceMessageID, req.CustomerUpdate, req.Claims)
+		}
 		var used map[string]bool
 		brief.Checked, used, brief.CheckedKnown = s.supportHandoffChecks(ctx, meta, req.Checked)
 		// A docs gap is only credible after the help articles were searched.
@@ -725,14 +749,19 @@ func (s *InternalCommandService) settleSupportSource(ctx context.Context, worksp
 	}
 }
 
-func (s *InternalCommandService) supportTurnSourceMessageID(ctx context.Context, workspaceID, conversationID string, history []model.SupportMessage) string {
+func (s *InternalCommandService) supportTurnSourceMessageID(ctx context.Context, workspaceID, conversationID string) string {
 	if s.supportProcessingRepo != nil {
 		if row, err := s.supportProcessingRepo.LatestProcessingForConversation(ctx, workspaceID, conversationID); err == nil && row != nil {
 			return row.SourceMessageID
 		}
 	}
-	if history == nil && s.supportAIService != nil {
-		history, _ = s.supportAIService.messageRepo.ListByConversation(ctx, workspaceID, conversationID, false)
+	if s.supportAIService == nil {
+		return ""
+	}
+	history, err := s.supportAIService.messageRepo.ListForSupportAI(ctx, workspaceID, conversationID, false)
+	if err != nil {
+		slog.WarnContext(ctx, "load support turn history", "conversation_id", conversationID, "error", err)
+		return ""
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		if history[i].SenderType == "customer" {

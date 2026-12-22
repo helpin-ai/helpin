@@ -11,7 +11,7 @@ import (
 )
 
 func TestJevMeetingRoutingRequiresScopeAndExactEvidence(t *testing.T) {
-	for _, scenario := range []string{"supported", "uncertain", "missing evidence", "low probability", "shadow", "provider failure", "long transcript"} {
+	for _, scenario := range []string{"supported", "uncertain", "missing evidence", "low probability", "shadow", "provider failure", "long transcript", "oversized transcript"} {
 		t.Run(scenario, func(t *testing.T) {
 			mode := "primary"
 			if scenario == "shadow" {
@@ -31,18 +31,23 @@ func TestJevMeetingRoutingRequiresScopeAndExactEvidence(t *testing.T) {
 			case "provider failure":
 				p.err = errors.New("unavailable")
 			case "long transcript":
-				transcript = strings.Repeat("Full transcript. ", 1500)
+				transcript = strings.Repeat("Full transcript. ", 3000) + "End of transcript."
+			case "oversized transcript":
+				transcript = strings.Repeat("Full transcript. ", 6000)
 			}
 			svc := (&CRMMeetingProcessingService{}).SetJevDecisions(decisions)
 			result := svc.classifyJevMeetingFollowUp(context.Background(), "workspace", "draft", draft, transcript)
-			if scenario == "supported" {
+			if scenario == "supported" || scenario == "long transcript" {
 				if result == nil || result.scope != "internal" || !strings.Contains(draft, result.evidence) || result.assessmentID == "" {
 					t.Fatalf("missing grounded route: %+v", result)
 				}
 			} else if result != nil {
 				t.Fatalf("invalid route accepted: %+v", result)
 			}
-			if scenario == "long transcript" && p.calls != 0 {
+			if scenario == "long transcript" && (p.calls != 1 || !strings.Contains(p.states[0], transcript)) {
+				t.Fatal("expected the complete transcript")
+			}
+			if scenario == "oversized transcript" && p.calls != 0 {
 				t.Fatal("oversized transcript sent to provider")
 			}
 		})

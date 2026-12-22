@@ -309,7 +309,7 @@ func assertDockLaunchTargetSchema(t *testing.T, schema map[string]any) {
 	properties := schema["properties"].(map[string]any)
 	typeSchema := properties["type"].(map[string]any)
 	targetTypes, _ := typeSchema["enum"].([]string)
-	for _, targetType := range []string{"workspace", "task", "epic", "repository"} {
+	for _, targetType := range []string{"workspace", "task", "epic", "repository", "support_coverage_gap"} {
 		if !slices.Contains(targetTypes, targetType) {
 			t.Fatalf("launch target enum missing %q: %v", targetType, targetTypes)
 		}
@@ -323,6 +323,8 @@ func TestValidateDirectDockLaunchSteps(t *testing.T) {
 		wantErr string
 	}{
 		{name: "saved agent task target", steps: []dockLaunchStep{{AgentID: "scribe", Instructions: "plan it", Target: dockLaunchTarget{Type: "task", ID: "task-1"}}}},
+		{name: "documentation for an improvement", steps: []dockLaunchStep{{AgentID: "quill", Instructions: "propose an edit", Target: dockLaunchTarget{Type: "support_coverage_gap", ID: "gap-1"}}}},
+		{name: "missing improvement id", steps: []dockLaunchStep{{AgentID: "quill", Instructions: "draft", Target: dockLaunchTarget{Type: "support_coverage_gap"}}}, wantErr: "target.id is required"},
 		{name: "one-shot agent task target", steps: []dockLaunchStep{{UseCommandAgent: true, AllowedTools: []string{"get_task"}, Instructions: "inspect it", Target: dockLaunchTarget{Type: "task", ID: "task-1"}}}},
 		{name: "workspace derives trusted id", steps: []dockLaunchStep{{Instructions: "research it", Target: dockLaunchTarget{Type: "workspace"}}}},
 		{name: "missing target type", steps: []dockLaunchStep{{Instructions: "plan it"}}, wantErr: "target.type is required"},

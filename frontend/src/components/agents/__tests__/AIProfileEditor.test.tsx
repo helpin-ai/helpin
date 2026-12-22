@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AIProfileEditor } from '../AIProfileEditor';
+import { AIModelCombobox } from '../AIModelCombobox';
 import { aiProfileService } from '@/lib/services/aiProfileService';
 import type { AIConnection } from '@/lib/services/aiConnectionService';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -45,6 +46,7 @@ afterEach(async () => {
   client.clear();
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -186,6 +188,7 @@ it('saves the resolved route for a catalog model', async () => {
 
 
 it('shows thinking level outside Advanced settings for a ChatGPT connection', async () => {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200);
   await render(<AIProfileEditor workspaceId="ws" scope="personal" connections={[connection({ id: 'chatgpt', name: 'My ChatGPT', provider: 'openai_chatgpt', scope: 'personal', user_id: 'owner' })]} onClose={() => {}} />);
   await openConnectionPicker(0);
   await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="chatgpt"]')!.click());
@@ -204,21 +207,44 @@ it('shows thinking level outside Advanced settings for a ChatGPT connection', as
     name.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector<HTMLButtonElement>('button[id$="-model"]')!.click();
   });
-  expect(Array.from(document.querySelectorAll('[cmdk-item]')).map(item => item.getAttribute('data-value'))).toEqual(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']);
+  expect(Array.from(document.querySelectorAll('[cmdk-item]')).map(item => item.getAttribute('data-value'))).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
+  expect(document.querySelector('[cmdk-item][data-value="gpt-6.2-astra"]')?.textContent).toBe('GPT-6.2 Astra');
+  expect(document.querySelector('[data-slot="command-input-wrapper"]')?.hasAttribute('hidden')).toBe(true);
   await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="gpt-6.2-sol"]')!.click());
   await act(async () => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   await settlePopoverFocus();
   await act(async () => document.querySelector<HTMLButtonElement>('button[id$="-model"]')!.click());
-  expect(document.querySelectorAll('[cmdk-item]').length).toBe(4);
+  expect(document.querySelectorAll('[cmdk-item]').length).toBe(5);
   expect(aiProfileService.save).toHaveBeenCalledWith('ws', expect.objectContaining({
     primary: expect.objectContaining({ connection_id: 'chatgpt', model: expect.objectContaining({ provider: 'openai_chatgpt', model: 'gpt-6.2-sol', controls: expect.objectContaining({ reasoning_effort: 'high' }) }) }),
   }), undefined);
 });
 
+it('offers exact ID entry on demand for short provider lists', async () => {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200);
+  const onChange = vi.fn();
+  await render(<AIModelCombobox provider="openai" models={[{ id: 'gpt-test', name: 'Test' }]} value="" onChange={onChange} />);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Model"]')!.click());
+  expect(document.querySelector('[data-slot="command-input-wrapper"]')?.hasAttribute('hidden')).toBe(true);
+  await act(async () => Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Enter model ID')!.click());
+  const input = document.querySelector<HTMLInputElement>('[cmdk-input]')!;
+  await act(async () => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
+  expect(document.activeElement).toBe(input);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'custom-123');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="custom:custom-123"]')!.click());
+  expect(onChange).toHaveBeenCalledWith('custom-123');
+});
+
 it.each([
-  ['anthropic', 'claude-fable-5-2'],
-  ['openrouter', 'anthropic/claude-fable-5.2'],
-])('saves the newer model identifier for %s profiles', async (provider, model) => {
+  ['anthropic', 'claude-fable-5-2', 'Claude Fable 5.2'],
+  ['openrouter', 'anthropic/claude-fable-5.2', 'Claude Fable 5.2'],
+  ['openai', 'gpt-6.3-astra', 'GPT-6.3 Astra'],
+  ['openrouter', 'openai/gpt-6.3-astra', 'GPT-6.3 Astra'],
+  ['openrouter', 'openai/gpt-6.2-sol', 'GPT-6.2 Sol'],
+])('saves the exact %s model identifier %s from one display label', async (provider, model, label) => {
   await render(<AIProfileEditor workspaceId="ws" scope="workspace" connections={[connection({ id: 'new-provider', provider })]} onClose={() => {}} />);
   await settlePopoverFocus();
   const name = document.querySelector<HTMLInputElement>('input[id$="-name"]')!;
@@ -230,9 +256,12 @@ it.each([
   await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="new-provider"]')!.click());
   await settlePopoverFocus();
   await act(async () => document.querySelector<HTMLButtonElement>('button[id$="-model"]')!.click());
-  await act(async () => document.querySelector<HTMLElement>(`[cmdk-item][data-value="${model}"]`)!.click());
+  const option = document.querySelector<HTMLElement>(`[cmdk-item][data-value="${model}"]`)!;
+  expect(option.textContent).toBe(label);
+  await act(async () => option.click());
   expect(document.body.textContent).not.toContain('Custom model.');
-  await act(async () => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
   expect(aiProfileService.save).toHaveBeenCalledWith('ws', expect.objectContaining({
     primary: expect.objectContaining({ model: expect.objectContaining({ provider, model }) }),
   }), undefined);

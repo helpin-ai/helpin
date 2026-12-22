@@ -62,7 +62,7 @@ export function KeyResultEditorDialog({ result, onClose, onSave, onDelete }: {
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
       <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
-        <DialogHeader><DialogTitle>{result ? 'Edit key result' : 'Add key result'}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle creation={!result}>{result ? 'Edit key result' : 'Add key result'}</DialogTitle></DialogHeader>
         <form onSubmit={event => void submit(event)} className="space-y-6">
           <div>
             <label htmlFor="key-result-name" className="text-sm font-medium text-quiet-text-secondary">Name</label>

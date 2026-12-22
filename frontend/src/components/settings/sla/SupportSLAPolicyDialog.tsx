@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { FormActions } from '@/components/design-system/form-actions'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -96,7 +96,7 @@ export function SupportSLAPolicyDialog({ open, onOpenChange, policy, workspaceId
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{policy ? 'Edit SLA policy' : 'New SLA policy'}</DialogTitle>
+          <DialogTitle creation={!policy}>{policy ? 'Edit SLA policy' : 'New SLA policy'}</DialogTitle>
           <DialogDescription>
             Targets apply to conversations created after the policy is turned on. The first enabled policy that matches a conversation applies.
             {policy ? ' Changed targets apply to conversations that start this policy from now on; results already recorded never change.' : null}
@@ -248,7 +248,7 @@ function SupportSLAPolicyForm({
         <div className="flex items-start justify-between gap-4">
           <div>
             <Label htmlFor="sla-pause" className="text-sm">Pause resolution while waiting on the customer</Label>
-            <p className="text-xs text-muted-foreground">The resolution clock stops while the team has replied last, the status is waiting, or the conversation is snoozed.</p>
+            <p className="text-xs text-muted-foreground">Pause after a teammate replies and marks Waiting on customer. Team waits and snoozing alone keep the clock running.</p>
           </div>
           <Switch id="sla-pause" checked={draft.pauseWhileWaiting} onCheckedChange={(pauseWhileWaiting) => update({ pauseWhileWaiting })} />
         </div>
@@ -267,10 +267,14 @@ function SupportSLAPolicyForm({
         </ul>
       ) : null}
 
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : policy ? 'Save policy' : 'Create policy'}</Button>
-      </DialogFooter>
+      <FormActions
+        type="submit"
+        onCancel={onCancel}
+        pending={saving}
+        pendingLabel={policy ? 'Saving…' : 'Creating…'}
+      >
+        {policy ? 'Save policy' : 'Create policy'}
+      </FormActions>
     </form>
   )
 }

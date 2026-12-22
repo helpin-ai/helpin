@@ -29,6 +29,7 @@ import {
   useDeleteNotification,
   useSnoozeNotification,
 } from '@/hooks/queries'
+import { QuietPageTitle, workspaceSidebarSafeInsetClassName } from '@/components/design-system/quiet'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -411,10 +412,10 @@ export function NotificationsPage() {
       {/* Left panel - notification list */}
       <div className="flex w-[380px] shrink-0 flex-col border-r">
         {/* List header */}
-        <div className="flex items-center justify-between border-b px-4 py-3">
+        <header className={cn('flex items-center justify-between border-b px-4 py-3', workspaceSidebarSafeInsetClassName)}>
           <div className="flex items-center gap-2">
             <Notification02Icon className="h-4 w-4" />
-            <h1 className="text-sm font-semibold">Notifications</h1>
+            <QuietPageTitle>Notifications</QuietPageTitle>
             {unreadCount > 0 && (
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground">
                 {unreadCount}
@@ -436,7 +437,7 @@ export function NotificationsPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </header>
 
         {/* Filter tabs */}
         <div className="border-b">

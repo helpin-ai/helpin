@@ -30,6 +30,16 @@ func (s *SlackService) SetNotificationService(n *NotificationService) { s.notifi
 
 func (s *SlackService) NotificationPreferences(ctx context.Context, workspace, user string) (model.SlackNotificationPreferences, error) {
 	pref, err := s.repo.NotificationPreferences(ctx, workspace, user)
+	if err == nil && pref.TeamID != "" && s.enabled() {
+		pref.CanAuthorizeTaskReplies = true
+		if pref.Linked {
+			g, lookupErr := s.repo.TaskReplyGrant(ctx, pref.AccountID, user, "")
+			if lookupErr != nil {
+				return pref, lookupErr
+			}
+			pref.TaskRepliesAsUser = g.ID != ""
+		}
+	}
 	if err == nil && pref.Linked {
 		pref.Categories = make(map[string]bool, len(model.SlackCategoryDefaults))
 		for key := range model.SlackCategoryDefaults {

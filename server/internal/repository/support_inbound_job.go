@@ -140,6 +140,14 @@ func (r *SupportInboundJobRepository) SetConversation(ctx context.Context, job *
 		Updates(map[string]any{"conversation_id": conversationID, "message_id": messageID}).Error
 }
 
+// MakeResultDue advances only an idle poll. A running delivery owns its lease
+// and a failed delivery must keep its retry backoff.
+func (r *SupportInboundJobRepository) MakeResultDue(ctx context.Context, workspaceID, kind, id string, now time.Time) error {
+	return r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).
+		Where("workspace_id=? AND kind=? AND id=? AND status='pending' AND attempts=0 AND available_at>?", workspaceID, kind, id, now).
+		UpdateColumn("available_at", now).Error
+}
+
 // WaitForResult releases a polling job's lease without charging a delivery retry.
 func (r *SupportInboundJobRepository) WaitForResult(ctx context.Context, job *model.SupportInboundJob, next time.Time) error {
 	return r.db.WithContext(ctx).Model(&model.SupportInboundJob{}).Where("id=? AND lease_token=? AND status='processing'", job.ID, job.LeaseToken).Updates(map[string]any{"status": "pending", "available_at": next, "payload": job.Payload, "lease_token": "", "attempts": gorm.Expr("attempts - 1")}).Error

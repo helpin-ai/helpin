@@ -1764,6 +1764,7 @@ func (s *SupportInboxService) createConversation(ctx context.Context, req model.
 var validConversationStatuses = map[string]bool{
 	model.SupportConversationStatusOpen:              true,
 	model.SupportConversationStatusWaitingOnCustomer: true,
+	model.SupportConversationStatusWaitingOnTeam:     true,
 	model.SupportConversationStatusResolved:          true,
 	model.SupportConversationStatusSpam:              true,
 }
@@ -1783,32 +1784,80 @@ func (s *SupportInboxService) UpdateConversationStatus(ctx context.Context, work
 		return nil, fmt.Errorf("ticket not found")
 	}
 
-	oldStatus := ticket.Status
-	ticket.Status = status
-
-	now := time.Now()
-	if status == model.SupportConversationStatusResolved || status == model.SupportConversationStatusSpam {
-		// Closing a conversation ends its snooze.
-		ticket.SnoozedUntil, ticket.SnoozedByUserID = nil, nil
+	// Use the same routing and row lock order as incoming messages. A retry
+	// must see the latest status before deciding to restart a wait or log it.
+	var oldStatus string
+	var waitingEvent *model.SupportMessage
+	actorName := ""
+	if model.IsSupportWaitingStatus(status) || model.IsSupportWaitingStatus(ticket.Status) {
+		actorName = s.lookupUserName(ctx, actorID)
 	}
-	switch status {
-	case model.SupportConversationStatusResolved:
-		ticket.ResolvedAt = &now
-		if ticket.FlowState == nil || *ticket.FlowState != model.SupportConversationFlowStateResolvedByAI {
-			ticket.FlowState = strPtr(model.SupportConversationFlowStateResolvedByHuman)
+	err = repository.NewSupportMergeRepository(s.conversationRepo.DB()).Transaction(ctx, workspaceID, func(locked *repository.SupportMergeRepository) error {
+		current, err := locked.LockConversation(ctx, workspaceID, ticketID)
+		if err != nil {
+			return err
 		}
-	case model.SupportConversationStatusOpen:
-		if ticket.HumanTakeover != nil && *ticket.HumanTakeover {
-			ticket.FlowState = strPtr(model.SupportConversationFlowStateAssignedToHuman)
-		} else {
-			ticket.FlowState = strPtr(defaultConversationFlowState(ticket.OpenedByUserID, ticket.AssignedUserID, ticket.AssignedAgentID))
+		if current.MergedIntoID != nil {
+			return repository.ErrSupportMerged
 		}
-	case model.SupportConversationStatusSpam:
-		ticket.ClosedAt = &now
-	}
+		if derefString(current.MailboxID) != derefString(ticket.MailboxID) ||
+			(current.Status != ticket.Status && current.Status != status &&
+				(model.IsSupportWaitingStatus(ticket.Status) || model.IsSupportWaitingStatus(status))) {
+			return repository.ErrSupportMergeChanged
+		}
+		ticket = current
+		oldStatus = ticket.Status
+		if oldStatus == status {
+			return nil
+		}
+		ticket.Status = status
 
-	if err := s.conversationRepo.Update(ctx, ticket); err != nil {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		ticket.WaitingSince = nil
+		if model.IsSupportWaitingStatus(status) {
+			ticket.WaitingSince = &now
+		}
+		if status == model.SupportConversationStatusResolved || status == model.SupportConversationStatusSpam {
+			// Closing a conversation ends its snooze.
+			ticket.SnoozedUntil, ticket.SnoozedByUserID = nil, nil
+		}
+		switch status {
+		case model.SupportConversationStatusResolved:
+			ticket.ResolvedAt = &now
+			if ticket.FlowState == nil || *ticket.FlowState != model.SupportConversationFlowStateResolvedByAI {
+				ticket.FlowState = strPtr(model.SupportConversationFlowStateResolvedByHuman)
+			}
+		case model.SupportConversationStatusOpen:
+			ticket.ResolvedAt, ticket.ClosedAt = nil, nil
+			if model.IsSupportWaitingStatus(oldStatus) {
+				break
+			}
+			if ticket.HumanTakeover != nil && *ticket.HumanTakeover {
+				ticket.FlowState = strPtr(model.SupportConversationFlowStateAssignedToHuman)
+			} else {
+				ticket.FlowState = strPtr(defaultConversationFlowState(ticket.OpenedByUserID, ticket.AssignedUserID, ticket.AssignedAgentID))
+			}
+		case model.SupportConversationStatusSpam:
+			ticket.ClosedAt = &now
+		}
+
+		if err := s.conversationRepo.WithTx(locked.DB()).Update(ctx, ticket); err != nil {
+			return err
+		}
+		waitingEvent = waitingStatusMessage(ticket, oldStatus, actorID, actorName, now)
+		if waitingEvent != nil {
+			return s.messageRepo.WithTx(locked.DB()).Create(ctx, waitingEvent)
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	if oldStatus == status {
+		return ticket, nil
+	}
+	if waitingEvent != nil {
+		s.wsPublisher.Publish(websocket.SupportMessageEvent(workspaceID, waitingEvent, actorID))
 	}
 
 	if status == model.SupportConversationStatusResolved {
@@ -1888,7 +1937,7 @@ func (s *SupportInboxService) UpdateConversationStatus(ctx context.Context, work
 		}
 	}
 
-	if _, fromSlack := model.SlackSource(ctx); fromSlack && oldStatus != status && status != model.SupportConversationStatusResolved && !(oldStatus == model.SupportConversationStatusResolved && status == model.SupportConversationStatusOpen) {
+	if _, fromSlack := model.SlackSource(ctx); fromSlack && waitingEvent == nil && oldStatus != status && status != model.SupportConversationStatusResolved && !(oldStatus == model.SupportConversationStatusResolved && status == model.SupportConversationStatusOpen) {
 		s.teammateSystemEvent(ctx, ticket, actorID, model.SystemEventStatusChanged, func(actor string) string {
 			return actor + " marked this conversation as " + strings.ReplaceAll(status, "_", " ") + "."
 		}, map[string]any{"status": status})
@@ -1914,22 +1963,56 @@ func (s *SupportInboxService) UpdateConversationStatus(ctx context.Context, work
 	return ticket, nil
 }
 
+// A switch has one marked event. Customer replies and resolution carry
+// their own timeline entries, so only an explicit stop needs a stopped event.
+func waitingStatusMessage(ticket *model.SupportConversation, previous, actorID, actorName string, at time.Time) *model.SupportMessage {
+	reason, action, kind := ticket.Status, "marked", model.SystemEventWaitingMarked
+	if !model.IsSupportWaitingStatus(reason) {
+		if reason != model.SupportConversationStatusOpen || !model.IsSupportWaitingStatus(previous) {
+			return nil
+		}
+		reason, action, kind = previous, "stopped", model.SystemEventWaitingStopped
+	}
+	label := "Waiting on customer"
+	if reason == model.SupportConversationStatusWaitingOnTeam {
+		label = "Waiting on team"
+	}
+	if actorName == "" {
+		actorName = "A teammate"
+	}
+	var userID *string
+	if actorID != "" {
+		userID = &actorID
+	} else {
+		actorName = "Helpin"
+	}
+	metadata, _ := json.Marshal(map[string]string{"waiting_reason": reason, "previous_status": previous})
+	return &model.SupportMessage{
+		WorkspaceID: ticket.WorkspaceID, ConversationID: ticket.ID, CreatedAt: at,
+		SenderType: "user", SenderUserID: userID, SenderDisplayName: &actorName,
+		Content:     fmt.Sprintf("%s %s ‘%s’.", actorName, action, label),
+		MessageType: "system", IsInternal: true, SystemEventType: model.SupportSystemEventTypeStrPtr(kind), Metadata: string(metadata),
+	}
+}
+
 func buildSupportConversationStatusEvent(conversation *model.SupportConversation, oldStatus, actorID string) websocket.Event {
 	if conversation == nil {
 		return websocket.Event{}
 	}
 	payload := struct {
-		OldStatus string  `json:"old_status"`
-		Status    string  `json:"status"`
-		FlowState *string `json:"flow_state"`
-		UpdatedAt string  `json:"updated_at"`
-		MailboxID *string `json:"mailbox_id"`
+		WaitingSince *time.Time `json:"waiting_since"`
+		OldStatus    string     `json:"old_status"`
+		Status       string     `json:"status"`
+		FlowState    *string    `json:"flow_state"`
+		UpdatedAt    string     `json:"updated_at"`
+		MailboxID    *string    `json:"mailbox_id"`
 	}{
-		OldStatus: oldStatus,
-		Status:    conversation.Status,
-		FlowState: conversation.FlowState,
-		UpdatedAt: conversation.UpdatedAt.UTC().Format(time.RFC3339),
-		MailboxID: conversation.MailboxID,
+		WaitingSince: conversation.WaitingSince,
+		OldStatus:    oldStatus,
+		Status:       conversation.Status,
+		FlowState:    conversation.FlowState,
+		UpdatedAt:    conversation.UpdatedAt.UTC().Format(time.RFC3339),
+		MailboxID:    conversation.MailboxID,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -2138,25 +2221,29 @@ func hydrateReceivedEmailBody(message *model.SupportMessage, log *model.SupportE
 		ProjectionConfidence: log.EmailProjectionConfidence,
 		ProjectionVersion:    log.EmailProjectionVersion,
 	}
-	if log.EmailProjectionVersion != inboundhtml.CurrentProjectionVersion {
-		// HTML quote rules may change between versions. Rebuild from the
-		// stored body, but preserve an existing plain-text-only split: its
-		// quoted history cannot be reconstructed from StrippedText alone.
-		if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
-			projection = inboundhtml.Project(inboundhtml.ProjectionInput{
-				HTML:              log.HTMLBody,
-				TextBody:          log.StrippedText,
-				StrippedTextReply: log.StrippedText,
-			})
-		}
-		projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
+	if log.EmailProjectionVersion < inboundhtml.CurrentProjectionVersion {
 		var metadata map[string]any
 		if json.Unmarshal([]byte(message.Metadata), &metadata) == nil && forwardedAttributionFromMetadata(metadata) != nil {
-			projection.Markdown = message.Content
+			// A forwarded request is the customer's message, even when the
+			// sender's client wrapped it like a quoted reply.
+			if projection.Markdown == "" {
+				projection.Markdown = message.Content
+			}
 			projection.QuotedMarkdown = ""
 			projection.HasQuotedContent = false
 			projection.ProjectionConfidence = inboundhtml.ProjectionConfidenceNone
+		} else if log.HTMLBody != "" || log.EmailProjectionVersion == 0 {
+			rebuilt := inboundhtml.Project(inboundhtml.ProjectionInput{
+				HTML:     log.HTMLBody,
+				TextBody: log.StrippedText,
+			})
+			// StrippedText lacks the provider's quoted remainder. Keep a
+			// saved text split when neither HTML version has quote markers.
+			if rebuilt.HasQuotedContent || !log.EmailHasQuotedContent || strings.Contains(log.HTMLBody, inboundhtml.QuotedAttr) {
+				projection = rebuilt
+			}
 		}
+		projection.ProjectionVersion = inboundhtml.CurrentProjectionVersion
 	}
 
 	cidURLs := map[string]string{}
@@ -2192,18 +2279,19 @@ type supportEmailLogReader interface {
 	ListByConversation(ctx context.Context, workspaceID, conversationID string) ([]model.SupportEmailLog, error)
 }
 
-func (s *SupportInboxService) reopenForCustomerReply(ctx context.Context, workspaceID, ticketID string, conv *model.SupportConversation) error {
+func reopenForCustomerReply(ctx context.Context, repo *repository.SupportConversationRepository, conv *model.SupportConversation) error {
 	flowState := defaultConversationFlowState(conv.OpenedByUserID, conv.AssignedUserID, conv.AssignedAgentID)
 	if conv.HumanTakeover != nil && *conv.HumanTakeover {
 		flowState = model.SupportConversationFlowStateAssignedToHuman
 	}
-	if err := s.conversationRepo.UpdateFields(ctx, workspaceID, ticketID, map[string]any{
+	if err := repo.UpdateFields(ctx, conv.WorkspaceID, conv.ID, map[string]any{
 		"status": model.SupportConversationStatusOpen, "flow_state": flowState,
 		"resolved_at": nil, "closed_at": nil, "updated_at": time.Now(),
 	}); err != nil {
 		return err
 	}
 	conv.Status = model.SupportConversationStatusOpen
+	conv.WaitingSince = nil
 	conv.FlowState = &flowState
 	conv.ResolvedAt = nil
 	conv.ClosedAt = nil
@@ -2516,29 +2604,38 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 		msg.TeammateJoined = s.prepareTeammateJoined(ctx, workspaceID, ticketID, strings.TrimSpace(*senderUserID), derefString(senderDisplayName), senderAvatarURL, clientMessageID)
 	}
 
-	if portalReply {
+	publicCustomerReply := senderType == "customer" && !msg.IsInternal && msg.MessageType == "reply"
+	if portalReply || publicCustomerReply {
 		audit, _ := ctx.Value(portalReplyAuditKey{}).(portalReplyAudit)
-		// Company colleagues share requests, so each portal reply names its author.
-		msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "portal_identity_id", audit.IdentityID)
-		wasResolved := conv.Status == model.SupportConversationStatusWaitingOnCustomer || conv.Status == model.SupportConversationStatusResolved
-		updatedConv := *conv
+		if portalReply {
+			// Company colleagues share requests, so each portal reply names its author.
+			msg.Metadata = withSupportMessageMetadataValue(msg.Metadata, "portal_identity_id", audit.IdentityID)
+		}
+		var updatedConv *model.SupportConversation
+		var changed bool
 		err := s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if wasResolved {
-				flowState := defaultConversationFlowState(conv.OpenedByUserID, conv.AssignedUserID, conv.AssignedAgentID)
-				if conv.HumanTakeover != nil && *conv.HumanTakeover {
-					flowState = model.SupportConversationFlowStateAssignedToHuman
-				}
-				if err := repository.NewSupportConversationRepository(tx).UpdateFields(ctx, workspaceID, ticketID, map[string]any{
-					"status": model.SupportConversationStatusOpen, "flow_state": flowState,
-					"resolved_at": nil, "closed_at": nil, "updated_at": time.Now(),
-				}); err != nil {
-					return err
-				}
-				updatedConv.Status, updatedConv.FlowState = model.SupportConversationStatusOpen, &flowState
-				updatedConv.ResolvedAt, updatedConv.ClosedAt = nil, nil
-			}
 			if err := s.messageRepo.WithTx(tx).Create(ctx, msg); err != nil {
 				return err
+			}
+			// Create locks the routed conversation. Use its current state so a
+			// concurrent mark or resolve cannot be lost to a stale snapshot.
+			locked, err := repository.NewSupportMergeRepository(tx).LockConversation(ctx, workspaceID, msg.ConversationID)
+			if err != nil {
+				return err
+			}
+			updatedConv = locked
+			wasResolved := locked.Status == model.SupportConversationStatusResolved
+			changed = publicCustomerReply && (wasResolved || model.IsSupportWaitingStatus(locked.Status))
+			if changed {
+				if err := reopenForCustomerReply(ctx, s.conversationRepo.WithTx(tx), locked); err != nil {
+					return err
+				}
+			}
+			if !portalReply {
+				if req.ClaimDraftAttachments {
+					return repository.NewSupportAttachmentRepository(tx).ClaimDraftAttachments(ctx, req.AttachmentIDs, msg)
+				}
+				return nil
 			}
 			if mode, ok := ctx.Value(portalReplyAIKey{}).(string); ok && mode != "" {
 				if err := repository.EnqueuePortalAIDispatch(ctx, tx, workspaceID, ticketID, msg.ID, mode); err != nil {
@@ -2575,7 +2672,10 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 		if err != nil {
 			return nil, err
 		}
-		*conv = updatedConv
+		conv = updatedConv
+		if changed {
+			s.publishConversationReopened(msg)
+		}
 	} else if req.ClaimDraftAttachments {
 		err := s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := s.messageRepo.WithTx(tx).Create(ctx, msg); err != nil {
@@ -2627,14 +2727,9 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 		previousOwnerID = strings.TrimSpace(*conv.OpenedByUserID)
 	}
 
-	if !msg.IsInternal && msg.MessageType == "reply" && msg.SenderType == "customer" {
+	if publicCustomerReply {
 		senderName := derefString(msg.SenderDisplayName)
 		ProcessSupportCustomerReplyNotification(ctx, s.notificationService, s.pushSenderService, conv, msg.Content, senderName, msg.ID)
-		if !portalReply && (conv.Status == model.SupportConversationStatusWaitingOnCustomer || conv.Status == model.SupportConversationStatusResolved) {
-			if err := s.reopenForCustomerReply(ctx, workspaceID, ticketID, conv); err != nil {
-				slog.ErrorContext(ctx, "failed to reopen support conversation after customer reply", "error", err, "conversation_id", ticketID)
-			}
-		}
 		if s.triageService != nil && !supportConversationHumanOwned(conv) {
 			go func(workspaceID, conversationID, messageID string) {
 				if _, triageErr := s.triageService.EvaluateAndRoute(context.WithoutCancel(ctx), workspaceID, conversationID, messageID); triageErr != nil {
@@ -2658,10 +2753,10 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 			updates["opened_by_user_id"] = conv.OpenedByUserID
 		}
 		if conv.Status == model.SupportConversationStatusResolved {
-			conv.Status = model.SupportConversationStatusWaitingOnCustomer
+			conv.Status = model.SupportConversationStatusOpen
 			conv.ResolvedAt = nil
 			conv.ClosedAt = nil
-			updates["status"] = model.SupportConversationStatusWaitingOnCustomer
+			updates["status"] = model.SupportConversationStatusOpen
 			updates["resolved_at"] = nil
 			updates["closed_at"] = nil
 			updates["updated_at"] = time.Now()

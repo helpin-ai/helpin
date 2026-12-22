@@ -33,34 +33,10 @@ describe('getMentionSuggestions', () => {
     expect(results.every((item) => item.type === 'member')).toBe(true)
   })
 
-  it('includes members regardless of active/inactive status', () => {
-    // The mention-suggestion layer does not filter by status — that
-    // policy belongs to whichever caller wants it (e.g. assignment UIs).
-    const results = getMentionSuggestions(
-      'alice',
-      [
-        {
-          id: 'member-1',
-          role: 'member',
-          email: 'alice@example.com',
-          display_name: 'Alice Example',
-          status: 'inactive',
-        },
-      ],
-      [],
-      6,
-    )
-
-    expect(results).toEqual([
-      {
-        avatarUrl: undefined,
-        handle: 'alice.example',
-        id: 'member-1',
-        label: 'Alice Example',
-        secondaryText: 'alice@example.com',
-        type: 'member',
-      },
-    ])
+  it.each(['inactive', 'revoked'] as const)('excludes %s members from new mentions', status => {
+    expect(getMentionSuggestions('alice', [{
+      id: 'member-1', role: 'member', email: 'alice@example.com', display_name: 'Alice Example', status,
+    }])).toEqual([])
   })
 
   it('filters teams down to the allowed team ids', () => {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
+	"github.com/helpin-ai/helpin/server/internal/commandtools"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
@@ -64,6 +65,7 @@ func (s *InternalCommandService) executeSupportListConversations(ctx context.Con
 		}
 	}
 	var req struct {
+		Filter   string  `json:"filter"`
 		Status   string  `json:"status"`
 		Priority string  `json:"priority"`
 		InboxID  *string `json:"inbox_id"`
@@ -73,12 +75,20 @@ func (s *InternalCommandService) executeSupportListConversations(ctx context.Con
 	if err := json.Unmarshal(input, &req); err != nil {
 		return nil, fmt.Errorf("parse support conversation list input: %w", err)
 	}
+	if !commandtools.ValidSupportQueueFilter(req.Filter) {
+		return nil, errCommandInput("filter must be inbox, waiting or snoozed")
+	}
 	limit, err := normalizeOperationalLimit(req.Limit)
 	if err != nil {
 		return nil, err
 	}
-	mailboxID := normalizeSupportInboxID(req.InboxID)
-	response, err := s.supportInboxService.ListConversationsWithMeta(s.supportOperationalContext(ctx, meta), SupportConversationListParams{WorkspaceID: meta.WorkspaceID, UserID: meta.ActorID, Status: req.Status, Priority: req.Priority, Search: strings.TrimSpace(req.Query), MailboxID: mailboxID, Pagination: model.PMPagination{Page: 1, PerPage: limit}})
+	params := SupportConversationListParams{
+		WorkspaceID: meta.WorkspaceID, UserID: meta.ActorID,
+		Filter: req.Filter, Status: req.Status, Priority: req.Priority,
+		Search: strings.TrimSpace(req.Query), MailboxID: normalizeSupportInboxID(req.InboxID),
+		Pagination: model.PMPagination{Page: 1, PerPage: limit},
+	}
+	response, err := s.supportInboxService.ListConversationsWithMeta(s.supportOperationalContext(ctx, meta), params)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +182,7 @@ func (s *InternalCommandService) executeSupportListInboxes(ctx context.Context, 
 	}
 	return mustJSON(map[string]any{
 		"inboxes":           items,
-		"count_description": "total_count counts unsnoozed conversations in the human queue with status open or waiting_on_customer. An inbox with zero queue items can still have conversation history.",
+		"count_description": "total_count counts unsnoozed conversations in the human queue with status open. An inbox with zero queue items can still have conversation history.",
 	}), nil
 }
 
@@ -465,6 +475,16 @@ func normalizeSupportInboxID(value *string) *string {
 	}
 	return value
 }
+
 func compactSupportConversation(item *model.SupportConversation) map[string]any {
-	return map[string]any{"conversation_id": item.ID, "display_id": item.DisplayID, "subject": item.Subject, "status": item.Status, "priority": item.Priority, "channel": item.Channel, "mailbox_id": item.MailboxID, "assigned_user_id": item.AssignedUserID, "assigned_agent_id": item.AssignedAgentID, "linked_task_id": item.LinkedTaskID, "crm_contact_id": item.CRMContactID, "crm_company_id": item.CRMCompanyID, "customer_name": item.CustomerName, "customer_email": item.CustomerEmail, "tags": item.Tags, "updated_at": item.UpdatedAt}
+	return map[string]any{
+		"conversation_id": item.ID, "display_id": item.DisplayID, "subject": item.Subject,
+		"status": item.Status, "priority": item.Priority, "channel": item.Channel,
+		"waiting_since": item.WaitingSince, "snoozed_until": item.SnoozedUntil,
+		"mailbox_id": item.MailboxID, "assigned_user_id": item.AssignedUserID,
+		"assigned_agent_id": item.AssignedAgentID, "linked_task_id": item.LinkedTaskID,
+		"crm_contact_id": item.CRMContactID, "crm_company_id": item.CRMCompanyID,
+		"customer_name": item.CustomerName, "customer_email": item.CustomerEmail,
+		"tags": item.Tags, "updated_at": item.UpdatedAt,
+	}
 }

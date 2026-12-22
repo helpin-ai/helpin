@@ -1,7 +1,7 @@
 import { memo, useState, type KeyboardEvent } from 'react';
 import { ConversationPriorityBadge, ConversationRowOperations } from './ConversationRowOperations';
 import { stripComposerMarkup } from './replyPreviewContent';
-import { ArrowTurnBackwardIcon, BotIcon, CheckmarkCircle02Icon, CustomerSupportIcon, MoreHorizontalIcon, StickyNote01Icon } from '@/lib/icons';
+import { ArrowTurnBackwardIcon, BotIcon, CheckmarkCircle02Icon, CustomerSupportIcon, StickyNote01Icon } from '@/lib/icons';
 import { supportChannel } from '@/lib/supportChannels';
 import type { TicketSource } from '@/lib/pm-types/support';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -10,6 +10,7 @@ import { type AgentTypingState, useSupportPresenceStore } from '@/stores/support
 import { useWorkspaceMembers } from '@/hooks/queries/useWorkspaces';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { RowActionArea, RowActionButton } from '@/components/ui/row-actions';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
@@ -310,6 +311,9 @@ export const ConversationRow = memo(function ConversationRow({
   const unreadCount = conversation.unread_count ?? 0;
   const visualState = getConversationRowVisualState(conversation, isSelected);
   const isUnread = visualState.isUnread;
+  const isInbox = useSupportInboxStore((s) => s.navFilter === 'inbox');
+  const needsReply = isInbox && !!(conversation.needs_human_reply ?? visualState.needsTeamAction);
+  const emphasize = isInbox && (isUnread || needsReply);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsMounted, setActionsMounted] = useState(false);
   const [actionsDialogOpen, setActionsDialogOpen] = useState(false);
@@ -333,9 +337,10 @@ export const ConversationRow = memo(function ConversationRow({
   const humanQueueWaitSince = conversation.customer_requested_human_at || conversation.ai_escalated_at || conversation.updated_at;
   const userTags = conversation.tags ?? [];
   const hasAgentReplyPreview = conversation.last_message_sender_type === 'user' || conversation.last_message_sender_type === 'agent';
-  const hasCustomerReplyPreview = conversation.customer_awaiting_response
+  const awaitingReply = conversation.customer_awaiting_response
     ?? conversation.awaiting_reply
     ?? conversation.last_message_sender_type === 'customer';
+  const hasCustomerReplyPreview = awaitingReply && conversation.last_message_sender_type !== 'ai';
   const agentReplyLabel = `${conversation.last_message_sender_display_name?.trim() || 'Agent'} replied`;
   const handleRowKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -352,12 +357,10 @@ export const ConversationRow = memo(function ConversationRow({
 
   const showActionsMenu = actionsMounted || actionsOpen || actionsDialogOpen;
   const actionButton = (
-    <button
-      type="button"
+    <RowActionButton
       aria-label={`Open actions for ${displayName}`}
       aria-haspopup="menu"
       aria-expanded={actionsOpen}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
       onClick={(event) => {
         event.stopPropagation();
         if (!showActionsMenu) {
@@ -368,9 +371,7 @@ export const ConversationRow = memo(function ConversationRow({
       onKeyDown={(event) => {
         event.stopPropagation();
       }}
-    >
-      <MoreHorizontalIcon className="h-3.5 w-3.5" />
-    </button>
+    />
   );
 
   return (
@@ -392,6 +393,7 @@ export const ConversationRow = memo(function ConversationRow({
         }
       }}
       data-transitioning-out={isTransitioningOut ? 'true' : undefined}
+      data-row-hover=""
       data-conversation-id={conversation.id}
       data-bulk-selected={isBulkSelected ? 'true' : undefined}
       className={`group relative w-full cursor-pointer px-3 py-2.5 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${isBulkSelected ? 'hover:bg-primary/8 dark:hover:bg-primary/10' : isSelected ? '' : 'hover:bg-quiet-row-hover dark:hover:bg-muted/40'} ${
@@ -443,55 +445,42 @@ export const ConversationRow = memo(function ConversationRow({
         {/* Content */}
         <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
           {/* Headline: name + time */}
-          <div className="grid items-center gap-2" style={{ gridTemplateColumns: '1fr auto' }}>
-            <div className="flex min-w-0 items-center gap-1.5">
+          <RowActionArea
+            className="min-h-6"
+            contentClassName="gap-2"
+            actions={!selectionActive && (showActionsMenu ? (
+              <ConversationActionsMenu
+                workspaceId={workspaceId}
+                conversation={conversation}
+                moveOptions={moveOptions}
+                showSnooze
+                open={actionsOpen}
+                onOpenChange={handleActionsOpenChange}
+                onSubjectDialogOpenChange={setActionsDialogOpen}
+                align="end"
+                trigger={actionButton}
+              />
+            ) : actionButton)}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <ChannelIcon source={conversation.source} />
+              {needsReply && <span className="sr-only">Needs reply</span>}
               <span
                 data-conversation-customer-name="true"
-                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-body leading-tight text-foreground ${visualState.usesUnreadTypography ? 'font-semibold' : 'font-medium'}`}
+                className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-body leading-tight text-foreground ${emphasize ? 'font-bold' : visualState.usesUnreadTypography ? 'font-semibold' : 'font-medium'}`}
               >
                 {displayName}
               </span>
             </div>
-            <div className="relative flex h-6 min-w-6 items-center justify-end">
-              <div
-                className={`flex shrink-0 items-center transition-opacity duration-150 ${
-                  selectionActive ? '' : actionsOpen
-                    ? 'opacity-0'
-                    : 'group-hover:opacity-0 group-focus-within:opacity-0'
-                }`}
-              >
-                <span className="text-[11px] text-muted-foreground/70 tabular-nums">
-                  {timeAgo(conversation.list_last_activity_at ?? conversation.list_last_message_at ?? conversation.created_at)}
-                </span>
-              </div>
-              {!selectionActive && <div
-                className={`absolute inset-0 flex items-center justify-end transition-opacity duration-150 ${
-                  actionsOpen
-                    ? 'opacity-100'
-                    : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100'
-                }`}
-              >
-                {showActionsMenu ? (
-                  <ConversationActionsMenu
-                    workspaceId={workspaceId}
-                    conversation={conversation}
-                    moveOptions={moveOptions}
-                    open={actionsOpen}
-                    onOpenChange={handleActionsOpenChange}
-                    onSubjectDialogOpenChange={setActionsDialogOpen}
-                    align="end"
-                    trigger={actionButton}
-                  />
-                ) : actionButton}
-              </div>}
-            </div>
-          </div>
+            <span className="shrink-0 text-[11px] text-muted-foreground/70 tabular-nums">
+              {timeAgo(conversation.list_last_activity_at ?? conversation.list_last_message_at ?? conversation.created_at)}
+            </span>
+          </RowActionArea>
 
           {/* Context: message preview + activity */}
           <div className="grid items-center gap-1.5 mt-0.5" style={{ gridTemplateColumns: '1fr auto' }}>
             <p
-              className={`flex min-w-0 items-center gap-1 text-sm m-0 leading-[18px] ${visualState.usesUnreadTypography ? 'font-medium text-foreground/80' : 'text-muted-foreground'}`}
+              className={`flex min-w-0 items-center gap-1 text-sm m-0 leading-[18px] ${emphasize ? 'font-bold text-foreground/80' : visualState.usesUnreadTypography ? 'font-medium text-foreground/80' : 'text-muted-foreground'}`}
               style={{ maxHeight: '18px' }}
             >
               {isCustomerTyping ? (
@@ -551,6 +540,7 @@ export const ConversationRow = memo(function ConversationRow({
               ) : isUnread ? (
                 <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white animate-in zoom-in-75 duration-200">
                   {unreadCount > 99 ? '99+' : unreadCount}
+                  <span className="sr-only"> unread {unreadCount === 1 ? 'message' : 'messages'}</span>
                 </span>
               ) : viewingAgentIds.length > 0 ? (
                 <div className="flex items-center flex-row-reverse">

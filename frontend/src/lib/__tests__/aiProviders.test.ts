@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   catalogLabel,
+  discoveredModelLabel,
   modelNameWithThinking,
   connectionStatusInfo,
   connectionStatusMeta,
@@ -30,7 +31,8 @@ it('groups suggested models by catalog tier and hides disabled entries', () => {
 })
 
 it('suggests ChatGPT models and leaves compatible endpoints free text', () => {
-  expect(modelCatalogFor('openai_chatgpt').flatMap(group => group.models.map(model => model.selectionModel))).toEqual(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'])
+  expect(modelCatalogFor('openai_chatgpt').flatMap(group => group.models.map(model => model.selectionModel))).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'])
+  expect(catalogLabel('openai_chatgpt', 'gpt-6.3-astra')).toBe('GPT-6.3 Astra')
   expect(catalogLabel('openai_chatgpt', 'gpt-6.2-sol')).toBe('GPT-6.2 Sol')
   expect(catalogLabel('openai_chatgpt', 'gpt-6.2-astra')).toBe('GPT-6.2 Astra')
   expect(modelCatalogFor('openai_compatible')).toEqual([])
@@ -40,6 +42,9 @@ it('resolves catalog display names only for known identifiers', () => {
   const known = AI_MODELS.models.find((model) => model.provider === 'openai' && model.enabled)!
   expect(catalogLabel('openai', known.selection_model)).toBe(known.label)
   expect(catalogLabel('openai_compatible', 'my-local-model')).toBeUndefined()
+  expect(catalogLabel('openrouter', 'deepseek/deepseek-v4.1-flash-1214:nitro')).toBe('DeepSeek V4.1 Flash 1214 (Nitro)')
+  expect(discoveredModelLabel('openai', { id: 'gpt-6.3-astra', name: 'gpt-6.3-astra' })).toBe('GPT-6.3 Astra')
+  expect(discoveredModelLabel('openai', { id: 'gpt-6.3-astra', name: 'Astra preview' })).toBe('Astra preview')
 })
 
 it('describes every connection status and tolerates unknown ones', () => {
@@ -66,9 +71,9 @@ it('exposes model controls only where the provider supports them', () => {
 })
 
 it.each([
-  ['openai', ['gpt-6.2-astra', 'gpt-6.2-sol']],
+  ['openai', ['gpt-6.3-astra', 'gpt-6.2-sol']],
   ['anthropic', ['claude-fable-5-2', 'claude-opus-5-5']],
-  ['openrouter', ['openai/gpt-6.2-astra', 'openai/gpt-6.2-sol', 'anthropic/claude-fable-5.2', 'anthropic/claude-opus-5.5']],
+  ['openrouter', ['openai/gpt-6.3-astra', 'openai/gpt-6.2-sol', 'anthropic/claude-fable-5.2', 'anthropic/claude-opus-5.5']],
 ])('offers newer models for %s without duplicate suggestions', (provider, ids) => {
   const groups = modelCatalogFor(provider)
   expect(groups[0]).toMatchObject({ key: 'latest', label: 'Latest models' })
@@ -90,5 +95,6 @@ it('hides legacy catalog models from suggestions but keeps their labels', () => 
   const ids = modelCatalogFor('openai').flatMap(group => group.models.map(model => model.selectionModel))
   expect(ids).not.toContain('gpt-5-mini')
   expect(ids).toContain('gpt-6.1-terra')
+  expect(ids).toContain('gpt-6.2-astra')
   expect(catalogLabel('openai', 'gpt-5-mini')).toBe('GPT-5 mini')
 })

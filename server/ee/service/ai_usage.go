@@ -13,6 +13,7 @@ import (
 
 	"github.com/helpin-ai/helpin/server/ee/pricing"
 	eerepository "github.com/helpin-ai/helpin/server/ee/repository"
+	"github.com/helpin-ai/helpin/server/internal/aimodel"
 	"github.com/helpin-ai/helpin/server/internal/aiusage"
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
@@ -380,9 +381,11 @@ func validateAIUsageOperation(operationKey, featureKey string, resolved aiusage.
 	switch strings.ToLower(strings.TrimSpace(operationKey)) {
 	case "":
 		return nil
-	case aiusage.ImprovementAnalyze, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
-		expectedFeature, canonical, route, tier := "coverage_gap_analysis", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1214", aiusage.TierSmall
+	case aiusage.ImprovementAnalyze, aiusage.ImprovementAnalyzeFallback, aiusage.ImprovementRefine, aiusage.ImprovementMatch, aiusage.ImprovementAdjudicate, aiusage.ImprovementPropose, aiusage.ImprovementEnrich:
+		expectedFeature, canonical, route, tier := "coverage_gap_analysis", aimodel.DeepSeekFlash1214, aimodel.DeepSeekFlash1214Nitro, aiusage.TierSmall
 		switch strings.ToLower(strings.TrimSpace(operationKey)) {
+		case aiusage.ImprovementAnalyzeFallback:
+			canonical, route = "gpt-6-luna", "openai/gpt-6-luna"
 		case aiusage.ImprovementAdjudicate:
 			canonical, route, tier = "gpt-6.2-sol", "openai/gpt-6.2-sol", aiusage.TierLarge
 		case aiusage.ImprovementPropose, aiusage.ImprovementEnrich:

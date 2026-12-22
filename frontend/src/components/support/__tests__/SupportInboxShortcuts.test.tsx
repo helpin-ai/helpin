@@ -78,8 +78,8 @@ describe('snooze shortcut', () => {
   })
 })
 
-function ShortcutHost({ onCheatsheet }: { onCheatsheet: () => void }) {
-  useSupportInboxShortcuts({ enabled: true, onCheatsheet })
+function ShortcutHost() {
+  useSupportInboxShortcuts({ enabled: true })
   return <input aria-label="Search" />
 }
 
@@ -91,8 +91,7 @@ describe('useSupportInboxShortcuts', () => {
       received.push(`${detail.action}:${detail.conversationId}`)
       detail.handled = true
     })
-    const onCheatsheet = vi.fn()
-    const unmount = mount(<ShortcutHost onCheatsheet={onCheatsheet} />)
+    const unmount = mount(<ShortcutHost />)
 
     // jsdom is not an Apple device, so resolve takes Ctrl.
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }))
@@ -111,7 +110,7 @@ describe('useSupportInboxShortcuts', () => {
     expect(received).toEqual(['resolve:c9', 'assign:c9'])
 
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
-    expect(onCheatsheet).toHaveBeenCalledTimes(1)
+    expect(received).toEqual(['resolve:c9', 'assign:c9'])
 
     unmount()
     stop()
