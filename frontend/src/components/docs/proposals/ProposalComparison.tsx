@@ -28,7 +28,7 @@ function Controls({ node }: { node: Node }) {
     <span className="proposal-actions">
       {(['reject', 'accept'] as const).map((action) => {
         const accept = action === 'accept'
-        const title = (accept ? 'Accept ' : 'Reject ') + label
+        const title = accept ? 'Accept' : 'Reject'
         return (
           <QuickTooltip key={action} label={title}>
             <Button
@@ -39,7 +39,7 @@ function Controls({ node }: { node: Node }) {
                   ? 'text-emerald-700 hover:bg-emerald-500/15 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-400/20 dark:hover:text-emerald-200'
                   : 'text-rose-700 hover:bg-rose-500/15 hover:text-rose-800 dark:text-rose-300 dark:hover:bg-rose-400/20 dark:hover:text-rose-200'
               }
-              aria-label={title}
+              aria-label={title + ' ' + label}
               onClick={() => onDecision({ ...selection, action })}
             >
               {accept ? <Tick01Icon className="size-4" /> : <Cancel01Icon className="size-4" />}
