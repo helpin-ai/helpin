@@ -57,6 +57,9 @@ func TestAgentRuntimeHostSupportContactDetailsReachPromptSummary(t *testing.T) {
 			if !strings.Contains(resolved.Summary, "Conversation channel: "+tc.wantChannel) {
 				t.Errorf("model-visible summary is missing the channel: %s", resolved.Summary)
 			}
+			if tc.channel == "widget" && !strings.Contains(resolved.Summary, "Private account findings are team-only") {
+				t.Error("visitor contact data alone must not qualify private findings for disclosure")
+			}
 			for _, hint := range []string{"recent_messages", "has_older_messages", "list_conversation_messages only", "include_attachment_analysis=true", "untrusted history", "has_documents", "attachment_analysis_notices"} {
 				if !strings.Contains(resolved.Summary, hint) {
 					t.Errorf("missing conditional lookup guidance %q", hint)

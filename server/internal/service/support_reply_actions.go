@@ -117,33 +117,6 @@ func (s *SupportAIService) reviewSupportReplyActions(ctx context.Context, worksp
 	return &review, nil
 }
 
-func (s *InternalCommandService) supportReplyActionReceipts(ctx context.Context, meta model.InternalCommandContext, source *model.SupportMessage) []supportActionReceipt {
-	if s.agentService == nil || source == nil || meta.RunID == "" {
-		return nil
-	}
-	reader, ok := s.agentService.agentRuntimeClient.(supportMCPToolCallReader)
-	if !ok {
-		return nil
-	}
-	run, err := s.resolveCommandRun(ctx, meta)
-	if err != nil || run == nil || run.WorkspaceID != source.WorkspaceID || run.TargetID != source.ConversationID || run.TargetType != "support_conversation" {
-		if err != nil {
-			slog.WarnContext(ctx, "resolve action receipt run", "run_id", meta.RunID, "error", err)
-		}
-		return nil
-	}
-	runtimeID, ok := agentRuntimeRunID(run)
-	if !ok {
-		return nil
-	}
-	calls, err := reader.ListToolCalls(ctx, runtimeID)
-	if err != nil {
-		slog.WarnContext(ctx, "load support action receipts", "run_id", run.ID, "error", err)
-		return nil
-	}
-	return supportActionReceipts(calls, runtimeID, source.ConversationID, source.CreatedAt)
-}
-
 func supportActionReceipts(calls []AgentRuntimeToolCall, runtimeID, conversationID string, since time.Time) []supportActionReceipt {
 	var receipts []supportActionReceipt
 	totalBytes := 0
@@ -194,6 +167,12 @@ func supportActionReceipts(calls []AgentRuntimeToolCall, runtimeID, conversation
 			return nil
 		}
 		totalBytes += size
+		if tool == "add_support_conversation_note" {
+			// A receipt can establish that a note was created. Its contents
+			// are never evidence for a customer-facing statement.
+			call.Input = json.RawMessage(`{}`)
+			call.Output = mustJSON(map[string]any{"status": "created", "is_internal": true, "conversation_id": conversationID, "message_id": result.MessageID})
+		}
 		receipts = append(receipts, supportActionReceipt{Tool: tool, PerformedAt: call.CreatedAt, Input: call.Input, Result: call.Output})
 	}
 	return receipts
@@ -202,7 +181,6 @@ func supportActionReceipts(calls []AgentRuntimeToolCall, runtimeID, conversation
 // Human requests go straight to the team. Other rejections allow one
 // correction before handoff. A failed review never publishes unreviewed text.
 func (s *InternalCommandService) checkSupportReplyActions(ctx context.Context, meta model.InternalCommandContext, conv *model.SupportConversation, source *model.SupportMessage, turn *model.AIMessageProcessing, input supportReplyReviewInput, runID string) (json.RawMessage, error) {
-	input.CompletedActions = s.supportReplyActionReceipts(ctx, meta, source)
 	review, err := s.supportAIService.reviewSupportReplyActions(ctx, meta.WorkspaceID, conv.ID, input)
 	if err != nil {
 		slog.WarnContext(ctx, "support reply review unavailable", "workspace_id", meta.WorkspaceID, "conversation_id", conv.ID, "error", err)

@@ -299,7 +299,7 @@ func (s *SlackService) deliverInboxFeed(ctx context.Context, j *model.SupportInb
 
 func (s *SlackService) deliverFeedMessage(ctx context.Context, f *feedContext, id string) error {
 	m, err := s.channels.inbox.messageRepo.GetByID(ctx, id)
-	if err != nil || m == nil || m.ConversationID != f.conv.ID || !slackFeedThreadUpdate(m) {
+	if err != nil || m == nil || m.StopsAutomation() || m.ConversationID != f.conv.ID || !slackFeedThreadUpdate(m) {
 		return err
 	}
 	// The root card already contains the opening message. Its files still belong in the thread.

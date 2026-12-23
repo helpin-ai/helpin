@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
 )
 
@@ -75,6 +76,7 @@ func (s *SupportAIService) publishAIReply(
 	progressState string,
 	customerEmail *string,
 	customerPhone *string,
+	check repository.SupportReplyCheck,
 	processingID ...string,
 ) (*model.SupportMessage, error) {
 	metadata := AIMessageMetadata{
@@ -88,6 +90,9 @@ func (s *SupportAIService) publishAIReply(
 		AIIssueKey:      strings.TrimSpace(issueKey),
 		AIIssueSummary:  strings.TrimSpace(issueSummary),
 		AIProgressState: strings.TrimSpace(progressState),
+	}
+	if check != nil {
+		metadata.DeliveryMode = model.SupportDeliveryChatOnly
 	}
 	metadataJSON, _ := json.Marshal(metadata)
 
@@ -114,7 +119,7 @@ func (s *SupportAIService) publishAIReply(
 	if s.linkPreviewService != nil {
 		s.linkPreviewService.EnrichMessage(ctx, aiMsg)
 	}
-	if err := s.createSupportAIReply(ctx, aiMsg, processingID); err != nil {
+	if err := s.createSupportAIReply(ctx, aiMsg, processingID, check); err != nil {
 		return nil, fmt.Errorf("create AI message: %w", err)
 	}
 	if aiMsg.ViaChannel != nil && *aiMsg.ViaChannel == "portal" && s.portalReplyNotifier != nil {
@@ -182,7 +187,7 @@ func (s *SupportAIService) publishAIInternalNote(
 		Metadata:          string(metadataJSON),
 	}
 	s.hydrateSourceLinks(ctx, note)
-	if err := s.createSupportAIReply(ctx, note, processingID); err != nil {
+	if err := s.createSupportAIReply(ctx, note, processingID, nil); err != nil {
 		return nil, fmt.Errorf("create AI internal note: %w", err)
 	}
 	s.wsPublisher.Publish(websocket.SupportMessageEvent(workspaceID, note, "ai:"+agentID))
@@ -193,7 +198,20 @@ var errSupportTurnSettled = errors.New("support customer turn already settled")
 
 // An optional processing ID makes runtime publication and turn settlement atomic.
 // Other publishers (such as human handoff notices) have their own lifecycle.
-func (s *SupportAIService) createSupportAIReply(ctx context.Context, message *model.SupportMessage, processingID []string) error {
+func (s *SupportAIService) createSupportAIReply(ctx context.Context, message *model.SupportMessage, processingID []string, check repository.SupportReplyCheck) error {
+	if check != nil {
+		if len(processingID) != 2 || s.processingRepo == nil {
+			return errSupportTeamOnly
+		}
+		created, err := s.processingRepo.CreateCheckedReply(ctx, processingID[0], message, check, processingID[1])
+		if err != nil {
+			return err
+		}
+		if !created {
+			return errSupportTurnSettled
+		}
+		return nil
+	}
 	if len(processingID) == 0 {
 		return s.messageRepo.Create(ctx, message)
 	}

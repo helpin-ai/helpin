@@ -125,6 +125,9 @@ func TestSupportActionReceiptsRequireSuccessfulScopedCurrentWrites(t *testing.T)
 	if len(got) != 1 || got[0].Tool != "add_support_conversation_note" {
 		t.Fatalf("missing successful note: %+v", got)
 	}
+	if strings.Contains(string(mustJSON(got)), "saved upload settings") || !strings.Contains(string(got[0].Result), `"is_internal":true`) {
+		t.Fatal("review needs a receipt without the private note body")
+	}
 	linked := good
 	linked.ToolName = "link_support_conversation_task"
 	linked.Output = json.RawMessage(`{"conversation_id":"conv","task_id":"task"}`)

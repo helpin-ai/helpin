@@ -160,9 +160,19 @@ func (s *CustomerPortalService) CreateAnonymousRequest(ctx context.Context, ws *
 	}
 	draft.Subject, draft.Description, draft.AttachmentIDs, draft.Intake = subject, description, attachmentIDs, intake
 	applyPortalRequestType(&draft, requestType, fields)
+	draft.Screening = s.inbox.screenInbound(ctx, supportSubmission{workspace: ws.ID, channel: "portal", subject: subject, body: description, formTarget: session.Email}, session.ID)
 	var conversation *model.SupportConversation
 	err = s.repo.ConsumeIntakeSession(ctx, ws.ID, portalHash(secret), time.Now(), func(tx *gorm.DB, current *model.PortalIntakeSession) error {
 		draft.UploadSessionID = current.ID
+		if err := repository.CheckSubmissionBurst(ctx, tx, ws.ID, &draft.Screening, portalLinksPerAddressPerHour); err != nil {
+			return err
+		}
+		if draft.Screening.Action != model.ScreeningAllow {
+			draft.OwnerID = nil
+			draft.FlowState = strPtr(model.SupportConversationFlowStateWaitingForHuman)
+		} else if s.inbox.contactRepo != nil {
+			draft.CRMContactID = s.inbox.matchOrCreateCRMContactTx(ctx, s.inbox.contactRepo.WithTx(tx), ws.ID, &current.Email, nil, "widget_prechat")
+		}
 		created, _, createErr := s.repo.WithTx(tx).CreateRequest(ctx, draft)
 		conversation = created
 		return createErr
@@ -171,6 +181,9 @@ func (s *CustomerPortalService) CreateAnonymousRequest(ctx context.Context, ws *
 		return err
 	}
 	s.publishNewRequest(ctx, conversation)
+	if draft.Screening.Action != model.ScreeningAllow {
+		return nil
+	}
 	s.recordIntakeCoverageSignal(ws, conversation, intake)
 	result, err := s.eligibility(ctx, s.repo, ws, session.Email)
 	if err != nil {
@@ -243,8 +256,17 @@ func (s *CustomerPortalService) CreateRequest(ctx context.Context, access *Porta
 	draft.Identity = &identity
 	draft.Subject, draft.Description, draft.AttachmentIDs, draft.UploadSessionID, draft.Intake = subject, description, attachmentIDs, access.Session.ID, intake
 	applyPortalRequestType(&draft, requestType, fields)
-	draft.EmailCC = cc
-	if portalAIQueueAllowed(access.Workspace.Settings, draft.OwnerID) {
+	draft.Screening = s.inbox.screenInbound(ctx, supportSubmission{workspace: access.Workspace.ID, channel: "portal", subject: subject, body: description}, access.Session.ID)
+	if draft.Screening.Action != model.ScreeningAllow {
+		draft.OwnerID = nil
+		draft.FlowState = strPtr(model.SupportConversationFlowStateWaitingForHuman)
+	} else {
+		draft.EmailCC = cc
+		if s.inbox.contactRepo != nil {
+			draft.CRMContactID = s.inbox.matchOrCreateCRMContact(ctx, access.Workspace.ID, &identity.Email, identity.DisplayName)
+		}
+	}
+	if draft.Screening.Action == model.ScreeningAllow && portalAIQueueAllowed(access.Workspace.Settings, draft.OwnerID) {
 		draft.DispatchAIMode = access.Workspace.Settings.PortalAIMode
 	}
 	conversation, request, err := s.repo.CreateRequest(ctx, draft)
@@ -252,6 +274,9 @@ func (s *CustomerPortalService) CreateRequest(ctx context.Context, access *Porta
 		return nil, err
 	}
 	s.publishNewRequest(ctx, conversation)
+	if draft.Screening.Action != model.ScreeningAllow {
+		return request, nil
+	}
 	s.recordIntakeCoverageSignal(&access.Workspace, conversation, intake)
 	if len(cc) > 0 {
 		s.recordPortalCCChange(ctx, access, conversation, cc, nil)
@@ -740,9 +765,6 @@ func (s *CustomerPortalService) routeNewRequest(ctx context.Context, workspaceID
 		return draft, err
 	}
 	draft.MailboxID, draft.OwnerID, draft.FlowState = mailboxID, ownerID, &flowState
-	if s.inbox.contactRepo != nil {
-		draft.CRMContactID = s.inbox.matchOrCreateCRMContact(ctx, workspaceID, &email, name)
-	}
 	return draft, nil
 }
 

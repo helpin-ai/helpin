@@ -206,6 +206,7 @@ func setupSupportChatLaunch(t *testing.T, messages ...string) (*SupportChatServi
 	seedAgentRuntimeSupportConversation(t, db, now)
 	mustExec(t, db, `ALTER TABLE support_conversations ADD COLUMN anonymized_at DATETIME`)
 	mustExec(t, db, `ALTER TABLE support_messages ADD COLUMN content TEXT`)
+	mustExec(t, db, `ALTER TABLE support_messages ADD COLUMN metadata TEXT`)
 	mustExec(t, db, `CREATE TABLE support_widget_installations(id TEXT PRIMARY KEY, workspace_id TEXT, settings TEXT)`)
 	mustExec(t, db, `CREATE TABLE ai_message_processing(
 		id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), workspace_id TEXT, conversation_id TEXT,

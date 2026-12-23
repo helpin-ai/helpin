@@ -499,7 +499,7 @@ func (s *CRMSummaryService) collectIntelligenceEvidence(ctx context.Context, wor
 			}
 			for messageIndex := len(messages) - 1; messageIndex >= 0; messageIndex-- {
 				message := &messages[messageIndex]
-				if message.SenderType != "customer" || message.IsInternal || message.MessageType != "reply" {
+				if message.StopsAutomation() || message.SenderType != "customer" || message.IsInternal || message.MessageType != "reply" {
 					continue
 				}
 				payload := model.PayloadFromSupportMessage(message, conversation)

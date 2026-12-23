@@ -109,6 +109,10 @@ func (h *SupportInboxHandler) RetrySupportSend(w http.ResponseWriter, r *http.Re
 func writeDeliveryConflict(w http.ResponseWriter, err error) bool {
 	code, reason := "", ""
 	switch {
+	case errors.Is(err, service.ErrWidgetVerificationRequired):
+		code, reason = "widget_verification_required", "Verify the visitor’s email in Details before sharing private information."
+	case errors.Is(err, service.ErrWidgetPrivateAudience):
+		code, reason = "widget_private_audience", "Use the signed-in account to share these details with the authorized recipient."
 	case errors.Is(err, service.ErrEmailSendingPaused):
 		code, reason = "email_sending_paused", service.ErrEmailSendingPaused.Error()
 	case errors.Is(err, service.ErrEmailThrottled):

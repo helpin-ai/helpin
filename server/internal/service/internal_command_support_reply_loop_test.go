@@ -86,7 +86,8 @@ func TestSupportReplyAtomicPersistence(t *testing.T) {
 	mustExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,status,channel) VALUES ('conv','ws',1,'Test','open','widget')`)
 	mustExec(t, db, `CREATE TABLE ai_message_processing (
  action_validation_repair_used BOOLEAN NOT NULL DEFAULT 0,validation_repair_used BOOLEAN NOT NULL DEFAULT 0,id TEXT PRIMARY KEY, workspace_id TEXT, conversation_id TEXT, source_message_id TEXT, reply_message_id TEXT, status TEXT, attempts INTEGER, tokens_used INTEGER, created_at DATETIME, updated_at DATETIME)`)
-	mustExec(t, db, `INSERT INTO ai_message_processing(id,workspace_id,conversation_id,status) VALUES ('turn','ws','conv','processing')`)
+	mustExec(t, db, `INSERT INTO support_messages(id,workspace_id,conversation_id,sender_type,message_type,content,created_at) VALUES ('question','ws','conv','customer','reply','Hello',CURRENT_TIMESTAMP)`)
+	mustExec(t, db, `INSERT INTO ai_message_processing(id,workspace_id,conversation_id,source_message_id,status) VALUES ('turn','ws','conv','question','processing')`)
 	repo := repository.NewAIMessageProcessingRepository(db)
 	reply := func(id string) *model.SupportMessage {
 		return &model.SupportMessage{ID: id, WorkspaceID: "ws", ConversationID: "conv", SenderType: "ai", MessageType: "reply", Content: "Hello"}
@@ -120,7 +121,7 @@ func TestSupportReplyAtomicPersistence(t *testing.T) {
 		t.Fatalf("lost completed reply: %+v", row)
 	}
 	var count int64
-	db.Model(&model.SupportMessage{}).Count(&count)
+	db.Model(&model.SupportMessage{}).Where("sender_type='ai'").Count(&count)
 	if count != 1 {
 		t.Fatalf("created %d replies", count)
 	}
@@ -136,7 +137,8 @@ func TestSupportReplyConcurrentPersistence(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 	mustExec(t, db, `CREATE TABLE ai_message_processing (
  action_validation_repair_used BOOLEAN NOT NULL DEFAULT 0,validation_repair_used BOOLEAN NOT NULL DEFAULT 0,id TEXT PRIMARY KEY, workspace_id TEXT, conversation_id TEXT, source_message_id TEXT, reply_message_id TEXT, status TEXT, updated_at DATETIME)`)
-	mustExec(t, db, `INSERT INTO ai_message_processing(id,workspace_id,conversation_id,status) VALUES ('turn','ws','conv','processing')`)
+	mustExec(t, db, `INSERT INTO support_messages(id,workspace_id,conversation_id,sender_type,message_type,content,created_at) VALUES ('question','ws','conv','customer','reply','Hello',CURRENT_TIMESTAMP)`)
+	mustExec(t, db, `INSERT INTO ai_message_processing(id,workspace_id,conversation_id,source_message_id,status) VALUES ('turn','ws','conv','question','processing')`)
 	repo := repository.NewAIMessageProcessingRepository(db)
 	var wg sync.WaitGroup
 	results := make(chan bool, 2)

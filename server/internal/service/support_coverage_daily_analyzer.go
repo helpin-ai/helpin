@@ -579,7 +579,7 @@ func (s *SupportCoverageDailyAnalyzer) runConversationCoverageAnalysis(ctx conte
 	if err != nil {
 		return false, err
 	}
-	input, err = BuildCoverageConversationAnalysisInput(conversation, messages, traces)
+	input, err = BuildCoverageConversationAnalysisInput(conversation, model.WithoutScreenedMessages(messages), traces)
 	if err != nil {
 		if errors.Is(err, errCoverageNoPublicSegment) {
 			s.completeCoverageV2Attempt(ctx, v2Attempt, attemptOwner)
@@ -1711,7 +1711,7 @@ func BuildLatestCoverageConversationSegment(messages []model.SupportMessage) *Co
 }
 
 func coverageConversationSegments(messages []model.SupportMessage) []CoverageConversationSegment {
-	ordered := sortedCoverageMessages(messages)
+	ordered := sortedCoverageMessages(model.WithoutScreenedMessages(messages))
 	var segments []CoverageConversationSegment
 	var current *CoverageConversationSegment
 

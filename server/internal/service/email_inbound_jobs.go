@@ -184,6 +184,9 @@ func (s *EmailFallbackService) processNextInboundJob(ctx context.Context, kind s
 }
 
 func (s *EmailFallbackService) enqueueInboundAttachments(ctx context.Context, tx *gorm.DB, msg *model.SupportMessage, p model.PostmarkInboundPayload) error {
+	if msg.StopsAutomation() {
+		return nil
+	}
 	for i, a := range p.Attachments {
 		id := inboundStableID(fmt.Sprintf("attachment:%s:%d", p.MessageID, i))
 		name := strings.TrimSpace(a.Name)

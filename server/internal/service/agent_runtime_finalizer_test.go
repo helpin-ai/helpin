@@ -319,6 +319,26 @@ func TestAgentRuntimeFinalizersSkipCompletedOnlyFinalizersOnFailure(t *testing.T
 	}
 }
 
+func TestAgentRuntimeFinalizersSkipLiveSupportDrafts(t *testing.T) {
+	for _, trigger := range []string{supportChatTriggerType, supportFollowUpTriggerType} {
+		t.Run(trigger, func(t *testing.T) {
+			run := newDelegatedTerminalTestRun("chat", "runtime")
+			run.TargetType, run.TargetID = "support_conversation", "conv"
+			run.Input = mustJSON(model.AgentRunInputPayload{Trigger: &model.AgentRunTriggerContext{TriggerType: trigger}})
+			run.OutputSummary = json.RawMessage(`{"draft_reply":{"content":"Private finding","is_internal":false}}`)
+			messages := &fakeFinalizerSupportMessageRepo{}
+			svc := &AgentRunFinalizerService{
+				runRepo:            &fakeAgentRuntimeProjectionRunRepo{},
+				conversationRepo:   &fakeFinalizerConversationRepo{conversation: &model.SupportConversation{ID: "conv"}},
+				supportMessageRepo: messages,
+			}
+			if err := svc.finalizeSupportDraft(context.Background(), run); err != nil || messages.creates != 0 {
+				t.Fatalf("created %d unchecked messages: %v", messages.creates, err)
+			}
+		})
+	}
+}
+
 func TestAgentRuntimeFinalizersSupportDraftFromRuntimeSummary(t *testing.T) {
 	run := newDelegatedTerminalTestRun("helpin-run-support", "run_runtime_support")
 	run.TargetType = "support_conversation"

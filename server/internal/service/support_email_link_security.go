@@ -83,7 +83,7 @@ func (s *EmailFallbackService) SetEmailLinkScanner(scanner supportEmailLinkScann
 // lookup never delays the inbound webhook. A message update event lets the
 // inbox refetch the email and show any warning.
 func (s *EmailFallbackService) scanInboundEmailLinksAsync(msg *model.SupportMessage, actorID string) {
-	if s.emailLinkScanner == nil || s.messageRepo == nil || !isCustomerEmailMessage(msg) {
+	if s.emailLinkScanner == nil || s.messageRepo == nil || msg.StopsAutomation() || !isCustomerEmailMessage(msg) {
 		return
 	}
 	message := *msg

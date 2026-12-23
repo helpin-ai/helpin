@@ -234,6 +234,7 @@ export const queryKeys = {
   },
   support: {
     ...supportQueryKeys,
+    emailVerification: (wsId: string, id: string) => ['support', wsId, 'conversations', id, 'email-verification'] as const,
     conversationAssignees: (wsId: string, id: string) => ['support', wsId, 'conversations', id, 'assignees'] as const,
     conversationAssociations: (wsId: string, id: string) =>
       ['support', wsId, 'conversations', id, 'associations'] as const,

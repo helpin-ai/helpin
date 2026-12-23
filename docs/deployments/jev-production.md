@@ -148,6 +148,7 @@ the integer range 1–32,000 fail configuration loading.
 | Decisions | Default estimated tokens | Environment variables |
 | --- | ---: | --- |
 | Routing, tags and priority | 8,000 | `JEV_ROUTING_CONTEXT_TOKENS`, `JEV_TAGS_CONTEXT_TOKENS` |
+| Incoming support message screening | 8,000 | `JEV_SUPPORT_SCREENING_CONTEXT_TOKENS` |
 | Flow conditions, answer evidence, icons | 8,000 | `JEV_AUTOMATION_CONDITION_CONTEXT_TOKENS`, `JEV_ANSWER_EVIDENCE_CONTEXT_TOKENS`, `JEV_ICON_SELECTION_CONTEXT_TOKENS` |
 | Handoff, follow-up, PM triage | 16,000 | `JEV_HANDOFF_CONTEXT_TOKENS`, `JEV_FOLLOW_UP_CONTEXT_TOKENS`, `JEV_PM_CONTEXT_TOKENS` |
 | Support Improvements, meeting follow-up routing | 24,000 | `JEV_COVERAGE_CLASSIFICATION_CONTEXT_TOKENS`, `JEV_COVERAGE_TOPIC_MATCHING_CONTEXT_TOKENS`, `JEV_MEETING_ROUTING_CONTEXT_TOKENS` |

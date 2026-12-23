@@ -21,7 +21,7 @@ export const SYSTEM_EVENT_TYPES = [
 ] as const;
 
 export type SystemEventType = (typeof SYSTEM_EVENT_TYPES)[number];
-export type AIReplyKind = 'answer' | 'clarify' | 'conversational' | 'confirmation' | 'greeting';
+export type AIReplyKind = 'answer' | 'clarify' | 'conversational' | 'confirmation' | 'greeting' | 'decline';
 
 export interface Message {
   id: string;

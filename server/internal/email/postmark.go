@@ -152,6 +152,16 @@ func (c *Client) FromEmail() string {
 	return c.fromEmail
 }
 
+// SendWidgetEmailCode delivers a transactional code only to its intended mailbox.
+// The message contains no customer text, tracking pixel, links, or conversation details.
+func (c *Client) SendWidgetEmailCode(ctx context.Context, to, code string) error {
+	_, err := c.sendContext(ctx, postmarkRequest{
+		From: c.FromEmail(), To: to, Subject: "Your support chat verification code",
+		TextBody: "Enter " + code + " in the verification field in your support chat. This code expires in 10 minutes. Never share it in a message. If you did not request a code, ignore this email.",
+	})
+	return err
+}
+
 // SetHTTPClient overrides the underlying HTTP client, primarily for tests.
 func (c *Client) SetHTTPClient(httpClient *http.Client) {
 	if c == nil || httpClient == nil {

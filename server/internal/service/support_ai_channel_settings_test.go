@@ -109,6 +109,9 @@ func TestEmailOnlyWidgetAutomationLeavesHumanOwnership(t *testing.T) {
 	if err := env.convRepo.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
+	if err := env.messageRepo.Create(t.Context(), &model.SupportMessage{ID: "message", WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "customer", MessageType: "reply", ViaChannel: strPtr("widget"), Content: "Please help"}); err != nil {
+		t.Fatal(err)
+	}
 	env.service.supportInboxService.runWidgetPostMessageAutomation(context.Background(), conv.WorkspaceID, conv.ID, "message", "Please help")
 	if len(recorder.events) != 0 {
 		t.Fatal("chat dispatched AI with email-only selection")
