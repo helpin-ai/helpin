@@ -238,7 +238,9 @@ func (s *SupportAIService) EscalateToHumanForMessageWithIssue(ctx context.Contex
 				SenderDisplayName: strPtr(helpinAIDisplayName),
 				Content:           s.translateHandoffReply(ctx, conv, settings, content),
 			}
-			if replyChannel == "email" {
+			if len(briefs) > 0 && briefs[0].ChatOnly {
+				replyMsg.Metadata = `{"delivery_mode":"chat_only","ai_reply_kind":"` + supportReplyKindHandoff + `"}`
+			} else if replyChannel == "email" {
 				replyMsg.Metadata = `{"delivery_mode":"email_only","ai_reply_kind":"` + supportReplyKindHandoff + `"}`
 				replyMsg.ViaChannel = strPtr("email")
 			}

@@ -703,7 +703,10 @@ func (s *AgentRuntimeHostService) ResolveTargetContext(ctx context.Context, req 
 		}
 		resp.Summary = runtimeSupportConversationSummary(conversation, workspace, teamAvailability)
 		if _, err := supportPrivateAccountEmail(ctx, s.supportRepo, conversation, nil); err != nil {
-			resp.Summary += "\nPrivate account findings are team-only. For authorized read-only investigation, keep any useful finding in a private note or handoff. Omit customer_update."
+			resp.Summary += "\nPrivate account findings are team-only. Keep useful findings in a private note or handoff. Omit customer_update."
+			if conversation.Channel == "widget" && conversation.CustomerEmail != nil && conversation.MergeRevision == 0 && len(conversation.EmailCC) == 0 {
+				resp.Summary += " For the visitor's own subscription status or payment failure only, use request_support_email_verification if available. The server checks whether an invitation or a limited answer is allowed."
+			}
 		} else {
 			resp.Summary += "\nPrivate account findings require fresh, customer-scoped evidence and server review. Never infer permission to change the account."
 		}

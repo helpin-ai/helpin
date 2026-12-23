@@ -142,6 +142,7 @@ func normalizeSupportReplyKind(kind string) string {
 func (s *InternalCommandService) registerSupportReplyCommands() {
 	s.registerSupportSkipReplyCommand()
 	s.registerSupportProgressCommand()
+	s.registerSupportVerificationCommand()
 	s.register(InternalCommandDefinition{
 		Name:                 "support.send_reply",
 		Module:               "support",
@@ -396,8 +397,19 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 		return mustJSON(map[string]any{"status": "evidence_unavailable", "next_action": "Nothing was sent. The lookup history could not be verified. Hand off with escalate_to_human without customer_update."}), nil
 	}
 	mcpEvidence, customerEmail, mcpErr := s.supportMCPReplyEvidence(ctx, audit, conv, source, contract)
+	var verifiedCheck repository.SupportReplyCheck
 	if errors.Is(mcpErr, errSupportTeamOnly) {
-		return supportTeamOnlyResult(), nil
+		if progressOnly || req.ReplyKind != supportReplyKindAnswer || !shouldCreatePublicSupportAIReply(*settings) {
+			return supportTeamOnlyResult(), nil
+		}
+		projected, check := s.verifiedWidgetAnswer(ctx, run, audit, conv, source, contract)
+		if check == nil {
+			return supportTeamOnlyResult(), nil
+		}
+		verifiedCheck = check
+		content, req.SourceDocIDs, req.ResolvesConversation = contract.Content, contract.SourceDocIDs, false
+		mcpEvidence, customerEmail, mcpErr = []KnowledgeSearchResult{projected}, normalizedWidgetEmail(conv.CustomerEmail), nil
+		evidence = nil
 	}
 	if mcpErr != nil {
 		reason := "Private evidence is unavailable."
@@ -568,15 +580,18 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 		publicAllowed = publicAllowed && dispatch.ModeAtEnqueue == "ai_first"
 	}
 	if publicAllowed {
-		if len(mcpEvidence) > 0 && !supportAI.privateAudienceCurrent(ctx, conv, source, customerEmail) {
+		if verifiedCheck == nil && len(mcpEvidence) > 0 && !supportAI.privateAudienceCurrent(ctx, conv, source, customerEmail) {
 			return supportTeamOnlyResult(), nil
 		}
 		if conv.Channel == "portal" {
 			ctx = context.WithValue(ctx, portalAIReplyChannelKey{}, true)
 		}
-		message, err = supportAI.publishAIReply(ctx, meta.WorkspaceID, conversationID, agentID, content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, turn.ID, replyRunID)
+		message, err = supportAI.publishAIReply(ctx, meta.WorkspaceID, conversationID, agentID, content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, verifiedCheck, turn.ID, replyRunID)
 	} else {
 		message, err = supportAI.publishAIInternalNote(ctx, meta.WorkspaceID, conversationID, agentID, "Suggested reply:\n\n"+content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, turn.ID, replyRunID)
+	}
+	if errors.Is(err, errSupportTeamOnly) {
+		return supportTeamOnlyResult(), nil
 	}
 	if errors.Is(err, errSupportTurnSettled) {
 		return mustJSON(map[string]any{"status": "suppressed", "next_action": "This customer turn already has an outcome. End your turn."}), nil

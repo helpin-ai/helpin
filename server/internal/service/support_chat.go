@@ -73,6 +73,9 @@ func NewSupportChatService(
 		runCloser:        agentService,
 		supportAIService: supportAIService,
 	}
+	if supportAIService != nil {
+		supportAIService.verificationReady = svc.wakeVerifiedQuestion
+	}
 	if supportAIService != nil && supportAIService.db != nil {
 		svc.investigationRepo = repository.NewSupportInvestigationRepository(supportAIService.db)
 	}

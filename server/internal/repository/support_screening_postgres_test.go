@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -141,6 +142,7 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 	workspace, id, session := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, sql := range []string{
 		"CREATE TABLE workspaces(id uuid PRIMARY KEY)",
+		"CREATE TABLE ai_message_processing(id uuid PRIMARY KEY, workspace_id uuid, conversation_id uuid, source_message_id uuid, reply_message_id uuid, status text, attempts integer, updated_at timestamptz)",
 		"CREATE TABLE support_conversations(id uuid PRIMARY KEY, workspace_id uuid, channel text, merged_into_id uuid, anonymized_at timestamptz, deleted_at timestamptz, customer_email text, anonymous_id text)",
 		"CREATE TABLE support_widget_sessions(id uuid PRIMARY KEY, workspace_id uuid, conversation_id uuid, created_at timestamptz, customer_email text, anonymous_id text, session_token text, revoked_at timestamptz)",
 	} {
@@ -148,13 +150,16 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 			t.Fatal(err)
 		}
 	}
-	raw, err := os.ReadFile("../dbmigrate/sql/20261223190000000000_widget_email_verification.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	var err error
 	for range 2 {
-		if err = db.Exec(string(raw)).Error; err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"20261223190000000000_widget_email_verification.sql", "20261223220000000000_support_ai_email_verification.sql"} {
+			raw, err := os.ReadFile("../dbmigrate/sql/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Exec(string(raw)).Error; err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err = db.Exec("INSERT INTO workspaces VALUES (?)", workspace).Error; err != nil {
@@ -198,6 +203,39 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 	if err != nil || v.Proof.Attempts != 8 {
 		t.Fatalf("lost an attempt: %v", err)
 	}
+	t.Run("one continuation across replicas", func(t *testing.T) {
+		run, source := uuid.NewString(), uuid.NewString()
+		c, p := v.Conversation, v.Proof
+		c.AIActiveRunID, c.LastPublicMessageID = &run, &source
+		c.Status = "open"
+		p.AIRunID, p.AISourceMessageID, p.VerifiedAt, p.State = &run, &source, &now, "verified"
+		if err := db.Save(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec("INSERT INTO ai_message_processing(id,workspace_id,conversation_id,source_message_id,status) VALUES(?,?,?,?,'completed')", uuid.NewString(), workspace, id, source).Error; err != nil {
+			t.Fatal(err)
+		}
+		queue := NewAIMessageProcessingRepository(db)
+		if ok, err := queue.QueueVerificationResult(t.Context(), &c, p); err != nil || !ok {
+			t.Fatalf("queue: %v / %v", ok, err)
+		}
+		var claimed atomic.Int32
+		for range 8 {
+			wg.Go(func() {
+				row, err := queue.ClaimVerifiedQuestion(t.Context(), workspace, id, source)
+				if err != nil {
+					t.Error(err)
+				}
+				if row != nil && row.SourceMessageID == source && row.Status == "processing" {
+					claimed.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if claimed.Load() != 1 {
+			t.Fatalf("claimed %d times", claimed.Load())
+		}
+	})
 	for _, table := range []string{"support_conversations", "support_widget_sessions"} {
 		if err := db.Save(&v.Proof).Error; err != nil {
 			t.Fatal(err)

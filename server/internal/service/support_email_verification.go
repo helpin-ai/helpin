@@ -192,11 +192,9 @@ func (s *SupportInboxService) RequestEmailVerification(ctx context.Context, work
 		if !view.CanRequest {
 			return ErrVerificationUnavailable
 		}
-		if err := checkConversationEnvelope(ctx, tx, workspace, id, []string{normalizedWidgetEmail(c.CustomerEmail)}, nil); err != nil {
+		if err := offerWidgetVerification(ctx, tx, v, now); err != nil {
 			return ErrVerificationUnavailable
 		}
-		v.Proof = model.SupportEmailVerification{ConversationID: id, WorkspaceID: workspace, SessionID: v.Session.ID,
-			RequestID: uuid.NewString(), RecipientKey: verificationRecipientKey(c), State: verificationOffered, RequestedAt: now, ExpiresAt: now.Add(30 * time.Minute)}
 		view.State, view.CanRequest, view.ExpiresAt = verificationOffered, false, &v.Proof.ExpiresAt
 		event = verificationActivity(c, model.SystemEventVerificationRequested, "A teammate requested email verification.")
 		event.SenderUserID = &actor.UserID
@@ -210,6 +208,19 @@ func (s *SupportInboxService) RequestEmailVerification(ctx context.Context, work
 		s.publishVerificationChange(workspace, id, event)
 	}
 	return view, nil
+}
+
+func offerWidgetVerification(ctx context.Context, tx *gorm.DB, v *repository.VerificationContext, now time.Time) error {
+	c := &v.Conversation
+	if !matchingWidgetSession(c, v.Session, now) {
+		return ErrVerificationUnavailable
+	}
+	if err := checkConversationEnvelope(ctx, tx, c.WorkspaceID, c.ID, []string{normalizedWidgetEmail(c.CustomerEmail)}, nil); err != nil {
+		return ErrVerificationUnavailable
+	}
+	v.Proof = model.SupportEmailVerification{ConversationID: c.ID, WorkspaceID: c.WorkspaceID, SessionID: v.Session.ID,
+		RequestID: uuid.NewString(), RecipientKey: verificationRecipientKey(c), State: verificationOffered, RequestedAt: now, ExpiresAt: now.Add(30 * time.Minute)}
+	return nil
 }
 
 func verificationActivity(c *model.SupportConversation, kind, content string) *model.SupportMessage {

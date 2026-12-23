@@ -110,6 +110,7 @@ func applyWidgetCode(p *model.SupportEmailVerification, secret, code string, now
 	}
 	p.CodeMAC = ""
 	p.State = verificationDone
+	p.VerifiedAt = &now
 	p.ExpiresAt = now.Add(24 * time.Hour)
 	return ""
 }
@@ -143,6 +144,7 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 	var view WidgetVerificationView
 	var event *model.SupportMessage
 	var code, address string
+	var resumeSource string
 	err = s.conversationRepo.ChangeVerification(ctx, ws, id, func(tx *gorm.DB, v *repository.VerificationContext) error {
 		now := time.Now().UTC()
 		p, c := &v.Proof, &v.Conversation
@@ -184,7 +186,8 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 		}
 		view = widgetVerificationView(v, now)
 		view.Issue = issue
-		return nil
+		resumeSource, err = queueWidgetVerificationResult(ctx, tx, v)
+		return err
 	})
 	if err != nil {
 		return empty, ErrVerificationUnavailable
@@ -198,14 +201,36 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 	if view.Issue != "invalid" {
 		s.publishVerificationChange(ws, id, event)
 	}
+	s.notifyVerificationReady(ctx, ws, id, resumeSource)
 	return view, nil
+}
+
+// Queue only the final transition made by the widget. Staff invitations and
+// intermediate attempts have no outstanding AI question to answer.
+func queueWidgetVerificationResult(ctx context.Context, tx *gorm.DB, v *repository.VerificationContext) (string, error) {
+	p := v.Proof
+	if p.AISourceMessageID == nil || (p.State != verificationDone && p.State != verificationSkipped && p.State != verificationLocked) {
+		return "", nil
+	}
+	ready, err := repository.NewAIMessageProcessingRepository(tx).QueueVerificationResult(ctx, &v.Conversation, p)
+	if !ready || err != nil {
+		return "", err
+	}
+	return *p.AISourceMessageID, nil
+}
+
+func (s *SupportInboxService) notifyVerificationReady(ctx context.Context, ws, id, source string) {
+	if source != "" && s.supportAIService != nil && s.supportAIService.verificationReady != nil {
+		s.supportAIService.verificationReady(ctx, ws, id, source)
+	}
 }
 
 // Roll back only the failed generation, retaining attempt and send budgets.
 func (s *SupportInboxService) invalidateFailedCode(parent context.Context, ws, id, request, secret, code string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
 	defer cancel()
-	_ = s.conversationRepo.ChangeVerification(ctx, ws, id, func(_ *gorm.DB, v *repository.VerificationContext) error {
+	var resumeSource string
+	err := s.conversationRepo.ChangeVerification(ctx, ws, id, func(tx *gorm.DB, v *repository.VerificationContext) error {
 		p := &v.Proof
 		if p.RequestID != request || p.State != verificationSent || p.CodeMAC != verificationMAC(secret, code, p) {
 			return ErrVerificationUnavailable
@@ -214,7 +239,12 @@ func (s *SupportInboxService) invalidateFailedCode(parent context.Context, ws, i
 		if p.Sends >= verificationSendLimit {
 			p.State = verificationLocked
 		}
-		return nil
+		var err error
+		resumeSource, err = queueWidgetVerificationResult(ctx, tx, v)
+		return err
 	})
 	s.publishVerificationChange(ws, id, nil)
+	if err == nil {
+		s.notifyVerificationReady(ctx, ws, id, resumeSource)
+	}
 }
