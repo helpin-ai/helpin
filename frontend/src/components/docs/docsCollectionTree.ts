@@ -1,5 +1,8 @@
 import type { DocsCollection, DocsDocument } from '@/lib/docsTypes'
 
+// Matches maxCollectionDepth in server/internal/service/docs_collection.go. Roots start at zero.
+export const MAX_COLLECTION_DEPTH = 1
+
 /**
  * CollectionTreeNode is one collection plus its direct child collections
  * and its direct articles (documents whose collection_id points at this
@@ -47,7 +50,7 @@ export function sortTreeItems<T extends { sort_key?: string; position: number; c
  * in the active space — they are silently ignored. Ordering within
  * each sibling bucket is by sort_key (fractional ordering) when
  * available, falling back to (position, created_at) for pre-backfill
- * data. The backend enforces a depth cap of 2, but this function
+ * data. The backend caps nesting, but this function
  * handles arbitrary depth gracefully so a data anomaly does not
  * produce an infinite loop.
  */

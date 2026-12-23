@@ -648,6 +648,7 @@ export function DocsDocumentDetail({
   const [revertConfirmOpen, setRevertConfirmOpen] = useState(false)
   const [slugDialogOpen, setSlugDialogOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [confirmingPublish, setConfirmingPublish] = useState(false)
   const [pendingSlug, setPendingSlug] = useState('')
   const [pendingPublishLocale, setPendingPublishLocale] = useState<string | null>(null)
   const [proposalStatusMessage, setProposalStatusMessage] = useState('')
@@ -1069,27 +1070,33 @@ export function DocsDocumentDetail({
     }
   }
 
-  const handleConfirmPublish = async () => {
+  const pendingTranslation = pendingPublishLocale && pendingPublishLocale !== defaultLocale
+    ? translationDrafts[translationDraftKey(docId, pendingPublishLocale)]
+      ?? translationDraftFromTranslation(pendingPublishLocale, articleTranslationsByLocale.get(pendingPublishLocale) ?? null)
+    : null
+  const handleConfirmPublish = async (slug: string) => {
+    // Preparing article assets can take time before the publish mutation starts.
+    setConfirmingPublish(true)
     try {
-      if (pendingPublishLocale && pendingPublishLocale !== defaultLocale) {
-        const draft = translationDrafts[translationDraftKey(docId, pendingPublishLocale)]
-          ?? translationDraftFromTranslation(pendingPublishLocale, articleTranslationsByLocale.get(pendingPublishLocale) ?? null)
-        const publishedContent = await preparePublishedContent(draft.content as JSONContent | null | undefined)
+      if (pendingPublishLocale && pendingTranslation) {
+        const publishedContent = await preparePublishedContent(pendingTranslation.content as JSONContent | null | undefined)
         await publishArticleTranslation.mutateAsync({
           locale: pendingPublishLocale,
-          slug: pendingSlug,
+          slug,
           published_content: publishedContent,
         })
         toast.success(`${getHelpcenterLocaleLabel(pendingPublishLocale)} translation published`)
       } else {
         const publishedContent = await preparePublishedContent(content?.content as JSONContent | null | undefined)
-        await publishDoc.mutateAsync({ id: docId, slug: pendingSlug, published_content: publishedContent })
+        await publishDoc.mutateAsync({ id: docId, slug, published_content: publishedContent })
         toast.success('Document published')
       }
       setSlugDialogOpen(false)
       setPendingPublishLocale(null)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to publish')
+    } finally {
+      setConfirmingPublish(false)
     }
   }
 
@@ -2570,20 +2577,16 @@ export function DocsDocumentDetail({
           setSlugDialogOpen(open)
           if (!open) setPendingPublishLocale(null)
         }}
-        title={
-          pendingPublishLocale && pendingPublishLocale !== defaultLocale
-            ? `Confirm ${getHelpcenterLocaleLabel(pendingPublishLocale)} URL slug`
-            : 'Confirm article URL slug'
-        }
-        description={
-          pendingPublishLocale && pendingPublishLocale !== defaultLocale
-            ? 'This slug will be used in the localized public help center URL for the active translation.'
-            : 'This slug will be used in the public help center URL.'
-        }
+        articleTitle={pendingTranslation?.title || doc.title}
+        translationLabel={pendingTranslation && pendingPublishLocale ? getHelpcenterLocaleLabel(pendingPublishLocale) : undefined}
+        locale={pendingPublishLocale ?? defaultLocale}
+        config={helpcenterConfig}
+        publicId={doc.hc_public_id}
+        customersOnly={isCustomersOnly}
         slug={pendingSlug}
         onSlugChange={setPendingSlug}
         onConfirm={handleConfirmPublish}
-        isPublishing={pendingPublishLocale && pendingPublishLocale !== defaultLocale ? publishArticleTranslation.isPending : publishDoc.isPending}
+        isPublishing={confirmingPublish}
       />
     </DocsDocumentLayout>
   )

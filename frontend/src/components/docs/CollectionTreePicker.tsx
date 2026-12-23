@@ -26,6 +26,7 @@ export interface CollectionTreeOption {
   id: string
   name: string
   depth: number
+  ancestors: string[]
   path: string // "Parent / Child / Self"
 }
 
@@ -38,16 +39,20 @@ export interface CollectionTreeOption {
 export function buildCollectionTreeOptions(
   spaceId: string,
   collections: DocsCollection[],
+  excludeSubtreeId?: string,
 ): CollectionTreeOption[] {
   const tree = buildCollectionTree(spaceId, collections, [])
   const out: CollectionTreeOption[] = []
   const walk = (nodes: CollectionTreeNode[], ancestors: string[]) => {
     for (const node of nodes) {
+      // A collection cannot be moved into itself or any of its descendants.
+      if (node.collection.id === excludeSubtreeId) continue
       const path = [...ancestors, node.collection.name].join(' / ')
       out.push({
         id: node.collection.id,
         name: node.collection.name,
         depth: ancestors.length,
+        ancestors,
         path,
       })
       if (node.children.length > 0) {

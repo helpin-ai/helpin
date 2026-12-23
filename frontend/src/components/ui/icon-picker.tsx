@@ -127,10 +127,12 @@ export function StoredIcon({
 interface IconPickerProps {
   value: string
   onChange: (value: string) => void
-  placeholder?: string
+  placeholder?: ReactNode
+  clearable?: boolean
+  triggerClassName?: string
 }
 
-export function IconPicker({ value, onChange, placeholder = 'Icon' }: IconPickerProps) {
+export function IconPicker({ value, onChange, placeholder = 'Icon', clearable = false, triggerClassName }: IconPickerProps) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [icons, setIcons] = useState<IconEntry[]>([])
@@ -188,15 +190,20 @@ export function IconPicker({ value, onChange, placeholder = 'Icon' }: IconPicker
           aria-expanded={open}
           aria-label="Change icon"
           title="Change icon"
-          className="h-9 w-10 justify-center px-0 font-normal"
+          className={triggerClassName ?? 'h-9 w-10 justify-center px-0 font-normal'}
           onPointerEnter={ensureManifest}
           onFocus={ensureManifest}
         >
           <StoredIcon name={value} className="h-4 w-4" fallback={placeholderNode} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[280px] p-0" align="start">
-        <div className="border-b p-2">
+      <PopoverContent
+        className={clearable
+          ? 'flex max-h-[var(--radix-popover-content-available-height)] w-[280px] flex-col overflow-hidden p-0'
+          : 'w-[280px] p-0'}
+        align="start"
+      >
+        <div className="shrink-0 border-b p-2">
           <QuietSearchInput
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -235,6 +242,15 @@ export function IconPicker({ value, onChange, placeholder = 'Icon' }: IconPicker
             </p>
           ) : null}
         </div>
+        {clearable && value && (
+          <button
+            type="button"
+            className="shrink-0 border-t border-quiet-divider-strong px-3.5 py-2 text-left text-dropdown text-quiet-text-secondary hover:bg-muted hover:text-quiet-danger-action focus-visible:text-quiet-danger-action"
+            onClick={() => handleSelect('')}
+          >
+            Remove icon
+          </button>
+        )}
       </PopoverContent>
     </Popover>
   )

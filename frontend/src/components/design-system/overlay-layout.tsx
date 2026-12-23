@@ -73,18 +73,26 @@ export function FormField({ id, label, optional, children }: {
   );
 }
 
-type FormDropdownProps = Pick<QuietDropdownProps, 'label' | 'multiple' | 'onSelect' | 'searchPlaceholder' | 'disabled'> & {
+type FormDropdownProps = Pick<QuietDropdownProps, 'label' | 'multiple' | 'onSelect' | 'searchPlaceholder' | 'searchMode' | 'disabled' | 'empty' | 'footer'> & {
   id: string;
   optional?: boolean;
   options: NonNullable<QuietDropdownProps['options']>;
   selected: string[];
   placeholder: string;
   ariaLabel?: string;
+  /** Rich selection, e.g. team identities or a collection breadcrumb. */
+  children?: ReactNode;
+  valueTitle?: string;
+  describedBy?: string;
+  invalid?: boolean;
 };
 
 /** Full-width picker for searchable pages and multi-value settings filters. */
-export function FormDropdown({ id, label, optional, placeholder, options, selected, ariaLabel, ...props }: FormDropdownProps) {
-  const values = selected.map((value) => options.find((option) => option.value === value)?.label).filter(Boolean);
+export function FormDropdown({
+  id, label, optional, placeholder, options, selected, ariaLabel,
+  children, valueTitle, describedBy, invalid, ...props
+}: FormDropdownProps) {
+  const value = children ?? selected.map((key) => options.find((option) => option.value === key)?.label).filter(Boolean).join(', ');
   return (
     <FormField id={id} label={label} optional={optional}>
       <QuietDropdown
@@ -95,9 +103,18 @@ export function FormDropdown({ id, label, optional, placeholder, options, select
         contentProps={{ align: 'start' }}
         contentClassName="min-w-[var(--radix-popover-trigger-width)] max-w-[min(30rem,calc(100vw-40px))]"
         trigger={
-          <button type="button" id={id} aria-label={ariaLabel ?? label} aria-describedby={id + '-value'} disabled={props.disabled}
+          <button
+            type="button"
+            id={id}
+            aria-label={ariaLabel ?? label}
+            aria-describedby={describedBy ? id + '-value ' + describedBy : id + '-value'}
+            title={valueTitle}
+            aria-invalid={invalid || undefined}
+            disabled={props.disabled}
             className={cn(quietUnderlineControlClassName, 'overlay-picker flex items-center justify-between gap-2 text-left disabled:opacity-50')}>
-            <span id={id + '-value'} className="truncate">{values.join(', ') || placeholder}</span>
+            <span id={id + '-value'} className={children ? 'flex min-w-0 flex-1 items-center gap-2 overflow-hidden' : 'truncate'}>
+              {value || placeholder}
+            </span>
             <ArrowDown01Icon className="size-3.5 shrink-0 text-quiet-text-secondary" />
           </button>
         }

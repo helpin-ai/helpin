@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocsDocument } from '@/lib/docsTypes'
 import { DocsBulkToolbar, DocsSelectionCheckbox } from '../DocsBulkToolbar'
 import { DocsLibraryList, DocsLibraryRow } from '../DocsLibraryList'
+import { stubDocsFormResizeObserver } from './docsFormTestUtils'
 import { useDocsSelection, type DocsSelection } from '../useDocsSelection'
 
 const mocks = vi.hoisted(() => ({
@@ -52,6 +53,7 @@ function render(docs: DocsDocument[], scope = 'all') {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  stubDocsFormResizeObserver()
   HTMLElement.prototype.scrollIntoView = vi.fn()
   for (const fn of [mocks.archive, mocks.restore, mocks.publish, mocks.delete, mocks.move]) fn.mockResolvedValue({ data: {}, error: null })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -59,7 +61,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
 })
-afterEach(() => { act(() => root.unmount()); client.clear(); document.body.innerHTML = '' })
+afterEach(() => { act(() => root.unmount()); client.clear(); vi.unstubAllGlobals(); document.body.innerHTML = '' })
 
 describe('Docs bulk selection', () => {
   it('selects visible unlocked rows without opening documents and exposes mixed selection', async () => {
