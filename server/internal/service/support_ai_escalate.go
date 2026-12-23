@@ -94,12 +94,20 @@ func (s *SupportAIService) EscalateToHumanForMessageWithIssue(ctx context.Contex
 		return nil
 	}
 
-	if conv.AIResumedAt != nil && messageID != "" {
+	if messageID != "" && s.messageRepo != nil {
 		source, err := s.messageRepo.GetByID(ctx, messageID)
 		if err != nil {
 			return err
 		}
-		if source == nil || !source.CreatedAt.After(*conv.AIResumedAt) {
+		if source != nil {
+			if source.WorkspaceID != workspaceID || source.ConversationID != conversationID {
+				return nil
+			}
+			if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, source); err != nil || stopped {
+				return err
+			}
+		}
+		if conv.AIResumedAt != nil && (source == nil || !source.CreatedAt.After(*conv.AIResumedAt)) {
 			return nil
 		}
 	}

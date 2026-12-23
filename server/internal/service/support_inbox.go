@@ -82,6 +82,7 @@ type SupportInboxService struct {
 	triageEventRepo              *repository.SupportConversationTriageEventRepository
 	postmarkDomainClient         *email.DomainClient
 	triageService                *SupportInboxTriageService
+	screeningDecisions           *JevDecisionService
 	taskService                  *PMTaskService
 	geoIPResolver                geoip.Resolver
 	supportEventRecorder         SupportEventRecorder
@@ -2606,6 +2607,14 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 
 	publicCustomerReply := senderType == "customer" && !msg.IsInternal && msg.MessageType == "reply"
 	if portalReply || publicCustomerReply {
+		channel := conv.Channel
+		if portalReply {
+			channel = model.SupportChannelPortal
+		}
+		decision := s.screenInbound(ctx, supportSubmission{workspace: workspaceID, channel: channel, body: msg.Content}, ticketID)
+		if err := msg.SetScreeningDecision(decision); err != nil {
+			return nil, err
+		}
 		audit, _ := ctx.Value(portalReplyAuditKey{}).(portalReplyAudit)
 		if portalReply {
 			// Company colleagues share requests, so each portal reply names its author.
@@ -2637,7 +2646,7 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 				}
 				return nil
 			}
-			if mode, ok := ctx.Value(portalReplyAIKey{}).(string); ok && mode != "" {
+			if mode, ok := ctx.Value(portalReplyAIKey{}).(string); ok && mode != "" && !msg.StopsAutomation() {
 				if err := repository.EnqueuePortalAIDispatch(ctx, tx, workspaceID, ticketID, msg.ID, mode); err != nil {
 					return err
 				}
@@ -2715,6 +2724,9 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 
 	s.wsPublisher.Publish(websocket.SupportMessageEvent(workspaceID, msg, derefString(senderUserID)))
+	if publicCustomerReply && msg.StopsAutomation() {
+		return msg, nil
+	}
 	s.enrichSupportMessageLinksAsync(msg, derefString(senderUserID))
 
 	// Emit mention notifications after message creation.
@@ -2841,7 +2853,7 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 // the reply request wait on arbitrary external websites. A later update event
 // lets inbox clients refresh the message and render the preview when ready.
 func (s *SupportInboxService) enrichSupportMessageLinksAsync(msg *model.SupportMessage, actorID string) {
-	if s.linkPreviewService == nil || s.messageRepo == nil || msg == nil {
+	if s.linkPreviewService == nil || s.messageRepo == nil || msg == nil || msg.StopsAutomation() {
 		return
 	}
 	message := *msg

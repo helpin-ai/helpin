@@ -57,7 +57,7 @@ func (s *PMTriageService) loadSource(ctx context.Context, workspaceID, kind, id 
 		if err != nil {
 			return nil, err
 		}
-		source.input.Text, source.hash = supportPMTriageEvidence(conversation, messages)
+		source.input.Text, source.hash = supportPMTriageEvidence(conversation, model.WithoutScreenedMessages(messages))
 	default:
 		return nil, fmt.Errorf("unsupported triage source")
 	}

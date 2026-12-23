@@ -673,6 +673,7 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 			return nil, nil, err
 		}
 	}
+	screening := s.screenWidget(ctx, session.WorkspaceID, session.ID, content)
 	var createdTicket *model.SupportConversation
 	var message *model.SupportMessage
 	err = s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -713,11 +714,24 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 			Source:        "widget",
 		}
 
+		ticket.ID = uuid.NewString()
+		session.ConversationID = &ticket.ID
+		message = widgetCustomerMessage(session, content)
+		if err := screenWidgetMessage(ctx, tx, message, screening); err != nil {
+			return err
+		}
 		ticket.MailboxID = mailboxID
 		ticket.AssignedUserID = ownerID
 		ticket.FlowState = strPtr(flowState)
 
-		if s.contactRepo != nil {
+		if message.StopsAutomation() {
+			ticket.CRMCompanyID = nil
+			optionTagIDs = nil
+			if ticket.AssignedUserID == nil {
+				ticket.FlowState = strPtr(model.SupportConversationFlowStateWaitingForHuman)
+			}
+			ticket.Subject = "Widget conversation"
+		} else if s.contactRepo != nil {
 			if contactID := s.matchOrCreateCRMContactTx(ctx, s.contactRepo.WithTx(tx), session.WorkspaceID, session.CustomerEmail, session.CustomerName, "widget_prechat"); contactID != nil {
 				ticket.CRMContactID = contactID
 			}
@@ -726,7 +740,6 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 			return err
 		}
 		createdTicket = ticket
-		session.ConversationID = &ticket.ID
 		if err := sessionRepo.Update(ctx, session); err != nil {
 			return err
 		}
@@ -736,10 +749,12 @@ func (s *SupportInboxService) createWidgetConversation(ctx context.Context, sess
 				return err
 			}
 		}
-		message = widgetCustomerMessage(session, content)
-		return s.messageRepo.WithTx(tx).Create(ctx, message)
+		if err := s.messageRepo.WithTx(tx).Create(ctx, message); err != nil {
+			return err
+		}
+		return s.createWidgetDecline(ctx, tx, message)
 	})
-	if err == nil && createdTicket != nil {
+	if err == nil && createdTicket != nil && !message.StopsAutomation() {
 		s.notificationService.notifySupportAssignment(ctx, createdTicket, derefString(createdTicket.AssignedUserID), "")
 	}
 	return session, message, err
@@ -809,7 +824,8 @@ func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionTo
 		conversationSubject = "Attachment"
 	}
 
-	// Update conversation subject from first message if it was eagerly created with placeholder.
+	// Set the placeholder subject only after a successful screening decision.
+	updateSubject := false
 	if session.ConversationID != nil {
 		conv, err := s.conversationRepo.GetByID(ctx, session.WorkspaceID, *session.ConversationID, "", model.RoleOwner)
 		if err != nil {
@@ -818,9 +834,7 @@ func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionTo
 		if conv == nil {
 			session.ConversationID = nil
 		} else if conv.Subject == "New conversation" && conv.MergedIntoID == nil {
-			if err := s.conversationRepo.UpdateSubject(ctx, conv.ID, conversationSubject); err != nil {
-				return nil, err
-			}
+			updateSubject = true
 		}
 	}
 
@@ -868,6 +882,19 @@ func (s *SupportInboxService) WidgetCreateMessage(ctx context.Context, sessionTo
 	if reopened != nil {
 		s.wsPublisher.Publish(websocket.SupportMessageEvent(session.WorkspaceID, reopened, "widget:"+session.ID))
 	}
+	if msg.StopsAutomation() {
+		if reply := msg.ImmediateWidgetReply; reply != nil {
+			s.wsPublisher.Publish(websocket.SupportMessageEvent(session.WorkspaceID, reply, "widget:"+session.ID))
+		}
+		response := *msg
+		response.ConversationID = derefString(session.ConversationID)
+		return &response, nil
+	}
+	if updateSubject && msg.ConversationID == derefString(session.ConversationID) {
+		if err := s.conversationRepo.UpdateSubject(ctx, msg.ConversationID, conversationSubject); err != nil {
+			slog.WarnContext(ctx, "update widget conversation subject", "error", err)
+		}
+	}
 	s.enrichSupportMessageLinksAsync(msg, "widget:"+session.ID)
 	s.recordSupportEvent(SupportEventInput{
 		WorkspaceID: session.WorkspaceID, EventType: model.SupportEventCustomerMessageCreated,
@@ -893,6 +920,16 @@ func (s *SupportInboxService) runWidgetPostMessageAutomation(ctx context.Context
 		return
 	}
 
+	if s.messageRepo != nil && (s.triageService != nil || s.supportAIService != nil) {
+		source, err := s.messageRepo.GetByID(ctx, messageID)
+		if err != nil || source == nil || source.WorkspaceID != workspaceID || source.ConversationID != conversationID {
+			return
+		}
+		if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, source); err != nil || stopped {
+			return
+		}
+		content = source.Content
+	}
 	if s.triageService != nil {
 		if _, err := s.triageService.EvaluateAndRoute(ctx, workspaceID, conversationID, messageID); err != nil {
 			slog.ErrorContext(ctx, "widget support triage failed", "workspace_id", workspaceID, "conversation_id", conversationID, "message_id", messageID, "error", err)

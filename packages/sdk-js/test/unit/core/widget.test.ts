@@ -1893,6 +1893,24 @@ describe('WidgetManager', () => {
       expect(emailSpy).toHaveBeenCalledWith('visitor@example.com');
       expect((widget as any).preChatDone).toBe(true);
     });
+    it('does not request contact details after a refusal but still asks after a real answer', () => {
+      const manager = widget as any;
+      manager.widgetConfig = { features: { emailCaptureTiming: 'after_ai_reply', forceIdentify: true } };
+      manager.activeConversationId = 'conv-1';
+      manager.conversations = [{ id: 'conv-1', status: 'open' }];
+      manager.messages = [manager.mapSupportMessage({
+        id: 'decline', sender_type: 'ai', content: 'I can’t help with that request.',
+        metadata: JSON.stringify({ ai_reply_kind: 'decline' }),
+      })];
+      expect(manager.messages[0].aiReplyKind).toBe('decline');
+      expect(manager.requiresEmailForChat()).toBe(false);
+      manager.messages.push(manager.mapSupportMessage({
+        id: 'answer', sender_type: 'ai', content: 'Open settings.',
+        metadata: JSON.stringify({ ai_reply_kind: 'answer' }),
+      }));
+      expect(manager.requiresEmailForChat()).toBe(true);
+    });
+
     it.each(['after_ai_reply', 'before_handoff'])('holds queued messages for %s and sends after confirmed capture', async timing => {
       const manager = widget as any;
       manager.widgetKey = 'test-key';

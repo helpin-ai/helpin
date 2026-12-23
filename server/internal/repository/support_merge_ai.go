@@ -11,6 +11,11 @@ import (
 // cross-customer merge must never expose either customer's earlier private
 // discussion to the answering agent, even when invoked through a tool.
 func (r *SupportMessageRepository) ListForSupportAI(ctx context.Context, workspaceID, conversationID string, includeInternal bool) ([]model.SupportMessage, error) {
+	messages, err := r.supportAIHistory(ctx, workspaceID, conversationID, includeInternal)
+	return model.WithoutScreenedMessages(messages), err
+}
+
+func (r *SupportMessageRepository) supportAIHistory(ctx context.Context, workspaceID, conversationID string, includeInternal bool) ([]model.SupportMessage, error) {
 	var conversation model.SupportConversation
 	if err := r.db.WithContext(ctx).Where("workspace_id = ? AND id = ?", workspaceID, conversationID).First(&conversation).Error; err != nil {
 		return nil, err

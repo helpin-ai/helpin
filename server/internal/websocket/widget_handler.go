@@ -498,6 +498,9 @@ func (h *WidgetHandler) handleConnection(ctx context.Context, conn *websocket.Co
 			}
 			// Echo back to sender with server-assigned ID
 			SendToClient(conn, "message:received", model.PublicWidgetMessage(result))
+			if reply := model.PublicWidgetMessage(result.ImmediateWidgetReply); reply != nil {
+				SendToClient(conn, "message:received", reply)
+			}
 
 		case "typing:start":
 			conversationID := derefStr(client.ConversationID)

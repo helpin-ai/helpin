@@ -253,7 +253,12 @@ func (r *AIMessageProcessingRepository) createReply(ctx context.Context, process
 		if err != nil {
 			return err
 		}
-		if !model.SupportAIReplyAllowed(settings, &conversation, source) {
+		if source == nil || source.WorkspaceID != message.WorkspaceID || source.ConversationID != message.ConversationID || !model.SupportAIReplyAllowed(settings, &conversation, source) {
+			return nil
+		}
+		if stopped, err := NewSupportMessageRepository(tx).ScreeningInterrupted(ctx, source); err != nil {
+			return err
+		} else if stopped {
 			return nil
 		}
 		if greetingSource != nil {

@@ -107,7 +107,7 @@ func (s *SupportChatService) supportChatLaunchContent(ctx context.Context, turn 
 	nonempty := 0
 	for i := len(turn.previous) - 1; i >= 0; i-- {
 		m := turn.previous[i]
-		if m.IsInternal || m.DeletedAt.Valid || m.MessageType != "reply" {
+		if m.StopsAutomation() || m.IsInternal || m.DeletedAt.Valid || m.MessageType != "reply" {
 			continue
 		}
 		m.Content = strings.TrimSpace(m.Content)

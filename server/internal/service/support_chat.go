@@ -383,7 +383,7 @@ func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *mode
 
 // Email delivery of a widget reply does not authorize AI to answer inbound email.
 func supportAIMessageEligible(message *model.SupportMessage) bool {
-	if message == nil || message.SenderType != "customer" || message.IsInternal || model.IsSupportEmailNotice(message) {
+	if message == nil || message.StopsAutomation() || message.SenderType != "customer" || message.IsInternal || model.IsSupportEmailNotice(message) {
 		return false
 	}
 	channel := strings.ToLower(strings.TrimSpace(derefString(message.ViaChannel)))
@@ -411,7 +411,10 @@ func (s *SupportChatService) channelAllowsPendingTurn(ctx context.Context, setti
 			return false, err
 		}
 		if row != nil {
-			source, err = s.messageRepo.GetByID(ctx, row.SourceMessageID)
+			source, err = s.supportAIService.supportReplySource(ctx, conv, row.SourceMessageID)
+			if source == nil {
+				return false, err
+			}
 			if err != nil {
 				return false, err
 			}

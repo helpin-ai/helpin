@@ -58,6 +58,10 @@ func (s *SupportInboxService) receiveChannelMessage(ctx context.Context, account
 		return nil, err
 	}
 	now := time.Now().UTC()
+	var screening model.SupportScreeningDecision
+	if !event.Teammate {
+		screening = s.screenInbound(ctx, supportSubmission{workspace: account.WorkspaceID, channel: account.Provider, body: channelMessageContent(event)}, account.ID+":"+event.ExternalMessageKey)
+	}
 	receipt := &channelReceipt{}
 	err = s.conversationRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// One customer's concurrent first messages must open one conversation.
@@ -121,6 +125,10 @@ func (s *SupportInboxService) receiveChannelMessage(ctx context.Context, account
 			msg.SenderType = "user"
 			msg.SenderUserID = event.TeammateUserID
 			msg.TrustedInbound = true
+		} else {
+			if err := msg.SetScreeningDecision(screening); err != nil {
+				return err
+			}
 		}
 		if conv == nil {
 			conv = &model.SupportConversation{
@@ -128,6 +136,12 @@ func (s *SupportInboxService) receiveChannelMessage(ctx context.Context, account
 				FlowState: strPtr(flowState), Priority: "medium", Channel: account.Provider, Source: account.Provider,
 				CustomerName: &displayName, CRMContactID: identity.CRMContactID, CRMCompanyID: event.DefaultCompanyID, MailboxID: mailboxID, AssignedUserID: ownerID,
 				ChannelAccountID: &account.ID, ChannelIdentityID: &identity.ID, ProviderThreadKey: nilIfEmpty(event.ThreadKey), ProviderChannelName: nilIfEmpty(event.ChannelName),
+			}
+			if msg.StopsAutomation() {
+				conv.CRMContactID = nil
+				conv.CRMCompanyID = nil
+				conv.AssignedUserID = nil
+				conv.FlowState = strPtr(model.SupportConversationFlowStateWaitingForHuman)
 			}
 			if err := s.conversationRepo.WithTx(tx).Create(ctx, conv); err != nil {
 				return err
@@ -137,7 +151,7 @@ func (s *SupportInboxService) receiveChannelMessage(ctx context.Context, account
 					return err
 				}
 			}
-			if identity.CRMContactID != nil {
+			if !msg.StopsAutomation() && identity.CRMContactID != nil {
 				// Shows the conversation on the contact, as linking by hand does.
 				if err := tx.Create(&model.CRMAssociation{WorkspaceID: account.WorkspaceID, FromObjectType: model.CRMObjectSupportConversation,
 					FromObjectID: conv.ID, ToObjectType: model.CRMObjectContact, ToObjectID: *identity.CRMContactID}).Error; err != nil {
@@ -161,6 +175,9 @@ func (s *SupportInboxService) receiveChannelMessage(ctx context.Context, account
 			}
 		}
 		receipt.message = msg
+		if msg.StopsAutomation() {
+			return nil
+		}
 		return enqueueChannelAttachments(ctx, tx, account, msg, event.Files, maxDownload, now)
 	})
 	if err != nil {
@@ -257,7 +274,7 @@ func (s *SupportInboxService) publishChannelMessage(ctx context.Context, account
 	msg := receipt.message
 	origin := account.Provider + ":" + account.ID
 	if receipt.conversationCreated {
-		if conv := receipt.createdTicket; conv != nil {
+		if conv := receipt.createdTicket; conv != nil && !msg.StopsAutomation() {
 			s.notificationService.notifySupportAssignment(ctx, conv, derefString(conv.AssignedUserID), derefString(msg.SenderUserID))
 		}
 		s.wsPublisher.Publish(websocket.Event{Action: "created", Entity: "support_conversation", EntityID: msg.ConversationID, WorkspaceID: msg.WorkspaceID})
@@ -269,7 +286,7 @@ func (s *SupportInboxService) publishChannelMessage(ctx context.Context, account
 	if receipt.reopened != nil {
 		s.wsPublisher.Publish(websocket.SupportMessageEvent(msg.WorkspaceID, receipt.reopened, origin))
 	}
-	if event.Teammate {
+	if event.Teammate || msg.StopsAutomation() {
 		return
 	}
 	s.enrichSupportMessageLinksAsync(msg, origin)

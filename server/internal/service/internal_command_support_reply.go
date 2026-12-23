@@ -227,6 +227,9 @@ func (s *SupportAIService) supportReplySource(ctx context.Context, conv *model.S
 		if msg.WorkspaceID != conv.WorkspaceID || msg.ConversationID != conv.ID || msg.IsInternal || msg.SenderType != "customer" {
 			return nil, nil
 		}
+		if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, msg); err != nil || stopped {
+			return nil, err
+		}
 		return msg, nil
 	}
 	history, err := s.messageRepo.ListForSupportAI(ctx, conv.WorkspaceID, conv.ID, false)
@@ -235,6 +238,9 @@ func (s *SupportAIService) supportReplySource(ctx context.Context, conv *model.S
 	}
 	for i := range history {
 		if history[i].ID == id && history[i].SenderType == "customer" {
+			if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, &history[i]); err != nil || stopped {
+				return nil, err
+			}
 			return &history[i], nil
 		}
 	}
