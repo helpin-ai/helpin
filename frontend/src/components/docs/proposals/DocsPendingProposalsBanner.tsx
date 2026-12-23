@@ -5,6 +5,7 @@ import type { DocsChangeProposal } from '@/lib/docsTypes'
 import { timeAgo } from '@/lib/utils'
 import { buildAutomationActivityPath } from '@/lib/automationUi'
 import { proposalScopeLabel } from '../proposalPreview'
+import { ProposalReviewBar } from './ProposalReviewBar'
 import { flowHref, proposalSourceHref, pullRequestNumber } from './proposalSources'
 
 type OriginProps = {
@@ -123,41 +124,34 @@ export function DocsPendingProposalsBanner({
   if (!origin.proposals.length) return null
   const single = origin.proposals.length === 1 ? origin.proposals[0] : undefined
   return (
-    <div className="max-h-[35dvh] shrink-0 overflow-y-auto border-b border-quiet-accent/15 bg-quiet-accent/[0.04] px-3 py-1.5 text-center text-sm text-quiet-text-primary">
-      <div className="flex flex-wrap items-center justify-center gap-x-4">
-        <div className="flex min-w-0 items-center gap-2 py-1">
-          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-quiet-accent" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <SuggestionOrigin {...origin} />
-            {single && (
-              <time
-                dateTime={single.created_at}
-                className="ml-2 whitespace-nowrap text-xs text-muted-foreground"
-              >
-                {timeAgo(single.created_at)}
-              </time>
-            )}
-          </span>
-        </div>
-        <QuietTextAction
-          onClick={onReview}
-          disabled={saving}
-          className="min-h-8 gap-1.5 font-semibold text-quiet-accent hover:text-quiet-accent-hover hover:underline underline-offset-4"
-        >
-          {saving ? (
-            'Saving…'
-          ) : (
-            <>
-              Review changes <ArrowRight02Icon aria-hidden className="size-3.5" />
-            </>
+    <ProposalReviewBar className="max-h-[35dvh] flex-wrap justify-center gap-x-5 gap-y-0.5 overflow-y-auto px-4.5 py-2 text-center [overflow-wrap:anywhere]">
+      <div className="min-w-0 max-w-[30rem]">
+        <div className="text-article text-balance">
+          <SuggestionOrigin {...origin} />
+          {single && (
+            <time
+              dateTime={single.created_at}
+              className="ml-2 whitespace-nowrap text-sm text-quiet-text-secondary"
+            >
+              {timeAgo(single.created_at)}
+            </time>
           )}
-        </QuietTextAction>
+        </div>
+        {single?.summary && <p className="mt-1 text-body text-quiet-text-secondary">{single.summary}</p>}
       </div>
-      {single?.summary && (
-        <p className="mx-auto max-w-2xl pb-1.5 text-xs leading-5 text-quiet-text-secondary [overflow-wrap:anywhere]">
-          {single.summary}
-        </p>
-      )}
-    </div>
+      <QuietTextAction
+        onClick={onReview}
+        disabled={saving}
+        className="min-h-10 gap-1.5 text-article font-semibold tracking-[-0.01em] text-quiet-accent underline-offset-4 hover:text-quiet-accent-hover hover:underline sm:min-h-8"
+      >
+        {saving ? (
+          'Saving…'
+        ) : (
+          <>
+            Review changes <ArrowRight02Icon aria-hidden className="size-4" />
+          </>
+        )}
+      </QuietTextAction>
+    </ProposalReviewBar>
   )
 }

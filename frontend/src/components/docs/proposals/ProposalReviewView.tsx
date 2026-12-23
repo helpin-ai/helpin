@@ -23,6 +23,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
+import { ProposalReviewBar } from './ProposalReviewBar'
 import { ReviewContent } from './ReviewContent'
 import { documentReview, type ReviewEntry } from './documentReview'
 import { ProposalComparison } from './ProposalComparison'
@@ -403,10 +404,24 @@ export function ProposalReviewView({
       <div role="status" className="sr-only">
         Reviewing changes to {title}
       </div>
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1">
-        <Button size="icon-sm" variant="ghost" aria-label="Back to document" disabled={busy} onClick={onBack}>
-          <ArrowLeft02Icon />
-        </Button>
+      <ProposalReviewBar
+        role="group"
+        aria-label="Review views"
+        className="gap-0 overflow-x-auto px-1 py-2 @[350px]:px-1.5 @[400px]:gap-0.5 @[600px]:gap-1"
+      >
+        <QuickTooltip label="Back to document" side="bottom">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Back to document"
+            disabled={busy}
+            onClick={onBack}
+            className="w-7 rounded-lg text-quiet-text-secondary @[350px]:w-8 hover:bg-quiet-hover hover:text-quiet-text-primary"
+          >
+            <ArrowLeft02Icon aria-hidden />
+          </Button>
+        </QuickTooltip>
+        <span aria-hidden className="mx-1 hidden h-5 w-px shrink-0 bg-border @[350px]:block" />
         {['Changes', 'Current', 'Proposed', 'Side by side', 'Source'].map((m) => (
           <Button
             size="sm"
@@ -415,8 +430,10 @@ export function ProposalReviewView({
             title={m}
             aria-label={m}
             className={cn(
-              'shrink-0 rounded-none border-b-2 border-transparent px-1 @[500px]:px-2 text-xs text-muted-foreground',
-              m === mode && 'border-b-foreground text-foreground',
+              'rounded-lg px-1 text-quiet-text-secondary hover:bg-quiet-hover hover:text-quiet-text-primary @[360px]:px-1.5 @[390px]:text-body @[600px]:gap-1.5 @[600px]:px-3',
+              (m === 'Side by side' || m === 'Source') && 'min-w-7 @[350px]:min-w-8',
+              m === mode &&
+                'bg-quiet-row-selected font-semibold text-quiet-text-primary hover:bg-quiet-row-selected',
             )}
             aria-pressed={mode === m}
             disabled={m === 'Proposed' && blocked}
@@ -429,15 +446,15 @@ export function ProposalReviewView({
           >
             {m === 'Side by side' || m === 'Source' ? (
               <>
-                {m === 'Source' ? <SourceCodeIcon /> : <LayoutTwoColumnIcon />}
-                <span className="hidden @[510px]:inline">{m}</span>
+                {m === 'Source' ? <SourceCodeIcon aria-hidden /> : <LayoutTwoColumnIcon aria-hidden />}
+                <span className="hidden @[600px]:inline">{m}</span>
               </>
             ) : (
               m
             )}
           </Button>
         ))}
-      </div>
+      </ProposalReviewBar>
       <div className="min-h-0 flex-1 [container-type:size]">
         <div ref={canvas} onScroll={trackSection} className="review-scroll">
           <div className={cn('review-body', mode !== 'Side by side' && 'max-w-[1160px]')}>

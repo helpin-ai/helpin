@@ -249,6 +249,12 @@
   margin: 0.5rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
   max-height: 44%;
 }
+/* In a narrow review the action row sits directly above the floating Ask Agent dock. */
+@container (width < 710px) {
+  body:has([data-helpin-dock]) .review-card {
+    margin-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}
 /* Keep the section list usable in a short landscape pane. */
 @container (510px <= width < 710px) and (height < 460px) {
   .review-card {
