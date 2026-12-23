@@ -95,13 +95,18 @@ func externalMCPCrossHostRedirectMessage(err error) (string, bool) {
 	return "The MCP endpoint redirected to " + parsed.Hostname() + ". Credentials were not forwarded. Remove this installation and reconnect using the provider's canonical endpoint.", true
 }
 
+func isExternalMCPAlias(tool string) bool {
+	tool = strings.TrimSpace(tool)
+	return strings.HasPrefix(tool, "mcp__") && !strings.HasPrefix(tool, "mcp__helpin__")
+}
+
 // Keep saved assignments intact while omitting intentionally disabled tools
 // and servers from the runtime copy used for a new run.
-func (s *AgentService) projectEnabledExternalMCPTools(ctx context.Context, workspaceID string, runtimeAgent AgentRuntimeAgent) (AgentRuntimeAgent, error) {
+func (s *AgentService) projectEnabledExternalMCPTools(ctx context.Context, workspaceID string, runtimeAgent AgentRuntimeAgent, readOnly bool) (AgentRuntimeAgent, error) {
 	aliases := make([]string, 0)
 	for _, tool := range runtimeAgent.AllowedTools {
 		tool = strings.TrimSpace(tool)
-		if strings.HasPrefix(tool, "mcp__") && !strings.HasPrefix(tool, "mcp__helpin__") {
+		if isExternalMCPAlias(tool) {
 			aliases = append(aliases, tool)
 		}
 	}
@@ -117,18 +122,29 @@ func (s *AgentService) projectEnabledExternalMCPTools(ctx context.Context, works
 	}
 	enabled := make(map[string]bool, len(tools))
 	for _, tool := range tools {
-		enabled[tool.RuntimeAlias] = true
+		enabled[tool.RuntimeAlias] = !readOnly || tool.Access == model.ExternalMCPToolAccessRead
 	}
 	filtered := make([]string, 0, len(runtimeAgent.AllowedTools))
 	for _, tool := range runtimeAgent.AllowedTools {
 		alias := strings.TrimSpace(tool)
-		if strings.HasPrefix(alias, "mcp__") && !strings.HasPrefix(alias, "mcp__helpin__") && !enabled[alias] {
+		if isExternalMCPAlias(alias) && !enabled[alias] {
 			continue
 		}
 		filtered = append(filtered, tool)
 	}
 	runtimeAgent.AllowedTools = filtered
 	return runtimeAgent, nil
+}
+
+func validateSupportMCPAttachments(resolved *ExternalMCPResolvedRun) error {
+	for _, server := range resolved.Servers {
+		for _, tool := range server.Tools {
+			if tool.Access != model.ExternalMCPToolAccessRead {
+				return fmt.Errorf("live support requires read-only external tools")
+			}
+		}
+	}
+	return nil
 }
 
 // ResolveRunAttachments turns selected catalog aliases into the exact runtime

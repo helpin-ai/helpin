@@ -702,6 +702,11 @@ func (s *AgentRuntimeHostService) ResolveTargetContext(ctx context.Context, req 
 			teamAvailability = s.supportTeamAvailability.SupportTeamAvailabilityForRun(ctx, conversation)
 		}
 		resp.Summary = runtimeSupportConversationSummary(conversation, workspace, teamAvailability)
+		if _, err := supportPrivateAccountEmail(ctx, s.supportRepo, conversation, nil); err != nil {
+			resp.Summary += "\nPrivate account findings are team-only. For authorized read-only investigation, keep any useful finding in a private note or handoff. Omit customer_update."
+		} else {
+			resp.Summary += "\nPrivate account findings require fresh, customer-scoped evidence and server review. Never infer permission to change the account."
+		}
 		if s.supportCodeCheckAvailable(ctx, conversation) {
 			resp.Summary += "\n" + supportCodeCheckAvailableLine
 		}

@@ -295,6 +295,9 @@ func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *mod
 			// the pause hook or sweep delivers it when the turn settles.
 			return s.processingRepo.MarkDeferred(ctx, processing.ID)
 		}
+		if s.privateSupportContext(ctx, currentRun) {
+			return s.startSupportChatRun(ctx, conv, agent, turn, currentRun, nil)
+		}
 		if _, err := s.agentService.SendRunMessage(ctx, workspaceID, currentRun.ID, "", model.SendAgentRunMessageRequest{Content: turn.resumeContent()}); err != nil {
 			if isChatRunExpiredError(err) {
 				return s.startSupportChatRun(ctx, conv, agent, turn, currentRun, nil)
@@ -306,6 +309,23 @@ func (s *SupportChatService) startOrResumeChatRun(ctx context.Context, conv *mod
 		// Mid-turn: queue-and-coalesce.
 		return s.processingRepo.MarkDeferred(ctx, processing.ID)
 	}
+}
+
+// New visitor turns after a private investigation start with public history
+// only. Avoid loading the runtime transcript on ordinary unconnected chats.
+func (s *SupportChatService) privateSupportContext(ctx context.Context, run *model.AgentRun) bool {
+	if s.agentService == nil || s.agentService.externalMCPService == nil || s.agentService.externalMCPService.repo == nil {
+		return false
+	}
+	bindings, err := s.agentService.externalMCPService.repo.ListRunBindings(ctx, run.WorkspaceID, run.ID)
+	if err != nil {
+		return true
+	}
+	if len(bindings) == 0 {
+		return false
+	}
+	audit, err := s.agentService.supportToolAudit(ctx, run)
+	return err != nil || audit.hasPrivateLookup()
 }
 
 // startSupportChatRun creates a (possibly successor) chat run for the
@@ -378,6 +398,12 @@ func (s *SupportChatService) startSupportChatRun(ctx context.Context, conv *mode
 		conv.AssignedAgentID = &agent.ID
 	}
 	s.agentService.publishRunEvent(run, "")
+	// Retire a replaced session only after its successor owns the conversation.
+	if previousRun != nil && previousRun.ID != run.ID && model.IsAgentRunPausedStatus(previousRun.Status) && s.runCloser != nil {
+		if _, err := s.runCloser.CancelRun(ctx, workspaceID, previousRun.ID, ""); err != nil {
+			slog.WarnContext(ctx, "support chat: failed to close replaced run", "run_id", previousRun.ID)
+		}
+	}
 	return nil
 }
 

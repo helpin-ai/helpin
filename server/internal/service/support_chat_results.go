@@ -194,6 +194,13 @@ func (s *SupportChatService) drainDeferredMessages(ctx context.Context, run *mod
 	if err != nil || len(rows) == 0 {
 		return
 	}
+	if s.privateSupportContext(ctx, run) {
+		conv, err := s.conversationRepo.GetByID(ctx, run.WorkspaceID, conversationID, "", model.RoleOwner)
+		if err == nil && conv != nil && derefString(conv.AIActiveRunID) == run.ID {
+			s.reviveDeferredConversation(ctx, conv, run)
+		}
+		return
+	}
 	turn, rows, err := s.deferredChatTurn(ctx, rows)
 	if err != nil {
 		slog.WarnContext(ctx, "support chat: load deferred turn failed", "error", err, "conversation_id", conversationID)

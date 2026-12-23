@@ -6804,8 +6804,9 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	}
 
 	runtimeAgent = runtimeAgentForDockExecution(run, runtimeAgent)
+	liveSupport := run.TargetType == "support_conversation" && runInputTriggerType(run) == supportChatTriggerType
 	if params.targetType != supportPreviewTarget && !isSupportInvestigationRun(run) && !isSlackDockRun(run) {
-		runtimeAgent, err = s.projectEnabledExternalMCPTools(ctx, params.workspaceID, runtimeAgent)
+		runtimeAgent, err = s.projectEnabledExternalMCPTools(ctx, params.workspaceID, runtimeAgent, liveSupport)
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
@@ -6850,7 +6851,7 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	selectedExternalTools := make([]string, 0)
 	for _, tool := range registeredRuntimeAgent.AllowedTools {
 		tool = strings.TrimSpace(tool)
-		if strings.HasPrefix(tool, "mcp__") && !strings.HasPrefix(tool, "mcp__helpin__") {
+		if isExternalMCPAlias(tool) && (len(startReq.AllowedTools) == 0 || slices.Contains(startReq.AllowedTools, tool)) {
 			selectedExternalTools = append(selectedExternalTools, tool)
 		}
 	}
@@ -6865,6 +6866,10 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 		}
 		optional := optionalAskConnections(run, params.agent)
 		resolvedMCP, err = s.externalMCPService.resolveRunAttachments(ctx, params.workspaceID, selectedExternalTools, optional)
+		if err == nil && liveSupport {
+			// A catalog refresh during registration may have changed a tool's access.
+			err = validateSupportMCPAttachments(resolvedMCP)
+		}
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
