@@ -982,3 +982,24 @@ func TestSupportSavedRulesGetNeutralGreetingAndIncidentChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestSupportSelfServiceUpgradesSavedPolicyOnce(t *testing.T) {
+	old, err := supportRulesHistory.ReadFile("support_rules_history/2026-12-23.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range []string{echoSystemPrompt, "Workspace guidance", "Workspace guidance\n" + string(old)} {
+		got := EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, prompt)
+		for _, expected := range []string{"Prefer documented self-service", "General guidance needs no account lookup", "already tried those steps", "Never invent navigation", "email code proves access to that inbox only", "## Required support rules"} {
+			if strings.Count(got, expected) != 1 {
+				t.Fatalf("expected one instance of %q", expected)
+			}
+		}
+		if strings.HasPrefix(prompt, "Workspace guidance") && !strings.HasPrefix(got, "Workspace guidance") {
+			t.Fatal("lost workspace guidance")
+		}
+		if got != EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, got) {
+			t.Fatal("duplicate policy on relaunch")
+		}
+	}
+}
