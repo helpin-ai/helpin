@@ -72,7 +72,8 @@ describe('widget email verification', () => {
     expect(offer).toHaveBeenCalledWith('ws', 'conv', 'avery@recipient.test')
     expect(container.textContent).toContain('Waiting for Avery')
     expect(container.querySelector('[aria-label="Waiting for email verification"]')).toBeTruthy()
-    expect(container.textContent).not.toContain('Ask Avery')
+    expect(container.textContent).toContain('No code has been sent yet')
+    expect(container.textContent).not.toContain('Ask Avery to verify')
     act(() => {
       client.setQueryData(key, { email: conversation.customer_email, status: { state: 'verified', can_request: false } })
     })
@@ -100,11 +101,39 @@ describe('widget email verification', () => {
     expect(container.textContent).toContain('other@recipient.test')
   })
 
-  it('keeps chat available after a skip without immediately asking again', async () => {
-    await render({ state: 'skipped', guidance: 'verify_email', can_request: false })
+  it('distinguishes visitor resends from teammate requests and respects the send limit', async () => {
+    const sent = { state: 'sent', can_request: false } as const
+    await render(sent)
+    expect(container.textContent).toContain('ask Avery to select Resend code in the chat widget')
+    expect(container.querySelector('[role=status] button:not([aria-label])')).toBeNull()
+    act(() => {
+      client.setQueryData(key, { email: conversation.customer_email, status: { ...sent, visitor_resend_limit_reached: true } })
+    })
+    await settle()
+    expect(container.textContent).toContain('most recent code')
+    expect(container.textContent).not.toContain('Resend code')
+  })
+
+  it('shows when a teammate can ask again, then lets them reopen the widget prompt', async () => {
+    const offer = vi.spyOn(supportService, 'requestEmailVerification').mockResolvedValue({
+      data: { state: 'offered', can_request: false }, error: null,
+    })
+    await render({ state: 'skipped', guidance: 'verify_email', can_request: false,
+      request_again_at: new Date(Date.now() + 600_000).toISOString() })
     expect(container.textContent).toContain('Ask Avery to sign in')
-    expect(container.textContent).not.toContain('Ask Avery to verify')
-    expect(container.querySelector('[role=status]')?.lastElementChild?.tagName).not.toBe('BUTTON')
+    expect(container.textContent).toContain('You can request verification again at')
+    expect(container.textContent).not.toContain('Request email verification again')
+    act(() => {
+      client.setQueryData(key, { email: conversation.customer_email, status: { ...needsCheck, state: 'skipped' } })
+    })
+    await settle()
+    const again = container.querySelector('[role=status]')?.lastElementChild as HTMLButtonElement
+    expect(again.textContent).toContain('Request email verification again')
+    expect(offer).not.toHaveBeenCalled()
+    await act(async () => again.click())
+    await settle()
+    expect(offer).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('No code has been sent yet')
   })
 
   it('does not request verification state on an email thread', async () => {

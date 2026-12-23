@@ -327,6 +327,32 @@ func TestWidgetVerificationSelfServiceAnswer(t *testing.T) {
 	}
 }
 
+func TestWidgetVerificationAgentCanRepeatInvitationAfterSkip(t *testing.T) {
+	h := setupVerification(t, "Can you email me my invoice?")
+	s := h.svc
+	a := h.offer(t)
+	a.Action = "skip"
+	if _, err := s.WidgetEmailVerification(t.Context(), h.id, a); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.GetEmailVerification(h.staff, screeningWorkspace, h.id)
+	if err != nil || view.CanRequest || view.RequestAgainAt == nil || !view.RequestAgainAt.After(time.Now()) {
+		t.Fatalf("missing retry time: %+v %v", view, err)
+	}
+	if _, err := s.RequestEmailVerification(h.staff, screeningWorkspace, h.id, h.email); err == nil {
+		t.Fatal("a teammate could immediately prompt a visitor who skipped")
+	}
+	mustExec(t, s.messageRepo.DB(), "UPDATE support_email_verifications SET requested_at = ? WHERE conversation_id = ?", time.Now().Add(-11*time.Minute), h.id)
+	view, err = s.GetEmailVerification(h.staff, screeningWorkspace, h.id)
+	if err != nil || !view.CanRequest || view.RequestAgainAt != nil {
+		t.Fatalf("did not release retry: %+v %v", view, err)
+	}
+	next := h.offer(t)
+	if next.RequestID == a.RequestID || h.calls != 0 {
+		t.Fatal("repeat invitation must get a new ID without sending email")
+	}
+}
+
 func TestWidgetVerificationResend(t *testing.T) {
 	h := setupVerification(t, "I need help.")
 	s, ctx := h.svc, t.Context()
@@ -351,5 +377,19 @@ func TestWidgetVerificationResend(t *testing.T) {
 	}
 	if next.Sends != 2 || next.Attempts != 3 || previous.CodeMAC == next.CodeMAC {
 		t.Fatal("resend reset the attempt budget or reused the previous challenge")
+	}
+	staff, err := s.RequestEmailVerification(h.staff, screeningWorkspace, h.id, h.email)
+	if err != nil || staff.VisitorResendLimitReached || staff.CanRequest || h.calls != 2 {
+		t.Fatal("a teammate must not send a code on behalf of the visitor")
+	}
+	mustExec(t, db, "UPDATE support_email_verifications SET last_sent_at = ?", expired)
+	mustExec(t, db, "UPDATE support_verification_sends SET created_at = ?", expired)
+	visitor, err := s.WidgetEmailVerification(ctx, h.id, a)
+	if err != nil || visitor.ResendAt != nil || h.calls != 3 {
+		t.Fatal("resend should disappear after three emails")
+	}
+	staff, err = s.GetEmailVerification(h.staff, screeningWorkspace, h.id)
+	if err != nil || !staff.VisitorResendLimitReached || staff.CanRequest || staff.RequestAgainAt != nil {
+		t.Fatalf("staff guidance disagreed with the widget: %+v %v", staff, err)
 	}
 }

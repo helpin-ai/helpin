@@ -52,7 +52,7 @@ func widgetVerificationView(v *repository.VerificationContext, now time.Time) Wi
 		return WidgetVerificationView{State: verificationNone}
 	}
 	view := WidgetVerificationView{State: state, RequestID: p.RequestID, MaskedEmail: string([]rune(name)[0]) + "•••@" + domain, ExpiresAt: &p.ExpiresAt}
-	if p.Sends < 3 {
+	if p.Sends < verificationSendLimit {
 		next := now
 		if p.LastSentAt != nil {
 			next = p.LastSentAt.Add(time.Minute)
@@ -70,7 +70,7 @@ func verificationMAC(secret, code string, p *model.SupportEmailVerification) str
 
 func prepareWidgetCode(ctx context.Context, tx *gorm.DB, v *repository.VerificationContext, now time.Time, secret string) (string, error) {
 	p := &v.Proof
-	if p.Sends >= 3 || p.LastSentAt != nil && now.Sub(*p.LastSentAt) < time.Minute {
+	if p.Sends >= verificationSendLimit || p.LastSentAt != nil && now.Sub(*p.LastSentAt) < time.Minute {
 		return "", ErrVerificationUnavailable
 	}
 	c := &v.Conversation
@@ -211,7 +211,7 @@ func (s *SupportInboxService) invalidateFailedCode(parent context.Context, ws, i
 			return ErrVerificationUnavailable
 		}
 		p.State, p.CodeMAC = verificationOffered, ""
-		if p.Sends >= 3 {
+		if p.Sends >= verificationSendLimit {
 			p.State = verificationLocked
 		}
 		return nil

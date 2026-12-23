@@ -20,6 +20,9 @@ import (
 var ErrVerificationUnavailable = errors.New("email verification unavailable")
 
 const (
+	verificationSendLimit    = 3
+	verificationReofferDelay = 10 * time.Minute
+
 	verificationOffered     = "offered"
 	verificationSent        = "sent"
 	verificationDone        = "verified"
@@ -32,11 +35,13 @@ const (
 
 // EmailVerificationStatus contains only teammate-facing state, never code material.
 type EmailVerificationStatus struct {
-	blocked    bool
-	State      string     `json:"state"`
-	Guidance   string     `json:"guidance,omitempty"`
-	CanRequest bool       `json:"can_request"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	blocked                   bool
+	State                     string     `json:"state"`
+	Guidance                  string     `json:"guidance,omitempty"`
+	CanRequest                bool       `json:"can_request"`
+	RequestAgainAt            *time.Time `json:"request_again_at,omitempty"`
+	VisitorResendLimitReached bool       `json:"visitor_resend_limit_reached,omitempty"`
+	ExpiresAt                 *time.Time `json:"expires_at,omitempty"`
 }
 
 func currentVerification(v *repository.VerificationContext, now time.Time) string {
@@ -73,6 +78,7 @@ func (s *SupportInboxService) verificationStatus(ctx context.Context, db *gorm.D
 	c := &v.Conversation
 	state := currentVerification(v, now)
 	view := EmailVerificationStatus{State: state}
+	view.VisitorResendLimitReached = state == verificationSent && v.Proof.Sends >= verificationSendLimit
 	if state == "signed" {
 		view.ExpiresAt = &v.Session.ExpiresAt
 	}
@@ -99,10 +105,20 @@ func (s *SupportInboxService) verificationStatus(ctx context.Context, db *gorm.D
 		}
 		return view, nil
 	}
-	if view.Guidance == requireSignIn || !(state == verificationNone || state == verificationExpired || state == verificationSkipped && now.Sub(v.Proof.RequestedAt) > 10*time.Minute) {
+	if view.Guidance == requireSignIn || (state != verificationNone && state != verificationExpired && state != verificationSkipped) {
 		return view, nil
 	}
 	view.CanRequest = s.verifySenderAvailable(c)
+	if state == verificationSkipped && view.CanRequest {
+		// The agent can repeat the invitation. Sending a code remains a visitor action.
+		again := v.Proof.RequestedAt.Add(verificationReofferDelay)
+		if now.Before(again) {
+			view.CanRequest = false
+			if again.Before(v.Session.ExpiresAt) {
+				view.RequestAgainAt = &again
+			}
+		}
+	}
 	if !view.CanRequest && state == verificationNone {
 		view.State = verificationUnavailable
 	}
@@ -136,7 +152,10 @@ func (s *SupportInboxService) GetEmailVerification(ctx context.Context, workspac
 			view.Guidance = ""
 		}
 	}
-	view.CanRequest = view.CanRequest && screeningReviewer(ctx, workspace, authorization.PermSupportEdit) != nil
+	if screeningReviewer(ctx, workspace, authorization.PermSupportEdit) == nil {
+		view.CanRequest = false
+		view.RequestAgainAt = nil
+	}
 	return view, nil
 }
 

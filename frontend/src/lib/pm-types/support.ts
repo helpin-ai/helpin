@@ -839,6 +839,8 @@ export interface SupportEmailVerification {
   state: 'none' | 'offered' | 'sent' | 'verified' | 'signed' | 'skipped' | 'expired' | 'locked' | 'unavailable';
   guidance?: 'verify_email' | 'authenticate' | 'review';
   can_request: boolean;
+  request_again_at?: string;
+  visitor_resend_limit_reached?: boolean;
   expires_at?: string;
 }
 
