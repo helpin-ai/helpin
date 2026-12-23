@@ -154,14 +154,15 @@ export function describe(p: DocsChangeProposal, current?: unknown) {
       }
       const count = (n: number, name: string, v: string) =>
         n ? `${n} ${name}${n === 1 ? '' : 's'} ${v}` : ''
-      return (
-        [count(edited, 'cell', 'edited'), count(added, 'row', 'added'), count(removed, 'row', 'removed')]
-          .filter(Boolean)
-          .join(' · ') || 'Table'
-      )
+      const labels = [
+        count(edited, 'cell', 'edited'),
+        count(added, 'row', 'added'),
+        count(removed, 'row', 'removed'),
+      ].filter(Boolean)
+      return labels.length ? labels : ['Table']
     }
   }
-  return ''
+  return undefined
 }
 
 type Unit = Omit<DocsProposalDecision, 'action'> & { label: string }

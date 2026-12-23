@@ -184,7 +184,8 @@ describe('Structured proposal review', () => {
         ]),
       }),
     )
-    expect(view.textContent).toContain('1 cell edited · 1 row added')
+    expect(view.textContent).toContain('1 cell edited')
+    expect(view.textContent).toContain('1 row added')
     expect(view.querySelectorAll('tr[data-kind=added]')).toHaveLength(1)
     expect(view.querySelectorAll('td[data-edit]')).toHaveLength(1)
     expect(view.querySelector('del')?.textContent).toBe('Second')
@@ -384,6 +385,115 @@ describe('Article review', () => {
     act(() => button(view, 'Reject all').click())
     expect(onDiscard).toHaveBeenLastCalledWith(['first', 'second'])
   })
+  it('labels an inserted section with its own heading and keeps the original insertion target', () => {
+    const heading = (text: string) => ({ ...paragraph(text), type: 'heading', attrs: { level: 2 } })
+    const insert = proposal({
+      id: 'insert',
+      block_id: 'middle',
+      scope: 'insert_after',
+      summary: 'Explain how to export the data',
+      content: { type: 'doc', content: [heading('Export data'), paragraph('Choose Export.')] },
+    })
+    const view = renderView(before, undefined, undefined, vi.fn(), {
+      blocks: [block('start', heading('Import data')), ...blocks],
+      pendingProposals: [insert, before],
+    })
+    const sections = view.querySelectorAll<HTMLButtonElement>('nav button')
+    expect(sections[0]!.textContent).toContain('Import data')
+    expect(sections[1]!.textContent).toContain('Export data')
+    expect(sections[1]!.textContent).not.toContain('Import data')
+    expect(sections[1]!.textContent).not.toContain('Edit ·')
+    act(() => sections[1]!.click())
+    expect(document.activeElement?.textContent).toContain('Export data')
+    expect(sections[1]!.textContent).toContain(insert.summary)
+    expect(view.textContent).toContain('Change 2 of 3')
+  })
+
+  it('credits a shared flow once across agents and separate runs, keeping each timestamp', () => {
+    const flow = { id: 'help-sync', name: 'Help sync' }
+    const first = { ...before, flow, agent_id: 'a', mcp_client_name: 'Example client' }
+    const second = { ...after, flow, agent_id: 'b', created_at: '2026-12-11T00:05:00Z' }
+    const view = renderView(first, undefined, undefined, vi.fn(), {
+      blocks,
+      pendingProposals: [first, second],
+      authorNames: new Map([
+        ['a', 'First assistant'],
+        ['b', 'Second assistant'],
+      ]),
+    })
+    const sidebar = view.querySelector('aside')!
+    expect(sidebar.querySelectorAll('a')).toHaveLength(1)
+    expect(sidebar.querySelector('a')?.href).toContain('show_rule=help-sync')
+    expect(sidebar.textContent).not.toMatch(/assistant|Example client/)
+    expect([...sidebar.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
+      first.created_at,
+      second.created_at,
+    ])
+  })
+
+  it('keeps flow links visible and discloses supporting sources without changing the selected edit', () => {
+    const item = {
+      ...after,
+      flow: { id: 'sync', name: 'Documentation sync' },
+      agent_id: 'flow-agent',
+      sources: [
+        { type: 'document' as const, label: 'Same article', id: after.document_id },
+        { type: 'document' as const, label: 'Related article', id: 'other-doc' },
+        { type: 'url' as const, label: 'Reference notes' },
+      ],
+    }
+    const view = renderView(before, undefined, undefined, vi.fn(), {
+      blocks,
+      pendingProposals: [before, item],
+      authorNames: new Map([
+        ['agent-1', 'Editor'],
+        ['flow-agent', 'Flow assistant'],
+      ]),
+    })
+    const sidebar = view.querySelector('aside')!
+    expect(sidebar.querySelector('header')?.textContent).toContain('3 total')
+    expect(sidebar.querySelector('footer')?.textContent).not.toContain('remaining')
+    expect(sidebar.querySelector('a')?.href).toContain('show_rule=sync')
+    expect(sidebar.textContent).not.toContain('Same article')
+    const disclosure = sidebar.querySelector<HTMLButtonElement>('nav button[aria-expanded]')!
+    expect(disclosure.textContent).toContain('2 sources')
+    const sources = document.getElementById(disclosure.getAttribute('aria-controls')!)!
+    expect(sources.hidden).toBe(true)
+    act(() => disclosure.click())
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true')
+    expect(sources.hidden).toBe(false)
+    expect(sidebar.textContent).toContain('Editor')
+    expect(sidebar.textContent).not.toContain('Flow assistant')
+    expect(sources.querySelector('a')?.pathname).toBe('/w/docs-test/docs/documents/other-doc')
+    expect(sources.textContent).toContain('Reference notes')
+    expect(sidebar.querySelector('[aria-current]')?.textContent).toContain(before.summary)
+    act(() => disclosure.click())
+    expect(sources.hidden).toBe(true)
+  })
+
+  it('expands only overflowing descriptions and keeps the description on selected rows', () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.textContent === after.summary ? 120 : 0
+    })
+    try {
+      const view = renderView(after, undefined, undefined, vi.fn(), { blocks, pendingProposals })
+      const details = view.querySelectorAll<HTMLButtonElement>('nav button[aria-expanded]')
+      expect(details).toHaveLength(1)
+      const description = document.getElementById(details[0]!.getAttribute('aria-controls')!)!
+      expect(description.textContent).toBe(after.summary)
+      expect(description.classList.contains('line-clamp-3')).toBe(true)
+      act(() => details[0]!.click())
+      expect(description.classList.contains('line-clamp-3')).toBe(false)
+      expect(description.closest('button')?.getAttribute('aria-current')).toBe('location')
+      act(() => details[0]!.click())
+      expect(description.classList.contains('line-clamp-3')).toBe(true)
+    } finally {
+      height.mockRestore()
+    }
+  })
+
   it('composes clean previews across additions, updates and deletions', () => {
     const insert = proposal({
       id: 'insert',
@@ -482,6 +592,7 @@ describe('Document review banner', () => {
     expect(new URL(link.href).searchParams.get('show_rule')).toBe('rule-1')
     expect(link.target).toBe('_blank')
     expect(renderView(item).querySelector('aside a')?.getAttribute('href')).toBe(link.getAttribute('href'))
+    expect(view.textContent).not.toContain('Docs assistant')
     expect(view.textContent).toContain(item.summary)
     expect(review).not.toHaveBeenCalled()
     view.querySelector('button')!.click()

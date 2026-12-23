@@ -83,9 +83,14 @@ export function documentReview(
       /\b(?:discard|reject|ignore|supersedes?|in place of)\b.{0,60}\b(?:proposal|suggestion)\b/i.test(
         p.content_markdown,
       )
-    const kind =
-      p.scope === 'insert_after' ? pair.right?.content?.[0]?.type : (block?.type ?? pair.right?.type)
+    // An insertion can start a section of its own. Its anchor still belongs
+    // to the previous section and is only used to place the edit.
+    const first = pair.right?.type === 'doc' ? pair.right.content?.[0] : pair.right
+    const insertedTitle =
+      p.scope === 'insert_after' && first?.type === 'heading' ? proposalNodeText(first).trim() : ''
+    const kind = p.scope === 'insert_after' ? first?.type : (block?.type ?? pair.right?.type)
     const title =
+      insertedTitle ||
       headings.get(block?.id ?? '') ||
       (p.scope === 'block' && kind && names[kind]) ||
       proposalScopeLabel(p.scope)
@@ -109,20 +114,18 @@ export function documentReview(
       unchanged,
       kind,
       title,
-      section: sections.get(block?.id ?? '') || p.id,
+      section: insertedTitle ? p.id : sections.get(block?.id ?? '') || p.id,
       start,
       size: count - start,
     }
   })
   const summary =
-    (entries.length === 1 && describe(selected, entries[0]?.block?.content)) ||
+    (entries.length === 1 ? describe(selected, entries[0]?.block?.content) : undefined) ??
     [
-      totals.replace && totals.replace + ' edited',
-      totals.add && totals.add + ' added',
-      totals.remove && totals.remove + ' removed',
-    ]
-      .filter(Boolean)
-      .join(' · ')
+      totals.replace ? totals.replace + ' edited' : '',
+      totals.add ? totals.add + ' added' : '',
+      totals.remove ? totals.remove + ' removed' : '',
+    ].filter(Boolean)
   const byBlock = new Map<string, typeof entries>()
   for (const entry of entries) {
     if (!entry.block) continue
