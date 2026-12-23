@@ -106,6 +106,50 @@ export function buildCollectionTree(
 }
 
 /**
+ * A flat representation of one selectable collection row, with the
+ * depth-derived indentation level and a breadcrumb path ("Parent / Self")
+ * used for search and display.
+ */
+export interface CollectionTreeOption {
+  id: string
+  name: string
+  depth: number
+  ancestors: string[]
+  path: string // "Parent / Child / Self"
+}
+
+/**
+ * Share depth-first ordering and searchable paths across Docs, Settings and Support.
+ */
+export function buildCollectionTreeOptions(
+  spaceId: string,
+  collections: DocsCollection[],
+  excludeSubtreeId?: string,
+): CollectionTreeOption[] {
+  const tree = buildCollectionTree(spaceId, collections, [])
+  const out: CollectionTreeOption[] = []
+  const walk = (nodes: CollectionTreeNode[], ancestors: string[]) => {
+    for (const node of nodes) {
+      // A collection cannot be moved into itself or any of its descendants.
+      if (node.collection.id === excludeSubtreeId) continue
+      const path = [...ancestors, node.collection.name].join(' / ')
+      out.push({
+        id: node.collection.id,
+        name: node.collection.name,
+        depth: ancestors.length,
+        ancestors,
+        path,
+      })
+      if (node.children.length > 0) {
+        walk(node.children, [...ancestors, node.collection.name])
+      }
+    }
+  }
+  walk(tree.topLevel, [])
+  return out
+}
+
+/**
  * flattenCollectionTree walks a collection tree depth-first and returns
  * every node in tree order (ancestors before descendants, siblings in
  * their sibling bucket order). Used by components that need a linear

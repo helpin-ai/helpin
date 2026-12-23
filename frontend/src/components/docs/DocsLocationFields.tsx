@@ -5,8 +5,7 @@ import { StoredIcon } from '@/components/ui/icon-picker'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import type { DocsCollection, DocsSpace } from '@/lib/docsTypes'
 import { ArrowRight01Icon, BookOpen01Icon, Building03Icon, Folder01Icon, LockKeyIcon } from '@/lib/icons'
-import { buildCollectionTreeOptions } from './CollectionTreePicker'
-import { MAX_COLLECTION_DEPTH } from './docsCollectionTree'
+import { buildCollectionTreeOptions, MAX_COLLECTION_DEPTH } from './docsCollectionTree'
 
 function SpaceIcon({ space }: { space: DocsSpace }) {
   const Icon = space.type === 'external_capable' ? BookOpen01Icon : Building03Icon

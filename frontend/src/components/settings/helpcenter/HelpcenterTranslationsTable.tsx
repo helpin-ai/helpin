@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { docsService } from '@/lib/services/docsService'
 import { getHelpcenterLocaleLabel } from '@/lib/docsTypes'
 import { StoredIcon } from '@/components/ui/icon-picker'
-import { buildCollectionTreeOptions } from '@/components/docs/CollectionTreePicker'
+import { buildCollectionTreeOptions } from '@/components/docs/docsCollectionTree'
 import { AutoTranslateMissingDialog } from '@/components/settings/helpcenter/AutoTranslateMissingDialog'
 import type {
   DocsCollection,
@@ -80,40 +80,44 @@ export function HelpcenterTranslationsTable({
   const [generatingCell, setGeneratingCell] = useState<string | null>(null)
   const [field, setField] = useState<Field>('name')
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const spacesRes = await docsService.listSpaces(workspaceId)
-      const externalSpaces = (spacesRes.data ?? []).filter((s) => s.type === 'external_capable')
-      setSpaces(externalSpaces)
+  useEffect(() => {
+    let cancelled = false
+    async function loadData() {
+      try {
+        const spacesRes = await docsService.listSpaces(workspaceId)
+        if (cancelled) return
+        const externalSpaces = (spacesRes.data ?? []).filter((s) => s.type === 'external_capable')
+        const collsMap = new Map<string, DocsCollection[]>()
+        const spaceTransMap = new Map<string, DocsHelpcenterSpaceTranslation[]>()
+        const collTransMap = new Map<string, DocsHelpcenterCollectionTranslation[]>()
 
-      const collsMap = new Map<string, DocsCollection[]>()
-      const spaceTransMap = new Map<string, DocsHelpcenterSpaceTranslation[]>()
-      const collTransMap = new Map<string, DocsHelpcenterCollectionTranslation[]>()
+        for (const space of externalSpaces) {
+          const [collsRes, stRes] = await Promise.all([
+            docsService.listCollections(workspaceId, space.id),
+            docsService.listSpaceTranslations(workspaceId, space.id),
+          ])
+          if (cancelled) return
+          collsMap.set(space.id, collsRes.data ?? [])
+          spaceTransMap.set(space.id, stRes.data ?? [])
 
-      for (const space of externalSpaces) {
-        const [collsRes, stRes] = await Promise.all([
-          docsService.listCollections(workspaceId, space.id),
-          docsService.listSpaceTranslations(workspaceId, space.id),
-        ])
-        collsMap.set(space.id, collsRes.data ?? [])
-        spaceTransMap.set(space.id, stRes.data ?? [])
-
-        for (const coll of collsRes.data ?? []) {
-          const ctRes = await docsService.listCollectionTranslations(workspaceId, coll.id)
-          collTransMap.set(coll.id, ctRes.data ?? [])
+          for (const coll of collsRes.data ?? []) {
+            const ctRes = await docsService.listCollectionTranslations(workspaceId, coll.id)
+            if (cancelled) return
+            collTransMap.set(coll.id, ctRes.data ?? [])
+          }
         }
+
+        setSpaces(externalSpaces)
+        setCollectionsBySpace(collsMap)
+        setSpaceTranslations(spaceTransMap)
+        setCollectionTranslations(collTransMap)
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-
-      setCollectionsBySpace(collsMap)
-      setSpaceTranslations(spaceTransMap)
-      setCollectionTranslations(collTransMap)
-    } finally {
-      setLoading(false)
     }
+    void loadData()
+    return () => { cancelled = true }
   }, [workspaceId])
-
-  useEffect(() => { void loadData() }, [loadData])
 
   const getSpaceRow = (spaceId: string, locale: string) =>
     spaceTranslations.get(spaceId)?.find((t) => t.locale === locale) ?? null

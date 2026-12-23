@@ -14,55 +14,8 @@ import {
 } from '@/components/ui/command'
 import { ArrowDown01Icon, Folder01Icon, Tick01Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
-import { buildCollectionTree, type CollectionTreeNode } from './docsCollectionTree'
+import { buildCollectionTreeOptions, type CollectionTreeOption } from './docsCollectionTree'
 import type { DocsCollection } from '@/lib/docsTypes'
-
-/**
- * A flat representation of one selectable collection row, with the
- * depth-derived indentation level and a breadcrumb path ("Parent / Self")
- * used for search and display.
- */
-export interface CollectionTreeOption {
-  id: string
-  name: string
-  depth: number
-  ancestors: string[]
-  path: string // "Parent / Child / Self"
-}
-
-/**
- * buildCollectionTreeOptions folds a flat collection list into a
- * depth-first sequence of CollectionTreeOption rows. Exposed alongside
- * the component so tests and other pickers (settings, pm tasks) can
- * reuse the same ordering and path logic.
- */
-export function buildCollectionTreeOptions(
-  spaceId: string,
-  collections: DocsCollection[],
-  excludeSubtreeId?: string,
-): CollectionTreeOption[] {
-  const tree = buildCollectionTree(spaceId, collections, [])
-  const out: CollectionTreeOption[] = []
-  const walk = (nodes: CollectionTreeNode[], ancestors: string[]) => {
-    for (const node of nodes) {
-      // A collection cannot be moved into itself or any of its descendants.
-      if (node.collection.id === excludeSubtreeId) continue
-      const path = [...ancestors, node.collection.name].join(' / ')
-      out.push({
-        id: node.collection.id,
-        name: node.collection.name,
-        depth: ancestors.length,
-        ancestors,
-        path,
-      })
-      if (node.children.length > 0) {
-        walk(node.children, [...ancestors, node.collection.name])
-      }
-    }
-  }
-  walk(tree.topLevel, [])
-  return out
-}
 
 /**
  * Value sentinels used by the picker.

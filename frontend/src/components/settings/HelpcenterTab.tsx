@@ -47,7 +47,7 @@ import {
 } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { IconPicker, StoredIcon } from '@/components/ui/icon-picker';
-import { buildCollectionTreeOptions } from '@/components/docs/CollectionTreePicker';
+import { buildCollectionTreeOptions } from '@/components/docs/docsCollectionTree';
 import {
   Popover,
   PopoverContent,
@@ -1706,6 +1706,7 @@ export function HelpcenterTab({
               <Separator />
 
               <HelpcenterTranslationsTable
+                key={workspaceId}
                 workspaceId={workspaceId}
                 defaultLocale={normalizedLocalesConfig.default_locale}
                 enabledLocales={normalizedLocalesConfig.enabled_locales}

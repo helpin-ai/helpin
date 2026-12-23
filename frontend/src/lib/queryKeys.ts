@@ -303,6 +303,9 @@ export const queryKeys = {
     version: (wsId: string, docId: string, versionId: string) =>
       ['docs', wsId, 'documents', docId, 'versions', versionId] as const,
     links: (wsId: string, docId: string) => ['docs', wsId, 'documents', docId, 'links'] as const,
+    // These are updated separately from document saves and list invalidation.
+    comments: (wsId: string, docId: string) => ['docs', wsId, 'comments', docId] as const,
+    references: (wsId: string, docId: string) => ['docs', wsId, 'references', docId] as const,
     linkedDocs: (wsId: string, objectType: string, objectId: string) =>
       ['docs', wsId, 'linkedDocs', objectType, objectId] as const,
     search: (wsId: string, query: string) => ['docs', wsId, 'search', query] as const,
