@@ -126,7 +126,7 @@ export function DocsPendingProposalsBanner({
   return (
     <ProposalReviewBar className="max-h-[35dvh] flex-wrap justify-center gap-x-5 gap-y-0.5 overflow-y-auto px-4.5 py-2 text-center [overflow-wrap:anywhere]">
       <div className="min-w-0 max-w-[30rem]">
-        <div className="text-article text-balance">
+        <div className="text-article">
           <SuggestionOrigin {...origin} />
           {single && (
             <time
