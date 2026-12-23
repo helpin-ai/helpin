@@ -1,21 +1,18 @@
-import { SettingsDetail } from '@/components/settings/SettingsSection';
+import { SettingsDisclosure } from "@/components/settings/SettingsSection";
+import { SettingsSwitch } from "@/components/settings/SettingsFields";
 import { ColorPicker } from '@/components/pm/ColorPicker';
 import { defaultStageColor } from '@/lib/crmStageColors';
 import { useState } from "react";
 import { FormActions } from "@/components/design-system/form-actions";
-import { FormDialogBody, FormDialogContent, FormFieldGroup } from "@/components/design-system/overlay-layout";
+import { FormDialogBody, FormDialogContent, FormField, FormFieldGroup } from "@/components/design-system/overlay-layout";
 import {
   QuietUnderlineInput as Input,
   QuietTextAction,
-  QuietPrimaryAction,
 } from "@/components/design-system/quiet";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -69,7 +66,7 @@ function ConflictNotice({
         This pipeline changed while you were editing. Reload to review the
         latest version. Your unsaved changes will be discarded.
       </p>
-      <QuietTextAction disabled={pending} onClick={onReload}>
+      <QuietTextAction type="button" disabled={pending} onClick={onReload}>
         Reload editor
       </QuietTextAction>
     </div>
@@ -99,6 +96,7 @@ export function PipelineDetailsDialog({
     pipeline?.default_commercial_motion ?? "new_business",
   );
   const dealType = pipelineDealType(motion);
+  const [defaultsOpen, setDefaultsOpen] = useState(!!pipeline);
   const [template, setTemplate] = useState("standard");
   const sourceStages: NonNullable<CreateCRMPipelineRequest["stages"]> =
     template === "standard"
@@ -114,18 +112,12 @@ export function PipelineDetailsDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <FormDialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle creation={!pipeline}>
             {pipeline ? "Pipeline details" : "Create pipeline"}
           </DialogTitle>
-          <DialogDescription>
-            {pipeline
-              ? "Set the name and defaults for this pipeline."
-              : "Start with a sales process, then tailor its stages to your team."}
-          </DialogDescription>
         </DialogHeader>
-        <ConflictNotice onReload={onReload} pending={pending} />
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -149,12 +141,12 @@ export function PipelineDetailsDialog({
                   : {}),
               });
           }}
-          className="space-y-5"
         >
-          <fieldset disabled={pending} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="pipeline-name">Pipeline name</Label>
+          <FormDialogBody>
+            <ConflictNotice onReload={onReload} pending={pending} />
+            <FormField id="pipeline-name" label="Pipeline name">
               <Input
+                disabled={pending}
                 autoFocus
                 id="pipeline-name"
                 value={name}
@@ -163,121 +155,130 @@ export function PipelineDetailsDialog({
                 maxLength={200}
                 placeholder="e.g. Outbound sales"
               />
-            </div>
+            </FormField>
             {!pipeline && (
-              <div className="space-y-2">
-                <Label htmlFor="pipeline-template">Start with</Label>
-                <Select
-                  disabled={pending}
-                  value={template}
-                  onValueChange={setTemplate}
-                >
-                  <SelectTrigger
-                    variant="underline"
-                    className="w-full px-0.5"
-                    id="pipeline-template"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="standard">
-                      Standard sales stages
-                    </SelectItem>
-                    {pipelines.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        Copy stages from {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="border-l border-quiet-divider-strong pl-3 text-xs leading-relaxed text-muted-foreground">
-                  {sourceStages.map((stage) => stage.name).join(" → ")}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Only stage names, order, outcomes, and probabilities are
-                  copied. Deals stay in their original pipeline.
-                </p>
-              </div>
-            )}
-            <SettingsDetail title="Optional settings" className="border-t border-quiet-divider-strong pt-2 text-sm">
-              <div className="mt-4 space-y-5">
-                <div className="space-y-2">
-                  <Label htmlFor="pipeline-motion">Default deal type</Label>
+              <>
+                <FormField id="pipeline-template" label="Start with">
                   <Select
                     disabled={pending}
-                    value={dealType}
-                    onValueChange={(value) =>
-                      setMotion(value as CRMDealCommercialMotion)
-                    }
+                    value={template}
+                    onValueChange={setTemplate}
                   >
                     <SelectTrigger
                       variant="underline"
                       className="w-full px-0.5"
-                      id="pipeline-motion"
-                      aria-describedby="pipeline-motion-help"
+                      id="pipeline-template"
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {DEAL_TYPE_OPTIONS.map(({ value, label }) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
+                      <SelectItem value="standard">
+                        Standard sales stages
+                      </SelectItem>
+                      {pipelines.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          Copy stages from {item.name}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <p
-                    id="pipeline-motion-help"
-                    className="text-xs text-muted-foreground"
-                  >
-                    {MOTION_DESCRIPTIONS[dealType]} Deals inherit this type
-                    unless they have their own. Changing the default also
-                    affects existing deals that inherit it.
+                </FormField>
+                <div aria-live="polite">
+                  <table className="w-full table-fixed text-left text-[13px] leading-[18px]">
+                    <thead className="border-b border-quiet-divider-strong text-xs text-quiet-text-secondary">
+                      <tr>
+                        <th scope="col" className="pb-1.5 font-medium">Stages ({sourceStages.length})</th>
+                        <th scope="col" className="w-[21%] pb-1.5 font-medium max-sm:w-[68px]">Outcome</th>
+                        <th scope="col" className="w-[15%] pb-1.5 text-right font-medium max-sm:w-12">Win %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sourceStages.map((stage, index) => (
+                        <tr key={index} className="border-b border-quiet-divider-light">
+                          <td className="py-[7px] pr-2 font-medium">
+                            <div className="flex items-center gap-[9px] wrap-anywhere">
+                              <span aria-hidden className="size-[9px] shrink-0 rounded-full"
+                                style={{ backgroundColor: stage.color || defaultStageColor(stage.stage_type, index) }} />
+                              {stage.name}
+                            </div>
+                          </td>
+                          <td className="text-quiet-text-secondary">{STAGE_LABELS[stage.stage_type]}</td>
+                          <td className="text-right tabular-nums">{stage.probability}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="mt-2 text-xs leading-[18px] text-quiet-text-secondary">
+                    {template === "standard"
+                      ? "You can customize these stages after creating the pipeline."
+                      : "Only the stages are copied. Deals stay in their original pipeline."}
                   </p>
                 </div>
+              </>
+            )}
+            <SettingsDisclosure
+              title="Pipeline defaults"
+              expanded={defaultsOpen}
+              onToggle={() => setDefaultsOpen(!defaultsOpen)}
+              summary={DEAL_TYPE_OPTIONS.find((option) => option.value === dealType)?.label + (isDefault ? ", default pipeline" : "")}
+              className="form-disclosure"
+              bodyClassName="space-y-4"
+            >
+              <FormField id="pipeline-motion" label="Default deal type">
+                <Select
+                  disabled={pending}
+                  value={dealType}
+                  onValueChange={(value) =>
+                    setMotion(value as CRMDealCommercialMotion)
+                  }
+                >
+                  <SelectTrigger
+                    variant="underline"
+                    className="w-full px-0.5"
+                    id="pipeline-motion"
+                    aria-describedby="pipeline-motion-help"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DEAL_TYPE_OPTIONS.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p id="pipeline-motion-help" className="mt-1 text-xs leading-[18px] text-quiet-text-secondary">
+                  {MOTION_DESCRIPTIONS[dealType]}{" "}
+                  {pipeline
+                    ? "Changing this affects existing deals that inherit this type."
+                    : "Deals inherit this type unless you choose another."}
+                </p>
                 {(motion === "renewal" || motion === "expansion") && (
-                  <p className="text-xs text-muted-foreground">
-                    This pipeline’s saved{" "}
-                    {motion === "renewal" ? "Renewal" : "Expansion"} type is
-                    preserved unless you change this setting.
+                  <p className="text-xs text-quiet-text-secondary">
+                    The saved {motion} type stays until you change it.
                   </p>
                 )}
-                <div className="flex items-start justify-between gap-4 border-t border-quiet-divider-strong py-3">
-                  <div>
-                    <Label htmlFor="pipeline-default">Default pipeline</Label>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {pipeline?.is_default
-                        ? "To change the default, choose another pipeline and make it the default."
-                        : "Preselected when your team creates a deal."}
-                    </p>
-                  </div>
-                  <Switch
-                    id="pipeline-default"
-                    checked={isDefault}
-                    onCheckedChange={setIsDefault}
-                    disabled={!!pipeline?.is_default || pipelines.length === 0}
-                  />
-                </div>
-              </div>
-            </SettingsDetail>
-          </fieldset>
-          <DialogFooter>
-            <QuietTextAction type="button" disabled={pending} onClick={onClose}>
-              Cancel
-            </QuietTextAction>
-            <QuietPrimaryAction
-              type="submit"
-              disabled={pending || !name.trim()}
-            >
-              {pending
-                ? "Saving…"
-                : pipeline
-                  ? "Save pipeline"
-                  : "Create pipeline"}
-            </QuietPrimaryAction>
-          </DialogFooter>
+              </FormField>
+              <SettingsSwitch
+                id="pipeline-default"
+                label="Default pipeline"
+                className="py-0"
+                description={pipeline?.is_default
+                  ? "Make another pipeline the default to change this."
+                  : "Preselected when your team creates a deal."}
+                checked={isDefault}
+                onCheckedChange={setIsDefault}
+                disabled={pending || !!pipeline?.is_default || pipelines.length === 0}
+              />
+            </SettingsDisclosure>
+          </FormDialogBody>
+          <FormActions type="submit" pending={pending} onCancel={onClose} disabled={!name.trim()}
+            pendingLabel={pipeline ? "Saving…" : "Creating…"}>
+            {pipeline ? "Save pipeline" : "Create pipeline"}
+          </FormActions>
         </form>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   );
 }
@@ -398,7 +399,7 @@ export function PipelineStageDialog({
                   <ColorPicker
                     value={color}
                     onChange={setColor}
-                    className="grid grid-cols-[repeat(17,24px)] justify-between gap-[7px] max-[608px]:max-w-[332px] max-[608px]:grid-cols-[repeat(9,24px)] max-[608px]:gap-x-[3px] max-[608px]:gap-y-[9px]"
+                    className="form-color-grid"
                   />
                 </div>
               </FormFieldGroup>

@@ -551,6 +551,9 @@ test("creates a pipeline by copying stages without copying stage IDs or deals", 
   await page
     .getByRole("option", { name: "Copy stages from Outbound sales pipeline" })
     .click();
+  await expect(dialog.getByRole("columnheader", { name: "Stages (9)" })).toBeVisible();
+  await expect(dialog.locator("tbody tr")).toHaveCount(9);
+  await expect(dialog.locator("tbody tr").first()).toContainText("Lead found");
   await dialog
     .getByRole("button", { name: "Create pipeline", exact: true })
     .click();
@@ -754,7 +757,7 @@ test("pipeline deal type is optional and offers new or existing business", async
   await expect(
     page.getByRole("combobox", { name: "Default deal type" }),
   ).not.toBeVisible();
-  await dialog.getByText("Optional settings", { exact: true }).click();
+  await dialog.getByRole("button", { name: /Pipeline defaults/ }).click();
   const type = page.getByRole("combobox", { name: "Default deal type" });
   await expect(type).toHaveText("New business");
   await type.click();
@@ -803,7 +806,7 @@ for (const motion of ["expansion", "renewal"]) {
       name: "Pipeline details",
       exact: true,
     });
-    await dialog.getByText("Optional settings", { exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /Pipeline defaults/ })).toHaveAttribute("aria-expanded", "true");
     await expect(
       page.getByRole("combobox", { name: "Default deal type" }),
     ).toHaveText("Existing business");
@@ -817,7 +820,7 @@ for (const motion of ["expansion", "renewal"]) {
     expect(writes[0].default_commercial_motion).toBe(motion);
 
     await editPipeline(page, "Customer renewals");
-    await dialog.getByText("Optional settings", { exact: true }).click();
+    await expect(dialog.getByRole("button", { name: /Pipeline defaults/ })).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("combobox", { name: "Default deal type" }).click();
     await page
       .getByRole("option", { name: "Existing business, selected", exact: true })

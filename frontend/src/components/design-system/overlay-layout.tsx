@@ -1,7 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { DialogContent } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
 import { SheetContent } from '@/components/ui/sheet';
+import { ArrowDown01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+import { QuietDropdown, type QuietDropdownProps, quietUnderlineControlClassName } from './quiet';
 import './overlay-layout.css';
 
 type OverlaySize = 'compact' | 'standard' | 'wide';
@@ -50,4 +53,55 @@ export function DetailSheetBody({ className, ...props }: ComponentProps<'div'>) 
 /** Shared label-to-control gap, including fields nested in a two-column grid. */
 export function FormFieldGroup({ className, ...props }: ComponentProps<'div'>) {
   return <div className={cn('grid min-w-0 grid-cols-1 content-start gap-[5px]', className)} {...props} />;
+}
+
+/** A single labelled control. Use FormFieldGroup directly for compound controls. */
+export function FormField({ id, label, optional, children }: {
+  id: string;
+  label: ReactNode;
+  optional?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <FormFieldGroup>
+      <Label htmlFor={id}>
+        {label}
+        {optional && <span className="ml-auto text-xs font-normal text-quiet-text-secondary">Optional</span>}
+      </Label>
+      {children}
+    </FormFieldGroup>
+  );
+}
+
+type FormDropdownProps = Pick<QuietDropdownProps, 'label' | 'multiple' | 'onSelect' | 'searchPlaceholder' | 'disabled'> & {
+  id: string;
+  optional?: boolean;
+  options: NonNullable<QuietDropdownProps['options']>;
+  selected: string[];
+  placeholder: string;
+  ariaLabel?: string;
+};
+
+/** Full-width picker for searchable pages and multi-value settings filters. */
+export function FormDropdown({ id, label, optional, placeholder, options, selected, ariaLabel, ...props }: FormDropdownProps) {
+  const values = selected.map((value) => options.find((option) => option.value === value)?.label).filter(Boolean);
+  return (
+    <FormField id={id} label={label} optional={optional}>
+      <QuietDropdown
+        {...props}
+        label={label}
+        selected={selected}
+        options={options}
+        contentProps={{ align: 'start' }}
+        contentClassName="min-w-[var(--radix-popover-trigger-width)] max-w-[min(30rem,calc(100vw-40px))]"
+        trigger={
+          <button type="button" id={id} aria-label={ariaLabel ?? label} aria-describedby={id + '-value'} disabled={props.disabled}
+            className={cn(quietUnderlineControlClassName, 'overlay-picker flex items-center justify-between gap-2 text-left disabled:opacity-50')}>
+            <span id={id + '-value'} className="truncate">{values.join(', ') || placeholder}</span>
+            <ArrowDown01Icon className="size-3.5 shrink-0 text-quiet-text-secondary" />
+          </button>
+        }
+      />
+    </FormField>
+  );
 }

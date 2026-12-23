@@ -125,6 +125,41 @@ body:has(#helpin-widget-container) [data-overlay-layout="drawer"] [data-slot="sh
   padding-bottom: 5px;
 }
 
+/* A short list of fields can share a row until either label would crowd its control. */
+[data-overlay-layout="dialog"] .form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+}
+[data-overlay-layout="dialog"] .form-disclosure > div:first-child > button {
+  min-height: 49px;
+  padding: 10px 13px;
+}
+[data-overlay-layout="dialog"] .form-disclosure [role="heading"] {
+  font-size: 13px;
+  line-height: 19px;
+  letter-spacing: -0.01em;
+}
+[data-overlay-layout="dialog"] .form-color-grid {
+  display: grid;
+  grid-template-columns: repeat(17, 24px);
+  justify-content: space-between;
+  gap: 7px;
+}
+@media (max-width: 608px) {
+  [data-overlay-layout="dialog"] .form-color-grid {
+    max-width: 332px;
+    grid-template-columns: repeat(9, 24px);
+    gap: 9px 3px;
+  }
+}
+@media (max-width: 480px) {
+  [data-overlay-layout="dialog"] .form-pair { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}
+@media (max-width: 306px) {
+  [data-overlay-layout="dialog"] .form-color-grid { grid-template-columns: repeat(8, 24px); }
+}
+
 @media (max-width: 540px) {
   [data-overlay-layout] { --overlay-pad: 18px; --overlay-edge: 17px; --overlay-gap: 16px; }
   [data-overlay-layout="drawer"] { max-width: 100%; }

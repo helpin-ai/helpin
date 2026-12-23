@@ -1,3 +1,4 @@
+import { redirectPageURL } from '@/lib/docsRedirectPaths';
 import { LinkSquare01Icon } from '@/lib/icons';
 import type { RedirectTarget } from '@/lib/services/docsRedirectService';
 
@@ -8,12 +9,12 @@ interface LinkProps {
 }
 
 export function RedirectLink({ base, path, label }: LinkProps) {
-  const local = base && path.startsWith(base + '/') ? path.slice(base.length) : path;
-  if (!/^https:\/\/[^/]/i.test(base) || !/^\/[^/\\]/.test(local) || /[\\?#\s]/.test(local) || /\/\.{1,2}(\/|$)/.test(local)) return null;
-  const title = 'Open ' + (label || local) + ' in a new tab';
+  const url = redirectPageURL(base, path);
+  if (!url) return null;
+  const title = 'Open ' + (label || url.slice(base.length)) + ' in a new tab';
   return (
     <a className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-      title={title} aria-label={title} href={base + local} target="_blank" rel="noopener noreferrer">
+      title={title} aria-label={title} href={url} target="_blank" rel="noopener noreferrer">
       <LinkSquare01Icon className="size-3.5" />
     </a>
   );

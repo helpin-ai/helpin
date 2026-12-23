@@ -60,8 +60,29 @@ it('links old paths and exact destinations under the configured mount and saves 
   expect(button('Save changes').disabled).toBe(true);
   await advance(260);
   expect(button('Save changes').disabled).toBe(false);
+  const dialog = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+  expect(dialog.textContent).toContain('Destination URL');
+  expect(dialog.textContent?.split(destination.path)).toHaveLength(2);
+  expect(dialog.textContent).toContain(base + destination.path);
+  expect(dialog.textContent).not.toMatch(/301|One hop|Current destination/);
+  expect(dialog.querySelector('a[aria-label="Open destination in a new tab"]')?.getAttribute('href')).toBe(base + destination.path);
+  expect(dialog.querySelector('button[aria-label="Copy destination"]')).not.toBeNull();
   await click('Save changes');
   expect(api.patch).toHaveBeenCalledWith('/docs/redirects/one?workspace_id=ws', { source_path: '/old', target_path: destination.path });
+});
+
+it('shows only the verified path and its copy action when the Help Center has no domain', async () => {
+  api.get.mockResolvedValueOnce({ data: { ...list, base_url: '' } });
+  await act(async () => root.render(<TooltipProvider><RedirectsTab workspaceId="other" editable /></TooltipProvider>));
+  api.get.mockResolvedValueOnce({ data: [destination] });
+  api.post.mockResolvedValueOnce({ data: { rows: [{ source_path: '/old', destination, before: rule }] } });
+  await select('[aria-label="Edit redirect /old"]');
+  await advance(260);
+  const dialog = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+  expect(dialog.textContent).toContain('Destination path');
+  expect(dialog.textContent?.split(destination.path)).toHaveLength(2);
+  expect(dialog.textContent).toContain('Copy path');
+  expect(dialog.querySelector('a, [aria-label="Copy destination"]')).toBeNull();
 });
 
 it('keeps blocked rows out of the selected import and asks for confirmation before writing', async () => {

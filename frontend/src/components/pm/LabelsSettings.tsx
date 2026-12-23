@@ -1,18 +1,14 @@
 import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { SettingsSection } from '@/components/settings/SettingsSection';
-import { TeamLabel } from '@/components/workspace/TeamLabel';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { LabelDialog } from './LabelDialog';
+import { useState } from 'react';
 import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { QuietPrimaryAction } from '@/components/design-system/quiet';
 import { FormActions } from '@/components/design-system/form-actions';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { ColorPicker, PRESET_COLORS } from '@/components/pm/ColorPicker';
-import { pmLabelService } from '@/lib/services/pmLabelService';
+import { useDeleteLabel, useLabelsWithStats } from '@/hooks/queries/useLabels';
 import type { LabelWithStats } from '@/lib/pmTypes';
 import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 
@@ -22,16 +18,7 @@ interface LabelsSettingsProps {
   editable?: boolean;
 }
 
-export interface LabelFormState {
-  name: string;
-  description: string;
-  color: string;
-  team_id: string;
-}
-
-export const emptyForm: LabelFormState = { name: '', description: '', color: PRESET_COLORS[0], team_id: '' };
-
-export function pct(done: number, total: number) {
+function pct(done: number, total: number) {
   if (total === 0) return 0;
   return Math.round((done / total) * 100);
 }
@@ -104,166 +91,23 @@ function LabelCard({
   );
 }
 
-function LabelForm({
-  editing,
-  initial,
-  teams,
-  onSave,
-  saving,
-  className,
-}: {
-  editing: boolean;
-  initial: LabelFormState;
-  teams: Array<{ id: string; name: string }>;
-  onSave: (form: LabelFormState) => void;
-  saving: boolean;
-  className?: string;
-}) {
-  const [form, setForm] = useState<LabelFormState>(initial);
-  const nameRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setForm(initial);
-  }, [initial]);
-
-  useEffect(() => {
-    nameRef.current?.focus();
-  }, [initial]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) return;
-    onSave({ ...form, name: form.name.trim(), description: form.description.trim() });
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className={className ?? 'rounded-lg border border-border/60 bg-muted/30 p-3.5 space-y-4'}>
-      <div className="space-y-2">
-        <Label>Name</Label>
-        <Input
-          ref={nameRef}
-          placeholder="Label name"
-          value={form.name}
-          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-          className="h-8 text-sm"
-        />
-      </div>
-      <div className="space-y-2">
-        <Label>Description</Label>
-        <Input
-          placeholder="Description (optional)"
-          value={form.description}
-          onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-          className="h-8 text-sm"
-        />
-      </div>
-      <div className="space-y-2">
-        <Label>Scope</Label>
-        <Select value={form.team_id || '__shared__'} onValueChange={(value) => setForm((f) => ({ ...f, team_id: value === '__shared__' ? '' : value }))}>
-          <SelectTrigger className="h-8 w-full text-sm">
-            <SelectValue placeholder="All teams" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__shared__">All teams</SelectItem>
-            {teams.map((team) => (
-              <SelectItem key={team.id} value={team.id}>
-                <TeamLabel team={team} />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2">
-        <Label>Color</Label>
-        <ColorPicker value={form.color} onChange={(c) => setForm((f) => ({ ...f, color: c }))} />
-      </div>
-      <FormActions
-        type="submit"
-        className="pt-2"
-        disabled={!form.name.trim()}
-        pending={saving}
-        pendingLabel={editing ? 'Saving…' : 'Creating…'}
-      >
-        {editing ? 'Save' : 'Create label'}
-      </FormActions>
-    </form>
-  );
-}
-
 export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: LabelsSettingsProps) {
   const { teams } = useAccessibleTeams(workspaceId);
-  const [labels, setLabels] = useState<LabelWithStats[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingLabel, setEditingLabel] = useState<LabelWithStats['label']>();
   const [labelDialogOpen, setLabelDialogOpen] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [scopeFilter] = useState<string>(initialTeamId || '__all__');
-
-  const getCreateInitialForm = (): LabelFormState => ({
-    ...emptyForm,
-    team_id: scopeFilter !== '__all__' && scopeFilter !== '__shared__' ? scopeFilter : '',
+  const teamId = initialTeamId === '__all__' || initialTeamId === '__shared__' ? undefined : initialTeamId;
+  const { data, isLoading: loading, error } = useLabelsWithStats(workspaceId, {
+    teamId,
+    includeShared: initialTeamId !== '__shared__',
+    archived: false,
   });
+  const remove = useDeleteLabel(workspaceId);
+  const labels = (data ?? []).filter((entry) => !entry.label.archived);
 
-  const editingEntry = editingId ? labels.find((entry) => entry.label.id === editingId) ?? null : null;
-  const dialogInitialForm: LabelFormState = editingEntry
-    ? {
-        name: editingEntry.label.name,
-        description: editingEntry.label.description || '',
-        color: editingEntry.label.color || PRESET_COLORS[0],
-        team_id: editingEntry.label.team_id || '',
-      }
-    : getCreateInitialForm();
-
-  const reload = useCallback(async () => {
-    const teamId = scopeFilter === '__all__' || scopeFilter === '__shared__' ? undefined : scopeFilter;
-    const includeShared = scopeFilter !== '__shared__';
-    const { data } = await pmLabelService.listWithStats(workspaceId, { teamId, includeShared, archived: false });
-    if (data) setLabels(data.filter((e) => !e.label.archived));
-    setLoading(false);
-  }, [workspaceId, scopeFilter]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
-
-  const handleCreate = async (form: LabelFormState) => {
-    setSaving(true);
-    const { error } = await pmLabelService.create({
-      workspace_id: workspaceId,
-      team_id: form.team_id || undefined,
-      name: form.name,
-      description: form.description || undefined,
-      color: form.color,
-    });
-    setSaving(false);
-    if (!error) {
-      setLabelDialogOpen(false);
-      reload();
-    }
-  };
-
-  const handleUpdate = async (id: string, form: LabelFormState) => {
-    setSaving(true);
-    const { error } = await pmLabelService.update(workspaceId, id, {
-      team_id: form.team_id || undefined,
-      name: form.name,
-      description: form.description || undefined,
-      color: form.color,
-    });
-    setSaving(false);
-    if (!error) {
-      setLabelDialogOpen(false);
-      setEditingId(null);
-      reload();
-    }
-  };
-
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
     setDeleteConfirmId(null);
-    setLabels((prev) => prev.filter((e) => e.label.id !== id));
-    const { error } = await pmLabelService.remove(workspaceId, id);
-    if (error) reload();
+    remove.mutate(id);
   };
 
   // Group labels: shared first, then by team
@@ -292,7 +136,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
           <QuietPrimaryAction
             onClick={() => {
               setLabelDialogOpen(true);
-              setEditingId(null);
+              setEditingLabel(undefined);
             }}
           >
             <PlusSignIcon className="size-4" />
@@ -301,32 +145,19 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
         </div>
       )}
 
-      <Dialog
+      <LabelDialog
         open={labelDialogOpen}
         onOpenChange={(open) => {
           setLabelDialogOpen(open);
-          if (!open) setEditingId(null);
+          if (!open) setEditingLabel(undefined);
         }}
-      >
-        <DialogContent className="sm:max-w-[480px]">
-          <DialogHeader>
-            <DialogTitle creation={!editingEntry}>{editingEntry ? 'Edit label' : 'Create label'}</DialogTitle>
-          </DialogHeader>
-          <LabelForm
-            editing={!!editingEntry}
-            initial={dialogInitialForm}
-            teams={teams}
-            onSave={(form) => {
-              if (editingEntry) {
-                return handleUpdate(editingEntry.label.id, form);
-              }
-              return handleCreate(form);
-            }}
-            saving={saving}
-            className="space-y-3"
-          />
-        </DialogContent>
-      </Dialog>
+        label={editingLabel}
+        workspaceId={workspaceId}
+        initialTeamId={teamId}
+        teams={teams}
+      />
+
+      {(error || remove.error) && <p role="alert" className="text-sm text-quiet-danger-action">{(error || remove.error)?.message}</p>}
 
       {/* Delete confirmation dialog */}
       <Dialog open={deleteConfirmId !== null} onOpenChange={(open) => { if (!open) setDeleteConfirmId(null); }}>
@@ -334,13 +165,13 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
           <DialogHeader>
             <DialogTitle>Delete label</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
+          <DialogDescription className="text-sm text-muted-foreground">
             Are you sure you want to delete{' '}
             <span className="font-medium text-foreground">
               {labels.find((e) => e.label.id === deleteConfirmId)?.label.name}
             </span>
             ? This will remove it from all tasks and epics.
-          </p>
+          </DialogDescription>
           <FormActions
             destructive
             onCancel={() => setDeleteConfirmId(null)}
@@ -351,7 +182,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
         </DialogContent>
       </Dialog>
 
-      {labels.length === 0 && !labelDialogOpen && (
+      {!error && labels.length === 0 && !labelDialogOpen && (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
             <Tag01Icon className="h-6 w-6 text-muted-foreground/60" />
@@ -368,7 +199,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
               size="sm"
               onClick={() => {
                 setLabelDialogOpen(true);
-                setEditingId(null);
+                setEditingLabel(undefined);
               }}
             >
               <PlusSignIcon className="h-3.5 w-3.5" />
@@ -390,7 +221,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
                     entry={entry}
                     editable={editable}
                     onEdit={() => {
-                      setEditingId(entry.label.id);
+                      setEditingLabel(entry.label);
                       setLabelDialogOpen(true);
                     }}
                     onDelete={() => setDeleteConfirmId(entry.label.id)}
@@ -410,7 +241,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
                     entry={entry}
                     editable={editable}
                     onEdit={() => {
-                      setEditingId(entry.label.id);
+                      setEditingLabel(entry.label);
                       setLabelDialogOpen(true);
                     }}
                     onDelete={() => setDeleteConfirmId(entry.label.id)}
