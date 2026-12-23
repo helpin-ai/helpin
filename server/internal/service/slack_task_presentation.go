@@ -89,6 +89,8 @@ type slackTaskDelivery struct {
 	Channel, Root, Task, Comment, Support, Inbox, Link, Actor, Grant string
 	State, Priority, Severity, Kind, Deadline                        [2]string
 	Blocked                                                          *bool
+	Mode                                                             string `json:"mode,omitempty"`
+	Created                                                          bool   `json:"created,omitempty"`
 	IncludeTitle                                                     bool   `json:"include_title,omitempty"`
 	StoppedCard                                                      string `json:"stopped_card,omitempty"`
 }
@@ -190,6 +192,24 @@ func slackTaskKeyElement(key, href string) map[string]any {
 		return feedBold(key)
 	}
 	return map[string]any{"type": "link", "url": href, "text": key, "style": map[string]bool{"bold": true}}
+}
+
+// Outside two-way sync the task key is the only task information shared.
+func slackTaskLinkCard(key, href string, p slackTaskDelivery, disconnected bool) (string, []any) {
+	prefix, suffix := "🔗 Thread linked to ", ". Reply sync is off."
+	switch {
+	case disconnected:
+		prefix, suffix = "🔗 Thread disconnected from ", "."
+	case p.StoppedCard != "":
+		prefix, suffix = "⏸️ Sync stopped for ", ". This thread is still linked."
+	case p.Mode == model.SlackImport:
+		prefix, suffix = "➡️ New replies from linked task editors will sync to ", "."
+	case p.Created:
+		prefix, suffix = "✨ Created ", " from this thread. Reply sync is off."
+	}
+	return prefix + key + suffix, []any{feedRichText("rich_text_section",
+		map[string]string{"type": "text", "text": prefix}, slackTaskKeyElement(key, href),
+		map[string]string{"type": "text", "text": suffix})}
 }
 
 func slackTaskCard(t repository.SlackTaskSummary, href string, includeTitle bool) (string, []any) {

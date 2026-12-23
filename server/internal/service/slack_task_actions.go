@@ -180,7 +180,11 @@ func (s *SlackService) offerThreadActions(ctx context.Context, a *model.SupportC
 		return nil
 	}
 	label := task.Task.TaskKey + " · " + task.Task.Name
-	return s.taskPrompt(ctx, token, m, label, map[string]any{"type": "context", "elements": []any{slackText(truncate(label, 180))}}, slackButtons(buttons...))
+	contextLabel := truncate(label, 180)
+	if d.TaskID == "" {
+		contextLabel += "\n" + slackLinkNotice
+	}
+	return s.taskPrompt(ctx, token, m, label, map[string]any{"type": "context", "elements": []any{slackText(contextLabel)}}, slackButtons(buttons...))
 }
 
 func (s *SlackService) queueThreadAction(ctx context.Context, v SlackAction) (any, error) {
@@ -234,8 +238,16 @@ func (s *SlackService) changeThreadFromSlack(ctx context.Context, a *model.Suppo
 	if err != nil {
 		return err
 	}
-	text := map[string]string{model.SlackLinked: "Linked only. New replies won’t sync.", model.SlackImport: "New Slack replies will appear in Helpin.", model.SlackTwoWay: "Two-way sync is on for this thread."}
-	return s.taskPrompt(ctx, token, m, task.Task.TaskKey+" · "+text[mode])
+	// The shared card confirms the change. Keep the optional upgrade private
+	// and bind it to this link so it cannot change a replacement.
+	if mode == model.SlackLinked && link == "" {
+		d, err := s.repo.Discussion(ctx, a.ID, ref.Channel, ref.Root)
+		if err != nil || d.TaskID != task.Task.ID || d.SyncMode != model.SlackLinked {
+			return err
+		}
+		return s.confirmThreadSync(ctx, a, token, m, task, d.LinkID)
+	}
+	return nil
 }
 
 func threadFailure(err error) string {

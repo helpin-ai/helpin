@@ -22,6 +22,15 @@ type SlackTaskSummary struct {
 	Blocked                                                  bool
 }
 
+// TaskReference only reads the fields needed for a clickable task key.
+func (r *SlackRepository) TaskReference(ctx context.Context, workspace, task string) (SlackTaskSummary, error) {
+	var row SlackTaskSummary
+	err := r.db.WithContext(ctx).Table("pm_tasks t").Select("t.id, t.display_id, w.workspace_key, w.slug").
+		Joins("JOIN workspaces w ON w.id=t.workspace_id").
+		Where("t.id=? AND t.workspace_id=?", task, workspace).Scan(&row).Error
+	return row, err
+}
+
 // TaskSummary reads the current card and the previous state in one workspace-scoped query.
 func (r *SlackRepository) TaskSummary(ctx context.Context, workspace, task, previous string) (SlackTaskSummary, error) {
 	var row SlackTaskSummary
@@ -130,8 +139,9 @@ func saveThreadMode(tx *gorm.DB, thread model.SlackThread, task, actor, name, mo
 			return err
 		}
 	}
-	if mode != model.SlackTwoWay && d.SyncMode == model.SlackTwoWay && d.CardTS != "" {
-		if err := queueStoppedSlackCard(tx, thread.AccountID, task, d.LinkID); err != nil {
+	stopping := mode == model.SlackLinked && (d.SyncMode == model.SlackTwoWay || d.SyncMode == model.SlackImport)
+	if stopping && d.CardTS != "" {
+		if err := queueStoppedSlackCard(tx, thread.AccountID, task, d.LinkID, false); err != nil {
 			return err
 		}
 	}
@@ -146,29 +156,30 @@ func saveThreadMode(tx *gorm.DB, thread model.SlackThread, task, actor, name, mo
 			return err
 		}
 	}
-	if mode != model.SlackTwoWay {
+	if stopping || (mode == d.SyncMode && mode != model.SlackTwoWay) {
 		return nil
 	}
 	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
  SELECT gen_random_uuid(),'slack_pm_delivery',t.workspace_id,l.account_id,
    json_build_object('task',l.task_id,'channel',l.channel_id,'root',l.thread_ts,'link',l.link_id,
-     'include_title',?::boolean)::text,'pending',now()
+     'mode',l.sync_mode,'created',?::boolean,'include_title',?::boolean)::text,'pending',now()
  FROM slack_task_threads l JOIN pm_tasks t ON t.id=l.task_id
  WHERE l.account_id=? AND l.channel_id=? AND l.thread_ts=? AND l.task_id=?`,
-		thread.IncludeTaskTitle, thread.AccountID, thread.Channel, thread.Root, task).Error
+		thread.TaskCreated, thread.IncludeTaskTitle, thread.AccountID, thread.Channel, thread.Root, task).Error
 }
 
 // Only the existing bot card may be edited once sharing stops. Capture its
 // timestamp before a disconnect deletes the link.
-func queueStoppedSlackCard(tx *gorm.DB, account, task, id string) error {
+func queueStoppedSlackCard(tx *gorm.DB, account, task, id string, remove bool) error {
 	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
  SELECT gen_random_uuid(),'slack_pm_delivery',t.workspace_id,l.account_id,
    json_build_object('task',l.task_id,'channel',l.channel_id,'root',l.thread_ts,'link',l.link_id,
      'stopped_card',l.card_ts)::text,'pending',now()
  FROM slack_task_threads l JOIN pm_tasks t ON t.id=l.task_id
- WHERE l.account_id=? AND l.task_id=? AND l.link_id=? AND l.sync_mode='two_way'
+ WHERE l.account_id=? AND l.task_id=? AND l.link_id=? AND l.sync_mode IS NOT NULL
+   AND (? OR l.sync_mode<>'linked')
    AND nullif(l.card_ts,'') IS NOT NULL`,
-		account, task, id).Error
+		account, task, id, remove).Error
 }
 
 // StopTaskThread keeps the discussion and disables sharing without contacting Slack.
@@ -186,7 +197,7 @@ func (r *SlackRepository) changeTaskThread(ctx context.Context, account, task, i
 		if err := lockSlackInstallation(tx, account); err != nil {
 			return err
 		}
-		if err := queueStoppedSlackCard(tx, account, task, id); err != nil {
+		if err := queueStoppedSlackCard(tx, account, task, id, remove); err != nil {
 			return err
 		}
 		if !remove {

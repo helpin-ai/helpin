@@ -96,6 +96,12 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 		case "/files.info":
 			fmt.Fprintf(w, `{"ok":true,"file":{"id":%[1]q,"name":"%[1]s.png","mimetype":"image/png","url_private_download":"https://files.slack.com/%[1]s"}}`, r.URL.Query().Get("file"))
 		case "/conversations.info":
+			if ch == "CR" {
+				// The channel is reassigned while the Slack call is in flight.
+				if err := repo.SetRoute(ctx, model.SlackRoute{AccountID: a.ID, ChannelID: ch, ChannelName: "support", Purpose: "support"}, false); err != nil {
+					t.Error(err)
+				}
+			}
 			fmt.Fprintf(w, `{"ok":true,"channel":{"id":%q,"name":"engineering","is_member":true,"is_private":%t,"is_ext_shared":%t}}`, ch, ch != "CB", ch == "CC")
 		case "/conversations.members":
 			if ch == "CE" {
@@ -174,7 +180,8 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	_, err = s.AcceptEvent(ctx, stamp, sign(event), event)
 	check(err)
 	check(s.process(ctx, job("slack:"+a.ID+":CA:"+root)))
-	if len(sent) != 0 || prompt["user"] != "Uagent" || prompt["thread_ts"] != nil || len(list()) != 0 {
+	if len(sent) != 0 || prompt["user"] != "Uagent" || prompt["thread_ts"] != nil || len(list()) != 0 ||
+		!strings.Contains(fmt.Sprint(prompt["blocks"]), slackLinkNotice) {
 		t.Fatalf("share should only offer private actions: %v", prompt)
 	}
 	buttons := prompt["blocks"].([]any)[1].(map[string]any)["elements"].([]any)
@@ -226,7 +233,7 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	}
 	check(set(second.LinkID, model.SlackTwoWay, false))
 	var public model.SupportInboundJob
-	check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'channel'='CB'", a.ID).First(&public).Error)
+	check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'channel'='CB' AND payload::jsonb->>'mode'='two_way'", a.ID).First(&public).Error)
 	check(s.deliverDiscussion(ctx, &public))
 	if len(sent) != 2 || sent[1]["channel"] != "CB" || !list()[1].Project {
 		t.Fatalf("missing public channel delivery without defaults: %v", sent)
@@ -304,6 +311,9 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	check(err)
 	if d.SyncMode != model.SlackLinked || d.CommentID != "" {
 		t.Fatalf("unexpected sharing before channel configuration: %+v", d)
+	}
+	if prompt["user"] != "Uagent" || !strings.Contains(fmt.Sprint(prompt["blocks"]), "Enable two-way sync") || !strings.Contains(fmt.Sprint(prompt["blocks"]), d.LinkID) {
+		t.Fatalf("missing private sync control for the saved link: %v", prompt)
 	}
 	command("sync")
 	before, err := repo.Discussion(ctx, a.ID, "CD", root)
@@ -494,7 +504,8 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	check(f.db.Where(`channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link'=?
 		AND jsonb_exists(payload::jsonb,'stopped_card')`, a.ID, first.LinkID).First(&stoppedCard).Error)
 	check(s.deliverDiscussion(ctx, &stoppedCard))
-	if len(updates) != 3 || updates[2]["text"] != "⏸️ Two-way sync stopped" || strings.Contains(fmt.Sprint(updates[2]), task.Name) {
+	if len(updates) != 3 || updates[2]["text"] != "⏸️ Sync stopped for ENG-142. This thread is still linked." ||
+		!strings.Contains(fmt.Sprint(updates[2]["blocks"]), taskURL) || strings.Contains(fmt.Sprint(updates[2]), task.Name) {
 		t.Fatalf("stop should only edit the original card without new task details: %v", updates)
 	}
 	if active, err := repo.RecordTaskAudience(ctx, a.ID, first.LinkID, true); err != nil || active {
@@ -519,8 +530,9 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	check(f.db.Where(`channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link'=?
 		AND jsonb_exists(payload::jsonb,'stopped_card')`, a.ID, first.LinkID).First(&disconnected).Error)
 	check(s.deliverDiscussion(ctx, &disconnected))
-	if len(updates) != 4 || updates[3]["text"] != "⏸️ Two-way sync stopped" || len(sent) != 7 {
-		t.Fatal("disconnect should mark the old summary as stopped without posting")
+	if len(updates) != 4 || updates[3]["text"] != "🔗 Thread disconnected from ENG-142." ||
+		!strings.Contains(fmt.Sprint(updates[3]["blocks"]), taskURL) || len(sent) != 7 {
+		t.Fatal("disconnect should mark the old summary as disconnected without posting")
 	}
 	var kept int64
 	check(f.db.Table("pm_comments").Where("parent_id=?", first.CommentID).Count(&kept).Error)
@@ -542,6 +554,86 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	for _, thread := range list() {
 		if thread.ChannelID == "CT" && thread.Replies != 0 {
 			t.Fatal("checking the title imported replies without permission")
+		}
+	}
+
+	// Link an existing task, upgrade and downgrade it. Each change edits the
+	// same reply and only two-way sync may show details beyond the task key.
+	thread := model.SlackThread{AccountID: a.ID, Channel: "CA", Root: "1730000030.000001", ChannelLabel: "engineering"}
+	nextCard := func() model.SupportInboundJob {
+		t.Helper()
+		var jobs []model.SupportInboundJob
+		check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'root'=?", a.ID, thread.Root).Find(&jobs).Error)
+		if len(jobs) != 1 {
+			t.Fatalf("got %d pending confirmations, want one", len(jobs))
+		}
+		mustExec(t, f.db, "DELETE FROM support_inbound_jobs WHERE id=?", jobs[0].ID)
+		return jobs[0]
+	}
+	checkKeyOnly := func(card map[string]any, want string) {
+		t.Helper()
+		body := fmt.Sprint(card["blocks"])
+		if card["channel"] != thread.Channel || card["text"] != want || strings.Count(body, "ENG-142") != 1 ||
+			!strings.Contains(body, taskURL) || strings.Contains(body, task.Name) || strings.Contains(body, "Released") ||
+			strings.Contains(body, "action_id") || card["unfurl_links"] != false || card["unfurl_media"] != false {
+			t.Fatalf("expected a shared key-only confirmation %q, got %v", want, card)
+		}
+	}
+	check(repo.LinkTask(ctx, thread, task.ID, f.userID))
+	linked := nextCard()
+	posts, edits := len(sent), len(updates)
+	check(s.deliverDiscussion(ctx, &linked))
+	if len(sent) != posts+1 || sent[posts]["thread_ts"] != thread.Root {
+		t.Fatal("link confirmation missing from the originating thread")
+	}
+	checkKeyOnly(sent[posts], "🔗 Thread linked to ENG-142. Reply sync is off.")
+	connection, err := repo.Discussion(ctx, a.ID, thread.Channel, thread.Root)
+	check(err)
+	if connection.CardTS == "" || connection.CommentID != "" {
+		t.Fatalf("link-only confirmation created a discussion or lost its timestamp: %+v", connection)
+	}
+	deliverEdit := func(job model.SupportInboundJob) map[string]any {
+		t.Helper()
+		check(s.deliverDiscussion(ctx, &job))
+		edits++
+		if len(sent) != posts+1 || len(updates) != edits || updates[edits-1]["ts"] != connection.CardTS {
+			t.Fatalf("expected one edit to the original message, got %d posts and %d edits", len(sent), len(updates))
+		}
+		return updates[edits-1]
+	}
+	check(set(connection.LinkID, model.SlackTwoWay, false))
+	twoWay := nextCard()
+	if card := deliverEdit(twoWay); !strings.Contains(fmt.Sprint(card["text"]), "Two-way sync enabled for ENG-142") {
+		t.Fatalf("missing two-way upgrade: %v", card)
+	}
+	check(set(connection.LinkID, model.SlackImport, false))
+	importing := nextCard()
+	checkKeyOnly(deliverEdit(importing), "➡️ New replies from linked task editors will sync to ENG-142.")
+	check(s.deliverDiscussion(ctx, &linked))
+	check(s.deliverDiscussion(ctx, &twoWay))
+	check(set(connection.LinkID, model.SlackLinked, false))
+	checkKeyOnly(deliverEdit(nextCard()), "⏸️ Sync stopped for ENG-142. This thread is still linked.")
+	check(s.deliverDiscussion(ctx, &importing))
+	check(s.RemoveTaskThread(ctx, f.workspace, task.ID, connection.LinkID))
+	checkKeyOnly(deliverEdit(nextCard()), "🔗 Thread disconnected from ENG-142.")
+
+	thread.Root = "1730000031.000001"
+	check(tr.BindSlackTask(ctx, thread, task.ID, f.userID))
+	created := nextCard()
+	check(s.deliverDiscussion(ctx, &created))
+	if len(sent) != posts+2 || sent[posts+1]["thread_ts"] != thread.Root {
+		t.Fatal("creation confirmation missing from the originating thread")
+	}
+	checkKeyOnly(sent[posts+1], "✨ Created ENG-142 from this thread. Reply sync is off.")
+
+	// A verified channel can change after the task is saved.
+	for _, channel := range []string{"CC", "CR"} {
+		thread.Channel = channel
+		check(repo.LinkTask(ctx, thread, task.ID, f.userID))
+		pending := nextCard()
+		check(s.deliverDiscussion(ctx, &pending))
+		if len(sent) != posts+2 || len(updates) != edits {
+			t.Fatalf("shared a task key after %s became external or reserved for Support", channel)
 		}
 	}
 }

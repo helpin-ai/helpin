@@ -17,7 +17,7 @@ type TaskRef = { workspaceId: string; taskId: string }
 type Editor = { kind: 'add' } | { kind: 'edit' | 'disconnect' | 'stop'; thread: SlackTaskThread }
 
 const modes = [
-  { value: 'linked', title: 'Link only', description: 'Keep a shortcut to Slack. No messages are copied.' },
+  { value: 'linked', title: 'Link only', description: 'Link the thread without syncing replies.' },
   { value: 'import', title: 'Import replies', description: 'Bring new Slack replies into this task. Helpin replies stay here.' },
   { value: 'two_way', title: 'Two-way sync', description: 'Share replies in this discussion with Slack. Other task comments stay in Helpin.' },
 ] as const
@@ -186,7 +186,7 @@ function ThreadDialog({ workspaceId, taskId, editor, preferenceKey, close, saved
           <DialogDescription>
             {disconnect ? 'This removes the link and stops syncing. Existing comments stay in Helpin.'
               : stop ? 'The link and existing comments will stay here. New replies will stay where they were posted.'
-                : 'Choose how this thread connects to the task. Other threads keep their own settings.'}
+                : 'Anyone who can read this Slack thread will see the task key and sharing mode.'}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-5" onSubmit={event => { event.preventDefault(); mutation.mutate() }}>
