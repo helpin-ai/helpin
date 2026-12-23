@@ -15,7 +15,17 @@ const redirectWS = mirrorWritesWorkspaceID
 func redirectFixture(t *testing.T) (*DocsHelpcenterService, *gorm.DB) {
 	t.Helper()
 	db := seedMirrorWritesHelpCenter(t, model.SpaceTypeExternalCapable)
-	if err := db.AutoMigrate(&model.DocsRedirectImport{}); err != nil {
+	// SQLite uses CURRENT_TIMESTAMP for the PostgreSQL ledger's now() default.
+	if err := db.Exec(`CREATE TABLE docs_redirect_imports (
+		id TEXT PRIMARY KEY,
+		workspace_id TEXT NOT NULL,
+		filename TEXT NOT NULL,
+		created INTEGER NOT NULL,
+		updated INTEGER NOT NULL,
+		snapshot TEXT NOT NULL,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		restored_at DATETIME
+	)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("UPDATE docs_collections SET public_id = '1234abcd'").Error; err != nil {
@@ -120,7 +130,7 @@ func TestDocsRedirectImportRestore(t *testing.T) {
 	}
 	req.SelectedRows = []int{1, 2}
 	batch, err := s.ApplyRedirects(ctx, redirectWS, req)
-	if err != nil || batch.Created != 1 || batch.Updated != 1 {
+	if err != nil || batch.Created != 1 || batch.Updated != 1 || batch.CreatedAt.IsZero() {
 		t.Fatalf("apply %+v %v", batch, err)
 	}
 	if _, err := s.ApplyRedirects(ctx, redirectWS, req); err == nil {
