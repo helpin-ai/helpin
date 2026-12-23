@@ -47,6 +47,14 @@ Docs documents are an exception to header-owned titles: both internal and extern
 
 The Task detail sheet follows the same header contract. Its optional breadcrumb chain is Tasks → Objective → Epic → Sprint; its metadata line contains task key, team, recurrence, and workflow status; save feedback stays beneath the right-side utility actions. Agent runs are entered through the Delivery tab rather than duplicated as a header action.
 
+## Shared interactions
+
+- Reuse the same component across **sibling pages** that perform the same task. Apply changes consistently across all affected pages within the agreed rollout scope. Preserve intentional domain differences.
+- Make the **whole row clickable** when it has one action. Show a cue before hover, such as a visible link or chevron. Use a keyboard-accessible link for navigation or a button for an action. Keep selection, editing, dragging, and secondary controls independent. Never nest interactive controls inside a row button or link.
+- Summarize **long secondary lists** first, then show a few items and “Show more”. Preserve pagination, scrolling, and virtualization in primary tables, inboxes, and work queues.
+- Use **one loading skeleton** matching the final layout. Never chain skeletons or flash an empty state while loading. Keep existing results visible during a refresh of the same view. Show an empty state only after a successful empty result.
+- Avoid **nested modals**. Use an inline step, a disclosure, or a separate view. Preserve the [required upgrade dialog over a create form](../../../../AGENTS.md#agents-and-automation-model) and [mobile Support's nested Details sheet](quiet-hairline.md#application-shells). Keep drafts and return focus to the opener.
+
 ## Existing behavior primitives
 
 Keep using the established components below. Prefer the listed quiet presentation rather than rebuilding behavior.
@@ -81,6 +89,8 @@ Use the shared option-selection implementation across list and board views, tabl
 - Keep specialized date/calendar, color, and action menus on their behavior-specific components. This dropdown standard covers option selection, not every overlay.
 
 ### Show applied list filters
+
+Keep shareable tabs and filters in the URL so refresh, browser navigation, and shared links restore the view. Use the existing route's validated search parameters, saved view IDs, and [query builder conventions](../../../../AGENTS.md#query-builder-conventions). Avoid duplicating filters already represented by a saved view.
 
 For collection pages such as Tasks, Epics, and Objectives, use a full-height flex shell with a non-scrolling `QuietPageHeader variant="shell"` and its divider. Place the full-width search/filter toolbar and applied-filter row below it, outside the content scroller. Only the table, board, or cards scroll. Do not wrap the header and toolbar in `QuietPageViewport` or a centered content-width container.
 
@@ -135,7 +145,7 @@ Reference surfaces demonstrate composition and domain behavior; the Quiet primit
 
 - Use `QuietSection` or a hairline list for general page sections. Settings forms follow the explicit [settings section composition](#settings-section-composition), including its shared bordered containers.
 - Use `QuietMetricGrid` and `QuietMetricBlock` when a small set of earned operational numbers needs the shared Automation Activity hairline treatment; do not recreate separate metric cards.
-- Do not use `Badge` for ordinary status, counts, lifecycle, filters, or metadata. Use `QuietStatusText` or inline text. Editable applied filters use the shared `PMFilterPill` exception above, not a custom Badge.
+- Reserve new badges for exceptions the user must notice. Use `QuietStatusText` or inline text for ordinary status, counts, lifecycle, and metadata. Preserve established `QuietStatusBadge` placements in entity headers, editable `PMFilterPill` filters, and shared tag and label chips. Never replace these with a generic `Badge`.
 - Do not use default `Button` colors or boxed `Input`/`Tabs` styling for Quiet page chrome. Use the Quiet wrappers.
 - Search is the exception to underline-only form controls: use `QuietSearchInput` throughout product surfaces. It centralizes the Skill Catalog's compact bordered treatment and leading icon. Do not recreate it or use `QuietUnderlineInput` for search; set only `containerClassName` when page layout requires a narrower width and use its `trailing` slot for clear/close actions. Keep behavior-owned `CommandInput`, editor search/replace, and content-preview controls on their specialized primitives.
 - Relationship pickers use the centralized responsive dialog (576px at `sm`, 672px at `lg`, and 768px at `xl`) and contained results primitives. Result rows must shrink with `min-w-0`, hide horizontal overflow, and truncate their primary/secondary text; do not let unbounded names determine the overlay width.
@@ -147,6 +157,8 @@ Reference surfaces demonstrate composition and domain behavior; the Quiet primit
 
 ### Form dialogs
 
-Use `frontend/src/components/crm/CreateDealDialog.tsx` as the default field presentation for create/edit form dialogs, including Objective Add Key Result. Text, date, and numeric fields use `QuietUnderlineInput`; selectors use the shared dropdown adapter with `SelectTrigger variant="underline" className="w-full px-0.5"`. Keep labels above fields and associate them with control IDs. Use `QuietTextAction` for Cancel and `QuietPrimaryAction` for the submit action.
+Use `frontend/src/components/crm/CreateDealDialog.tsx` as the default field presentation for create/edit form dialogs, including Objective Add Key Result. Text, date, and numeric fields use `QuietUnderlineInput`. Selectors use the shared dropdown adapter with `SelectTrigger variant="underline" className="w-full px-0.5"`. Keep labels above fields and associate them with control IDs.
+
+Reuse [`FormActions`](../../../../frontend/src/components/design-system/form-actions.tsx) for the standard footer. It pairs a quiet Cancel action with one named primary action and reserves space for the pending state. For custom layouts, use its `FormSecondaryAction` and `FormPrimaryAction` parts.
 
 Focused form fields emphasize their bottom border while retaining a transparent background. Reuse the component’s focus styling; do not add rectangular `outline-2`, box rings, or compact filled/ghost field triggers. Dropdown option selection and search retain their own shared behavior and styling. Verify the actual focused text field and open selector in light and dark mode.

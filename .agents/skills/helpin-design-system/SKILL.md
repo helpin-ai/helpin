@@ -10,8 +10,17 @@ Build Helpin product surfaces in the Quiet Hairline language: a warm, document-l
 ## Before editing UI
 
 1. Read [references/quiet-hairline.md](references/quiet-hairline.md).
-2. When implementing or reviewing code, also read [references/helpin-components.md](references/helpin-components.md).
-3. Inspect the nearest existing page and the centralized component being reused before changing its API or appearance.
+2. For interaction design, implementation, or review, also read the [component map](references/helpin-components.md), including [shared interactions](references/helpin-components.md#shared-interactions).
+3. Inspect the nearest existing page, the shared component, and its uses on sibling pages before changing its API or appearance.
+
+## Design review
+
+Apply these guidelines to new work and incremental improvements. Preserve established shared components and explicitly approved design decisions. If a general guideline conflicts with an approved decision, keep the approved choice and flag the discrepancy for review.
+
+- Follow the [small fix workflow](../../../AGENTS.md#small-fix-workflow) for routine changes.
+- During a staged rollout, keep the agreed sequence and review process. Compare the same task before and after each change using the same data, state, and viewport. Record approved changes to shared patterns in the relevant reference as each step concludes.
+- For substantial design work, study comparable workflows in Mobbin or another design reference. Evaluate the patterns against the user's task and Quiet Hairline.
+- For a large structural redesign, sketch about three distinct options in Paper, Figma, Subframe, or another design tool. Vary navigation, grouping, or the arrangement of content. Explain the tradeoffs and wait for the user to choose before coding. Continue an already approved direction without reopening that choice for each increment.
 
 ## Working rules
 
@@ -33,6 +42,8 @@ Build Helpin product surfaces in the Quiet Hairline language: a warm, document-l
 
 ## Completion check
 
-Verify populated, empty, loading, error, disabled, overflow, narrow-width, keyboard, light-mode, and dark-mode states. Remove decorative containers, chips, metrics, and icons that do not help the user understand or act.
+Before presenting a screen, review it from the user's perspective. Identify the main task and remove any remaining text, containers, chips, metrics, or icons that distract from it. Verify populated, empty, loading, error, disabled, overflow, narrow-width, keyboard, light-mode, and dark-mode states.
+
+When removing UI, check for remaining callers in both editions and remove obsolete state, requests, handlers, styles, and other unused code. Follow the [capability parity audit](../../../AGENTS.md#refactors-and-migrations) before replacing or moving a feature.
 
 For detail-page changes, compare the actual rendered header, rail, dropdown options, and description editor against the canonical reference. Check the title’s hover/focus underline width, the back arrow, and that mobile properties follow the main content without overlapping it. Preserve visual indicators that communicate progress or time.
