@@ -16,6 +16,7 @@ import { BrandingSummary, SettingsChoices, SettingsImage, ThemeSetting } from '.
 import { useSettingsAutosave } from '@/hooks/useSettingsAutosave';
 import { SettingsAutosaveGuard } from './SettingsAutosaveGuard';
 import { SettingsSaveBar } from './SettingsSaveBar';
+import { settingsToolbarRef } from './settingsToolbarRef';
 import { SettingsSaveStatus } from './SettingsSaveStatus';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -949,7 +950,7 @@ function Dashboard() {
       <div className="space-y-4">
         <SettingsAutosaveGuard isDirty={autosave.isDirty} error={autosave.error} onRetry={autosave.retry} />
         <Tabs defaultValue="setup">
-          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-background">
+          <div ref={settingsToolbarRef} className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-background">
             <TabsList variant="line" aria-label="AI assistant settings" className="max-w-full overflow-x-auto">
               <TabsTrigger value="setup">Setup</TabsTrigger>
               <TabsTrigger value="answers">Preferred answers</TabsTrigger>
@@ -996,9 +997,8 @@ function Dashboard() {
 
   return (
     <PreviewLayout preview={previewElement}>
-      <div className="flex flex-1 flex-col overflow-auto">
-        <div className="flex-1 space-y-3 p-4">
-        {saveIndicator}
+        <div className="space-y-3 p-4">
+          {saveIndicator}
           <SettingsSection title="Allowed websites" icon={GlobeIcon} defaultOpen={!origins.length}
             summary={origins.includes('*') ? 'All websites allowed' : origins.length
               ? `${origins.length} allowed ${origins.length === 1 ? 'website' : 'websites'}`
@@ -1303,8 +1303,6 @@ function Dashboard() {
             </SettingsRow>
           </SettingsSection>
         </div>
-
-      </div>
     </PreviewLayout>
   );
 }
