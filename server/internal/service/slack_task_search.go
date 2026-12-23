@@ -20,7 +20,7 @@ func (s *SlackService) searchThreadTasks(ctx context.Context, a *model.SupportCh
 	return tasks, err
 }
 
-const slackSyncNotice = "With two-way sync, anyone who can read this channel can see the task title, status and replies in this discussion, even without a Helpin account. Other task comments stay in Helpin."
+const slackSyncNotice = "With two-way sync, channel readers can see the title, status, priority, type, severity, due date, blocked status and replies here, even without a Helpin account. Updates show who made them. Other task comments stay in Helpin."
 
 func threadLinkView(meta string, choose any, pm bool, mode string) map[string]any {
 	blocks := []any{choose}

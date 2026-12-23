@@ -7,6 +7,8 @@ import {
 import { resolveHelpCenterContext } from '@/lib/utils'
 
 interface HelpCenterRequestContext {
+  method?: string
+  search?: string
   host: string
   protocol: string
   subdomain: string
@@ -14,6 +16,7 @@ interface HelpCenterRequestContext {
 }
 
 interface ServerRequestSnapshot {
+  method?: string
   host?: string
   protocol?: string
   pathname?: string
@@ -52,6 +55,7 @@ const getServerRequestContext = createServerFn({ method: 'GET' }).handler(
             )
 
       return {
+        ...(snapshot.method && { method: snapshot.method, search: snapshot.search }),
         host: snapshot.host,
         protocol: snapshot.protocol,
         subdomain: ctx.subdomain,

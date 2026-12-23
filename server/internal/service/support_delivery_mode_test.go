@@ -33,7 +33,7 @@ func deliveryModeFixture(t *testing.T) (*emailFallbackTestEnv, *model.SupportCon
 	settings.EmailFallbackDelaySecs = 30
 	env := setupEmailFallbackTestEnv(t, settings)
 	env.service.supportInboxService.SetEmailFallbackService(env.service)
-	conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Subject: "Delivery", Status: "open", CustomerEmail: strPtr("customer@example.com"), AnonymousID: strPtr("visitor")}
+	conv := &model.SupportConversation{ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111", Subject: "Delivery", Status: "open", CustomerEmail: strPtr("customer@recipient.test"), AnonymousID: strPtr("visitor")}
 	if err := env.convRepo.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestSupportExplicitEmailRecipientChangeBlocksDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := captureExplicitDeliveryEmails(t, env)
-	conv.CustomerEmail = strPtr("other@example.com")
+	conv.CustomerEmail = strPtr("other@recipient.test")
 	if err := env.convRepo.UpdateFields(ctx, conv.WorkspaceID, conv.ID, map[string]any{"customer_email": conv.CustomerEmail}); err != nil {
 		t.Fatal(err)
 	}

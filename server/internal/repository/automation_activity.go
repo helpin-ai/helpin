@@ -11,6 +11,7 @@ type ActivityChatTitle struct {
 	FlowBuilder  bool
 	ID           string
 	Title        string
+	ActiveRunID  *string
 	SourceRuleID string
 	TemplateKey  string
 }
@@ -28,7 +29,7 @@ func (r *DockChatRepository) ActivityChatTitles(ctx context.Context, workspaceID
 	}
 	var chats []ActivityChatTitle
 	err := r.db.WithContext(ctx).Model(&model.DockChat{}).
-		Select("id, title, (flow_builder IS NOT NULL AND CAST(flow_builder AS TEXT) <> 'null') AS flow_builder, flow_builder -> 'source_rule' ->> 'id' AS source_rule_id, flow_builder ->> 'template_key' AS template_key").
+		Select("id, title, active_run_id, (flow_builder IS NOT NULL AND CAST(flow_builder AS TEXT) <> 'null') AS flow_builder, flow_builder -> 'source_rule' ->> 'id' AS source_rule_id, flow_builder ->> 'template_key' AS template_key").
 		Where("workspace_id = ? AND id IN ?", workspaceID, ids).Where(scope).Scan(&chats).Error
 	return chats, err
 }
@@ -54,10 +55,14 @@ func (r *AgentRunMessageRepository) ActivityTools(ctx context.Context, workspace
 
 // FirstActivityRequests projects the first human-authored request for each accessible chat run.
 func (r *AgentRunMessageRepository) FirstActivityRequests(ctx context.Context, workspaceID string, ids []string) ([]model.AgentRunMessage, error) {
+	// Rank IDs only. A successor's context can precede the authored request
+	// by thousands of characters, so truncate only after removing that context.
 	ranked := r.db.WithContext(ctx).Model(&model.AgentRunMessage{}).
-		Select("run_id, SUBSTR(content, 1, 200) AS content, ROW_NUMBER() OVER (PARTITION BY run_id ORDER BY sequence_no, created_at, id) AS position").
+		Select("id, ROW_NUMBER() OVER (PARTITION BY run_id ORDER BY sequence_no, created_at, id) AS position").
 		Where("workspace_id = ? AND run_id IN ? AND role = 'user' AND actor_user_id IS NOT NULL AND TRIM(content) <> ''", workspaceID, ids)
 	var requests []model.AgentRunMessage
-	err := r.db.WithContext(ctx).Table("(?) AS ranked", ranked).Select("run_id, content").Where("position = 1").Find(&requests).Error
+	first := r.db.WithContext(ctx).Table("(?) AS ranked", ranked).Select("id").Where("position = 1")
+	err := r.db.WithContext(ctx).Select("run_id, role, content").
+		Where("workspace_id = ? AND id IN (?)", workspaceID, first).Find(&requests).Error
 	return requests, err
 }

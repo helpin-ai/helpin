@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 	toastError: vi.fn(),
 	toastSuccess: vi.fn(),
   listChats: vi.fn(),
+  markSessionSeen: vi.fn(),
   findSupportConversationChat: vi.fn(),
   findCoverageGapChat: vi.fn(),
   createChat: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock('sonner', () => ({
 vi.mock('@/lib/services/dockChatService', () => ({
   dockChatService: {
     listChats: mocks.listChats,
+    markSessionSeen: mocks.markSessionSeen,
     findSupportConversationChat: mocks.findSupportConversationChat,
     findCoverageGapChat: mocks.findCoverageGapChat,
     createChat: mocks.createChat,
@@ -223,6 +225,7 @@ beforeEach(() => {
     currentWorkspace: { id: 'ws-1', name: 'Acme' } as never,
   });
   useAuthStore.setState({ user: { id: 'user-1', email: 'owner@example.com' } as never });
+  mocks.markSessionSeen.mockResolvedValue({ data: { seen: true }, error: null });
   mocks.listChats.mockResolvedValue({ data: { chats: [CHAT] }, error: null });
   mocks.findCoverageGapChat.mockResolvedValue({ data: null, error: null });
   mocks.findSupportConversationChat.mockResolvedValue({ data: null, error: null });
@@ -540,7 +543,7 @@ describe('AskAgentsDock', () => {
     expect(link?.getAttribute('target')).toBe('_blank');
     expect(link?.nextElementSibling?.getAttribute('aria-label')).toBe('Conversation view');
     expect(header.textContent).toContain('Review checklist · Slack #team');
-    expect(document.querySelector('[aria-label="Review checklist · Slack #team, Stopped"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Review checklist · Slack #team, Idle"]')).not.toBeNull();
     expect(document.querySelector('textarea')?.placeholder).toBe('Continue privately in Helpin…');
   });
 
@@ -1132,8 +1135,8 @@ describe('AskAgentsDock', () => {
     await waitForText('Sprint questions');
     expect(mocks.listChats).toHaveBeenCalled();
     expect(mocks.getChat).toHaveBeenCalledWith('ws-1', 'chat-1', expect.any(AbortSignal));
-    expect(document.querySelector('.agent-dock-chat-row-dot')).not.toBeNull();
-    expect(document.querySelector('.agent-dock-chat-marker')).not.toBeNull();
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('All');
+    expect(document.querySelector('[data-session-group="idle"] [aria-current="true"]')?.textContent).toContain(CHAT.title);
     expect(document.body.textContent).not.toContain('Ask Agent · Conversation');
     const scrollContainer = document.body.querySelector<HTMLElement>('[data-agent-dock-chat-scroll]');
     expect(scrollContainer?.className).toContain('min-h-0');
@@ -1160,7 +1163,7 @@ describe('AskAgentsDock', () => {
     });
     expect(scrollContainer?.scrollTop).toBe(200);
 
-    const activeChatButton = document.body.querySelector<HTMLButtonElement>('[aria-label="Sprint questions, Stopped"]');
+    const activeChatButton = document.body.querySelector<HTMLButtonElement>('[aria-label="Sprint questions, Idle"]');
     expect(activeChatButton).not.toBeNull();
     await act(async () => {
       activeChatButton?.click();
@@ -1170,7 +1173,7 @@ describe('AskAgentsDock', () => {
     expect(scrollContainer?.scrollTop).toBe(1_000);
   });
 
-  it('shows running, paused, and stopped chat lifecycle indicators', async () => {
+  it('groups chats by explicit lifecycle without guessing pauses from the age of an unknown run', async () => {
     const recent = new Date().toISOString();
     const chats: DockChat[] = [
       { ...CHAT, id: 'chat-running', title: 'Running chat', active_run_id: 'run-running', active_run_status: 'running' },
@@ -1184,17 +1187,95 @@ describe('AskAgentsDock', () => {
     await renderDock();
     await waitForText('Stopped chat');
 
-    const runningRow = document.body.querySelector('[aria-label="Running chat, Running"]')?.closest('.agent-dock-roster-row');
-    const pausedRow = document.body.querySelector('[aria-label="Paused chat, Paused"]')?.closest('.agent-dock-roster-row');
-    const fallbackPausedRow = document.body.querySelector('[aria-label="Fallback paused chat, Paused"]')?.closest('.agent-dock-roster-row');
-    const stoppedRow = document.body.querySelector('[aria-label="Stopped chat, Stopped"]')?.closest('.agent-dock-roster-row');
-    const timedOutRow = document.body.querySelector('[aria-label="Timed out chat, Stopped"]')?.closest('.agent-dock-roster-row');
-    expect(runningRow?.querySelector('[data-agent-dock-chat-status="running"]')).not.toBeNull();
-    expect(runningRow?.querySelector('.agent-dock-chat-running-pulse')).not.toBeNull();
-    expect(pausedRow?.querySelector('[data-agent-dock-chat-status="paused"]')?.children).toHaveLength(2);
-    expect(fallbackPausedRow?.querySelector('[data-agent-dock-chat-status="paused"]')).not.toBeNull();
-    expect(stoppedRow?.querySelector('[data-agent-dock-chat-status="stopped"]')).not.toBeNull();
-    expect(timedOutRow?.querySelector('[data-agent-dock-chat-status="stopped"]')).not.toBeNull();
+    const group = (title: string) => document.querySelector(`[aria-label="${title}"]`)?.closest('section')?.dataset.sessionGroup;
+    expect(group('Running chat, Working')).toBe('working');
+    expect(group('Paused chat, Paused')).toBe('idle');
+    expect(group('Fallback paused chat, Idle')).toBe('idle');
+    expect(group('Stopped chat, Idle')).toBe('idle');
+    expect(group('Timed out chat, Idle')).toBe('idle');
+  });
+
+  it('marks only a rendered final answer seen and keeps selection as it moves from Done to Idle', async () => {
+    const run = { ...DOCK_RUN.run, status: 'paused' as const, pause_reason: 'awaiting_user_message' as const };
+    const chat = { ...CHAT, active_run_id: run.id, active_run_status: run.status, active_run_pause_reason: run.pause_reason,
+      result: { id: 'answer', at: CHAT.updated_at, unseen: true } };
+    mocks.listChats.mockResolvedValue({ data: { chats: [chat] }, error: null });
+    mocks.getChat.mockResolvedValue({ data: chatDetail({ chat, run }), error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [{
+      id: 'answer', role: 'assistant', run_id: run.id, content: 'Finished the sprint review.',
+      message_type: 'assistant_final', sequence_no: 2, dock_chat_sequence: 2, created_at: CHAT.updated_at,
+    }] }, error: null });
+    await renderDock();
+    await waitForText('Finished the sprint review.');
+    expect(document.querySelector('[data-session-group="done"] [aria-current="true"]')).not.toBeNull();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).toHaveBeenCalledWith('ws-1', 'chat', CHAT.id, 'answer');
+    expect(document.querySelector('[data-session-group="idle"] [aria-current="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-session-group="done"]')).toBeNull();
+    expect(useDockStore.getState().activeChatId).toBe(CHAT.id);
+  });
+
+  it('keeps an unread result when the transcript has not caught up', async () => {
+    const chat = { ...CHAT, active_run_status: 'completed', result: { id: 'newer', at: CHAT.updated_at, unseen: true } };
+    mocks.listChats.mockResolvedValue({ data: { chats: [chat] }, error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [{
+      id: 'older', role: 'assistant', content: 'Earlier answer', message_type: 'assistant_final',
+      sequence_no: 2, dock_chat_sequence: 2, created_at: CHAT.updated_at,
+    }] }, error: null });
+    await renderDock();
+    await waitForText('Earlier answer');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-session-group="done"] [aria-current="true"]')).not.toBeNull();
+  });
+
+  it('leaves a completed run unread while browsing sessions and clears it after viewing the run', async () => {
+    const completed = dockRunWithStatus('finished', 'Completed review', 'completed');
+    completed.result = { id: 'completion', at: completed.last_activity_at, unseen: true };
+    mocks.listRuns.mockResolvedValue({ data: { runs: [completed], attention_count: 0 }, error: null });
+    mocks.getRunSnapshot.mockResolvedValue({ data: { id: 'finished', status: 'completed', stream_state_snapshot: null }, error: null });
+    await renderDock();
+    await waitForText('Sprint questions');
+    const sessions = document.querySelector<HTMLButtonElement>('[aria-label="Back to sessions"]')!;
+    await act(async () => { sessions.click(); });
+    expect(document.querySelector('[data-sessions="true"]')).not.toBeNull();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).not.toHaveBeenCalled();
+    expect(document.querySelector('.agent-dock-attention-badge')).toBeNull();
+    const row = document.querySelector<HTMLButtonElement>('[data-session-group="done"] .agent-dock-roster-row > button')!;
+    await act(async () => { row.click(); });
+    expect(document.querySelector('[data-sessions="true"]')).toBeNull();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).toHaveBeenCalledWith('ws-1', 'run', 'finished', 'completion');
+    expect(document.querySelector('[data-session-group="idle"] [aria-current="true"]')?.textContent).toContain('Completed review');
+  });
+
+  it('does not mark a rendered answer seen while reading older messages or browsing the mobile list', async () => {
+    const chat = { ...CHAT, active_run_status: 'completed', result: { id: 'answer', at: CHAT.updated_at, unseen: true } };
+    mocks.listChats.mockResolvedValue({ data: { chats: [chat] }, error: null });
+    mocks.listMessages.mockResolvedValue({ data: { messages: [{
+      id: 'answer', role: 'assistant', content: 'New answer', message_type: 'assistant_final',
+      sequence_no: 2, dock_chat_sequence: 2, created_at: CHAT.updated_at,
+    }] }, error: null });
+    await renderDock();
+    await waitForText('New answer');
+    const scroll = document.querySelector<HTMLElement>('[data-agent-dock-chat-scroll]')!;
+    Object.defineProperties(scroll, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 300 },
+      scrollTop: { configurable: true, writable: true, value: 200 },
+    });
+    await act(async () => { scroll.dispatchEvent(new Event('scroll')); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).not.toHaveBeenCalled();
+    await act(async () => {
+      scroll.scrollTop = 700;
+      scroll.dispatchEvent(new Event('scroll'));
+      document.querySelector<HTMLButtonElement>('[aria-label="Back to sessions"]')!.click();
+    });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 420)); });
+    expect(mocks.markSessionSeen).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-session-group="done"]')).not.toBeNull();
   });
 
   it('applies the authoritative paused status from chat detail when the list omits it', async () => {
@@ -1209,7 +1290,7 @@ describe('AskAgentsDock', () => {
       'Paused chat detail was not projected into the roster',
     );
 
-    expect(document.body.querySelector('[aria-label="Sprint questions, Paused"]')).not.toBeNull();
+    expect(document.body.querySelector('[aria-label="Sprint questions, Idle"]')).not.toBeNull();
     expect(useDockStore.getState().chats[0]?.active_run_status).toBe('paused');
   });
 

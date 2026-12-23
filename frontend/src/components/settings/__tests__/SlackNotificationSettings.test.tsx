@@ -6,10 +6,12 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SlackConnectionNotice, useSlackNotificationSettings } from '../SlackNotificationSettings'
+import { SlackConnectionNotice } from '../SlackNotificationSettings'
+import { useSlackNotificationSettings } from '@/hooks/queries/useSlackNotificationSettings'
 import { slackService, type SlackNotificationPreferences } from '@/lib/services/slackService'
 
-const { saveChannels } = vi.hoisted(() => ({ saveChannels: vi.fn() }))
+const { saveChannels, beginSlackTaskReplies } = vi.hoisted(() => ({ saveChannels: vi.fn(), beginSlackTaskReplies: vi.fn() }))
+vi.mock('@/lib/slackTaskReplyAuthorization', () => ({ beginSlackTaskReplies }))
 vi.mock('@/hooks/queries', () => ({
   useNotificationPreferences: () => ({ data: {
     channel_preferences: {},
@@ -23,7 +25,7 @@ vi.mock('@/hooks/queries', () => ({
 }))
 vi.mock('@/stores/authStore', () => ({ useAuthStore: () => 'member' }))
 vi.mock('@/lib/services/slackService', () => ({
-  slackService: { notificationPreferences: vi.fn(), updateNotificationPreferences: vi.fn() },
+  slackService: { notificationPreferences: vi.fn(), updateNotificationPreferences: vi.fn(), disablePersonalTaskReplies: vi.fn() },
 }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 let root: ReturnType<typeof createRoot>
@@ -65,6 +67,24 @@ it('offers account linking when Slack is connected and this member is unlinked',
   expect(container.textContent).toContain('link account')
   expect(container.querySelector('a')?.href).toBe('slack://user?team=T1&id=Ubot')
   expect(container.querySelector<HTMLButtonElement>('[aria-label="Support inbox, Assignments: Slack"]')?.disabled).toBe(true)
+})
+
+it('lets a linked non-admin authorize only their own replies', async () => {
+  render({ team_id: 'T1', linked: true, can_authorize_task_replies: true, mentions: false, assignments: true })
+  const post = [...container.querySelectorAll('button')].find(button => button.textContent === 'Post as myself')
+  expect(post).toBeDefined()
+  await act(async () => post!.click())
+  expect(beginSlackTaskReplies).toHaveBeenCalledWith({ workspaceId: 'ws', slug: 'test' })
+  expect(slackService.updateNotificationPreferences).not.toHaveBeenCalled()
+})
+
+it('switches back to bot posting without unlinking or changing notifications', async () => {
+  render({ team_id: 'T1', linked: true, can_authorize_task_replies: true, task_replies_as_user: true, mentions: true, assignments: true })
+  const disable = [...container.querySelectorAll('button')].find(button => button.textContent === 'Use Helpin bot')
+  expect(disable).toBeDefined()
+  await act(async () => disable!.click())
+  expect(slackService.disablePersonalTaskReplies).toHaveBeenCalledWith('ws')
+  expect(client.getQueryData(key)).toMatchObject({ task_replies_as_user: false, linked: true, mentions: true, assignments: true })
 })
 
 it('opens the linked module and changes one Slack row independently', async () => {

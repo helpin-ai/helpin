@@ -69,6 +69,7 @@ const SETTINGS_TITLES: Record<string, string> = {
   'git-connections': 'Git Connections Settings',
   helpcenter: 'Help Center Settings',
   import: 'Import & Export Settings',
+  'email-delivery': 'Email Delivery Settings',
   'inboxes-routing': 'Inboxes & Routing Settings',
   knowledge: 'Knowledge Settings',
   labels: 'Labels Settings',

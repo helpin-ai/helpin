@@ -114,7 +114,7 @@ func (s *EmailFallbackService) allowAttachmentRenewal(ctx context.Context, tx *g
 	if len(normalizeSupportEmailListExcluding([]string{to}, excluded...)) == 0 {
 		return ErrSupportAttachmentNotFound
 	}
-	if err := checkSendEnvelope(tx, grant.WorkspaceID, []string{to}, &requestedAt); err != nil {
+	if err := checkConversationEnvelope(ctx, tx, grant.WorkspaceID, grant.ConversationID, []string{to}, &requestedAt); err != nil {
 		if errors.Is(err, ErrEmailRecipientBlocked) {
 			return ErrSupportAttachmentNotFound
 		}

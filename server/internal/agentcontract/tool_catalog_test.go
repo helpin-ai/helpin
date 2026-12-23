@@ -525,10 +525,13 @@ func TestCreateTaskCatalogRejectsEmptyOptionalIDs(t *testing.T) {
 		if !ok {
 			t.Fatalf("create_task properties = %#v", schema["properties"])
 		}
-		for _, field := range []string{"epic_id", "sprint_id", "workflow_id", "state_id"} {
+		for _, field := range []string{"epic_id", "sprint_id", "workflow_id", "state_id", "support_conversation_id"} {
 			property, ok := properties[field].(map[string]any)
 			if !ok {
 				t.Fatalf("create_task %s schema = %#v", field, properties[field])
+			}
+			if property["format"] != "uuid" || !reflect.DeepEqual(property["type"], []any{"string", "null"}) {
+				t.Fatalf("create_task %s should accept a UUID or null: %#v", field, property)
 			}
 			if property["minLength"] != float64(1) {
 				t.Fatalf("create_task %s minLength = %#v, want 1", field, property["minLength"])

@@ -413,8 +413,8 @@ export function SupportContentSourcesField({
         }
       }}>
         <SheetContent side="right" className="w-full border-l border-border/70 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-6xl" showCloseButton>
-          <SheetHeader className="border-b border-border/70 px-6 py-5 text-left">
-            <SheetTitle>
+          <SheetHeader className="pr-14 text-left">
+            <SheetTitle creation={!editingSource}>
               {editingSource ? 'Edit website source' : 'Add website source'}
             </SheetTitle>
             <SheetDescription>
@@ -424,7 +424,7 @@ export function SupportContentSourcesField({
             </SheetDescription>
           </SheetHeader>
 
-          <ScrollArea className="h-[calc(100vh-10rem)]">
+          <ScrollArea data-form-body="scroll" className="h-[calc(100vh-10rem)] overflow-hidden">
             <div className="space-y-6 px-6 py-4">
               {wizardStep === 'connect' && (
                 <div className="space-y-6">

@@ -238,6 +238,7 @@ export interface DocsChangeProposalSource {
 }
 
 export interface DocsChangeProposal {
+  flow?: { id: string; name: string };
   mcp_client_name?: string;
   id: string;
   workspace_id: string;
@@ -251,6 +252,7 @@ export interface DocsChangeProposal {
   summary: string;
   content_markdown: string;
   base_markdown?: string;
+  base_content?: unknown;
   content: unknown;
   sources?: DocsChangeProposalSource[];
   created_by: string;
@@ -258,6 +260,13 @@ export interface DocsChangeProposal {
   resolved_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface DocsProposalDecision {
+  action: 'accept' | 'reject';
+  kind: 'add' | 'remove' | 'replace';
+  before: number[];
+  after: number[];
 }
 
 export interface DocsChangeProposalApplyResponse {

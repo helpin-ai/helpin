@@ -45,6 +45,13 @@ func (s *SlackService) AcceptEvent(ctx context.Context, stamp, signature string,
 	if err != nil || a == nil {
 		return "", err
 	}
+	if env.Event.Type == "tokens_revoked" && env.Event.Tokens != nil {
+		sentAt := env.EventTime
+		if sentAt == 0 {
+			sentAt = s.channels.now().Unix()
+		}
+		return "", s.repo.RevokeTaskReplies(ctx, a.ID, env.Event.Tokens.OAuth, sentAt)
+	}
 	if env.Event.Type == "app_uninstalled" {
 		return "", s.channels.accounts.Disconnect(ctx, a.WorkspaceID, a.ID, s.channels.now())
 	}

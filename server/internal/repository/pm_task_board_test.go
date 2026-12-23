@@ -82,7 +82,7 @@ func TestPMTaskRepository_StateBoardOrderingAndNormalization(t *testing.T) {
 		insertPMTaskMemberBoardTask(t, db, "move-target-2", workspaceID, workflowID, doingStateID, memberID, 12, 1, now.Add(12*time.Minute))
 
 		position := 99
-		if err := repo.MoveToState(ctx, "move-source", doingStateID, &position, "trace-move-clamp"); err != nil {
+		if err := repo.MoveToState(ctx, "move-source", doingStateID, &position, "trace-move-clamp", "editor"); err != nil {
 			t.Fatalf("MoveToState: %v", err)
 		}
 

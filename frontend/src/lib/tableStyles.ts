@@ -10,10 +10,6 @@ export const TABLE_SURFACE = 'bg-[var(--table-surface)]';
 export const TABLE_HEADER =
   'shared-table-header sticky top-0 z-10 border-t border-b border-t-[var(--table-border-subtle)] border-b-[var(--table-border-header)] bg-[var(--table-header-bg)]';
 
-/** Repeated column header wrapper rendered under expanded group rows – matches TABLE_HEADER fill across full width */
-export const TABLE_GROUP_HEADER_REPEAT =
-  'border-b border-[var(--table-border-header)] bg-[var(--table-header-bg)]';
-
 /** Individual header cell – exact 36px, subtle vertical hairline, crisp 12px muted ink */
 export const TABLE_HEADER_CELL =
   'shared-table-cell group/table-header relative flex h-[36px] shrink-0 items-center border-r border-[var(--table-border-subtle)] bg-[var(--table-header-bg)] px-2.5 text-left text-table font-medium text-muted-foreground transition-colors';
@@ -22,7 +18,7 @@ export const TABLE_HEADER_CELL =
 export const TABLE_HEADER_CELL_SORTABLE =
   'cursor-pointer select-none hover:bg-[var(--table-header-hover)] hover:text-foreground';
 
-/** Data row – pixel-pinned to ROW_HEIGHT (36px) so it matches the virtualizer's translateY spacing. */
+/** Data row – compact by default. The virtualizer measures wrapped rows. */
 export const TABLE_ROW =
   'shared-table-row group/row flex h-[36px] cursor-pointer items-center border-b border-[var(--table-border-subtle)] bg-[var(--table-surface)] text-table transition-colors hover:bg-[var(--table-row-hover)] data-[state=selected]:bg-[var(--table-row-selected)]';
 
@@ -64,8 +60,7 @@ export const TABLE_RESIZE_HANDLE =
 export const TABLE_RESIZE_HANDLE_ACTIVE =
   'after:left-[1.5px] after:w-[3px] after:bg-[var(--brand-500)] dark:after:bg-[var(--brand-400)]';
 
-/** Row & header heights for virtualizer estimateSize (36px) */
-export const HEADER_HEIGHT = 36;
+/** Estimated heights before the virtualizer measures each row. */
 export const ROW_HEIGHT = 36;
 export const GROUP_ROW_HEIGHT = 36;
 
@@ -76,36 +71,10 @@ export const CHECKBOX_COL_SIZE = 36;
 export const ACTIONS_COL_SIZE = 36;
 
 /**
- * Right-pinned actions / add-field header cell – exact 36px sticky right with subtle left hairline.
+ * Actions / add-field header cell. The table surface pins this when space permits.
  */
 export const TABLE_HEADER_CELL_ACTIONS =
-  'shared-table-cell shared-table-pinned-right sticky right-0 z-[11] ml-auto flex h-[36px] shrink-0 items-center justify-center border-l border-[var(--table-border-subtle)] bg-[var(--table-header-bg)]';
-
-// --- Pinned column tokens ---
-
-/** Pinned cell (left) – keeps subtle right hairline between pinned columns (select overrides with !border-r-0) */
-export const TABLE_PINNED_LEFT =
-  'shared-table-pinned-left sticky z-[3] border-r border-[var(--table-border-subtle)] bg-[var(--table-surface)]';
-
-/** Pinned cell (left, last in the pinned group) – carries the crisp divider against scrollable columns */
-export const TABLE_PINNED_LEFT_NAME =
-  'shared-table-pinned-left sticky z-[4] bg-[var(--table-surface)] border-r border-[var(--table-border-header)]';
-
-/** Pinned cell (right) – sticky right with subtle left edge divider */
-export const TABLE_PINNED_RIGHT =
-  'shared-table-pinned-right sticky right-0 z-[3] ml-auto bg-[var(--table-surface)] border-l border-[var(--table-border-subtle)]';
-
-/** Pinned header cell (left) – higher z-index, keeps subtle hairline between non-select pinned columns */
-export const TABLE_PINNED_HEADER_LEFT =
-  'shared-table-pinned-left sticky z-[11] border-r border-[var(--table-border-subtle)] bg-[var(--table-header-bg)]';
-
-/** Pinned header cell (left, last in the pinned group) – carries the crisp divider against scrollable columns */
-export const TABLE_PINNED_HEADER_LEFT_NAME =
-  'shared-table-pinned-left sticky z-[12] bg-[var(--table-header-bg)] border-r border-[var(--table-border-header)]';
-
-/** Pinned header cell (right) – higher z-index, sticky right */
-export const TABLE_PINNED_HEADER_RIGHT =
-  'shared-table-pinned-right sticky right-0 z-[11] bg-[var(--table-header-bg)] border-l border-[var(--table-border-subtle)]';
+  'shared-table-cell relative ml-auto flex h-[36px] shrink-0 items-center justify-center border-l border-[var(--table-border-subtle)] bg-[var(--table-header-bg)]';
 
 /** Checkbox hover-reveal – hidden at rest, revealed on row hover or when checked/indeterminate */
 export const TABLE_CHECKBOX_HOVER =
@@ -122,20 +91,6 @@ export const TABLE_FOOTER_ROW =
 /** Individual footer summary cell */
 export const TABLE_FOOTER_CELL =
   'group/footer-cell relative flex h-full shrink-0 items-center justify-end border-r border-[var(--table-border-subtle)] bg-[var(--table-surface)] px-1 text-table text-muted-foreground';
-
-/**
- * Returns inline style for pinned columns.
- *
- * Horizontal pinning is a wide-viewport affordance only: below `md` the
- * `.shared-table-pinned-*` rule in index.css drops these back to static so the
- * pinned group cannot swallow a narrow viewport.
- */
-export function pinnedStyle(
-  position: 'left' | 'right',
-  offset: number,
-): React.CSSProperties {
-  return { position: 'sticky', [position]: offset, zIndex: 2 };
-}
 
 /**
  * Returns inline style for a column cell/header based on the size convention.
@@ -242,17 +197,14 @@ export function computeAutoFitColumnWidth(
 }
 
 /**
- * Style for a virtualized row's absolute container. Sized to max-content with
- * minWidth: 100% so the row's background + bottom border extend across the
- * full scrolled width, not just the visible viewport.
+ * The shared sheet takes its width from the header and all virtual rows fill it.
  */
 export function virtualRowStyle(translateY: number): React.CSSProperties {
   return {
     position: 'absolute',
     top: 0,
     left: 0,
-    width: 'max-content',
-    minWidth: '100%',
+    width: '100%',
     transform: `translateY(${translateY}px)`,
   };
 }

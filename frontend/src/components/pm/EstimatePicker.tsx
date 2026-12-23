@@ -23,6 +23,10 @@ interface EstimatePickerBaseProps extends EstimatePickerProps {
   config: TeamEstimateSettings | null;
 }
 
+function formatPoints(value: string | number) {
+  return `${value} ${Number(value) === 1 ? 'pt' : 'pts'}`;
+}
+
 function EstimatePickerBase({
   value,
   onChange,
@@ -83,7 +87,7 @@ function EstimatePickerBase({
         }
       }}
     >
-      {value ? `${value} pts` : 'None'}
+      {value ? formatPoints(value) : 'None'}
     </button>
   );
 
@@ -138,5 +142,5 @@ export function formatEstimateDisplay(value: number | undefined | null, _teamId:
     return formatEstimateValue(value, config.scale);
   }
   if (value == null) return '';
-  return `${value} pts`;
+  return formatPoints(value);
 }

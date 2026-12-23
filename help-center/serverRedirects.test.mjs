@@ -16,15 +16,28 @@ describe('serverRedirects', () => {
     expect(shouldAttemptRedirectResolution('GET', '/preview/123')).toBe(false)
   })
 
-  it('skips canonical public-id routes but still checks legacy slugs', () => {
+  it('leaves public-ID overrides to bootstrap and still checks legacy slugs', () => {
     expect(shouldAttemptRedirectResolution('GET', '/articles/start-here-a1b2c3d4')).toBe(false)
     expect(shouldAttemptRedirectResolution('GET', '/fr/articles/start-here-a1b2c3d4')).toBe(false)
     expect(shouldAttemptRedirectResolution('GET', '/c/getting-started-a1b2c3d4')).toBe(false)
+    expect(shouldAttemptRedirectResolution('HEAD', '/pt-br/c/getting-started-a1b2c3d4')).toBe(false)
+    expect(shouldAttemptRedirectResolution('GET', '/articles/a1b2c3d4')).toBe(true)
+    expect(shouldAttemptRedirectResolution('GET', '/articles/old-a1b2c3d4/legacy')).toBe(true)
     expect(shouldAttemptRedirectResolution('GET', '/articles/start-here')).toBe(true)
     expect(shouldAttemptRedirectResolution('GET', '/c/getting-started')).toBe(true)
   })
 
   it('builds redirect locations with basepaths and query preservation', () => {
+    expect(
+      buildRedirectLocation('/articles/guide-11223344#setup', {
+        basepath: '/docs',
+        search: '?via=email',
+      }),
+    ).toBe('/docs/articles/guide-11223344?via=email#setup')
+    expect(
+      buildRedirectLocation('/c/guide-11223344?target=1#setup', { search: '?source=1' }),
+    ).toBe('/c/guide-11223344?target=1#setup')
+
     expect(
       buildRedirectLocation('/brands/replug-links', {
         basepath: '',

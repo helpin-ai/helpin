@@ -512,10 +512,23 @@ func (s *SupportInboxService) SendWidgetConversationTranscript(ctx context.Conte
 	if recipientEmail == "" {
 		return nil, fmt.Errorf("email is required")
 	}
-	if _, err := mail.ParseAddress(recipientEmail); err != nil {
+	recipient, err := mail.ParseAddress(recipientEmail)
+	if err != nil {
 		return nil, fmt.Errorf("invalid email address")
 	}
+	recipientEmail = recipient.Address
 
+	// Keep the widget's audience boundary, but retain durable progress metadata
+	// so transcript filtering can exclude historical AI status acknowledgments.
+	messages, err := s.listConversationMessagesWith(ctx, session.WorkspaceID, conversation.ID, false, false, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.sendConversationTranscript(ctx, session.WorkspaceID, conversation, recipientEmail, "", widgetVisibleSupportMessages(messages)); err != nil {
+		return nil, err
+	}
+
+	// A refused transcript must not identify a visitor or backfill the address.
 	if session.IsAnonymous && strings.TrimSpace(email) != "" {
 		name := strings.TrimSpace(derefString(session.CustomerName))
 		if name == "" {
@@ -530,21 +543,11 @@ func (s *SupportInboxService) SendWidgetConversationTranscript(ctx context.Conte
 		}
 	}
 
-	// Keep the widget's audience boundary, but retain durable progress metadata
-	// so transcript filtering can exclude historical AI status acknowledgments.
-	messages, err := s.listConversationMessagesWith(ctx, session.WorkspaceID, conversation.ID, false, false, true)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.sendConversationTranscript(ctx, session.WorkspaceID, conversation, recipientEmail, "", widgetVisibleSupportMessages(messages)); err != nil {
-		return nil, err
-	}
-
-	slog.InfoContext(ctx, "widget transcript sent", "workspace_id", session.WorkspaceID, "conversation_id", conversationID, "email", recipientEmail)
+	slog.InfoContext(ctx, "widget transcript sent", "workspace_id", session.WorkspaceID, "conversation_id", conversationID)
 
 	if strings.TrimSpace(derefString(conversation.CustomerEmail)) == "" && strings.TrimSpace(email) != "" {
 		if err := s.conversationRepo.UpdateFields(ctx, conversation.WorkspaceID, conversationID, map[string]any{
-			"customer_email": strings.TrimSpace(email),
+			"customer_email": recipientEmail,
 		}); err != nil {
 			slog.WarnContext(ctx, "persist captured visitor email failed", "error", err, "conversation_id", conversationID)
 		}
@@ -584,9 +587,11 @@ func (s *SupportInboxService) SendSupportConversationTranscript(ctx context.Cont
 	if recipientEmail == "" {
 		return nil, fmt.Errorf("email is required")
 	}
-	if _, err := mail.ParseAddress(recipientEmail); err != nil {
+	recipient, err := mail.ParseAddress(recipientEmail)
+	if err != nil {
 		return nil, fmt.Errorf("invalid email address")
 	}
+	recipientEmail = recipient.Address
 	messages, err := s.ListConversationMessages(ctx, workspaceID, conversation.ID, false)
 	if err != nil {
 		return nil, err
@@ -598,6 +603,10 @@ func (s *SupportInboxService) SendSupportConversationTranscript(ctx context.Cont
 }
 
 func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, workspaceID string, conversation *model.SupportConversation, recipientEmail, sentByName string, messages []model.SupportMessage) error {
+	requestedAt := time.Now().UTC()
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conversation.ID, recipientEmail, nil); err != nil {
+		return err
+	}
 	workspaceName := "Support"
 	if s.workspaceRepo != nil {
 		if workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID); err == nil && workspace != nil && strings.TrimSpace(workspace.Name) != "" {
@@ -626,6 +635,9 @@ func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, wo
 	}
 	subject := supportTranscriptSubject(workspaceName, conversation)
 	client := s.emailFallbackService.emailClient
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conversation.ID, recipientEmail, &requestedAt); err != nil {
+		return err
+	}
 	if len(attachments) == 0 {
 		return client.SendEmail(recipientEmail, subject, htmlBody, textBody)
 	}

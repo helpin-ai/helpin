@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { redirect } from '@tanstack/react-router'
 import type { HelpCenterConfig, Space } from '@/lib/types'
 import { isMultilingualEnabled } from '@/lib/locale'
 import { stripBasepath } from '@/lib/pathUtils'
+import { buildRedirectLocation } from '../../serverRedirects.mjs'
 import { getHelpCenterRequestContext } from '@/lib/requestContext'
 import { queryKeys } from '@/lib/queryKeys'
 import { helpCenterService } from '@/lib/services'
@@ -49,9 +51,25 @@ export async function loadRootRouteData(
       if (response.error || !response.data) {
         throw new Error(response.error || 'Help center unavailable')
       }
-      return response.data
+      // The shell is reused across a locale. A redirect belongs only to
+      // the exact path that produced it, never the next page in that locale.
+      return response.data.redirect_to
+        ? { ...response.data, redirectFrom: normalizedPathname }
+        : response.data
     },
   })
+
+  if (
+    'redirectFrom' in bootstrap &&
+    bootstrap.redirectFrom === normalizedPathname &&
+    bootstrap.redirect_to &&
+    (requestContext.method === 'GET' || requestContext.method === 'HEAD')
+  ) {
+    throw redirect({
+      statusCode: 301,
+      href: buildRedirectLocation(bootstrap.redirect_to, requestContext),
+    })
+  }
 
   const { config, locale: activeLocale, spaces } = bootstrap
   const multilingualEnabled = isMultilingualEnabled(config.enabled_locales)

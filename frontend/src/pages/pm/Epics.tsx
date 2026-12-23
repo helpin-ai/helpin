@@ -66,23 +66,18 @@ import { STATE_TYPE_ICON_CONFIG } from '@/lib/pmConstants';
 import type { AssignableMember, WorkspaceTeam } from '@/lib/types';
 import {
   GROUP_ROW_HEIGHT,
-  HEADER_HEIGHT,
   ROW_HEIGHT,
   TABLE_CELL,
   TABLE_NAME_TEXT,
   TABLE_CONTAINER,
-  TABLE_GROUP_HEADER_REPEAT,
   TABLE_GROUP_ROW,
   TABLE_GROUP_ROW_INNER,
   TABLE_HEADER,
   TABLE_HEADER_CELL,
   TABLE_HEADER_CELL_SORTABLE,
   TABLE_ROW,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_HEADER_LEFT_NAME,
   computeAutoFitColumnWidth,
   dynamicCellStyle,
-  pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle } from '@/lib/tableStyles';
 import {
@@ -100,7 +95,6 @@ const healthConfig: Record<EpicHealth, { label: string; color: string }> = {
 };
 
 const ARCHIVED_STATE_VALUE = '__archived__';
-const GROUP_HEADER_REPEAT_HEIGHT = HEADER_HEIGHT;
 
 const EPIC_COLUMN_ICONS: Record<string, ReactNode> = {
   name: <Layers01Icon />,
@@ -654,7 +648,7 @@ function EpicVirtualTable({
       const item = items[index];
       if (!item) return ROW_HEIGHT;
       if (item.type === 'group') {
-        return GROUP_ROW_HEIGHT + (item.collapsed ? 0 : GROUP_HEADER_REPEAT_HEIGHT);
+        return GROUP_ROW_HEIGHT;
       }
       return ROW_HEIGHT;
     },
@@ -662,13 +656,13 @@ function EpicVirtualTable({
   );
 
   const virtualizer = useVirtualizer({
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => items[index].type + '-' + items[index].key, [items]),
     count: items.length,
     getScrollElement: () => parentRef.current,
     estimateSize,
     overscan: groupBy === 'none' ? 8 : 5,
   });
-
-  const hasGroups = groupBy !== 'none';
 
   const renderColumnHeaderRow = () => (
     <>
@@ -680,17 +674,13 @@ function EpicVirtualTable({
             const isResized = !!columnSizing[header.column.id];
             const canSort = header.column.getCanSort();
             const colId = header.column.id;
-            const isNamePinned = colId === 'name';
-            const pinnedClass = isNamePinned ? TABLE_PINNED_HEADER_LEFT_NAME : '';
-            const pinnedSt = isNamePinned ? pinnedStyle('left', 0) : {};
+
             return (
               <div
                 key={header.id}
-                className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-                style={{
-                  ...dynamicCellStyle(defSize, runtimeSize, isResized, 200),
-                  ...pinnedSt,
-                }}
+                data-column={header.column.id}
+                className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+                style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
               >
                 <TableColumnHeader
                   header={header}
@@ -719,9 +709,16 @@ function EpicVirtualTable({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="flex min-h-full min-w-fit flex-col">
-          {hasGroups ? null : <div className={TABLE_HEADER}>{renderColumnHeaderRow()}</div>}
+      <div
+        ref={tableSurfaceRef}
+        data-table-surface="epics"
+        role="region"
+        aria-label="Epics table"
+        tabIndex={0}
+        className={TABLE_CONTAINER}
+      >
+        <div className="shared-table-sheet flex min-h-full flex-col">
+          <div className={TABLE_HEADER}>{renderColumnHeaderRow()}</div>
 
           <div
             className="flex-1"
@@ -732,17 +729,14 @@ function EpicVirtualTable({
               width: '100%',
             }}
           >
-            <StickyPinnedGroupOverlay parentRef={parentRef} items={items} virtualizer={virtualizer} isPinnedItem={(item) => item.type === 'group'} renderHeader={(item) => (item.type === 'group' ? <MemoEpicGroupRow item={item} onToggle={onToggleGroup} /> : null)} />
+            <StickyPinnedGroupOverlay top="var(--table-header-height, 38px)" parentRef={parentRef} items={items} virtualizer={virtualizer} isPinnedItem={(item) => item.type === 'group'} renderHeader={(item) => (item.type === 'group' ? <MemoEpicGroupRow item={item} onToggle={onToggleGroup} /> : null)} />
             {virtualizer.getVirtualItems().map((virtualRow) => {
               const item = items[virtualRow.index];
               if (!item) return null;
               return (
-                <div key={`${item.type}-${item.key}`} data-index={virtualRow.index} style={virtualRowStyle(virtualRow.start)}>
+                <div key={`${item.type}-${item.key}`} ref={virtualizer.measureElement} data-index={virtualRow.index} style={virtualRowStyle(virtualRow.start)}>
                   {item.type === 'group' ? (
-                    <>
-                      <MemoEpicGroupRow item={item} onToggle={onToggleGroup} />
-                      {item.collapsed ? null : <div className={TABLE_GROUP_HEADER_REPEAT}>{renderColumnHeaderRow()}</div>}
-                    </>
+                    <MemoEpicGroupRow item={item} onToggle={onToggleGroup} />
                   ) : (
                     <MemoEpicDataRow row={item.row} onRowClick={onRowClick} columnSizing={columnSizing} columnSizingVersion={columnSizingVersion} columnVisibility={columnVisibility} columnVisibilityVersion={columnVisibilityVersion} />
                   )}
@@ -766,8 +760,6 @@ function EpicVirtualTable({
                   runtimeSize,
                   isResized,
                   minFlexWidth: 200,
-                  pinnedLeftOffset: colId === 'name' ? 0 : undefined,
-                  isPinnedLeftEdge: colId === 'name',
                   valueType,
                   getValue: (e: EpicWithStats) => {
                     switch (colId) {
@@ -808,7 +800,7 @@ interface EpicGroupRowProps {
 
 const MemoEpicGroupRow = memo(function EpicGroupRow({ item, onToggle }: EpicGroupRowProps) {
   return (
-    <button type="button" className={`${TABLE_GROUP_ROW} w-full text-left`} onClick={() => onToggle(item.key)}>
+    <button type="button" aria-expanded={!item.collapsed} className={`${TABLE_GROUP_ROW} w-full text-left`} onClick={() => onToggle(item.key)}>
       <span className={TABLE_GROUP_ROW_INNER}>
         {item.collapsed ? <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" /> : <ArrowDown01Icon className="h-3.5 w-3.5 text-muted-foreground" />}
         <span className="min-w-0 truncate font-medium">{item.label}</span>
@@ -849,18 +841,13 @@ const MemoEpicDataRow = memo(function EpicDataRow({ row, onRowClick, columnSizin
         .filter((cell) => columnVisibility[cell.column.id] !== false)
         .map((cell) => {
           const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
-          const colId = cell.column.id;
-          const isNamePinned = colId === 'name';
-          const pinnedClass = isNamePinned ? TABLE_PINNED_LEFT_NAME : '';
-          const pinnedSt = isNamePinned ? pinnedStyle('left', 0) : {};
+
           return (
             <div
               key={cell.id}
-              className={`${TABLE_CELL} overflow-hidden ${pinnedClass}`}
-              style={{
-                ...dynamicCellStyle(defSize, runtimeSize, isResized, 200),
-                ...pinnedSt,
-              }}
+              data-column={cell.column.id}
+              className={`${TABLE_CELL} overflow-hidden`}
+              style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
             >
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
             </div>
@@ -1334,7 +1321,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
                 value={info.row.original.epic.color}
                 onChange={canEdit ? (color) => { void updateEpicField(info.row.original.epic.id, { color }); } : undefined}
               />
-              <span className="min-w-0 truncate">{info.getValue()}</span>
+              <span title={info.getValue()} className="min-w-0 truncate">{info.getValue()}</span>
             </div>
             <TableCellCopyAction value={info.getValue()} label="Copy epic name" />
           </>
@@ -1390,7 +1377,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
       columnHelper.accessor((row) => row.stats.total_points, {
         id: 'points',
         header: 'Points',
-        size: 80,
+        size: 96,
         cell: (info) => (
           <span className="text-table text-muted-foreground">
             {info.row.original.stats.done_points}/{info.row.original.stats.total_points}
@@ -1441,7 +1428,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
       columnHelper.accessor((row) => row.epic.deadline ?? '', {
         id: 'target_date',
         header: 'Target date',
-        size: 110,
+        size: 124,
         cell: (info) =>
           canEdit ? (
             <InlineEpicDateControl epicId={info.row.original.epic.id} value={info.row.original.epic.deadline} emptyLabel="No date" patchKey="deadline" onUpdate={updateEpicField} className="text-table" />

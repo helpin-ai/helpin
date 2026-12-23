@@ -1,10 +1,9 @@
 import type { ComponentProps, ElementType, ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { DialogContent } from "@/components/ui/dialog";
+import { OverlayCloseButton } from "@/components/ui/overlay-close-button";
+import { DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
-import { Cancel01Icon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 export function CreateEntityDialogContent({
@@ -44,37 +43,34 @@ export function CreateEntityModalFrame({
 
 export function CreateEntityModalHeader({
   title,
+  editing = false,
   onClose,
   children,
 }: {
   title: ReactNode;
+  editing?: boolean;
   onClose: () => void;
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-border/60 px-5 py-[15px]">
+    <DialogHeader className="flex-row items-center justify-between px-5">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="text-[17px] font-semibold tracking-[-0.01em]">
+        <DialogTitle
+          creation={!editing}
+          className={editing ? "text-[17px] font-semibold leading-[18px] tracking-[-0.01em]" : undefined}
+        >
           {title}
-        </span>
+        </DialogTitle>
         {children}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 shrink-0 rounded-md text-muted-foreground"
-        onClick={onClose}
-      >
-        <Cancel01Icon className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </Button>
-    </div>
+      <OverlayCloseButton onClick={onClose} />
+    </DialogHeader>
   );
 }
 
 export function CreateEntityModalBody({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
+    <div data-form-body="scroll" className="grid flex-1 grid-cols-1 max-md:auto-rows-max md:grid-cols-[minmax(0,1fr)_300px] md:overflow-hidden">
       {children}
     </div>
   );
@@ -196,10 +192,8 @@ export function CreateEntityModalFooter({
 }) {
   return (
     <div
-      className={cn(
-        "flex flex-wrap items-center justify-end gap-3 border-t border-border/60 px-5 py-3.5",
-        className,
-      )}
+      data-form-footer=""
+      className={cn("flex flex-wrap items-center justify-end gap-3 px-5", className)}
     >
       {children}
     </div>

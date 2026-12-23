@@ -220,6 +220,11 @@ export function SlackChannels({
             </Button>
           )}
         </header>
+        {data?.configured && (
+          <p className="mt-2 text-xs text-quiet-text-secondary">
+            {data.connected ? 'Reauthorizing' : 'Connecting'} also asks Slack to post your synced task replies as you. Each teammate approves their own account.
+          </p>
+        )}
         {data?.connected && (
           <div className="mt-3 border-t">
             <label className="flex items-center justify-between gap-3 border-b py-3 text-sm">
@@ -402,7 +407,7 @@ function RouteDialog({
     >
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle creation={!readOnly && !initial.channel_id}>
             {readOnly ? 'View channel rule' : initial.channel_id ? 'Edit channel rule' : 'Add channel rule'}
           </DialogTitle>
         </DialogHeader>

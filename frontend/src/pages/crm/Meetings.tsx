@@ -166,13 +166,7 @@ export function MeetingsPage() {
 
         <QuietPageViewport className="min-h-0 flex-1">
         <div className="mb-6 flex items-center justify-between gap-4 border-b border-quiet-divider-strong pb-4">
-          <QuietSearchInput
-            containerClassName="w-full max-w-sm"
-            aria-label="Search meetings"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search meetings"
-          />
+          <QuietSearchInput toolbar placeholder="Search meetings" value={search} onValueChange={setSearch} />
         </div>
 
         {captureUnavailable ? (

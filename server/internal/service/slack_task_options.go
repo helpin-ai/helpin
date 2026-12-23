@@ -37,7 +37,9 @@ func (s *SlackService) taskOptions(ctx context.Context, workspace, team string) 
 		}
 	}
 	if workflow != nil {
-		add("state", "Status", slackPickOptions(workflow.States, func(v model.PMWorkflowState) (string, string) { return v.ID, v.Name }), derefString(workflow.Workflow.DefaultStateID), false)
+		add("state", "Status", slackPickOptions(workflow.States, func(v model.PMWorkflowState) (string, string) {
+			return v.ID, slackStateIcon(derefString(v.Color), v.StateType) + " " + v.Name
+		}), derefString(workflow.Workflow.DefaultStateID), false)
 	}
 	members, err := s.tasks.workspaceRepo.ListAssignableMembers(ctx, workspace)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -162,7 +163,7 @@ func (s *DockChatService) ListChats(ctx context.Context, workspaceID, userID str
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hydrateActiveRunStatuses(ctx, workspaceID, chats); err != nil {
+	if err := s.hydrateDockRoster(ctx, workspaceID, userID, chats); err != nil {
 		return nil, err
 	}
 	response := &model.DockChatListResponse{Chats: chats}
@@ -350,7 +351,7 @@ func (s *DockChatService) updateChatLocked(ctx context.Context, workspaceID, use
 		return updated, err
 	}
 	chats := []model.DockChat{*updated}
-	if err := s.hydrateActiveRunStatuses(ctx, workspaceID, chats); err != nil {
+	if err := s.hydrateDockRoster(ctx, workspaceID, userID, chats); err != nil {
 		return nil, err
 	}
 	return &chats[0], nil
@@ -363,7 +364,17 @@ func (s *DockChatService) GetChat(ctx context.Context, workspaceID, userID, chat
 		return nil, err
 	}
 
-	return s.chatDetail(ctx, chat)
+	detail, err := s.chatDetail(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+	// Direct links may open a chat outside the currently loaded roster.
+	chats := []model.DockChat{detail.Chat}
+	if err := s.hydrateDockResults(ctx, workspaceID, userID, chats); err != nil {
+		return nil, err
+	}
+	detail.Chat = chats[0]
+	return detail, nil
 }
 
 // ActiveRunForChat resolves the chat's current backing run after a visibility
@@ -607,6 +618,23 @@ func (s *DockChatService) ListMessages(ctx context.Context, workspaceID, userID,
 	if err != nil {
 		return nil, err
 	}
+	// A startup failure can leave no assistant message. Anchor the marker
+	// to the next launch so it survives pagination without adding a fake turn.
+	var launches []string
+	for _, message := range messages {
+		if message.Role == "user" && message.MessageType == "prompt" && message.DockChatSequence != nil && *message.DockChatSequence > 1 {
+			launches = append(launches, message.RunID)
+		}
+	}
+	if len(launches) > 0 {
+		successors, err := s.chatRepo.FailedPredecessors(ctx, workspaceID, chat.ID, launches)
+		if err != nil {
+			return nil, err
+		}
+		for i, message := range messages {
+			messages[i].PreviousRunFailed = message.Role == "user" && message.MessageType == "prompt" && slices.Contains(successors, message.RunID)
+		}
+	}
 	return &model.DockChatMessageListResponse{Messages: compactDockChatMessagePage(messages), NextBefore: nextBefore}, nil
 }
 
@@ -685,8 +713,8 @@ func (s *DockChatService) chatDetail(ctx context.Context, chat *model.DockChat) 
 			return nil, fmt.Errorf("get chat run: %w", err)
 		}
 		if run != nil {
-			model.NormalizeAgentRunPauseState(run)
-			detail.Chat.ActiveRunStatus = run.Status
+			run.Status, run.PauseReason = dockRunState(*run)
+			detail.Chat.ActiveRunStatus, detail.Chat.ActiveRunPauseReason = run.Status, run.PauseReason
 			if chat.SlackThread && run.Status == model.AgentRunStatusFailed {
 				detail.SlackFailureReason = slackFailureReason(errors.New(derefString(run.ErrorMessage)), "If you requested a change, check the record in Helpin before retrying.")
 			}
@@ -762,14 +790,16 @@ func (s *DockChatService) hydrateActiveRunStatuses(ctx context.Context, workspac
 	if err != nil {
 		return fmt.Errorf("list dock chat run statuses: %w", err)
 	}
-	statusByID := make(map[string]string, len(runs))
+	byID := make(map[string]*model.AgentRun, len(runs))
 	for i := range runs {
-		model.NormalizeAgentRunPauseState(&runs[i])
-		statusByID[runs[i].ID] = runs[i].Status
+		byID[runs[i].ID] = &runs[i]
 	}
 	for i := range chats {
 		if chats[i].ActiveRunID != nil {
-			chats[i].ActiveRunStatus = statusByID[strings.TrimSpace(*chats[i].ActiveRunID)]
+			run := byID[strings.TrimSpace(*chats[i].ActiveRunID)]
+			if run != nil {
+				chats[i].ActiveRunStatus, chats[i].ActiveRunPauseReason = dockRunState(*run)
+			}
 		}
 	}
 	return nil

@@ -4150,7 +4150,7 @@ func (s *AgentService) ListDockRunsForActor(
 		response.NextCursor = &next
 	}
 	runs = append(runs, settled...)
-	summaries, err := s.summarizeDockRuns(ctx, workspaceID, runs)
+	summaries, err := s.summarizeDockRuns(ctx, workspaceID, actorID, runs)
 	if err != nil {
 		return nil, err
 	}
@@ -4158,7 +4158,7 @@ func (s *AgentService) ListDockRunsForActor(
 	return summaries, nil
 }
 
-func (s *AgentService) summarizeDockRuns(ctx context.Context, workspaceID string, runs []model.AgentRun) (*model.DockRunListResponse, error) {
+func (s *AgentService) summarizeDockRuns(ctx context.Context, workspaceID, actorID string, runs []model.AgentRun) (*model.DockRunListResponse, error) {
 	response := &model.DockRunListResponse{}
 	normalized := s.normalizeDockRunCollection(s.reconcileStuckRuns(ctx, runs))
 	s.enrichRunTargets(ctx, workspaceID, normalized)
@@ -4181,6 +4181,16 @@ func (s *AgentService) summarizeDockRuns(ctx context.Context, workspaceID string
 		agentsByID[agent.ID] = agent
 	}
 
+	var settledIDs []string
+	for i := range normalized {
+		if standaloneResult(&normalized[i]) != nil {
+			settledIDs = append(settledIDs, normalized[i].ID)
+		}
+	}
+	reads, start, err := s.runRepo.DockReadCursors(ctx, workspaceID, actorID, settledIDs)
+	if err != nil {
+		return nil, err
+	}
 	response.Runs = make([]model.DockRunSummary, 0, len(normalized))
 	for _, run := range normalized {
 		agent := agentsByID[run.AgentID]
@@ -4196,8 +4206,13 @@ func (s *AgentService) summarizeDockRuns(ctx context.Context, workspaceID string
 		if attentionKind != "" {
 			response.AttentionCount++
 		}
+		result := standaloneResult(&run)
+		if result != nil {
+			result.Unseen = result.At.After(start) && result.At.After(reads[run.ID].Through)
+		}
 		response.Runs = append(response.Runs, model.DockRunSummary{
-			Run: run,
+			Result: result,
+			Run:    run,
 			Agent: model.DockAgentIdentity{
 				ID:        agentID,
 				Name:      agentName,
@@ -4211,15 +4226,25 @@ func (s *AgentService) summarizeDockRuns(ctx context.Context, workspaceID string
 	return response, nil
 }
 
+func isPassiveDockPause(run model.AgentRun) bool {
+	return run.Status == model.AgentRunStatusPaused &&
+		(run.PauseReason == "" || run.PauseReason == model.AgentRunPauseReasonNone) &&
+		run.ApprovalState != "pending" && !isDockAttentionStage(run.ExecutionStage)
+}
+
+func dockRunState(run model.AgentRun) (string, string) {
+	if isPassiveDockPause(run) {
+		return run.Status, model.AgentRunPauseReasonNone
+	}
+	return model.NormalizeAgentRunStatus(run.Status, run.PauseReason, run.ApprovalState, run.ExecutionStage)
+}
+
 func (s *AgentService) normalizeDockRunCollection(runs []model.AgentRun) []model.AgentRun {
 	// The general run projection treats an unspecified pause as a request for
 	// input. In the dock, only an explicit request should raise attention.
 	passivePauses := make(map[string]struct{})
 	for _, run := range runs {
-		if run.Status == model.AgentRunStatusPaused &&
-			(run.PauseReason == "" || run.PauseReason == model.AgentRunPauseReasonNone) &&
-			run.ApprovalState != "pending" &&
-			!isDockAttentionStage(run.ExecutionStage) {
+		if isPassiveDockPause(run) {
 			passivePauses[run.ID] = struct{}{}
 		}
 	}
@@ -4244,7 +4269,7 @@ func (s *AgentService) GetDockRunForActor(ctx context.Context, workspaceID, acto
 	if run == nil || run.TriggeredByUserID == nil || strings.TrimSpace(*run.TriggeredByUserID) != strings.TrimSpace(actorID) || run.DockChatID != nil {
 		return nil, ErrDockRunNotFound
 	}
-	model.NormalizeAgentRunPauseState(run)
+	run.Status, run.PauseReason = dockRunState(*run)
 	return run, nil
 }
 

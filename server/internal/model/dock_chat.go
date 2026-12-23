@@ -39,11 +39,13 @@ type DockChat struct {
 	NextMessageSequence   int64               `json:"-" gorm:"->;not null;default:0"`
 	// ActiveRunStatus is a read-only projection used by chat roster surfaces.
 	// It is hydrated from ActiveRunID and is not stored on the chat row.
-	ActiveRunStatus string     `json:"active_run_status,omitempty" gorm:"-"`
-	LastMessageAt   *time.Time `json:"last_message_at,omitempty"`
-	ArchivedAt      *time.Time `json:"archived_at,omitempty"`
-	CreatedAt       time.Time  `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt       time.Time  `json:"updated_at" gorm:"autoUpdateTime"`
+	ActiveRunStatus      string      `json:"active_run_status,omitempty" gorm:"-"`
+	ActiveRunPauseReason string      `json:"active_run_pause_reason,omitempty" gorm:"-"`
+	Result               *DockResult `json:"result,omitempty" gorm:"-"`
+	LastMessageAt        *time.Time  `json:"last_message_at,omitempty"`
+	ArchivedAt           *time.Time  `json:"archived_at,omitempty"`
+	CreatedAt            time.Time   `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt            time.Time   `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 // TableName returns the dock chats table name.

@@ -1,7 +1,7 @@
 import type { AgentRunStatus, AgentRunPauseReason } from '@/lib/pmTypes';
 import type { DockChat, DockRunSummary } from '@/lib/dockTypes';
 
-export type DockRunGroup = 'needs_you' | 'running' | 'recent';
+type DockRunGroup = 'needs_you' | 'running' | 'recent';
 export type DockRunTone = 'attention' | 'running' | 'paused' | 'failed' | 'done' | 'cancelled' | 'queued';
 
 export interface DockRunPresentation {
@@ -13,19 +13,27 @@ export interface DockRunPresentation {
   chipForeground: string;
 }
 
+export function dockAttentionKind(
+  status: AgentRunStatus,
+  pauseReason: AgentRunPauseReason,
+  attentionKind?: DockRunSummary['attention_kind'],
+): DockRunSummary['attention_kind'] {
+  if (status !== 'paused') return undefined;
+  if (attentionKind === 'approval' || pauseReason === 'human_approval') return 'approval';
+  if (attentionKind === 'authentication' || pauseReason === 'authentication') return 'authentication';
+  if (attentionKind === 'input' || pauseReason === 'human_input') return 'input';
+  return undefined;
+}
+
 export function presentDockRun(
   status: AgentRunStatus,
   pauseReason: AgentRunPauseReason,
   attentionKind?: DockRunSummary['attention_kind'],
 ): DockRunPresentation {
-  if (status === 'paused' && (attentionKind === 'approval' || pauseReason === 'human_approval')) {
-    return attentionPresentation('Approve');
-  }
-  if (status === 'paused' && (attentionKind === 'authentication' || pauseReason === 'authentication')) {
-    return attentionPresentation('Sign in');
-  }
-  if (status === 'paused' && (attentionKind === 'input' || pauseReason === 'human_input')) {
-    return attentionPresentation('Needs you');
+  switch (dockAttentionKind(status, pauseReason, attentionKind)) {
+    case 'approval': return attentionPresentation('Approve');
+    case 'authentication': return attentionPresentation('Sign in');
+    case 'input': return attentionPresentation('Needs you');
   }
   switch (status) {
     case 'queued':

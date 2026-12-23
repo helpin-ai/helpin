@@ -20,20 +20,33 @@ The embeddable chat widget (`packages/widget-core`) is not held to this referenc
 
 Structure comes primarily from hairlines, whitespace, and type weight. Avoid decorative boxes, bordered inputs, rounded field outlines, cards, pills, tinted status chips, filled section wells, and decorative shadows outside the functional patterns below. Default to a 1px divider and a clear section label; preserve containers that communicate a meaningful settings group.
 
-Functional exceptions include the centralized search field, editable applied-filter pills, and bordered settings sections described below. The Objectives index intentionally retains its established card grid. Preserve their shared components rather than restyling them as plain text.
+Use as few borders as possible. Avoid nesting decorative containers. Preserve functional boundaries on shared search fields, editable applied filters, settings groups, and conversation composers. Keep the [bordered dates on task and deal cards](../../../../frontend/src/components/design-system/board-card.tsx) and the Objectives card grid.
 
 The only sanctioned elevation is an existing product overlay such as a Sheet, Dialog, Popover, command surface, or menu. Preserve its established behavior and use the quietest compatible chrome.
 
 ## Voice
 
-The interface reads like a well-set working document, not a form. Use one or two dark buttons per screen at most; everything else is a text, icon, or underline action with a clear hover and focus state. Every number, count, status, badge, and icon must help the user scan, decide, or act.
+The interface should read like a well-set working document. Give each view one focal point, such as the conversation, document, or list the user is working on. Use spacing and type to make it stand out.
+
+Every number, status, badge, and icon must help people scan, decide, or act. Remove unnecessary counts, timestamps, KPI tiles, and share bars. Preserve operational metrics, progress indicators, and sources that explain derived information.
 
 ## Content and progressive disclosure
 
+- Use plain, literal words customers understand. Use one term for each concept across the product. Avoid internal names, implementation jargon, slogans, cute headings, and rhetorical contrasts.
+- Name the exact action on buttons, including the accessible name of an icon-only action. Prefer “Create task” over “Submit”.
+- Use sentence case. Skip decorative eyebrows, all caps, and zero-padded step numbers. Keep the shared eyebrow and tone styles defined under [Type](#type) where the component calls for them.
+- Separate facts with spacing or the structural dividers in `QuietMetaLine`. Never join labels with literal separator characters such as `·` or `|`.
 - Show only what helps the current task or decision. State each fact once in its most useful location. Repeat it only when needed for a separate decision, confirmation, or context that is no longer visible.
-- Do not restate a page title in its subtitle, a section title in its description, or a control label in helper text. Omit descriptions that add no meaning. Do not move redundant text into a tooltip; remove it.
+- Give each field one associated label. Omit routine sublabels and descriptions that repeat a page or section title. Delete redundant copy before considering a tooltip.
+- Explain validation errors in plain language. Include an error code only when it helps the user resolve the problem.
 - Put secondary explanations, examples, and implementation details that users actually need in a concise tooltip beside the relevant control. Use the shared tooltip primitives with a focusable, accessibly named trigger; provide tap access on touch devices. Do not rely on hover alone or a disabled button receiving focus.
 - Keep essential labels, selected values, scope, validation errors, required instructions, and consequential warnings visible. A user must be able to complete the task and understand its effects without discovering a tooltip. Tooltips supplement accessible labels; they do not replace them.
+
+## Color and icons
+
+- Use color to communicate meaning, such as state, focus, identity, or urgency. Avoid glows, gradients, decorative icons, and decorative pulsing dots. Preserve established live indicators for recording, syncing, and agent activity.
+- Choose an icon that describes the action. Do not introduce sparkle icons (`IconSparkles` or `SparklesIcon`). Preserve the existing AI rewrite controls across composers.
+- Prefer recognizable logos for brands, dependencies, and integrations. Provide an accessible name and keep the name visible when the logo alone could be ambiguous.
 
 ## Light palette
 
@@ -104,15 +117,18 @@ Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Readi
 - Use `text-article` for Docs article paragraphs in the editor and shared read-only view. At the 16px root scale it gives 15px (`0.9375rem`) type on a 24px (`1.5rem`) line.
 - Both reading styles set only size and line height. Each surface owns paragraph spacing, measure, color, and emphasis.
 - UI label & primary table name column (`TABLE_NAME_TEXT`): use Helpin's `text-sm` token (`13px` / `0.8125rem` at the 16px root scale); compact controls & toolbars: `text-ui` (`13px` / `0.8125rem`); table headers, group rows & secondary columns: `text-table` (`12px` / `0.75rem`); secondary copy: `12.5px`; meta/badges: `text-xs` (`12px` / `0.75rem`). Do not use `text-[13px]` for the UI-label role.
-- Dropdown content: explicit `13px` (`0.8125rem`) through the centralized `--text-dropdown` token and content wrapper.
+- Dropdown and menu options use the body font family. Keep dropdown content at `13px` (`0.8125rem`) through the centralized `--text-dropdown` token and content wrapper.
+- Reserve monospace for literal code, commands, IDs, and established technical details and keyboard hints. Keep the shared button and badge typography.
 - Eyebrow: `12px / 600`, `.06em`, uppercase, muted.
 - Tone label: `11.5px / 600`, `.03em`, uppercase, meaning-colored word—not a pill.
 
 ## Lines, spacing, and radius
 
+- Keep related elements close and leave larger gaps between groups. Place each control beside what it changes. Align edges and baselines, and give equivalent sibling controls the same size.
+- Reserve space for loading, hover, and selected states so surrounding content stays still. Avoid weight changes on selection outside the established active tab and sidebar styles.
 - Use 1px hairlines everywhere.
 - Use 2px only for visible focus rules, active tab underlines, and progress bars.
-- Use 3px only for an absolute left row state marker.
+- Use 3px only for an absolute left row state marker. Never use a colored left border as a decorative accent.
 - Spacing steps: 2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 32, and 44px.
 - Radius: 6px icon actions, 7–8px dark actions, 12px genuine chat bubbles, 14px elevated overlay surfaces, 50% avatars, 10px company marks.
 
@@ -120,7 +136,9 @@ Use Helpin's centralized `font-sans` stack (`Plus Jakarta Sans Variable`). Readi
 
 Use Helpin's existing authenticated route shell and responsive overflow behavior. The fixed backdrop/page-card prototype shell is not a production layout rule.
 
-- Route pages use the centralized Quiet viewport and page header. Collection pages such as Tasks, Epics, and Objectives pin the shell header and full-width search/filter rows outside the results scroller, with dividers between the rows.
+- Aim to show the main task and its primary controls above the fold on a typical 14-inch laptop. Check narrow widths too. Keep all content reachable when the viewport shrinks.
+- Use the shared container for the view. Use its available width before wrapping or truncating text. Avoid extra page-local width caps and preserve the specified reading widths, rails, and bounded titles.
+- Standard routes use the centralized Quiet viewport and page header. On [collection pages](helpin-components.md#show-applied-list-filters) such as Tasks, Epics, and Objectives, keep the shell header and full-width search/filter rows outside the results scroller and any centered container, with dividers between rows.
 - Detail sheets/pages use the centralized detail layout, tabs, and rail.
 - CRM detail tabs inherit the detail page surface. Full-height Tasks, Emails, and Meetings views must remain transparent rather than painting an opaque `bg-background`; bounded embedded task views may retain their own surface.
 - Specialized editors and dense workflow toolbars may keep their own header composition, but must use the centralized workspace-sidebar safe inset so the collapsed navigation opener never covers controls.
@@ -148,9 +166,10 @@ Applied list filters follow the shared Tasks/Epics pattern: a row below the tool
 
 ### Actions
 
+- Default to one filled primary button per view. A second is reserved for distinct, independently important tasks. Use text, icon, or underline actions for the rest, with clear hover and focus states.
 - Icon action: 15px centralized icon, 6px radius, 6px padding, tertiary ink, warm hover/focus background.
 - Text action: icon plus 12.5–13px label, no border or filled background.
-- Dark action: use Helpin's centralized `Button` at `size="sm"` and inherit its standard compact geometry (`h-8`, `px-3`, `text-sm`, `rounded-4xl`). Quiet styling controls the warm dark color and the one-to-two-primary-actions limit; it does not override button size, spacing, or curvature.
+- Use the centralized `Button` at `size="sm"` for dark actions. Keep its standard geometry (`h-8`, `px-3`, `text-sm`, `rounded-4xl`) and apply the Quiet action color.
 - Detail-header action: use the centralized responsive action. Below `sm`, it is a 32px round icon control with an accessible label; from `sm` upward it returns to the appropriate text or dark-action presentation.
 - Underline control: borderless with a 1px field underline that darkens on hover and becomes 2px on focus.
 - Search control: use centralized `QuietSearchInput`, which retains the Skill Catalog's compact bordered field and leading icon. Search is not an underline control.
@@ -185,13 +204,17 @@ Human-authored conversation composers are the deliberate editor exception. Suppo
 
 Use a single 1px vertical line and 7px dots for step timelines. Every step starts with its outcome or finding; machinery is demoted behind disclosure in 11.5px monospace. For table-like activity, use hairline headers and stacked rows rather than cards.
 
+### Charts
+
+Use straight segments and square markers for line charts. Always show isolated points, including a single observation or a value between gaps in the series.
+
 ### Provenance
 
 Anything derived—AI summaries, enrichment, signals, or synchronized content—must say what it is based on. Use a `Based on` source list, a 5px positive dot plus `View source`, or source and drill-in link in the row meta line. Do not wrap provenance in a green-tinted container.
 
 ### Empty states
 
-Empty states are left-aligned working states: a 14px/500 title, one 13px/1.6 explanation, then a useful progress rule or hairline list of what the feature watches for. End with an underline action that fixes the real blocker and plain-text status. Do not use centered illustrations, apologies, or decorative icon wells.
+Hide sections that do not apply. If an empty result matters, show a left-aligned 14px/500 title, one 13px/1.6 explanation, and any useful progress rule or hairline list of what the feature watches for. Offer an add action only when the user can supply the missing data. For other blockers, show an available remedy such as “Clear filters” or “Connect inbox” as an underline action. Use plain status text when the user can only monitor or lacks permission. Avoid centered illustrations, apologies, and decorative icon wells.
 
 ### Chat
 

@@ -14,6 +14,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { workspacesService } from '@/lib/services/workspacesService'
 import { useAuthStore } from '@/stores/authStore'
+import { SessionRetry } from '@/components/auth/SessionRetry'
 import type { User } from '@/lib/types'
 import { DesktopNavigationGuard } from '@desktop/components/DesktopNavigationGuard'
 import { DesktopTitleBar } from '@desktop/components/DesktopTitleBar'
@@ -325,6 +326,7 @@ function TauriThemeListener() {
 }
 
 function RootComponent() {
+  const needsRetry = useAuthStore((state) => state.serverUnreachable && !state.user)
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <TooltipProvider>
@@ -332,7 +334,7 @@ function RootComponent() {
           <TauriThemeListener />
           <DesktopNavigationGuard />
           <DesktopTitleBar />
-          <Outlet />
+          {needsRetry ? <SessionRetry /> : <Outlet />}
         </ConfirmProvider>
       </TooltipProvider>
     </ThemeProvider>

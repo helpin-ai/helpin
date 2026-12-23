@@ -36,6 +36,7 @@ import {
   HelpCircleIcon,
 } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
+import { FormPrimaryAction, FormSecondaryAction } from "@/components/design-system/form-actions";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { TiptapEditor } from "@/components/ui/tiptap-editor";
@@ -1151,7 +1152,6 @@ export function CreateTaskModal({
           retry: () => setDraftRetry(n => n + 1),
           cancel: () => { void handleOpenChange(false); },
         }) : <>
-        <DialogTitle className="sr-only">{isTemplateMode ? 'Task template' : 'Create task'}</DialogTitle>
         {stackedOverDrawer ? (
           <div
             aria-hidden="true"
@@ -1162,6 +1162,7 @@ export function CreateTaskModal({
           {/* Header */}
           <CreateEntityModalHeader
             title={isTemplateMode ? (editingTemplate ? 'Edit template' : 'Create template') : 'Create task'}
+            editing={isTemplateMode && !!editingTemplate}
             onClose={() => handleOpenChange(false)}
           >
               {!isTemplateMode && (
@@ -1965,23 +1966,18 @@ export function CreateTaskModal({
             )}
 
             {!isTemplateMode && !supportSource && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => submit(true)}
-                disabled={!canSubmit || submitting}
-              >
-                Save & create another
-              </Button>
+              <FormSecondaryAction onClick={() => submit(true)} disabled={!canSubmit || submitting}>
+                Create &amp; start another
+              </FormSecondaryAction>
             )}
-            <Button
-              type="button"
+            <FormPrimaryAction
               onClick={() => submit(false)}
-              disabled={!canSubmit || submitting}
+              disabled={!canSubmit}
+              pending={submitting}
+              pendingLabel={isTemplateMode ? 'Saving…' : 'Creating…'}
             >
-              {submitting ? <Loading01Icon className="h-4 w-4 animate-spin" /> : null}
-              {submitting ? "Saving..." : assignedAgentId && !isTemplateMode ? "Save & run agent" : "Save"}
-            </Button>
+              {isTemplateMode ? 'Save' : assignedAgentId ? 'Save & run agent' : 'Create task'}
+            </FormPrimaryAction>
           </CreateEntityModalFooter>
         </CreateEntityModalFrame>
         </>}

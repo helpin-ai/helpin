@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -32,13 +32,26 @@ func (f *scriptedDocsTranslationHandlerLLM) ChatCompletion(_ context.Context, _ 
 func setupDocsHelpcenterTranslationHandlerTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	dbName := fmt.Sprintf("file:docs-helpcenter-handler-i18n-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	dbName := "file:docs-helpcenter-handler-i18n-" + uuid.NewString() + "?mode=memory&cache=shared"
 	db, err := gorm.Open(sqlite.Open(dbName), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)
 	}
 
 	stmts := []string{
+		`CREATE TABLE docs_redirects (
+			id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+			workspace_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			source_path TEXT NOT NULL,
+			target_path TEXT,
+			target_article_slug TEXT,
+			target_collection_slug TEXT,
+			source_system TEXT,
+			source_object_type TEXT,
+			source_object_id TEXT,
+			created_at DATETIME
+		)`,
 		`CREATE TABLE docs_spaces (
 			helpcenter_audience TEXT NOT NULL DEFAULT 'public',
 			id TEXT PRIMARY KEY,

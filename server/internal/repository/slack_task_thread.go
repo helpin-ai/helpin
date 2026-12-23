@@ -12,6 +12,46 @@ import (
 
 var ErrSlackThreadChanged = errors.New("the Slack discussion changed")
 
+// SlackTaskSummary limits the worker to fields shared by a two-way thread.
+// The previous label is only available within the same workflow.
+type SlackTaskSummary struct {
+	ID, Slug, WorkspaceKey, Name                             string
+	DisplayID                                                int
+	StateID, StateName, StateType, StateColor, PreviousState string
+	Priority, Severity, TaskType, Deadline                   string
+	Blocked                                                  bool
+}
+
+// TaskSummary reads the current card and the previous state in one workspace-scoped query.
+func (r *SlackRepository) TaskSummary(ctx context.Context, workspace, task, previous string) (SlackTaskSummary, error) {
+	var row SlackTaskSummary
+	err := r.db.WithContext(ctx).Table("pm_tasks t").Select(`t.id, t.display_id, t.name, w.workspace_key, w.slug,
+ s.id AS state_id, s.name AS state_name, s.state_type, s.color AS state_color, prev.name AS previous_state,
+ t.priority, t.severity, t.task_type, t.blocked, to_char(t.deadline, 'YYYY-MM-DD') AS deadline`).
+		Joins("JOIN workspaces w ON w.id=t.workspace_id").
+		Joins("LEFT JOIN pm_workflow_states s ON s.id=t.workflow_state_id AND s.workflow_id=t.workflow_id").
+		Joins("LEFT JOIN pm_workflow_states prev ON prev.workflow_id=t.workflow_id AND prev.id=NULLIF(?, '')::uuid", previous).
+		Where("t.id=? AND t.workspace_id=?", task, workspace).Scan(&row).Error
+	return row, err
+}
+
+// TaskAuthor resolves the Helpin user on this installation, without using
+// email as a public display name or crossing workspace boundaries.
+func (r *SlackRepository) TaskAuthor(ctx context.Context, account, workspace, user string) (name, slackID string, err error) {
+	var row struct{ DisplayName, FullName, SlackUser string }
+	err = r.db.WithContext(ctx).Table("workspace_members m").
+		Select("m.display_name, u.full_name, sm.slack_user").
+		Joins("JOIN users u ON u.id=m.user_id").
+		Joins("LEFT JOIN slack_members sm ON sm.account_id=? AND sm.user_id=m.user_id", account).
+		Where("m.workspace_id=? AND m.user_id=? AND m.status='active'", workspace, user).Scan(&row).Error
+	for _, value := range []string{row.DisplayName, row.FullName} {
+		if value = strings.TrimSpace(value); value != "" && !strings.Contains(value, "@") {
+			return value, row.SlackUser, err
+		}
+	}
+	return "", row.SlackUser, err
+}
+
 func (r *SlackRepository) TaskThreads(ctx context.Context, account, task string) ([]model.SlackTaskThread, error) {
 	rows := make([]model.SlackTaskThread, 0)
 	err := r.db.WithContext(ctx).Table("slack_task_threads l").Select(`l.link_id,l.channel_id,l.thread_ts,

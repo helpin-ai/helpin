@@ -47,12 +47,13 @@ export function activityTargetIsClickable(targetType: string) {
 }
 
 export function formatAttentionWaitDuration(startIso?: string, endIso?: string) {
-  if (!startIso) return '0m';
+  if (!startIso) return '—';
   const start = new Date(startIso).getTime();
   const end = endIso ? new Date(endIso).getTime() : Date.now();
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return '0m';
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '—';
 
-  const totalMins = Math.max(0, Math.round((end - start) / 60000));
+  const totalMins = Math.max(0, Math.floor((end - start) / 60000));
+  if (totalMins === 0) return '<1m';
   const days = Math.floor(totalMins / 1440);
   const hours = Math.floor((totalMins % 1440) / 60);
   const mins = totalMins % 60;
@@ -139,6 +140,29 @@ export const activityTriggerNames: Record<string, string> = {
   manual: 'Manual',
 };
 
+// Keep runtime state for drill-down and filtering. Only explicit outcomes may
+// override a finished support session or an idle chat in the timeline.
+export function activityOutcome(item: AutomationTriggerExecutionListItem, status: string) {
+  if (item.run_status === 'paused' && item.pause_reason === 'manual') return 'manual_pause';
+  if (status === 'awaiting_reply' && item.outcome === 'blocked') return 'blocked';
+  if (item.target_type === 'support_conversation' &&
+      ['cancelled', 'completed', 'awaiting_reply'].includes(status)) {
+    if (item.outcome === 'handed_off' || item.outcome === 'reply_sent') return item.outcome;
+    if (item.results?.some(result => result.entity_type === 'support_conversation' &&
+      result.action === 'Replied in' && result.entity_id === item.target_id)) return 'reply_sent';
+  }
+  return status;
+}
+
+export function activityAction(item: AutomationTriggerExecutionListItem, status: string) {
+  switch (status) {
+    case 'manual_pause': return item.manual_resume ? 'Resume' : 'Review';
+    case 'awaiting_approval': return 'Review';
+    case 'awaiting_auth': return 'Sign in';
+    case 'awaiting_input': return item.last_step === 'request_user_input' ? 'Respond' : 'Review';
+  }
+}
+
 export function describeActivity(item: AutomationTriggerExecutionListItem) {
   const targetType = normalizeActivityTargetType(item.target_type);
   const target = {
@@ -160,7 +184,9 @@ export function describeActivity(item: AutomationTriggerExecutionListItem) {
     'Manual';
   let title = item.activity_title;
   let context = [target.key, target.title].filter(Boolean).join(' · ') || (targetType ? target.typeLabel : '');
-  if (target.targetType === 'support_conversation') {
+  if (item.trigger_type === 'support_chat' && target.title) {
+    title = target.title;
+  } else if (target.targetType === 'support_conversation') {
     title ||=
       item.trigger_type === 'support_inactivity_follow_up'
         ? 'Check whether to follow up'
@@ -169,7 +195,7 @@ export function describeActivity(item: AutomationTriggerExecutionListItem) {
     title ||= 'Help center question';
     context = 'Help center';
   } else if (item.trigger_type === 'dock_chat') {
-    title ||= 'Ask Agent chat';
+    title = item.chat_title || title || 'Ask Agent chat';
   } else if (flow) {
     title ||= flow;
     if (item.pull_request_number)

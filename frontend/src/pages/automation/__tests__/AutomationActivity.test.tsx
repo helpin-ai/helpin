@@ -4,8 +4,10 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AutomationActivityPage } from '../AutomationActivity';
-import { AutomationActivityTable, defaultActivityColumns } from '../AutomationActivityTable';
+import { AutomationActivityTable } from '../AutomationActivityTable';
+import { defaultActivityColumns } from '../useActivityColumns';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { automationService } from '@/lib/services/automationService';
 import type { AutomationTriggerExecutionListItem } from '@/lib/types';
 
 vi.mock('@/components/pm/CodingSession/CodingSessionDrawer', () => ({
@@ -38,9 +40,13 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
   useLocation: () => ({ pathname: '/w/example/automation/activity' }),
   useNavigate: () => vi.fn(),
 }));
+const measuredWindow = { fired_after: '2026-10-24T11:23:45.123Z', fired_before: '2026-10-25T11:23:45.123Z' };
+const dayQuery = vi.fn(({ queryFn }: { queryFn: () => Promise<unknown> }) => ({
+  data: { total: 145, failed: 2, window: measuredWindow }, queryFn,
+}));
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...await importOriginal<typeof import('@tanstack/react-query')>(),
-  useQuery: () => ({ data: { data: [] } }),
+  useQuery: (opts: Parameters<typeof dayQuery>[0]) => dayQuery(opts),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 
@@ -56,6 +62,7 @@ afterEach(() => {
   container?.remove();
   container = null;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function render(node: React.ReactNode) {
@@ -110,10 +117,33 @@ it('shows saved flow names in the filter and applies their rule IDs', () => {
   }));
 });
 
+it('opens the exact measured 24h window and clears unrelated filters', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(measuredWindow.fired_before));
+  const list = vi.spyOn(automationService, 'listActivity').mockImplementation(async (_, filters) => ({
+    data: { data: [], total: filters?.status === 'failed' ? 2 : 145, page: 1, total_pages: 1, per_page: 1 },
+    error: null,
+  }));
+  const onSearchChange = vi.fn();
+  render(<AutomationActivityPage search={{ agent_id: 'different' }} onSearchChange={onSearchChange} />);
+  const { queryFn } = dayQuery.mock.lastCall![0];
+  expect(await queryFn()).toEqual({ total: 145, failed: 2, window: measuredWindow });
+  expect(list.mock.calls).toEqual([
+    ['workspace-1', { ...measuredWindow, status: undefined, per_page: 1 }],
+    ['workspace-1', { ...measuredWindow, status: 'failed', per_page: 1 }],
+  ]);
+  const metrics = container!.querySelectorAll<HTMLButtonElement>('.activity-metrics > button');
+  expect(metrics).toHaveLength(3);
+  expect(metrics[1].textContent).toContain('145');
+  act(() => metrics[1].click());
+  expect(onSearchChange).toHaveBeenLastCalledWith(expect.objectContaining({ ...measuredWindow, agent_id: undefined, status: undefined }));
+  act(() => metrics[2].click());
+  expect(onSearchChange).toHaveBeenLastCalledWith(expect.objectContaining({ ...measuredWindow, agent_id: undefined, status: 'failed' }));
+});
+
 function renderActivity(items: AutomationTriggerExecutionListItem[], options: Partial<React.ComponentProps<typeof AutomationActivityTable>> = {}) {
-  const handlers = { onOpenRun: vi.fn(), onOpenFlow: vi.fn(), onApprove: vi.fn() };
+  const handlers = { onOpenRun: vi.fn(), onOpenFlow: vi.fn(), onResume: vi.fn() };
   render(<AutomationActivityTable columns={defaultActivityColumns} agents={new Map()} needsYou={false}
-    workspaceSlug="example" canAct approvingRunId={null} items={items} {...handlers} {...options} />);
+    workspaceSlug="example" canAct resumingRunId={null} items={items} {...handlers} {...options} />);
   return handlers;
 }
 
@@ -125,7 +155,7 @@ describe('Activity table', () => {
   it('groups activities by local day and shows trigger and starter separately by default', () => {
     renderActivity([execution, { ...execution, execution_id: 'older', fired_at: '2026-08-08T09:00:00Z' }]);
     expect(Array.from(container!.querySelectorAll('thead th'), th => th.textContent)).toEqual([
-      'Activity', 'Status', 'Agent or flow', 'Trigger', 'Started by', 'Started', 'Duration',
+      'Activity', 'Outcome', 'Agent or flow', 'Trigger', 'Started by', 'Started', 'Duration',
     ]);
     expect(container!.querySelectorAll('th[scope="rowgroup"]')).toHaveLength(2);
   });
@@ -142,18 +172,71 @@ describe('Activity table', () => {
     expect(target.getAttribute('href')).toBe('/w/example/pm/tasks/workspace-1');
     expect(target.getAttribute('target')).toBe('_blank');
     act(() => button('Review changes')!.click());
-    act(() => button('Approve')!.click());
-    expect(handlers.onOpenRun.mock.calls).toEqual([['run-1']]);
+    act(() => button('Review')!.click());
+    expect(handlers.onOpenRun.mock.calls).toEqual([['run-1'], ['run-1']]);
     expect(handlers.onOpenFlow).toHaveBeenCalledOnce();
-    expect(handlers.onApprove).toHaveBeenCalledWith('run-1');
+    expect(button('Approve')).toBeUndefined();
     expect(button('View run')).toBeUndefined();
     expect(container!.querySelector('button button')).toBeNull();
   });
 
   it.each([['human_input', 'Respond'], ['authentication', 'Sign in']] as const)('opens the run for %s', (pause_reason, action) => {
-    const { onOpenRun } = renderActivity([{ ...execution, run_status: 'paused', pause_reason }]);
+    const { onOpenRun } = renderActivity([{ ...execution, run_status: 'paused', pause_reason, last_step: 'request_user_input' }]);
     act(() => button(action)!.click());
     expect(onOpenRun).toHaveBeenCalledWith('run-1');
+  });
+
+  it('separates the reason from the action and measures only this pause', () => {
+    const now = Date.parse('2026-12-01T10:00:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { onResume, onOpenRun } = renderActivity([{
+      ...execution, run_status: 'paused', pause_reason: 'manual', chat_id: 'chat', manual_resume: 'available',
+      run_created_at: execution.fired_at, waiting_since: new Date(now - 300_000).toISOString(),
+    }], { needsYou: true });
+    expect(Array.from(container!.querySelectorAll('thead th'), th => th.textContent)).toEqual([
+      'Activity', 'Action', 'Agent or flow', 'Trigger', 'Started by', 'Started', 'Waiting',
+    ]);
+    const cells = container!.querySelectorAll('.activity-run td');
+    expect(cells[0].querySelector('[data-slot=badge]')?.textContent).toBe('Paused');
+    expect(cells[1].textContent).toBe('Resume');
+    expect(cells[6].textContent).toBe('5m');
+    act(() => button('Resume')!.click());
+    expect(onResume).toHaveBeenCalledWith('run-1', 'chat');
+    expect(onOpenRun).not.toHaveBeenCalled();
+  });
+
+  it('opens the details when a manual pause cannot be resumed by this viewer', () => {
+    const handlers = renderActivity([{ ...execution, run_status: 'paused', pause_reason: 'manual' }], { needsYou: true });
+    expect(button('Resume')).toBeUndefined();
+    act(() => button('Review')!.click());
+    expect(handlers.onOpenRun).toHaveBeenCalledWith('run-1');
+    expect(handlers.onResume).not.toHaveBeenCalled();
+  });
+
+  it('keeps Resume disabled until the runtime acknowledges a request', () => {
+    renderActivity([{ ...execution, run_status: 'paused', pause_reason: 'manual', manual_resume: 'pending' }], { needsYou: true });
+    expect(button('Resuming…')?.disabled).toBe(true);
+  });
+
+  it('does not present a legacy creation time as time waiting or a finish step as a question', () => {
+    renderActivity([{ ...execution, run_status: 'paused', pause_reason: 'human_input',
+      run_created_at: execution.fired_at, last_step: 'finish_turn' }], { needsYou: true });
+    const cells = container!.querySelectorAll('.activity-run td');
+    expect(cells[0].textContent).toContain('Needs input');
+    expect(cells[1].textContent).toBe('Review');
+    expect(cells[6].textContent).toBe('—');
+    expect(cells[0].textContent).not.toContain('Waiting');
+  });
+
+  it('uses the subject and confirmed reply while keeping a link to the exact message', () => {
+    renderActivity([{ ...execution, target_type: 'support_conversation', target_id: 'c', trigger_type: 'support_chat',
+      target_title: 'Billing question', run_status: 'cancelled', results: [
+        { entity_type: 'support_conversation', entity_id: 'c', action: 'Replied in', title: 'Billing question',
+          detail_type: 'message', detail_id: 'm' },
+      ] }]);
+    expect(button('Billing question')).toBeDefined();
+    expect(container!.querySelector('.activity-run td:nth-child(2)')?.textContent).toBe('Reply sent');
+    expect(container!.querySelector('a')?.getAttribute('href')).toBe('/w/example/support/c#message-m');
   });
 
   it('opens verified results directly and keeps the overflow list in Activity', () => {
@@ -188,6 +271,7 @@ describe('Activity table', () => {
   it('keeps actions out of idle rows and read-only views', () => {
     renderActivity([{ ...execution, run_status: 'paused', pause_reason: 'human_approval' }], { canAct: false });
     expect(container!.textContent).toContain('Needs approval');
+    expect(button('Review')).toBeUndefined();
     expect(button('Approve')).toBeUndefined();
   });
 

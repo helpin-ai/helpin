@@ -1,4 +1,6 @@
 import { useMemo, useCallback, useState, memo, useEffect, useRef, type UIEvent } from 'react';
+import { rateLimitMessage, retryTime, useRetryCountdown } from '@helpin-ai/support-core';
+import { conversationRetryAt } from '@/lib/supportConversationError';
 import { useRequestTypes } from '@/hooks/queries/useCustomFields';
 import {
   ArrowDown01Icon,
@@ -46,6 +48,20 @@ import { workspaceSidebarSafeInsetClassName } from '@/components/design-system/q
 import { ConversationBulkToolbar } from './ConversationBulkToolbar';
 import { adjacentConversationId, onSupportShortcut } from '@/lib/supportShortcuts';
 import { useConversationSelection } from './useConversationSelection';
+
+function InboxRateLimit({ retryAt, resolved, remaining, onReady }: {
+  retryAt: number;
+  resolved?: number;
+  remaining: number;
+  onReady: () => void;
+}) {
+  const seconds = useRetryCountdown(retryAt, onReady);
+  const message = resolved === undefined
+    ? rateLimitMessage(seconds)
+    : `${resolved.toLocaleString('en-US')} of ${(resolved + remaining).toLocaleString('en-US')} resolved. `
+      + `Retry the remaining ${remaining.toLocaleString('en-US')} ${retryTime(seconds)}.`;
+  return <p className="border-b border-border/60 px-3 py-2 text-sm tabular-nums" role="timer">{message}</p>;
+}
 
 const SkeletonRow = memo(function SkeletonRow() {
   return (
@@ -230,6 +246,15 @@ export function ConversationList({
   const isFetchingNextPage = primary.isFetchingNextPage || (grouped && team.isFetchingNextPage);
   const hasNextPage = primary.hasNextPage || (grouped && team.hasNextPage);
   const error = primary.error || (grouped && team.error);
+  const listRetryAt = Math.max(conversationRetryAt(primary.error) ?? 0, conversationRetryAt(grouped && team.error) ?? 0);
+  const retryAt = Math.max(listRetryAt, selection.rateLimit?.retryAt ?? 0);
+  function retryLimitedReads() {
+    for (const query of grouped ? [primary, team] : [primary]) {
+      if (!conversationRetryAt(query.error) || query.isFetching) continue;
+      if (query.isFetchNextPageError) void query.fetchNextPage();
+      else void query.refetch();
+    }
+  }
   const conversations = useMemo(() => {
     const rows = response?.pages.flatMap(page => page.data ?? []) ?? [];
     if (!teamResponse) return rows;
@@ -292,11 +317,12 @@ export function ConversationList({
   }), [filteredConversations, handleSelect]);
   const allLoadedSelected = filteredConversations.length > 0 && filteredConversations.every((conversation) => selection.items.has(conversation.id));
   const totalMatches = (response?.pages[0]?.total ?? 0) + (teamResponse?.pages[0]?.total ?? 0);
+  const { loading: selectionLoading, toggle: toggleSelection } = selection;
   const handleToggleSelection = useCallback((id: string) => {
-    if (bulkActionPending || selection.loading) return;
+    if (bulkActionPending || selectionLoading) return;
     const conversation = filteredConversations.find((item) => item.id === id);
-    if (conversation) selection.toggle(conversation);
-  }, [bulkActionPending, filteredConversations, selection.loading, selection.toggle]);
+    if (conversation) toggleSelection(conversation);
+  }, [bulkActionPending, filteredConversations, selectionLoading, toggleSelection]);
   const mailboxMoveOptions = useMemo(
     () => [inboxScopes?.shared_inbox, ...(inboxScopes?.mailboxes ?? [])].filter(Boolean) as SupportInboxScope[],
     [inboxScopes]
@@ -427,7 +453,7 @@ export function ConversationList({
   }, [filteredConversations, wsConnected, wsSend]);
 
   const handleListScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
-    if (grouped || !hasNextPage || isFetchingNextPage) {
+    if (grouped || !hasNextPage || isFetchingNextPage || listRetryAt) {
       return;
     }
     const target = event.currentTarget;
@@ -435,7 +461,7 @@ export function ConversationList({
     if (distanceFromBottom <= 80) {
       fetchNextPage();
     }
-  }, [grouped, fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [grouped, fetchNextPage, hasNextPage, isFetchingNextPage, listRetryAt]);
 
   const handleSaveView = useCallback(() => {
     const name = saveViewName.trim();
@@ -717,6 +743,10 @@ export function ConversationList({
           </>}
         </TooltipProvider>
       </SupportInboxPanelHeader>
+      {retryAt > 0 && (
+        <InboxRateLimit retryAt={retryAt} resolved={selection.rateLimit?.resolved}
+          remaining={selection.items.size} onReady={retryLimitedReads} />
+      )}
       {selectionActive && hasNextPage && !selection.allMatches && (
         <div className="border-b border-border/60 px-3 py-1.5 text-xs">
           {selection.loading ? <span role="status" className="text-muted-foreground">Selecting conversations… {selection.loadedCount}</span> : (
@@ -734,7 +764,7 @@ export function ConversationList({
       <Dialog open={saveViewOpen} onOpenChange={setSaveViewOpen}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Save new view</DialogTitle>
+            <DialogTitle creation>Save new view</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
@@ -792,8 +822,8 @@ export function ConversationList({
             <SkeletonRow />
           </div>
         )}
-        {error && (
-          <p className="p-4 text-sm text-destructive">{String(error)}</p>
+        {error && !conversationRetryAt(error) && (
+          <p className="p-4 text-sm text-destructive">{error.message}</p>
         )}
         {shouldShowEmptyState && isCelebratingClear && (
           <EmptyState
@@ -842,7 +872,7 @@ export function ConversationList({
               </button>
               {!collapsed[status] && rows.map(renderRow)}
               {!collapsed[status] && query.hasNextPage && (
-                <Button variant="ghost" size="sm" className="w-full text-xs" disabled={query.isFetchingNextPage}
+                <Button variant="ghost" size="sm" className="w-full text-xs" disabled={query.isFetchingNextPage || !!listRetryAt}
                   onClick={() => void query.fetchNextPage()}>
                   {query.isFetchingNextPage ? 'Loading...' : 'Load more'}
                 </Button>
@@ -857,7 +887,7 @@ export function ConversationList({
               size="sm"
               className="text-xs"
               onClick={() => fetchNextPage()}
-              disabled={isFetchingNextPage}
+              disabled={isFetchingNextPage || !!listRetryAt}
             >
               {isFetchingNextPage ? 'Loading...' : 'Load more'}
             </Button>

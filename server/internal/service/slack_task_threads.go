@@ -241,10 +241,18 @@ func (s *SlackService) taskThreadHistory(ctx context.Context, a *model.SupportCh
 		if err := s.api.Get(ctx, token, "conversations.replies", params, &page); err != nil {
 			return nil, threadInputError("Slack could not provide the thread history. Try again without earlier replies.")
 		}
+		var timestamps []string
+		for _, m := range page.Messages {
+			timestamps = append(timestamps, m.TS)
+		}
+		posted, err := s.repo.TaskReplyReceipts(ctx, a.ID, ref.Channel, timestamps)
+		if err != nil {
+			return nil, err
+		}
 		for _, m := range page.Messages {
 			// conversations.replies omits the enclosing channel on each message.
 			m.Channel = ch
-			if !m.HumanMessage() || m.ThreadTS != ref.Root || m.TS == ref.Root || strings.TrimSpace(m.Text) == "" || s.mentionsBot(m.Text, a.Handle) {
+			if posted[m.TS] || !m.HumanMessage() || m.ThreadTS != ref.Root || m.TS == ref.Root || strings.TrimSpace(m.Text) == "" || s.mentionsBot(m.Text, a.Handle) {
 				continue
 			}
 			actor, err := s.linkedActor(ctx, a, m.User)

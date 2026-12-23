@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { systemStatusEnabled } from '@edition/config';
-import { workspaceSidebarSafeInsetClassName } from '@/components/design-system/quiet';
+import { QuietPageTitle, workspaceSidebarSafeInsetClassName } from '@/components/design-system/quiet';
 import { SampleDataCard } from '@/components/setup/SampleDataButton';
 import { SetupSettingsLink } from '@/components/setup/CapabilityActions';
 import { WorkspaceSetupAssistant } from '@/components/setup/WorkspaceSetupAssistant';
@@ -181,7 +181,7 @@ export function SetupSuccessPage() {
       <div className="mx-auto max-w-5xl px-5 pb-24 pt-6 sm:px-8 sm:pb-28 lg:pt-8">
         <header className={cn('flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-quiet-divider-strong pb-4', workspaceSidebarSafeInsetClassName)}>
           <div className="min-w-0">
-            <h1 className="text-[20px] font-semibold tracking-[-0.018em] text-quiet-text-primary">Setup guide</h1>
+            <QuietPageTitle>Setup guide</QuietPageTitle>
             <div className="mt-2 flex items-center gap-3">
               <div className="h-0.5 w-32 overflow-hidden bg-quiet-divider-strong" aria-hidden="true">
                 <div className="h-full bg-quiet-positive transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${percent}%` }} />

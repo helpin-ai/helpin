@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FlowSemanticConditionField } from '@/components/automation/FlowSemanticConditionField';
-import { ActivityTableRow } from '@/pages/automation/AutomationActivity';
+import { AutomationActivityTable } from '@/pages/automation/AutomationActivityTable';
+import { defaultActivityColumns } from '@/pages/automation/useActivityColumns';
 import { draftFromRule, serializeDraft, validateDraft } from '@/pages/automation/AutomationFlows';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { AutomationRule } from '@/lib/pmTypes';
@@ -19,7 +20,18 @@ function Harness() {
   <FlowSemanticConditionField availability={missingKey ? { available: false, reason: 'not_configured' } : { available: true }} value={draft.semanticCondition} scheduled={draft.triggerType === 'cron'} onChange={(semanticCondition) => setDraft({ ...draft, semanticCondition })} />
   <button onClick={() => { const message = validateDraft(draft); setError(message || ''); if (!message) setSaved(JSON.stringify(serializeDraft(draft, 'workspace', 'UTC').trigger_config)); }}>Save</button>
   <p role="alert">{error}</p><output className="block break-words">{saved}</output>
-  <ActivityTableRow item={{ execution_id: 'execution', agent_id: '', agent_name: '', binding_id: 'semantic_condition', binding_kind: 'automation_rule', binding_title: rule.name, reference_id: rule.id, reference_type: 'automation_rule', reference_title: rule.name, condition_outcome: 'uncertain', condition_assessment_id: 'assessment', status: 'skipped', fired_at: '2026-09-17T10:00:00Z' }} onOpenRun={() => {}} onOpenFlow={() => {}} onOpenTarget={() => {}} />
+  <AutomationActivityTable
+    items={[{
+      execution_id: 'execution', agent_id: '', agent_name: '',
+      binding_id: 'semantic_condition', binding_kind: 'automation_rule', binding_title: rule.name,
+      reference_id: rule.id, reference_type: 'automation_rule', reference_title: rule.name,
+      condition_outcome: 'uncertain', condition_assessment_id: 'assessment',
+      status: 'skipped', fired_at: '2026-09-17T10:00:00Z',
+    }]}
+    columns={defaultActivityColumns} needsYou={false} agents={new Map()}
+    onOpenRun={() => {}} onOpenFlow={() => {}} onResume={() => {}}
+    resumingRunId={null} canAct={false}
+  />
  </main></TooltipProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Harness />);

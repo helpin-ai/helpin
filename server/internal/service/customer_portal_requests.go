@@ -180,7 +180,7 @@ func (s *CustomerPortalService) CreateAnonymousRequest(ctx context.Context, ws *
 	if result.Eligible {
 		s.sendLink(ctx, ws, session.Email, &conversation.ID)
 	} else {
-		s.sendIntakeReceipt(ctx, ws, session.Email)
+		s.sendIntakeReceipt(ctx, ws, conversation.ID, session.Email)
 	}
 	return nil
 }
@@ -188,17 +188,21 @@ func (s *CustomerPortalService) CreateAnonymousRequest(ctx context.Context, ws *
 // sendIntakeReceipt tells an address without portal access that its request
 // arrived. Portal intake requests are the durable throttle record, so the
 // same hourly caps as sign-in links apply without a link row.
-func (s *CustomerPortalService) sendIntakeReceipt(ctx context.Context, ws *PortalWorkspace, address string) {
+func (s *CustomerPortalService) sendIntakeReceipt(ctx context.Context, ws *PortalWorkspace, conversationID, address string) {
 	if s.sender == nil {
 		return
 	}
-	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, time.Now().Add(-time.Hour))
+	now := time.Now().UTC()
+	forEmail, forWorkspace, err := s.repo.IntakeRequestCountsSince(ctx, ws.ID, address, now.Add(-time.Hour))
 	if err != nil {
 		slog.ErrorContext(ctx, "portal intake receipt throttle lookup failed", "workspace_id", ws.ID, "error", err)
 		return
 	}
 	if forEmail > portalLinksPerAddressPerHour || forWorkspace > portalLinksPerWorkspaceHour {
 		slog.InfoContext(ctx, "portal intake receipt throttled", "workspace_id", ws.ID)
+		return
+	}
+	if !s.allowRequestEmail(ctx, ws.ID, conversationID, address, &now) {
 		return
 	}
 	if err := s.sender.SendEmail(address, "We received your support request",

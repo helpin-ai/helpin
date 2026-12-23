@@ -16,6 +16,7 @@ import (
 
 type activityToolSummary struct {
 	last, outcome string
+	blocked       bool
 	results       []model.AutomationWorkResult
 }
 
@@ -77,6 +78,13 @@ func summarizeActivityTools(raw json.RawMessage, summary activityToolSummary) ac
 			continue
 		}
 		summary.last = call.ToolName
+		summary.blocked = false
+		if call.ToolName == "finish_turn" {
+			var work dockTurnWork
+			work.record(call.ToolName, call.Status, call.Error != "", call.Input)
+			summary.blocked = work.finish == "blocked"
+			continue
+		}
 		switch call.Status {
 		case "", "ok", "success", "succeeded", "completed":
 		default:
@@ -94,10 +102,10 @@ func summarizeActivityTools(raw json.RawMessage, summary activityToolSummary) ac
 			continue
 		}
 		if call.ToolName == "escalate_to_human" && out.Status == "escalated" {
-			summary.outcome = "Handed off to a teammate"
+			summary.outcome = "handed_off"
 		}
 		if call.ToolName == "send_support_reply" && out.Status == "sent" && out.MessageID != "" {
-			summary.outcome = "Sent a support reply"
+			summary.outcome = "reply_sent"
 		}
 		summary.results = append(summary.results, out.workResults(call.ToolName, action)...)
 	}

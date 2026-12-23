@@ -187,7 +187,7 @@ export function LinkTasksToSprintDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[min(720px,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="border-b border-border/60 px-5 py-4">
+        <DialogHeader className="px-5 pr-14">
           <DialogTitle>{reviewing ? 'Review task moves' : 'Link tasks'}</DialogTitle>
           <DialogDescription>
             {reviewing ? `Confirm how the selected tasks will join ${sprintName}.` : `Only tasks from ${teamName} can be linked to this sprint.`}
@@ -195,7 +195,7 @@ export function LinkTasksToSprintDialog({
         </DialogHeader>
 
         {reviewing ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div data-form-body="scroll" className="flex-1 px-5 py-4">
             {selectedBacklog.length > 0 ? (
               <div className="mb-4">
                 <p className="text-sm font-medium">Link from backlog</p>
@@ -223,7 +223,7 @@ export function LinkTasksToSprintDialog({
               <span>State</span>
               <span>Team</span>
             </div>
-            <div className="min-h-[260px] flex-1 overflow-y-auto">
+            <div data-form-body="scroll" className="min-h-[260px] flex-1">
               {renderTaskGroup('Backlog', backlog)}
               {renderTaskGroup('In another sprint', assignedElsewhere)}
               {loading && candidates.length === 0 ? (

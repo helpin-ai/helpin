@@ -506,6 +506,17 @@ func TestImprovementRebuildAutomatedReportPostgres(t *testing.T) {
 	VALUES (gen_random_uuid(),?,?,'customer','reply','DMARC data is attached',?)`, ws, id, at).Error; err != nil {
 		t.Fatal(err)
 	}
+	pitch := uuid.NewString()
+	if err := db.Exec(`INSERT INTO support_conversations (id,workspace_id,display_id,subject,channel,status,updated_at,created_at,resolved_at)
+	VALUES (?,?,2,'Placement','email','resolved',?,?,?)`, pitch, ws, at, at.Add(-time.Hour), at).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at)
+	VALUES (gen_random_uuid(),?,?,'customer','reply',?,?),
+	(gen_random_uuid(),?,?,'ai','reply','Routing to the team',?)`, ws, pitch,
+		"What are your rates for a guest post on your site?", at.Add(-time.Minute), ws, pitch, at).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := a.RunWorkspaceDailyAnalysis(ctx, ws, at.Add(-time.Hour), at.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -513,18 +524,22 @@ func TestImprovementRebuildAutomatedReportPostgres(t *testing.T) {
 	if err := db.Where("workspace_id=? AND conversation_id=?", ws, id).Take(&analysis).Error; err != nil || analysis.IsSupportQuery || analysis.ConversationType != "transactional" {
 		t.Fatalf("daily report classification %s %v", analysis.ConversationType, err)
 	}
+	var outreach model.SupportCoverageConversationAnalysis
+	if err := db.Where("workspace_id=? AND conversation_id=?", ws, pitch).Take(&outreach).Error; err != nil || outreach.IsSupportQuery || outreach.ConversationType != "cold_outreach" {
+		t.Fatalf("daily placement classification %s %v", outreach.ConversationType, err)
+	}
 	run, err := a.coverageRepo.StartImprovementRebuild(ctx, ws, uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
 	}
 	preview := completeTestRebuild(t, a, run)
-	if preview.Run.Processed != 1 || preview.Run.Groups != 0 || preview.Total != 0 || preview.Outdated || len(provider.models) != 0 {
+	if preview.Run.Processed != 2 || preview.Run.Groups != 0 || preview.Total != 0 || preview.Outdated || len(provider.models) != 0 {
 		t.Fatalf("report reached analysis %+v calls %d", preview.Run, len(provider.models))
 	}
 }
 
 func TestImprovementRebuildObservedHandoffPostgres(t *testing.T) {
-	db, ws, a, _ := rebuildFixture(t)
+	db, ws, a, provider := rebuildFixture(t)
 	ctx := context.Background()
 	repo := a.coverageRepo
 	now := time.Now().UTC().Truncate(time.Second)
@@ -538,8 +553,10 @@ func TestImprovementRebuildObservedHandoffPostgres(t *testing.T) {
 	if err := db.Exec("UPDATE support_messages SET sender_type='ai' WHERE conversation_id=? AND sender_type='agent'", id).Error; err != nil {
 		t.Fatal(err)
 	}
+	replyID := uuid.NewString()
+	provider.responses = map[string]string{id: strings.Replace(coverageTestGapJSON, "{", `{"avoidable_reply_id":"`+replyID+`",`, 1)}
 	if err := db.Exec(`INSERT INTO support_messages (id,workspace_id,conversation_id,sender_type,message_type,content,created_at)
-	VALUES (gen_random_uuid(),?,?,'user','reply','Open the settings page and update the billing address.',?)`, ws, id, at).Error; err != nil {
+	VALUES (?,?,?,'user','reply','Open the settings page and update the billing address.',?)`, replyID, ws, id, at).Error; err != nil {
 		t.Fatal(err)
 	}
 	for i := 2; i <= 22; i++ {
@@ -587,11 +604,13 @@ func TestImprovementRebuildObservedHandoffPostgres(t *testing.T) {
 }
 
 func TestImprovementRebuildFixRetrievalPostgres(t *testing.T) {
-	db, ws, a, _ := rebuildFixture(t)
+	db, ws, a, provider := rebuildFixture(t)
 	repo := a.coverageRepo
 	ctx := context.Background()
 	at := time.Now().UTC().Add(-3 * time.Hour)
-	seedCoverageRunConversation(t, db, ws, uuid.NewString(), 1, at)
+	id := uuid.NewString()
+	seedCoverageRunConversation(t, db, ws, id, 1, at)
+	provider.responses = map[string]string{id: strings.Replace(coverageTestGapJSON, "AI did not know", "For ERR_4192 during invoice address validation, AI did not know", 1)}
 	run, err := repo.StartImprovementRebuild(ctx, ws, uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
@@ -624,6 +643,9 @@ func TestImprovementRebuildFixRetrievalPostgres(t *testing.T) {
 		}{
 			{"same correction", "Change payment settings", "CREATE a billing update article", "create_article", true, true},
 			{"same title", "BILLING UPDATE STEPS", "Describe the billing flow", "create_article", true, true},
+			{"same code", "What to do after ERR_4192", "Describe how to recover from save errors", "create_article", true, true},
+			{"same code but conflicting change", "ERR_4192 in payments", "Require approval for an exception", "create_article", false, true},
+			{"different code", "How to fix ERR_4137", "Handle payment failure", "create_article", true, false},
 			{"different fix", "Billing update steps", "Provide account details", "add_data", true, false},
 			{"negative judgment", "Billing update steps", "Describe a distinct billing exception", "create_article", false, true},
 			{"no signal", "Unrelated title", "Another correction", "create_article", true, false},
@@ -633,6 +655,7 @@ func TestImprovementRebuildFixRetrievalPostgres(t *testing.T) {
 				incoming.ID = item.ID
 				incoming.ConversationID = newID
 				incoming.CustomerNeed = "Where can I edit my details?"
+				incoming.AIFailure = "Could not answer the question."
 				incoming.CanonicalTitle = test.title
 				incoming.PrimaryRecommendationType = test.kind
 				incoming.RawOutput, err = json.Marshal(CoverageConversationAnalysisResult{RecommendedFixes: []CoverageRecommendedFix{{

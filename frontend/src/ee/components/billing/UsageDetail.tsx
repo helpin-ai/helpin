@@ -207,7 +207,7 @@ export function UsageDetail({ workspaceId, periodStart, periodEnd, mockUsage }: 
           {features.map((f, i) => (
             <div key={f.feature_key} className="flex items-center gap-1.5 text-[11px]">
               <span
-                className="inline-block size-2.5 rounded-sm"
+                className="inline-block size-2.5 shrink-0 rounded-sm"
                 style={{ backgroundColor: featureColor(i) }}
               />
               <span className="text-muted-foreground">{f.label}</span>
@@ -218,7 +218,7 @@ export function UsageDetail({ workspaceId, periodStart, periodEnd, mockUsage }: 
 
       {/* Per-feature table */}
       <div className="overflow-hidden rounded-xl border">
-        <Table>
+        <Table aria-label="Feature usage" scrollColumns={[145, 110, 87, 161]}>
           <TableHeader>
             <TableRow>
               <TableHead>Feature</TableHead>
@@ -240,7 +240,7 @@ export function UsageDetail({ workspaceId, periodStart, periodEnd, mockUsage }: 
                 <TableCell>
                   <span className="inline-flex items-center gap-2">
                     <span
-                      className="inline-block size-2.5 rounded-sm"
+                      className="inline-block size-2.5 shrink-0 rounded-sm"
                       style={{ backgroundColor: featureColor(i) }}
                     />
                     {f.label}

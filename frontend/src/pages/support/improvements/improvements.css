@@ -207,9 +207,6 @@
     gap: 7px;
   }
   .filters .searchbox {
-    min-width: 0;
-    flex: 1;
-    max-width: 280px;
     margin-right: 3px;
   }
   .filters .filterBtn,
@@ -248,21 +245,11 @@
     background: var(--picked);
   }
 
-  .searchbox input {
-    height: 34px;
-    background: var(--paper);
-    font-size: 13px;
-    padding-right: 25px;
-    border-color: var(--line);
-  }
   .searchbox kbd {
     font-family: inherit;
     font-size: 12px;
     color: var(--meta);
     padding-right: 7px;
-  }
-  .searchbox input::-webkit-search-cancel-button {
-    display: none;
   }
   .sortBtn {
     white-space: nowrap;
@@ -296,7 +283,8 @@
     }
     .filters .searchbox {
       grid-column: 1/-1;
-      max-width: none;
+      width: 100%;
+      min-width: 0;
       margin-right: 0;
     }
     .filters .filterBtn,

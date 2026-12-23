@@ -62,8 +62,8 @@ export function EditArticleTranslationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] max-w-lg flex-col overflow-hidden p-0">
-        <DialogHeader className="border-b border-border/60 px-6 py-5">
+      <DialogContent variant="flush" className="flex max-h-[92vh] max-w-lg flex-col overflow-hidden">
+        <DialogHeader className="px-6 pr-14">
           <DialogTitle className="flex items-center gap-2">
             <Globe02Icon className="h-4 w-4 text-primary" />
             {getHelpcenterLocaleLabel(locale)} translation details
@@ -73,8 +73,8 @@ export function EditArticleTranslationDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-col overflow-hidden">
-          <div className="grid gap-4 border-b border-border/60 px-6 py-5">
+        <div data-form-body="scroll">
+          <div className="grid gap-4 px-6 py-5">
             <div className="space-y-2">
               <Label htmlFor="article-translation-excerpt">Meta description</Label>
               <Textarea

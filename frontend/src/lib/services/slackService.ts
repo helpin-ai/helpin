@@ -17,6 +17,8 @@ export interface SlackNotificationPreferences {
   team_id?: string
   bot_user_id?: string
   linked: boolean
+  task_replies_as_user?: boolean
+  can_authorize_task_replies?: boolean
   categories?: Record<string, boolean>
   assignments: boolean
   mentions: boolean
@@ -75,6 +77,12 @@ export const slackService = {
     api.get<SlackChannel[]>(path(ws, 'channels')).then(unwrap),
   start: (ws: string) =>
     api.post<{ url: string }>(path(ws, 'install'), {}).then(unwrap),
+  authorizeTaskReplies: (ws: string) =>
+    api.post<{ url: string }>(path(ws, 'task-replies/authorize'), {}).then(unwrap),
+  completeTaskReplies: (ws: string, code: string, state: string) =>
+    api.post(path(ws, 'task-replies/complete'), { code, state }).then(unwrap),
+  disablePersonalTaskReplies: (ws: string) =>
+    api.del(path(ws, 'task-replies')).then(unwrap),
   complete: (ws: string, code: string, state: string) =>
     api.post(path(ws, 'complete'), { code, state }).then(unwrap),
   link: (ws: string, token: string) =>

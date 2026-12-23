@@ -23,7 +23,7 @@ export function LogKeyResultDialog({ result, onClose, onSave }: { result: KeyRes
   };
   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
     <DialogContent className="sm:max-w-lg">
-      <DialogHeader><DialogTitle>Log result</DialogTitle><DialogDescription>{result.name}</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle creation>Log result</DialogTitle><DialogDescription>{result.name}</DialogDescription></DialogHeader>
       <form onSubmit={event => void submit(event)} className="space-y-6">
         {boolean ? <label className="flex items-center gap-2 text-sm"><Checkbox checked={completed} disabled={saving} onCheckedChange={checked => setCompleted(checked === true)} />Completed</label> : <>
           <div className="flex flex-wrap gap-6 text-xs text-quiet-text-tertiary"><span>Current <span className="ml-1 font-medium text-quiet-text-primary">{result.current_value.toLocaleString()}{suffix}</span></span><span>Target <span className="ml-1 font-medium text-quiet-text-primary">{result.target_value.toLocaleString()}{suffix}</span></span></div>

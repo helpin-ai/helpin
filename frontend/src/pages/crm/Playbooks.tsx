@@ -40,7 +40,12 @@ function PlaybooksList({ ws, slug, canAdmin }: { ws: string; slug: string; canAd
   return <div className="flex h-full min-h-0 flex-col overflow-hidden">
     <QuietPageHeader variant="shell" title="Playbooks" description="Repeatable sales and success processes, with clear ownership and outcomes." actions={canAdmin && <QuietPrimaryAction onClick={() => setCreating(true)}>Create playbook</QuietPrimaryAction>} />
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-quiet-divider-strong px-4 py-2 md:px-6">
-      <QuietSearchInput aria-label="Search playbooks" placeholder="Search playbooks…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} containerClassName="w-64 max-w-full" />
+      <QuietSearchInput
+        toolbar
+        placeholder="Search playbooks"
+        value={search}
+        onValueChange={value => { setSearch(value); setPage(1); }}
+      />
       <QuietFilterDropdown label="Playbook status" value={state || 'all'} onChange={changeState} options={playbookFilterDefinitions[0].options} />
       {search && visibleKeys.size === 0 && <QuietTextAction onClick={clear}>Clear filters</QuietTextAction>}
     </div>
@@ -77,7 +82,7 @@ function CreatePlaybook({ ws, onClose, onCreated }: { ws: string; onClose: () =>
     } catch { /* Retain the dialog and retry key. */ }
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !write.isPending) onClose(); }}><DialogContent>
-    <DialogHeader><DialogTitle>Create playbook</DialogTitle><DialogDescription>Start with a familiar process or define your own. Nothing runs when you create a draft.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle creation>Create playbook</DialogTitle><DialogDescription>Start with a familiar process or define your own. Nothing runs when you create a draft.</DialogDescription></DialogHeader>
     {templates.isPending ? <PlaybookLoading /> : templates.isError ? <PlaybookError error={templates.error} retry={() => void templates.refetch()} /> : <div className="divide-y divide-quiet-divider-light">{templates.data.map((definition) => <button key={definition.journey} type="button" disabled={write.isPending} onClick={() => void create(definition)} className="w-full py-4 text-left hover:bg-quiet-row-hover focus-visible:outline-2 focus-visible:outline-quiet-field disabled:opacity-50"><span className="block text-sm font-semibold">{definition.name}</span><span className="mt-1 block text-xs leading-5 text-quiet-text-tertiary">{definition.objective}</span></button>)}</div>}
     {write.isError && <PlaybookError error={write.error} />}
     <QuietTextAction disabled={write.isPending} onClick={() => void create(blankPlaybook())}>{write.isPending ? 'Creating…' : 'Start from scratch'}</QuietTextAction>

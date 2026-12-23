@@ -168,7 +168,7 @@ export function DocumentsTable({
   pathColumn,
   showStatusFilter = true,
   listLabel = 'Documents in this space',
-  searchLabel = 'Search documents in this space',
+  searchLabel,
   order,
   wsSlug,
   wsId,
@@ -188,6 +188,9 @@ export function DocumentsTable({
   onPublish,
 }: DocumentsTableProps) {
   const navigate = useNavigate()
+  const [reviewOnly, setReviewOnly] = useState(false)
+  const pendingCount = documents.filter(doc =>
+    (!statuses.length || statuses.includes(doc.status)) && (doc.pending_change_proposal_count ?? 0) > 0).length
   const [searchQuery, setSearchQuery] = useState('')
   // Optimistic row layout while a drop saves; cleared once the caller
   // has refetched (or the save failed and the server order returns).
@@ -210,6 +213,7 @@ export function DocumentsTable({
 
   const rows = useMemo<TableRow[]>(() => {
     const visible = (doc: DocsDocument) =>
+      (!reviewOnly || (doc.pending_change_proposal_count ?? 0) > 0) &&
       (statuses.length === 0 || statuses.includes(doc.status)) &&
       (!query || (doc.title ?? '').toLowerCase().includes(query))
 
@@ -256,11 +260,11 @@ export function DocumentsTable({
         return sortDir === 'asc' ? cmp : -cmp
       })
       .map((doc) => ({ doc, group: null, position: null }))
-  }, [documents, statuses, query, ordering, pendingLayout, pathColumn, sortField, sortDir, memberById])
+  }, [documents, statuses, query, reviewOnly, ordering, pendingLayout, pathColumn, sortField, sortDir, memberById])
 
   const visibleDocs = useMemo(() => rows.map((row) => row.doc), [rows])
   const selection = useDocsSelection(
-    `${wsId}:${selectionScope}:${statuses.join(',')}:${query}:${ordering ? 'order' : 'sort'}`,
+    `${wsId}:${selectionScope}:${reviewOnly}:${statuses.join(',')}:${query}:${ordering ? 'order' : 'sort'}`,
     visibleDocs,
   )
 
@@ -269,8 +273,8 @@ export function DocumentsTable({
     : 0
 
   const saving = pendingLayout !== null
-  const canDrag = Boolean(ordering) && canEdit && !query && !saving
-  const dragHint = query ? 'Clear the search to reorder' : 'Drag to reorder'
+  const canDrag = Boolean(ordering) && canEdit && !query && !reviewOnly && !saving
+  const dragHint = reviewOnly ? 'Clear the review filter to reorder' : query ? 'Clear the search to reorder' : 'Drag to reorder'
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -349,13 +353,24 @@ export function DocumentsTable({
     <div className="@container space-y-2">
       <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
         <QuietSearchInput
-          containerClassName="min-w-0 flex-1 sm:max-w-64"
-          placeholder="Search..."
-          aria-label={searchLabel}
+          toolbar
+          placeholder={searchLabel ?? 'Search this space'}
+          aria-label={searchLabel ?? 'Search documents in this space'}
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onValueChange={setSearchQuery}
         />
-        <div className="flex shrink-0 items-center justify-end gap-4">
+        <div className="flex flex-wrap items-center justify-end gap-4">
+          {(reviewOnly || pendingCount > 0) && (
+            <QuietTextAction
+              type="button"
+              aria-pressed={reviewOnly}
+              aria-label="Show documents with proposed changes"
+              className={cn('gap-1.5', reviewOnly && 'font-medium text-quiet-text-primary underline underline-offset-4')}
+              onClick={() => setReviewOnly(!reviewOnly)}
+            >
+              Proposed changes ({pendingCount})
+            </QuietTextAction>
+          )}
           {order && (
             <QuickTooltip label={order.description}>
               <QuietTextAction
@@ -438,6 +453,7 @@ export function DocumentsTable({
                     onOpen={() => navigate({
                       to: '/w/$slug/docs/documents/$docId',
                       params: { slug: wsSlug, docId: row.doc.id },
+                      search: reviewOnly ? { proposal: 'first' } : {},
                     })}
                     actions={canEdit ? (
                       <DocumentRowActions

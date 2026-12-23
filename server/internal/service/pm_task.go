@@ -1549,7 +1549,7 @@ func (s *PMTaskService) Update(ctx context.Context, id string, req model.UpdateT
 				return err
 			}
 		}
-		if err := tasks.Update(ctx, current); err != nil {
+		if err := tasks.UpdateAs(ctx, current, actorID); err != nil {
 			return err
 		}
 		if ownerChangeRequested {
@@ -1896,7 +1896,7 @@ func (s *PMTaskService) MoveToState(ctx context.Context, id string, req model.Mo
 	if req.Position != nil && *req.Position < 0 {
 		return nil, errCommandInput("position must be >= 0")
 	}
-	if err := s.taskRepo.MoveToState(ctx, current.ID, req.StateID, req.Position, req.DebugTraceID); err != nil {
+	if err := s.taskRepo.MoveToState(ctx, current.ID, req.StateID, req.Position, req.DebugTraceID, actorID); err != nil {
 		return nil, err
 	}
 	if err := s.taskRepo.UpdateStartedCompleted(ctx, current.ID); err != nil {

@@ -84,7 +84,7 @@ func improvementOrder(f model.ImprovementFilter) string {
 	if f.View != "needs_action" {
 		return "g.closed_at DESC NULLS LAST, g.id"
 	}
-	return "human_after_ai_30d DESC, priority DESC, g.last_seen_at DESC, g.id"
+	return "replies.avoidable DESC, recent_error DESC, g.last_seen_at DESC, g.id"
 }
 
 // ImprovementList applies all selection and access constraints before paging.
@@ -121,23 +121,29 @@ func (r *SupportCoverageRepository) ImprovementList(ctx context.Context, actor a
   g.status_changed_at, g.confidence, g.evidence_count, ` + improvementCategory + ` AS improvement_category`
 	var args []any
 	if f.View == "needs_action" {
-		// Prefer demonstrated AI gaps followed by a teammate's reply. Require
-		// linked evidence and count each conversation only once across revisions.
+		// Count observed and likely avoidable replies separately in one pass.
+		// Each linked conversation contributes at most once across revisions.
 		cutoff := time.Now().UTC().AddDate(0, 0, -30)
-		columns += `,(SELECT count(DISTINCT a.conversation_id)
+		stamp := cutoff.Format(time.RFC3339Nano)
+		q = q.Joins(`LEFT JOIN LATERAL (
+			SELECT count(DISTINCT a.conversation_id) AS observed,
+				count(DISTINCT a.conversation_id) FILTER (
+					WHERE a.materialization_metadata->>'avoidable_reply_at' >= ?) AS avoidable
 			FROM support_coverage_conversation_analyses a
 			WHERE a.workspace_id=g.workspace_id AND a.gap_id=g.id
 			AND a.has_gap AND a.is_support_query AND a.status='analyzed'
 			AND a.materialization_metadata->>'human_after_ai_at' >= ?
 			AND EXISTS (SELECT 1 FROM support_gap_evidence e WHERE e.workspace_id=a.workspace_id
-				AND e.gap_id=a.gap_id AND e.conversation_id=a.conversation_id)) AS human_after_ai_30d`
-		// The analyzer writes UTC timestamps. Use the actual public reply time,
-		// even when old history was rechecked today.
-		args = append(args, cutoff.Format(time.RFC3339Nano))
+				AND e.gap_id=a.gap_id AND e.conversation_id=a.conversation_id)
+		) replies ON true`, stamp, stamp)
+		columns += ",replies.observed AS human_after_ai_30d"
 		if f.Sort == "" || f.Sort == "priority" {
-			m := supportCoverageMetricExpressions(q.Dialector.Name())
-			columns += "," + supportCoveragePriorityExpr(m, q.Dialector.Name()) + " AS priority"
-			args = append(args, cutoff, cutoff)
+			// A consequential one-off still deserves attention ahead of routine
+			// volume. Use the report time, even when replaying old history.
+			columns += `,CASE WHEN g.last_seen_at >= ? AND
+				(g.gap_category IN ('bug','product_defect','incorrect_knowledge','outdated_knowledge','incorrect_data','action_failed')
+				 OR g.failure_mode IN ('product_bug','defect')) THEN 1 ELSE 0 END AS recent_error`
+			args = append(args, cutoff)
 		}
 	}
 	if err := q.Select(columns, args...).Order(improvementOrder(f)).Limit(20).Scan(&page.Items).Error; err != nil {

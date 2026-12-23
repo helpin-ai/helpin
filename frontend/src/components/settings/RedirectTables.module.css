@@ -1,0 +1,68 @@
+/* Settings can have two sidebars. Stack the same cells based on available
+   panel width, keeping both links and actions in view. */
+.panel {
+  container: redirects / inline-size;
+}
+
+@container redirects (width < 54rem) {
+  .panel table,
+  .panel tbody {
+    display: block;
+    min-width: 0;
+  }
+  .panel thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .panel tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 0.4rem;
+    padding: 0.875rem;
+  }
+  .panel tbody td {
+    min-width: 0;
+    border: 0;
+    height: auto;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    grid-column: 2 / -1;
+  }
+  .panel tbody td code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .panel td[data-cell="select"] {
+    grid-column: 1;
+    grid-row: 1;
+    padding-right: 0.75rem;
+  }
+  .panel td[data-cell="meta"] {
+    grid-row: 2;
+    font-size: 0.75rem;
+  }
+  .panel td[data-cell="date"] {
+    grid-column: 3;
+    grid-row: 2;
+    font-size: 0.75rem;
+  }
+  .panel td[data-cell="status"],
+  .panel td[data-cell="meta"] {
+    grid-column: 2;
+  }
+  .panel td[data-cell="actions"] {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .panel td[data-caption]::before {
+    content: attr(data-caption);
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+}

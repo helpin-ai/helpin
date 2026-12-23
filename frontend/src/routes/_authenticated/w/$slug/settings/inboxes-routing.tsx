@@ -1,5 +1,6 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { InboxesRoutingSettingsPage, normalizeInboxesRoutingTab, type InboxesRoutingTab } from '@/pages/settings/InboxesRoutingSettingsPage';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { InboxesRoutingSettingsPage } from '@/pages/settings/InboxesRoutingSettingsPage';
+import { normalizeInboxesRoutingTab, type InboxesRoutingTab } from '@/pages/settings/inboxesRoutingTabs';
 import { SettingsRouteViewport } from '@/pages/settings/SettingsRouteViewport';
 
 type InboxesRoutingSearch = {
@@ -13,6 +14,11 @@ type InboxesRoutingSearch = {
 
 export const Route = createFileRoute('/_authenticated/w/$slug/settings/inboxes-routing')({
   component: InboxesRoutingRoute,
+  beforeLoad: ({ location, params }) => {
+    if (new URLSearchParams(location.searchStr).get('tab') === 'delivery') {
+      throw redirect({ to: '/w/$slug/settings/email-delivery', params, search: { type: 'support' }, replace: true });
+    }
+  },
   validateSearch: (search: Record<string, unknown>): InboxesRoutingSearch => ({
     tab: normalizeInboxesRoutingTab(search.tab),
     alias_inbox: typeof search.alias_inbox === 'string' ? search.alias_inbox : undefined,

@@ -158,8 +158,7 @@ export function ObjectivesPage() {
       <QuietPageHeader variant="shell" className="shrink-0" title={title} description="Set measurable goals and track key results across your team."
         actions={canEdit && <CreateObjectiveButton disabled={!canCreateObjective} onClick={() => openCreate('objective')} />} />
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-quiet-divider-strong px-4 py-2 md:px-6">
-        <QuietSearchInput aria-label="Search objectives" placeholder="Search objectives…" value={search}
-          onChange={event => setSearch(event.target.value)} containerClassName="w-[220px] max-w-full" />
+        <QuietSearchInput toolbar placeholder="Search objectives" value={search} onValueChange={setSearch} />
         {definitions.map(definition => definition.key === 'owner' && members.length > 0 ? (
           <div key="owner" className="flex items-center gap-1.5">
             <span className="text-xs text-quiet-text-secondary">Owner</span>

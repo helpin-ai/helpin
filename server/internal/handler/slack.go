@@ -118,6 +118,28 @@ func (h *SlackHandler) SetAI(w http.ResponseWriter, r *http.Request) {
 	slackResponse(w, r, true, h.s.SetAI(r.Context(), getWorkspaceID(r), v.Enabled))
 }
 
+// StartTaskReplies starts the signed-in member's Slack consent flow.
+func (h *SlackHandler) StartTaskReplies(w http.ResponseWriter, r *http.Request) {
+	url, err := h.s.StartTaskReplyAuthorization(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()))
+	slackResponse(w, r, map[string]string{"url": url}, err)
+}
+
+// CompleteTaskReplies handles a member grant without replacing the bot.
+func (h *SlackHandler) CompleteTaskReplies(w http.ResponseWriter, r *http.Request) {
+	var v struct{ State, Code string }
+	if err := decodeJSON(r, &v); err != nil {
+		writeError(w, 400, "Invalid authorization")
+		return
+	}
+	err := h.s.CompleteTaskReplyAuthorization(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()), v.State, v.Code)
+	slackResponse(w, r, map[string]bool{"connected": err == nil}, err)
+}
+
+// DisableTaskReplies returns this member's synced replies to the bot.
+func (h *SlackHandler) DisableTaskReplies(w http.ResponseWriter, r *http.Request) {
+	slackResponse(w, r, true, h.s.DisablePersonalTaskReplies(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context())))
+}
+
 func (h *SlackHandler) NotificationPreferences(w http.ResponseWriter, r *http.Request) {
 	pref, err := h.s.NotificationPreferences(r.Context(), getWorkspaceID(r), middleware.GetUserID(r.Context()))
 	slackResponse(w, r, pref, err)

@@ -249,10 +249,10 @@ func selectBlock(id, label string, options []map[string]any, initial string, opt
 	return map[string]any{"type": "input", "block_id": id, "label": slackText(label), "element": field, "optional": optional}
 }
 
-func enumOptions(values ...string) []map[string]any {
+func slackTaskOptions(icon func(string) string, values ...string) []map[string]any {
 	opts := make([]map[string]any, 0, len(values))
 	for _, v := range values {
-		opts = append(opts, map[string]any{"text": slackText(v), "value": v})
+		opts = append(opts, map[string]any{"text": slackText(icon(v) + " " + slackTaskValue(v)), "value": v})
 	}
 	return opts
 }

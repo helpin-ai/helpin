@@ -4,11 +4,10 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { FormActions } from '@/components/design-system/form-actions'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCreateDocsSpace, useDocsHelpcenterLocales, useUpdateDocsSpace } from '@/hooks/queries'
@@ -121,7 +120,7 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
+            <DialogTitle creation={!isEdit}>{isEdit ? 'Edit Space' : 'Create Space'}</DialogTitle>
             <DialogDescription>
               {isEdit
                 ? 'Update space settings and team access.'
@@ -129,7 +128,7 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 py-4">
+          <div data-form-body="inline" className="grid gap-4 pb-4">
             <div className="grid gap-2">
               <Label htmlFor="space-name">Name</Label>
               <Input
@@ -272,14 +271,15 @@ export function SpaceDialog({ wsId, open, onOpenChange, space, defaultType }: Sp
 
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim() || isPending}>
-              {isPending ? (isEdit ? 'Saving...' : 'Creating...') : isEdit ? 'Save Changes' : 'Create Space'}
-            </Button>
-          </DialogFooter>
+          <FormActions
+            type="submit"
+            onCancel={() => onOpenChange(false)}
+            disabled={!name.trim()}
+            pending={isPending}
+            pendingLabel={isEdit ? 'Saving…' : 'Creating…'}
+          >
+            {isEdit ? 'Save Changes' : 'Create space'}
+          </FormActions>
         </form>
       </DialogContent>
     </Dialog>

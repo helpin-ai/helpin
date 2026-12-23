@@ -1,34 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { slackService, type SlackNotificationPreferences } from '@/lib/services/slackService'
-import { useAuthStore } from '@/stores/authStore'
-
-export function useSlackNotificationSettings(workspaceId: string) {
-  const userId = useAuthStore(state => state.user?.id)
-  const key = ['slack', workspaceId, 'notifications', userId] as const
-  const client = useQueryClient()
-  const settings = useQuery({
-    queryKey: key,
-    queryFn: () => slackService.notificationPreferences(workspaceId),
-    enabled: Boolean(workspaceId && userId),
-    refetchOnWindowFocus: 'always',
-  })
-  const save = useMutation({
-    mutationFn: ({ row, enabled }: { row: string; enabled: boolean }) =>
-      slackService.updateNotificationPreferences(workspaceId, { categories: { [row]: enabled } }),
-    onSuccess: (_, { row, enabled }) => {
-      client.setQueryData<SlackNotificationPreferences>(key, previous => previous
-        ? { ...previous, categories: { ...previous.categories, [row]: enabled } } : previous)
-    },
-    onError: () => {
-      toast.error('Couldn’t save your Slack notification preference.')
-      void client.invalidateQueries({ queryKey: key })
-    },
-  })
-  return { settings, save }
-}
+import type { useSlackNotificationSettings } from '@/hooks/queries/useSlackNotificationSettings'
+import { QuietTextAction } from '@/components/design-system/quiet'
+import { Card, CardContent } from '@/components/ui/card'
 
 export type SlackNotificationControls = ReturnType<typeof useSlackNotificationSettings>
 
@@ -40,6 +14,28 @@ export function SlackConnectionNotice({ controls, slug, canManage }: {
   const { settings } = controls
   const pref = settings.data
   if (settings.isError) return <p role="alert" className="text-sm">Couldn’t load Slack settings. <Button variant="ghost" onClick={() => settings.refetch()}>Try again</Button></p>
+  if (pref?.team_id && pref.can_authorize_task_replies) {
+    const personal = Boolean(pref.task_replies_as_user)
+    return (
+      <Card className="gap-0 rounded-lg py-0">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 className="text-sm font-semibold">Slack task replies</h2>
+            <p className="mt-1 text-xs text-quiet-text-secondary">
+              {personal
+                ? 'Your replies in two-way synced discussions appear under your Slack name with a “via Helpin” link.'
+                : 'Allow Slack to post your replies in two-way synced discussions as you. Until then, the Helpin bot posts with your name.'}
+              {' '}Task updates always come from Helpin.
+            </p>
+          </div>
+          <QuietTextAction type="button" disabled={controls.posting.isPending}
+            onClick={() => controls.posting.mutate({ slug, disable: personal })}>
+            {personal ? 'Use Helpin bot' : pref.linked ? 'Post as myself' : 'Link my Slack account'}
+          </QuietTextAction>
+        </CardContent>
+      </Card>
+    )
+  }
   if (!pref || pref.linked) return null
   return <p className="px-1 text-sm text-muted-foreground">{!pref.team_id ? (canManage
     ? <Link to="/w/$slug/settings/external-tools" params={{ slug }} search={{ tab: 'apps' }} className="underline">Connect Slack to enable direct messages</Link>

@@ -20,6 +20,7 @@ import {
   PaintBoardIcon,
 } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
+import { FormPrimaryAction } from '@/components/design-system/form-actions';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -777,10 +778,13 @@ function GlobalCreateEpic({ workspaceId, onClose }: { workspaceId: string; onClo
 
           {/* Footer */}
           <CreateEntityModalFooter>
-            <Button onClick={create} disabled={!name.trim() || !meta.teamId || submitting || descriptionPendingUploads > 0}>
-              {submitting ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
-              {submitting ? 'Creating...' : assignedAgentId ? 'Create & run agent' : 'Create Epic'}
-            </Button>
+            <FormPrimaryAction
+              onClick={create}
+              pending={submitting}
+              disabled={!name.trim() || !meta.teamId || descriptionPendingUploads > 0}
+            >
+              {assignedAgentId ? 'Create & run agent' : 'Create epic'}
+            </FormPrimaryAction>
           </CreateEntityModalFooter>
         </CreateEntityModalFrame>
       </CreateEntityDialogContent>
@@ -1175,10 +1179,13 @@ function GlobalCreateSprint({ workspaceId, onClose }: { workspaceId: string; onC
 
           {/* Footer */}
           <CreateEntityModalFooter>
-            <Button onClick={create} disabled={!form.name.trim() || !form.teamId || !form.startDate || !form.endDate || submitting || descriptionPendingUploads > 0}>
-              {submitting ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
-              {submitting ? 'Creating...' : 'Create Sprint'}
-            </Button>
+            <FormPrimaryAction
+              onClick={create}
+              pending={submitting}
+              disabled={!form.name.trim() || !form.teamId || !form.startDate || !form.endDate || descriptionPendingUploads > 0}
+            >
+              Create sprint
+            </FormPrimaryAction>
           </CreateEntityModalFooter>
         </CreateEntityModalFrame>
       </CreateEntityDialogContent>
@@ -1490,10 +1497,13 @@ function GlobalCreateObjective({ workspaceId, onClose }: { workspaceId: string; 
 
           {/* Footer */}
           <CreateEntityModalFooter>
-            <Button onClick={create} disabled={!form.name.trim() || submitting || descriptionPendingUploads > 0}>
-              {submitting ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
-              {submitting ? 'Creating...' : 'Create Objective'}
-            </Button>
+            <FormPrimaryAction
+              onClick={create}
+              pending={submitting}
+              disabled={!form.name.trim() || descriptionPendingUploads > 0}
+            >
+              Create objective
+            </FormPrimaryAction>
           </CreateEntityModalFooter>
         </CreateEntityModalFrame>
       </CreateEntityDialogContent>

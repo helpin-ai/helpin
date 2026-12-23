@@ -31,6 +31,7 @@ var impersonationBlockedRoutes = []string{
 	"/api/crm/email/oauth/initiate",
 	"/api/dock/shares/{resourceType}/{resourceID}",
 	"/api/docs/import/{jobId}/redirect-map",
+	"/api/docs/redirects/imports/{import_id}",
 	"/api/git/github/install-url",
 	"/api/invitations/",
 	"/api/organizations/{id}/git/github/install-url",

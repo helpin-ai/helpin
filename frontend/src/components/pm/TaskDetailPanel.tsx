@@ -1935,7 +1935,7 @@ function TaskDetailPanelBody({
       <Dialog open={saveTemplateDialogOpen} onOpenChange={setSaveTemplateDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Save as template</DialogTitle>
+            <DialogTitle creation>Save as template</DialogTitle>
             <DialogDescription>
               Create a reusable task template from the current task.
             </DialogDescription>
@@ -1962,7 +1962,7 @@ function TaskDetailPanelBody({
       <Dialog open={recurringDialogOpen} onOpenChange={setRecurringDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{recurringSummary ? 'Edit recurring template' : 'Make task recurring'}</DialogTitle>
+            <DialogTitle creation={!recurringSummary}>{recurringSummary ? 'Edit recurring template' : 'Make task recurring'}</DialogTitle>
             <DialogDescription>
               {recurringSummary
                 ? 'Update the schedule and future generation behavior for this recurring task.'

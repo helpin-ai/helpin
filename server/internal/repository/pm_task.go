@@ -694,6 +694,26 @@ func (r *PMTaskRepository) NextPosition(ctx context.Context, workspaceID, stateI
 	return position, nil
 }
 
+// The task trigger runs before the activity log is written. Bind the actor to
+// this task and transaction so a later edit or pooled connection cannot supply it.
+func setTaskActor(tx *gorm.DB, taskID, actorID string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT set_config('helpin.task_actor', ?, true)", taskID+":"+actorID).Error
+}
+
+// UpdateAs saves a task and binds its actor to the same transaction, reusing
+// the caller's mutation transaction when one is already in progress.
+func (r *PMTaskRepository) UpdateAs(ctx context.Context, task *model.PMTask, actorID string) error {
+	return r.withTransaction(ctx, func(tx *gorm.DB) error {
+		if err := setTaskActor(tx, task.ID, actorID); err != nil {
+			return err
+		}
+		return NewPMTaskRepository(tx).Update(ctx, task)
+	})
+}
+
 // Update updates a task model.
 func (r *PMTaskRepository) Update(ctx context.Context, task *model.PMTask) error {
 	if err := r.db.WithContext(ctx).Save(task).Error; err != nil {
@@ -723,7 +743,7 @@ func (r *PMTaskRepository) Delete(ctx context.Context, id string) error {
 
 // MoveToState moves a task to a new state at the given position,
 // renumbering siblings in both the source and target columns transactionally.
-func (r *PMTaskRepository) MoveToState(ctx context.Context, taskID, stateID string, position *int, debugTraceID string) error {
+func (r *PMTaskRepository) MoveToState(ctx context.Context, taskID, stateID string, position *int, debugTraceID, actorID string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Fetch the task to get its current state and position.
 		var task model.PMTask
@@ -778,6 +798,11 @@ func (r *PMTaskRepository) MoveToState(ctx context.Context, taskID, stateID stri
 		}
 
 		// Update the task itself.
+		if oldStateID != stateID {
+			if err := setTaskActor(tx, task.ID, actorID); err != nil {
+				return err
+			}
+		}
 		now := time.Now().UTC()
 		if err := tx.Model(&model.PMTask{}).Where("id = ?", taskID).
 			Updates(map[string]interface{}{

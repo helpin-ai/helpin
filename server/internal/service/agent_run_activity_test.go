@@ -96,7 +96,7 @@ func createAgentRunActivityTables(t *testing.T, db *gorm.DB) {
 			dock_chat_id TEXT,
 			handoff_state TEXT,
 			approval_state TEXT NOT NULL DEFAULT 'not_required',
-			pause_reason TEXT NOT NULL DEFAULT 'none',
+			paused_at DATETIME, pause_reason TEXT NOT NULL DEFAULT 'none',
 			triggered_by_user_id TEXT,
 			status TEXT NOT NULL DEFAULT 'queued',
 			workflow_id TEXT,

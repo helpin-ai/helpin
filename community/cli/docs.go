@@ -20,6 +20,7 @@ const docsUsage = `Usage: helpin docs <command> <document-id> [options]
   social-preview Read Help Center state, or update public preview fields from --file JSON.
   publish       Publish the current draft. Optionally set --slug.
 
+Workspace redirects use helpin docs redirects --help.
 Use --file - to read JSON from standard input. Commands print the API response as JSON.`
 
 func (a *app) docs(args []string) error {
@@ -28,6 +29,9 @@ func (a *app) docs(args []string) error {
 		return nil
 	}
 	command := args[0]
+	if command == "redirects" {
+		return a.docsRedirects(args[1:])
+	}
 	fs := flag.NewFlagSet("docs "+command, flag.ContinueOnError)
 	fs.SetOutput(a.out)
 	fs.Usage = func() {
@@ -108,6 +112,10 @@ func (a *app) docs(args []string) error {
 	if key != "" && method == http.MethodGet {
 		return errors.New("--idempotency-key requires a write")
 	}
+	return a.docsRequest(method, path, body, key)
+}
+
+func (a *app) docsRequest(method, path string, body io.Reader, key string) error {
 	api, err := a.publicAPI()
 	if err != nil {
 		return err
@@ -119,7 +127,7 @@ func (a *app) docs(args []string) error {
 	return json.NewEncoder(a.out).Encode(result)
 }
 
-func (a *app) docsPatch(path string) ([]byte, error) {
+func (a *app) docsFile(path string) ([]byte, error) {
 	var r io.Reader = a.in
 	if path != "-" {
 		file, err := os.Open(path)
@@ -135,7 +143,15 @@ func (a *app) docsPatch(path string) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxBytes {
-		return nil, errors.New("JSON file exceeds the API limit of 1 MiB")
+		return nil, errors.New("input file exceeds the API limit of 1 MiB")
+	}
+	return data, nil
+}
+
+func (a *app) docsPatch(path string) ([]byte, error) {
+	data, err := a.docsFile(path)
+	if err != nil {
+		return nil, err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil || len(fields) == 0 {

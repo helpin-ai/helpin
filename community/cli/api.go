@@ -41,7 +41,7 @@ func (api publicAPI) request(method, path string, body io.Reader, key string, ta
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && !(method == http.MethodPost && resp.StatusCode == http.StatusCreated) {
 		var result struct {
 			Error struct{ Code, Message string }
 		}

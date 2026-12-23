@@ -98,8 +98,8 @@ export function AIProfileEditor({
         const nameField = document.getElementById(`${id}-name`);
         if (nameField) { event.preventDefault(); nameField.focus(); }
       }}>
-        <DialogHeader className="border-b border-border/60 py-4 pr-14 pl-6 text-left">
-          <DialogTitle className="truncate leading-6">{profile ? `Edit “${profile.name}”` : "Add model"}</DialogTitle>
+        <DialogHeader className="pr-14 pl-6 text-left">
+          <DialogTitle creation={!profile} className="truncate leading-6">{profile ? `Edit “${profile.name}”` : "Add model"}</DialogTitle>
           <div className="flex items-center gap-1">
             <DialogDescription>{profile?.agent_grant_id ? "Shared through your ChatGPT subscription" : scope === "personal" ? "Only you can use this model" : "Shared with your workspace"}</DialogDescription>
             <AISetupHelp label="About this model" description={profile?.agent_grant_id ? "Make this model personal to change its subscription or model." : scope === "personal" ? "Use this model in your chats and manual runs." : "Changes apply to new chats and automation runs."} />
@@ -108,7 +108,8 @@ export function AIProfileEditor({
 
         <form
           id={`${id}-form`}
-          className="min-h-0 min-w-0 space-y-5 overflow-y-auto px-6 py-5"
+          data-form-body="scroll"
+          className="min-w-0 space-y-5 px-6 py-5"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();

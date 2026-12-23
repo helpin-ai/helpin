@@ -17,11 +17,14 @@ var slackNoteTokens = regexp.MustCompile("(?s)```.*?(?:```|$)|`[^`\n]*(?:`|\n|$)
 type slackPerson struct {
 	ID       string
 	Name     string
+	Deleted  bool
+	IsBot    bool   `json:"is_bot"`
 	TeamID   string `json:"team_id"`
 	RealName string `json:"real_name"`
 	Profile  struct {
 		DisplayName string `json:"display_name"`
 		RealName    string `json:"real_name"`
+		Image48     string `json:"image_48"`
 	}
 }
 

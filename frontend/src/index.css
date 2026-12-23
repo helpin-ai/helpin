@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./components/ui/table.css";
 @import "@fontsource-variable/plus-jakarta-sans";
 @import "../../packages/shared/src/docs-blocks.css";
 @import "../../packages/shared/src/attachment-filename.css";
@@ -218,6 +219,64 @@
 }
 
 @layer components {
+  /* DialogContent already uses a 24px grid gap. A form wrapping its own
+     header and fields needs the same space inside that wrapper. */
+  [data-slot="dialog-header"] + [data-form-body="inline"] {
+    padding-block-start: calc(var(--spacing) * 6);
+  }
+
+  [data-form-body="scroll"] {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+@layer utilities {
+  /* The search field and its clear button share one focus boundary. */
+  [data-toolbar-search]::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  [data-toolbar-search]:hover {
+    border-color: color-mix(in srgb, var(--quiet-text-tertiary) 43%, var(--quiet-field));
+  }
+
+  :focus-within > input[data-toolbar-search] {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 15%, transparent);
+  }
+
+  /* A sibling body owns the scroll boundary. Nested editors, list boxes
+     and menus do not change the header when they start scrolling. */
+  :is([data-slot="dialog-header"], [data-slot="sheet-header"]):has(~ [data-form-body="scroll"]) {
+    flex-shrink: 0;
+    padding-block: calc(var(--spacing) * 5);
+    border-bottom: 1px solid var(--quiet-divider-strong);
+  }
+
+  [data-form-body="scroll"] ~ [data-form-footer] {
+    flex-shrink: 0;
+    padding-block: calc(var(--spacing) * 3);
+    border-top: 1px solid var(--quiet-divider-strong);
+  }
+
+  [data-form-action]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+    box-shadow: none;
+  }
+
+  /* Add touch space around the 32px controls without moving the labels. */
+  @media (pointer: coarse) {
+    [data-form-action]::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+    }
+  }
+}
+
+@layer components {
   /* TagChip colour: fixed OKLCH lightness with the tag's hue, so every tag has the same weight.
      Pale fill + deep same-hue text, the status-badge recipe. The color-mix lines are the
      fallback for browsers without relative colour syntax (Safari < 18). */
@@ -335,25 +394,6 @@
 .ask-agent-avatar[data-state="error"] .ask-agent-face,
 .ask-agent-avatar[data-state="error"] .ask-agent-body-group { animation: ask-agent-shake .34s ease-in-out 2; }
 
-/* Echo the Ask Agent mark's feathered plate for the selected workspace module. */
-.sidebar-rail-active-plate {
-  isolation: isolate;
-}
-.sidebar-rail-active-plate::before {
-  content: "";
-  position: absolute;
-  inset: 2px 3px;
-  z-index: 0;
-  border-radius: 0.45rem;
-  background: linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--foreground) 82%, var(--background)),
-    var(--foreground)
-  );
-  filter: blur(2px);
-  pointer-events: none;
-}
-
 @keyframes ask-agent-open-l {
   0%, 25.9% { opacity: 1; } 26%, 28.4% { opacity: 0; }
   28.5%, 31.9% { opacity: 1; } 32%, 34.4% { opacity: 0; }
@@ -407,10 +447,6 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
 }
-@keyframes agent-dock-chat-running-pulse {
-  0% { opacity: .7; transform: scale(.75); }
-  70%, 100% { opacity: 0; transform: scale(1.9); }
-}
 @keyframes agent-dock-title-word {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
@@ -438,73 +474,34 @@
 .agent-dock-attention-nudge {
   animation: agent-dock-nudge 300ms var(--ease-out-quart) both;
 }
-.agent-dock-chat-running-pulse {
-  animation: agent-dock-chat-running-pulse 1.65s ease-out infinite;
-}
 .agent-dock-title-word {
   animation: agent-dock-title-word 150ms var(--ease-out-quart) both;
 }
 
-@media (max-width: 999px) {
-  .agent-dock-panel {
-    width: min(760px, 94vw);
-  }
-  .agent-dock-roster {
-    width: 68px;
-  }
-  .agent-dock-roster-controls {
-    padding-inline: 8px;
-  }
-  .agent-dock-tab-list {
-    flex-direction: column;
-    gap: 4px;
-    padding: 0;
-    background: transparent;
-  }
-  .agent-dock-tab {
-    min-height: 44px;
-    flex: none;
-    padding: 0;
-  }
-  .agent-dock-tab-icon,
-  .agent-dock-new-chat-icon {
-    display: inline-flex !important;
-  }
-  .agent-dock-chat-marker {
-    display: grid !important;
-  }
-  .agent-dock-chat-row-dot {
-    display: none;
-  }
-  .agent-dock-tab-copy {
-    display: none;
-  }
-  .agent-dock-new-chat {
-    min-height: 44px;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-roster-copy,
-  .agent-dock-chat-menu {
-    display: none !important;
-  }
-  .agent-dock-group-header,
-  .agent-dock-roster-row {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-group-header {
-    min-height: 28px;
-  }
-  .agent-dock-roster-row {
-    min-height: 48px;
-  }
-  .agent-dock-roster-row > button {
-    flex: 0 0 auto;
-  }
+.agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-700); }
+.agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-700) 60%, var(--color-slate-500)); }
+.agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-700); }
+.agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-600); }
+.dark .agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-400); }
+.dark .agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-300) 60%, var(--color-slate-400)); }
+.dark .agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-400); }
+.dark .agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-400); }
+.agent-dock-show-sessions { display: none; }
+
+@media (min-width: 720px) and (max-width: 999px) {
+  .agent-dock-panel:not([data-maximized]) { width: 96vw; }
+  .agent-dock-roster { width: 280px; }
 }
 
 @media (max-width: 719px) {
+  .agent-dock-show-sessions { display: grid; }
+  .agent-dock-panel:not([data-sessions]) > .agent-dock-roster,
+  .agent-dock-panel[data-sessions] > .agent-dock-detail {
+    display: none;
+  }
+  .agent-dock-roster { width: 100%; }
+  .agent-dock-roster-row > button:first-child, .agent-dock-group-header { min-height: 44px; }
+  .agent-dock-chat-menu { height: 36px; width: 36px; }
   .helpin-query-devtools {
     display: none;
   }
@@ -605,7 +602,6 @@
   .agent-dock-panel,
   .agent-dock-attention-dot,
   .agent-dock-attention-nudge,
-  .agent-dock-chat-running-pulse,
   .agent-dock-title-word {
     animation: none;
   }
@@ -614,7 +610,7 @@
 @media (forced-colors: active) {
   .agent-dock-panel,
   .agent-dock-trigger,
-  .agent-dock-roster-row[aria-current="true"] {
+  .agent-dock-roster-row:has([aria-current="true"]) {
     border: 1px solid CanvasText;
   }
 }
@@ -711,6 +707,9 @@
   --color-quiet-action: var(--quiet-action);
   --color-quiet-action-hover: var(--quiet-action-hover);
   --color-quiet-action-ink: var(--quiet-action-ink);
+  --color-quiet-danger-action: var(--quiet-danger-action);
+  --color-quiet-danger-hover: var(--quiet-danger-hover);
+  --color-quiet-danger-ink: var(--quiet-danger-ink);
 }
 
 :root {
@@ -776,6 +775,9 @@
   --quiet-action: #1c1a17;
   --quiet-action-hover: #3b3733;
   --quiet-action-ink: #ffffff;
+  --quiet-danger-action: #bf2d33;
+  --quiet-danger-hover: #a51e26;
+  --quiet-danger-ink: #ffffff;
   /* Table surface & grid tokens */
   --table-surface: var(--card);
   --table-header-bg: #f6f7f8;
@@ -1700,6 +1702,9 @@
   --quiet-action: #ffffff;
   --quiet-action-hover: #dce0e5;
   --quiet-action-ink: #16171d;
+  --quiet-danger-action: #ff999c;
+  --quiet-danger-hover: #ffb5b7;
+  --quiet-danger-ink: #411014;
   --shadow-menu-item-hover: 0px 0px 0px 0.5px rgba(0, 0, 0, 0.25), 0px 1px 2px 0px rgba(0, 0, 0, 0.18), inset 0px 0.5px 0px rgba(255, 255, 255, 0.05), inset 0px 1px 1px 0px rgba(255, 255, 255, 0.08);
   /* Table surface & grid tokens (exact gray-900 / gray-850 / gray-800 / gray-750 ramp) */
   --table-surface: #1a1b23;
@@ -1811,38 +1816,6 @@
   [aria-disabled="true"] {
     cursor: not-allowed;
   }
-}
-
-/* ── Table column pinning ──────────────────────────────────────────────────
-   Pinned columns only make sense when the viewport is wider than the pinned
-   group. On phones the left group (checkbox + id + name) and the right actions
-   column together span most of the screen, so the remaining columns have
-   nowhere to scroll into and the name column appears to eat the row. Drop the
-   pinning below `md` and let the row scroll as one unit. `pinnedStyle()` writes
-   `position: sticky` inline, so these overrides need `!important` to win. */
-@media (max-width: 767px) {
-  .shared-table-pinned-left,
-  .shared-table-pinned-right,
-  .shared-table-group-inner {
-    position: static !important;
-  }
-}
-
-/* Uniform row hover & selection propagation across pinned cells */
-.shared-table-row[data-state="selected"] {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row[data-state="selected"] > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"] > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row:hover > .shared-table-pinned-left,
-.shared-table-row:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-hover);
-}
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
 }
 
 /* ── Support widget vs. the agent dock ─────────────────────────────────────

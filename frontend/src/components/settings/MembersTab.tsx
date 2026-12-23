@@ -14,6 +14,7 @@ import { UserAvatar } from '@/components/pm/UserAvatar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { EmailChipInput, classifyEmailChipInput, mergeEmailChips } from '@/components/ui/email-chip-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -300,12 +301,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {members.length > 0 && (
-            <QuietSearchInput
-              containerClassName="w-full sm:w-60"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members..."
-            />
+            <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
           {editable && (
             <Button size="sm" className="sm:ml-auto" onClick={openInviteDialog}>
@@ -325,13 +321,13 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
               </p>
             </div>
             <div className="overflow-hidden rounded-lg border border-border">
-              <Table>
+              <Table aria-label="Pending invitations" scrollColumns={[260, 160, 140, 160]}>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
                     <TableHead>Email</TableHead>
-                    <TableHead className="w-[160px]">Workspace role</TableHead>
-                    <TableHead className="w-[140px]">Created</TableHead>
-                    <TableHead className="w-[160px]">Actions</TableHead>
+                    <TableHead>Workspace role</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -379,15 +375,18 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
+            <Table
+              aria-label="Members"
+              scrollColumns={editable ? [260, 125, 184, 215, 58, 98] : [260, 125, 184, 215, 58]}
+            >
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="min-w-[240px]">Member</TableHead>
-                  <TableHead className="w-[160px]">Workspace role</TableHead>
-                  <TableHead className="min-w-[160px]">Teams</TableHead>
-                  <TableHead className="min-w-[240px]">Module access</TableHead>
-                  <TableHead className="w-[64px] text-center">2FA</TableHead>
-                  {editable && <TableHead className="w-[88px] text-right"><span className="sr-only">Actions</span></TableHead>}
+                  <TableHead>Member</TableHead>
+                  <TableHead>Workspace role</TableHead>
+                  <TableHead>Teams</TableHead>
+                  <TableHead>Module access</TableHead>
+                  <TableHead className="text-center">2FA</TableHead>
+                  {editable && <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -399,11 +398,11 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                   return (
                     <TableRow key={member.id} className="group/member">
                       <TableCell className="py-4">
-                        <div className="flex items-center gap-3">
-                          <UserAvatar name={member.full_name || member.email} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode} avatarBackgroundColor={member.avatar_background_color} presenceStatus={memberPresenceByUserId?.get(member.user_id)?.status ?? null} className="h-9 w-9 shrink-0" fallbackClassName="text-xs" />
+                        <div className="flex items-center gap-3 @max-[665px]:gap-1.5 @max-[470px]:items-start">
+                          <UserAvatar name={member.full_name || member.email} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode} avatarBackgroundColor={member.avatar_background_color} presenceStatus={memberPresenceByUserId?.get(member.user_id)?.status ?? null} className="size-9 shrink-0 @max-[665px]:size-6" fallbackClassName="text-xs" />
                           <div className="min-w-0 max-w-[260px]">
                             <p className="truncate text-sm font-medium">{member.full_name || member.email.split('@')[0]}{member.user_id === user?.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}</p>
-                            <p className="mt-0.5 truncate text-xs text-muted-foreground" title={member.email}>{member.email}</p>
+                            <p className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground" title={member.email}>{member.email}</p>
                           </div>
                         </div>
                       </TableCell>
@@ -428,7 +427,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                         </QuickTooltip>
                       </TableCell>
                       {editable && <TableCell className="text-right">
-                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 group-hover/member:opacity-100 group-focus-within/member:opacity-100">
+                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 @max-[665px]:opacity-100! group-hover/member:opacity-100 group-focus-within/member:opacity-100">
                           {canEdit && <QuickTooltip label="Edit member"><Button variant="ghost" size="icon" className="h-8 w-8" disabled={removingMemberId === member.id || (canManageModuleAccess && moduleAccess.isLoading)} aria-label={`Edit ${member.full_name || member.email}`} onClick={() => setEditingMember(member)}><PencilEdit01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
                           {canRemoveMember(member) && <QuickTooltip label="Remove member"><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={removingMemberId !== null} aria-label={`Remove ${member.full_name || member.email}`} onClick={() => setRemovingMember(member)}><Delete01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
                         </div>
@@ -561,9 +560,9 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           ) : (
             <form onSubmit={handleInvite}>
               <DialogHeader>
-                <DialogTitle>Invite Members</DialogTitle>
+                <DialogTitle creation>Invite Members</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 py-4">
+              <div data-form-body="inline" className="space-y-4 pb-4">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label>Emails</Label>
@@ -700,10 +699,15 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                 </div>
                 )}
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={closeInviteDialog}>Cancel</Button>
-                <Button type="submit" disabled={sending || hasInvalidInviteInput}>{sending ? 'Sending invites...' : 'Send Invites'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={closeInviteDialog}
+                pending={sending}
+                pendingLabel="Sending…"
+                disabled={hasInvalidInviteInput}
+              >
+                Send invites
+              </FormActions>
             </form>
           )}
         </DialogContent>

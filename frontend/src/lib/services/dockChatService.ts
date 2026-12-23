@@ -28,6 +28,8 @@ import type {
 const qs = (workspaceId: string) => `?workspace_id=${encodeURIComponent(workspaceId)}`;
 
 export const dockChatService = {
+  markSessionSeen: (workspaceId: string, kind: 'chat' | 'run', id: string, resultId: string) =>
+    api.put<{ seen: boolean }>(`/dock/seen/${kind}/${encodeURIComponent(id)}${qs(workspaceId)}`, { result_id: resultId }),
   listPins: (workspaceId: string) => api.get<{ chats: DockChat[]; runs: DockRunSummary[] }>(`/dock/pins${qs(workspaceId)}`),
   setPin: (workspaceId: string, kind: 'chat' | 'run', id: string, pinned: boolean) =>
     api.put<{ pinned: boolean }>(`/dock/pins/${kind}/${encodeURIComponent(id)}${qs(workspaceId)}`, { pinned }),
@@ -107,8 +109,8 @@ export const dockChatService = {
     api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/cancel${qs(workspaceId)}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
   pauseChatRun: (workspaceId: string, chatId: string) =>
     api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/pause${qs(workspaceId)}`),
-  resumeChatRun: (workspaceId: string, chatId: string) =>
-    api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/resume${qs(workspaceId)}`),
+  resumeChatRun: (workspaceId: string, chatId: string, runId?: string) =>
+    api.post<AgentRun>(`/dock/chats/${encodeURIComponent(chatId)}/run/resume${qs(workspaceId)}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
   listRuns: (workspaceId: string, cursor?: string | null, limit = 30, signal?: AbortSignal) => {
     const query = new URLSearchParams({ workspace_id: workspaceId, limit: String(limit) });
     if (cursor) query.set('cursor', cursor);

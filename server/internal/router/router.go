@@ -191,7 +191,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		AllowedOrigins:   corsOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Workspace-ID", "Idempotency-Key"},
-		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset"},
+		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset", "Retry-After"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	})
@@ -1016,6 +1016,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 				// Read
 				r.With(requirePerm(authorization.PermSettingsRead)).Get("/", h.Settings.GetAll)
+				r.With(authorization.RequireAnyPermission(authz, authorization.PermSupportAdmin, authorization.PermCRMAdmin)).Post("/email-delivery/search", h.SupportInbox.WorkspaceEmailDelivery)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations", h.Settings.GetAIAutomations)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations/executions", h.Settings.GetAIAutomationExecutions)
 				r.With(requirePerm(authorization.PermModuleAccessManage)).Get("/module-access", h.Settings.GetModuleAccess)
@@ -1158,6 +1159,9 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.Use(middleware.RequireWorkspaceID)
 					r.Use(wsActive)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/link", h.Slack.Link)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/authorize", h.Slack.StartTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Post("/task-replies/complete", h.Slack.CompleteTaskReplies)
+					r.With(requirePerm(authorization.PermWorkspaceRead)).Delete("/task-replies", h.Slack.DisableTaskReplies)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Get("/notifications", h.Slack.NotificationPreferences)
 					r.With(requirePerm(authorization.PermWorkspaceRead)).Patch("/notifications", h.Slack.UpdateNotificationPreferences)
 					r.Group(func(r chi.Router) {
@@ -1229,6 +1233,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				}
 				r.With(requireCommandBarRead()).Get("/pins", h.DockChat.ListPins)
 				r.With(requireCommandBarRead()).Put("/pins/{kind}/{resourceID}", h.DockChat.SetPin)
+				r.With(requireCommandBarRead()).Put("/seen/{kind}/{resourceID}", h.DockChat.MarkSessionSeen)
 				r.With(requireCommandBarRead()).Get("/chats", h.DockChat.ListChats)
 				r.With(requireCommandBarRead()).Post("/chats", h.DockChat.CreateChat)
 				r.With(requireCommandBarRead()).Get("/chats/support-conversation", h.DockChat.FindSupportConversationChat)
@@ -2009,6 +2014,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals", h.Docs.ListChangeProposals)
 					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals/{proposalId}", h.Docs.GetChangeProposal)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/apply", h.Docs.ApplyChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/decide", h.Docs.DecideChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/resolve", h.Docs.ResolveChangeProposals)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/discard", h.Docs.DiscardChangeProposal)
 
 					// Comments — docs.read / docs.edit
@@ -2084,6 +2091,12 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 					// Redirect management
 					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects", h.Docs.ListRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/targets", h.Docs.RedirectTargets)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/preview", h.Docs.PreviewRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports", h.Docs.ApplyRedirects)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports", h.Docs.RedirectImports)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Get("/redirects/imports/{import_id}", h.Docs.RedirectBackup)
+					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects/imports/{import_id}/restore", h.Docs.RestoreRedirects)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Post("/redirects", h.Docs.CreateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Patch("/redirects/{id}", h.Docs.UpdateRedirect)
 					r.With(requirePerm(authorization.PermDocsAdmin)).Delete("/redirects/{id}", h.Docs.DeleteRedirect)

@@ -3,24 +3,30 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/channels/slack"
 	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
 )
 
-// SlackPMDeliveryJob delivers only explicitly shared PM discussion replies and status.
+// SlackPMDeliveryJob delivers explicitly shared task changes and discussion replies.
 const SlackPMDeliveryJob = "slack_pm_delivery"
 
 func (s *SlackService) ingestComment(ctx context.Context, a *model.SupportChannelAccount, token string, m slack.Message) error {
-	if m.ThreadTS == "" || m.Text == "" {
+	if m.ThreadTS == "" || m.Text == "" || m.IsTaskReply() {
 		return nil
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, m.Channel, m.Root())
 	if err != nil || d.CommentID == "" || (d.SyncMode != model.SlackImport && d.SyncMode != model.SlackTwoWay) {
+		return err
+	}
+	posted, err := s.repo.TaskReplyReceipts(ctx, a.ID, m.Channel, []string{m.TS})
+	if err != nil || posted[m.TS] {
 		return err
 	}
 	actor, err := s.linkedActor(ctx, a, m.User)
@@ -146,10 +152,7 @@ func (s *SlackService) taskChannelAvailable(ctx context.Context, token, channel 
 }
 
 func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportInboundJob) error {
-	var p struct {
-		Channel, Root, Task, Comment, Support, Inbox string
-		Completed                                    bool
-	}
+	var p slackTaskDelivery
 	if err := json.Unmarshal([]byte(j.Payload), &p); err != nil {
 		return err
 	}
@@ -163,16 +166,20 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 	if p.Support != "" {
 		return s.notifySupportOwner(ctx, a, p.Support, p.Task)
 	}
+	return s.deliverTaskThread(ctx, a, j.ID, p)
+}
+
+func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportChannelAccount, jobID string, p slackTaskDelivery) error {
 	route, err := s.repo.EffectiveRoute(ctx, a.ID, p.Channel)
 	if err != nil || !route.AllowsTaskThreads() {
 		return err
 	}
 	d, err := s.repo.Discussion(ctx, a.ID, p.Channel, p.Root)
-	if err != nil || d.TaskID != p.Task || d.CommentID == "" || d.SyncMode != model.SlackTwoWay {
+	if err != nil || d.TaskID != p.Task || d.CommentID == "" || d.SyncMode != model.SlackTwoWay || (p.Link != "" && d.LinkID != p.Link) {
 		return err
 	}
-	task, err := s.tasks.taskRepo.GetByID(ctx, p.Task)
-	if err != nil || task == nil || task.Task.WorkspaceID != a.WorkspaceID {
+	task, err := s.repo.TaskSummary(ctx, a.WorkspaceID, p.Task, p.State[0])
+	if err != nil || task.ID == "" {
 		return err
 	}
 	token, err := s.channels.decryptToken(a)
@@ -183,17 +190,35 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 	if err != nil {
 		return err
 	}
+	var comment *model.PMComment
+	var changes []slackTaskChange
+	if p.Comment != "" {
+		comment, err = s.comments.Get(ctx, p.Comment)
+		if err != nil || comment == nil {
+			return err
+		}
+		if comment.ParentID == nil || *comment.ParentID != d.CommentID || comment.EntityID != d.TaskID || comment.EntityType != "task" || comment.SlackSourceKey != nil {
+			return nil
+		}
+		p.Actor = comment.AuthorID
+	} else {
+		changes = p.changes(task)
+	}
+	var author feedSpeaker
+	if ok && (comment != nil && p.Grant == "" || len(changes) > 0) {
+		author, err = s.taskAuthor(ctx, a, token, p.Actor, comment)
+		if err != nil {
+			return err
+		}
+	}
+	// Recheck sharing after all Slack channel and profile lookups.
 	active, err := s.repo.RecordTaskAudience(ctx, a.ID, d.LinkID, ok)
 	if err != nil || !active {
 		return err
 	}
 	if !ok {
-		if p.Comment == "" || s.tasks.notificationService == nil {
+		if comment == nil || s.tasks.notificationService == nil {
 			return nil
-		}
-		comment, err := s.comments.Get(ctx, p.Comment)
-		if err != nil || comment == nil {
-			return err
 		}
 		return s.tasks.notificationService.Emit(ctx, model.NotificationEventInput{
 			WorkspaceID: a.WorkspaceID, EventType: "task.comment_delivery_failed", EntityType: "task", EntityID: p.Task,
@@ -201,44 +226,79 @@ func (s *SlackService) deliverDiscussion(ctx context.Context, j *model.SupportIn
 			Category: model.NotifCategoryComments, ExplicitRecipients: []string{comment.AuthorID}, SkipFollowers: true,
 		})
 	}
-	label := task.Task.Name
-	if task.State != nil {
-		label += " · " + task.State.Name
-	}
-	post := map[string]any{"channel": route.CurrentChannelID, "text": label, "mrkdwn": false, "unfurl_links": false, "unfurl_media": false}
-	if p.Comment != "" {
-		comment, err := s.comments.Get(ctx, p.Comment)
-		if err != nil || comment == nil {
-			return err
+	href := slackTaskURL(s.appURL, task)
+	var text string
+	var blocks []any
+	if comment != nil {
+		if href != "" {
+			href += "#comment-" + d.CommentID
 		}
-		if comment.ParentID == nil || *comment.ParentID != d.CommentID || comment.EntityID != d.TaskID {
+		text = tiptap.RichTextToMarkdown(comment.Body)
+		var clipped bool
+		blocks, clipped = feedReplyBody(text, !strings.ContainsAny(text, "<@"))
+		if len(blocks) == 0 {
 			return nil
 		}
-		post["text"] = tiptap.RichTextToMarkdown(comment.Body)
-		post["thread_ts"] = p.Root
-		post["client_msg_id"] = j.ID
-		return s.api.Call(ctx, token, "chat.postMessage", post, nil)
-	}
-	if d.CardTS == "" {
-		post["thread_ts"] = p.Root
-		post["client_msg_id"] = inboundStableID(a.ID + p.Channel + p.Root + "card")
-		var response struct{ TS string }
-		if err = s.api.Call(ctx, token, "chat.postMessage", post, &response); err != nil {
-			return err
-		}
-		if err = s.repo.RecordCard(ctx, a.ID, p.Channel, p.Root, response.TS); err != nil {
-			return err
+		if clipped && href != "" {
+			blocks = append(blocks, feedRichText("rich_text_section", map[string]string{"type": "link", "url": href, "text": "Open full reply"}))
 		}
 	} else {
-		post["ts"] = d.CardTS
-		if err = s.api.Call(ctx, token, "chat.update", post, nil); err != nil {
+		// The summary stays current even for a rename or a legacy job without
+		// change details. Only real transitions produce a new thread reply.
+		if err := s.syncSlackTaskCard(ctx, token, a.ID, route.CurrentChannelID, p, d, task, href); err != nil {
+			return err
+		}
+		if len(changes) == 0 {
+			return nil
+		}
+		text, blocks = slackChangeBlocks(changes)
+	}
+	reply := slackThreadReply{
+		jobID: jobID, channel: route.CurrentChannelID, root: p.Root, href: href, text: text, blocks: blocks,
+		key: model.FormatTaskKey(task.WorkspaceKey, task.DisplayID),
+	}
+	if comment != nil && p.Grant != "" {
+		sent, err := s.postPersonalTaskReply(ctx, a, comment, p, reply)
+		if sent || err != nil {
+			return err
+		}
+		author, err = s.taskAuthor(ctx, a, token, comment.AuthorID, comment)
+		if err != nil {
+			return err
+		}
+		// Consent or channel access changed. Recheck sharing before fallback.
+		active, err := s.repo.RecordTaskAudience(ctx, a.ID, d.LinkID, true)
+		if err != nil || !active {
 			return err
 		}
 	}
-	if p.Completed && task.Task.Completed {
-		return s.api.Call(ctx, token, "chat.postMessage", map[string]any{"channel": route.CurrentChannelID, "thread_ts": p.Root, "text": "Completed: " + task.Task.Name, "mrkdwn": false, "client_msg_id": j.ID}, nil)
+	return s.api.Call(ctx, token, "chat.postMessage", reply.message(author, s.channels.cfg.PublicAPIBaseURL), nil)
+}
+
+func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, channel string, p slackTaskDelivery, d repository.SlackDiscussion, task repository.SlackTaskSummary, href string) error {
+	text, blocks := slackTaskCard(task, href)
+	card := map[string]any{"channel": channel, "mrkdwn": false, "text": text, "blocks": blocks, "unfurl_links": false, "unfurl_media": false}
+	if d.CardTS != "" {
+		card["ts"] = d.CardTS
+		err := s.api.Call(ctx, token, "chat.update", card, nil)
+		var apiErr *slack.APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "message_not_found" {
+			return err
+		}
+		// A deleted summary must not block later updates. Use the missing
+		// timestamp to make retries of its replacement idempotent.
+		delete(card, "ts")
 	}
-	return nil
+	card["thread_ts"] = p.Root
+	card["client_msg_id"] = inboundStableID(account + p.Channel + p.Root + d.LinkID + d.CardTS + "card")
+	var response struct{ TS string }
+	if err := s.api.Call(ctx, token, "chat.postMessage", card, &response); err != nil {
+		return err
+	}
+	if response.TS == "" {
+		return errors.New("Slack task card receipt missing timestamp")
+	}
+	return s.repo.RecordCard(ctx, account, p.Channel, p.Root, d.LinkID, response.TS)
 }
 
 func (s *SlackService) notifySupportOwner(ctx context.Context, a *model.SupportChannelAccount, conversationID, taskID string) error {

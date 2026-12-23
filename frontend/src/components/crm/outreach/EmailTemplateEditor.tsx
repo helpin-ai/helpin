@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { FormPrimaryAction } from "@/components/design-system/form-actions";
 import { QuietUnderlineInput } from "@/components/design-system/quiet";
 import { ConfirmDialog } from "@/components/pm/ConfirmDialog";
 import { EmailContentEditor } from "./EmailContentEditor";
@@ -54,7 +54,7 @@ export function EmailTemplateEditor({
           aria-describedby={undefined}
         >
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle creation={!initial?.id}>
               {initial?.id ? "Edit template" : "New template"}
             </DialogTitle>
           </DialogHeader>
@@ -94,8 +94,10 @@ export function EmailTemplateEditor({
               />
               Share with CRM members
             </label>
-            <Button
-              disabled={saving || !form.name.trim() || !form.subject.trim()}
+            <FormPrimaryAction
+              pending={saving}
+              pendingLabel="Saving…"
+              disabled={!form.name.trim() || !form.subject.trim()}
               onClick={async () => {
                 setSaving(true);
                 try {
@@ -119,8 +121,8 @@ export function EmailTemplateEditor({
                 }
               }}
             >
-              {saving ? "Saving…" : "Save template"}
-            </Button>
+              Save template
+            </FormPrimaryAction>
           </div>
         </DialogContent>
       </Dialog>

@@ -79,6 +79,33 @@
   font-weight: 570;
   line-height: 1.45;
 }
+.activity-with-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.activity-with-status > [data-slot="badge"],
+.activity-with-status > [data-slot="tooltip-trigger"] {
+  justify-self: end;
+  white-space: nowrap;
+}
+.activity-with-status .activity-headline {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.activity-queue thead th:nth-child(2),
+.activity-queue .activity-run td:nth-child(2) {
+  padding-inline: 8px;
+  text-align: center;
+}
+.activity-action {
+  display: flex;
+  justify-content: center;
+}
+.activity-context:not(:empty) {
+  margin-top: 3px;
+}
 .activity-context {
   display: flex;
   align-items: baseline;
@@ -133,6 +160,24 @@
   display: none;
 }
 @media (max-width: 700px) {
+  .activity-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .activity-metrics > * {
+    align-items: flex-start;
+    padding: 12px 6px;
+    border-bottom-width: 0;
+  }
+  .activity-metrics > * + * {
+    border-left: 1px solid var(--border);
+  }
+  .activity-metrics > * > span > span:first-child {
+    font-size: 10px;
+    letter-spacing: 0.015em;
+  }
+  .activity-metrics > * > span > span:last-child {
+    display: none;
+  }
   .activity-scroll {
     max-height: none;
   }
@@ -160,8 +205,21 @@
     min-width: 0;
     height: auto;
   }
+  .activity-queue thead tr,
+  .activity-queue .activity-run {
+    grid-template-columns: minmax(0, 1fr) 98px;
+  }
+  .activity-with-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .activity-with-status > div {
+    max-width: 100%;
+  }
   .activity-run td:nth-child(2) button {
-    min-height: 32px;
+    min-height: 36px;
   }
   .activity-table .activity-run td:nth-child(2) {
     align-content: center;

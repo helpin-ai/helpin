@@ -107,7 +107,7 @@ func setupSupportTranscriptTest(t *testing.T) (*SupportInboxService, *model.Supp
 	const ws = "transcript-workspace"
 	seedWorkspace(t, db, ws, "Acme Support", "acme", "user-123")
 	convRepo := repository.NewSupportConversationRepository(db)
-	conversation := &model.SupportConversation{WorkspaceID: ws, Subject: "Billing question", Status: "open", Channel: "email", CustomerName: strPtr("Ada"), CustomerEmail: strPtr("ada@example.com"), CRMContactID: strPtr("original-contact")}
+	conversation := &model.SupportConversation{WorkspaceID: ws, Subject: "Billing question", Status: "open", Channel: "email", CustomerName: strPtr("Ada"), CustomerEmail: strPtr("ada@recipient.test"), CRMContactID: strPtr("original-contact")}
 	if err := convRepo.Create(context.Background(), conversation); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestSendSupportTranscriptPreservesCustomerIdentity(t *testing.T) {
 	svc, conv, captured := setupSupportTranscriptTest(t)
 	// Old clients may still send the removed flag; it must have no effect.
 	var req model.SendSupportConversationTranscriptRequest
-	if err := json.Unmarshal([]byte(`{"email":"colleague@example.com","update_customer_email":true}`), &req); err != nil {
+	if err := json.Unmarshal([]byte(`{"email":"colleague@recipient.test","update_customer_email":true}`), &req); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, req.Email, ""); err != nil {
@@ -139,10 +139,10 @@ func TestSendSupportTranscriptPreservesCustomerIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if derefString(updated.CustomerEmail) != "ada@example.com" || derefString(updated.CustomerName) != "Ada" || derefString(updated.CRMContactID) != "original-contact" {
+	if derefString(updated.CustomerEmail) != "ada@recipient.test" || derefString(updated.CustomerName) != "Ada" || derefString(updated.CRMContactID) != "original-contact" {
 		t.Error("sending transcript changed customer identity")
 	}
-	if captured.To != "colleague@example.com" {
+	if captured.To != "colleague@recipient.test" {
 		t.Errorf("recipient = %q", captured.To)
 	}
 }
@@ -154,7 +154,7 @@ func TestSendSupportTranscriptNamesTheTeammate(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.userRepo = repository.NewUserRepository(db)
-	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@example.com", "sender"); err != nil {
+	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@recipient.test", "sender"); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{captured.HtmlBody, captured.TextBody} {
@@ -180,7 +180,7 @@ func TestSendSupportTranscriptValidatesRecipient(t *testing.T) {
 
 func TestSendSupportTranscriptRejectsOtherWorkspace(t *testing.T) {
 	svc, conv, captured := setupSupportTranscriptTest(t)
-	if _, err := svc.SendSupportConversationTranscript(context.Background(), "other-workspace", conv.ID, "colleague@example.com", ""); err == nil {
+	if _, err := svc.SendSupportConversationTranscript(context.Background(), "other-workspace", conv.ID, "colleague@recipient.test", ""); err == nil {
 		t.Error("other workspace conversation accepted")
 	}
 	if captured.To != "" {
@@ -193,7 +193,7 @@ func TestSendSupportTranscriptDoesNotIdentifyAnonymousCustomer(t *testing.T) {
 	if err := svc.conversationRepo.UpdateFields(context.Background(), conv.WorkspaceID, conv.ID, map[string]any{"customer_email": nil}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@example.com", ""); err != nil {
+	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@recipient.test", ""); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := svc.conversationRepo.GetByID(context.Background(), conv.WorkspaceID, conv.ID, "", model.RoleOwner)
@@ -203,7 +203,7 @@ func TestSendSupportTranscriptDoesNotIdentifyAnonymousCustomer(t *testing.T) {
 	if updated.CustomerEmail != nil {
 		t.Error("transcript recipient identified anonymous customer")
 	}
-	if captured.To != "colleague@example.com" {
+	if captured.To != "colleague@recipient.test" {
 		t.Error("transcript was not sent")
 	}
 }
@@ -230,7 +230,7 @@ func TestSendSupportTranscriptAttachesOnlyPublicFiles(t *testing.T) {
 		{SenderType: "user", MessageType: "note", IsInternal: true, Content: "Private note", Attachments: []model.SupportAttachmentPayload{attachment("private-file", "private.pdf")}},
 		{SenderType: "ai", MessageType: "reply", Content: "Checking...", Metadata: `{"ai_progress_state":"checking"}`, Attachments: []model.SupportAttachmentPayload{attachment("private-file", "internal-check.pdf")}},
 	}
-	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "colleague@example.com", "", messages); err != nil {
+	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "colleague@recipient.test", "", messages); err != nil {
 		t.Fatal(err)
 	}
 	if len(captured.Attachments) != 1 || captured.Attachments[0].Name != "receipt.pdf" {
@@ -265,7 +265,7 @@ func TestSendWidgetConversationTranscriptFiltersHistoricalProgressAndEmailOnlyRe
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.SendWidgetConversationTranscript(ctx, session.SessionToken, conv.ID, "ada@example.com"); err != nil {
+	if _, err := svc.SendWidgetConversationTranscript(ctx, session.SessionToken, conv.ID, "ada@recipient.test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{captured.HtmlBody, captured.TextBody} {
@@ -286,7 +286,7 @@ func TestSendSupportTranscriptIncludesEmailOnlyReplies(t *testing.T) {
 	if err := svc.messageRepo.Create(context.Background(), msg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@example.com", ""); err != nil {
+	if _, err := svc.SendSupportConversationTranscript(context.Background(), conv.WorkspaceID, conv.ID, "colleague@recipient.test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(captured.HtmlBody, "Email-only answer") || !strings.Contains(captured.TextBody, "Email-only answer") {
@@ -303,7 +303,7 @@ func TestSendSupportTranscriptKeepsLargeFileDownloadsAvailableForSevenDays(t *te
 	messages := []model.SupportMessage{{SenderType: "customer", MessageType: "reply", Attachments: []model.SupportAttachmentPayload{{
 		ID: "recording", FileKey: "support/recording.mp4", FileName: "recording.mp4", FileSize: 20 * 1024 * 1024, URL: "https://files.example.test/old-short-lived-link",
 	}}}}
-	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "ada@example.com", "", messages); err != nil {
+	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "ada@recipient.test", "", messages); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{captured.HtmlBody, captured.TextBody} {
@@ -344,7 +344,7 @@ func TestSendSupportTranscriptReservesSpaceForLongConversationBody(t *testing.T)
 		{ID: "first", FileKey: "support/first", FileName: "first.pdf", FileSize: int64(len(large)), URL: "https://example.com/first"},
 		{ID: "second", FileKey: "support/second", FileName: "second.pdf", FileSize: int64(len(small)), URL: "https://example.com/second"},
 	}}}
-	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "ada@example.com", "", messages); err != nil {
+	if err := svc.sendConversationTranscript(context.Background(), conv.WorkspaceID, conv, "ada@recipient.test", "", messages); err != nil {
 		t.Fatal(err)
 	}
 	if wireSize > 10_000_000 {

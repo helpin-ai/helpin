@@ -39,12 +39,12 @@ func (s *SupportFollowUpService) assessJevFollowUp(ctx context.Context, row mode
 			return nil
 		}
 		settings := parseSettings(inst.Settings)
-		channel, err := supportFollowUpReplyChannel(ctx, tx, conv)
-		if err != nil {
-			return err
-		}
-		if !inst.Active || conv.AIControlVersion != snapshot.AIControlVersion || !supportFollowUpEligible(conv, e, settings, channel) {
+		if !inst.Active || conv.AIControlVersion != snapshot.AIControlVersion {
 			return finishFollowUpRow(tx, e, "cancelled", "conversation_changed", now)
+		}
+		channel, err := prepareSupportFollowUp(ctx, tx, conv, e, settings, now)
+		if err != nil || channel == "" {
+			return err
 		}
 		if now.Before(e.DueAt) || (e.StartedAt != nil && now.Sub(*e.StartedAt) > time.Hour) {
 			return nil

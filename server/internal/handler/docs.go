@@ -124,9 +124,10 @@ type publicHelpcenterConfigResponse struct {
 }
 
 type publicHelpcenterBootstrapResponse struct {
-	Config publicHelpcenterConfigResponse `json:"config"`
-	Locale string                         `json:"locale"`
-	Spaces []model.PublicSpaceResponse    `json:"spaces"`
+	Config     publicHelpcenterConfigResponse `json:"config"`
+	Locale     string                         `json:"locale"`
+	Spaces     []model.PublicSpaceResponse    `json:"spaces"`
+	RedirectTo string                         `json:"redirect_to,omitempty"`
 }
 
 // NewDocsHandler creates a new DocsHandler.
@@ -1985,6 +1986,8 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 	filter := model.DocsRedirectFilter{
 		Search: r.URL.Query().Get("search"),
 		Type:   r.URL.Query().Get("type"),
+		Status: r.URL.Query().Get("status"),
+		Source: r.URL.Query().Get("source"),
 	}
 	if p := r.URL.Query().Get("page"); p != "" {
 		if v, err := strconv.Atoi(p); err == nil {
@@ -1996,12 +1999,12 @@ func (h *DocsHandler) ListRedirects(w http.ResponseWriter, r *http.Request) {
 			filter.PerPage = v
 		}
 	}
-	items, total, err := h.helpcenterSvc.ListRedirects(r.Context(), workspaceID, filter)
+	result, err := h.helpcenterSvc.RedirectList(r.Context(), workspaceID, filter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, model.DocsRedirectListResponse{Items: items, Total: total})
+	writeJSON(w, http.StatusOK, result)
 }
 
 // CreateRedirect handles POST /api/docs/redirects.
@@ -2016,15 +2019,17 @@ func (h *DocsHandler) CreateRedirect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if model.IsCLIUserAgent(r.UserAgent()) {
+		req.SourceSystem = model.RedirectSourceCLI
+	}
 	redirect, err := h.helpcenterSvc.CreateRedirect(r.Context(), workspaceID, req)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusCreated, redirect)
 }
 
-// DeleteRedirect handles DELETE /api/docs/redirects/{id}.
 // UpdateRedirect updates a redirect's fields.
 func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -2034,17 +2039,14 @@ func (h *DocsHandler) UpdateRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect, err := h.helpcenterSvc.UpdateRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id, req)
-	if errors.Is(err, service.ErrDocsRedirectNotFound) {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRedirectError(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusOK, redirect)
 }
 
+// DeleteRedirect handles DELETE /api/docs/redirects/{id}.
 func (h *DocsHandler) DeleteRedirect(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := h.helpcenterSvc.DeleteRedirect(r.Context(), middleware.GetWorkspaceID(r.Context()), id); err != nil {
@@ -2642,4 +2644,68 @@ func ptrIfSet(s string) *string {
 func (h *DocsHandler) SetPublicWidgetURLs(widget, sdk string) {
 	h.publicWidgetURL = widget
 	h.publicSDKURL = sdk
+}
+
+func (h *DocsHandler) DecideChangeProposal(w http.ResponseWriter, r *http.Request) {
+	if h.changeProposalSvc == nil {
+		writeError(w, http.StatusInternalServerError, "docs change proposal service not configured")
+		return
+	}
+	var input service.ProposalDecision
+	if decodeJSON(r, &input) != nil {
+		writeError(w, http.StatusBadRequest, "invalid proposal selection")
+		return
+	}
+	doc := chi.URLParam(r, "docId")
+	result, err := h.changeProposalSvc.Decide(r.Context(), getWorkspaceID(r), doc, chi.URLParam(r, "proposalId"), middleware.GetUserID(r.Context()), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrDocsChangeProposalNotFound):
+			writeError(w, http.StatusNotFound, "proposal not found")
+		case errors.Is(err, service.ErrProposalSelection):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, service.ErrDocsStaleBlockRevision), errors.Is(err, service.ErrDocsChangeProposalResolved), errors.Is(err, service.ErrDocsProposalAnchorRemoved):
+			writeError(w, http.StatusConflict, "Proposal changed. Refresh the review.")
+		default:
+			writeDocsError(w, err)
+		}
+		return
+	}
+	if result.Content != nil {
+		go h.versionSvc.MaybeAutoSnapshot(r.Context(), doc, middleware.GetUserID(r.Context()))
+		h.queueEmbeddingSync(r.Context(), doc)
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *DocsHandler) ResolveChangeProposals(w http.ResponseWriter, r *http.Request) {
+	if h.changeProposalSvc == nil {
+		writeError(w, http.StatusInternalServerError, "docs change proposal service not configured")
+		return
+	}
+	var input service.ProposalBatch
+	if decodeJSON(r, &input) != nil {
+		writeError(w, http.StatusBadRequest, "invalid review")
+		return
+	}
+	doc := chi.URLParam(r, "docId")
+	result, err := h.changeProposalSvc.ResolveBatch(r.Context(), getWorkspaceID(r), doc, middleware.GetUserID(r.Context()), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrProposalSelection):
+			writeError(w, http.StatusBadRequest, "These changes cannot be applied together.")
+		case errors.Is(err, service.ErrDocsContentConflict), errors.Is(err, service.ErrDocsStaleBlockRevision), errors.Is(err, service.ErrDocsChangeProposalResolved):
+			writeError(w, http.StatusConflict, "The article or review changed. No changes were applied. Refresh and review again.")
+		default:
+			writeDocsError(w, err)
+		}
+		return
+	}
+	if result.Content != nil {
+		if h.versionSvc != nil {
+			go h.versionSvc.MaybeAutoSnapshot(r.Context(), doc, middleware.GetUserID(r.Context()))
+		}
+		h.queueEmbeddingSync(r.Context(), doc)
+	}
+	writeJSON(w, http.StatusOK, result)
 }

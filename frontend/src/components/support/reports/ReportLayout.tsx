@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
-import { Table, TableCell, TableHead } from '@/components/ui/table'
+import { Table, TableCell } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { HelpCircleIcon } from '@/lib/icons'
 import { formatReportShare, type ReportTrend } from '@/lib/supportReportFormat'
@@ -85,10 +85,6 @@ export function ReportTable({ className, ...props }: ComponentProps<typeof Table
       {...props}
     />
   )
-}
-
-export function ReportShareHead({ of }: { of: string }) {
-  return <TableHead scope="col" data-report-percent title={`Share of ${of}`}>%<span className="sr-only"> of {of}</span></TableHead>
 }
 
 export function ReportShareCell({ count, total, fallbackRate }: { count: number | undefined; total: number; fallbackRate?: number | null }) {

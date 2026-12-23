@@ -78,12 +78,12 @@ func (s *SupportFollowUpService) Complete(ctx context.Context, run *model.AgentR
 			return fmt.Errorf("assessment run is no longer active")
 		}
 		settings := parseSettings(inst.Settings)
-		channel, err := supportFollowUpReplyChannel(ctx, tx, conv)
-		if err != nil {
-			return err
-		}
-		if !inst.Active || run.AgentID != derefString(settings.AIAgentID) || !supportFollowUpEligible(conv, e, settings, channel) {
+		if !inst.Active || run.AgentID != derefString(settings.AIAgentID) {
 			return finishFollowUpRow(tx, e, "cancelled", "conversation_changed", now)
+		}
+		channel, err := prepareSupportFollowUp(ctx, tx, conv, e, settings, now)
+		if err != nil || channel == "" {
+			return err
 		}
 		if now.Before(e.DueAt) || (e.StartedAt != nil && now.Sub(*e.StartedAt) > time.Hour) {
 			var err error
@@ -149,7 +149,7 @@ func (s *SupportFollowUpService) Complete(ctx context.Context, run *model.AgentR
 			return err
 		}
 		sent = &model.SupportMessage{ID: messageID, WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "ai", SenderAgentID: &run.AgentID, SenderDisplayName: strPtr(helpinAIDisplayName), Content: content, MessageType: "reply", Metadata: string(metadata), CreatedAt: now}
-		setSupportFollowUpEmailDelivery(sent, channel)
+		setSupportFollowUpEmailDelivery(sent, conv, channel)
 		if err := s.chat.messageRepo.WithTx(tx).Create(ctx, sent); err != nil {
 			return err
 		}
@@ -183,43 +183,16 @@ func (s *SupportFollowUpService) closeIfDue(ctx context.Context, tx *gorm.DB, co
 		return nil
 	}
 
-	// Email delivery uses the existing outbound log. Never close an email
-	// thread whose message has not been accepted, or any known failed delivery.
-	var logs []model.SupportEmailLog
-	if tx.Dialector.Name() == "postgres" {
-		if err := tx.Where("workspace_id = ? AND conversation_id = ? AND direction = 'outbound' AND ? = ANY(message_ids)", conv.WorkspaceID, conv.ID, *e.SentMessageID).Find(&logs).Error; err != nil {
-			return err
-		}
-	}
-	message, err := repository.NewSupportMessageRepository(tx).GetByID(ctx, *e.SentMessageID)
+	acceptedAt, failure, err := supportFollowUpDeliveryTime(ctx, tx, conv, *e.SentMessageID, *e.SentAt)
 	if err != nil {
 		return err
 	}
-	emailDelivery := model.SupportAIReplyChannel(conv, message) == "email" || (message != nil && message.DeliveryMode() == model.SupportDeliveryEmailOnly)
-	delivered := message != nil && !emailDelivery
-	acceptedAt := *e.SentAt
-	for _, log := range logs {
-		if log.Status == "failed" || log.Status == "spam_complaint" || log.Status == "bounced" || log.BouncedAt != nil {
-			return finishFollowUpRow(tx, e, "failed", "follow_up_delivery_failed", now)
-		}
-		if log.Status == "sent" || log.Status == "delivered" || log.Status == "opened" {
-			delivered = true
-			if log.CreatedAt.After(acceptedAt) {
-				acceptedAt = log.CreatedAt
-			}
-			if log.DeliveredAt != nil && log.DeliveredAt.After(acceptedAt) {
-				acceptedAt = *log.DeliveredAt
-			}
-		}
+	if failure != "" {
+		return finishFollowUpRow(tx, e, "failed", failure, now)
 	}
-	if !delivered {
-		return finishFollowUpRow(tx, e, "failed", "follow_up_delivery_unconfirmed", now)
-	}
-	if emailDelivery {
-		deadline := acceptedAt.Add(time.Duration(e.CloseHours) * time.Hour)
-		if now.Before(deadline) {
-			return tx.Model(e).Updates(map[string]any{"close_at": deadline, "due_at": deadline, "lease_until": nil}).Error
-		}
+	deadline := acceptedAt.Add(time.Duration(e.CloseHours) * time.Hour)
+	if now.Before(deadline) {
+		return tx.Model(e).Updates(map[string]any{"close_at": deadline, "due_at": deadline, "lease_until": nil}).Error
 	}
 	if err := finishFollowUpRow(tx, e, "resolved", "no_reply_after_follow_up", now); err != nil {
 		return err

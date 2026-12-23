@@ -39,7 +39,7 @@ func PlaybookExecutionStorage(t testing.TB, db *gorm.DB) {
 		id uuid PRIMARY KEY, workspace_id uuid NOT NULL, agent_id uuid NOT NULL,
 		task_id uuid, conversation_id uuid, target_type text NOT NULL, target_id uuid NOT NULL,
 		runtime_kind text NOT NULL, model_tier text, invocation_mode text, parent_run_id uuid,
-		dock_chat_id uuid, handoff_state text, approval_state text, pause_reason text, triggered_by_user_id uuid,
+		dock_chat_id uuid, handoff_state text, approval_state text, paused_at datetime, pause_reason text, triggered_by_user_id uuid,
 		status text NOT NULL, workflow_id text, workflow_run_id text, external_runtime text, external_runtime_id text,
 		task_queue text, runner_pool text, agent_version_id uuid, repository_id uuid, repo_full_name text,
 		base_branch text, working_branch text, delivery_target_id uuid, execution_stage text, last_heartbeat_at datetime,

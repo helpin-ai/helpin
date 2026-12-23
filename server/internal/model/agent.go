@@ -196,6 +196,7 @@ type AgentRun struct {
 	HandoffState      *string                 `json:"handoff_state"`
 	ApprovalState     string                  `json:"approval_state" gorm:"not null;default:'not_required'"`
 	PauseReason       string                  `json:"pause_reason" gorm:"not null;default:'none'"`
+	PausedAt          *time.Time              `json:"-"`
 	TriggeredByUserID *string                 `json:"triggered_by_user_id" gorm:"type:uuid"`
 	Status            string                  `json:"status" gorm:"not null;default:'queued'"`
 	WorkflowID        *string                 `json:"workflow_id"`

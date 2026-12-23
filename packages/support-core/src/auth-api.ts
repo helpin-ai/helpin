@@ -6,11 +6,13 @@ import {
   readImpersonation,
 } from './impersonation'
 import { clearSession, getAccessToken, getRefreshToken, getRememberMe, writeSession } from './session'
+import { rateLimitMessage, rateLimitRetryAt, secondsUntil } from './rate-limit'
 
 export interface ApiResponse<T> {
   data: T | null
   error: string | null
   status?: number
+  retryAt?: number
   code?: string
   blockedRecipients?: string[]
   isNetworkError?: boolean
@@ -184,9 +186,16 @@ async function request<T>(
       }
       const isMissingRoute = (response.status === 404 && body.trim() === '404 page not found')
         || (response.status === 405 && body.trim() === 'Method Not Allowed')
+      // Older API deployments sent only the message. Keep endpoint-specific
+      // 429 guidance (e.g. email verification or daily quotas) intact.
+      const limited = response.status === 429 && (errorPayload?.code === 'rate_limited'
+        || !errorPayload?.error || errorPayload.error === 'rate limit exceeded, retry shortly')
+      const retryAt = limited ? rateLimitRetryAt(response.headers.get('Retry-After')) : undefined
       return {
         data: null,
-        error: errorPayload?.error || response.statusText || `Request failed (HTTP ${response.status})`,
+        error: retryAt ? rateLimitMessage(secondsUntil(retryAt))
+          : errorPayload?.error || response.statusText || `Request failed (HTTP ${response.status})`,
+        ...(retryAt && { retryAt }),
         status: response.status,
         ...(typeof errorPayload?.code === 'string' && { code: errorPayload.code }),
         ...(Array.isArray(errorPayload?.blocked_recipients) && {

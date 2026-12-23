@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/model"
@@ -66,6 +67,7 @@ type CoverageObservationSearch struct {
 	NormalizedNeed                      string
 	NormalizedTitle                     string
 	CorrectionKey                       string
+	FixHints                            []string
 	Embedding, Provider, Model, Version string
 	Dimensions                          int
 	MinimumSimilarity                   float64
@@ -152,6 +154,10 @@ func filterPossibleObservationMatches(q *gorm.DB, search CoverageObservationSear
 	if !search.Ignored && search.ClosedSince == nil && search.CorrectionKey != "" {
 		exact = "(" + exact + " OR g.metadata->>'correction_key'=?)"
 		args = append(args, search.CorrectionKey)
+	}
+	if !search.Ignored && search.ClosedSince == nil && len(search.FixHints) != 0 {
+		exact = "(" + exact + " OR jsonb_exists_any(g.metadata->'fix_hints', string_to_array(?, ',')))"
+		args = append(args, strings.Join(search.FixHints, ","))
 	}
 	if search.Embedding == "" || search.Dimensions == 0 {
 		return q.Where(exact, args...)

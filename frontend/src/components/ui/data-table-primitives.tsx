@@ -25,13 +25,9 @@ import {
   TABLE_FOOTER_CELL,
   TABLE_FOOTER_ROW,
   TABLE_HEADER_CELL_ACTIONS,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
   TABLE_RESIZE_HANDLE,
   TABLE_RESIZE_HANDLE_ACTIVE,
   dynamicCellStyle,
-  pinnedStyle,
 } from '@/lib/tableStyles';
 import { cn } from '@/lib/utils';
 
@@ -522,7 +518,7 @@ export function TableAddFieldHeaderCell<T>({
   };
 
   return (
-    <div className={TABLE_HEADER_CELL_ACTIONS} style={style}>
+    <div data-column="actions" className={TABLE_HEADER_CELL_ACTIONS} style={style}>
       <Popover>
         <PopoverTrigger asChild>
           <button
@@ -571,9 +567,6 @@ export interface TableSummaryColumnSpec<T> {
   runtimeSize: number;
   isResized: boolean;
   minFlexWidth?: number;
-  pinnedLeftOffset?: number;
-  isPinnedLeftEdge?: boolean;
-  isPinnedRight?: boolean;
   isSelect?: boolean;
   isActions?: boolean;
   valueType?: 'text' | 'number' | 'currency' | 'percent';
@@ -727,28 +720,13 @@ export function TableSummaryFooter<T>({
           col.isResized,
           col.minFlexWidth ?? 300,
         );
-        const pinStyle =
-          col.pinnedLeftOffset !== undefined
-            ? pinnedStyle('left', col.pinnedLeftOffset)
-            : col.isPinnedRight
-              ? pinnedStyle('right', 0)
-              : {};
-        const pinClass = col.isSelect
-          ? cn(TABLE_PINNED_LEFT, 'border-r-0')
-          : col.isPinnedLeftEdge
-            ? TABLE_PINNED_LEFT_NAME
-            : col.pinnedLeftOffset !== undefined
-              ? TABLE_PINNED_LEFT
-              : col.isPinnedRight
-                ? TABLE_PINNED_RIGHT
-                : '';
-
         if (col.isSelect || col.isActions) {
           return (
             <div
               key={col.id}
-              className={cn(TABLE_FOOTER_CELL, col.isSelect && 'border-r-0', pinClass)}
-              style={{ ...baseStyle, ...pinStyle }}
+              data-column={col.id}
+              className={cn(TABLE_FOOTER_CELL, col.isSelect && 'border-r-0')}
+              style={baseStyle}
             />
           );
         }
@@ -763,8 +741,9 @@ export function TableSummaryFooter<T>({
         return (
           <div
             key={col.id}
-            className={cn(TABLE_FOOTER_CELL, pinClass)}
-            style={{ ...baseStyle, ...pinStyle }}
+            data-column={col.id}
+            className={TABLE_FOOTER_CELL}
+            style={baseStyle}
           >
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

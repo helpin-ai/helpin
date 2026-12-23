@@ -1,5 +1,6 @@
 export * from './auth-api'
 export * from './impersonation'
+export * from './rate-limit'
 export * from './session'
 export * from './support-presence-store'
 export * from './support-pages'

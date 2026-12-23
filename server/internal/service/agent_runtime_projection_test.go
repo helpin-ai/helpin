@@ -242,6 +242,46 @@ func (r *fakeAgentRuntimeProjectionSessionSnapshotRepo) DeleteByRun(_ context.Co
 	return nil
 }
 
+func TestAgentRuntimeProjectionCurrentPauseTime(t *testing.T) {
+	started := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	first, next := started.Add(time.Hour), started.Add(2*time.Hour)
+	run := &model.AgentRun{ID: "host", Status: "running", StartedAt: &started}
+	repo := &fakeAgentRuntimeProjectionRunRepo{byID: map[string]*model.AgentRun{run.ID: run}}
+	svc := &AgentRuntimeProjectionService{runRepo: repo}
+	snapshot, ok := reconciliationEventForRuntimeRun(&AgentRuntimeRun{
+		ID: "remote", Status: "paused", PauseReason: "human_input", StartedAt: &started,
+	}, *run, next)
+	if !ok {
+		t.Fatal("expected a pause reconciliation")
+	}
+	apply := func(event AgentRuntimeEventEnvelope, want time.Time) {
+		t.Helper()
+		if err := svc.ApplyEvent(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+		var got time.Time
+		if run.PausedAt != nil {
+			got = *run.PausedAt
+		}
+		if !got.Equal(want) {
+			t.Fatalf("%s at %s: paused at %s, want %s", event.Type, event.SentAt, got, want)
+		}
+	}
+	apply(snapshot, time.Time{})
+	event := AgentRuntimeEventEnvelope{RunID: "remote", Type: "run.paused", SentAt: first,
+		Data: map[string]any{"pause_reason": "human_input"}}
+	apply(event, first)
+	apply(snapshot, first)
+	event.SentAt = first.Add(time.Minute)
+	apply(event, first)
+	event.Data["pause_reason"] = "human_approval"
+	apply(event, event.SentAt)
+	apply(AgentRuntimeEventEnvelope{RunID: "remote", Type: "run.resumed"}, time.Time{})
+	event.SentAt = next
+	apply(event, next)
+	apply(AgentRuntimeEventEnvelope{RunID: "remote", Type: "run.completed"}, time.Time{})
+}
+
 func TestAgentRuntimeProjectionMapsLifecycleByHostRunID(t *testing.T) {
 	now := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
 	sentAt := now.Add(-2 * time.Minute)
@@ -506,6 +546,54 @@ func TestAgentRuntimeProjectionStoresWorkspacePreparedBranchSyncSummary(t *testi
 	}
 	if repo.updates != 1 || repo.notifications != 1 {
 		t.Fatalf("expected update and notify, got updates=%d notifications=%d", repo.updates, repo.notifications)
+	}
+}
+
+func TestAgentRuntimeProjectionDockBlockedAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		pending, laterUser, outsideChat bool
+		want                            string
+	}{
+		{"external blocker", false, false, false, model.AgentRunPauseReasonUserMessage},
+		{"pending interaction", true, false, false, model.AgentRunPauseReasonHumanInput},
+		{"new turn", false, true, false, model.AgentRunPauseReasonHumanInput},
+		{"other run", false, false, true, model.AgentRunPauseReasonHumanInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &model.AgentRun{
+				ID: "run", WorkspaceID: "ws", TargetType: "workspace", TargetID: "ws", DockChatID: strPtr("chat"),
+				Status: model.AgentRunStatusRunning, RuntimeKind: "native_sdk",
+				ExternalRuntime: strPtr(agentRuntimeName), ExternalRuntimeID: strPtr("external"),
+			}
+			if tc.outsideChat {
+				run.DockChatID = nil
+			}
+			client := &fakeAgentRuntimeSignalClient{
+				messages: map[string][]AgentRuntimeMessage{"external": {
+					{ID: "work", Role: "assistant", MessageType: "assistant_progress", ToolInvocations: json.RawMessage(`[{"tool_name":"finish_turn","status":"completed","input":{"outcome":"blocked"}}]`)},
+					{ID: "answer", Role: "assistant", MessageType: "assistant_final", Content: "Could not create the task."},
+				}},
+			}
+			if tc.pending {
+				client.interactions = map[string][]AgentRuntimeInteraction{"external": {{ID: "question", InteractionKind: "human_input", Status: "pending", Title: "Which team?"}}}
+			}
+			if tc.laterUser {
+				client.messages["external"] = append(client.messages["external"], AgentRuntimeMessage{ID: "new", Role: "user", Content: "Another request"})
+			}
+			repo := &fakeAgentRuntimeProjectionRunRepo{byExternal: map[string]*model.AgentRun{agentRuntimeName + "|external": run}}
+			svc := &AgentRuntimeProjectionService{
+				runRepo: repo, agentRuntimeClient: client, runMessageRepo: &fakeAgentRuntimeProjectionMessageRepo{},
+				interactionRepo: &fakeAgentRuntimeProjectionInteractionRepo{},
+			}
+			event := AgentRuntimeEventEnvelope{RunID: "external", Type: "run.paused", Data: map[string]any{"pause_reason": "human_input"}}
+			if err := svc.ApplyEvent(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+			if run.Status != model.AgentRunStatusPaused || run.PauseReason != tc.want || repo.updates != 1 {
+				t.Fatalf("got %s/%s updates %d, want paused/%s", run.Status, run.PauseReason, repo.updates, tc.want)
+			}
+		})
 	}
 }
 

@@ -1,157 +1,68 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { docsRedirectService, type DocsRedirect } from '@/lib/services/docsRedirectService';
-import { Badge } from '@/components/ui/badge';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { docsRedirectService, type DocsRedirect, type RedirectPair } from '@/lib/services/docsRedirectService';
+import { redirectSourceLabel, redirectSourceOptions } from '@/lib/docsRedirectSources';
+import { PMFilterBar } from '@/components/pm/PMFilterControls';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Delete01Icon, PlusSignIcon, PencilEdit01Icon } from '@/lib/icons';
-import { QuietSearchInput } from '@/components/design-system/quiet';
+import { Delete01Icon, FilterHorizontalIcon, PlusSignIcon, PencilEdit01Icon, ArrowDown01Icon, Clock03Icon, Download04Icon, Upload01Icon } from '@/lib/icons';
+import { QuietDropdown, QuietSearchInput } from '@/components/design-system/quiet';
 import { toast } from 'sonner';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
 import { formatRedirectTargetPath, normalizeRedirectSourcePathForDisplay } from '@/lib/docsRedirectPaths';
-import { CollectionTreePicker } from '@/components/docs/CollectionTreePicker';
-import { useDocsSpaces, useDocsCollections, useDocsDocuments } from '@/hooks/queries';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
-import { ArrowDown01Icon, Tick01Icon, File01Icon } from '@/lib/icons';
-import type { DocsDocument } from '@/lib/docsTypes';
+
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { downloadRedirectFile, redirectCsv } from '@/lib/docsRedirectCsv';
+import { RedirectPath, RedirectDestination } from './RedirectLinks';
+import { RedirectEditor } from './RedirectEditor';
+import { RedirectImportPanel, RedirectHistory } from './RedirectImports';
 
 const PER_PAGE = 20;
-
-function ArticleSearchPicker({
-  articles,
-  value,
-  onChange,
-}: {
-  articles: DocsDocument[]
-  value: string
-  onChange: (slug: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const selected = articles.find((a) => (a.hc_slug || a.id) === value)
-
-  return (
-    <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground">Article <span className="font-normal">(optional)</span></Label>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="flex h-8 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-xs ring-offset-background hover:bg-accent hover:text-accent-foreground"
-          >
-            <span className="truncate">
-              {selected ? selected.title : 'Collection-level redirect'}
-            </span>
-            <ArrowDown01Icon className="h-3.5 w-3.5 shrink-0 opacity-50" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-[300px] p-0" align="start">
-          <Command>
-            <CommandInput placeholder="Search articles…" className="h-8 text-xs" />
-            <CommandList>
-              <CommandEmpty>No articles found.</CommandEmpty>
-              <CommandGroup>
-                <CommandItem
-                  value="__none__"
-                  onSelect={() => { onChange(''); setOpen(false); }}
-                  className="text-xs"
-                >
-                  <span className="text-muted-foreground">Collection-level redirect</span>
-                  {!value && <Tick01Icon className="ml-auto h-3 w-3" />}
-                </CommandItem>
-                {articles.map((d) => {
-                  const slug = d.hc_slug || d.id
-                  return (
-                    <CommandItem
-                      key={d.id}
-                      value={d.title}
-                      onSelect={() => { onChange(slug); setOpen(false); }}
-                      className="text-xs"
-                    >
-                      <File01Icon className="mr-1.5 h-3 w-3 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{d.title}</span>
-                      {value === slug && <Tick01Icon className="ml-auto h-3 w-3" />}
-                    </CommandItem>
-                  )
-                })}
-              </CommandGroup>
-            </CommandList>
-          </Command>
-        </PopoverContent>
-      </Popover>
-    </div>
-  )
-}
 
 function formatTarget(redirect: DocsRedirect): string {
   return redirect.target_path ?? formatRedirectTargetPath(redirect.target_collection_slug, redirect.target_article_slug);
 }
 
-function typeBadge(type: DocsRedirect['type']) {
-  switch (type) {
-    case 'imported':
-      return <Badge variant="secondary">Imported</Badge>;
-    case 'slug_change':
-      return <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300">Slug Change</Badge>;
-    case 'auto_article_move':
-      return <Badge variant="outline" className="border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300">Article Move</Badge>;
-    case 'auto_collection_rename':
-      return <Badge variant="outline" className="border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-700 dark:bg-purple-950 dark:text-purple-300">Collection Rename</Badge>;
-    case 'manual':
-    default:
-      return <Badge variant="default">Manual</Badge>;
-  }
+const sourceOptions = [{ value: '', label: 'All sources' }, ...redirectSourceOptions];
+const sourceDefinition = {
+  key: 'source', label: 'Source', options: redirectSourceOptions, singleSelect: true, searchableValues: true,
+} as const;
+
+export function RedirectsTab(props: { workspaceId: string; editable: boolean }) {
+  return <WorkspaceRedirects key={props.workspaceId} {...props} />;
 }
 
-export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
+function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
   const [redirects, setRedirects] = useState<DocsRedirect[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const latestListRequest = useRef(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editRedirect, setEditRedirect] = useState<DocsRedirect | null>(null);
-  const [sourcePath, setSourcePath] = useState('');
-  const [targetCollectionSlug, setTargetCollectionSlug] = useState('');
-  const [targetArticleSlug, setTargetArticleSlug] = useState('');
-  const [targetMode, setTargetMode] = useState<'picker' | 'manual'>('picker');
-  const [manualTargetPath, setManualTargetPath] = useState('');
-  const [pickerSpaceId, setPickerSpaceId] = useState('');
-  const [pickerCollectionId, setPickerCollectionId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const { data: spaces } = useDocsSpaces(workspaceId);
-  const externalSpaces = (spaces ?? []).filter((s) => s.type === 'external_capable');
-  const { data: pickerCollections } = useDocsCollections(workspaceId, pickerSpaceId || '');
-  const { data: pickerDocuments } = useDocsDocuments(workspaceId, pickerSpaceId ? { space_id: pickerSpaceId } : {});
-  const pickerArticles = (pickerDocuments ?? []).filter(
-    (d) => pickerCollectionId && d.collection_id === pickerCollectionId && d.status === 'published',
-  );
-  const [pickerArticleSlug, setPickerArticleSlug] = useState('');
+  const [base, setBase] = useState('');
+  const [counts, setCounts] = useState({ published: 0, missing: 0 });
+  const [status, setStatus] = useState('all');
+  const [view, setView] = useState<'list' | 'import' | 'history'>('list');
+  const [exporting, setExporting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const changeSource = (value: string) => {
+    if (value === sourceFilter) return;
+    setSourceFilter(value);
+    setPage(1);
+    setSelectedIds(new Set());
+  };
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -187,140 +98,84 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
     }
   };
 
-  // Debounce search input
+  // Don't schedule a page reset on mount or after clearing a pending
+  // search. It can otherwise race pagination and a new source filter.
   useEffect(() => {
+    if (search === debouncedSearch) return;
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
+      setSelectedIds(new Set());
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
   const loadRedirects = useCallback(async () => {
+    const request = ++latestListRequest.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const { data, error } = await docsRedirectService.list(workspaceId, {
         search: debouncedSearch || undefined,
-        type: typeFilter !== 'all' ? typeFilter : undefined,
+        source: sourceFilter || undefined,
+        status: status === 'all' ? undefined : status,
         page,
         per_page: PER_PAGE,
       });
-      if (error) {
-        toast.error(error);
-      } else if (data) {
-        setRedirects(data.items ?? []);
-        setTotal(data.total);
-      }
+      if (request !== latestListRequest.current) return;
+      if (error || !data) throw new Error(error || 'No response');
+      setRedirects(data.items ?? []);
+      setTotal(data.total);
+      setBase(data.base_url || '');
+      setCounts({ published: data.published ?? 0, missing: data.missing ?? 0 });
+      if (page > 1 && data.items.length === 0) setPage(Math.max(1, Math.ceil(data.total / PER_PAGE)));
+    } catch {
+      if (request !== latestListRequest.current) return;
+      setRedirects([]);
+      setTotal(0);
+      setSelectedIds(new Set());
+      setLoadError(true);
     } finally {
-      setLoading(false);
+      if (request === latestListRequest.current) setLoading(false);
     }
-  }, [workspaceId, debouncedSearch, typeFilter, page]);
+  }, [workspaceId, debouncedSearch, sourceFilter, page, status]);
 
   useEffect(() => { loadRedirects(); }, [loadRedirects]);
 
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
 
-  const resetForm = () => {
-    setSourcePath('');
-    setTargetCollectionSlug('');
-    setTargetArticleSlug('');
-    setTargetMode('picker');
-    setManualTargetPath('');
-    setPickerSpaceId(externalSpaces[0]?.id ?? '');
-    setPickerCollectionId(null);
-    setPickerArticleSlug('');
+  const openCreate = () => { setEditRedirect(null); setCreateOpen(true); };
+  const openEdit = (rule: DocsRedirect) => { setEditRedirect(rule); setCreateOpen(true); };
+  const closeEditor = () => { setCreateOpen(false); setEditRedirect(null); };
+
+  const handleSave = async (pair: RedirectPair) => {
+    const { error } = editRedirect
+      ? await docsRedirectService.update(workspaceId, editRedirect.id, pair)
+      : await docsRedirectService.create(workspaceId, pair);
+    if (error) throw new Error(error);
+    toast.success(editRedirect ? 'Redirect updated.' : 'Redirect created.');
+    closeEditor();
+    await loadRedirects();
   };
 
-  const openCreate = () => {
-    resetForm();
-    setEditRedirect(null);
-    setCreateOpen(true);
-  };
-
-  const openEdit = (r: DocsRedirect) => {
-    setSourcePath(normalizeRedirectSourcePathForDisplay(r.source_path));
-    setTargetCollectionSlug(r.target_collection_slug);
-    setTargetArticleSlug(r.target_article_slug ?? '');
-    setManualTargetPath(formatRedirectTargetPath(r.target_collection_slug, r.target_article_slug));
-    setTargetMode('manual'); // show existing values as path
-    setEditRedirect(r);
-    setCreateOpen(true);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-
-    // Resolve target fields based on mode
-    let finalCollectionSlug = targetCollectionSlug.trim();
-    let finalArticleSlug = targetArticleSlug.trim() || undefined;
-
-    if (targetMode === 'picker') {
-      // Picker mode: collection is selected via picker
-      const col = (pickerCollections ?? []).find((c) => c.id === pickerCollectionId);
-      if (!col) {
-        toast.error('Select a target collection.');
-        return;
-      }
-      finalCollectionSlug = col.slug;
-      finalArticleSlug = pickerArticleSlug || undefined;
-    } else {
-      // Manual mode: parse path into collection + article slugs
-      const trimmed = manualTargetPath.trim().replace(/^\/+/, '');
-      if (!trimmed) {
-        toast.error('Enter a target path.');
-        return;
-      }
-      // Handle /c/{slug} format
-      if (trimmed.startsWith('c/')) {
-        finalCollectionSlug = trimmed.slice(2).split('/')[0];
-        finalArticleSlug = undefined;
-      } else {
-        // Legacy format: {collectionSlug}/{articleSlug} or just {collectionSlug}
-        const parts = trimmed.split('/').filter(Boolean);
-        finalCollectionSlug = parts[0] ?? '';
-        finalArticleSlug = parts[1] || undefined;
-      }
-    }
-
-    if (!sourcePath.trim() || !finalCollectionSlug) {
-      toast.error('Old path and target are required.');
-      return;
-    }
-    setSaving(true);
+  const handleExport = async () => {
+    setExporting(true);
     try {
-      if (editRedirect) {
-        const { error } = await docsRedirectService.update(workspaceId, editRedirect.id, {
-          source_path: normalizeRedirectSourcePathForDisplay(sourcePath),
-          target_collection_slug: finalCollectionSlug,
-          target_article_slug: finalArticleSlug,
+      const pairs: RedirectPair[] = [];
+      for (let cursor = 1; ; cursor++) {
+        const { data, error } = await docsRedirectService.list(workspaceId, {
+          search: debouncedSearch, source: sourceFilter, status: status === 'all' ? undefined : status, page: cursor, per_page: 100,
         });
-        if (error) {
-          toast.error(error);
-        } else {
-          toast.success('Redirect updated.');
-          setCreateOpen(false);
-          resetForm();
-          setEditRedirect(null);
-          loadRedirects();
-        }
-      } else {
-        const { error } = await docsRedirectService.create(workspaceId, {
-          source_path: normalizeRedirectSourcePathForDisplay(sourcePath),
-          target_collection_slug: finalCollectionSlug,
-          target_article_slug: finalArticleSlug,
-        });
-        if (error) {
-          toast.error(error);
-        } else {
-          toast.success('Redirect created.');
-          setCreateOpen(false);
-          resetForm();
-          loadRedirects();
-        }
+        if (error || !data) throw new Error(error || 'Couldn’t load redirects.');
+        if (data.total !== total || (!data.items.length && pairs.length < total)) throw new Error('The list changed. Refresh and export again.');
+        pairs.push(...data.items.map(rule => ({ source_path: rule.source_path, target_path: formatTarget(rule) })));
+        if (pairs.length >= total) break;
       }
-    } finally {
-      setSaving(false);
-    }
+      if (new Set(pairs.map(item => item.source_path)).size !== total) throw new Error('The list changed. Refresh and export again.');
+      downloadRedirectFile('redirects.csv', redirectCsv(pairs));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Couldn’t export redirects.');
+    } finally { setExporting(false); }
   };
 
   const handleDelete = async (id: string) => {
@@ -338,93 +193,138 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
     }
   };
 
-  if (loading && redirects.length === 0) return <Skeleton className="h-96" />;
+
+
+  const hasFilters = Boolean(sourceFilter || debouncedSearch || status !== 'all');
+  const back = (changed = false) => {
+    setView('list');
+    if (changed) {
+      setSelectedIds(new Set());
+      void loadRedirects();
+    }
+  };
+  if (view === 'import' && editable) return <RedirectImportPanel workspaceId={workspaceId} base={base} onBack={back} />;
+  if (view === 'history') return <RedirectHistory workspaceId={workspaceId} base={base} editable={editable} onBack={back} />;
 
   return (
     <>
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <span className="text-sm text-muted-foreground">{total} {total === 1 ? 'redirect' : 'redirects'}</span>
-          <div className="flex items-center gap-3">
-            <QuietSearchInput
-              containerClassName="w-60"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by old path..."
-            />
-            <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1); }}>
-              <SelectTrigger className="h-9 w-40">
-                <SelectValue placeholder="Filter by type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="manual">Manual</SelectItem>
-                <SelectItem value="auto_article_move">Article Move</SelectItem>
-                <SelectItem value="auto_collection_rename">Collection Rename</SelectItem>
-                <SelectItem value="slug_change">Slug Change</SelectItem>
-                <SelectItem value="imported">Imported</SelectItem>
-              </SelectContent>
-            </Select>
-            {editable && selectedIds.size > 0 && (
-              <Button size="sm" variant="destructive" disabled={bulkDeleting} onClick={() => setBulkDeleteConfirm(true)}>
-                {bulkDeleting ? (
-                  <><span className="h-4 w-4 mr-1 animate-spin rounded-full border-2 border-current border-t-transparent" /> Deleting...</>
-                ) : (
-                  <><Delete01Icon className="h-4 w-4 mr-1" /> Delete {selectedIds.size}</>
-                )}
-              </Button>
-            )}
-            {editable && (
-              <Button size="sm" onClick={openCreate}>
-                <PlusSignIcon className="h-4 w-4 mr-1" /> Add Redirect
-              </Button>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Tabs value={status} onValueChange={value => { setStatus(value); setPage(1); setSelectedIds(new Set()); }}>
+            <TabsList variant="quiet">
+              <TabsTrigger value="all">All {counts.published + counts.missing}</TabsTrigger>
+              <TabsTrigger value="published">Published {counts.published}</TabsTrigger>
+              <TabsTrigger value="missing">Missing target {counts.missing}</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex flex-wrap items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={() => setView('history')}><Clock03Icon className="size-4" />History</Button>
+            <Button size="sm" variant="ghost" disabled={!total || exporting || loading} onClick={handleExport}>
+              <Download04Icon className="size-4" />{exporting ? 'Exporting…' : 'Export'}
+            </Button>
+            {editable && <>
+              <Button size="sm" variant="outline" onClick={() => setView('import')}><Upload01Icon className="size-4" />Import CSV</Button>
+              <Button size="sm" onClick={openCreate}><PlusSignIcon className="size-4" />Add redirect</Button>
+            </>}
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <QuietSearchInput toolbar placeholder="Search by old path" value={search} onValueChange={setSearch} />
+          <QuietDropdown
+            label="Source"
+            options={sourceOptions}
+            selected={[sourceFilter]}
+            onSelect={changeSource}
+            searchPlaceholder="Find a source"
+            contentProps={{ align: 'end' }}
+            trigger={
+              <Button type="button" size="sm" variant="ghost" aria-label="Filter by source">
+                <FilterHorizontalIcon className="size-4" /> Source <ArrowDown01Icon className="size-3.5" />
+              </Button>
+            }
+          />
+          {editable && selectedIds.size > 0 && (
+            <Button size="sm" variant="destructive" disabled={bulkDeleting} onClick={() => setBulkDeleteConfirm(true)}>
+              {bulkDeleting ? (
+                <><span className="h-4 w-4 mr-1 animate-spin rounded-full border-2 border-current border-t-transparent" /> Deleting...</>
+              ) : (
+                <><Delete01Icon className="h-4 w-4 mr-1" /> Delete {selectedIds.size}</>
+              )}
+            </Button>
+          )}
+        </div>
+        {sourceFilter && (
+          <PMFilterBar
+            definitions={[sourceDefinition]}
+            values={{ source: [sourceFilter] }}
+            visibleKeys={new Set(['source'] as const)}
+            onToggle={(_, value) => changeSource(value === sourceFilter ? '' : value)}
+            onRemove={() => changeSource('')}
+            onClearAll={() => changeSource('')}
+          />
+        )}
 
-        {redirects.length === 0 && !loading ? (
+        {loading ? <Skeleton className="h-96" /> : loadError ? (
+          <div className="flex min-h-48 flex-col items-center justify-center gap-3">
+            <p className="text-sm text-muted-foreground" role="alert">Couldn’t load redirects.</p>
+            <Button size="sm" variant="outline" onClick={loadRedirects}>Retry</Button>
+          </div>
+        ) : redirects.length === 0 ? (
           <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border text-center">
             <div className="space-y-1">
-              <p className="font-medium">No redirects yet</p>
+              <p className="font-medium">{hasFilters ? 'No matching redirects' : 'No redirects yet'}</p>
               <p className="text-sm text-muted-foreground max-w-md">
-                Redirects are created automatically when importing from external tools or when article slugs change.
+                {hasFilters
+                  ? 'Try another old path or change the source filter.'
+                  : 'Redirects are created automatically when importing from external tools or when article slugs change.'}
               </p>
             </div>
-            {editable && (
+            {hasFilters ? (
+              <Button size="sm" variant="outline" onClick={() => { changeSource(''); setSearch(''); setStatus('all'); setPage(1); }}>
+                Clear search and filters
+              </Button>
+            ) : editable && (
               <Button onClick={openCreate}>
                 <PlusSignIcon className="h-4 w-4 mr-1" />
-                Add Redirect
+                Add redirect
               </Button>
             )}
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
-            <Table className="table-fixed">
+            <Table
+              aria-label="Redirects"
+              scrollColumns={editable ? [38, 286, 304, 118, 116, 105, 84] : [286, 304, 118, 116, 105]}
+              stickyColumn={editable ? 1 : 0}
+              className="[&_code]:whitespace-normal [&_.truncate]:whitespace-normal [&_.truncate]:[overflow-wrap:anywhere]"
+            >
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   {editable && (
-                    <TableHead className="w-[40px]">
+                    <TableHead>
                       <Checkbox
+                        aria-label="Select this page"
                         checked={redirects.length > 0 && selectedIds.size === redirects.length}
                         onCheckedChange={toggleSelectAll}
                         className="h-3.5 w-3.5"
                       />
                     </TableHead>
                   )}
-                  <TableHead className="w-[30%]">Old Path</TableHead>
-                  <TableHead className="w-[30%]">New Path</TableHead>
-                  <TableHead className="w-[100px]">Type</TableHead>
-                  <TableHead className="w-[90px]">Source</TableHead>
-                  <TableHead className="w-[100px]">Created</TableHead>
-                  {editable && <TableHead className="w-[70px]" />}
+                  <TableHead>Old path</TableHead>
+                  <TableHead>Destination</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Created</TableHead>
+                  {editable && <TableHead />}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {redirects.map((r) => (
-                  <TableRow key={r.id} className={selectedIds.has(r.id) ? 'bg-primary/5' : ''}>
+                  <TableRow key={r.id} data-state={selectedIds.has(r.id) ? 'selected' : undefined}>
                     {editable && (
-                      <TableCell>
+                      <TableCell data-cell="select">
                         <Checkbox
+                          aria-label={"Select " + r.source_path}
                           checked={selectedIds.has(r.id)}
                           onCheckedChange={() => toggleSelect(r.id)}
                           className="h-3.5 w-3.5"
@@ -432,24 +332,29 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                       </TableCell>
                     )}
                     <TableCell>
-                      <code className="block truncate rounded bg-muted px-1.5 py-0.5 text-xs font-mono" title={normalizeRedirectSourcePathForDisplay(r.source_path)}>{normalizeRedirectSourcePathForDisplay(r.source_path)}</code>
+                      <RedirectPath base={base} path={normalizeRedirectSourcePathForDisplay(r.source_path)} />
                     </TableCell>
-                    <TableCell>
-                      <span className="block truncate text-sm text-muted-foreground" title={formatTarget(r)}>{formatTarget(r)}</span>
+                    <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
+                      <RedirectDestination base={base} path={formatTarget(r)} page={r.destination} showPath />
                     </TableCell>
-                    <TableCell>{typeBadge(r.type)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground truncate">{r.source_system ?? '\u2014'}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
+                    <TableCell data-cell="status">
+                      {r.status === 'missing'
+                        ? <span className="text-xs text-amber-700 dark:text-amber-400">Missing target</span>
+                        : r.status === 'published' ? <span className="text-xs text-teal-700 dark:text-teal-400">Published</span> : '—'}
+                    </TableCell>
+                    <TableCell data-cell="meta" className="text-sm text-muted-foreground">{redirectSourceLabel(r)}</TableCell>
+                    <TableCell data-cell="date" className="text-sm text-muted-foreground">
                       {new Date(r.created_at).toLocaleDateString()}
                     </TableCell>
                     {editable && (
-                      <TableCell>
+                      <TableCell data-cell="actions">
                         <div className="flex items-center gap-0.5">
                           <QuickTooltip label="Edit redirect">
                             <Button
                               size="icon"
                               variant="ghost"
                               className="h-7 w-7"
+                              aria-label={"Edit redirect " + r.source_path}
                               onClick={() => openEdit(r)}
                             >
                               <PencilEdit01Icon className="h-3 w-3" />
@@ -461,6 +366,7 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                               variant="ghost"
                               className="h-7 w-7"
                               disabled={deletingId === r.id}
+                              aria-label={"Delete redirect " + r.source_path}
                               onClick={() => setDeleteConfirmId(r.id)}
                             >
                               <Delete01Icon className="h-3 w-3" />
@@ -471,13 +377,6 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
                     )}
                   </TableRow>
                 ))}
-                {redirects.length === 0 && loading && (
-                  <TableRow>
-                    <TableCell colSpan={editable ? 6 : 5} className="py-8 text-center text-sm text-muted-foreground">
-                      Loading...
-                    </TableCell>
-                  </TableRow>
-                )}
               </TableBody>
             </Table>
           </div>
@@ -489,10 +388,10 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
               Page {page} of {totalPages}
             </span>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => { setSelectedIds(new Set()); setPage(p => p - 1); }}>
                 Previous
               </Button>
-              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => { setSelectedIds(new Set()); setPage(p => p + 1); }}>
                 Next
               </Button>
             </div>
@@ -500,107 +399,11 @@ export function RedirectsTab({ workspaceId, editable }: { workspaceId: string; e
         )}
       </div>
 
-      <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) { setEditRedirect(null); resetForm(); } }}>
-        <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleSubmit}>
-            <DialogHeader>
-              <DialogTitle>{editRedirect ? 'Edit Redirect' : 'Add Redirect'}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="source-path">Old Path</Label>
-                <Input
-                  id="source-path"
-                  value={sourcePath}
-                  onChange={(e) => setSourcePath(e.target.value)}
-                  placeholder="/old-page"
-                  required
-                />
-              </div>
-
-              <div className="space-y-3">
-                <Label>New Path</Label>
-                <div
-                  role="tablist"
-                  className="inline-flex rounded-md border border-border/60 p-0.5 text-xs"
-                >
-                  {(['manual', 'picker'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="tab"
-                      aria-selected={targetMode === mode}
-                      onClick={() => setTargetMode(mode)}
-                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                        targetMode === mode
-                          ? 'bg-muted text-foreground'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {mode === 'manual' ? 'Enter manually' : 'Pick'}
-                    </button>
-                  ))}
-                </div>
-
-                {targetMode === 'manual' ? (
-                  <Input
-                    value={manualTargetPath}
-                    onChange={(e) => setManualTargetPath(e.target.value)}
-                    placeholder="e.g. /c/billing or /billing/pricing-faq"
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {externalSpaces.length > 1 && (
-                      <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">Space</Label>
-                        <Select
-                          value={pickerSpaceId}
-                          onValueChange={(v) => { setPickerSpaceId(v); setPickerCollectionId(null); }}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue placeholder="Select space" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {externalSpaces.map((s) => (
-                              <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    )}
-                    {pickerSpaceId && (
-                      <>
-                        <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Collection</Label>
-                          <CollectionTreePicker
-                            collections={pickerCollections ?? []}
-                            spaceId={pickerSpaceId}
-                            value={pickerCollectionId}
-                            onChange={(id) => { setPickerCollectionId(id); setPickerArticleSlug(''); }}
-                            allowNone={false}
-                            placeholder="Select target collection…"
-                          />
-                        </div>
-                        {pickerCollectionId && pickerArticles.length > 0 && (
-                          <ArticleSearchPicker
-                            articles={pickerArticles}
-                            value={pickerArticleSlug}
-                            onChange={setPickerArticleSlug}
-                          />
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : editRedirect ? 'Update' : 'Save'}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {createOpen && (
+        <RedirectEditor workspaceId={workspaceId} base={base} redirectId={editRedirect?.id} current={editRedirect?.destination}
+          initial={editRedirect ? { source_path: editRedirect.source_path, target_path: formatTarget(editRedirect) } : undefined}
+          onClose={closeEditor} onSave={handleSave} />
+      )}
 
       <ConfirmDialog
         open={!!deleteConfirmId}

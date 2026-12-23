@@ -618,6 +618,9 @@ export interface AutomationTriggerExecutionListItem {
   run_status?: AgentRunStatus;
   pause_reason?: AgentRunPauseReason;
   run_created_at?: string;
+  waiting_since?: string;
+  manual_resume?: 'available' | 'pending';
+  outcome?: 'reply_sent' | 'handed_off' | 'blocked';
   pull_request_number?: number;
   execution_id: string;
   agent_id: string;

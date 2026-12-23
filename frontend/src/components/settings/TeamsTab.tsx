@@ -18,11 +18,12 @@ import { TeamColorField } from './TeamColorField';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FormActions } from '@/components/design-system/form-actions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { randomTeamColor } from '@/lib/teamColor';
@@ -690,9 +691,9 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           <DialogContent>
             <form onSubmit={handleSubmit}>
               <DialogHeader>
-                <DialogTitle>{editTeam ? 'Edit Team' : 'Create Team'}</DialogTitle>
+                <DialogTitle creation={!editTeam}>{editTeam ? 'Edit Team' : 'Create Team'}</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4 py-4">
+              <div data-form-body="inline" className="space-y-4 pb-4">
                 <div className="space-y-2">
                   <Label>Name</Label>
                   <Input value={name} onChange={e => setName(e.target.value)} required />
@@ -733,10 +734,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                   </div>
                 </div>
               </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
-              </DialogFooter>
+              <FormActions
+                type="submit"
+                onCancel={() => setDialogOpen(false)}
+                pending={saving}
+                pendingLabel={editTeam ? 'Saving…' : 'Creating…'}
+              >
+                {editTeam ? 'Save' : 'Create team'}
+              </FormActions>
             </form>
           </DialogContent>
         </Dialog>
@@ -1115,7 +1120,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
         {/* Workflow States Editor Dialog */}
         <Dialog open={workflowDialogOpen} onOpenChange={handleWorkflowDialogOpenChange}>
           <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
-            <DialogHeader className="border-b border-border px-5 py-4">
+            <DialogHeader className="px-5">
               <div className="flex min-h-8 items-start justify-between gap-4 pr-14">
                 <div className="min-w-0">
                   <DialogTitle>Workflow states</DialogTitle>
@@ -1136,7 +1141,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                 )}
               </div>
             </DialogHeader>
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
+            <div data-form-body="scroll" className="flex-1 space-y-6 px-5 py-4">
               {activeTeamWorkflow ? (
                 <>
                   <PipelineBuilder
@@ -1292,14 +1297,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
+            <Table aria-label="Teams" scrollColumns={[210, 182, 132, 165, 94, 115]}>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-[280px]">Name</TableHead>
-                  <TableHead className="w-[140px]">Handle</TableHead>
-                  <TableHead className="w-[120px]">Members</TableHead>
-                  <TableHead className="w-[180px]">Team Manager</TableHead>
-                  <TableHead className="w-[100px]">Workflow</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Handle</TableHead>
+                  <TableHead>Members</TableHead>
+                  <TableHead>Team Manager</TableHead>
+                  <TableHead>Workflow</TableHead>
                   <TableHead>Docs Spaces</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1311,6 +1316,12 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     <TableRow
                       key={team.id}
                       className="cursor-pointer"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                        event.preventDefault();
+                        event.currentTarget.click();
+                      }}
                       onClick={() => {
                         setSelectedTeamId(team.id);
                         if (currentWorkspace?.slug) {
@@ -1323,14 +1334,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                       }}
                     >
                       <TableCell>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 [&>span:first-child]:shrink-0">
                           <TeamBadge name={team.name} color={team.color} />
                           <span className="font-medium">{team.name}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         {team.handle ? (
-                          <span className="font-mono text-xs text-muted-foreground">@{team.handle}</span>
+                          <span className="font-mono text-xs whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">@{team.handle}</span>
                         ) : (
                           <span className="text-xs text-muted-foreground/50">&mdash;</span>
                         )}
@@ -1484,9 +1495,9 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Create Team</DialogTitle>
+              <DialogTitle creation>Create Team</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 py-4">
+            <div data-form-body="inline" className="space-y-4 pb-4">
               <div className="space-y-2">
                 <Label>Name</Label>
                 <Input value={name} onChange={e => setName(e.target.value)} required />
@@ -1516,10 +1527,9 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                 </div>
               </div>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
-            </DialogFooter>
+            <FormActions type="submit" onCancel={() => setDialogOpen(false)} pending={saving}>
+              Create team
+            </FormActions>
           </form>
         </DialogContent>
       </Dialog>

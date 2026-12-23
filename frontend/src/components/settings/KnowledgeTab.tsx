@@ -588,10 +588,10 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
 
           {sourceRows.length > 0 ? (
             <div className="overflow-hidden rounded-xl border border-border/70">
-              <Table className="min-w-[780px]">
+              <Table aria-label="Knowledge sources" scrollColumns={[262, 112, 99, 110, 159, 126]}>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-[36%]">Source</TableHead>
+                    <TableHead>Source</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Indexed</TableHead>
@@ -607,9 +607,9 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
                   return (
                     <Fragment key={source.id}>
                       <TableRow>
-                        <TableCell className="max-w-0">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                        <TableCell>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground @max-[470px]:hidden">
                               {source.type === 'website' ? (
                                 <Favicon
                                   url={source.description}
@@ -810,7 +810,7 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
       >
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle creation={sourceChooserStep !== 'website' || !editingWebsiteSourceId}>
               {sourceChooserStep === 'website'
                 ? (editingWebsiteSourceId ? 'Manage website source' : 'Add website source')
                 : sourceChooserStep === 'helpin_docs' ? 'Add Helpin docs'

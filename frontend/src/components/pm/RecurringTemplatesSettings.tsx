@@ -184,10 +184,10 @@ export function RecurringTemplatesSettings({ workspaceId, initialTeamId, editabl
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <QuietSearchInput
-          containerClassName="w-[240px]"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          toolbar
           placeholder="Search recurring templates"
+          value={search}
+          onValueChange={setSearch}
         />
         <Select value={status} onValueChange={setStatus}>
           <SelectTrigger className="h-8 w-[180px]">

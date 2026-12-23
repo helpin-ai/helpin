@@ -533,12 +533,7 @@ function RoadmapToolbar({
   return (
     <div>
       <div className="ui-divider-bottom-fade flex min-h-11 flex-wrap items-center gap-2 px-3 py-2">
-        <QuietSearchInput
-          containerClassName="w-full sm:w-[220px]"
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search roadmap…"
-        />
+        <QuietSearchInput toolbar placeholder="Search roadmap" value={search} onValueChange={onSearchChange} />
 
         <PMFilterTrigger
           definitions={filterDefinitions}
