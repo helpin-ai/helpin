@@ -15,6 +15,7 @@ type DockRunSummary struct {
 	Run            AgentRun          `json:"run"`
 	Agent          DockAgentIdentity `json:"agent"`
 	AttentionKind  string            `json:"attention_kind,omitempty"`
+	Result         *DockResult       `json:"result,omitempty"`
 	LastActivityAt time.Time         `json:"last_activity_at"`
 }
 

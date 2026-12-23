@@ -23,8 +23,10 @@ import { hasAuthoritativeDockRuntimeTimeline } from './dockChatTimeline';
 import { isDockTranscriptStreaming } from './dockChatState';
 import { useDockNetworkActivity } from './useDockNetworkActivity';
 import { useAgentRunStream, type AgentRunStreamFetchers } from './useAgentRunStream';
+import { useDockResultSeen, type MarkResultSeen } from './useDockResultSeen';
 
 interface DockRunViewProps {
+  onResultSeen?: MarkResultSeen;
   active?: boolean;
   workspaceId: string;
   summary: DockRunSummary;
@@ -35,6 +37,7 @@ interface DockRunViewProps {
 }
 
 export function DockRunView({
+  onResultSeen,
   active = true,
   workspaceId,
   summary,
@@ -78,6 +81,9 @@ export function DockRunView({
     && hasAuthoritativeDockRuntimeTimeline(streamState)
   );
   const completedRun = effectiveRun.status === 'completed';
+  useDockResultSeen('run', run.id, summary.result,
+    active && networkAvailable && atBottom && !loading && session?.id === run.id && completedRun,
+    onResultSeen);
   const { canSteer, receipt: steering, send: steer } = useRunSteering(workspaceId, effectiveRun, active);
 
   const liveProgress = useMemo(() => completedRun ? null : resolveAgentLiveProgress({

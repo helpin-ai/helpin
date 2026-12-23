@@ -89,6 +89,7 @@ func AutoMigrationModels() []any {
 		&model.CommandBarPlanDismissal{},
 		&model.DockChat{},
 		&model.DockPin{},
+		&model.DockSessionRead{},
 		&model.DockChatHandoff{},
 		&model.PublicShare{},
 		&model.SupportRunEvidence{},

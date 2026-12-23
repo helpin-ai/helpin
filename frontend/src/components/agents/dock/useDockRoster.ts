@@ -13,6 +13,7 @@ import { isDockNetworkAvailable } from './useDockNetworkActivity';
 type ListKind = 'chats' | 'runs';
 type Activity = { active: boolean; open: boolean; showChatStatus: boolean };
 type RosterState = {
+  seenResults: ReadonlyMap<string, string>;
   runs: DockRunSummary[];
   runsLoading: boolean;
   chatsLoading: boolean;
@@ -24,6 +25,7 @@ type RosterState = {
   loadingMoreRuns: boolean;
 };
 const emptyState: RosterState = {
+  seenResults: new Map(),
   runs: [], runsLoading: true, chatsLoading: true, runsError: null, chatsError: null,
   nextChatCursor: null, nextRunCursor: null, loadingMoreChats: false, loadingMoreRuns: false,
 };
@@ -168,7 +170,8 @@ class DockRosterOwner {
       const chats = useDockStore.getState().chats;
       const knownChat = !!id && chats.some((chat) => chat.active_run_id === id);
       if (knownChat && typeof status === 'string') {
-        this.updateChatRunStatus(id, status as DockChat['active_run_status']);
+        this.updateChatRunStatus(id, status as DockChat['active_run_status'],
+          (detail?.pause_reason ?? detail?.data?.pause_reason) as DockChat['active_run_pause_reason']);
       }
       // A raw legacy alias has no update_kind. Retain the canonical kind for
       // the same run/status notification, regardless of which alias arrives first.
@@ -222,14 +225,34 @@ class DockRosterOwner {
     };
   }
 
-  updateChatRunStatus = (runId: string | null, status: DockChat['active_run_status']) => {
+  markResultSeen = async (kind: 'run' | 'chat', id: string, resultId: string) => {
+    if (!this.canRefresh()) return;
+    const key = kind + ':' + id;
+    if (this.state.seenResults.get(key) === resultId) return;
+    try {
+      const response = await dockChatService.markSessionSeen(this.workspaceId, kind, id, resultId);
+      if (!this.current()) return;
+      if (response.status === 409) this.schedule(kind === 'chat' ? 'chats' : 'runs');
+      if (response.data?.seen) {
+        // Pins and late list responses can still contain the original unread flag.
+        this.publish({ seenResults: new Map(this.state.seenResults).set(key, resultId) });
+      }
+    } catch {
+      // Leave it unread. Reopening or reconnecting will retry a visible result.
+    }
+  };
+
+  updateChatRunStatus = (runId: string | null, status: DockChat['active_run_status'], reason?: DockChat['active_run_pause_reason']) => {
     if (!runId || !status || !this.current()) return;
     const chats = useDockStore.getState().chats;
     let changed = false;
     const next = chats.map((chat) => {
-      if (chat.active_run_id !== runId || chat.active_run_status === status) return chat;
+      if (chat.active_run_id !== runId) return chat;
+      const sameStatus = chat.active_run_status === status;
+      if (sameStatus && (!reason || chat.active_run_pause_reason === reason)) return chat;
       changed = true;
-      return { ...chat, active_run_status: status };
+      return { ...chat, active_run_status: status, active_run_pause_reason: reason,
+        result: sameStatus && (!chat.active_run_pause_reason || chat.active_run_pause_reason === reason) ? chat.result : undefined };
     });
     if (changed) useDockStore.getState().setChats(next);
   };
@@ -263,7 +286,7 @@ class DockRosterOwner {
           const incoming = result.data.chats.filter((chat) => !this.archivedChatIds.has(chat.id)).map((chat) => {
             const previous = byId.get(chat.id);
             return !chat.active_run_status && previous && previous.active_run_id === chat.active_run_id && previous.active_run_status
-              ? { ...chat, active_run_status: previous.active_run_status } : chat;
+              ? { ...chat, active_run_status: previous.active_run_status, active_run_pause_reason: previous.active_run_pause_reason } : chat;
           });
           const incomingIds = new Set(incoming.map((chat) => chat.id));
           const merged = cursor
@@ -405,6 +428,7 @@ export function useDockRoster(workspaceId: string | undefined, userId: string | 
   }, [owner]);
   return {
     ...state,
+    markResultSeen: owner?.markResultSeen,
     archiveChat: owner?.archiveChat ?? (async () => false),
     invalidateChats: owner?.invalidateChats ?? (() => {}),
     refreshChats: owner?.refreshChats ?? (async () => {}),

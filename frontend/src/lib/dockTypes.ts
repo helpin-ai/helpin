@@ -11,6 +11,13 @@ import type {
   ResolveCodingSessionInteractionRequest,
 } from '@/lib/pmTypes'
 
+export interface DockResult {
+  id: string
+  at: string
+  unseen?: boolean
+  blocked?: boolean
+}
+
 /** One dock conversation with creator-owned settings and explicit visibility. */
 export interface DockChat {
   slack_thread?: boolean
@@ -31,6 +38,8 @@ export interface DockChat {
   initial_context?: DockContextMessage | null
   active_run_id?: string | null
   active_run_status?: AgentRun['status'] | null
+  active_run_pause_reason?: AgentRun['pause_reason'] | null
+  result?: DockResult
   last_message_at?: string | null
   archived_at?: string | null
   created_at: string
@@ -154,6 +163,7 @@ export interface DockAgentIdentity {
 }
 
 export interface DockRunSummary {
+  result?: DockResult
   run: AgentRun
   agent: DockAgentIdentity
   attention_kind?: DockRunAttentionKind

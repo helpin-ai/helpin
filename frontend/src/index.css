@@ -447,10 +447,6 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
 }
-@keyframes agent-dock-chat-running-pulse {
-  0% { opacity: .7; transform: scale(.75); }
-  70%, 100% { opacity: 0; transform: scale(1.9); }
-}
 @keyframes agent-dock-title-word {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
@@ -478,73 +474,32 @@
 .agent-dock-attention-nudge {
   animation: agent-dock-nudge 300ms var(--ease-out-quart) both;
 }
-.agent-dock-chat-running-pulse {
-  animation: agent-dock-chat-running-pulse 1.65s ease-out infinite;
-}
 .agent-dock-title-word {
   animation: agent-dock-title-word 150ms var(--ease-out-quart) both;
 }
 
-@media (max-width: 999px) {
-  .agent-dock-panel {
-    width: min(760px, 94vw);
-  }
-  .agent-dock-roster {
-    width: 68px;
-  }
-  .agent-dock-roster-controls {
-    padding-inline: 8px;
-  }
-  .agent-dock-tab-list {
-    flex-direction: column;
-    gap: 4px;
-    padding: 0;
-    background: transparent;
-  }
-  .agent-dock-tab {
-    min-height: 44px;
-    flex: none;
-    padding: 0;
-  }
-  .agent-dock-tab-icon,
-  .agent-dock-new-chat-icon {
-    display: inline-flex !important;
-  }
-  .agent-dock-chat-marker {
-    display: grid !important;
-  }
-  .agent-dock-chat-row-dot {
-    display: none;
-  }
-  .agent-dock-tab-copy {
-    display: none;
-  }
-  .agent-dock-new-chat {
-    min-height: 44px;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-roster-copy,
-  .agent-dock-chat-menu {
-    display: none !important;
-  }
-  .agent-dock-group-header,
-  .agent-dock-roster-row {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-group-header {
-    min-height: 28px;
-  }
-  .agent-dock-roster-row {
-    min-height: 48px;
-  }
-  .agent-dock-roster-row > button {
-    flex: 0 0 auto;
-  }
+.agent-dock-roster [data-session-group="needs_you"] { --session-color: #d97706; }
+.agent-dock-roster [data-session-group="working"] { --session-color: #059669; }
+.agent-dock-roster [data-session-group="done"] { --session-color: #8b5ac7; }
+.agent-dock-roster [data-session-group="idle"] { --session-color: #a5a29b; }
+.dark .agent-dock-roster [data-session-group="working"] { --session-color: #44c698; }
+.dark .agent-dock-roster [data-session-group="done"] { --session-color: #c99af6; }
+.agent-dock-show-sessions { display: none; }
+
+@media (min-width: 720px) and (max-width: 999px) {
+  .agent-dock-panel:not([data-maximized]) { width: 96vw; }
+  .agent-dock-roster { width: 280px; }
 }
 
 @media (max-width: 719px) {
+  .agent-dock-show-sessions { display: grid; }
+  .agent-dock-panel:not([data-sessions]) > .agent-dock-roster,
+  .agent-dock-panel[data-sessions] > .agent-dock-detail {
+    display: none;
+  }
+  .agent-dock-roster { width: 100%; }
+  .agent-dock-roster-row > button:first-child, .agent-dock-group-header { min-height: 44px; }
+  .agent-dock-chat-menu { height: 36px; width: 36px; }
   .helpin-query-devtools {
     display: none;
   }
@@ -645,7 +600,6 @@
   .agent-dock-panel,
   .agent-dock-attention-dot,
   .agent-dock-attention-nudge,
-  .agent-dock-chat-running-pulse,
   .agent-dock-title-word {
     animation: none;
   }
@@ -654,7 +608,7 @@
 @media (forced-colors: active) {
   .agent-dock-panel,
   .agent-dock-trigger,
-  .agent-dock-roster-row[aria-current="true"] {
+  .agent-dock-roster-row:has([aria-current="true"]) {
     border: 1px solid CanvasText;
   }
 }

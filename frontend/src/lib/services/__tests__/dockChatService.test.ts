@@ -5,9 +5,15 @@ import { dockChatService } from '@/lib/services/dockChatService';
 
 vi.mock('@/lib/api', () => ({
   api: {
+    put: vi.fn(),
     post: vi.fn(),
   },
 }));
+
+it('marks only one result in the current workspace as seen', () => {
+  void dockChatService.markSessionSeen('workspace-1', 'chat', 'chat-1', 'answer-2');
+  expect(api.put).toHaveBeenCalledWith('/dock/seen/chat/chat-1?workspace_id=workspace-1', { result_id: 'answer-2' });
+});
 
 describe('dockChatService.createChat', () => {
   beforeEach(() => {

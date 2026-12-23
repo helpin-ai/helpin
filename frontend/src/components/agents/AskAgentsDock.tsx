@@ -3,7 +3,7 @@ import type { StarterSuggestion } from './dock/starterSuggestions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { ArrowDown01Icon, ArrowUpRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CollapseIcon, ExpandIcon, GlobeIcon, LinkSquare01Icon, LockIcon, MoreVerticalIcon, SlackIcon, UserGroupIcon } from '@/lib/icons';
+import { ArrowDown01Icon, ArrowLeft02Icon, ArrowUpRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CollapseIcon, ExpandIcon, GlobeIcon, LinkSquare01Icon, LockIcon, MoreVerticalIcon, SlackIcon, UserGroupIcon } from '@/lib/icons';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
 import { AskAgentAvatar, type AskAgentAvatarState } from '@/components/agents/AskAgentAvatar';
 import { deriveAskAgentAvatarState } from '@/components/agents/askAgentPresence';
@@ -141,17 +141,27 @@ export function AskAgentsDock({
   // its reply composer. A restored chat also supplies the minimized avatar.
   const showChatStatus = hideCollapsedTrigger || !!globalActiveChatId;
   const {
-    runs: rosterRuns, runsLoading, chatsLoading, runsError, chatsError,
+    runs: rosterRuns, seenResults, markResultSeen, runsLoading, chatsLoading, runsError, chatsError,
     nextChatCursor, loadingMoreChats, nextRunCursor, loadingMoreRuns,
     refreshRuns, refreshChats, loadMoreRuns, loadMoreChats, updateChatRunStatus, invalidateChats, archiveChat,
   } = useDockRoster(workspaceId, currentUserId, active, active && (embedded || !collapsed), showChatStatus);
   const pins = useDockPins(workspaceId, currentUserId, active && !embedded && !collapsed);
-  const runs = useMemo(() => [...rosterRuns, ...pins.runs.filter(pin => !rosterRuns.some(row => row.run.id === pin.run.id))], [rosterRuns, pins.runs]);
+  const runs = useMemo(() => [...rosterRuns, ...pins.runs.filter(pin => !rosterRuns.some(row => row.run.id === pin.run.id))]
+    .map(summary => summary.result?.unseen && seenResults.get('run:' + summary.run.id) === summary.result.id
+      ? { ...summary, result: { ...summary.result, unseen: false } } : summary), [rosterRuns, pins.runs, seenResults]);
   const pinnedChatIds = useMemo(() => pins.chats.map(chat => chat.id), [pins.chats]);
   const pinnedRunIds = useMemo(() => pins.runs.map(summary => summary.run.id), [pins.runs]);
   const sharedChatLink = useSharedChatLink(workspaceId, !embedded, !chatsLoading);
   const openChatLink = sharedChatLink.open;
   const [hiddenByModal, setHiddenByModal] = useState(false);
+  const [showSessions, setShowSessions] = useState(false);
+  useEffect(() => {
+    if (!showSessions) return;
+    const desktop = window.matchMedia?.('(min-width: 720px)');
+    const onResize = () => { if (desktop?.matches) setShowSessions(false); };
+    desktop?.addEventListener('change', onResize);
+    return () => desktop?.removeEventListener('change', onResize);
+  }, [showSessions]);
   const [maximized, setMaximized] = useState(false);
   const [chatScrollRequest, setChatScrollRequest] = useState(0);
   const [pendingDraft, setPendingDraft] = useState<string | undefined>();
@@ -213,8 +223,10 @@ export function AskAgentsDock({
     const linked = sharedChatLink.chat;
     const available = linked && linked.id === activeChatId && !chats.some(chat => chat.id === linked.id) ? [...chats, linked] : chats;
     const withPins = [...available, ...pins.chats.filter(pin => !available.some(chat => chat.id === pin.id))];
-    return withPins.filter(chat => pinnedChatIds.includes(chat.id) || chat.id === activeChatId || chat.title.trim() !== '' || chat.last_message_at != null);
-  }, [activeChatId, chats, sharedChatLink.chat, pins.chats, pinnedChatIds]);
+    return withPins.filter(chat => pinnedChatIds.includes(chat.id) || chat.id === activeChatId || chat.title.trim() !== '' || chat.last_message_at != null || !!chat.active_run_id)
+      .map(chat => chat.result?.unseen && seenResults.get('chat:' + chat.id) === chat.result.id
+        ? { ...chat, result: { ...chat.result, unseen: false } } : chat);
+  }, [activeChatId, chats, sharedChatLink.chat, pins.chats, pinnedChatIds, seenResults]);
   const activeChat = sharedChatLink.pending || sharedChatLink.error ? null : visibleChats.find((chat) => chat.id === activeChatId) ?? null;
   // Resolve the shortcut once. Later history updates must not replace an
   // unsent draft or switch an existing conversation back to draft mode.
@@ -244,7 +256,7 @@ export function AskAgentsDock({
     ? chatRunOverride.runId
     : activeChat?.active_run_id ?? null;
   const chatStreamFetchers = useDockChatStreamFetchers(selectedChatId);
-  const chatStreamActive = active && !draftChat && (embedded || !collapsed) && (embedded || !hiddenByModal) && tab === 'chats' && !!activeChatRunId;
+  const chatStreamActive = active && !showSessions && !draftChat && (embedded || !collapsed) && (embedded || !hiddenByModal) && tab === 'chats' && !!activeChatRunId;
   const chatStreamController = useAgentRunStream(
     workspaceId,
     activeChatRunId,
@@ -396,6 +408,7 @@ export function AskAgentsDock({
     source?: HTMLElement | null,
   ) => {
     rememberFocusSource(source);
+    setShowSessions(false);
     focusTargetRef.current = focusTarget;
     if (targetTab) setTab(targetTab);
     setCollapsed(false);
@@ -417,6 +430,7 @@ export function AskAgentsDock({
 
   const newChat = useCallback(() => {
     if (embedded) return;
+    setShowSessions(false);
     clearDraft('global:draft');
     setDraftIdentity(current => ({ generation: current.generation + 1, chatId: null }));
     setDraftChat(true);
@@ -448,20 +462,25 @@ export function AskAgentsDock({
   useLayoutEffect(() => {
     if (collapsed && !embedded) return;
     if (!panelRef.current) return;
+    if (showSessions) {
+      panelRef.current.querySelector<HTMLElement>('.agent-dock-roster [aria-current="true"], .agent-dock-roster [aria-selected="true"]')?.focus();
+      return;
+    }
     const target = focusTargetRef.current;
     if (target === 'composer' && textareaRef.current) {
       textareaRef.current.focus();
       return;
     }
     if (target === 'selection') {
+      if (panelRef.current.querySelector('.agent-dock-tab:focus')) return;
       const selected = panelRef.current.querySelector<HTMLElement>('[aria-current="true"]');
-      if (selected) {
+      if (selected && !window.matchMedia?.('(max-width: 719px)').matches) {
         selected.focus();
         return;
       }
     }
     panelRef.current.querySelector<HTMLElement>('[data-dock-header]')?.focus();
-  }, [activeChatId, activeRunId, collapsed, draftChat, embedded, tab]);
+  }, [activeChatId, activeRunId, collapsed, draftChat, embedded, tab, showSessions]);
 
   useEffect(() => {
     if (embedded || hiddenByModal) return;
@@ -628,6 +647,8 @@ export function AskAgentsDock({
             workspaceId={workspaceId}
             chatId={activeChat?.id}
             rosterRunId={activeChat?.active_run_id}
+            result={activeChat?.result}
+            onResultSeen={markResultSeen}
             active={active}
             onCreateChat={createDraftChat}
             textareaRef={textareaRef}
@@ -684,6 +705,7 @@ export function AskAgentsDock({
             aria-modal="true"
             aria-label="Agent runs and chats"
             data-maximized={maximized || undefined}
+            data-sessions={showSessions || undefined}
             tabIndex={-1}
             className={cn(
               'agent-dock-panel pointer-events-auto flex origin-bottom overflow-hidden bg-[#fffefa] will-change-[width,height] motion-safe:transition-[width,height,min-height,border-radius,box-shadow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-[#1a1b23]',
@@ -693,9 +715,12 @@ export function AskAgentsDock({
             )}
           >
             <DockRoster
+              key={workspaceId}
               workspaceId={workspaceId}
+              onBack={showSessions ? () => setShowSessions(false) : undefined}
+              onClose={closeDock}
               tab={tab}
-              runs={standaloneRuns}
+              runs={orderedRuns}
               chats={visibleChats}
               selectedRunId={activeRunId}
               selectedChatId={activeChatId}
@@ -716,8 +741,10 @@ export function AskAgentsDock({
                   setChatScrollRequest((request) => request + 1);
                 }
               }}
-              onSelectRun={(runId) => { focusTargetRef.current = 'selection'; setActiveRunId(runId); setTab('agents'); }}
+              onSelectRun={(runId) => { setShowSessions(false); focusTargetRef.current = 'selection'; setActiveRunId(runId); setTab('agents'); }}
               onSelectChat={(chatId) => {
+                setShowSessions(false);
+                if (!visibleChats.some(chat => chat.id === chatId)) openChatLink(chatId);
                 focusTargetRef.current = 'selection';
                 setDraftChat(false);
                 setActiveChatId(chatId);
@@ -740,8 +767,9 @@ export function AskAgentsDock({
               onRetryRuns={() => void refreshRuns()}
               onRetryChats={() => void refreshChats()}
             />
-            <section className="flex min-w-0 flex-1 flex-col bg-[#fffefa] dark:bg-[#1a1b23]">
+            <section className="agent-dock-detail flex min-w-0 flex-1 flex-col bg-[#fffefa] dark:bg-[#1a1b23]">
               <DockPaneHeader
+                onShowSessions={() => setShowSessions(true)}
                 key={tab === 'agents' ? `agents:${activeRun?.run.id ?? 'empty'}` : `chats:${activeChat?.id ?? 'empty'}`}
                 tab={tab}
                 run={activeRun}
@@ -767,7 +795,8 @@ export function AskAgentsDock({
                     key={activeRun.run.id}
                     workspaceId={workspaceId}
                     summary={activeRun}
-                    active={active && !hiddenByModal}
+                    onResultSeen={markResultSeen}
+                    active={active && !hiddenByModal && !showSessions}
                     draft={drafts[`run:${activeRun.run.id}`] ?? ''}
                     onDraftChange={(value) => setDraft(`run:${activeRun.run.id}`, value)}
                     onRunChanged={() => void refreshRuns()}
@@ -787,7 +816,9 @@ export function AskAgentsDock({
                   workspaceId={workspaceId}
                   chatId={activeChat?.id}
                   rosterRunId={activeChat?.active_run_id}
-                  active={active && !hiddenByModal}
+                  result={activeChat?.result}
+                  onResultSeen={markResultSeen}
+                  active={active && !hiddenByModal && !showSessions}
                   onCreateChat={createDraftChat}
                   scrollToLatestRequest={chatScrollRequest}
                   textareaRef={textareaRef}
@@ -857,6 +888,7 @@ export function AskAgentsDock({
 }
 
 function DockPaneHeader({
+  onShowSessions,
   tab,
   run,
   chat,
@@ -887,6 +919,7 @@ function DockPaneHeader({
   onRenameChat: (chatId: string, title: string) => Promise<boolean>;
   onArchiveChat: (chatId: string) => Promise<boolean>;
   onUpdateVisibility: (chatId: string, visibility: DockChatVisibility) => Promise<boolean>;
+  onShowSessions?: () => void;
   closeLabel?: string;
   allowMaximize?: boolean;
   chatPlaceholder?: { title: string; subtitle: string };
@@ -910,6 +943,11 @@ function DockPaneHeader({
 
   return (
     <header data-dock-header tabIndex={-1} className={cn('@container/header flex min-h-[51px] items-center gap-2.5 border-b border-[#f1efea] px-3.5 py-2.5 outline-none dark:border-white/[0.08]', slackChat && 'flex-wrap gap-y-0.5')}>
+      {onShowSessions && (
+        <button type="button" aria-label="Back to sessions" onClick={onShowSessions} className="agent-dock-show-sessions -ms-2 size-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted">
+          <ArrowLeft02Icon className="size-5" />
+        </button>
+      )}
       {run && tab === 'agents' ? (
         <AgentAvatar name={run.agent.name} presetKey={run.agent.preset_key} iconKey={run.agent.icon_key} className="h-[26px] w-[26px] rounded-[8px] border-0 shadow-none" />
       ) : (
@@ -953,7 +991,7 @@ function DockPaneHeader({
       </span>
       {presentation ? (
         <span className="shrink-0 rounded-full px-2 py-[3px] text-[11px] font-semibold" style={{ backgroundColor: presentation.chipBackground, color: presentation.chipForeground }}>
-          {presentation.label}
+          {presentation.tone === 'done' ? 'Completed' : presentation.label}
         </span>
       ) : null}
       <div className={slackChat ? 'agent-dock-slack-toolbar contents' : 'contents'}>
