@@ -4601,3 +4601,43 @@ a.helpin-source-item:focus-visible {
 .helpin-email-dismiss { position: absolute; top: 12px; right: 12px; display: flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--helpin-text-secondary); cursor: pointer; }
 .helpin-email-dismiss:hover { background: var(--helpin-bg-secondary); }
 .helpin-email-error { margin: 0; color: var(--helpin-error, #dc2626); font-size: 13px; }
+
+/* Visitor verification stays separate from the public chat composer. */
+.helpin-verify {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: calc(100% - 100px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 8px 14px 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--helpin-card-border);
+  border-radius: 14px;
+  background: var(--helpin-card-bg);
+  color: var(--helpin-fg);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.helpin-verify[data-enter-code] ~ .helpin-compose-wrapper { display: none; }
+.helpin-verify h3 { margin: 0; font: inherit; font-size: 15px; font-weight: 650; }
+.helpin-verify p { margin: 5px 0 0; color: var(--helpin-fg-secondary); overflow-wrap: anywhere; }
+.helpin-verify .helpin-verify-hint { font-size: 12px; }
+.helpin-verify input {
+  width: 100%; margin-top: 12px; padding: 8px; border: 1px solid var(--helpin-card-border);
+  border-radius: 10px; text-align: center; letter-spacing: .36em; font: 500 22px/1.35 monospace;
+  color: var(--helpin-fg); background: var(--helpin-bg);
+}
+.helpin-verify input:focus, .helpin-verify button:focus-visible { outline: 2px solid var(--helpin-primary); outline-offset: 2px; }
+.helpin-verify-actions, .helpin-verify-result { display: flex; align-items: center; gap: 5px 14px; }
+.helpin-verify-actions { flex-wrap: wrap; margin-top: 12px; }
+.helpin-verify-result { justify-content: space-between; padding-block: 8px; }
+.helpin-verify button {
+  background: none; border: 0; border-radius: 10px; min-height: 34px; padding: 5px 1px;
+  color: var(--helpin-fg-secondary); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer;
+}
+.helpin-verify button:hover:not(:disabled) { text-decoration: underline; }
+.helpin-verify button:disabled { opacity: .65; cursor: default; }
+.helpin-verify .helpin-verify-primary {
+  background: var(--helpin-primary); color: var(--helpin-primary-foreground); padding: 8px 14px;
+}
+.helpin-verify .helpin-verify-primary:hover:not(:disabled) { background: var(--helpin-primary-hover); text-decoration: none; }

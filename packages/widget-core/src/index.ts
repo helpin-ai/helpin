@@ -1,3 +1,4 @@
+import type { VerifyWidgetEmail } from './types';
 import type { UploadAttachment } from './hooks/useAttachmentUploads';
 import { h, render } from 'preact';
 import type { ActiveTeammate, Message, Conversation, WidgetConfig, WidgetQuickOption } from './types';
@@ -8,6 +9,8 @@ import { LauncherBubble } from './components/LauncherBubble';
 
 export type {
   WidgetAdapter,
+  VerifyWidgetEmail,
+  WidgetVerificationView,
   Message,
   Conversation,
   ActiveTeammate,
@@ -93,6 +96,8 @@ export interface MountWidgetOptions {
   isConversationExpanded?: boolean;
   onToggleConversationExpanded?: () => void;
   transcriptEmail?: string;
+  onVerifyEmail?: VerifyWidgetEmail;
+  verificationRevision?: number;
   onRequestTranscript?: (email?: string) => Promise<{ success: boolean; message: string }>;
   widgetKey?: string;
   /** Visitor's durable browser id, forwarded for search attribution. */
@@ -149,6 +154,8 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
     isConversationExpanded = false,
     onToggleConversationExpanded,
     transcriptEmail,
+    onVerifyEmail,
+    verificationRevision,
     onRequestTranscript,
     widgetKey,
     anonymousId,
@@ -197,6 +204,8 @@ export function mountWidget(container: HTMLElement, options: MountWidgetOptions)
       isConversationExpanded,
       onToggleConversationExpanded,
       transcriptEmail,
+      onVerifyEmail,
+      verificationRevision,
       onRequestTranscript,
       widgetKey,
       anonymousId,

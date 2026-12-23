@@ -148,6 +148,8 @@ func AutoMigrationModels() []any {
 		&model.CRMIdentityLink{},
 		&model.SupportCredentialRotationAudit{},
 		&model.SupportWidgetSession{},
+		&model.SupportEmailVerification{},
+		&model.SupportVerificationSend{},
 		&model.SupportAttachment{},
 		&model.CRMEmailAttachment{},
 		&model.SupportEvent{},

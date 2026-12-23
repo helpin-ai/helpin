@@ -23,3 +23,11 @@ func (r *SupportMessageRepository) LatestVerificationTurn(ctx context.Context, w
 	}
 	return &m, nil
 }
+
+// VerificationAttachmentNames reads the stored filenames rather than trusting
+// message text or a client-supplied filename.
+func VerificationAttachmentNames(ctx context.Context, db *gorm.DB, workspace, id string, ids []string) ([]model.SupportAttachmentPayload, error) {
+	var files []model.SupportAttachmentPayload
+	err := db.WithContext(ctx).Model(&model.SupportAttachment{}).Select("id, file_name").Where("workspace_id = ? AND (conversation_id = ? OR conversation_id IS NULL) AND id IN ?", workspace, id, ids).Scan(&files).Error
+	return files, err
+}

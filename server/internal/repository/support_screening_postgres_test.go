@@ -65,6 +65,7 @@ func TestScreeningPostgresBurst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Run("widget email challenge", func(t *testing.T) { checkVerificationReservations(t, db) })
 	run("CREATE TABLE jev_decision_attempts(feature TEXT)")
 	run("CREATE TABLE support_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid, conversation_id uuid, sender_type text, metadata jsonb, created_at timestamptz, deleted_at timestamptz, is_internal boolean DEFAULT false)")
 	for range 2 {
@@ -132,5 +133,69 @@ func TestScreeningPostgresBurst(t *testing.T) {
 		if got, err := NewSupportMessageRepository(db).ScreeningInterrupted(ctx, source); err != nil || got != test.want {
 			t.Fatalf("want interrupted=%t, got %t: %v", test.want, got, err)
 		}
+	}
+}
+
+func checkVerificationReservations(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	workspace, id, session := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, sql := range []string{
+		"CREATE TABLE workspaces(id uuid PRIMARY KEY)",
+		"CREATE TABLE support_conversations(id uuid PRIMARY KEY, workspace_id uuid, channel text, merged_into_id uuid, anonymized_at timestamptz, deleted_at timestamptz)",
+		"CREATE TABLE support_widget_sessions(id uuid PRIMARY KEY, workspace_id uuid, conversation_id uuid, created_at timestamptz)",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile("../dbmigrate/sql/20261223190000000000_widget_email_verification.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err = db.Exec(string(raw)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Exec("INSERT INTO workspaces VALUES (?)", workspace).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("INSERT INTO support_conversations (id,workspace_id,channel) VALUES (?,?,'widget')", id, workspace).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Exec("INSERT INTO support_widget_sessions VALUES (?,?,?,now())", session, workspace, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := NewSupportConversationRepository(db)
+	now := time.Now().UTC()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := r.ChangeVerification(t.Context(), workspace, id, func(tx *gorm.DB, v *VerificationContext) error {
+				ok, err := ReserveVerificationSend(tx, workspace, "one-address", now)
+				if err != nil {
+					return err
+				}
+				if ok {
+					v.Proof = model.SupportEmailVerification{ConversationID: id, WorkspaceID: workspace, SessionID: session, RequestID: uuid.NewString(), RecipientKey: "one-address", State: "sent", Sends: 1, RequestedAt: now, ExpiresAt: now.Add(time.Minute)}
+				}
+				v.Proof.Attempts++
+				return nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	var n int64
+	if err := db.Model(&model.SupportVerificationSend{}).Count(&n).Error; err != nil || n != 1 {
+		t.Fatalf("expected one reservation: %d %v", n, err)
+	}
+	v, err := r.VerificationForConversation(t.Context(), workspace, id, false)
+	if err != nil || v.Proof.Attempts != 8 {
+		t.Fatalf("lost an attempt: %v", err)
 	}
 }

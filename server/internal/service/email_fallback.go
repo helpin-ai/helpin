@@ -2511,6 +2511,13 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return fmt.Errorf("email recipient count exceeds the Postmark limit")
 		}
 		all := append([]string{deliveryTo}, emailRecipients.CC...)
+		if err := checkWidgetDisclosure(ctx, tx, &current, pending, append(all, emailRecipients.BCC...)); err != nil {
+			if opts.recovery != nil {
+				return ErrDeliveryUnavailable
+			}
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", "Check the recipient and verify their email before sharing private information.")
+		}
 		queuedAt := pending[0].CreatedAt
 		for i := range pending {
 			if pending[i].CreatedAt.Before(queuedAt) {

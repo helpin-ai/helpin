@@ -2403,6 +2403,11 @@ func (s *SupportInboxService) CreateConversationMessage(ctx context.Context, wor
 	}
 
 	explicitEmail := req.DeliveryMode == model.SupportDeliveryEmailOnly || req.DeliveryMode == model.SupportDeliveryChatAndEmail
+	if !explicitEmail && !slices.Contains(req.Channels, "email") {
+		if err := checkWidgetReply(ctx, s.messageRepo.DB(), deliveryConversation, req); err != nil {
+			return nil, err
+		}
+	}
 	if !req.IsInternal && messageType == "reply" && (explicitEmail || slices.Contains(req.Channels, "email")) {
 		if err := checkReplyPolicy(ctx, s.messageRepo.DB(), deliveryConversation, req); err != nil {
 			return nil, err

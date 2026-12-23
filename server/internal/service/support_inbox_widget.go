@@ -635,6 +635,9 @@ func (s *SupportInboxService) sendConversationTranscript(ctx context.Context, wo
 	}
 	subject := supportTranscriptSubject(workspaceName, conversation)
 	client := s.emailFallbackService.emailClient
+	if err := checkWidgetDisclosure(ctx, s.conversationRepo.DB(), conversation, publicMessages, []string{recipientEmail}); err != nil {
+		return err
+	}
 	if err := s.checkDirectSupportEmail(ctx, workspaceID, conversation.ID, recipientEmail, &requestedAt); err != nil {
 		return err
 	}

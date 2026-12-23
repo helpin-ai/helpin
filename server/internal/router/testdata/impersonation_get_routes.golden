@@ -445,6 +445,7 @@
 /api/support/inbox/conversations/{id}/assignees
 /api/support/inbox/conversations/{id}/associations
 /api/support/inbox/conversations/{id}/email-delivery
+/api/support/inbox/conversations/{id}/email-verification
 /api/support/inbox/conversations/{id}/history
 /api/support/inbox/conversations/{id}/merge-candidates
 /api/support/inbox/conversations/{id}/merges
