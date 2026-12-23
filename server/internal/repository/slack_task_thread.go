@@ -130,6 +130,11 @@ func saveThreadMode(tx *gorm.DB, thread model.SlackThread, task, actor, name, mo
 			return err
 		}
 	}
+	if mode != model.SlackTwoWay && d.SyncMode == model.SlackTwoWay && d.CardTS != "" {
+		if err := queueStoppedSlackCard(tx, thread.AccountID, task, d.LinkID); err != nil {
+			return err
+		}
+	}
 	if err := tx.Exec(`UPDATE slack_task_threads SET sync_mode=?,source_url=coalesce(nullif(?,''),source_url),
  channel_label=?,comment_id=nullif(?,'')::uuid,can_send=NULL WHERE account_id=? AND channel_id=? AND thread_ts=? AND task_id=?`,
 		mode, thread.Permalink, name, d.CommentID, thread.AccountID, thread.Channel, thread.Root, task).Error; err != nil {
@@ -145,25 +150,55 @@ func saveThreadMode(tx *gorm.DB, thread model.SlackThread, task, actor, name, mo
 		return nil
 	}
 	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
- SELECT gen_random_uuid(),'slack_pm_delivery',workspace_id,?,json_build_object('task',?::text,'channel',?::text,'root',?::text)::text,'pending',now() FROM pm_tasks WHERE id=?`, thread.AccountID, task, thread.Channel, thread.Root, task).Error
+ SELECT gen_random_uuid(),'slack_pm_delivery',t.workspace_id,l.account_id,
+   json_build_object('task',l.task_id,'channel',l.channel_id,'root',l.thread_ts,'link',l.link_id,
+     'include_title',?::boolean)::text,'pending',now()
+ FROM slack_task_threads l JOIN pm_tasks t ON t.id=l.task_id
+ WHERE l.account_id=? AND l.channel_id=? AND l.thread_ts=? AND l.task_id=?`,
+		thread.IncludeTaskTitle, thread.AccountID, thread.Channel, thread.Root, task).Error
 }
 
+// Only the existing bot card may be edited once sharing stops. Capture its
+// timestamp before a disconnect deletes the link.
+func queueStoppedSlackCard(tx *gorm.DB, account, task, id string) error {
+	return tx.Exec(`INSERT INTO support_inbound_jobs(id,kind,workspace_id,channel_account_id,payload,status,available_at)
+ SELECT gen_random_uuid(),'slack_pm_delivery',t.workspace_id,l.account_id,
+   json_build_object('task',l.task_id,'channel',l.channel_id,'root',l.thread_ts,'link',l.link_id,
+     'stopped_card',l.card_ts)::text,'pending',now()
+ FROM slack_task_threads l JOIN pm_tasks t ON t.id=l.task_id
+ WHERE l.account_id=? AND l.task_id=? AND l.link_id=? AND l.sync_mode='two_way'
+   AND nullif(l.card_ts,'') IS NOT NULL`,
+		account, task, id).Error
+}
+
+// StopTaskThread keeps the discussion and disables sharing without contacting Slack.
 func (r *SlackRepository) StopTaskThread(ctx context.Context, account, task, id string) error {
-	result := r.db.WithContext(ctx).Table("slack_task_threads").Where("account_id=? AND task_id=? AND link_id=? AND sync_mode IS NOT NULL", account, task, id).
-		UpdateColumns(map[string]any{"sync_mode": model.SlackLinked, "can_send": nil})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrSlackThreadChanged
-	}
-	return nil
+	return r.changeTaskThread(ctx, account, task, id, false)
 }
 
+// RemoveTaskThread disconnects a thread while preserving its existing comments.
 func (r *SlackRepository) RemoveTaskThread(ctx context.Context, account, task, id string) error {
+	return r.changeTaskThread(ctx, account, task, id, true)
+}
+
+func (r *SlackRepository) changeTaskThread(ctx context.Context, account, task, id string, remove bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockSlackInstallation(tx, account); err != nil {
 			return err
+		}
+		if err := queueStoppedSlackCard(tx, account, task, id); err != nil {
+			return err
+		}
+		if !remove {
+			result := tx.Table("slack_task_threads").Where("account_id=? AND task_id=? AND link_id=? AND sync_mode IS NOT NULL", account, task, id).
+				UpdateColumns(map[string]any{"sync_mode": model.SlackLinked, "can_send": nil})
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return ErrSlackThreadChanged
+			}
+			return nil
 		}
 		var row struct{ CommentID string }
 		q := tx.Raw("DELETE FROM slack_task_threads WHERE account_id=? AND task_id=? AND link_id=? AND sync_mode IS NOT NULL RETURNING comment_id", account, task, id).Scan(&row)

@@ -63,7 +63,7 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	}
 	const root = "1730000000.000001"
 	var prompt map[string]any
-	var sent []map[string]any
+	var sent, updates []map[string]any
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		ch := r.URL.Query().Get("channel")
@@ -89,6 +89,7 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 			if card["ts"] != "1730000020.000001" {
 				t.Error("updated the wrong message")
 			}
+			updates = append(updates, card)
 			io.WriteString(w, `{"ok":true}`)
 		case "/agents.sessions.setStatus":
 			io.WriteString(w, `{"ok":true}`)
@@ -105,6 +106,10 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 		case "/chat.getPermalink":
 			fmt.Fprintf(w, `{"ok":true,"permalink":"https://example.slack.com/archives/%s/p%s"}`, ch, strings.ReplaceAll(r.URL.Query().Get("message_ts"), ".", ""))
 		case "/conversations.history":
+			if ch == "CT" {
+				fmt.Fprintf(w, `{"ok":true,"messages":[{"ts":%q,"text":"Any news?","reply_count":3}]}`, root)
+				return
+			}
 			fmt.Fprintf(w, `{"ok":true,"messages":[{"ts":%q}]}`, root)
 		case "/conversations.replies":
 			fmt.Fprintf(w, `{"ok":true,"messages":[{"type":"message","ts":%[1]q,"user":"Uagent","text":"Parent"},{"type":"message","ts":"1730000001.000002","thread_ts":%[1]q,"user":"Uagent","text":"Earlier"},{"type":"message","ts":"1730000002.000003","thread_ts":%[1]q,"user":"Uunknown","text":"Unlinked"},{"type":"message","ts":"1730000003.000004","thread_ts":%[1]q,"user":"Uagent","bot_id":"Bbot","text":"Bot"}]}`, root)
@@ -198,6 +203,10 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	check(s.deliverDiscussion(ctx, &delivery))
 	if len(sent) != 1 || sent[0]["thread_ts"] != root || sent[0]["channel"] != "CA" || list()[0].CanSend == nil || !*list()[0].CanSend {
 		t.Fatalf("wrong status destination: %v", sent)
+	}
+	if !strings.HasPrefix(fmt.Sprint(sent[0]["text"]), "🔄 Two-way sync enabled for ENG-142") ||
+		!strings.Contains(fmt.Sprint(sent[0]["blocks"]), taskURL) || strings.Contains(fmt.Sprint(sent[0]), task.Name) {
+		t.Fatalf("expected a linked confirmation without repeating the shared title: %v", sent[0])
 	}
 	link := func(channel, mode string) error {
 		err := s.SaveTaskThread(ctx, f.workspace, task.ID, "", model.SlackTaskThreadInput{Permalink: "https://example.slack.com/archives/" + channel + "/p1730000000000001", Mode: mode})
@@ -391,7 +400,8 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	changes := func() []model.SupportInboundJob {
 		t.Helper()
 		var jobs []model.SupportInboundJob
-		check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link' IS NOT NULL AND payload::jsonb->>'comment' IS NULL", a.ID).Order("created_at,id").Find(&jobs).Error)
+		check(f.db.Where(`channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link' IS NOT NULL
+			AND NOT jsonb_exists_any(payload::jsonb, ARRAY['comment','include_title','stopped_card'])`, a.ID).Order("created_at,id").Find(&jobs).Error)
 		return jobs
 	}
 	done := model.PMWorkflowState{WorkflowID: w.ID, Name: "Released", StateType: model.PMStateTypeDone, Color: strPtr("#22c55e")}
@@ -405,6 +415,15 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	check(s.deliverDiscussion(ctx, &jobs[0]))
 	if len(sent) != 4 {
 		t.Fatalf("expected one state reply: %+v", sent)
+	}
+	if len(updates) != 1 || !strings.Contains(fmt.Sprint(updates[0]["text"]), "🟢 Released") ||
+		!strings.Contains(fmt.Sprint(updates[0]["text"]), "Two-way sync enabled for ENG-142") {
+		t.Fatalf("expected the original confirmation to reflect the new status: %v", updates)
+	}
+	if blocks := fmt.Sprint(sent[3]["blocks"]); !strings.Contains(blocks, "Status changed on") ||
+		!strings.Contains(blocks, "ENG-142") || !strings.Contains(blocks, "url:"+taskURL) ||
+		strings.Count(fmt.Sprint(sent[3]["text"]), "ENG-142") != 1 || strings.Contains(fmt.Sprint(sent[3]), task.Name) {
+		t.Fatalf("missing linked key or repeated task context: %v", sent[3])
 	}
 	msg := fmt.Sprint(sent[3])
 	for _, want := range []string{"🟢", "Open →", "Released", "Sam Ellis", "ENG-142", "via Helpin"} {
@@ -471,6 +490,13 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	}
 
 	check(set(first.LinkID, model.SlackLinked, false))
+	var stoppedCard model.SupportInboundJob
+	check(f.db.Where(`channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link'=?
+		AND jsonb_exists(payload::jsonb,'stopped_card')`, a.ID, first.LinkID).First(&stoppedCard).Error)
+	check(s.deliverDiscussion(ctx, &stoppedCard))
+	if len(updates) != 3 || updates[2]["text"] != "⏸️ Two-way sync stopped" || strings.Contains(fmt.Sprint(updates[2]), task.Name) {
+		t.Fatalf("stop should only edit the original card without new task details: %v", updates)
+	}
 	if active, err := repo.RecordTaskAudience(ctx, a.ID, first.LinkID, true); err != nil || active {
 		t.Fatalf("an in-flight membership check reactivated a stopped link: %v", err)
 	}
@@ -481,7 +507,21 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	if len(sent) != 7 {
 		t.Fatal("sent a queued reply after stopping")
 	}
+	mustExec(t, f.db, "INSERT INTO slack_members(account_id,slack_user,user_id) VALUES (?,'Uagent',?)", a.ID, f.userID)
+	check(set(first.LinkID, model.SlackTwoWay, false))
+	check(s.deliverDiscussion(ctx, &stoppedCard))
+	if len(updates) != 3 {
+		t.Fatal("a delayed stop overwrote a re-enabled discussion")
+	}
+	mustExec(t, f.db, "DELETE FROM support_inbound_jobs WHERE id=?", stoppedCard.ID)
 	check(s.RemoveTaskThread(ctx, f.workspace, task.ID, first.LinkID))
+	var disconnected model.SupportInboundJob
+	check(f.db.Where(`channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'link'=?
+		AND jsonb_exists(payload::jsonb,'stopped_card')`, a.ID, first.LinkID).First(&disconnected).Error)
+	check(s.deliverDiscussion(ctx, &disconnected))
+	if len(updates) != 4 || updates[3]["text"] != "⏸️ Two-way sync stopped" || len(sent) != 7 {
+		t.Fatal("disconnect should mark the old summary as stopped without posting")
+	}
 	var kept int64
 	check(f.db.Table("pm_comments").Where("parent_id=?", first.CommentID).Count(&kept).Error)
 	if kept != 2 || len(list()) != 1 || list()[0].LinkID != second.LinkID {
@@ -489,6 +529,20 @@ func TestSlackTaskThreadActionsAndModes(t *testing.T) {
 	}
 	if _, err := s.TaskThreads(context.Background(), f.workspace, task.ID); !errors.Is(err, ErrChannelWebhookUnauthorized) {
 		t.Fatal("task exposed without an actor")
+	}
+	// Paste a thread without a task reference from a linked Helpin account.
+	check(link("CT", model.SlackTwoWay))
+	var initial model.SupportInboundJob
+	check(f.db.Where("channel_account_id=? AND kind='slack_pm_delivery' AND payload::jsonb->>'channel'='CT'", a.ID).First(&initial).Error)
+	check(s.deliverDiscussion(ctx, &initial))
+	if len(sent) != 8 || strings.Count(fmt.Sprint(sent[7]["text"]), task.Name) != 1 ||
+		strings.Count(fmt.Sprint(sent[7]["blocks"]), task.Name) != 1 {
+		t.Fatalf("missing initial task context: %v", sent)
+	}
+	for _, thread := range list() {
+		if thread.ChannelID == "CT" && thread.Replies != 0 {
+			t.Fatal("checking the title imported replies without permission")
+		}
 	}
 }
 
