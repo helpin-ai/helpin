@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { MoreHorizontalIcon, PlusSignIcon } from '@/lib/icons';
 import { QuietIconAction, QuietPrimaryAction, QuietStatusText, QuietTextAction } from '@/components/design-system/quiet';
-import { Card, CardContent } from '@/components/ui/card';
+import { SettingsGroup } from './SettingsSection';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
@@ -56,17 +56,11 @@ function SenderAddresses({ workspaceId, workspaceName, workspaceWebsiteUrl, crea
 
   return (
     <>
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-0">
-          <div className="flex flex-wrap items-center justify-between gap-4 p-6">
-            <div>
-              <h2 className="text-sm font-semibold text-quiet-text-primary">Sender addresses</h2>
-              <p className="mt-1.5 text-sm text-quiet-text-tertiary">Send support replies from your own email addresses.</p>
-            </div>
-            <QuietPrimaryAction disabled={loading || failed || savingDefault} onClick={() => setDialog({})}><PlusSignIcon className="size-4" />Add address</QuietPrimaryAction>
-          </div>
-          {loading ? <p className="px-6 pb-6 text-sm text-muted-foreground" role="status">Loading sender addresses…</p> : failed ? (
-            <div className="space-y-3 px-6 pb-6"><p role="alert" className="text-sm text-destructive">Could not load sender settings.</p><QuietTextAction onClick={() => { void domainsQuery.refetch(); void sendersQuery.refetch(); void mailboxesQuery.refetch(); }}>Try again</QuietTextAction></div>
+      <SettingsGroup title="Sender addresses" bodyClassName="p-0"
+        description="Send support replies from your own email addresses."
+        action={<QuietPrimaryAction disabled={loading || failed || savingDefault} onClick={() => setDialog({})}><PlusSignIcon className="size-4" />Add address</QuietPrimaryAction>}>
+          {loading ? <p className="p-4 text-sm text-muted-foreground" role="status">Loading sender addresses…</p> : failed ? (
+            <div className="space-y-3 p-4"><p role="alert" className="text-sm text-destructive">Could not load sender settings.</p><QuietTextAction onClick={() => { void domainsQuery.refetch(); void sendersQuery.refetch(); void mailboxesQuery.refetch(); }}>Try again</QuietTextAction></div>
           ) : senders.length === 0 ? (
             <div className="border-t border-quiet-divider-strong px-6 py-8">
               <p className="text-sm font-medium">Add your first sender address</p>
@@ -104,8 +98,7 @@ function SenderAddresses({ workspaceId, workspaceName, workspaceWebsiteUrl, crea
               })}</TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+      </SettingsGroup>
       {dialog && !loading && !failed && <SupportEmailSenderDialog
         workspaceId={workspaceId} workspaceName={workspaceName} workspaceWebsiteUrl={workspaceWebsiteUrl}
         sender={dialog.sender} manageDNS={dialog.manageDNS} domains={domains} senders={senders}

@@ -258,7 +258,7 @@ export function EmailDeliveryTab({ workspaceId, slug, support, crm, initialSourc
             <TabsList
               aria-label="Email delivery records"
               variant="quiet"
-              className="w-full px-4 @min-[600px]:px-5 gap-5 @min-[440px]:gap-7"
+              className="w-full overflow-x-auto px-4 gap-5 @min-[440px]:gap-7"
             >
               <TabsTrigger
                 value="blocks"
@@ -266,16 +266,16 @@ export function EmailDeliveryTab({ workspaceId, slug, support, crm, initialSourc
                 className="focus-visible:underline underline-offset-4"
               >
                 Active blocks{' '}
-                <span className="text-quiet-text-tertiary font-medium tabular-nums">{data?.active}</span>
+                <span className="text-quiet-text-secondary font-medium tabular-nums">{data?.active}</span>
               </TabsTrigger>
               {support && (
                 <TabsTrigger value="recent" className="focus-visible:underline underline-offset-4">
                   Recent bounces{' '}
-                  <span className="text-quiet-text-tertiary font-medium tabular-nums">{data?.recent}</span>
+                  <span className="text-quiet-text-secondary font-medium tabular-nums">{data?.recent}</span>
                 </TabsTrigger>
               )}
             </TabsList>
-            <div className="flex flex-col @min-[675px]:flex-row @min-[675px]:items-center gap-3 px-4 @min-[600px]:px-5 py-3.5 justify-between">
+            <div className="flex flex-col @min-[675px]:flex-row @min-[675px]:items-center gap-3 px-4 py-3.5 justify-between">
               <div className="flex items-center gap-1 text-sm text-quiet-text-secondary">
                 {isBlocks ? (
                   support && crm ? (

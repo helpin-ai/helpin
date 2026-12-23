@@ -1,6 +1,6 @@
+import { SettingsGroup } from '../SettingsSection';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
-import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
@@ -37,12 +37,8 @@ export function ServerAdminsCard() {
   const lastAdmin = list.length <= 1;
 
   return (
-    <Card className="rounded-lg border-border/70 py-0">
-      <CardContent className="space-y-4 p-4">
-        <div>
-          <h2 className="text-sm font-semibold text-quiet-text-primary">Server admins</h2>
-          <p className="mt-0.5 text-[12.5px] text-quiet-text-tertiary">They manage signup, server admins and application email for every workspace on this server.</p>
-        </div>
+    <SettingsGroup title="Server admins" bodyClassName="space-y-4 py-4"
+      description="They manage signup, server admins and application email for every workspace on this server.">
         {admins.isLoading ? (
           <Skeleton className="h-10 w-80 max-w-full" />
         ) : admins.isError ? (
@@ -96,7 +92,6 @@ export function ServerAdminsCard() {
             {grant.isPending ? 'Adding…' : 'Add admin'}
           </QuietTextAction>
         </form>
-      </CardContent>
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => { if (!open) setRemoving(null); }}
@@ -114,6 +109,6 @@ export function ServerAdminsCard() {
             .catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Couldn’t remove the admin.'));
         }}
       />
-    </Card>
+    </SettingsGroup>
   );
 }

@@ -1,3 +1,4 @@
+import { SettingsDetail } from '@/components/settings/SettingsSection';
 import { ColorPicker } from '@/components/pm/ColorPicker';
 import { defaultStageColor } from '@/lib/crmStageColors';
 import { useState } from "react";
@@ -197,10 +198,7 @@ export function PipelineDetailsDialog({
                 </p>
               </div>
             )}
-            <details className="group border-t border-quiet-divider-strong pt-3">
-              <summary className="cursor-pointer text-sm text-quiet-text-secondary focus-visible:outline-2 focus-visible:outline-ring">
-                Optional settings
-              </summary>
+            <SettingsDetail title="Optional settings" className="border-t border-quiet-divider-strong pt-2 text-sm">
               <div className="mt-4 space-y-5">
                 <div className="space-y-2">
                   <Label htmlFor="pipeline-motion">Default deal type</Label>
@@ -260,7 +258,7 @@ export function PipelineDetailsDialog({
                   />
                 </div>
               </div>
-            </details>
+            </SettingsDetail>
           </fieldset>
           <DialogFooter>
             <QuietTextAction type="button" disabled={pending} onClick={onClose}>

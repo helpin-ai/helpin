@@ -1,3 +1,6 @@
+import { SettingsChevron } from "@/components/settings/SettingsSection";
+import { settingsDisclosureHeader, settingsDisclosurePanel, restoreSettingsTitle } from "@/components/settings/settingsStyles";
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -29,7 +32,6 @@ import {
   useWorkspaceAccess,
 } from "@/hooks/queries";
 import {
-  ArrowDown01Icon,
   Delete01Icon,
   PencilEdit01Icon,
   PlusSignIcon,
@@ -232,14 +234,14 @@ export function PipelineSettings() {
           return (
             <section
               key={pipeline.id}
-              className="group/pipeline overflow-hidden rounded-lg border border-border/70 bg-card"
+              className={cn("group/pipeline", settingsDisclosurePanel(expanded))}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+              <div className={cn(settingsDisclosureHeader(expanded), "flex-wrap justify-between")}>
                 <h2
                   id={`pipeline-${pipeline.id}`}
-                  className="min-w-0 basis-full sm:flex-1 sm:basis-0"
+                  className="min-w-0 flex-1 basis-52"
                 >
-                  <span className="min-w-0 space-y-2">
+                  <span className="block min-w-0 space-y-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="break-words text-sm font-semibold text-quiet-text-primary">
                         {pipeline.name}
@@ -307,13 +309,15 @@ export function PipelineSettings() {
                   aria-expanded={expanded}
                   aria-controls={`pipeline-stages-${pipeline.id}`}
                   disabled={pending}
-                  onClick={() => setExpandedId(expanded ? null : pipeline.id)}
+                  onClick={(event) => {
+                    const header = event.currentTarget.parentElement;
+                    if (expanded && header?.parentElement) restoreSettingsTitle(header, header.parentElement);
+                    setExpandedId(expanded ? null : pipeline.id);
+                  }}
                   className="ml-auto shrink-0 sm:ml-0"
                 >
                   {expanded ? "Hide stages" : "Show stages"}
-                  <ArrowDown01Icon
-                    className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`}
-                  />
+                  <SettingsChevron open={expanded} />
                 </QuietTextAction>
               </div>
               <div
@@ -321,7 +325,7 @@ export function PipelineSettings() {
                 role="region"
                 aria-labelledby={`pipeline-${pipeline.id}`}
                 hidden={!expanded}
-                className="border-t border-quiet-divider-strong px-4 pb-4 pt-2"
+                className="pb-2 [&>div:first-child]:border-t-0"
               >
                 {expanded && (
                   <PipelineStageTable

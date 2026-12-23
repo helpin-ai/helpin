@@ -1,5 +1,4 @@
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from './SettingsFields';
 import { useHelpAssistantSetting } from './useHelpAssistantSetting';
 
 /**
@@ -10,20 +9,13 @@ import { useHelpAssistantSetting } from './useHelpAssistantSetting';
 export function HelpAssistantSetting({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
   const assistant = useHelpAssistantSetting(workspaceId);
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-border/70 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 space-y-1">
-        <Label htmlFor={`help-assistant-${workspaceId}`}>Ask AI help assistant</Label>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Visitors can ask questions in a conversation on the help center and in the customer portal. The Help assistant agent answers only from published articles, cites them, and offers support when the articles don&apos;t answer. Signed-in portal customers also get answers from spaces for signed-in customers. This setting is shared by the help center and the customer portal.
-        </p>
-      </div>
-      <Switch
-        id={`help-assistant-${workspaceId}`}
-        checked={assistant.enabled}
-        disabled={!editable || !assistant.ready || assistant.pending}
-        onCheckedChange={assistant.onChange}
-        aria-label="Ask AI help assistant"
-      />
-    </div>
+    <SettingsSwitch label="Ask AI help assistant" className="border-t border-quiet-divider-strong"
+      description="Visitors can ask questions in a conversation on the help center and in the customer portal. The Help assistant agent answers only from published articles, cites them, and offers support when the articles don&apos;t answer. Signed-in portal customers also get answers from spaces for signed-in customers. Changes apply immediately to both the help center and the customer portal."
+id={`help-assistant-${workspaceId}`}
+      checked={assistant.enabled}
+      disabled={!editable || !assistant.ready || assistant.pending}
+      onCheckedChange={assistant.onChange}
+      aria-label="Ask AI help assistant"
+    />
   );
 }

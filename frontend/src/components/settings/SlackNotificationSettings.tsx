@@ -17,10 +17,10 @@ export function SlackConnectionNotice({ controls, slug, canManage }: {
   if (pref?.team_id && pref.can_authorize_task_replies) {
     const personal = Boolean(pref.task_replies_as_user)
     return (
-      <Card className="gap-0 rounded-lg py-0">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <Card className="gap-0 rounded-lg border-border/70 py-0">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="min-w-0 flex-1 basis-60">
-            <h2 className="text-sm font-semibold">Slack task replies</h2>
+            <h2 className="text-sm font-semibold text-quiet-text-primary">Slack task replies</h2>
             <p className="mt-1 text-xs text-quiet-text-secondary">
               {personal
                 ? 'Your replies in two-way synced discussions appear under your Slack name with a “via Helpin” link.'

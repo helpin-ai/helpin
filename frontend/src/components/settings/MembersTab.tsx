@@ -1,3 +1,4 @@
+import { settingsHeader, settingsHeading, settingsPanel, settingsToolbar } from './settingsStyles';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
 import { useDeactivatedMembers } from '@/hooks/useAssignableWorkspaceMembers';
@@ -298,8 +299,8 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
   return (
     <>
       <QuietPageHeader title="Members" context={String(members.length)} />
-      <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-4">
+        <div className={cn(settingsToolbar, "justify-between")}>
           {members.length > 0 && (
             <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
@@ -311,16 +312,16 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
         </div>
 
         {editable && pendingInvitations.length > 0 && (
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-sm font-medium">Pending Invitations</h3>
-              <p className="text-sm text-muted-foreground">
+          <div className={settingsPanel}>
+            <div className={cn(settingsHeader, 'flex-col items-start gap-0.5')}>
+              <h3 className={settingsHeading}>Pending Invitations</h3>
+              <p className="text-xs text-quiet-text-secondary">
                 {appEmailConfigured
                   ? 'Invitations that have been sent but not yet accepted.'
                   : 'Email isn’t set up on this server, so share each invite link with the person you invited.'}
               </p>
             </div>
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div>
               <Table aria-label="Pending invitations" scrollColumns={[260, 160, 140, 160]}>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -374,7 +375,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
+          <div className={settingsPanel}>
             <Table
               aria-label="Members"
               scrollColumns={editable ? [260, 125, 184, 215, 58, 98] : [260, 125, 184, 215, 58]}
@@ -441,9 +442,9 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           </div>
         )}
         {editable && filteredDeactivated.length > 0 && (
-          <section aria-label="Deactivated members" className="space-y-2.5">
-            <h3 className="text-sm font-medium">Deactivated members <span className="ml-1 text-muted-foreground">{filteredDeactivated.length}</span></h3>
-            <ul className="divide-y divide-border/60 rounded-lg border border-border">
+          <section aria-label="Deactivated members" className={settingsPanel}>
+            <h3 className={`${settingsHeader} ${settingsHeading}`}>Deactivated members <span className="ml-1 text-muted-foreground">{filteredDeactivated.length}</span></h3>
+            <ul className="divide-y divide-quiet-divider-light">
               {filteredDeactivated.map(member => (
                 <li key={member.id} className="flex items-center gap-2.5 px-3 py-2.5 text-sm text-muted-foreground">
                   <UserAvatar name={member.display_name} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style}

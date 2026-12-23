@@ -1,6 +1,5 @@
 import { PrivacyNoticeSettings } from './chat-widget/PrivacyNoticeSettings';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { SettingsSection } from './SettingsSection';
+import { SettingsGroup, SettingsSection } from './SettingsSection';
 import { QuietSelect } from '@/components/design-system/quiet-select';
 import { Select as AISelect, SelectTrigger as AISelectTrigger, SelectValue as AISelectValue, SelectContent as AISelectContent, SelectItem as AISelectItem } from '@/components/design-system/quiet-dropdown-select';
 import { SupportAIPreview } from "./SupportAIPreview";
@@ -736,65 +735,60 @@ function Dashboard() {
 
   const aiSetupSection = (
     <>
-      <Card className="gap-5 rounded-lg border-border/70">
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div className="space-y-1">
-            <CardTitle role="heading" aria-level={2} className="text-sm font-semibold text-quiet-text-primary">AI responses</CardTitle>
-            <p id="ai-enabled-help" className="text-sm text-quiet-text-secondary">Use your support agent to handle incoming customer messages.</p>
-          </div>
+      <SettingsGroup title="AI responses" bodyClassName="space-y-5 py-4"
+        description={<span id="ai-enabled-help">Use your support agent to handle incoming customer messages.</span>}
+        action={(
           <div className="flex shrink-0 items-center gap-2">
             <Label htmlFor="ai-assistant-enabled" className="text-sm">{aiEnabled && !aiAssistantEnableBlocker ? 'On' : 'Off'}</Label>
             <Switch id="ai-assistant-enabled" aria-label="Enable AI assistant" aria-describedby="ai-enabled-help" checked={aiEnabled && !aiAssistantEnableBlocker} onCheckedChange={handleAIEnabledChange} />
           </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {showAIAssistantEnableBlocker && aiAssistantEnableBlocker && (
-            <p role="alert" className="text-sm text-destructive">{aiAssistantEnableBlocker}</p>
-          )}
-          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor="ai-support-agent">Support agent</Label>
-              <AISelect value={aiAgentId} onValueChange={handleAIAgentChange}>
-                <AISelectTrigger id="ai-support-agent" aria-label="Support agent" variant="underline" className="w-full"><AISelectValue placeholder="Select a support agent…" /></AISelectTrigger>
-                <AISelectContent>
-                  <AISelectItem value={NO_AGENT_VALUE}>No support agent selected</AISelectItem>
-                  {supportAgents.map((agent) => <AISelectItem key={agent.id} value={agent.id}>{agent.name}</AISelectItem>)}
-                </AISelectContent>
-              </AISelect>
-              {supportAgents.length === 0 && <p className="text-xs text-quiet-text-secondary">Create a support agent before enabling AI responses.</p>}
-            </div>
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor="ai-response-mode">Response mode</Label>
-              <AISelect value={aiResponseMode} onValueChange={setAiResponseMode}>
-                <AISelectTrigger id="ai-response-mode" aria-label="Response mode" aria-describedby="ai-response-mode-help" variant="underline" className="w-full"><AISelectValue /></AISelectTrigger>
-                <AISelectContent>{CHAT_WIDGET_AI_RESPONSE_MODES.map((mode) => <AISelectItem key={mode.value} value={mode.value}>{mode.label}</AISelectItem>)}</AISelectContent>
-              </AISelect>
-              <p id="ai-response-mode-help" className="text-xs text-quiet-text-secondary">{aiResponseMode === 'ai_first' ? 'Replies are sent directly to the customer.' : 'Suggestions stay private for your team to review.'}</p>
-            </div>
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor="ai-reply-channels">Channels</Label>
-              <AIReplyChannelsSelect value={aiReplyChannels} onChange={setAiReplyChannels} />
-            </div>
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor="ai-confidence">Minimum confidence</Label>
-              <AISelect value={confidenceThreshold} onValueChange={setConfidenceThreshold}>
-                <AISelectTrigger id="ai-confidence" aria-label="Minimum confidence" aria-describedby="ai-confidence-help" variant="underline" className="w-full"><AISelectValue /></AISelectTrigger>
-                <AISelectContent>{[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0].map(v => <AISelectItem key={v} value={String(v)}>{(v * 100).toFixed(0)}%</AISelectItem>)}</AISelectContent>
-              </AISelect>
-              <p id="ai-confidence-help" className="text-xs text-quiet-text-secondary">Higher confidence means fewer AI answers and more human handoffs.</p>
-            </div>
+        )}>
+        {showAIAssistantEnableBlocker && aiAssistantEnableBlocker && (
+          <p role="alert" className="text-sm text-destructive">{aiAssistantEnableBlocker}</p>
+        )}
+        <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="ai-support-agent">Support agent</Label>
+            <AISelect value={aiAgentId} onValueChange={handleAIAgentChange}>
+              <AISelectTrigger id="ai-support-agent" aria-label="Support agent" variant="underline" className="w-full"><AISelectValue placeholder="Select a support agent…" /></AISelectTrigger>
+              <AISelectContent>
+                <AISelectItem value={NO_AGENT_VALUE}>No support agent selected</AISelectItem>
+                {supportAgents.map((agent) => <AISelectItem key={agent.id} value={agent.id}>{agent.name}</AISelectItem>)}
+              </AISelectContent>
+            </AISelect>
+            {supportAgents.length === 0 && <p className="text-xs text-quiet-text-secondary">Create a support agent before enabling AI responses.</p>}
           </div>
-          {aiReplyChannels !== 'chat' && (
-            <div className="flex items-start justify-between gap-4 border-t border-quiet-divider pt-5">
-              <div className="space-y-2">
-                <Label htmlFor="ai-email-code-check">Check the code before replying by email</Label>
-                <p id="ai-email-code-check-help" className="text-xs text-quiet-text-secondary">When help articles don't explain how something works, the AI checks your connected repository and answers only what it confirms. Otherwise it hands off with what it found.</p>
-              </div>
-              <Switch id="ai-email-code-check" aria-describedby="ai-email-code-check-help" checked={aiEmailCodeCheck} onCheckedChange={setAiEmailCodeCheck} />
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="ai-response-mode">Response mode</Label>
+            <AISelect value={aiResponseMode} onValueChange={setAiResponseMode}>
+              <AISelectTrigger id="ai-response-mode" aria-label="Response mode" aria-describedby="ai-response-mode-help" variant="underline" className="w-full"><AISelectValue /></AISelectTrigger>
+              <AISelectContent>{CHAT_WIDGET_AI_RESPONSE_MODES.map((mode) => <AISelectItem key={mode.value} value={mode.value}>{mode.label}</AISelectItem>)}</AISelectContent>
+            </AISelect>
+            <p id="ai-response-mode-help" className="text-xs text-quiet-text-secondary">{aiResponseMode === 'ai_first' ? 'Replies are sent directly to the customer.' : 'Suggestions stay private for your team to review.'}</p>
+          </div>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="ai-reply-channels">Channels</Label>
+            <AIReplyChannelsSelect value={aiReplyChannels} onChange={setAiReplyChannels} />
+          </div>
+          <div className="min-w-0 space-y-2">
+            <Label htmlFor="ai-confidence">Minimum confidence</Label>
+            <AISelect value={confidenceThreshold} onValueChange={setConfidenceThreshold}>
+              <AISelectTrigger id="ai-confidence" aria-label="Minimum confidence" aria-describedby="ai-confidence-help" variant="underline" className="w-full"><AISelectValue /></AISelectTrigger>
+              <AISelectContent>{[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0].map(v => <AISelectItem key={v} value={String(v)}>{(v * 100).toFixed(0)}%</AISelectItem>)}</AISelectContent>
+            </AISelect>
+            <p id="ai-confidence-help" className="text-xs text-quiet-text-secondary">Higher confidence means fewer AI answers and more human handoffs.</p>
+          </div>
+        </div>
+        {aiReplyChannels !== 'chat' && (
+          <div className="flex items-start justify-between gap-4 border-t border-quiet-divider pt-5">
+            <div className="space-y-2">
+              <Label htmlFor="ai-email-code-check">Check the code before replying by email</Label>
+              <p id="ai-email-code-check-help" className="text-xs text-quiet-text-secondary">When help articles don't explain how something works, the AI checks your connected repository and answers only what it confirms. Otherwise it hands off with what it found.</p>
             </div>
-          )}
-        </CardContent>
-      </Card>
+            <Switch id="ai-email-code-check" aria-describedby="ai-email-code-check-help" checked={aiEmailCodeCheck} onCheckedChange={setAiEmailCodeCheck} />
+          </div>
+        )}
+      </SettingsGroup>
 
     </>
   );

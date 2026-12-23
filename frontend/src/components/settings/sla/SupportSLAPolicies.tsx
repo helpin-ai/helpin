@@ -1,3 +1,5 @@
+import { SettingsGroupHeader } from '../SettingsSection'
+import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useMemo, useState } from 'react'
 import { QuietEmptyState } from '@/components/design-system/quiet'
 import { Button } from '@/components/ui/button'
@@ -103,21 +105,15 @@ export function SupportSLAPolicies({ workspaceId, editable }: { workspaceId: str
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 max-w-2xl">
-          <h2 className="text-sm font-semibold text-quiet-text-primary">Policies</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Policies are checked from top to bottom; the first enabled match sets a conversation's targets, so keep company and tier policies above general ones. Missed targets are added to the conversation timeline and notify its assignee.
-          </p>
-        </div>
-        {editable ? (
+    <div className={settingsPanel}>
+      <SettingsGroupHeader title="Policies"
+        description="Policies are checked from top to bottom. The first enabled match sets a conversation's targets, so keep company and tier policies above general ones. Missed targets are added to the conversation timeline and notify its assignee."
+        action={editable && (
           <Button size="sm" onClick={() => openEditor(null)}>
             <PlusSignIcon className="h-4 w-4" />
             New policy
           </Button>
-        ) : null}
-      </div>
+        )} />
 
       {!policies || policies.length === 0 ? (
         <QuietEmptyState
@@ -126,7 +122,7 @@ export function SupportSLAPolicies({ workspaceId, editable }: { workspaceId: str
           action={editable ? <Button size="sm" variant="outline" onClick={() => openEditor(null)}>Create a policy</Button> : undefined}
         />
       ) : (
-        <ol className="divide-y divide-border rounded-lg border border-border" aria-label="SLA policies in evaluation order">
+        <ol className="divide-y divide-quiet-divider-light" aria-label="SLA policies in evaluation order">
           {policies.map((policy, index) => {
             const scope = policyScope(policy, tierNames)
             const scopeChanged = index === 0 || scope !== policyScope(policies[index - 1], tierNames)
@@ -145,27 +141,27 @@ export function SupportSLAPolicies({ workspaceId, editable }: { workspaceId: str
             return (
               <li key={policy.id} data-testid="sla-policy">
                 {scopeChanged ? (
-                  <div className="px-4 pb-0 pt-3 text-[11.5px] font-semibold uppercase tracking-[0.03em] text-muted-foreground" data-testid="sla-policy-scope">
+                  <div className="px-4 pt-3 text-xs font-medium text-quiet-text-secondary" data-testid="sla-policy-scope">
                     {scope}
                   </div>
                 ) : null}
                 <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                   <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{index + 1}</span>
-                  <div className="min-w-0 flex-1">
+                  <div className={settingsListText}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium">{policy.name}</span>
+                      <span className="wrap-anywhere text-sm font-medium text-quiet-text-primary">{policy.name}</span>
                       {!policy.enabled ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Off</span> : null}
                       {policy.business_hours ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Business hours</span> : null}
                       {policy.warn_before_minutes ? <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Warns {formatSLATarget(policy.warn_before_minutes)} before</span> : null}
                     </div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
+                    <div className="mt-0.5 wrap-anywhere text-xs leading-relaxed text-quiet-text-secondary">
                       {targets.map(([label, value]) => `${label} ${value}`).join(' · ')}
                       {' — '}
                       {conditions.length ? conditions.join(' · ') : scope === 'All companies' ? 'All conversations' : 'Any priority, inbox and channel'}
                     </div>
                   </div>
                   {editable ? (
-                    <div className="flex items-center gap-1">
+                    <div className={settingsListActions}>
                       <Switch checked={policy.enabled} onCheckedChange={(enabled) => setEnabled(policy, enabled)} aria-label={`${policy.enabled ? 'Turn off' : 'Turn on'} ${policy.name}`} />
                       <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Move ${policy.name} up`} disabled={index === 0 || reorder.isPending} onClick={() => move(index, -1)}>
                         <ArrowUp01Icon className="h-4 w-4" />

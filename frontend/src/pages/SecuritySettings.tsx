@@ -5,7 +5,7 @@ import { useTitle } from '@/hooks/useTitle';
 import { persistAuthSession, useAuthStore } from '@/stores/authStore';
 import { authService } from '@/lib/services/authService';
 import { passkeyService } from '@/lib/services/passkeyService';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsGroup } from '@/components/settings/SettingsSection';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,7 +34,7 @@ import {
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import type { Passkey, RecoveryCodesResponse, TwoFASetupResponse } from '@/lib/types';
-import { QuietPageHeader } from '@/components/design-system/quiet';
+import { QuietPageHeader, QuietUnderlineInput } from '@/components/design-system/quiet';
 
 type ManualSetupDetails = {
   accountName: string;
@@ -707,192 +707,158 @@ export default function SecuritySettings() {
 
       <QuietPageHeader title="Security" />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <LockKeyIcon className="h-4 w-4 text-muted-foreground" />
-            Password
-          </CardTitle>
-          <CardDescription>Update your account password.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleChangePassword} className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="current-password">Current password</Label>
-                <Input
-                  id="current-password"
-                  type="password"
-                  value={currentPassword}
-                  onChange={e => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  required
-                />
-              </div>
+      <SettingsGroup title="Password" icon={LockKeyIcon}
+        description="Update your account password." bodyClassName="py-4">
+        <form onSubmit={handleChangePassword} className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="current-password">Current password</Label>
+              <QuietUnderlineInput
+                id="current-password"
+                type="password"
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+                required
+              />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="new-password">New password</Label>
-                <Input
-                  id="new-password"
-                  type="password"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                  placeholder="At least 8 characters"
-                  required
-                  minLength={8}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="confirm-password">Confirm new password</Label>
-                <Input
-                  id="confirm-password"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter new password"
-                  required
-                  minLength={8}
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <Button type="submit" disabled={changingPassword}>
-                {changingPassword ? 'Updating...' : 'Update password'}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Shield02Icon className="h-4 w-4 text-muted-foreground" />
-                Two-factor authentication
-              </CardTitle>
-              <CardDescription>
-                Add an authenticator app check to your Helpin sign-ins and keep recovery codes for backup access.
-              </CardDescription>
-            </div>
-            <StatusPill loading={loadingTwoFAStatus} active={twoFAEnabled} />
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {twoFAEnabled ? (
-            <>
-              <div className="flex gap-3 rounded-lg border bg-muted/30 p-4 text-sm">
-                <SmartPhone01Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                <div className="space-y-1">
-                  <p className="font-medium text-foreground">Authenticator app required at login</p>
-                  <p className="text-muted-foreground">
-                    Sign-ins now require your password plus a time-based one-time code. Recovery codes are single-use and should be stored offline.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => setRecoveryDialogOpen(true)}>
-                  <ArrowReloadHorizontalIcon className="mr-2 h-4 w-4" />
-                  Regenerate recovery codes
-                </Button>
-                <Button type="button" variant="destructive" onClick={() => setDisableDialogOpen(true)}>
-                  <LockKeyIcon className="mr-2 h-4 w-4" />
-                  Disable 2FA
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                Two-factor authentication is currently off. Enable it to require a code from your authenticator app whenever you sign in.
-              </div>
-              <Button type="button" onClick={() => setSetupDialogOpen(true)}>
-                <Shield02Icon className="mr-2 h-4 w-4" />
-                Enable 2FA
-              </Button>
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Key01Icon className="h-4 w-4 text-muted-foreground" />
-                Passkeys
-              </CardTitle>
-              <CardDescription>
-                Sign in with Face ID, Touch ID, Windows Hello, or another device-backed passkey. Verified passkeys satisfy 2FA.
-              </CardDescription>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="new-password">New password</Label>
+              <QuietUnderlineInput
+                id="new-password"
+                type="password"
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                required
+                minLength={8}
+              />
             </div>
-            <Button type="button" size="sm" onClick={() => void handleAddPasskey()} disabled={addingPasskey || !passkeySupported}>
-              {addingPasskey ? 'Adding...' : 'Add a passkey'}
+            <div className="space-y-2">
+              <Label htmlFor="confirm-password">Confirm new password</Label>
+              <QuietUnderlineInput
+                id="confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={e => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                required
+                minLength={8}
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={changingPassword}>
+              {changingPassword ? 'Updating...' : 'Update password'}
             </Button>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {!passkeySupported && (
-            <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-              This browser can manage your existing passkeys here, but it cannot create new passkeys.
-            </div>
-          )}
-          {loadingPasskeys ? (
-            <div className="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
-              Loading passkeys...
-            </div>
-          ) : passkeys.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-                <Key01Icon className="h-5 w-5 text-muted-foreground" />
+        </form>
+      </SettingsGroup>
+
+      <SettingsGroup title="Two-factor authentication" icon={Shield02Icon}
+        description="Add an authenticator app check to your Helpin sign-ins and keep recovery codes for backup access."
+        action={<StatusPill loading={loadingTwoFAStatus} active={twoFAEnabled} />} bodyClassName="py-4 space-y-4">
+        {twoFAEnabled ? (
+          <>
+            <div className="flex gap-3 rounded-lg border bg-muted/30 p-4 text-sm">
+              <SmartPhone01Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="space-y-1">
+                <p className="font-medium text-foreground">Authenticator app required at login</p>
+                <p className="text-muted-foreground">
+                  Sign-ins now require your password plus a time-based one-time code. Recovery codes are single-use and should be stored offline.
+                </p>
               </div>
-              <p className="text-sm font-medium">No passkeys yet</p>
-              <p className="max-w-sm text-xs text-muted-foreground">
-                Add one to sign in with a single click on supported devices.
-              </p>
             </div>
-          ) : (
-            <div className="divide-y rounded-lg border">
-              {passkeys.map((passkey) => (
-                <div key={passkey.id} className="flex items-center justify-between gap-4 p-4">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
-                      <LaptopIcon className="h-4 w-4 text-muted-foreground" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium">{passkey.name}</span>
-                        {passkey.verified && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                            <CheckmarkCircle02Icon className="h-3 w-3" />
-                            Verified
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Added {format(new Date(passkey.created_at), 'MMM d, yyyy')}
-                      </p>
-                    </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setRecoveryDialogOpen(true)}>
+                <ArrowReloadHorizontalIcon className="mr-2 h-4 w-4" />
+                Regenerate recovery codes
+              </Button>
+              <Button type="button" variant="destructive" onClick={() => setDisableDialogOpen(true)}>
+                <LockKeyIcon className="mr-2 h-4 w-4" />
+                Disable 2FA
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              Two-factor authentication is currently off. Enable it to require a code from your authenticator app whenever you sign in.
+            </div>
+            <Button type="button" onClick={() => setSetupDialogOpen(true)}>
+              <Shield02Icon className="mr-2 h-4 w-4" />
+              Enable 2FA
+            </Button>
+          </>
+        )}
+      </SettingsGroup>
+
+      <SettingsGroup title="Passkeys" icon={Key01Icon}
+        description="Sign in with Face ID, Touch ID, Windows Hello, or another device-backed passkey. Verified passkeys satisfy 2FA."
+        action={(
+          <Button type="button" size="sm" onClick={() => void handleAddPasskey()} disabled={addingPasskey || !passkeySupported}>
+            {addingPasskey ? 'Adding...' : 'Add a passkey'}
+          </Button>
+        )} bodyClassName="py-4 space-y-3">
+        {!passkeySupported && (
+          <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            This browser can manage your existing passkeys here, but it cannot create new passkeys.
+          </div>
+        )}
+        {loadingPasskeys ? (
+          <div className="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
+            Loading passkeys...
+          </div>
+        ) : passkeys.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+              <Key01Icon className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <p className="text-sm font-medium">No passkeys yet</p>
+            <p className="max-w-sm text-xs text-muted-foreground">
+              Add one to sign in with a single click on supported devices.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y rounded-lg border">
+            {passkeys.map((passkey) => (
+              <div key={passkey.id} className="flex items-center justify-between gap-4 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
+                    <LaptopIcon className="h-4 w-4 text-muted-foreground" />
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={deletingPasskeyId === passkey.id}
-                    onClick={() => void handleDeletePasskey(passkey.id)}
-                  >
-                    <Delete01Icon className="mr-2 h-4 w-4" />
-                    {deletingPasskeyId === passkey.id ? 'Removing...' : 'Delete'}
-                  </Button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium">{passkey.name}</span>
+                      {passkey.verified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
+                          <CheckmarkCircle02Icon className="h-3 w-3" />
+                          Verified
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Added {format(new Date(passkey.created_at), 'MMM d, yyyy')}
+                    </p>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={deletingPasskeyId === passkey.id}
+                  onClick={() => void handleDeletePasskey(passkey.id)}
+                >
+                  <Delete01Icon className="mr-2 h-4 w-4" />
+                  {deletingPasskeyId === passkey.id ? 'Removing...' : 'Delete'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsGroup>
     </div>
   );
 }

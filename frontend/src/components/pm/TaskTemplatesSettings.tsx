@@ -1,3 +1,4 @@
+import { settingsToolbar } from '@/components/settings/settingsStyles';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { CheckListIcon, Copy01Icon, File01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, Delete01Icon, SparklesIcon, UserGroupIcon } from '@/lib/icons';
@@ -226,7 +227,7 @@ function TemplateEmptyState({
           </div>
 
           <div className="max-w-2xl">
-            <h3 className="text-base font-semibold">{title}</h3>
+            <h3 className="text-sm font-semibold text-quiet-text-primary">{title}</h3>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
           </div>
 
@@ -423,9 +424,9 @@ export function TaskTemplatesSettings({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className={settingsToolbar}>
         <Select value={scopeFilter} onValueChange={setScopeFilter}>
-          <SelectTrigger className="h-8 w-[220px] text-sm">
+          <SelectTrigger className="h-8 w-fit max-w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -323,14 +323,14 @@ export function OrgGitConnectionsTab({ organizationId, workspaceId, canManage }:
                 const workspaceCount = usage.length;
                 const totalRepoCount = usage.reduce((sum, entry) => sum + entry.repo_count, 0);
                 return (
-                  <Card key={integration.id} className="gap-0 py-0">
+                  <Card key={integration.id} className="gap-0 rounded-lg border-border/70 py-0">
                     <CardContent className="px-4 py-3">
                       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className={cn('h-2 w-2 rounded-full', integration.active ? 'bg-emerald-500' : 'bg-muted-foreground/50')} />
                             <GitProviderIcon provider={provider} />
-                            <p className="truncate text-sm font-medium">{integration.display_name}</p>
+                            <p className="truncate text-sm font-semibold text-quiet-text-primary">{integration.display_name}</p>
                             <span className="text-[12px] text-quiet-text-tertiary">{providerLabel}</span>
                           </div>
                           <p className="mt-1 truncate text-xs text-muted-foreground">
@@ -415,7 +415,7 @@ export function OrgGitConnectionsTab({ organizationId, workspaceId, canManage }:
                           </div>
                         ) : null}
                       </div>
-                      <div className="mt-2 border-t border-border/60 pt-2">
+                      <div className="-mx-4 mt-3 border-t border-quiet-divider-strong px-4 pt-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                           <span>
                             Used in {workspaceCount} {workspaceCount === 1 ? 'workspace' : 'workspaces'}

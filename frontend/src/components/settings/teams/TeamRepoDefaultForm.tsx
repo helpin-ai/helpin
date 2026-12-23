@@ -3,10 +3,10 @@ import { repositoryDefaultBranchLabel } from '@/lib/branchLabels';
 import { RepositoryBranchPicker } from '@/components/git/RepositoryBranchPicker';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { QuietUnderlineInput } from '@/components/design-system/quiet';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from '../SettingsFields';
 import type { TeamRepoDefault } from '@/lib/types';
 import type { GitRepository, WorkflowState } from '@/lib/pmTypes';
 
@@ -56,14 +56,14 @@ export function TeamRepoDefaultForm({
   const selectedRepository = repositories.find((repository) => repository.id === repositoryId) ?? null;
 
   return (
-    <div className="space-y-5 py-2">
+    <div className="space-y-3 py-2">
       <p className="text-sm text-muted-foreground">
         Tasks on this team inherit this repository and default base branch. The base branch is where task branches start and what pull requests target by default. Task details can still override either one.
       </p>
       <div className="space-y-2">
-        <Label>Repository</Label>
+        <Label htmlFor="delivery-repository">Repository</Label>
         <Select value={repositoryId || undefined} onValueChange={setRepositoryId}>
-          <SelectTrigger>
+          <SelectTrigger id="delivery-repository">
             <SelectValue placeholder={loading ? 'Loading repositories...' : 'Select repository'} />
           </SelectTrigger>
           <SelectContent>
@@ -91,28 +91,21 @@ export function TeamRepoDefaultForm({
         />
       </div>
       <div className="space-y-2">
-        <Label>Branch template</Label>
-        <Input
+        <Label htmlFor="branch-template">Branch template</Label>
+        <QuietUnderlineInput id="branch-template"
           value={branchTemplate}
           onChange={(event) => setBranchTemplate(event.target.value)}
           placeholder="{task_key}-{slug}"
         />
         <p className="text-xs text-muted-foreground">Available tokens: {'{task_key}'}, {'{workspace_key}'}, {'{display_id}'}, {'{slug}'}, {'{task_type}'}.</p>
       </div>
-      <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2">
-        <div>
-          <p className="text-sm font-medium">Auto-sync workflow state from PR events</p>
-          <p className="text-xs text-muted-foreground">
-            When enabled, pull request webhooks can move tasks forward automatically.
-          </p>
-        </div>
-        <Switch checked={autoSyncStates} onCheckedChange={setAutoSyncStates} />
-      </div>
+      <SettingsSwitch label="Auto-sync workflow state from PR events" description="When enabled, pull request webhooks can move tasks forward automatically." className="py-2"
+        checked={autoSyncStates} onCheckedChange={setAutoSyncStates} />
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-2">
-          <Label>PR opened state</Label>
+          <Label htmlFor="delivery-pr-opened-state">PR opened state</Label>
           <Select value={reviewStateId} onValueChange={setReviewStateId}>
-            <SelectTrigger>
+            <SelectTrigger id="delivery-pr-opened-state">
               <SelectValue placeholder="Choose review state" />
             </SelectTrigger>
             <SelectContent>
@@ -126,9 +119,9 @@ export function TeamRepoDefaultForm({
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>PR closed state</Label>
+          <Label htmlFor="delivery-pr-closed-state">PR closed state</Label>
           <Select value={closedStateId} onValueChange={setClosedStateId}>
-            <SelectTrigger>
+            <SelectTrigger id="delivery-pr-closed-state">
               <SelectValue placeholder="Choose closed state" />
             </SelectTrigger>
             <SelectContent>
@@ -142,9 +135,9 @@ export function TeamRepoDefaultForm({
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>PR merged state</Label>
+          <Label htmlFor="delivery-pr-merged-state">PR merged state</Label>
           <Select value={doneStateId} onValueChange={setDoneStateId}>
-            <SelectTrigger>
+            <SelectTrigger id="delivery-pr-merged-state">
               <SelectValue placeholder="Choose done state" />
             </SelectTrigger>
             <SelectContent>

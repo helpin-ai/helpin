@@ -1,3 +1,4 @@
+import { SettingsGroupHeader } from '@/components/settings/SettingsSection';
 import { MailboxCapacityPanel } from "./outreach/MailboxCapacity";
 import { CRMEmailSignatureSettings } from './CRMEmailSignature';
 import { useEffect, useState } from 'react';
@@ -201,7 +202,7 @@ export function EmailAccountConnect({ workspaceId, memberId, showAll = false }: 
 
   return (
     <section className="rounded-lg border border-border/70 bg-card">
-      <h2 className="border-b border-quiet-divider-strong px-4 py-3 text-sm font-semibold text-quiet-text-primary">Connected accounts</h2>
+      <SettingsGroupHeader title="Connected accounts" />
       <div className="space-y-3 px-4 pb-4 pt-1">
         {visibleAccounts.length === 0 && (
           <div className="rounded-lg border bg-muted/20 px-5 py-7 text-center">

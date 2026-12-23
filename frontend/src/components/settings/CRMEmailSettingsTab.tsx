@@ -1,5 +1,5 @@
 import { SettingsSaveBar } from './SettingsSaveBar';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { EmailAccountConnect } from '@/components/crm/EmailAccountConnect';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
+import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { useEmailSyncSettings, useUpdateEmailSyncSettings } from '@/hooks/queries/useCRM';
 import { Cancel01Icon, InformationCircleIcon, FloppyDiskIcon, PlusSignIcon, RotateLeft01Icon, Tick01Icon } from '@/lib/icons';
 import { unwrap } from '@/lib/queryUtils';
@@ -37,28 +37,6 @@ function RemovableTag({ label, onRemove }: { label: string; onRemove: () => void
         <Cancel01Icon className="h-3 w-3" />
       </button>
     </Badge>
-  );
-}
-
-function SettingRow({
-  label,
-  description,
-  children,
-}: {
-  label: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center">
-      <div>
-        <div className="flex items-center gap-1">
-          <Label className="text-sm font-medium">{label}</Label>
-          {description && <QuickTooltip label={description}><button type="button" aria-label={`About ${label.toLowerCase()}`} className="inline-flex size-5 items-center justify-center rounded-sm text-quiet-text-secondary focus-visible:outline-2 focus-visible:outline-ring"><InformationCircleIcon className="size-3.5" /></button></QuickTooltip>}
-        </div>
-      </div>
-      <div className="sm:justify-self-end">{children}</div>
-    </div>
   );
 }
 
@@ -212,33 +190,33 @@ function CRMEmailSettingsContent({
 
       <EmailAccountConnect workspaceId={workspaceId} memberId={user?.id ?? ''} showAll />
 
-      <CRMEmailSettingsSection title="Sync preferences" optionId="email-sync">
-        <div className="space-y-5">
-          <SettingRow label="Email history" description="Used for the first import and recovery syncs.">
+      <CRMEmailSettingsSection title="Sync preferences" optionId="email-sync" summary={`${historicalSyncDays} days · ${filterMode === 'blocklist' ? 'Blocklist' : 'Allowlist'}`}>
+        <div className="space-y-1">
+          <SettingsRow htmlFor="email-history" label="Email history" hint="Used for the first import and recovery syncs.">
             <Select value={String(historicalSyncDays)} onValueChange={(value) => setHistoricalSyncDays(Number(value))}>
-              <SelectTrigger variant="underline" className="w-full sm:w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="email-history" variant="underline"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {[30, 60, 90, 180, 365].map((days) => <SelectItem key={days} value={String(days)}>{days} days</SelectItem>)}
               </SelectContent>
             </Select>
-          </SettingRow>
+          </SettingsRow>
 
           <Separator />
 
-          <SettingRow
+          <SettingsRow htmlFor="filter-mode"
             label="Email filter"
-            description={filterMode === 'blocklist' ? 'Exclude addresses that match your patterns.' : 'Only sync addresses that match your patterns.'}
+            hint={filterMode === 'blocklist' ? 'Exclude addresses that match your patterns.' : 'Only sync addresses that match your patterns.'}
           >
             <Select value={filterMode} onValueChange={(value) => setFilterMode(value as CRMFilterMode)}>
-              <SelectTrigger variant="underline" className="w-full sm:w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="filter-mode" variant="underline"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="blocklist">Blocklist</SelectItem>
                 <SelectItem value="allowlist">Allowlist</SelectItem>
               </SelectContent>
             </Select>
-          </SettingRow>
+          </SettingsRow>
 
-          <div className="space-y-2">
+          <div className="space-y-2 border-t border-quiet-divider-light pt-4">
             <Label htmlFor="email-filter-pattern">Address or domain patterns</Label>
             <div className="flex gap-2">
               <QuietUnderlineInput
@@ -271,37 +249,33 @@ function CRMEmailSettingsContent({
         </div>
       </CRMEmailSettingsSection>
 
-      <CRMEmailSettingsSection title="Calendar events" optionId="email-calendar">
-        <div className="space-y-5">
-          <SettingRow label="Internal activity" description="Optionally ignore email and meetings where everyone uses your company domain.">
+      <CRMEmailSettingsSection title="Calendar events" optionId="email-calendar" summary={internalExclusion === 'exclude' ? 'Exclude internal activity' : 'Include internal activity'}>
+        <div className="space-y-1">
+          <SettingsRow htmlFor="internal-activity" label="Internal activity" hint="Optionally ignore email and meetings where everyone uses your company domain.">
             <Select value={internalExclusion} onValueChange={(value) => setInternalExclusion(value as CRMInternalExclusion)}>
-              <SelectTrigger variant="underline" className="w-full sm:w-64"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="internal-activity" variant="underline"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Include internal activity</SelectItem>
                 <SelectItem value="exclude">Exclude internal activity</SelectItem>
               </SelectContent>
             </Select>
-          </SettingRow>
+          </SettingsRow>
 
           <Separator />
 
-          <SettingRow label="Private meetings" description="Include events marked private in calendar sync.">
-            <Switch id="include-private-meetings" checked={includePrivateMeetings} onCheckedChange={setIncludePrivateMeetings} />
-          </SettingRow>
+          <SettingsSwitch label="Private meetings" hint="Include events marked private in calendar sync." id="include-private-meetings" checked={includePrivateMeetings} onCheckedChange={setIncludePrivateMeetings} />
 
           <Separator />
 
-          <SettingRow label="Solo meetings" description="Include events without any other participants.">
-            <Switch id="include-solo-meetings" checked={includeSoloMeetings} onCheckedChange={setIncludeSoloMeetings} />
-          </SettingRow>
+          <SettingsSwitch label="Solo meetings" hint="Include events without any other participants." id="include-solo-meetings" checked={includeSoloMeetings} onCheckedChange={setIncludeSoloMeetings} />
         </div>
       </CRMEmailSettingsSection>
 
-      <CRMEmailSettingsSection title="Contact creation" optionId="email-contacts">
-        <div className="space-y-5">
-          <SettingRow
+      <CRMEmailSettingsSection title="Contact creation" optionId="email-contacts" summary={recordCreationMode === 'disabled' ? 'Never' : recordCreationMode === 'selective' ? 'Selectively' : 'Always'}>
+        <div className="space-y-1">
+          <SettingsRow htmlFor="contact-creation"
             label="Create contacts"
-            description={
+            hint={
               recordCreationMode === 'disabled'
                 ? 'Never create contacts automatically.'
                 : recordCreationMode === 'selective'
@@ -310,18 +284,18 @@ function CRMEmailSettingsContent({
             }
           >
             <Select value={recordCreationMode} onValueChange={(value) => setRecordCreationMode(value as CRMRecordCreationMode)}>
-              <SelectTrigger variant="underline" className="w-full sm:w-44"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="contact-creation" variant="underline"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="disabled">Never</SelectItem>
                 <SelectItem value="selective">Selectively</SelectItem>
                 <SelectItem value="always">Always</SelectItem>
               </SelectContent>
             </Select>
-          </SettingRow>
+          </SettingsRow>
 
           <Separator />
 
-          <div className="space-y-2">
+          <div className="space-y-2 pt-3">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <div className="flex items-center gap-1"><Label htmlFor="blocked-email-prefix">Blocked email prefixes</Label><QuickTooltip label="Prevent automated addresses such as noreply@ from creating contacts."><button type="button" aria-label="About blocked email prefixes" className="inline-flex size-5 items-center justify-center rounded-sm text-quiet-text-secondary focus-visible:outline-2 focus-visible:outline-ring"><InformationCircleIcon className="size-3.5" /></button></QuickTooltip></div>

@@ -6,7 +6,7 @@ import { INBOX_SETUP_LINK_CLASS, InboxAIRepliesCell, InboxSenderCell } from './I
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { SettingsSaveBar } from './SettingsSaveBar';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert01Icon, ArchiveIcon, ArrowDown01Icon, DragDropVerticalIcon, InboxIcon, InformationCircleIcon, MoreHorizontalIcon, PencilEdit01Icon, PlusSignIcon, Settings02Icon, SlackIcon, UndoIcon, UserGroupIcon } from '@/lib/icons';
+import { Alert01Icon, ArchiveIcon, DragDropVerticalIcon, InboxIcon, InformationCircleIcon, MoreHorizontalIcon, PencilEdit01Icon, PlusSignIcon, Settings02Icon, SlackIcon, UndoIcon, UserGroupIcon } from '@/lib/icons';
 import {
   DndContext,
   closestCenter,
@@ -34,8 +34,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { QuietUnderlineInput } from '@/components/design-system/quiet';
+import { SettingsDisclosure, SettingsGroupHeader } from './SettingsSection';
+import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -111,8 +112,6 @@ export const DEFAULT_ROUTING_SETTINGS: RoutingSettingsDraft = {
 export const AUTOMATED_ROUTING_DESCRIPTION = 'Routing decides which inbox a conversation moves to. Automated routing checks manual rules first, then uses AI when no rule matches.';
 export const HANDOFF_ASSIGNMENT_DESCRIPTION = 'Assignment decides which teammate owns a handoff. Choose where AI handoffs go and whether a teammate is assigned automatically.';
 export const DEFAULT_EXPANDED_ROUTING_SECTIONS = ['automated-routing', 'handoff-assignment'];
-const SUPPORT_SETTINGS_SECTION_CLASS = 'overflow-hidden rounded-lg border bg-card transition-colors';
-const SUPPORT_SETTINGS_SECTION_BORDER_CLASS = 'border-border/70';
 
 export function getDisabledRoutingWarning(
   label: 'AI routing' | 'Rule-based routing',
@@ -179,144 +178,6 @@ function serializeRoutingDraft(draft: RoutingSettingsDraft) {
   return JSON.stringify(draft);
 }
 
-function RoutingCardHeader({
-  title,
-  description,
-  icon,
-  status,
-  action,
-  chevron,
-  chevronAfterAction = false,
-  asButton = false,
-  onClick,
-}: {
-  title: string;
-  description: string;
-  icon: ReactNode;
-  status?: ReactNode;
-  action?: ReactNode;
-  chevron?: ReactNode;
-  chevronAfterAction?: boolean;
-  asButton?: boolean;
-  onClick?: () => void;
-}) {
-  const content = (
-    <>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-foreground">{title}</span>
-          {status}
-        </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{description}</span>
-      </span>
-      {!chevronAfterAction ? chevron : null}
-    </>
-  );
-
-  return (
-    <div className="flex items-center border-b">
-      {asButton ? (
-        <button
-          type="button"
-          onClick={onClick}
-          className="flex min-w-0 flex-1 items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40"
-        >
-          {content}
-        </button>
-      ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-4 px-4 py-4">
-          {content}
-        </div>
-      )}
-      {action ? <div className={cn('shrink-0', chevronAfterAction ? 'px-4' : 'pr-4')}>{action}</div> : null}
-      {chevronAfterAction && chevron ? (
-        <button
-          type="button"
-          onClick={onClick}
-          aria-label={`${title} section`}
-          className="flex self-stretch items-center px-4 text-muted-foreground transition-colors hover:bg-muted/40"
-        >
-          {chevron}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function RoutingSection({
-  id,
-  title,
-  description,
-  icon,
-  status,
-  action,
-  expanded,
-  onToggle,
-  children,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  icon: ReactNode;
-  status?: ReactNode;
-  action?: ReactNode;
-  expanded: boolean;
-  onToggle: (id: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <section className={cn(
-      SUPPORT_SETTINGS_SECTION_CLASS,
-      SUPPORT_SETTINGS_SECTION_BORDER_CLASS,
-    )}>
-      <RoutingCardHeader
-        title={title}
-        description={description}
-        icon={icon}
-        status={status}
-        action={action}
-        chevronAfterAction={Boolean(action)}
-        asButton
-        onClick={() => onToggle(id)}
-        chevron={(
-          <ArrowDown01Icon className={cn(
-            'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
-            expanded && 'rotate-180',
-          )} />
-        )}
-      />
-      <div className="accordion-animate" data-open={expanded}>
-        <div>{children}</div>
-      </div>
-    </section>
-  );
-}
-
-function RoutingSettingRow({
-  title,
-  description,
-  children,
-  className,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn('grid gap-4 border-b px-6 py-5 last:border-b-0 md:grid-cols-[minmax(180px,0.42fr)_1fr]', className)}>
-      <div className="min-w-0">
-        <Label className="text-sm font-medium">{title}</Label>
-        {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
-      </div>
-      <div className="min-w-0 md:justify-self-stretch">{children}</div>
-    </div>
-  );
-}
-
 function ConfidenceThresholdControl({
   value,
   disabled,
@@ -331,7 +192,7 @@ function ConfidenceThresholdControl({
 
   return (
     <div className="ml-auto w-full max-w-md space-y-3">
-      <div className="relative w-full pt-6">
+      <div className="relative w-full pt-8">
         <span
           className="absolute top-0 -translate-x-1/2 rounded-md border bg-background px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-foreground shadow-sm"
           style={{ left: `clamp(1.25rem, ${fillPercent}%, calc(100% - 1.25rem))` }}
@@ -345,7 +206,7 @@ function ConfidenceThresholdControl({
             style={{ width: `${fillPercent}%` }}
           />
           <input
-            type="range"
+            id="routing-confidence" type="range" aria-valuetext={`${percent}%`}
             min="0.5"
             max="1"
             step="0.01"
@@ -1026,10 +887,10 @@ export function ConversationRoutingTab({
 
       {showInboxes && (
         <section className="@container overflow-hidden rounded-lg border border-border/70 bg-card">
-          <RoutingCardHeader
+          <SettingsGroupHeader
             title="Inboxes"
             description="Route conversations to the main inbox or dedicated team queues."
-            icon={<InboxIcon className="h-4 w-4" />}
+            icon={InboxIcon}
             action={(
               <Button size="sm" onClick={openCreateMailbox} className="shrink-0">
                 <PlusSignIcon className="mr-1.5 h-3.5 w-3.5" />
@@ -1109,33 +970,33 @@ export function ConversationRoutingTab({
 
       {showRouting && (
         <>
-          <RoutingSection
-            id="automated-routing"
-              title="Automated routing"
-              description={AUTOMATED_ROUTING_DESCRIPTION}
-              icon={<Settings02Icon className="h-4 w-4" />}
+          <SettingsDisclosure
+            title="Automated routing"
+            description={AUTOMATED_ROUTING_DESCRIPTION}
+            icon={Settings02Icon}
             expanded={isExpanded('automated-routing')}
-            onToggle={toggleSection}
-              action={(
-                <label className="flex shrink-0 items-center gap-2 text-sm font-medium">
-                  Enable routing
-                  <Switch
-                    checked={draft.triage_enabled}
-                    disabled={updateSettings.isPending}
-                    onCheckedChange={(checked) => setDraft((current) => applyAutomatedRoutingEnabled(current, checked))}
-                  />
-                </label>
-              )}
+            onToggle={() => toggleSection('automated-routing')}
+            bodyClassName="py-0"
+            summary={draft.triage_enabled ? 'Enabled' : 'Off'}
+            action={(
+              <label className="flex shrink-0 items-center gap-2 text-sm font-medium">
+                Enable routing
+                <Switch
+                  checked={draft.triage_enabled}
+                  disabled={updateSettings.isPending}
+                  onCheckedChange={(checked) => setDraft((current) => applyAutomatedRoutingEnabled(current, checked))}
+                />
+              </label>
+            )}
           >
-            {showAutomatedRoutingContent && (
+            {showAutomatedRoutingContent ? (
               <div className="divide-y">
                 <div className={cn('divide-y', routingControlsDisabled && 'opacity-60')}>
-                  <RoutingSettingRow
-                    title="Channels"
+                  <SettingsRow
+                    label="Channels"
                     description="Conversation sources where routing should run."
-                    className="md:grid-cols-[minmax(220px,0.42fr)_auto]"
                   >
-                    <div className="flex flex-wrap justify-start gap-x-6 gap-y-3 md:justify-end">
+                    <div className="flex flex-wrap justify-start gap-x-6 gap-y-3 @min-[26rem]:justify-end">
                       <label className="flex items-center gap-2 text-sm">
                         <Checkbox
                           checked={draft.triage_widget_enabled}
@@ -1161,24 +1022,18 @@ export function ConversationRoutingTab({
                         Internal & API
                       </label>
                     </div>
-                  </RoutingSettingRow>
+                  </SettingsRow>
 
-                  <RoutingSettingRow
-                    title={AUTO_MOVE_ROUTING_TITLE}
+                  <SettingsSwitch
+                    label={AUTO_MOVE_ROUTING_TITLE}
                     description={AUTO_MOVE_ROUTING_DESCRIPTION}
-                    className="md:grid-cols-[minmax(220px,0.42fr)_auto]"
-                  >
-                    <div className="flex justify-start md:justify-end">
-                      <Switch
-                        checked={draft.triage_auto_move_enabled}
-                        disabled={routingControlsDisabled}
-                        onCheckedChange={(checked) => setDraft((current) => ({ ...current, triage_auto_move_enabled: checked }))}
-                      />
-                    </div>
-                  </RoutingSettingRow>
+                    checked={draft.triage_auto_move_enabled}
+                    disabled={routingControlsDisabled}
+                    onCheckedChange={(checked) => setDraft((current) => ({ ...current, triage_auto_move_enabled: checked }))}
+                  />
 
-                  <RoutingSettingRow
-                    title="AI auto-move confidence threshold"
+                  <SettingsRow
+                    label="AI auto-move confidence threshold" htmlFor="routing-confidence"
                     description="Below this, conversations stay as suggestions."
                   >
                     <ConfidenceThresholdControl
@@ -1186,29 +1041,22 @@ export function ConversationRoutingTab({
                       disabled={routingControlsDisabled}
                       onChange={(value) => setDraft((current) => ({ ...current, triage_confidence_threshold: value }))}
                     />
-                  </RoutingSettingRow>
+                  </SettingsRow>
 
-                  <RoutingSettingRow
-                    title="Re-run on new customer replies"
+                  <SettingsSwitch
+                    label="Re-run on new customer replies"
                     description="Run routing again when customers send follow-up replies."
-                    className="md:grid-cols-[minmax(220px,0.42fr)_auto]"
-                  >
-                    <div className="flex justify-start md:justify-end">
-                      <Switch
-                        checked={draft.triage_rerun_on_meaning_change}
-                        disabled={routingControlsDisabled}
-                        onCheckedChange={(checked) => setDraft((c) => ({ ...c, triage_rerun_on_meaning_change: checked }))}
-                      />
-                    </div>
-                  </RoutingSettingRow>
+                    checked={draft.triage_rerun_on_meaning_change}
+                    disabled={routingControlsDisabled}
+                    onCheckedChange={(checked) => setDraft((c) => ({ ...c, triage_rerun_on_meaning_change: checked }))}
+                  />
 
-                  <RoutingSettingRow
-                    title="Daily AI routing attempts"
+                  <SettingsRow
+                    label="Daily AI routing attempts" htmlFor="triage-daily-budget"
                     description="Maximum non-cached AI routing evaluations per day. Use 0 for unlimited."
-                    className="md:grid-cols-[minmax(220px,0.42fr)_auto]"
                   >
-                    <div className="flex justify-start md:justify-end">
-                      <Input
+                    <div className="flex justify-start @min-[26rem]:justify-end">
+                      <QuietUnderlineInput
                         id="triage-daily-budget"
                         type="number"
                         min={0}
@@ -1218,40 +1066,41 @@ export function ConversationRoutingTab({
                           ...c,
                           triage_daily_budget: Math.max(0, Number(event.target.value) || 0),
                         }))}
-                        className="w-full sm:w-32"
+                        className="max-w-32"
                       />
                     </div>
-                  </RoutingSettingRow>
+                  </SettingsRow>
 
-                  <RoutingSettingRow
-                    title="Skip conversations already marked as spam"
+                  <SettingsSwitch
+                    label="Skip conversations already marked as spam"
                     description="Do not run routing when a conversation is already in spam."
-                    className="md:grid-cols-[minmax(220px,0.42fr)_auto]"
-                  >
-                    <div className="flex justify-start md:justify-end">
-                      <Switch
-                        checked={draft.triage_skip_spam_conversations}
-                        disabled={routingControlsDisabled}
-                        onCheckedChange={(checked) => setDraft((c) => ({ ...c, triage_skip_spam_conversations: checked }))}
-                      />
-                    </div>
-                  </RoutingSettingRow>
+                    checked={draft.triage_skip_spam_conversations}
+                    disabled={routingControlsDisabled}
+                    onCheckedChange={(checked) => setDraft((c) => ({ ...c, triage_skip_spam_conversations: checked }))}
+                  />
                 </div>
               </div>
+            ) : (
+              <p className="py-3 text-xs text-quiet-text-secondary">
+                Enable routing to choose channels and set daily AI routing limits.
+              </p>
             )}
-          </RoutingSection>
+          </SettingsDisclosure>
 
-          <RoutingSection
-            id="handoff-assignment"
-              title="AI to human handoff assignment"
-              description={HANDOFF_ASSIGNMENT_DESCRIPTION}
-              icon={<UserGroupIcon className="h-4 w-4" />}
+          <SettingsDisclosure
+            title="AI to human handoff assignment"
+            description={HANDOFF_ASSIGNMENT_DESCRIPTION}
+            icon={UserGroupIcon}
+            summary={draft.handoff_behavior === 'assign_to_team'
+              ? teams.find(team => team.id === draft.handoff_team_id)?.name ?? 'Specific team'
+              : draft.handoff_behavior === 'round_robin' ? 'Round robin' : 'Leave unassigned'}
             expanded={isExpanded('handoff-assignment')}
-            onToggle={toggleSection}
+            onToggle={() => toggleSection('handoff-assignment')}
+            bodyClassName="py-0"
           >
             <div className="divide-y">
-              <RoutingSettingRow
-                title="Handoff inbox"
+              <SettingsRow
+                label="Handoff inbox" htmlFor="routing-inbox"
                 description="Inbox used when AI decides a human should take over."
               >
                 <Select
@@ -1262,7 +1111,7 @@ export function ConversationRoutingTab({
                     ai_handoff_mailbox_id: value === 'shared' ? null : value,
                   }))}
                 >
-                  <SelectTrigger className="w-full sm:w-64">
+                  <SelectTrigger id="routing-inbox" variant="underline" className="max-w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1272,10 +1121,10 @@ export function ConversationRoutingTab({
                     ))}
                   </SelectContent>
                 </Select>
-              </RoutingSettingRow>
+              </SettingsRow>
 
-              <RoutingSettingRow
-                title="Assign to"
+              <SettingsRow
+                label="Assign to" htmlFor="routing-assignment"
                 description="Assignment behavior after the handoff moves the conversation."
               >
                 <Select
@@ -1287,7 +1136,7 @@ export function ConversationRoutingTab({
                     handoff_team_id: value === 'assign_to_team' ? current.handoff_team_id : null,
                   }))}
                 >
-                  <SelectTrigger className="w-full sm:w-64">
+                  <SelectTrigger id="routing-assignment" variant="underline" className="max-w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1296,11 +1145,11 @@ export function ConversationRoutingTab({
                     <SelectItem value="assign_to_team">Specific team</SelectItem>
                   </SelectContent>
                 </Select>
-              </RoutingSettingRow>
+              </SettingsRow>
 
               {draft.handoff_behavior === 'assign_to_team' && (
-                <RoutingSettingRow
-                  title="Team"
+                <SettingsRow
+                  label="Team" htmlFor="routing-team"
                   description="Team used for assignment when human handoff selects a specific team."
                 >
                   <Select
@@ -1308,7 +1157,7 @@ export function ConversationRoutingTab({
                     disabled={updateSettings.isPending || teams.length === 0}
                     onValueChange={(value) => setDraft((current) => ({ ...current, handoff_team_id: value || null }))}
                   >
-                    <SelectTrigger className="w-full sm:w-64">
+                    <SelectTrigger id="routing-team" variant="underline" className="max-w-full">
                       <SelectValue placeholder={teams.length === 0 ? 'No teams available' : 'Select a team'} />
                     </SelectTrigger>
                     <SelectContent>
@@ -1317,10 +1166,10 @@ export function ConversationRoutingTab({
                       ))}
                     </SelectContent>
                   </Select>
-                </RoutingSettingRow>
+                </SettingsRow>
               )}
             </div>
-          </RoutingSection>
+          </SettingsDisclosure>
         </>
       )}
 

@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
+import { SettingsGroup, SettingsSection } from './SettingsSection';
+import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import { useChatSettings, useCustomerPortalAccessSummary, useSupportAgents, useUpdateCustomerPortalSettings } from '@/hooks/queries/useSupport';
 import { useDocsSpaces } from '@/hooks/queries';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
@@ -108,7 +108,7 @@ function CustomerPortalSettingsEditor({ workspaceId, workspaceSlug, editable, in
   const deliveryUnavailable = summary.data?.anonymous_intake_delivery_available === false;
 
   return (
-    <div className="max-w-3xl space-y-8">
+    <div className="space-y-3">
       {editable ? (
         <SettingsSaveBar>
           <SettingsAutosaveGuard isDirty={autosave.isDirty} error={autosave.error} onRetry={autosave.retry} />
@@ -119,21 +119,18 @@ function CustomerPortalSettingsEditor({ workspaceId, workspaceSlug, editable, in
         <p className="text-sm text-muted-foreground">A workspace support administrator can change these settings.</p>
       )}
 
-      <section className="border-b border-border/70 pb-7" aria-labelledby="portal-address-heading">
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Customer access</p>
-        <h2 id="portal-address-heading" className="mt-1 text-base font-semibold">Portal address</h2>
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+      <SettingsGroup title="Portal address" bodyClassName="py-4">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <span className="min-w-0 break-all text-sm text-foreground">{portalURL}</span>
           <a href={portalURL} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             Open portal <ExternalLink className="size-3.5" aria-hidden="true" />
           </a>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">Share this address with customers after enabling portal access.</p>
-      </section>
+      </SettingsGroup>
 
-      <section className="border-b border-border/70 pb-7" aria-labelledby="portal-signin-heading">
-        <h2 id="portal-signin-heading" className="text-base font-semibold">Who can sign in</h2>
-        <fieldset className="mt-4 divide-y divide-border/70 border-y border-border/70" disabled={!editable}>
+      <SettingsSection title="Who can sign in" defaultOpen summary={accessModes.find(mode => mode.value === draft.portal_access_mode)?.label}>
+        <fieldset className="divide-y divide-quiet-divider-light" disabled={!editable}>
           <legend className="sr-only">Portal access mode</legend>
           {accessModes.map((mode) => (
             <label key={mode.value} htmlFor={`portal-access-${mode.value}`} className="flex cursor-pointer items-start gap-3 py-4">
@@ -148,66 +145,46 @@ function CustomerPortalSettingsEditor({ workspaceId, workspaceSlug, editable, in
               />
               <span className="min-w-0">
                 <span className="block text-sm font-medium">{mode.label}</span>
-                <span className="mt-1 block text-sm text-muted-foreground">{mode.description}</span>
+                <span className="mt-1 block text-xs text-quiet-text-secondary">{mode.description}</span>
               </span>
             </label>
           ))}
         </fieldset>
         <p className="mt-3 text-sm text-muted-foreground">Blocked contacts can never sign in. Submitting a request never grants portal access.</p>
         {editable && <PortalAccessOverview workspaceSlug={workspaceSlug} summary={summary.data} loading={summary.isLoading} failed={summary.isError} />}
-      </section>
+      </SettingsSection>
 
-      <section aria-labelledby="portal-access-heading">
-        <h2 id="portal-access-heading" className="text-base font-semibold">Access and requests</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Choose whether the portal is on and how customers submit support requests.</p>
-        <div className="mt-5 divide-y divide-border/70 border-y border-border/70">
-          <div className="flex items-center justify-between gap-6 py-5">
-            <div className="min-w-0">
-              <Label htmlFor="portal-enabled" className="text-sm font-medium">Enable customer portal</Label>
-              <p className="mt-1 text-sm text-muted-foreground">Let customers sign in and view their requests.</p>
-            </div>
-            <Switch id="portal-enabled" checked={draft.portal_enabled} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_enabled: value }))} />
-          </div>
-          <div className="flex items-center justify-between gap-6 py-5">
-            <div className="min-w-0">
-              <Label htmlFor="portal-intake-enabled" className="text-sm font-medium">Enable new requests</Label>
-              <p className="mt-1 text-sm text-muted-foreground">Let signed-in customers create support requests.</p>
-            </div>
-            <Switch id="portal-intake-enabled" checked={draft.portal_intake_enabled} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_intake_enabled: value }))} />
-          </div>
-          <div className="flex items-center justify-between gap-6 py-5">
-            <div className="min-w-0">
-              <Label htmlFor="portal-anonymous-intake" className="text-sm font-medium">Allow requests without sign-in</Label>
-              <p className="mt-1 text-sm text-muted-foreground">Let visitors submit a request with their email address. Only customers who can sign in may view it in the portal; others get replies by email.</p>
-            </div>
-            <Switch
-              id="portal-anonymous-intake"
-              checked={draft.portal_anonymous_intake_enabled}
-              disabled={!editable || (deliveryUnavailable && !draft.portal_anonymous_intake_enabled)}
-              onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_anonymous_intake_enabled: value }))}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-6 py-5">
-            <div className="min-w-0">
-              <Label htmlFor="portal-show-reply-by" className="text-sm font-medium">Show when to expect a reply</Label>
-              <p className="mt-1 text-sm text-muted-foreground">While an SLA response target is running, show its due time on the request. Overdue targets and policy details stay internal.</p>
-            </div>
-            <Switch id="portal-show-reply-by" checked={draft.portal_show_reply_by} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_show_reply_by: value }))} />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5">
-            <div className="min-w-0 flex-1">
-              <Label htmlFor="portal-cc-mode" className="text-sm font-medium">Copying people</Label>
-              <p className="mt-1 text-sm text-muted-foreground">Let requesters copy people on a request. Copied people get your replies by email, and those who can sign in see the request under Copied to me.</p>
-            </div>
+      <SettingsSection title="Access and requests" defaultOpen
+        summary={draft.portal_enabled ? draft.portal_intake_enabled ? 'Portal and new requests enabled' : 'Portal enabled · New requests off' : 'Portal off'}
+        description="Choose whether the portal is on and how customers submit support requests."
+        bodyClassName="py-1">
+        <div className="divide-y divide-quiet-divider-light">
+          <SettingsSwitch label="Enable customer portal"
+            description="Let customers sign in and view their requests."
+            id="portal-enabled" checked={draft.portal_enabled} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_enabled: value }))} />
+          <SettingsSwitch label="Enable new requests"
+            description="Let signed-in customers create support requests."
+            id="portal-intake-enabled" checked={draft.portal_intake_enabled} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_intake_enabled: value }))} />
+          <SettingsSwitch label="Allow requests without sign-in"
+            description="Let visitors submit a request with their email address. Only customers who can sign in may view it in the portal. Others get replies by email."
+            id="portal-anonymous-intake"
+            checked={draft.portal_anonymous_intake_enabled}
+            disabled={!editable || (deliveryUnavailable && !draft.portal_anonymous_intake_enabled)}
+            onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_anonymous_intake_enabled: value }))} />
+          <SettingsSwitch label="Show when to expect a reply"
+            description="While an SLA response target is running, show its due time on the request. Overdue targets and policy details stay internal."
+            id="portal-show-reply-by" checked={draft.portal_show_reply_by} disabled={!editable} onCheckedChange={(value) => setDraft((current) => ({ ...current, portal_show_reply_by: value }))} />
+          <SettingsRow label="Copying people" htmlFor="portal-cc-mode"
+            description="Let requesters copy people on a request. Copied people get your replies by email, and those who can sign in see the request under Copied to me.">
             <Select value={draft.portal_cc_mode || 'off'} onValueChange={(value) => setDraft((current) => ({ ...current, portal_cc_mode: value === 'off' ? '' : value as PortalSettingsDraft['portal_cc_mode'] }))}>
-              <SelectTrigger id="portal-cc-mode" aria-label="Who requesters can copy" className="w-56" disabled={!editable}><SelectValue /></SelectTrigger>
+              <SelectTrigger id="portal-cc-mode" aria-label="Who requesters can copy" variant="underline" disabled={!editable}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="off">Off</SelectItem>
                 <SelectItem value="colleagues">Company colleagues only</SelectItem>
                 <SelectItem value="any">Any email address</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </SettingsRow>
         </div>
         {deliveryUnavailable && (
           <p role="note" className="mt-3 text-sm text-muted-foreground">
@@ -217,11 +194,11 @@ function CustomerPortalSettingsEditor({ workspaceId, workspaceSlug, editable, in
         {draft.portal_anonymous_intake_enabled && !draft.portal_intake_enabled && (
           <p className="mt-3 text-sm text-muted-foreground">Requests without sign-in become available when new requests are enabled.</p>
         )}
-      </section>
+      </SettingsSection>
 
-      <section className="border-b border-border/70 pb-7" aria-labelledby="portal-articles-heading">
-        <h2 id="portal-articles-heading" className="text-base font-semibold">Help articles</h2>
-        <p className="mt-1 mb-4 text-sm text-muted-foreground">While a customer writes a new request, the portal suggests articles from these spaces.</p>
+      <SettingsSection title="Help articles"
+        summary={draft.widget_help_space_ids.length ? `${draft.widget_help_space_ids.length} help ${draft.widget_help_space_ids.length === 1 ? 'space' : 'spaces'} selected` : 'Article suggestions off'}
+        description="While a customer writes a new request, the portal suggests articles from these spaces." bodyClassName="pt-4">
         <HelpSpacesPicker
           spaces={docsSpaces}
           loading={docsSpacesLoading}
@@ -235,37 +212,33 @@ function CustomerPortalSettingsEditor({ workspaceId, workspaceSlug, editable, in
         <div className="mt-5">
           <HelpAssistantSetting workspaceId={workspaceId} editable={editable} />
         </div>
-      </section>
+      </SettingsSection>
 
-      <section className="border-b border-border/70 pb-7" aria-labelledby="portal-ai-heading">
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Team replies</p>
-        <h2 id="portal-ai-heading" className="mt-1 text-base font-semibold">AI suggestions</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Your team answers portal requests. A support agent can draft a private suggestion for the teammate. Chat and email AI settings are separate.</p>
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label htmlFor="portal-ai-mode">Response mode</Label>
+      <SettingsSection title="AI suggestions" summary={draft.portal_ai_mode === 'off' ? 'Off' : 'Private suggestions'}>
+        <p className="mt-3 text-sm text-quiet-text-secondary">Your team answers portal requests. A support agent can draft a private suggestion for the teammate. Chat and email AI settings are separate.</p>
+        <div className="mt-2 divide-y divide-quiet-divider-light">
+          <SettingsRow htmlFor="portal-ai-mode" label="Response mode">
             <Select value={draft.portal_ai_mode} onValueChange={(value) => setDraft((current) => ({ ...current, portal_ai_mode: value as PortalSettingsDraft['portal_ai_mode'] }))}>
-              <SelectTrigger id="portal-ai-mode" aria-label="Portal AI response mode" disabled={!editable}><SelectValue /></SelectTrigger>
+              <SelectTrigger variant="underline" id="portal-ai-mode" aria-label="Portal AI response mode" disabled={!editable}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="off">Off</SelectItem>
                 <SelectItem value="internal_note" disabled={!effectiveAgentId}>Private suggestions</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">Suggestions are drafted for unassigned requests and stay in the team inbox. Customers never see them.</p>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="portal-ai-agent">Support agent</Label>
+          </SettingsRow>
+          <SettingsRow htmlFor="portal-ai-agent" label="Support agent">
             <Select value={draft.portal_ai_agent_id || 'shared'} onValueChange={(value) => setDraft((current) => ({ ...current, portal_ai_agent_id: value === 'shared' ? '' : value }))}>
-              <SelectTrigger id="portal-ai-agent" aria-label="Portal support agent" disabled={!editable}><SelectValue placeholder="Select a support agent" /></SelectTrigger>
+              <SelectTrigger variant="underline" id="portal-ai-agent" aria-label="Portal support agent" disabled={!editable}><SelectValue placeholder="Select a support agent" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="shared" disabled={!sharedAgentId}>Use chat support agent{sharedAgentId ? ` (${supportAgents.find((agent) => agent.id === sharedAgentId)?.name ?? 'selected agent'})` : ''}</SelectItem>
                 {supportAgents.map((agent) => <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>)}
               </SelectContent>
             </Select>
             {!effectiveAgentId && <p className="text-xs text-muted-foreground">Select a support agent before enabling AI suggestions.</p>}
-          </div>
+          </SettingsRow>
         </div>
-      </section>
+      </SettingsSection>
     </div>
   );
 }

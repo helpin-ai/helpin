@@ -1,3 +1,4 @@
+import { settingsPanel, settingsToolbar } from './settingsStyles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { docsRedirectService, type DocsRedirect, type RedirectPair } from '@/lib/services/docsRedirectService';
 import { redirectSourceLabel, redirectSourceOptions } from '@/lib/docsRedirectSources';
@@ -209,9 +210,9 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
   return (
     <>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={`${settingsToolbar} justify-between`}>
           <Tabs value={status} onValueChange={value => { setStatus(value); setPage(1); setSelectedIds(new Set()); }}>
-            <TabsList variant="quiet">
+            <TabsList variant="quiet" className="max-w-full overflow-x-auto">
               <TabsTrigger value="all">All {counts.published + counts.missing}</TabsTrigger>
               <TabsTrigger value="published">Published {counts.published}</TabsTrigger>
               <TabsTrigger value="missing">Missing target {counts.missing}</TabsTrigger>
@@ -291,7 +292,7 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
+          <div className={settingsPanel}>
             <Table
               aria-label="Redirects"
               scrollColumns={editable ? [38, 286, 304, 118, 116, 105, 84] : [286, 304, 118, 116, 105]}

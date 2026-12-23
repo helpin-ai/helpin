@@ -6,7 +6,7 @@ export function SupportConversationFieldsSettingsPage() {
   return (
     <SettingsPageFrame section="support-conversation-fields">
       {({ workspaceId, permissions }) => (
-        <div className="space-y-8">
+        <div className="space-y-4">
         <RequestTypesSettings workspaceId={workspaceId} editable={permissions.has('support.admin')} />
         <CustomFieldsSettings
           workspaceId={workspaceId}

@@ -60,12 +60,12 @@ export function SupportChannels({ workspaceId, editable }: { workspaceId: string
   }
 
   return (
-    <Card id="telegram" className="gap-0 rounded-lg py-0">
+    <Card id="telegram" className="gap-0 rounded-lg border-border/70 py-0">
       <CardContent className="px-4 py-3">
         <div className="flex items-center gap-3">
           <TelegramIcon className="size-5 shrink-0" />
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold">Telegram</h2>
+            <h2 className="text-sm font-semibold text-quiet-text-primary">Telegram</h2>
             {error ? (
               <p role="alert" className="text-xs text-destructive">Could not load Telegram bots{error instanceof Error ? `: ${error.message}` : '.'}</p>
             ) : (
@@ -81,7 +81,7 @@ export function SupportChannels({ workspaceId, editable }: { workspaceId: string
           )}
         </div>
         {!!accounts?.length && (
-          <ul className="mt-3 divide-y border-t" aria-label="Connected Telegram bots">
+          <ul className="-mx-4 mt-3 divide-y divide-quiet-divider-light border-t border-quiet-divider-strong px-4" aria-label="Connected Telegram bots">
             {accounts.map((account) => {
               const state = health(account)
               return (

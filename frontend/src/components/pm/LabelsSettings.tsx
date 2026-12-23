@@ -1,3 +1,4 @@
+import { SettingsSection } from '@/components/settings/SettingsSection';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon, Delete01Icon } from '@/lib/icons';
@@ -78,11 +79,12 @@ function LabelCard({
           )}
         </div>
         {editable && (
-          <div className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+          <div className="flex shrink-0 items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
+              aria-label={`Edit ${label.name}`}
               onClick={onEdit}
             >
               <PencilEdit01Icon className="h-3 w-3" />
@@ -91,6 +93,7 @@ function LabelCard({
               variant="ghost"
               size="icon-xs"
               className="text-muted-foreground hover:text-destructive"
+              aria-label={`Delete ${label.name}`}
               onClick={onDelete}
             >
               <Delete01Icon className="h-3 w-3" />
@@ -201,7 +204,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [labelDialogOpen, setLabelDialogOpen] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [scopeFilter, _setScopeFilter] = useState<string>(initialTeamId || '__all__');
+  const [scopeFilter] = useState<string>(initialTeamId || '__all__');
 
   const getCreateInitialForm = (): LabelFormState => ({
     ...emptyForm,
@@ -385,10 +388,10 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
       )}
 
       {labels.length > 0 && (
-        <div className="space-y-6">
+        <div className="space-y-3">
           {shared.length > 0 && (
-            <div>
-              <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">Shared across teams</h4>
+            <SettingsSection title="Shared across teams" defaultOpen bodyClassName="pt-4"
+              summary={`${shared.length} ${shared.length === 1 ? 'label' : 'labels'}`}>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-2">
                 {shared.map((entry) => (
                   <LabelCard
@@ -403,14 +406,12 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
                   />
                 ))}
               </div>
-            </div>
+            </SettingsSection>
           )}
 
           {[...byTeam.entries()].map(([teamId, teamLabels]) => (
-            <div key={teamId}>
-              <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">
-                {teamMap.get(teamId) ?? 'Unknown team'}
-              </h4>
+            <SettingsSection key={teamId} title={teamMap.get(teamId) ?? 'Unknown team'} defaultOpen bodyClassName="pt-4"
+              summary={`${teamLabels.length} ${teamLabels.length === 1 ? 'label' : 'labels'}`}>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-2">
                 {teamLabels.map((entry) => (
                   <LabelCard
@@ -425,7 +426,7 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
                   />
                 ))}
               </div>
-            </div>
+            </SettingsSection>
           ))}
         </div>
       )}

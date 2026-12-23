@@ -26,7 +26,7 @@ import {
   type WebsiteSourceDraft,
 } from '@/lib/knowledgeSourceWebsiteForm';
 import type { AgentKnowledgeSourceRequest } from '@/lib/pmTypes';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsGroup } from './SettingsSection';
 import { UpgradeRequiredDialog } from '@edition';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { CrawlerAccessHelp } from './CrawlerAccessHelp';
 import { KnowledgeIndexedContent } from './KnowledgeIndexedContent';
 import { KnowledgeSourceSync } from './KnowledgeSourceSync';
-import { LINEAR_CARD_CLASS } from './settingsConstants';
 import { getUpgradeRequiredReason, type UpgradeRequiredReason } from '@edition/errors';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -454,46 +453,31 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
         onOpenAIAssistant={openAIAssistantSettings}
       />
 
-      <Card id="company-context" className={cn(LINEAR_CARD_CLASS, 'scroll-mt-6')}>
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                  <BookOpen01Icon className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Company/Product Context</p>
-                  <p className="text-xs text-muted-foreground">
-                    Describe your offerings, target buyers, and what you do not sell. CRM uses this context to qualify sales signals; Helpin AI also uses it for support, docs, planning, and automation.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex w-fit">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleGenerateCompanyContext()}
-                    disabled={generatingCompanyContext || Boolean(generateCompanyContextDisabledReason)}
-                  >
-                    <MagicWand01Icon className="h-4 w-4" />
-                    {generatingCompanyContext ? 'Generating...' : companyProductContextGenerateLabel(savedCompanyProductContext)}
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              {generateCompanyContextDisabledReason ? (
-                <TooltipContent side="bottom" align="end" className="max-w-64 text-xs leading-relaxed">
-                  {generateCompanyContextDisabledReason}
-                </TooltipContent>
-              ) : null}
-            </Tooltip>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
+      <SettingsGroup id="company-context" className="scroll-mt-6" title="Company/Product Context" icon={BookOpen01Icon}
+        description="Describe your offerings, target buyers, and what you do not sell. CRM uses this context to qualify sales signals. Helpin AI also uses it for support, docs, planning, and automation."
+        bodyClassName="space-y-3 py-4" action={(
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex w-fit">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleGenerateCompanyContext()}
+                  disabled={generatingCompanyContext || Boolean(generateCompanyContextDisabledReason)}
+                >
+                  <MagicWand01Icon className="h-4 w-4" />
+                  {generatingCompanyContext ? 'Generating...' : companyProductContextGenerateLabel(savedCompanyProductContext)}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {generateCompanyContextDisabledReason ? (
+              <TooltipContent side="bottom" align="end" className="max-w-64 text-xs leading-relaxed">
+                {generateCompanyContextDisabledReason}
+              </TooltipContent>
+            ) : null}
+          </Tooltip>
+        )}>
           <div className="space-y-2">
             <div>
               <Label htmlFor="company-product-context">Company/Product context</Label>
@@ -540,40 +524,24 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
               {savingDescription ? 'Saving...' : 'Save'}
             </Button>
           </div>
-        </CardContent>
-      </Card>
+      </SettingsGroup>
 
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                  <BookOpen01Icon className="h-4 w-4" />
-                </div>
-                <div>
-                  <CardTitle className="text-base">Sources</CardTitle>
-                  <p className="text-xs text-muted-foreground">
-                    Connect websites and Helpin docs that AI agents can use as searchable knowledge.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setSourceChooserStep('choose');
-                setEditingWebsiteSourceId(null);
-                setSourceChooserOpen(true);
-              }}
-            >
-              <PlusSignIcon className="h-4 w-4" />
-              Add source
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
+      <SettingsGroup title="Sources" icon={BookOpen01Icon}
+        description="Connect websites and Helpin docs that AI agents can use as searchable knowledge."
+        bodyClassName="space-y-5 py-4" action={(
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setSourceChooserStep('choose');
+              setEditingWebsiteSourceId(null);
+              setSourceChooserOpen(true);
+            }}
+          >
+            <PlusSignIcon className="h-4 w-4" />
+            Add source
+          </Button>
+        )}>
           {sourceRows.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border/80 bg-muted/20 px-4 py-8 text-center">
               <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -782,8 +750,7 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
               Select a support agent in AI Assistant to attach docs.
             </p>
           )}
-        </CardContent>
-      </Card>
+      </SettingsGroup>
     </div>
       <UpgradeRequiredDialog
         open={upgradeDialogReason !== null}

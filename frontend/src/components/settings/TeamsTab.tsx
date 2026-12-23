@@ -1,3 +1,4 @@
+import { settingsHeader, settingsHeading, settingsPanel } from './settingsStyles';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { settingsService } from '@/lib/services/settingsService';
@@ -611,7 +612,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
 
     return (
       <>
-        <div className={cn('space-y-8', workspaceSidebarSafeInsetClassName)}>
+        <div className={cn('space-y-4', workspaceSidebarSafeInsetClassName)}>
           <button
             type="button"
             onClick={() => {
@@ -652,11 +653,11 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           </div>
 
           {settingsGroups.map((group) => (
-            <div key={group.label ?? '_default'} className="space-y-3">
+            <div key={group.label ?? '_default'} className={settingsPanel}>
               {group.label && (
-                <h3 className="text-sm font-medium text-muted-foreground">{group.label}</h3>
+                <h3 className={cn(settingsHeader, settingsHeading)}>{group.label}</h3>
               )}
-              <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div>
                 {group.rows.map((row, idx) => (
                   <button
                     key={row.key}
@@ -666,7 +667,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     className={cn(
                       'flex w-full items-center gap-4 px-4 py-4 text-left transition-colors',
                       row.disabled ? 'cursor-not-allowed opacity-60' : 'hover:bg-muted/40',
-                      idx > 0 && 'border-t border-border',
+                      idx > 0 && 'border-t border-quiet-divider-light',
                     )}
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -674,7 +675,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{row.title}</p>
-                      <p className="text-sm text-muted-foreground">{row.description}</p>
+                      <p className="mt-0.5 text-xs text-quiet-text-secondary">{row.description}</p>
                     </div>
                     {row.meta && (
                       <span className="hidden text-sm text-muted-foreground md:block">{row.meta}</span>
@@ -1262,7 +1263,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
   // ── List view (no team selected) ──
   return (
     <>
-      <div className="space-y-6">
+      <div className="space-y-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-sm text-muted-foreground">
@@ -1296,7 +1297,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
+          <div className={settingsPanel}>
             <Table aria-label="Teams" scrollColumns={[210, 182, 132, 165, 94, 115]}>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">

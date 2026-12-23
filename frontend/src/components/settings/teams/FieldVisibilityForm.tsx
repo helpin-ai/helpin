@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
-import { Switch } from '@/components/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { SettingsSwitch } from '../SettingsFields';
 import type { TeamFieldVisibility } from '@/lib/types';
 import type { VisibilityFieldKey } from '@/lib/teamPresets';
 
@@ -66,34 +65,14 @@ export function FieldVisibilityForm({ teamId, initial, saving, onSave }: {
         Configure which fields and panels appear on tasks for this team. State, Owner, Requester, and Team are always visible.
       </p>
       {groups.map((group) => (
-        <div key={group} className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group}</p>
+        <div key={group} className="border-t border-quiet-divider-strong pt-3">
+          <h3 className="mb-1 text-sm font-semibold text-quiet-text-primary">{group}</h3>
           {FIELD_VISIBILITY_FIELDS.filter((field) => field.group === group).map((field) => (
-            <div key={field.key} className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium">{field.label}</p>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border/70 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-border hover:text-foreground"
-                      aria-label={`Help for ${field.label}`}
-                    >
-                      ?
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="w-56 text-pretty leading-relaxed">
-                    {FIELD_VISIBILITY_HELP[field.key]}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <Switch
-                size="sm"
-                checked={fields[field.key]}
-                onCheckedChange={(checked) => setFields((prev) => ({ ...prev, [field.key]: checked }))}
-              />
-            </div>
+            <SettingsSwitch key={field.key} label={field.label} hint={FIELD_VISIBILITY_HELP[field.key]} className="py-2"
+              size="sm"
+              checked={fields[field.key]}
+              onCheckedChange={(checked) => setFields((prev) => ({ ...prev, [field.key]: checked }))}
+            />
           ))}
         </div>
       ))}

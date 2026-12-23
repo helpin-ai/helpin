@@ -21,7 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { SupportInboxAlias } from '@/lib/pmTypes';
-import { Card, CardContent } from '@/components/ui/card';
+import { SettingsGroup } from './SettingsSection';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,39 +70,30 @@ export function InboxAliasesTab({
 
   return (
     <>
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-0">
-          <div className="flex flex-wrap items-center justify-between gap-4 p-6">
-            <div>
-              <h2 className="text-sm font-semibold text-quiet-text-primary">Inbox aliases</h2>
-              <p className="mt-1.5 text-sm text-quiet-text-tertiary">
-                Add other addresses customers use to reach your inboxes. Helpin leaves these addresses out of
-                customer replies.
-              </p>
-            </div>
-            {aliases.canManage && (
-              <QuietPrimaryAction onClick={() => openForm()}>
-                <PlusSignIcon className="size-4" />
-                Add alias
-              </QuietPrimaryAction>
-            )}
-          </div>
+      <SettingsGroup title="Inbox aliases" bodyClassName="p-0"
+        description="Add other addresses customers use to reach your inboxes. Helpin leaves these addresses out of customer replies."
+        action={aliases.canManage && (
+          <QuietPrimaryAction onClick={() => openForm()}>
+            <PlusSignIcon className="size-4" />
+            Add alias
+          </QuietPrimaryAction>
+        )}>
           {filter !== 'all' && (
-            <div className="flex items-center gap-3 px-6 pb-4 text-sm">
+            <div className="flex items-center gap-3 p-4 text-sm">
               <span>{name(filter === 'shared' ? null : filter)}</span>
               <QuietTextAction onClick={() => setFilter('all')}>Show all inboxes</QuietTextAction>
             </div>
           )}
           {!aliases.canManage ? (
-            <p className="px-6 pb-6 text-sm text-muted-foreground">
+            <p className="p-4 text-sm text-muted-foreground">
               Inbox aliases are managed by support admins.
             </p>
           ) : aliases.isPending ? (
-            <p role="status" className="px-6 pb-6 text-sm text-muted-foreground">
+            <p role="status" className="p-4 text-sm text-muted-foreground">
               Loading aliases…
             </p>
           ) : aliases.isError ? (
-            <p role="alert" className="px-6 pb-6 text-sm text-destructive">
+            <p role="alert" className="p-4 text-sm text-destructive">
               Could not load inbox aliases.
             </p>
           ) : visible.length === 0 ? (
@@ -162,12 +153,11 @@ export function InboxAliasesTab({
             </Table>
           )}
           {!dialog && mutation.isError && (
-            <p role="alert" className="px-6 pb-6 text-sm text-destructive">
+            <p role="alert" className="p-4 text-sm text-destructive">
               {mutation.error.message}
             </p>
           )}
-        </CardContent>
-      </Card>
+      </SettingsGroup>
       <Dialog open={dialog && aliases.canManage} onOpenChange={setDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
