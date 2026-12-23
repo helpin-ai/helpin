@@ -7,6 +7,7 @@ import type { Editor } from '@tiptap/react'
 
 import { InlineProposalReview } from '../InlineProposalReview'
 import type { DocsProposalAnchor } from '../ProposalAnchorExtension'
+import { DocsPendingProposalsBanner } from '../proposals/DocsPendingProposalsBanner'
 import { ProposalReviewView } from '../proposals/ProposalReviewView'
 import type { DocsChangeProposal, DocsBlock } from '@/lib/docsTypes'
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -447,5 +448,82 @@ describe('Article review', () => {
     expect(button(view, 'Accept all').disabled).toBe(true)
     expect(view.querySelector('[role=alert]')?.textContent).toContain('target block changed')
     expect(view.querySelector('[aria-label="Accept row x"]')).toBeNull()
+  })
+})
+
+describe('Document review banner', () => {
+  function banner(proposals: DocsChangeProposal[], saving = false, canViewActivity = false) {
+    const view = document.createElement('div')
+    document.body.appendChild(view)
+    const root = createRoot(view)
+    roots.push(root)
+    const review = vi.fn()
+    act(() =>
+      root.render(
+        <DocsPendingProposalsBanner
+          proposals={proposals}
+          authorNames={new Map([['agent-1', 'Docs assistant']])}
+          workspaceSlug="docs-test"
+          canViewActivity={canViewActivity}
+          saving={saving}
+          onReview={review}
+        />,
+      ),
+    )
+    return { view, review }
+  }
+
+  it('links the originating flow in the editor and review without moving the review selection', () => {
+    const item = proposal({ flow: { id: 'rule-1', name: 'Sync docs & FAQs' }, agent_run_id: 'run' })
+    const { view, review } = banner([item])
+    const link = view.querySelector('a')!
+    expect(link.textContent).toBe('Sync docs & FAQs')
+    expect(link.pathname).toBe('/w/docs-test/automation/flows')
+    expect(new URL(link.href).searchParams.get('show_rule')).toBe('rule-1')
+    expect(link.target).toBe('_blank')
+    expect(renderView(item).querySelector('aside a')?.getAttribute('href')).toBe(link.getAttribute('href'))
+    expect(view.textContent).toContain(item.summary)
+    expect(review).not.toHaveBeenCalled()
+    view.querySelector('button')!.click()
+    expect(review).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not credit a single flow for unrelated suggestions or allow review during a save', () => {
+    const { view, review } = banner(
+      [proposal({}), proposal({ id: 'b', flow: { id: 'flow', name: 'Help Center sync' } })],
+      true,
+    )
+    expect(view.textContent).toContain('Help Center sync flow and other sources')
+    expect(view.querySelector('button')!.disabled).toBe(true)
+    view.querySelector('button')!.click()
+    expect(review).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes a client from a cited document and avoids attributing all edits to one citation', () => {
+    const item = proposal({
+      mcp_client_name: 'Desktop',
+      sources: [{ type: 'document', label: 'Keyboard shortcuts', id: 'shortcuts' }],
+    })
+    expect(banner([item]).view.querySelector('a')?.pathname).toBe('/w/docs-test/docs/documents/shortcuts')
+    const { view } = banner([item, proposal({ id: 'b', mcp_client_name: 'Desktop' })])
+    expect(view.querySelector('a')).toBeNull()
+    expect(view.textContent).toContain('Docs assistant via Desktop')
+  })
+
+  it('only links runs for reviewers with access to activity', () => {
+    const item = proposal({ agent_run_id: 'run-a' })
+    expect(banner([item]).view.querySelector('a')).toBeNull()
+    expect(banner([item], false, true).view.querySelector('a')?.getAttribute('href')).toBe(
+      '/w/docs-test/automation/activity?run_id=run-a',
+    )
+  })
+
+  it.each([
+    ['coverage_gap', '/w/docs-test/support/improvements?item=item-1'],
+    ['conversation', '/w/docs-test/support/item-1'],
+    ['agent_run', '/w/docs-test/automation/activity?run_id=item-1'],
+  ] as const)('uses the workspace route for %s sources', (type, href) => {
+    const item = proposal({ sources: [{ type, label: 'Source', id: 'item-1' }] })
+    expect(banner([item], false, true).view.querySelector('a')?.getAttribute('href')).toBe(href)
   })
 })

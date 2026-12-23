@@ -177,7 +177,8 @@ function DocCollectionIcon({ name }: { name?: string | null }) {
 }
 
 import type { DocumentOutlineItem } from '@/components/docs/DocsOutlineMinimap'
-import { isBlockScopedProposal, proposalScopeLabel } from '@/components/docs/proposalPreview'
+import { DocsPendingProposalsBanner } from '@/components/docs/proposals/DocsPendingProposalsBanner'
+import { isBlockScopedProposal } from '@/components/docs/proposalPreview'
 
 // Document JSON reaches this page from several sources (saved content, version
 // snapshots, coverage handoff, translation drafts) and agents can author it
@@ -269,44 +270,6 @@ function buildDocsBlockCommandContext(doc: DocsDocument | undefined, block: Docs
       block_excerpt: (block.content_text ?? '').trim().slice(0, 500),
     },
   }
-}
-
-function DocsPendingProposalsBanner({
-  proposal,
-  count,
-  reviewLabel,
-  onReview,
-}: {
-  proposal: DocsChangeProposal
-  count: number
-  reviewLabel: string
-  onReview: () => void
-}) {
-  const scopeLabel = count > 1 ? 'Changes ready for review' : proposalScopeLabel(proposal.scope) + ' ready'
-  return (
-    <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 gap-3">
-          <MagicWand01Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{scopeLabel}</span>
-              {count === 1 && <span className="text-[11px] text-amber-800/70 dark:text-amber-200/70">
-                {timeAgo(proposal.created_at)}
-              </span>}
-            </div>
-            {count === 1 && <p className="mt-1 text-sm text-amber-900/85 dark:text-amber-100/85">{proposal.summary}</p>}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 lg:justify-end">
-          <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={onReview}>
-            <ViewIcon className="h-3 w-3" />
-            {reviewLabel}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 interface ArticleTranslationDraftState {
@@ -423,7 +386,8 @@ export function DocsDocumentDetail({
   )
 
   const { data: access } = useWorkspaceAccess(wsId)
-  const { canEditDocs, canPublishDocs, canAdminDocs, isAdmin } = usePermissions(access)
+  const { canEditDocs, canPublishDocs, canAdminDocs, isAdmin, canManageSettings, canAccessModule } = usePermissions(access)
+  const canViewActivity = canManageSettings && canAccessModule('automation')
   const currentUserId = useAuthStore((s) => s.user?.id)
 
   const { data: doc, isLoading: docLoading } = useDocsDocument(wsId, docId)
@@ -1738,10 +1702,12 @@ export function DocsDocumentDetail({
       )}
       {!proposalSearchId && !previewVersion && visibleChangeProposal && (
         <DocsPendingProposalsBanner
-          proposal={visibleChangeProposal}
-          count={changeProposals.length}
-          reviewLabel={waitingForEditorSave ? 'Saving…' : 'Review changes'}
-          onReview={() => !waitingForEditorSave && setProposalSearchId(visibleChangeProposal.id)}
+          proposals={changeProposals}
+          authorNames={proposalAuthorNames}
+          workspaceSlug={wsSlug}
+          canViewActivity={canViewActivity}
+          saving={waitingForEditorSave}
+          onReview={() => setProposalSearchId(visibleChangeProposal.id)}
         />
       )}
 
@@ -1778,6 +1744,7 @@ export function DocsDocumentDetail({
             proposal={activeReviewProposal}
             authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
+            canViewActivity={canViewActivity}
             currentText={
               isBlockScopedProposal(activeReviewProposal.scope)
                 ? (blocks.find((block) => block.id === activeReviewProposal.block_id)?.content_text ?? '')

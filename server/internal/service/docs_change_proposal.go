@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
@@ -26,6 +27,7 @@ type proposalVersionSnapshotter interface {
 }
 
 type DocsChangeProposalService struct {
+	authz        *authorization.AuthzService
 	proposalRepo *repository.DocsChangeProposalRepository
 	docRepo      *repository.DocsDocumentRepository
 	contentSvc   *DocsContentService
@@ -183,6 +185,48 @@ func docsMarkdownFromTiptap(content json.RawMessage, fallbackText string) string
 	return markdown
 }
 
+func (s *DocsChangeProposalService) SetFlowAccess(authz *authorization.AuthzService) {
+	s.authz = authz
+}
+
+// Resolve at read time so renamed flows stay current and the caller must have
+// the same access as GET /automation/flows. A missing flow never blocks review.
+func (s *DocsChangeProposalService) attachFlows(ctx context.Context, ws string, proposals []model.DocsChangeProposal) {
+	actor := authorization.GetActor(ctx)
+	if s.authz == nil || actor == nil || actor.WorkspaceID != ws || !s.authz.Can(actor, authorization.PermPMRead) {
+		return
+	}
+	var ids []string
+	seen := make(map[string]bool)
+	for i := range proposals {
+		if id := proposals[i].AgentRunID; id != nil && *id != "" && !seen[*id] {
+			ids = append(ids, *id)
+			seen[*id] = true
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	allowed, err := s.authz.CanAccessModule(ctx, actor, model.ModuleAutomation)
+	if err != nil {
+		slog.WarnContext(ctx, "check proposal flow access", "workspace_id", ws, "error", err)
+		return
+	}
+	if !allowed {
+		return
+	}
+	flows, err := s.proposalRepo.FlowsByRun(ctx, ws, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "load proposal flows", "workspace_id", ws, "error", err)
+		return
+	}
+	for i := range proposals {
+		if id := proposals[i].AgentRunID; id != nil {
+			proposals[i].Flow = flows[*id]
+		}
+	}
+}
+
 func (s *DocsChangeProposalService) ListPending(ctx context.Context, workspaceID, documentID string) ([]model.DocsChangeProposal, error) {
 	if s == nil || s.proposalRepo == nil {
 		return nil, fmt.Errorf("docs change proposal service is not configured")
@@ -198,6 +242,7 @@ func (s *DocsChangeProposalService) ListPending(ctx context.Context, workspaceID
 	if err != nil {
 		return nil, err
 	}
+	s.attachFlows(ctx, workspaceID, proposals)
 	return proposals, nil
 }
 
@@ -212,7 +257,9 @@ func (s *DocsChangeProposalService) Get(ctx context.Context, workspaceID, docume
 	if proposal == nil {
 		return nil, ErrDocsChangeProposalNotFound
 	}
-	return proposal, nil
+	proposals := []model.DocsChangeProposal{*proposal}
+	s.attachFlows(ctx, proposal.WorkspaceID, proposals)
+	return &proposals[0], nil
 }
 
 func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, documentID, proposalID, actorID string) (*model.DocsChangeProposal, *model.DocsContent, error) {

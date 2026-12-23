@@ -1,3 +1,4 @@
+import { proposalSourceHref, pullRequestNumber } from './proposalSources'
 import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -27,38 +28,29 @@ import { documentReview, type ReviewEntry } from './documentReview'
 import { ProposalComparison } from './ProposalComparison'
 import { asProposalBlockNode, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
-function proposalSourceHref(
-  source: NonNullable<DocsChangeProposal['sources']>[number],
-  workspaceSlug: string,
-): string | null {
-  if (source.url && /^https?:\/\//i.test(source.url)) return source.url
-  if (!source.id) return null
-  const id = encodeURIComponent(source.id)
-  if (source.type === 'conversation') return `/w/${workspaceSlug}/support/${id}`
-  if (source.type === 'document') return `/w/${workspaceSlug}/docs/documents/${id}`
-  if (source.type === 'coverage_gap') return `/w/${workspaceSlug}/support/coverage?gap=${id}`
-  return null
-}
-
 function Attribution({
   proposal,
   authorNames,
   workspaceSlug,
+  canViewActivity = false,
   showAuthor = true,
 }: {
   proposal: DocsChangeProposal
   authorNames: ReadonlyMap<string, string>
   workspaceSlug: string
+  canViewActivity?: boolean
   showAuthor?: boolean
 }) {
   return (
     <>
-      {showAuthor && <ProposalByline proposal={proposal} authorNames={authorNames} />}
+      {showAuthor && (
+        <ProposalByline proposal={proposal} authorNames={authorNames} workspaceSlug={workspaceSlug} />
+      )}
       {!!proposal.sources?.length && (
         <div className="flex flex-col items-start gap-1">
           {proposal.sources.map((s, i) => {
-            const href = proposalSourceHref(s, workspaceSlug)
-            const pr = href?.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/i)
+            const href = proposalSourceHref(s, workspaceSlug, canViewActivity)
+            const pr = href && pullRequestNumber(href)
             return href ? (
               <a
                 key={i}
@@ -69,7 +61,7 @@ function Attribution({
               >
                 <Link01Icon className="mr-1 inline size-3" />
                 {pr
-                  ? 'View PR #' + pr[1]
+                  ? 'View PR #' + pr
                   : s.label ||
                     (s.type === 'coverage_gap'
                       ? 'View coverage gap'
@@ -121,6 +113,7 @@ export function ProposalReviewView({
   applying,
   discarding,
   workspaceSlug,
+  canViewActivity = false,
   onBack,
   onApply,
   resume,
@@ -144,6 +137,7 @@ export function ProposalReviewView({
   applying: boolean
   discarding: boolean
   workspaceSlug: string
+  canViewActivity?: boolean
   onBack: () => void
   onApply: (ids: string[]) => void
   resume?: ReviewPosition
@@ -185,6 +179,7 @@ export function ProposalReviewView({
   const commonAuthor = entries.every(
     ({ p }) =>
       (p.agent_id || p.created_by) === (proposal.agent_id || proposal.created_by) &&
+      p.flow?.id === proposal.flow?.id &&
       p.mcp_client_name === proposal.mcp_client_name &&
       p.created_at === proposal.created_at,
   )
@@ -562,7 +557,11 @@ export function ProposalReviewView({
               >
                 {commonAuthor && (
                   <div className="border-b px-4 pb-3">
-                    <ProposalByline proposal={proposal} authorNames={authorNames} />
+                    <ProposalByline
+                      proposal={proposal}
+                      authorNames={authorNames}
+                      workspaceSlug={workspaceSlug}
+                    />
                   </div>
                 )}
                 <nav aria-label="Changes by section" className="py-1">
@@ -627,6 +626,7 @@ export function ProposalReviewView({
                               proposal={p}
                               authorNames={authorNames}
                               workspaceSlug={workspaceSlug}
+                              canViewActivity={canViewActivity}
                               showAuthor={!commonAuthor}
                             />
                           </div>

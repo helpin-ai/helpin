@@ -1,3 +1,4 @@
+import { flowHref } from './proposalSources'
 import { ClientSourceLabel } from '@/components/ClientSourceLabel'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
 import { timeAgo } from '@/lib/utils'
@@ -6,9 +7,11 @@ import type { DocsChangeProposal } from '@/lib/docsTypes'
 export function ProposalByline({
   proposal,
   authorNames,
+  workspaceSlug,
 }: {
   proposal: DocsChangeProposal
   authorNames: ReadonlyMap<string, string>
+  workspaceSlug: string
 }) {
   const author = authorNames.get(proposal.agent_id || proposal.created_by)
   const date = new Date(proposal.created_at)
@@ -21,6 +24,19 @@ export function ProposalByline({
           </>
         ) : (
           'Suggested'
+        )}
+        {proposal.flow && (
+          <span className="block">
+            Flow{' '}
+            <a
+              href={flowHref(workspaceSlug, proposal.flow)}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-foreground underline decoration-current/40 underline-offset-[3px] hover:text-quiet-accent"
+            >
+              <bdi>{proposal.flow.name}</bdi>
+            </a>
+          </span>
         )}
         {proposal.mcp_client_name && <ClientSourceLabel className="block" name={proposal.mcp_client_name} />}
       </div>

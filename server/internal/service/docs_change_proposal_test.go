@@ -12,6 +12,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
@@ -1035,6 +1036,58 @@ func TestDocsProposalStatusFailure(t *testing.T) {
 			}
 			if applyErr == nil || p.Status != "pending" || strings.Contains(r.ContentText, md) {
 				t.Fatalf("scope %s, error %v, text %q, status %s", scope, applyErr, r.ContentText, p.Status)
+			}
+		})
+	}
+}
+
+func TestDocsChangeProposalFlowAttribution(t *testing.T) {
+	db := setupDocsChangeProposalServiceTestDB(t)
+	for _, statement := range []string{
+		`CREATE TABLE automation_rules (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT)`,
+		`CREATE TABLE agent_trigger_executions (workspace_id TEXT, run_id TEXT, reference_type TEXT, reference_id TEXT)`,
+		`INSERT INTO docs_documents (id,workspace_id,space_id,title,status,visibility,created_by) VALUES ('doc','ws','space','Shortcuts','published','workspace_wide','user')`,
+		`INSERT INTO docs_change_proposals (id,workspace_id,document_id,agent_run_id,scope,summary,content_markdown,content,sources,created_by)
+		VALUES ('p','ws','doc','run','block','Edit','Edit',CAST('{}' AS BLOB),CAST('[]' AS BLOB),'agent'),
+		('q','ws','doc','other','block','Edit','Edit',CAST('{}' AS BLOB),CAST('[]' AS BLOB),'agent')`,
+		`INSERT INTO automation_rules VALUES ('flow','ws','Maintain docs'),('foreign','elsewhere','Private')`,
+		`INSERT INTO agent_trigger_executions VALUES ('ws','run','automation_rule','flow'),
+			('elsewhere','other','automation_rule','flow'), ('ws','other','automation_rule','foreign'),
+			('ws','other','agent','flow')`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewDocsChangeProposalService(repository.NewDocsChangeProposalRepository(db), repository.NewDocsDocumentRepository(db), nil, nil, nil, nil)
+	authz := authorization.NewAuthzService(db, nil, nil)
+	svc.SetFlowAccess(authz)
+	for _, tc := range []struct {
+		role, workspace string
+		visible         bool
+	}{
+		{model.RoleOwner, "ws", true}, {model.RoleMember, "ws", false}, {model.RoleAdmin, "elsewhere", false},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			ctx := authorization.WithActor(context.Background(), &authorization.Actor{WorkspaceID: tc.workspace, Role: tc.role})
+			proposals, err := svc.ListPending(ctx, "ws", "doc")
+			if err != nil || len(proposals) != 2 {
+				t.Fatalf("list: %v, got %d", err, len(proposals))
+			}
+			for _, p := range proposals {
+				detail, err := svc.Get(ctx, "ws", "doc", p.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, flow := range []*model.DocsProposalFlow{p.Flow, detail.Flow} {
+					if tc.visible && p.ID == "p" {
+						if flow == nil || flow.ID != "flow" || flow.Name != "Maintain docs" {
+							t.Fatalf("missing flow: %+v", flow)
+						}
+					} else if flow != nil {
+						t.Fatalf("unrelated or inaccessible flow: %+v", flow)
+					}
+				}
 			}
 		})
 	}
