@@ -10,7 +10,11 @@ import (
 )
 
 func (s *SupportInboxService) screenWidget(ctx context.Context, workspace, source, body string) model.SupportScreeningDecision {
-	return s.screenInbound(ctx, supportSubmission{workspace: workspace, channel: model.SupportChannelWidget, body: body}, source)
+	d := s.screenInbound(ctx, supportSubmission{workspace: workspace, channel: model.SupportChannelWidget, body: body}, source)
+	if d.Action == model.ScreeningAllow && d.Reason == "routine" {
+		d.Verification = s.widgetVerificationHint(ctx, workspace, source, body)
+	}
+	return d
 }
 func screenWidgetMessage(ctx context.Context, tx *gorm.DB, msg *model.SupportMessage, d model.SupportScreeningDecision) error {
 	if d.Reason == "restricted_request" {

@@ -10,13 +10,15 @@ import (
 // SupportScreeningDecision records the inbound automation policy on its source message.
 // No customer identifiers, message text, prompts or model explanations belong here.
 type SupportScreeningDecision struct {
-	Action     string     `json:"action"`
-	Reason     string     `json:"reason"`
-	Version    int        `json:"version"`
-	Bucket     string     `json:"bucket,omitempty"`
-	Resolution string     `json:"resolution,omitempty"`
-	ReviewedAt *time.Time `json:"reviewed_at,omitempty"`
-	ReviewedBy string     `json:"reviewed_by,omitempty"`
+	Action  string `json:"action"`
+	Reason  string `json:"reason"`
+	Version int    `json:"version"`
+	Bucket  string `json:"bucket,omitempty"`
+	// Verification is a suggestion for the teammate. It never proves identity.
+	Verification string     `json:"verification,omitempty"`
+	Resolution   string     `json:"resolution,omitempty"`
+	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`
+	ReviewedBy   string     `json:"reviewed_by,omitempty"`
 }
 
 // Inbound screening decisions affect automation, independently of recipient eligibility.
