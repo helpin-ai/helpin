@@ -228,3 +228,71 @@
 .proposal-grid[data-fits] tr[data-review-change] {
   scroll-margin-top: calc(var(--review-toolbar-height, 0px) + 2.5rem);
 }
+
+/* The comparison and card share one scroll surface on desktop. On narrow
+   screens only the article scrolls above the inset review controls. */
+.review-scroll {
+  height: 100%;
+  overflow: clip;
+}
+.review-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin-inline: auto;
+}
+.review-body > section {
+  overflow: auto;
+  padding-inline: 1rem;
+}
+.review-card {
+  margin: 0.5rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  max-height: 44%;
+}
+/* Keep the section list usable in a short landscape pane. */
+@container (510px <= width < 710px) and (height < 460px) {
+  .review-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .review-card > footer {
+    grid-area: 1 / 2 / 3;
+    align-content: center;
+    border-top: 0;
+    border-inline-start: 1px solid var(--border);
+  }
+}
+@container ((width < 510px) and (height < 460px)) or (height < 225px) {
+  .review-card {
+    overflow-y: auto;
+  }
+  .review-card > div {
+    flex-shrink: 0;
+  }
+}
+@container (min-width: 710px) {
+  .review-scroll {
+    overflow: auto;
+  }
+  .review-body {
+    --review-gap: clamp(16px, 2.5cqw, 32px);
+    height: auto;
+    min-height: 100%;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--review-gap);
+    padding-inline: var(--review-gap);
+  }
+  .review-body > section {
+    overflow: visible;
+    padding-inline: 0;
+  }
+  .review-card {
+    position: sticky;
+    top: 1rem;
+    margin: 1rem 0;
+    width: clamp(266px, 30cqw, 312px);
+    max-height: calc(100cqh - 2rem);
+  }
+}

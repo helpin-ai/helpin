@@ -229,7 +229,13 @@ export function ProposalReviewView({
       } else {
         const target = editsIn(canvas.current)?.[start]
         const viewport = canvas.current?.getBoundingClientRect()
-        if (target && viewport && (start > 0 || target.getBoundingClientRect().top > viewport.bottom - 48)) {
+        const body = canvas.current?.querySelector('section')?.getBoundingClientRect()
+        const bottom = viewport && body ? Math.min(viewport.bottom, body.bottom) : undefined
+        if (
+          target &&
+          bottom !== undefined &&
+          (start > 0 || target.getBoundingClientRect().top > bottom - 48)
+        ) {
           select(start)
         }
       }
@@ -248,9 +254,9 @@ export function ProposalReviewView({
     )
     current?.scrollIntoView?.({ block: 'nearest' })
   }, [activeId, expanded, showOutline, cursor])
-  function trackSection() {
-    const area = canvas.current
-    if (!area || mode !== 'Changes' || !area.clientHeight || busy) return
+  function trackSection(event: React.UIEvent<HTMLElement>) {
+    const area = event.currentTarget
+    if (mode !== 'Changes' || !area.clientHeight || busy) return
     const bounds = area.getBoundingClientRect()
     const edits = editsIn(area)
     const current = edits?.[cursor]?.getBoundingClientRect()
@@ -402,330 +408,348 @@ export function ProposalReviewView({
       <div role="status" className="sr-only">
         Reviewing changes to {title}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col @[710px]:flex-row">
-        <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1">
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Back to document"
-              disabled={busy}
-              onClick={onBack}
-            >
-              <ArrowLeft02Icon />
-            </Button>
-            {['Changes', 'Current', 'Proposed', 'Side by side', 'Source'].map((m) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                key={m}
-                title={m}
-                aria-label={m}
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2 py-1">
+        <Button size="icon-sm" variant="ghost" aria-label="Back to document" disabled={busy} onClick={onBack}>
+          <ArrowLeft02Icon />
+        </Button>
+        {['Changes', 'Current', 'Proposed', 'Side by side', 'Source'].map((m) => (
+          <Button
+            size="sm"
+            variant="ghost"
+            key={m}
+            title={m}
+            aria-label={m}
+            className={cn(
+              'shrink-0 rounded-none border-b-2 border-transparent px-1 @[500px]:px-2 text-xs text-muted-foreground',
+              m === mode && 'border-b-foreground text-foreground',
+            )}
+            aria-pressed={mode === m}
+            disabled={m === 'Proposed' && blocked}
+            onClick={() => {
+              if (mode !== m) {
+                switchTo.current = activeId
+                setMode(m)
+              }
+            }}
+          >
+            {m === 'Side by side' || m === 'Source' ? (
+              <>
+                {m === 'Source' ? <SourceCodeIcon /> : <LayoutTwoColumnIcon />}
+                <span className="hidden @[510px]:inline">{m}</span>
+              </>
+            ) : (
+              m
+            )}
+          </Button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 [container-type:size]">
+        <div ref={canvas} onScroll={trackSection} className="review-scroll">
+          <div className={cn('review-body', mode !== 'Side by side' && 'max-w-[1160px]')}>
+            <section onScroll={trackSection} className="@container min-h-0 min-w-0 flex-1">
+              <div
                 className={cn(
-                  'shrink-0 rounded-none border-b-2 border-transparent px-1 @[500px]:px-2 text-xs text-muted-foreground',
-                  m === mode && 'border-b-foreground text-foreground',
+                  'space-y-3 pt-4 pb-8',
+                  mode === 'Changes' && count > 0 && '[--review-toolbar-height:2.625rem]',
                 )}
-                aria-pressed={mode === m}
-                disabled={m === 'Proposed' && blocked}
-                onClick={() => {
-                  if (mode !== m) {
-                    switchTo.current = activeId
-                    setMode(m)
-                  }
-                }}
               >
-                {m === 'Side by side' || m === 'Source' ? (
-                  <>
-                    {m === 'Source' ? <SourceCodeIcon /> : <LayoutTwoColumnIcon />}
-                    <span className="hidden @[510px]:inline">{m}</span>
-                  </>
-                ) : (
-                  m
-                )}
-              </Button>
-            ))}
-          </div>
-          <div ref={canvas} onScroll={trackSection} className="min-h-0 flex-1 overflow-auto">
-            <div
-              className={cn(
-                'mx-auto max-w-3xl space-y-3 px-4 py-4 @[710px]:px-8',
-                mode === 'Side by side' && 'max-w-none',
-                mode === 'Changes' && count > 0 && '[--review-toolbar-height:2.625rem]',
-              )}
-            >
-              <h1 className="text-2xl font-semibold tracking-tight">
-                {title || proposalScopeLabel(proposal.scope)}
-              </h1>
-              {mode === 'Changes' && count > 0 && (
-                <div className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
-                  <span className="mr-auto hidden @[470px]:inline">{summary}</span>
-                  <div role="group" aria-label="Article changes" className="ml-auto flex items-center gap-1">
-                    <span
-                      aria-live="polite"
-                      className={cn('pr-1 tabular-nums', cursor < 0 && '@[470px]:sr-only')}
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  {title || proposalScopeLabel(proposal.scope)}
+                </h1>
+                {mode === 'Changes' && count > 0 && (
+                  <div className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
+                    <span className="mr-auto hidden @[470px]:inline">{summary}</span>
+                    <div
+                      role="group"
+                      aria-label="Article changes"
+                      className="ml-auto flex items-center gap-1"
                     >
-                      {cursor >= 0 && count > 1
-                        ? 'Change ' + (cursor + 1) + ' of ' + count
-                        : count + ' ' + (count === 1 ? 'change' : 'changes')}
-                    </span>
-                    {count > 1 && (
-                      <QuickTooltip label="Previous change" shortcut="K">
+                      <span
+                        aria-live="polite"
+                        className={cn('pr-1 tabular-nums', cursor < 0 && '@[470px]:sr-only')}
+                      >
+                        {cursor >= 0 && count > 1
+                          ? 'Change ' + (cursor + 1) + ' of ' + count
+                          : count + ' ' + (count === 1 ? 'change' : 'changes')}
+                      </span>
+                      {count > 1 && (
+                        <QuickTooltip label="Previous change" shortcut="K">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Previous change"
+                            onClick={() => jump(-1)}
+                          >
+                            <ArrowUp02Icon />
+                          </Button>
+                        </QuickTooltip>
+                      )}
+                      <QuickTooltip label={count === 1 ? 'Find change' : 'Next change'} shortcut="J">
                         <Button
                           variant="ghost"
-                          size="icon-sm"
-                          aria-label="Previous change"
-                          onClick={() => jump(-1)}
+                          size="sm"
+                          className="px-2 text-xs text-foreground"
+                          onClick={() => jump(1)}
                         >
-                          <ArrowUp02Icon />
+                          {count === 1 ? 'Find change' : 'Next change'}
+                          <ArrowDown02Icon />
                         </Button>
                       </QuickTooltip>
-                    )}
-                    <QuickTooltip label={count === 1 ? 'Find change' : 'Next change'} shortcut="J">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="px-2 text-xs text-foreground"
-                        onClick={() => jump(1)}
-                      >
-                        {count === 1 ? 'Find change' : 'Next change'}
-                        <ArrowDown02Icon />
-                      </Button>
-                    </QuickTooltip>
+                    </div>
                   </div>
-                </div>
-              )}
-              {(checking || loadFailed) && (
-                <div role="alert" className="text-sm">
-                  {loadFailed ? (
-                    <>
-                      Could not verify the latest article.{' '}
-                      <Button variant="ghost" size="sm" onClick={onRetry}>
-                        Retry
-                      </Button>
-                    </>
-                  ) : (
-                    'Checking the latest article…'
-                  )}
-                </div>
-              )}
-              {whole ? (
-                mode === 'Current' && hasDocument && pending && blocks?.length ? (
-                  blocks.map(renderBlock)
-                ) : (
-                  entries.map(renderEntry)
-                )
-              ) : (
-                <>
-                  {blocks.map(renderBlock)}
-                  {mode !== 'Current' && entries.filter((e) => !e.block).map(renderEntry)}
-                </>
-              )}
-            </div>
-          </div>
-        </section>
-        <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
-          <header className={cn('flex min-h-10 items-center gap-1 px-4 py-1', !commonAuthor && 'border-b')}>
-            <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
-              Review changes
-            </h2>
-            {canExpand && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="px-1 text-xs @[710px]:hidden"
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? 'Close' : 'All sections'}{' '}
-                <ArrowDown01Icon className={expanded ? 'rotate-180' : ''} />
-              </Button>
-            )}
-          </header>
-          <div ref={queue} className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-            {commonAuthor && (
-              <div className="border-b px-4 pb-3">
-                <ProposalByline proposal={proposal} authorNames={authorNames} />
-              </div>
-            )}
-            <nav aria-label="Changes by section" className="py-1">
-              {entries.map((entry, i) => {
-                const { p, kind, size, title } = entry
-                const selected = entry === active
-                const variants = entry.block ? byBlock.get(entry.block.id) : undefined
-                const version =
-                  variants && variants.length > 1 ? 'Version ' + (variants.indexOf(entry) + 1) : null
-                const shared = entries[i - 1]?.section === entry.section
-                const label =
-                  version ??
-                  (shared
-                    ? (kind === 'table' ? 'Table' : kind?.endsWith('List') ? 'List' : 'Edit') +
-                      ' · ' +
-                      (entry.start + 1)
-                    : null)
-                return (
-                  <div
-                    key={p.id}
-                    className={cn(
-                      'border-l-2 border-transparent',
-                      selected && 'border-foreground bg-muted/50',
-                      !expanded && !selected && 'hidden @[710px]:block',
+                )}
+                {(checking || loadFailed) && (
+                  <div role="alert" className="text-sm">
+                    {loadFailed ? (
+                      <>
+                        Could not verify the latest article.{' '}
+                        <Button variant="ghost" size="sm" onClick={onRetry}>
+                          Retry
+                        </Button>
+                      </>
+                    ) : (
+                      'Checking the latest article…'
                     )}
+                  </div>
+                )}
+                {whole ? (
+                  mode === 'Current' && hasDocument && pending && blocks?.length ? (
+                    blocks.map(renderBlock)
+                  ) : (
+                    entries.map(renderEntry)
+                  )
+                ) : (
+                  <>
+                    {blocks.map(renderBlock)}
+                    {mode !== 'Current' && entries.filter((e) => !e.block).map(renderEntry)}
+                  </>
+                )}
+              </div>
+            </section>
+            <aside
+              aria-label="Review changes"
+              className="review-card flex shrink-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm"
+            >
+              <header
+                className={cn(
+                  'flex min-h-10 shrink-0 items-center gap-1 px-4 pt-2 pb-1',
+                  !commonAuthor && 'border-b',
+                )}
+              >
+                <h2
+                  tabIndex={-1}
+                  ref={titleRef}
+                  className="mr-auto text-[15px] font-semibold tracking-tight outline-none"
+                >
+                  Review changes
+                </h2>
+                {canExpand && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="px-1 text-xs @[710px]:hidden"
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded(!expanded)}
                   >
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-current={selected && !showOutline ? 'location' : undefined}
-                      onClick={() => goTo(entry)}
-                      className="block w-full px-4 py-3 text-left hover:bg-muted focus-visible:outline-ring"
-                    >
-                      <span className="flex items-center gap-2 text-sm font-semibold">
-                        <span className="min-w-0 flex-1">{label ? title + ' · ' + label : title}</span>
-                        <span className="text-xs font-medium tabular-nums text-muted-foreground">
-                          {size}
-                          <span className="sr-only"> {size === 1 ? 'change' : 'changes'}</span>
-                        </span>
-                      </span>
-                      <span
+                    {expanded ? 'Close' : 'All sections'}{' '}
+                    <ArrowDown01Icon className={expanded ? 'rotate-180' : ''} />
+                  </Button>
+                )}
+              </header>
+              <div
+                ref={queue}
+                className="min-h-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+              >
+                {commonAuthor && (
+                  <div className="border-b px-4 pb-3">
+                    <ProposalByline proposal={proposal} authorNames={authorNames} />
+                  </div>
+                )}
+                <nav aria-label="Changes by section" className="py-1">
+                  {entries.map((entry, i) => {
+                    const { p, kind, size, title } = entry
+                    const selected = entry === active
+                    const variants = entry.block ? byBlock.get(entry.block.id) : undefined
+                    const version =
+                      variants && variants.length > 1 ? 'Version ' + (variants.indexOf(entry) + 1) : null
+                    const shared = entries[i - 1]?.section === entry.section
+                    const label =
+                      version ??
+                      (shared
+                        ? (kind === 'table' ? 'Table' : kind?.endsWith('List') ? 'List' : 'Edit') +
+                          ' · ' +
+                          (entry.start + 1)
+                        : null)
+                    return (
+                      <div
+                        key={p.id}
                         className={cn(
-                          'mt-1.5 block text-sm leading-relaxed',
-                          !selected && 'text-muted-foreground',
+                          'border-l-2 border-transparent',
+                          selected && 'border-foreground bg-muted/50',
+                          !expanded && !selected && 'hidden @[710px]:block',
                         )}
                       >
-                        {p.summary}
-                      </span>
-                      {(entry.issue || entry.overlap || entry.unchanged) && (
-                        <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">
-                          {entry.issue ? 'Out of date' : entry.overlap ? 'Competing edit' : 'No difference'}
-                        </span>
-                      )}
-                    </button>
-                    {(!commonAuthor || !!p.sources?.length) && (
-                      <div className="space-y-2 px-4 pb-3">
-                        <Attribution
-                          proposal={p}
-                          authorNames={authorNames}
-                          workspaceSlug={workspaceSlug}
-                          showAuthor={!commonAuthor}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-              {showOutline && (
-                <div className={cn('border-t py-2', !expanded && 'hidden @[710px]:block')}>
-                  {outline.map((item) => (
-                    <button
-                      type="button"
-                      key={item.start}
-                      aria-current={
-                        cursor >= item.start && cursor < item.start + item.size ? 'location' : undefined
-                      }
-                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-current:bg-muted aria-current:font-medium"
-                      onClick={() => {
-                        setExpanded(false)
-                        if (mode === 'Changes') select(item.start)
-                        else {
-                          switchTo.current = proposal.id
-                          setCursor(item.start)
-                          setMode('Changes')
-                        }
-                      }}
-                    >
-                      <span className="flex-1">{item.title}</span>
-                      <span className="text-xs tabular-nums text-muted-foreground">{item.size}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </nav>
-          </div>
-          <footer className="shrink-0 border-t px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            {publishing ? (
-              <p role="status" className="flex items-center gap-2 text-xs">
-                <Loading01Icon className="size-4 animate-spin" />
-                Publishing…
-              </p>
-            ) : !pending || !canEdit ? (
-              <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
-            ) : (
-              <>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  {blocked
-                    ? 'Resolve the flagged changes before accepting all.'
-                    : entries.some((e) => e.unchanged)
-                      ? 'Reject unchanged suggestions before accepting all.'
-                      : count + ' ' + (count === 1 ? 'change' : 'changes') + ' remaining in this article'}
-                </p>
-                <div className="flex items-center justify-between gap-2">
-                  <QuickTooltip label="Reject all remaining changes in this article.">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="px-2 text-xs"
-                      disabled={busy || checking || loadFailed}
-                      onClick={() => onDiscard(ids)}
-                    >
-                      {discarding && <Loading01Icon className="animate-spin" />}Reject all
-                    </Button>
-                  </QuickTooltip>
-                  <div className="inline-flex items-center">
-                    <QuickTooltip label="Accept all remaining changes in this article without publishing.">
-                      <Button
-                        size="sm"
-                        className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
-                        disabled={!canAccept}
-                        onClick={() => onApply(ids)}
-                      >
-                        {applying && <Loading01Icon className="animate-spin" />}Accept all
-                      </Button>
-                    </QuickTooltip>
-                    {onAcceptPublish && (
-                      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            size="icon-sm"
-                            className="rounded-l-none border-l-primary-foreground/30"
-                            aria-label="More acceptance options"
-                            disabled={!canAccept}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-current={selected && !showOutline ? 'location' : undefined}
+                          onClick={() => goTo(entry)}
+                          className="block w-full px-4 py-3 text-left hover:bg-muted focus-visible:outline-ring"
+                        >
+                          <span className="flex items-center gap-2 text-sm font-semibold">
+                            <span className="min-w-0 flex-1">{label ? title + ' · ' + label : title}</span>
+                            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                              {size}
+                              <span className="sr-only"> {size === 1 ? 'change' : 'changes'}</span>
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              'mt-1.5 block text-sm leading-relaxed',
+                              !selected && 'text-muted-foreground',
+                            )}
                           >
-                            <ArrowDown01Icon />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" side="top" className="w-60">
-                          {initialSlug !== undefined && (
-                            <label className="block p-2 text-xs">
-                              Public article URL
-                              <Input
-                                className="mt-1"
-                                value={slug}
-                                onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
-                                onKeyDown={(event) => {
-                                  if (event.key !== 'Escape' && event.key !== 'ArrowDown')
-                                    event.stopPropagation()
-                                }}
-                              />
-                            </label>
+                            {p.summary}
+                          </span>
+                          {(entry.issue || entry.overlap || entry.unchanged) && (
+                            <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">
+                              {entry.issue
+                                ? 'Out of date'
+                                : entry.overlap
+                                  ? 'Competing edit'
+                                  : 'No difference'}
+                            </span>
                           )}
-                          <DropdownMenuItem
-                            disabled={!canAccept || (initialSlug !== undefined && !slug)}
-                            onSelect={() =>
-                              onAcceptPublish(ids, initialSlug === undefined ? undefined : slug)
+                        </button>
+                        {(!commonAuthor || !!p.sources?.length) && (
+                          <div className="space-y-2 px-4 pb-3">
+                            <Attribution
+                              proposal={p}
+                              authorNames={authorNames}
+                              workspaceSlug={workspaceSlug}
+                              showAuthor={!commonAuthor}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {showOutline && (
+                    <div className={cn('border-t py-2', !expanded && 'hidden @[710px]:block')}>
+                      {outline.map((item) => (
+                        <button
+                          type="button"
+                          key={item.start}
+                          aria-current={
+                            cursor >= item.start && cursor < item.start + item.size ? 'location' : undefined
+                          }
+                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-current:bg-muted aria-current:font-medium"
+                          onClick={() => {
+                            setExpanded(false)
+                            if (mode === 'Changes') select(item.start)
+                            else {
+                              switchTo.current = proposal.id
+                              setCursor(item.start)
+                              setMode('Changes')
                             }
-                            className="flex-col items-start gap-1"
+                          }}
+                        >
+                          <span className="flex-1">{item.title}</span>
+                          <span className="text-xs tabular-nums text-muted-foreground">{item.size}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </nav>
+              </div>
+              <footer className="shrink-0 border-t px-4 pt-3 pb-4">
+                {publishing ? (
+                  <p role="status" className="flex items-center gap-2 text-xs">
+                    <Loading01Icon className="size-4 animate-spin" />
+                    Publishing…
+                  </p>
+                ) : !pending || !canEdit ? (
+                  <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-xs text-muted-foreground">
+                      {blocked
+                        ? 'Resolve the flagged changes before accepting all.'
+                        : entries.some((e) => e.unchanged)
+                          ? 'Reject unchanged suggestions before accepting all.'
+                          : count + ' ' + (count === 1 ? 'change' : 'changes') + ' remaining in this article'}
+                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <QuickTooltip label="Reject all remaining changes in this article.">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="px-2 text-xs"
+                          disabled={busy || checking || loadFailed}
+                          onClick={() => onDiscard(ids)}
+                        >
+                          {discarding && <Loading01Icon className="animate-spin" />}Reject all
+                        </Button>
+                      </QuickTooltip>
+                      <div className="inline-flex items-center">
+                        <QuickTooltip label="Accept all remaining changes in this article without publishing.">
+                          <Button
+                            size="sm"
+                            className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
+                            disabled={!canAccept}
+                            onClick={() => onApply(ids)}
                           >
-                            <span className="font-medium">Accept all &amp; publish</span>
-                            <span className="text-xs text-muted-foreground">{publishMessage}</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </footer>
-        </aside>
+                            {applying && <Loading01Icon className="animate-spin" />}Accept all
+                          </Button>
+                        </QuickTooltip>
+                        {onAcceptPublish && (
+                          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                size="icon-sm"
+                                className="rounded-l-none border-l-primary-foreground/30"
+                                aria-label="More acceptance options"
+                                disabled={!canAccept}
+                              >
+                                <ArrowDown01Icon />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-60">
+                              {initialSlug !== undefined && (
+                                <label className="block p-2 text-xs">
+                                  Public article URL
+                                  <Input
+                                    className="mt-1"
+                                    value={slug}
+                                    onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
+                                    onKeyDown={(event) => {
+                                      if (event.key !== 'Escape' && event.key !== 'ArrowDown')
+                                        event.stopPropagation()
+                                    }}
+                                  />
+                                </label>
+                              )}
+                              <DropdownMenuItem
+                                disabled={!canAccept || (initialSlug !== undefined && !slug)}
+                                onSelect={() =>
+                                  onAcceptPublish(ids, initialSlug === undefined ? undefined : slug)
+                                }
+                                className="flex-col items-start gap-1"
+                              >
+                                <span className="font-medium">Accept all &amp; publish</span>
+                                <span className="text-xs text-muted-foreground">{publishMessage}</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </footer>
+            </aside>
+          </div>
+        </div>
       </div>
     </div>
   )
