@@ -1,9 +1,6 @@
 import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  LayoutTable01Icon,
-  LeftToRightListBulletIcon,
-  TextAlignLeftIcon,
   ArrowLeft02Icon,
   LayoutTwoColumnIcon,
   SourceCodeIcon,
@@ -43,20 +40,6 @@ function proposalSourceHref(
   return null
 }
 
-function ProposalAuthor({
-  proposal,
-  authorNames,
-}: {
-  proposal: DocsChangeProposal
-  authorNames: ReadonlyMap<string, string>
-}) {
-  return (
-    <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-      <ProposalByline proposal={proposal} authorNames={authorNames} />
-    </div>
-  )
-}
-
 function Attribution({
   proposal,
   authorNames,
@@ -70,7 +53,7 @@ function Attribution({
 }) {
   return (
     <>
-      {showAuthor && <ProposalAuthor proposal={proposal} authorNames={authorNames} />}
+      {showAuthor && <ProposalByline proposal={proposal} authorNames={authorNames} />}
       {!!proposal.sources?.length && (
         <div className="flex flex-col items-start gap-1">
           {proposal.sources.map((s, i) => {
@@ -541,7 +524,7 @@ export function ProposalReviewView({
           </div>
         </section>
         <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
-          <header className="flex min-h-10 items-center gap-1 border-b px-4 py-1">
+          <header className={cn('flex min-h-10 items-center gap-1 px-4 py-1', !commonAuthor && 'border-b')}>
             <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
               Review changes
             </h2>
@@ -560,20 +543,14 @@ export function ProposalReviewView({
           </header>
           <div ref={queue} className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
             {commonAuthor && (
-              <div className="hidden border-b px-4 py-3 @[710px]:block">
-                <ProposalAuthor proposal={proposal} authorNames={authorNames} />
+              <div className="border-b px-4 pb-3">
+                <ProposalByline proposal={proposal} authorNames={authorNames} />
               </div>
             )}
             <nav aria-label="Changes by section" className="py-1">
               {entries.map((entry, i) => {
                 const { p, kind, size, title } = entry
                 const selected = entry === active
-                const Icon =
-                  kind === 'table'
-                    ? LayoutTable01Icon
-                    : kind?.endsWith('List')
-                      ? LeftToRightListBulletIcon
-                      : TextAlignLeftIcon
                 const variants = entry.block ? byBlock.get(entry.block.id) : undefined
                 const version =
                   variants && variants.length > 1 ? 'Version ' + (variants.indexOf(entry) + 1) : null
@@ -602,7 +579,6 @@ export function ProposalReviewView({
                       className="block w-full px-4 py-3 text-left hover:bg-muted focus-visible:outline-ring"
                     >
                       <span className="flex items-center gap-2 text-sm font-semibold">
-                        <Icon className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1">{label ? title + ' · ' + label : title}</span>
                         <span className="text-xs font-medium tabular-nums text-muted-foreground">
                           {size}
@@ -631,11 +607,6 @@ export function ProposalReviewView({
                           workspaceSlug={workspaceSlug}
                           showAuthor={!commonAuthor}
                         />
-                      </div>
-                    )}
-                    {commonAuthor && selected && (
-                      <div className="px-4 pb-3 @[710px]:hidden">
-                        <ProposalAuthor proposal={p} authorNames={authorNames} />
                       </div>
                     )}
                   </div>
