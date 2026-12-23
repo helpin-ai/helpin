@@ -99,7 +99,13 @@ helpin docs publish "$document_id"
 
 ### Review and create Help Center redirects
 
-Redirects belong to the connected workspace. Use `--source` to filter by the original creation channel or provider. Search matches the old path. The API filters before pagination.
+Redirects belong to the connected workspace. Search matches the old path. The API filters before pagination.
+
+Use `--source` to filter by how a redirect was created.
+
+- For explicit redirects, use `manual`, `cli`, `mcp`, or `api`. Use `legacy` for older manual rules with no recorded channel.
+- For imports, use `imported` for all imports, `csv` for CSV uploads, or a provider name such as `helpscout`.
+- For automatic redirects, use `auto_article_move`, `auto_collection_rename`, or `slug_change`.
 
 ```sh
 helpin docs redirects list --source helpscout --search /article/ --page 1 --per-page 50
@@ -117,7 +123,7 @@ echo '{"target_collection_public_id":"1234abcd"}' |
   helpin docs redirects update --id "$REDIRECT_ID" --file - --idempotency-key move-old-guide-2
 ```
 
-Writes affect public routing immediately. Use the actual public IDs from `targets` and reuse an idempotency key only to retry the same request. The [MCP guide](../public-mcp-server.md#78-help-center-operations) lists the available source filters.
+Writes affect public routing immediately. Use the actual public IDs from `targets` and reuse an idempotency key only to retry the same request.
 
 ### Review a CSV and restore an import
 

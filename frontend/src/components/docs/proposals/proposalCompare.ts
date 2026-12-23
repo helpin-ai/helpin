@@ -8,7 +8,7 @@ import {
 
 export type Pair = { left?: Node; right?: Node }
 export const children = (n?: Node) => n?.content ?? []
-export const key = (n: Node) => text(children(n)[0] ?? null).trim()
+const key = (n: Node) => text(children(n)[0] ?? null).trim()
 export const fingerprint = (v: unknown) =>
   JSON.stringify(v, (_, o) =>
     o && typeof o === 'object' && !Array.isArray(o)

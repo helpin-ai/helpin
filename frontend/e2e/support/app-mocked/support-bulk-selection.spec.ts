@@ -175,9 +175,9 @@ test('viewers only get personal read actions and Escape closes the menu before c
   await page.locator('[data-conversation-id="conv-2"]').hover();
   await page.locator('[data-conversation-id="conv-2"]').getByRole('checkbox').click();
   await expect(page.getByRole('button', { name: 'Resolve conversations' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Move conversations to inbox' })).toHaveCount(0);
   await page.getByRole('button', { name: 'More bulk actions' }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(2);
+  await expect(page.getByRole('menuitem', { name: 'Move to inbox' })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: 'Mark as read', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Mark as unread', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -199,7 +199,8 @@ test('moves selected conversations through the inbox selector', async ({ page })
   });
   await page.locator('[data-conversation-id="conv-2"]').hover();
   await page.locator('[data-conversation-id="conv-2"]').getByRole('checkbox').click();
-  await page.getByRole('button', { name: 'Move conversations to inbox' }).click();
+  await page.getByRole('button', { name: 'More bulk actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to inbox' }).click();
   await page.getByRole('option', { name: 'Billing', exact: true }).click();
   await expect.poll(() => moved).toEqual([{ id: 'conv-2', mailbox_id: 'team-inbox' }]);
   await expect(page.getByRole('button', { name: 'More bulk actions' })).toHaveCount(0);

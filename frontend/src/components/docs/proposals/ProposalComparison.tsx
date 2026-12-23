@@ -347,7 +347,7 @@ function Both({ left, right }: Pair) {
   )
 }
 
-export function Rich({ left, right, clean = false }: Pair & { clean?: boolean }): ReactNode {
+function Rich({ left, right, clean = false }: Pair & { clean?: boolean }): ReactNode {
   const { workspaceId } = useContext(Options)
   const n = right ?? left
   if (!n) return null

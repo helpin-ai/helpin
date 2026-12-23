@@ -1,7 +1,7 @@
 import type { AgentRunStatus, AgentRunPauseReason } from '@/lib/pmTypes';
 import type { DockChat, DockRunSummary } from '@/lib/dockTypes';
 
-export type DockRunGroup = 'needs_you' | 'running' | 'recent';
+type DockRunGroup = 'needs_you' | 'running' | 'recent';
 export type DockRunTone = 'attention' | 'running' | 'paused' | 'failed' | 'done' | 'cancelled' | 'queued';
 
 export interface DockRunPresentation {

@@ -133,7 +133,7 @@ function pairChangedLines(ops: LineOp[]): DiffRow[] {
   return rows
 }
 
-export function diffWords(before: string, after: string): { before: DiffSegment[]; after: DiffSegment[] } {
+function diffWords(before: string, after: string): { before: DiffSegment[]; after: DiffSegment[] } {
   const beforeTokens = tokenize(before)
   const afterTokens = tokenize(after)
   const ops = diffLines(beforeTokens, afterTokens)
