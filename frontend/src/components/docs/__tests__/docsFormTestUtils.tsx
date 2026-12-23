@@ -3,21 +3,17 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
-export function stubDocsFormResizeObserver() {
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  })
-}
-
 /** Render the real portalled dialog and keyboard pickers, including their accessible names. */
 export function setupDocsForm() {
   let root: Root
   const scroll = Element.prototype.scrollIntoView
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    stubDocsFormResizeObserver()
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
     Element.prototype.scrollIntoView = () => {}
     root = createRoot(document.body.appendChild(document.createElement('div')))
   })
