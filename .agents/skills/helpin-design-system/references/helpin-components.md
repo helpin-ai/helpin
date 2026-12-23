@@ -129,6 +129,9 @@ Use `frontend/src/pages/NotificationSettings.tsx` as the reference for a setting
 - Keep section titles readable with `text-sm font-semibold text-quiet-text-primary`. Use secondary text for useful supporting scope, never placeholder-level contrast for navigation or section headings. Preserve this hierarchy in dark mode.
 - On dense settings pages, open the general or most frequently needed group by default and collapse optional module/advanced groups. Short forms may stay open. Keep group titles visible, and reveal a section containing a validation error or a search/deep-link target so the relevant control can be reached.
 - Match the settings sidebar's grouping and order where the same categories appear on settings home or a settings page. Preserve personal/workspace/organization scope where it changes the effect of a control.
+- Use `QuietSelect variant="underline"` for short choices in settings rows, such as **Ask for email**. The trigger fits the selected value and chevron. The menu fits the longest option within the viewport. Keep full-width selectors for form grids and dialogs.
+- Use `QuietUnderlineTextarea` for short text that can wrap, such as **Notice text**. Start at one line and let the field grow with the text. Reserve extra rows or a minimum height for longer writing tasks.
+- Use **Email notifications** for personal notification preferences. Reserve **Email delivery** for the separate settings page with delivery records.
 - Use the [content rules](quiet-hairline.md#content-and-progressive-disclosure) to decide whether `description` is needed. The prop is optional; do not fill it with a paraphrase of the title.
 
 ## Canonical reference surfaces

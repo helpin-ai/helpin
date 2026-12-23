@@ -486,7 +486,8 @@ export function QuietUnderlineInput({ className, ...props }: React.ComponentProp
 export function QuietUnderlineTextarea({ className, ...props }: React.ComponentProps<typeof Textarea>) {
   return <Textarea rows={1} className={cn(
     quietUnderlineControlClassName,
-    'min-h-0 max-h-[calc(4lh+0.75rem+2px)] overflow-y-auto leading-5',
+    // Let the second pixel of the focus underline occupy padding instead of moving the next row.
+    'min-h-0 max-h-[calc(4lh+0.75rem+1px)] overflow-y-auto leading-5 focus-visible:pb-[calc(0.375rem-1px)]',
     className,
   )} {...props} />;
 }

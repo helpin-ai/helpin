@@ -1,6 +1,7 @@
 import { PrivacyNoticeSettings } from './chat-widget/PrivacyNoticeSettings';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SettingsSection } from './SettingsSection';
+import { QuietSelect } from '@/components/design-system/quiet-select';
 import { Select as AISelect, SelectTrigger as AISelectTrigger, SelectValue as AISelectValue, SelectContent as AISelectContent, SelectItem as AISelectItem } from '@/components/design-system/quiet-dropdown-select';
 import { SupportAIPreview } from "./SupportAIPreview";
 import { WidgetOriginSettings } from './chat-widget/WidgetOriginSettings';
@@ -1416,14 +1417,18 @@ function Dashboard() {
             <div className="border-t border-border px-6 py-6 space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email-capture-timing">Ask for email</Label>
-                <Select value={emailCaptureTiming} onValueChange={(value) => setEmailCaptureTiming(value as typeof emailCaptureTiming)}>
-                  <SelectTrigger id="email-capture-timing"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="after_ai_reply">After first AI reply</SelectItem>
-                    <SelectItem value="before_handoff">Before handoff to a teammate</SelectItem>
-                    <SelectItem value="never">Don’t ask</SelectItem>
-                  </SelectContent>
-                </Select>
+                <QuietSelect
+                  id="email-capture-timing"
+                  label="Ask for email"
+                  variant="underline"
+                  value={emailCaptureTiming}
+                  onChange={(value) => setEmailCaptureTiming(value as typeof emailCaptureTiming)}
+                  options={[
+                    { value: 'after_ai_reply', label: 'After first AI reply' },
+                    { value: 'before_handoff', label: 'Before handoff to a teammate' },
+                    { value: 'never', label: 'Don’t ask' },
+                  ]}
+                />
               </div>
               {emailCaptureTiming !== 'never' && (
                 <>

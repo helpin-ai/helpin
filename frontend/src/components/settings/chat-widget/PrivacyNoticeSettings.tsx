@@ -1,6 +1,5 @@
-import { Input } from '@/components/ui/input';
+import { QuietUnderlineInput, QuietUnderlineTextarea } from '@/components/design-system/quiet';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 
 interface PrivacyNoticeSettingsProps {
@@ -26,11 +25,11 @@ export function PrivacyNoticeSettings({ enabled, policyUrl, text, error, onEnabl
       {enabled && <>
         <div className="space-y-2">
           <Label htmlFor="privacy-policy-url">Privacy Policy URL</Label>
-          <Input id="privacy-policy-url" type="url" placeholder="https://example.com/privacy" value={policyUrl} onChange={event => onPolicyUrlChange(event.target.value)} aria-describedby={error ? 'privacy-notice-error' : undefined} />
+          <QuietUnderlineInput id="privacy-policy-url" type="url" placeholder="https://example.com/privacy" value={policyUrl} onChange={event => onPolicyUrlChange(event.target.value)} aria-describedby={error ? 'privacy-notice-error' : undefined} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="privacy-notice-text">Notice text</Label>
-          <Textarea id="privacy-notice-text" rows={2} maxLength={500} value={text} onChange={event => onTextChange(event.target.value)} />
+          <QuietUnderlineTextarea id="privacy-notice-text" maxLength={500} value={text} onChange={event => onTextChange(event.target.value)} />
           <p className="text-xs text-muted-foreground">The Privacy Policy link is added at the end.</p>
         </div>
       </>}
