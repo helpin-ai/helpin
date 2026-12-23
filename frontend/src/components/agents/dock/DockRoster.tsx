@@ -213,7 +213,7 @@ function SessionRow({ row, roster }: { row: DockSession; roster: DockRosterProps
           className="flex min-w-0 flex-1 items-center gap-[9px] py-[9px] text-start focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => kind === 'chat' ? roster.onSelectChat(id) : roster.onSelectRun(id)}
         >
-          <Icon className={cn('size-[15px] shrink-0', group === 'working' || group === 'done' ? 'text-[var(--session-color)]' : 'text-[#817e77] dark:text-[#a2aab9]')} />
+          <Icon className="size-[15px] shrink-0 text-quiet-text-tertiary" />
           {row.subtitle && <span className="sr-only">{row.subtitle}</span>}
           <span className={cn('min-w-0 flex-1 truncate text-[12.5px] leading-5 text-[#1c1b19] dark:text-[#eceff4]', selected || group === 'done' ? 'font-semibold' : 'font-medium')}>
             {kind === 'chat' ? <AnimatedDockChatTitle title={title} /> : title}

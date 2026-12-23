@@ -479,11 +479,11 @@
 }
 
 .agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-700); }
-.agent-dock-roster [data-session-group="working"] { --session-color: var(--color-blue-700); }
+.agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-700) 60%, var(--color-slate-500)); }
 .agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-700); }
 .agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-600); }
 .dark .agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-400); }
-.dark .agent-dock-roster [data-session-group="working"] { --session-color: var(--color-blue-400); }
+.dark .agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-300) 60%, var(--color-slate-400)); }
 .dark .agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-400); }
 .dark .agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-400); }
 .agent-dock-show-sessions { display: none; }
