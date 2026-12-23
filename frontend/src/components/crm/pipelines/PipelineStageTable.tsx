@@ -56,7 +56,9 @@ const PROBABILITY_HELP =
 const POSITION_HELP =
   "Drag a handle or choose a position to reorder stages within their outcome. Won and lost outcomes stay at the end.";
 
-const stageColumns = "@min-[40rem]:grid-cols-[72px_minmax(0,1fr)_96px_120px_60px_32px]";
+// Share extra width across the data columns while keeping the menu compact.
+const stageColumns =
+  "@min-[40rem]:grid-cols-[minmax(4.5rem,1.1fr)_minmax(10.5rem,3.2fr)_minmax(5.5rem,1.85fr)_minmax(7.5rem,2fr)_minmax(3rem,1.25fr)_2rem] @min-[40rem]:gap-x-[clamp(0.75rem,1.6cqi,1.25rem)]";
 
 type Props = {
   stages: CRMPipelineStage[];
@@ -113,7 +115,7 @@ export function PipelineStageTable(props: Props) {
         <span>Stage</span>
         <span>Outcome</span>
         <StageHelp label="Win probability" description={PROBABILITY_HELP} />
-        <span className="text-right">Deals</span>
+        <span className="text-center">Deals</span>
         <span className="sr-only">Actions</span>
       </div>
       {STAGE_TYPES.map((type) => {
@@ -230,7 +232,7 @@ function StageRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "relative grid grid-cols-[64px_minmax(0,1fr)_32px] items-center gap-x-2 gap-y-1 border-b border-quiet-divider-light bg-quiet-surface px-3 py-2.5 hover:bg-quiet-row-hover @min-[40rem]:gap-x-3 @min-[40rem]:px-4",
+        "relative grid grid-cols-[64px_minmax(0,1fr)_32px] items-center gap-x-2 gap-y-1 border-b border-quiet-divider-light bg-quiet-surface px-3 py-2.5 hover:bg-quiet-row-hover @min-[40rem]:px-4",
         stageColumns,
         !editable && "grid-cols-[24px_minmax(0,1fr)]",
         isDragging && "z-10 bg-quiet-hover outline outline-quiet-field",
@@ -337,7 +339,7 @@ function StageRow({
             </span>
           )}
         </div>
-        <span className="text-right tabular-nums @min-[40rem]:text-sm">
+        <span className="text-right tabular-nums @min-[40rem]:text-center @min-[40rem]:text-sm">
           {stage.deal_count ?? 0}
           <span className="@min-[40rem]:hidden">{stage.deal_count === 1 ? " deal" : " deals"}</span>
         </span>

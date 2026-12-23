@@ -16,6 +16,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { BotIcon, GitBranchIcon, Cancel01Icon, CheckmarkCircle02Icon, Loading01Icon, ZapIcon, PlusSignIcon, Delete01Icon, Tick01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
+// State, type, automation, branch and actions share the same tracks, including during creation.
+const workflowColumns = 'gap-3 px-3 @min-[40rem]/workflow:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_4rem] @min-[59rem]/workflow:grid-cols-[minmax(9rem,1fr)_minmax(8.5rem,0.8fr)_minmax(20.5rem,1.95fr)_minmax(11rem,1fr)_4rem] @min-[59rem]/workflow:gap-x-4';
+const workflowActions = 'flex items-center justify-end gap-1 @min-[40rem]/workflow:col-start-3 @min-[40rem]/workflow:row-start-1 @min-[59rem]/workflow:col-start-5';
+const automationControl = 'grid min-w-0 items-center gap-2 text-xs text-muted-foreground @min-[20rem]/automation:grid-cols-[10rem_minmax(0,1fr)]';
+
 const STATE_TYPE_ORDER: StateType[] = ['backlog', 'unstarted', 'started', 'done'];
 const STATE_TYPE_LABEL: Record<StateType, string> = {
   backlog: 'Backlog',
@@ -407,8 +412,8 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
   if (canManageStates) {
     return (
       <section className="space-y-3">
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <div className="hidden border-b border-border bg-muted/30 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:grid lg:grid-cols-[minmax(145px,0.85fr)_150px_minmax(340px,2fr)_minmax(220px,1.15fr)_40px] lg:gap-3">
+        <div className="@container/workflow overflow-hidden rounded-lg border border-border bg-card">
+          <div className={cn(workflowColumns, 'hidden border-b border-border bg-muted/30 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground @min-[59rem]/workflow:grid')}>
             <div>State</div>
             <div>Type</div>
             <div>Automation</div>
@@ -439,12 +444,13 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                 <div key={state.id} className="group/state-row">
                   <div
                     className={cn(
-                      'grid gap-3 px-3 py-3 transition-colors lg:grid-cols-[minmax(145px,0.85fr)_150px_minmax(340px,2fr)_minmax(220px,1.15fr)_40px] lg:items-start',
+                      workflowColumns,
+                      'grid items-start py-3 transition-colors',
                       isSaving && 'opacity-70',
                     )}
                   >
                     <div className="min-w-0">
-                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:hidden">State</div>
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground @min-[59rem]/workflow:hidden">State</div>
                       <div className="flex min-w-0 items-center gap-2">
                         <Popover>
                           <PopoverTrigger asChild>
@@ -478,7 +484,7 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                         ) : (
                           <button
                             type="button"
-                            className="min-w-0 truncate text-left text-sm font-medium disabled:pointer-events-none"
+                            className="min-w-0 wrap-anywhere text-left text-sm font-medium disabled:pointer-events-none"
                             disabled={!editable}
                             onClick={() => startRename(state)}
                           >
@@ -488,14 +494,14 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                       </div>
                     </div>
 
-                    <div>
-                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Type</div>
+                    <div className="min-w-0">
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground @min-[59rem]/workflow:hidden">Type</div>
                       <Select
                         value={state.state_type}
                         onValueChange={(value) => void handleStateTypeChange(state, value as StateType)}
                         disabled={!editable || isSaving}
                       >
-                        <SelectTrigger className="h-8 text-xs">
+                        <SelectTrigger className="h-8 w-full text-xs">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -514,17 +520,17 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                       </Select>
                     </div>
 
-                    <div className="min-w-0 space-y-2">
-                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Automation</div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="w-28 text-xs font-medium text-muted-foreground">On task entry, start</span>
+                    <div className="@container/automation min-w-0 space-y-2">
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground @min-[59rem]/workflow:hidden">Automation</div>
+                      <div className={automationControl}>
+                        <span className="font-medium">On task entry, start</span>
                         {editable ? (
                           <Select
                             value={selectedAgentId || '__none__'}
                             onValueChange={(v) => void handleAgentChange(state.id, state.name, v === '__none__' ? '' : v)}
                             disabled={isSaving}
                           >
-                            <SelectTrigger className="h-8 min-w-44 max-w-full text-xs">
+                            <SelectTrigger className="h-8 w-full min-w-0 text-xs text-foreground">
                               <SelectValue placeholder="No agent" />
                             </SelectTrigger>
                             <SelectContent>
@@ -543,15 +549,15 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="w-40 font-medium">On run completion, move to</span>
+                      <div className={automationControl}>
+                        <span className="font-medium">On run completion, move to</span>
                         {editable ? (
                           <Select
                             value={selectedTargetStateId || '__none__'}
                             onValueChange={(value) => void handleMoveOnCompletionChange(state.id, state.name, value === '__none__' ? null : value)}
                             disabled={!selectedAgentId || isSaving || destinationOptions.length === 0}
                           >
-                            <SelectTrigger className="h-8 min-w-36 max-w-full text-xs text-foreground">
+                            <SelectTrigger className="h-8 w-full min-w-0 text-xs text-foreground">
                               <SelectValue placeholder="State" />
                             </SelectTrigger>
                             <SelectContent>
@@ -566,13 +572,13 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                             </SelectContent>
                           </Select>
                         ) : (
-                          <span className="font-medium text-foreground">{hasAdvance ? targetState?.name ?? defaultTargetState?.name ?? 'State' : 'State'}</span>
+                          <span className="wrap-anywhere font-medium text-foreground">{hasAdvance ? targetState?.name ?? defaultTargetState?.name ?? 'State' : 'State'}</span>
                         )}
                       </div>
                     </div>
 
                     <div className="min-w-0">
-                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:hidden">Branch</div>
+                      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground @min-[59rem]/workflow:hidden">Branch</div>
                       <div className="space-y-1">
                         <p className="text-xs font-medium text-muted-foreground">On task entry, merge into</p>
                         <MergeBranchInput
@@ -583,7 +589,7 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-1">
+                    <div className={workflowActions}>
                       {isSaving ? <Loading01Icon className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
                       {editable && (
                         <>
@@ -839,7 +845,7 @@ function AddStateRow({
   onSave: () => void;
 }) {
   return (
-    <div className="grid gap-3 border-t border-border bg-muted/20 px-3 py-3 lg:grid-cols-[minmax(170px,1fr)_122px_minmax(360px,2.4fr)_64px] lg:items-center">
+    <div className={cn(workflowColumns, 'grid items-center border-t border-border bg-muted/20 py-3')}>
       <div className="flex min-w-0 items-center gap-2">
         <Popover>
           <PopoverTrigger asChild>
@@ -869,7 +875,7 @@ function AddStateRow({
       </div>
 
       <Select value={stateType} onValueChange={(value) => onStateTypeChange(value as StateType)} disabled={saving}>
-        <SelectTrigger className="h-8 text-xs">
+        <SelectTrigger className="h-8 w-full text-xs">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -884,9 +890,8 @@ function AddStateRow({
         </SelectContent>
       </Select>
 
-      <div className="hidden text-xs text-muted-foreground lg:block">Configure automation after save</div>
-      <div className="flex items-center justify-end gap-1">
-        {saving ? <Loading01Icon className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
+      <div className="hidden text-xs text-muted-foreground @min-[59rem]/workflow:col-span-2 @min-[59rem]/workflow:block">Configure automation after save</div>
+      <div className={workflowActions}>
         <button
           type="button"
           className="flex h-7 w-7 items-center justify-center rounded-md text-primary hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
@@ -894,7 +899,7 @@ function AddStateRow({
           disabled={saving || !name.trim()}
           aria-label="Save state"
         >
-          <Tick01Icon className="h-3.5 w-3.5" />
+          {saving ? <Loading01Icon className="size-3.5 animate-spin" /> : <Tick01Icon className="size-3.5" />}
         </button>
         <button
           type="button"

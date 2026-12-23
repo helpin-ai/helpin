@@ -488,8 +488,12 @@ function InboxMemberAvatar({ member, className }: { member: SupportMailboxMember
   );
 }
 
+// Match the header, shared inbox and sortable rows, leaving room for addresses and the sticky menu.
+const inboxColumns = '@min-[768px]:grid-cols-[minmax(156px,1fr)_100px_120px_repeat(2,minmax(180px,1.15fr))_86px_132px_56px]';
+const inboxRow = cn('grid items-center gap-3 border-b px-4 py-3 last:border-b-0 @min-[768px]:gap-x-4', inboxColumns);
+
 function InboxTableCell({ label, children }: { label: string; children: ReactNode }) {
-  return <div className={cn("flex min-w-0 items-center justify-between gap-3 @min-[768px]:block", label === "Actions" && "@min-[768px]:sticky @min-[768px]:right-0 @min-[768px]:z-10 @min-[768px]:-mr-6 @min-[768px]:border-l @min-[768px]:bg-card @min-[768px]:px-2")}>
+  return <div className={cn("flex min-w-0 items-center justify-between gap-3 @min-[768px]:block", label === "Actions" && "@min-[768px]:sticky @min-[768px]:right-0 @min-[768px]:z-10 @min-[768px]:-mr-4 @min-[768px]:border-l @min-[768px]:bg-card @min-[768px]:px-2")}>
     <span className="shrink-0 text-xs text-muted-foreground @min-[768px]:hidden">{label}</span>
     <div className="min-w-0">{children}</div>
   </div>;
@@ -509,7 +513,7 @@ function SharedInboxRoutingRow({
   workspaceId: string;
 }) {
   return (
-    <div className="grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px]">
+    <div className={inboxRow}>
       <div className="flex min-w-0 items-center gap-3">
         <span className="h-5 w-5 shrink-0" />
         <div className="min-w-0">
@@ -564,7 +568,7 @@ function SortableInboxRoutingRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        'grid items-center gap-3 border-b px-6 py-3 last:border-b-0 @min-[768px]:grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px]',
+        inboxRow,
         !mailbox.active && 'bg-muted/20 opacity-60',
         isDragging && 'opacity-50',
       )}
@@ -899,16 +903,16 @@ export function ConversationRoutingTab({
             )}
           />
 
-          <div className="overflow-x-auto"><div className="@min-[768px]:min-w-[1180px]">
-          <div className="hidden grid-cols-[minmax(160px,1fr)_112px_110px_minmax(148px,1fr)_minmax(184px,1.15fr)_105px_144px_60px] justify-items-center gap-3 border-b bg-muted/25 px-6 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid">
-            <ColumnHeaderTooltip label="Inbox" className="justify-self-start" tooltip="Inbox shown in the support queue." />
+          <div className="overflow-x-auto"><div className="@min-[768px]:min-w-[1154px]">
+          <div className={cn("hidden items-center justify-items-start gap-4 border-b bg-muted/25 px-4 py-2 text-xs font-medium text-muted-foreground @min-[768px]:grid", inboxColumns)}>
+            <ColumnHeaderTooltip label="Inbox" className="ml-8" tooltip="Inbox shown in the support queue." />
             <ColumnHeaderTooltip label="Members" tooltip="People who can access this inbox." />
             <ColumnHeaderTooltip label="Email forwarding" tooltip="Shows whether email forwarding is set up to receive emails in this inbox." />
             <ColumnHeaderTooltip label="Sender address" tooltip="Email address used when this inbox sends replies." />
             <ColumnHeaderTooltip label="Inbox aliases" tooltip="Other addresses for this inbox that Helpin excludes from customer replies." />
             <ColumnHeaderTooltip label="AI replies" tooltip="Effective automatic reply mode for this inbox, separate from routing." />
             <ColumnHeaderTooltip label="Routing" tooltip="Rules are checked first; AI routing runs when no rule matches." />
-            <span className="sticky right-0 z-10 -mr-6 place-self-stretch border-l bg-card px-2 text-center">Actions</span>
+            <span className="sticky right-0 z-10 -mr-4 place-self-stretch border-l bg-card px-2 text-center">Actions</span>
           </div>
 
           {mailboxes.length === 0 ? (

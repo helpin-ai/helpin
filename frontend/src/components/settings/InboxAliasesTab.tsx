@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog';
 import type { SupportInboxAlias } from '@/lib/pmTypes';
 import { SettingsGroup } from './SettingsSection';
+import { SettingsEmailAddress } from './SettingsFields';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -101,31 +102,31 @@ export function InboxAliasesTab({
               No aliases added.
             </p>
           ) : (
-            <Table aria-label="Inbox aliases" className="table-fixed">
+            <Table aria-label="Inbox aliases" scrollColumns={[176, 135, 76]} fixedActionColumn>
               <TableHeader>
                 <TableRow className="border-y border-quiet-divider-strong hover:bg-transparent">
-                  <TableHead className="w-1/2 pl-6">Aliases</TableHead>
+                  <TableHead>Aliases</TableHead>
                   <TableHead>Inbox</TableHead>
-                  <TableHead className="w-20 pr-6 text-right">Actions</TableHead>
+                  <TableHead className="text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visible.map((alias) => (
                   <TableRow key={alias.id} className="border-quiet-divider-light hover:bg-quiet-row-hover">
-                    <TableCell className="py-4 pl-6">
+                    <TableCell>
                       <button
                         type="button"
                         className="block max-w-full truncate text-left font-medium hover:underline focus-visible:underline"
                         title={alias.email}
                         onClick={() => openForm(alias)}
                       >
-                        {alias.email}
+                        <SettingsEmailAddress email={alias.email} />
                       </button>
                     </TableCell>
                     <TableCell className="whitespace-normal break-words text-[12.5px]">
                       {name(alias.mailbox_id)}
                     </TableCell>
-                    <TableCell className="pr-6 text-right">
+                    <TableCell className="text-center">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <QuietIconAction

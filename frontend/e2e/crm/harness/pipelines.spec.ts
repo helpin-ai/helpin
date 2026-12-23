@@ -188,6 +188,29 @@ test("narrow pipeline summaries open from their title, wrap long stage names and
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("the stage grid shares extra room across columns and keeps the menu aligned", async ({ page }) => {
+  await installMocks(page);
+  await page.goto(url);
+  await page.locator("#pipeline-toggle-sales").click();
+  const stage = page.getByRole("textbox", { name: "Stage name: Lead found", exact: true });
+  const outcome = page.getByRole("button", { name: "About open outcomes", exact: true }).first();
+  const probability = page.getByRole("button", { name: "About win probability for lead found", exact: true });
+  const menu = page.getByRole("button", { name: "Actions for stage Lead found", exact: true });
+  for (const width of [1440, 900, 720]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [name, type, win, actions, heading] = await Promise.all(
+      [stage, outcome, probability, menu, page.getByText("Outcome", { exact: true })].map(item => item.boundingBox()),
+    );
+    if (!name || !type || !win || !actions || !heading) throw new Error("Missing stage column");
+    const available = actions.x - name.x;
+    expect(type.x - name.x).toBeLessThan(available * 0.5);
+    expect(win.x - type.x).toBeGreaterThan(available * 0.18);
+    expect(type.x - name.x - name.width).toBeGreaterThanOrEqual(11);
+    expect(Math.abs(heading.x - type.x)).toBeLessThan(1);
+    expect(actions.width).toBe(32);
+  }
+});
+
 test("inline stage fields save on blur or Enter and cancel with Escape", async ({
   page,
 }) => {
