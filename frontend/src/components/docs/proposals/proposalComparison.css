@@ -1,0 +1,304 @@
+.proposal-rich {
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  & :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1em 0 0.45em;
+    font-weight: 650;
+    line-height: 1.3;
+    font-size: 1.15em;
+  }
+  & h1 {
+    font-size: 1.8em;
+  }
+  & h2 {
+    font-size: 1.4em;
+  }
+  & p {
+    margin: 0.45em 0;
+    white-space: pre-wrap;
+  }
+  & ul,
+  & ol {
+    padding-inline-start: 1.6em;
+    list-style: disc;
+  }
+  & ol {
+    list-style: decimal;
+  }
+  & pre,
+  & code {
+    background: var(--muted);
+    border-radius: 4px;
+    padding: 0.18em 0.34em;
+    font-size: 0.88em;
+    white-space: pre-wrap;
+  }
+  & pre {
+    padding: 1em;
+  }
+  & blockquote {
+    border-inline-start: 3px solid var(--border);
+    padding-inline-start: 1em;
+  }
+  & table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  & td,
+  & th {
+    border: 1px solid var(--border);
+    text-align: start;
+    padding: 0.48em 0.9em;
+    vertical-align: top;
+    min-width: 6em;
+    max-width: 36em;
+  }
+  & th {
+    background: var(--muted);
+    font-weight: 600;
+  }
+  & td > p:only-of-type,
+  & th > p:only-of-type {
+    margin: 0;
+  }
+  & ins,
+  & [data-kind='added'] {
+    background: rgba(16, 185, 129, 0.14);
+  }
+  & del,
+  & [data-kind='removed'] {
+    background: rgba(244, 63, 94, 0.12);
+  }
+  & ins {
+    color: #00674f;
+  }
+  & del {
+    color: #9f1239;
+  }
+  & ins,
+  & del {
+    padding: 0.1em 0.12em;
+    border-radius: 3px;
+    text-decoration-thickness: 1.5px;
+  }
+  & [data-kind='removed'] td {
+    text-decoration: line-through;
+  }
+  & td[data-edit] {
+    box-shadow: inset 2px 0 #3b82f6;
+  }
+  & [data-edit]:focus {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+}
+
+.dark .proposal-rich ins {
+  color: #6ee7b7;
+}
+.dark .proposal-rich del {
+  color: #fda4af;
+}
+
+.proposal-rich div[data-kind='added'] {
+  border-color: #059669;
+}
+.proposal-rich div[data-kind='removed'] {
+  border-color: #f43f5e;
+}
+
+.proposal-rich .proposal-actions {
+  float: right;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  margin: -2px 0 0 8px;
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.proposal-actions svg,
+.proposal-actions svg path {
+  stroke-width: 3;
+}
+.proposal-unit {
+  display: flow-root;
+  min-height: 30px;
+}
+.proposal-rich tr[data-kind='removed'] td:last-child:has(.proposal-actions) {
+  text-decoration: none;
+}
+.proposal-rich tr[data-kind='removed'] td:last-child p {
+  text-decoration: line-through;
+}
+@media (hover: hover) and (pointer: fine) {
+  .proposal-actions {
+    opacity: 0;
+  }
+  .proposal-unit:is(:hover, :focus-within) > .proposal-actions,
+  .proposal-rich tr:is(:hover, :focus-within) > :last-child > .proposal-actions {
+    opacity: 1;
+  }
+}
+
+/* Keep review metadata out of the article's selectable text. */
+.proposal-rich .review-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 20px;
+  width: 20px;
+  border-radius: 5px;
+  user-select: none;
+  vertical-align: middle;
+  float: left;
+  margin-inline-end: 8px;
+}
+.proposal-rich .review-marker[data-label] {
+  float: none;
+  width: auto;
+  padding-inline: 6px;
+  font: 650 11px/1 var(--font-sans);
+  letter-spacing: 0.02em;
+}
+.proposal-rich .review-marker[data-label]::after {
+  content: attr(data-label);
+}
+.proposal-rich .review-add {
+  background: #bbf7d0;
+  color: #14532d;
+}
+.proposal-rich .review-remove {
+  background: #fecdd3;
+  color: #881337;
+}
+.proposal-rich .review-edit {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.dark .proposal-rich .review-add {
+  background: #14532d;
+  color: #bbf7d0;
+}
+.dark .proposal-rich .review-remove {
+  background: #881337;
+  color: #fecdd3;
+}
+.dark .proposal-rich .review-edit {
+  background: #1e3a8a;
+  color: #bfdbfe;
+}
+
+/* Reserve the marker gutter on every row so keys stay aligned. */
+.proposal-rich table:has(.review-marker) tr > :first-child {
+  padding-inline-start: 2.8rem;
+  min-width: 7em;
+}
+.proposal-rich tr > :first-child > .review-marker {
+  margin-inline-start: -2rem;
+}
+@media (pointer: coarse) {
+  .proposal-rich .proposal-actions button {
+    width: 34px;
+    height: 34px;
+  }
+  .proposal-rich .proposal-actions {
+    gap: 6px;
+  }
+}
+
+.proposal-unit > .proposal-actions {
+  margin: 5px 6px 0 8px;
+}
+
+.proposal-grid[data-fits] {
+  overflow: visible;
+}
+.proposal-grid[data-fits] > table > thead {
+  position: sticky;
+  top: var(--review-toolbar-height, 0px);
+  z-index: 2;
+  box-shadow: 0 1px var(--border);
+  background: var(--background);
+}
+.proposal-grid[data-fits] tr[data-review-change] {
+  scroll-margin-top: calc(var(--review-toolbar-height, 0px) + 2.5rem);
+}
+
+/* The comparison and card share one scroll surface on desktop. On narrow
+   screens only the article scrolls above the inset review controls. */
+.review-scroll {
+  height: 100%;
+  overflow: clip;
+}
+.review-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin-inline: auto;
+}
+.review-body > section {
+  overflow: auto;
+  padding-inline: 1rem;
+}
+.review-card {
+  margin: 0.5rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
+  max-height: 44%;
+}
+/* In a narrow review the action row sits directly above the floating Ask Agent dock. */
+@container (width < 710px) {
+  body:has([data-helpin-dock]) .review-card {
+    margin-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}
+/* Keep the section list usable in a short landscape pane. */
+@container (510px <= width < 710px) and (height < 460px) {
+  .review-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .review-card > footer {
+    grid-area: 1 / 2 / 3;
+    align-content: center;
+    border-top: 0;
+    border-inline-start: 1px solid var(--border);
+  }
+}
+@container ((width < 510px) and (height < 460px)) or (height < 225px) {
+  .review-card {
+    overflow-y: auto;
+  }
+  .review-card > div {
+    flex-shrink: 0;
+  }
+}
+@container (min-width: 710px) {
+  .review-scroll {
+    overflow: auto;
+  }
+  .review-body {
+    --review-gap: clamp(16px, 2.5cqw, 32px);
+    height: auto;
+    min-height: 100%;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--review-gap);
+    padding-inline: var(--review-gap);
+  }
+  .review-body > section {
+    overflow: visible;
+    padding-inline: 0;
+  }
+  .review-card {
+    position: sticky;
+    top: 1rem;
+    margin: 1rem 0;
+    width: clamp(266px, 30cqw, 312px);
+    max-height: calc(100cqh - 2rem);
+  }
+}

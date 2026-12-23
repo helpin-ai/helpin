@@ -8,12 +8,13 @@ export interface ProposalBlockNode {
   type?: string
   attrs?: Record<string, unknown>
   content?: ProposalBlockNode[]
+  marks?: {type:string;attrs?:Record<string,unknown>}[]
   text?: string
 }
 
 /**
  * Block-scoped proposals (replace, insert after, delete) target one block and
- * are reviewed inline at that block. Only document proposals use the full page.
+ * have an inline shortcut to the same review as document proposals.
  */
 export function isBlockScopedProposal(scope: string): boolean {
   return scope === 'block' || scope === 'insert_after' || scope === 'delete_block'

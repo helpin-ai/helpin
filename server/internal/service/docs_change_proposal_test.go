@@ -12,6 +12,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
@@ -104,7 +105,7 @@ func setupDocsChangeProposalServiceTestDB(t *testing.T) *gorm.DB {
 			revision INTEGER NOT NULL DEFAULT 0,
 			summary TEXT NOT NULL,
 			content_markdown TEXT NOT NULL,
-			base_markdown TEXT NOT NULL DEFAULT '',
+			base_content BLOB, base_markdown TEXT NOT NULL DEFAULT '',
 			content BLOB NOT NULL,
 			sources BLOB NOT NULL DEFAULT '[]',
 			created_by TEXT NOT NULL,
@@ -365,7 +366,7 @@ func setupBlockProposalApplyTest(t *testing.T) (*DocsChangeProposalService, *rep
 		revision INTEGER NOT NULL DEFAULT 0,
 		summary TEXT NOT NULL,
 		content_markdown TEXT NOT NULL,
-		base_markdown TEXT NOT NULL DEFAULT '',
+		base_content BLOB, base_markdown TEXT NOT NULL DEFAULT '',
 		content BLOB NOT NULL,
 		sources BLOB NOT NULL DEFAULT '[]',
 		created_by TEXT NOT NULL,
@@ -972,4 +973,122 @@ func TestPublishDocumentChangeProposalCommandBlockScopes(t *testing.T) {
 func proposalCommandInput(scope, blockID string, revision int, content string) string {
 	return fmt.Sprintf(`{"scope":%q,"document_id":"doc-1","block_id":%q,"revision":%d,"content":%q,"summary":"Change"}`,
 		scope, blockID, revision, content)
+}
+
+func TestDocsProposalStaleDocComparison(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := setupBlockProposalApplyTest(t)
+	p, err := svc.Create(ctx, "ws-1", model.CreateDocsChangeProposalRequest{Scope: "document", DocumentID: "doc-1", Summary: "Change", ContentMarkdown: "Earlier proposal", Content: tiptap.MarkdownToJSON("Earlier proposal"), CreatedBy: "agent-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.contentSvc.Save(ctx, "doc-1", tiptap.MarkdownToJSON("Later human revision"), "user-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.BaseChanged(ctx, p) {
+		t.Fatal("expected changed base")
+	}
+	_, _, err = svc.Apply(ctx, "ws-1", "doc-1", p.ID, "user-1")
+	if !errors.Is(err, ErrDocsContentConflict) {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	r, err := svc.contentSvc.Get(ctx, "doc-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(r.ContentText) != "Later human revision" {
+		t.Fatal(r.ContentText)
+	}
+}
+
+func TestDocsProposalStatusFailure(t *testing.T) {
+	for _, scope := range []string{"block", "document"} {
+		t.Run(scope, func(t *testing.T) {
+			ctx := context.Background()
+			svc, pr, br, bl := setupBlockProposalApplyTest(t)
+			md := "Replacement text"
+			req := model.CreateDocsChangeProposalRequest{Scope: scope, DocumentID: "doc-1", Summary: "Change", ContentMarkdown: md, Content: tiptap.MarkdownToJSON(md), CreatedBy: "agent-1"}
+			if scope == "block" {
+				req.BlockID = &bl[0].ID
+				req.Revision = bl[0].Revision
+				raw, err := commandProposalBlockContentFromMarkdown(bl[0].Content, md)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Content = raw
+			}
+			p, err := svc.Create(ctx, "ws-1", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.BaseContent) == 0 {
+				t.Fatal("missing original structured content")
+			}
+			failNextProposalStatusUpdate(t, br.GetDB())
+			_, _, applyErr := svc.Apply(ctx, "ws-1", "doc-1", p.ID, "user-1")
+			r, err := svc.contentSvc.Get(ctx, "doc-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err = pr.GetByID(ctx, "ws-1", p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if applyErr == nil || p.Status != "pending" || strings.Contains(r.ContentText, md) {
+				t.Fatalf("scope %s, error %v, text %q, status %s", scope, applyErr, r.ContentText, p.Status)
+			}
+		})
+	}
+}
+
+func TestDocsChangeProposalFlowAttribution(t *testing.T) {
+	db := setupDocsChangeProposalServiceTestDB(t)
+	for _, statement := range []string{
+		`CREATE TABLE automation_rules (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT)`,
+		`CREATE TABLE agent_trigger_executions (workspace_id TEXT, run_id TEXT, reference_type TEXT, reference_id TEXT)`,
+		`INSERT INTO docs_documents (id,workspace_id,space_id,title,status,visibility,created_by) VALUES ('doc','ws','space','Shortcuts','published','workspace_wide','user')`,
+		`INSERT INTO docs_change_proposals (id,workspace_id,document_id,agent_run_id,scope,summary,content_markdown,content,sources,created_by)
+		VALUES ('p','ws','doc','run','block','Edit','Edit',CAST('{}' AS BLOB),CAST('[]' AS BLOB),'agent'),
+		('q','ws','doc','other','block','Edit','Edit',CAST('{}' AS BLOB),CAST('[]' AS BLOB),'agent')`,
+		`INSERT INTO automation_rules VALUES ('flow','ws','Maintain docs'),('foreign','elsewhere','Private')`,
+		`INSERT INTO agent_trigger_executions VALUES ('ws','run','automation_rule','flow'),
+			('elsewhere','other','automation_rule','flow'), ('ws','other','automation_rule','foreign'),
+			('ws','other','agent','flow')`,
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewDocsChangeProposalService(repository.NewDocsChangeProposalRepository(db), repository.NewDocsDocumentRepository(db), nil, nil, nil, nil)
+	authz := authorization.NewAuthzService(db, nil, nil)
+	svc.SetFlowAccess(authz)
+	for _, tc := range []struct {
+		role, workspace string
+		visible         bool
+	}{
+		{model.RoleOwner, "ws", true}, {model.RoleMember, "ws", false}, {model.RoleAdmin, "elsewhere", false},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			ctx := authorization.WithActor(context.Background(), &authorization.Actor{WorkspaceID: tc.workspace, Role: tc.role})
+			proposals, err := svc.ListPending(ctx, "ws", "doc")
+			if err != nil || len(proposals) != 2 {
+				t.Fatalf("list: %v, got %d", err, len(proposals))
+			}
+			for _, p := range proposals {
+				detail, err := svc.Get(ctx, "ws", "doc", p.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, flow := range []*model.DocsProposalFlow{p.Flow, detail.Flow} {
+					if tc.visible && p.ID == "p" {
+						if flow == nil || flow.ID != "flow" || flow.Name != "Maintain docs" {
+							t.Fatalf("missing flow: %+v", flow)
+						}
+					} else if flow != nil {
+						t.Fatalf("unrelated or inaccessible flow: %+v", flow)
+					}
+				}
+			}
+		})
+	}
 }

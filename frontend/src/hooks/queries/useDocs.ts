@@ -21,6 +21,8 @@ import type {
   UpsertDocsHelpcenterArticleTranslationRequest,
   DocsArticleFeedbackRequest,
   DocsDocument,
+  DocsProposalDecision,
+  DocsChangeProposal,
   ReorderDocsSpacesRequest,
   ReorderDocsCollectionsRequest,
   ReorderDocsDocumentsRequest,
@@ -529,6 +531,40 @@ export function useDocsChangeProposal(wsId: string, docId: string, proposalId?: 
     queryKey: queryKeys.docs.changeProposal(wsId, docId, proposalId ?? ''),
     queryFn: async () => unwrap(await docsService.getChangeProposal(wsId, docId, proposalId!)),
     enabled: !!wsId && !!docId && !!proposalId,
+  })
+}
+
+export function useResolveDocsChangeProposals(wsId: string, docId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ ids, action }: { ids: string[]; action: 'accept' | 'reject' }) =>
+      unwrap(await docsService.resolveChangeProposals(wsId, docId, ids, action)),
+    onSuccess: async ({ proposals, content }) => {
+      if (content) qc.setQueryData(queryKeys.docs.content(wsId, docId), content)
+      const resolved = new Set(proposals.map(p => p.id))
+      for (const p of proposals) qc.setQueryData(queryKeys.docs.changeProposal(wsId, docId, p.id), p)
+      qc.setQueryData<DocsChangeProposal[]>(queryKeys.docs.changeProposals(wsId, docId), old =>
+        old?.filter(p => !resolved.has(p.id)))
+      await qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
+    },
+    onError: () => qc.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) }),
+  })
+}
+
+export function useDecideDocsChangeProposal(wsId: string, docId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ proposalId, decision }: { proposalId: string; decision: DocsProposalDecision }) =>
+      unwrap(await docsService.decideChangeProposal(wsId, docId, proposalId, decision)),
+    onSuccess: async ({ content, proposal, remaining }) => {
+      if (content) qc.setQueryData(queryKeys.docs.content(wsId, docId), content)
+      qc.setQueryData(queryKeys.docs.changeProposal(wsId, docId, proposal.id), proposal)
+      for (const next of remaining) qc.setQueryData(queryKeys.docs.changeProposal(wsId, docId, next.id), next)
+      qc.setQueryData<DocsChangeProposal[]>(queryKeys.docs.changeProposals(wsId, docId), (old) =>
+        [...remaining, ...(old ?? []).filter(p => p.id !== proposal.id && !remaining.some(q => q.id === p.id))])
+      await qc.invalidateQueries({ queryKey: queryKeys.docs.documents(wsId) })
+    },
+    onError: () => qc.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) }),
   })
 }
 

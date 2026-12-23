@@ -132,6 +132,7 @@ func TestDocsRoutesHideOtherWorkspaceObjects(t *testing.T) {
 		{http.MethodGet, "/api/docs/documents/" + docsDocB, "", http.StatusNotFound},
 		{http.MethodPatch, "/api/docs/documents/" + docsDocB, `{"title":"pwned"}`, http.StatusNotFound},
 		{http.MethodGet, "/api/docs/documents/" + docsDocB + "/comments", "", http.StatusNotFound},
+		{http.MethodPost, "/api/docs/documents/" + docsDocB + "/change-proposals/resolve", `{"action":"accept","proposal_ids":["a","b"]}`, http.StatusNotFound},
 		{http.MethodPost, "/api/docs/documents/" + docsDocB + "/toggle-share", `{"is_publicly_shared":false}`, http.StatusNotFound},
 		{http.MethodGet, "/api/docs/spaces/" + docsSpaceB, "", http.StatusNotFound},
 		{http.MethodPatch, "/api/docs/spaces/" + docsSpaceB, `{"name":"pwned"}`, http.StatusNotFound},
