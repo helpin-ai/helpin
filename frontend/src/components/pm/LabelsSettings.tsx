@@ -3,6 +3,7 @@ import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon, Delete01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
+import { QuietPrimaryAction } from '@/components/design-system/quiet';
 import { FormActions } from '@/components/design-system/form-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -294,19 +295,16 @@ export function LabelsSettings({ workspaceId, initialTeamId, editable = true }: 
   return (
     <div className="space-y-4">
       {editable && (
-        <div className="flex items-center">
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
+        <div className="flex justify-end">
+          <QuietPrimaryAction
             onClick={() => {
               setLabelDialogOpen(true);
               setEditingId(null);
             }}
           >
-            <PlusSignIcon className="h-3.5 w-3.5" />
+            <PlusSignIcon className="size-4" />
             Add label
-          </Button>
+          </QuietPrimaryAction>
         </div>
       )}
 

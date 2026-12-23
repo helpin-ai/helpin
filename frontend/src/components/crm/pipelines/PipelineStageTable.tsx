@@ -1,5 +1,5 @@
 import { defaultStageColor } from '@/lib/crmStageColors';
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   closestCenter,
   DndContext,
@@ -20,7 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   QuietTextAction,
   QuietUnderlineInput,
-  QuietIconAction as Button,
+  QuietUnderlineTextarea,
 } from "@/components/design-system/quiet";
 import {
   Select,
@@ -35,12 +35,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { StageTypeIcon } from "@/lib/crmConstants";
-import {
-  Delete01Icon,
-  DragDropVerticalIcon,
-  PencilEdit01Icon,
-  PlusSignIcon,
-} from "@/lib/icons";
+import { DragDropVerticalIcon, PlusSignIcon } from "@/lib/icons";
+import { PipelineActions } from "./PipelineActions";
 import { cn } from "@/lib/utils";
 import type { CRMPipelineStage, PipelineStageType } from "@/lib/crmTypes";
 import {
@@ -59,6 +55,8 @@ const PROBABILITY_HELP =
   "Win probability estimates the chance of closing a deal. A deal’s own probability takes priority.";
 const POSITION_HELP =
   "Drag a handle or choose a position to reorder stages within their outcome. Won and lost outcomes stay at the end.";
+
+const stageColumns = "@min-[40rem]:grid-cols-[72px_minmax(0,1fr)_96px_120px_60px_32px]";
 
 type Props = {
   stages: CRMPipelineStage[];
@@ -106,42 +104,23 @@ export function PipelineStageTable(props: Props) {
   const disabled = props.pending || !!optimisticOrder;
 
   return (
-    <div className="border-t border-quiet-divider-strong">
-      <div className="hidden grid-cols-[76px_minmax(0,1fr)_112px_72px_76px] items-center gap-3 border-b border-quiet-divider-strong px-4 py-3 text-xs font-medium text-quiet-text-tertiary sm:grid">
+    <div className="@container">
+      <div className={cn(
+        "hidden items-center gap-3 border-b border-quiet-divider-strong bg-muted/30 px-4 py-2 text-xs font-medium text-quiet-text-secondary @min-[40rem]:grid",
+        stageColumns,
+      )}>
         <StageHelp label="Position" description={POSITION_HELP} />
-        <span>Stage name</span>
+        <span>Stage</span>
+        <span>Outcome</span>
         <StageHelp label="Win probability" description={PROBABILITY_HELP} />
         <span className="text-right">Deals</span>
         <span className="sr-only">Actions</span>
       </div>
       {STAGE_TYPES.map((type) => {
         const group = stages.filter((stage) => stage.stage_type === type);
+        const offset = stages.findIndex((stage) => stage.stage_type === type);
         return (
           <section key={type} aria-label={`${STAGE_LABELS[type]} stages`}>
-            <div className="flex items-center justify-between gap-2 border-b border-quiet-divider-strong px-4 py-2">
-              <div className="flex items-center gap-2 text-xs font-medium">
-                <StageTypeIcon stageType={type} className="h-4 w-4" />
-                <StageHelp
-                  label={
-                    type === "open"
-                      ? "Active stages"
-                      : `${STAGE_LABELS[type]} outcomes`
-                  }
-                  description={POSITION_HELP}
-                />
-                <span className="text-quiet-text-tertiary">{group.length}</span>
-              </div>
-              {props.editable && (
-                <QuietTextAction
-                  className="h-7 text-xs"
-                  disabled={disabled}
-                  onClick={() => props.onAdd(type)}
-                >
-                  <PlusSignIcon className="size-3.5" />
-                  Add {type === "open" ? "stage" : "outcome"}
-                </QuietTextAction>
-              )}
-            </div>
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
@@ -175,6 +154,7 @@ export function PipelineStageTable(props: Props) {
                     stage={stage}
                     group={group}
                     index={index}
+                    offset={offset}
                     disabled={disabled}
                     editable={props.editable}
                     blockReason={deletionBlock(stages, stage)}
@@ -194,6 +174,14 @@ export function PipelineStageTable(props: Props) {
           </section>
         );
       })}
+      {props.editable && (
+        <div className="px-4 py-2">
+          <QuietTextAction className="h-8" disabled={disabled} onClick={() => props.onAdd("open")}>
+            <PlusSignIcon className="size-4" />
+            Add stage
+          </QuietTextAction>
+        </div>
+      )}
     </div>
   );
 }
@@ -202,6 +190,7 @@ function StageRow({
   stage,
   group,
   index,
+  offset,
   editable,
   disabled,
   blockReason,
@@ -213,6 +202,7 @@ function StageRow({
   stage: CRMPipelineStage;
   group: CRMPipelineStage[];
   index: number;
+  offset: number;
   editable: boolean;
   disabled: boolean;
   blockReason: string | null;
@@ -223,6 +213,7 @@ function StageRow({
   ) => Promise<boolean>;
   onDelete: () => void;
 }) {
+  const movable = editable && group.length > 1;
   const {
     attributes,
     listeners,
@@ -232,63 +223,64 @@ function StageRow({
     isDragging,
   } = useSortable({
     id: stage.id,
-    disabled: !editable || disabled || group.length < 2,
+    disabled: !movable || disabled,
   });
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group/stage relative grid grid-cols-[68px_minmax(0,1fr)_64px] items-center gap-x-3 gap-y-2 border-b border-quiet-divider-light bg-quiet-surface hover:bg-quiet-row-hover px-4 py-3 sm:grid-cols-[76px_minmax(0,1fr)_112px_72px_76px]",
+        "relative grid grid-cols-[64px_minmax(0,1fr)_32px] items-center gap-x-2 gap-y-1 border-b border-quiet-divider-light bg-quiet-surface px-3 py-2.5 hover:bg-quiet-row-hover @min-[40rem]:gap-x-3 @min-[40rem]:px-4",
+        stageColumns,
         !editable && "grid-cols-[24px_minmax(0,1fr)]",
         isDragging && "z-10 bg-quiet-hover outline outline-quiet-field",
       )}
     >
-      <div className="flex items-center gap-1">
-        {editable && (
+      <div className="flex items-center">
+        {movable && (
           <button
             type="button"
             {...attributes}
             {...listeners}
             aria-label={`Drag ${stage.name}`}
-            disabled={disabled || group.length < 2}
+            disabled={disabled}
             className="touch-none rounded p-1 text-quiet-text-tertiary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30"
             title="Drag to reorder. With a keyboard, press Space, use arrow keys, then Space to drop."
           >
             <DragDropVerticalIcon className="size-4" />
           </button>
         )}
-        {editable ? (
+        {movable ? (
           <Select
             value={stage.id}
-            disabled={disabled || group.length < 2}
+            disabled={disabled}
             onValueChange={onMove}
             size="sm"
           >
             <SelectTrigger
               variant="ghost"
               aria-label={`Position of ${stage.name}`}
-              className="w-11 px-1 text-xs tabular-nums"
+              className="w-10 px-1 text-xs tabular-nums"
               title="Move directly to a position in this group"
             >
-              <SelectValue>{index + 1}</SelectValue>
+              <SelectValue>{offset + index + 1}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {group.map((candidate, position) => (
                 <SelectItem key={candidate.id} value={candidate.id}>
-                  {position + 1} · {candidate.name}
+                  {offset + position + 1} · {candidate.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         ) : (
-          <span className="text-xs tabular-nums text-quiet-text-tertiary">
-            {index + 1}
+          <span className={cn("text-xs tabular-nums text-quiet-text-tertiary", editable && "ml-7")}>
+            {offset + index + 1}
           </span>
         )}
       </div>
-      <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium break-words">
-        <span className="h-3 w-3 shrink-0 rounded-full border border-border/50" style={{backgroundColor: stage.color || defaultStageColor(stage.stage_type, stage.position)}} />
+      <div className="flex min-w-0 items-center gap-2 text-sm font-medium wrap-anywhere">
+        <span className="size-3.5 shrink-0 rounded-full border border-border/50" style={{backgroundColor: stage.color || defaultStageColor(stage.stage_type, stage.position)}} />
         {editable ? (
           <InlineStageField
             label={`Stage name: ${stage.name}`}
@@ -300,87 +292,66 @@ function StageRow({
           stage.name
         )}
       </div>
-      <div className="col-start-2 row-start-2 flex items-center gap-2 sm:col-start-auto sm:row-start-auto">
-        <StageHelp
-          label={`Win probability for ${stage.name}`}
-          description={PROBABILITY_HELP}
-        >
-          <span
-            className="block h-1 w-10 overflow-hidden rounded-full bg-muted"
-            aria-hidden="true"
-          >
-            <span
-              className={cn(
-                "block h-full rounded-full bg-quiet-text-secondary",
-                stage.stage_type === "won" && "bg-quiet-positive",
-                stage.stage_type === "lost" && "bg-muted-foreground",
-              )}
-              style={{ width: `${stage.probability}%` }}
-            />
+      <div className="col-span-full row-start-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-quiet-text-secondary @min-[40rem]:contents">
+        <StageHelp label={`${STAGE_LABELS[stage.stage_type]} outcomes`} description={POSITION_HELP}>
+          <span className="inline-flex items-center gap-1.5">
+            <StageTypeIcon stageType={stage.stage_type} className="size-3.5" />
+            {STAGE_LABELS[stage.stage_type]}
           </span>
         </StageHelp>
-        {editable && stage.stage_type === "open" ? (
-          <div className="flex min-w-0 items-center text-xs text-quiet-text-tertiary">
-            <InlineStageField
-              label={`Win probability: ${stage.name}`}
-              value={String(stage.probability)}
-              numeric
-              disabled={disabled}
-              onSave={(probability) =>
-                onUpdate({ probability: Number(probability) })
-              }
-            />
-            <span>%</span>
-          </div>
-        ) : (
-          <span className="text-xs tabular-nums text-quiet-text-tertiary">
-            {stage.probability}%
-          </span>
-        )}
-        <span className="text-xs text-quiet-text-tertiary sm:hidden">
-          · {stage.deal_count ?? 0} deals
+        <div className="flex items-center gap-2">
+          <StageHelp
+            label={`Win probability for ${stage.name}`}
+            description={PROBABILITY_HELP}
+          >
+            <span
+              className="block h-1 w-10 overflow-hidden rounded-full bg-muted"
+              aria-hidden="true"
+            >
+              <span
+                className={cn(
+                  "block h-full rounded-full bg-quiet-text-secondary",
+                  stage.stage_type === "won" && "bg-quiet-positive",
+                  stage.stage_type === "lost" && "bg-muted-foreground",
+                )}
+                style={{ width: `${stage.probability}%` }}
+              />
+            </span>
+          </StageHelp>
+          {editable && stage.stage_type === "open" ? (
+            <div className="flex min-w-0 items-center text-xs text-quiet-text-secondary">
+              <InlineStageField
+                label={`Win probability: ${stage.name}`}
+                value={String(stage.probability)}
+                numeric
+                disabled={disabled}
+                onSave={(probability) =>
+                  onUpdate({ probability: Number(probability) })
+                }
+              />
+              <span>%</span>
+            </div>
+          ) : (
+            <span className="flex items-center text-xs tabular-nums text-quiet-text-secondary">
+              <span className="w-8 px-0.5 text-right">{stage.probability}</span>%
+            </span>
+          )}
+        </div>
+        <span className="text-right tabular-nums @min-[40rem]:text-sm">
+          {stage.deal_count ?? 0}
+          <span className="@min-[40rem]:hidden">{stage.deal_count === 1 ? " deal" : " deals"}</span>
         </span>
       </div>
-      <span className="hidden text-right text-sm tabular-nums text-quiet-text-tertiary sm:block">
-        {stage.deal_count ?? 0}
-      </span>
-      <div className="col-start-3 row-start-1 flex justify-end sm:col-start-auto sm:row-start-auto">
-        {editable && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8 text-quiet-text-tertiary"
-              disabled={disabled}
-              aria-label={`Edit ${stage.name}`}
-              onClick={onEdit}
-            >
-              <PencilEdit01Icon className="size-4" />
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  className="opacity-0 transition-opacity group-hover/stage:opacity-100 group-focus-within/stage:opacity-100 [@media(hover:none)]:opacity-100"
-                  tabIndex={blockReason ? 0 : undefined}
-                  aria-label={blockReason ?? undefined}
-                >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 text-quiet-text-tertiary hover:text-destructive"
-                    disabled={disabled || !!blockReason}
-                    aria-label={`Delete ${stage.name}`}
-                    onClick={onDelete}
-                  >
-                    <Delete01Icon className="size-4" />
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{blockReason ?? "Delete stage"}</TooltipContent>
-            </Tooltip>
-          </>
-        )}
-      </div>
+      {editable && (
+        <PipelineActions
+          kind="stage"
+          name={stage.name}
+          disabled={disabled}
+          deleteBlock={blockReason}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      )}
     </div>
   );
 }
@@ -461,46 +432,52 @@ function InlineStageField({
       saving.current = false;
     }
   };
-  return (
-    <QuietUnderlineInput
-      aria-label={label}
-      aria-invalid={invalid}
-      title={
-        invalid
-          ? numeric
-            ? "Enter a whole number from 0 to 100."
-            : "Enter a stage name."
-          : undefined
+  const field = {
+    "aria-label": label,
+    "aria-invalid": invalid,
+    title: invalid
+      ? numeric
+        ? "Enter a whole number from 0 to 100."
+        : "Enter a stage name."
+      : undefined,
+    value: draft ?? value,
+    disabled,
+    onBlur: () => void commit(),
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.currentTarget.blur();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancelled.current = true;
+        setDraft(null);
+        setInvalid(false);
+        event.currentTarget.blur();
       }
-      type={numeric ? "number" : "text"}
-      min={numeric ? 0 : undefined}
-      max={numeric ? 100 : undefined}
-      step={numeric ? 1 : undefined}
-      maxLength={numeric ? undefined : 200}
-      value={draft ?? value}
-      disabled={disabled}
-      className={cn(
-        "min-w-0 border-b-transparent py-0.5",
-        numeric &&
-          "w-8 text-right text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
-      )}
+    },
+  };
+  return numeric ? (
+    <QuietUnderlineInput
+      {...field}
+      type="number"
+      min={0}
+      max={100}
+      step={1}
+      className="min-w-0 w-8 border-b-transparent py-0.5 text-right text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       onChange={(event) => {
         setDraft(event.target.value);
         setInvalid(false);
       }}
-      onBlur={() => void commit()}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter") {
-          event.preventDefault();
-          event.currentTarget.blur();
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          cancelled.current = true;
-          setDraft(null);
-          setInvalid(false);
-          event.currentTarget.blur();
-        }
+    />
+  ) : (
+    <QuietUnderlineTextarea
+      {...field}
+      maxLength={200}
+      className="min-w-0 border-b-transparent py-0.5 font-medium wrap-anywhere focus-visible:pb-px"
+      onChange={(event) => {
+        setDraft(event.target.value.replace(/[\r\n]+/g, " "));
+        setInvalid(false);
       }}
     />
   );

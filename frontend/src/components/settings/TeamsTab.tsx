@@ -9,6 +9,7 @@ import { pmWorkflowService } from '@/lib/services/pmWorkflowService';
 import { automationRuleService } from '@/lib/services/automationRuleService';
 import { agentService } from '@/lib/services/agentService';
 import { PipelineBuilder, type PipelineBuilderHandle } from './PipelineBuilder';
+import { WorkflowSequence } from './WorkflowSequence';
 import { SCALE_LABELS } from '@/lib/estimateScales';
 import type { WorkspaceTeam, MemberWithUser, Invitation, TeamUserMembership, InvitationTeamPreassignment, TeamEstimateSettings, TeamFieldVisibility, TeamRepoDefault } from '@/lib/types';
 import type { Agent, AutomationRule, GitRepository, WorkflowWithStates } from '@/lib/pmTypes';
@@ -427,15 +428,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
     const activeTeamWorkflow = teamOwnWorkflow ?? workflows.find((w) => !w.workflow.team_id);
     const workflowMeta = activeTeamWorkflow
       ? (
-        <span className="flex flex-wrap items-center gap-1">
-          {activeTeamWorkflow.states.slice().sort((a, b) => a.position - b.position).map((s, i) => (
-            <span key={s.id} className="inline-flex items-center gap-1">
-              {i > 0 && <span className="text-muted-foreground/50">→</span>}
-              <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: s.color ?? '#9ca3af' }} />
-              <span>{s.name}</span>
-            </span>
-          ))}
-        </span>
+        <WorkflowSequence steps={activeTeamWorkflow.states.slice().sort((a, b) => a.position - b.position)} />
       )
       : 'Not configured';
     const settingsGroups: {

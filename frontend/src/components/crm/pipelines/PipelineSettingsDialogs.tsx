@@ -296,8 +296,9 @@ export function PipelineStageDialog({
   onSave: SavePipeline;
 }) {
   const [name, setName] = useState(stage?.name ?? "");
-  const [color, setColor] = useState(stage?.color || defaultStageColor(stage?.stage_type ?? initialType, stage?.position ?? 0));
   const [type, setType] = useState(stage?.stage_type ?? initialType);
+  const [selectedColor, setColor] = useState(stage?.color);
+  const color = selectedColor || defaultStageColor(stage?.stage_type ?? type, stage?.position ?? 0);
   const [probability, setProbability] = useState(
     String(stage?.probability ?? (initialType === "won" ? 100 : 0)),
   );
