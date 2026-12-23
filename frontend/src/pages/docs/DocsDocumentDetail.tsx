@@ -2,7 +2,7 @@ import { FollowButton } from '@/components/notifications/FollowButton'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { format, parseISO } from 'date-fns'
 import type { JSONContent } from '@tiptap/react'
 import type { Editor as TiptapEditor } from '@tiptap/core'
@@ -35,6 +35,7 @@ import {
 import { StoredIcon } from '@/components/ui/icon-picker'
 import { toast } from 'sonner'
 import { useTitle } from '@/hooks/useTitle'
+import { useDocumentNavigation } from './useDocumentNavigation'
 import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams'
 import { useAuthStore } from '@/stores/authStore'
 import { useDocsPresenceStore } from '@/stores/docsPresenceStore'
@@ -351,7 +352,6 @@ export function DocsDocumentDetail({
   fromSuggestionId?: string
 } = {}) {
   const navigate = useNavigate()
-  const router = useRouter()
   const queryClient = useQueryClient()
   const { docId } = useParams({ strict: false }) as { docId: string }
   const routeSearch = useSearch({
@@ -361,18 +361,6 @@ export function DocsDocumentDetail({
   const wsId = workspace?.id ?? ''
   const wsSlug = workspace?.slug ?? ''
   const proposalSearchId = routeSearch.proposal ?? null
-  const setProposalSearchId = useCallback((next: string | null, replace = false) => {
-    if (!wsSlug || !docId) return
-    navigate({
-      to: '/w/$slug/docs/documents/$docId',
-      params: { slug: wsSlug, docId },
-      search: (prev) => ({
-        ...prev,
-        proposal: next ?? undefined,
-      }),
-      replace,
-    })
-  }, [docId, navigate, wsSlug])
   const linkedCoverageDraft = useRef<string | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
   const [editorInstance, setEditorInstance] = useState<TiptapEditor | null>(null)
@@ -391,6 +379,7 @@ export function DocsDocumentDetail({
   const currentUserId = useAuthStore((s) => s.user?.id)
 
   const { data: doc, isLoading: docLoading } = useDocsDocument(wsId, docId)
+  const { setProposalSearchId, leaveDocument } = useDocumentNavigation(wsSlug, docId, doc)
   const { data: blocks = [], isLoading: blocksLoading, isError: blocksError } = useDocsBlocks(wsId, docId)
   const { data: content, isLoading: contentLoading, isError: contentError } = useDocsContent(wsId, docId)
   const mermaidSources = useMemo(
@@ -428,7 +417,7 @@ export function DocsDocumentDetail({
   const firstPending = changeProposals[0]?.id
   useEffect(() => {
     if (proposalSearchId === 'first' && !blocksLoading && (proposalsReady || proposalsError)) {
-      setProposalSearchId(firstPending ?? null, true)
+      setProposalSearchId(firstPending ?? null)
     }
   }, [proposalSearchId, proposalsReady, proposalsError, firstPending, setProposalSearchId, blocksLoading])
   const { data: localesConfig } = useDocsHelpcenterLocales(wsId)
@@ -619,7 +608,7 @@ export function DocsDocumentDetail({
     else params.delete('rail')
     const queryString = params.toString()
     const url = queryString ? `${window.location.pathname}?${queryString}` : window.location.pathname
-    window.history.replaceState(null, '', url)
+    window.history.replaceState(window.history.state, '', url)
   }, [])
   const goToRailOverview = useCallback(() => setRailView('overview'), [setRailView])
   const closeRail = useCallback(() => setRailView(null), [setRailView])
@@ -705,7 +694,7 @@ export function DocsDocumentDetail({
       toast.success(message)
       setProposalStatusMessage(message)
       setResumeReview(null)
-      setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null, true)
+      setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to reject changes')
     }
@@ -1050,7 +1039,7 @@ export function DocsDocumentDetail({
         message = 'Changes accepted. Publishing did not complete.'
         toast.error(message, { description: error instanceof Error ? error.message : 'Check the article and retry Publish.' })
         setProposalStatusMessage(message)
-        setProposalSearchId(null, true)
+        setProposalSearchId(null)
         return
       } finally {
         setPublishingProposal(false)
@@ -1059,7 +1048,7 @@ export function DocsDocumentDetail({
     toast.success(message)
     setProposalStatusMessage(message)
     setResumeReview(null)
-    setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null, true)
+    setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null)
   }
 
   const handlePublish = async () => {
@@ -1389,7 +1378,7 @@ export function DocsDocumentDetail({
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <QuietDetailHeader
-          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs' }]} onBack={() => router.history.back()} backLabel="Back" />}
+          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs' }]} onBack={leaveDocument} backLabel="Back" />}
           title={null}
           meta={<div className="h-3 w-40 animate-pulse bg-quiet-icon-well" />}
         />
@@ -1402,7 +1391,7 @@ export function DocsDocumentDetail({
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <QuietDetailHeader
-          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs', onClick: () => navigate({ to: '/w/$slug/docs', params: { slug: wsSlug } }) }]} onBack={() => router.history.back()} backLabel="Back" />}
+          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs', onClick: () => navigate({ to: '/w/$slug/docs', params: { slug: wsSlug } }) }]} onBack={leaveDocument} backLabel="Back" />}
           title="Document"
         />
         <div className="flex-1 overflow-auto p-4 sm:p-6">
@@ -1425,7 +1414,7 @@ export function DocsDocumentDetail({
         className="relative z-30"
         breadcrumbs={(
           <QuietBreadcrumbs
-            onBack={() => router.history.back()}
+            onBack={leaveDocument}
             backLabel="Back"
             items={[
               ...(space ? [{
@@ -1762,7 +1751,7 @@ export function DocsDocumentDetail({
                 const message = decision.action === 'accept' ? 'Change accepted' : 'Change rejected'
                 toast.success(message)
                 setProposalStatusMessage(message)
-                setProposalSearchId(next?.id ?? null, true)
+                setProposalSearchId(next?.id ?? null)
               } catch (error) {
                 toast.error(error instanceof Error ? error.message : 'Could not save this decision.')
               }

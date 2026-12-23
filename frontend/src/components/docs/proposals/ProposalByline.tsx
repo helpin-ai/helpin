@@ -11,24 +11,38 @@ export type ProposalOrigin = {
   workspaceSlug: string
 }
 
+export function ProposalSource({ kind, name, href }: { kind?: string; name: string; href?: string | null }) {
+  const prefix = kind && <span className="text-quiet-text-secondary">{kind} </span>
+  if (!href)
+    return (
+      <span>
+        {prefix}
+        <bdi className={kind ? 'font-medium text-quiet-text-primary' : undefined}>{name}</bdi>
+      </span>
+    )
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="min-w-0 text-quiet-text-primary hover:text-quiet-accent focus-visible:outline-2 focus-visible:outline-quiet-field"
+    >
+      {prefix}
+      <bdi className="font-medium underline decoration-current/40 underline-offset-[3px]">{name}</bdi>
+    </a>
+  )
+}
+
 function Origin({ proposal, authorNames, workspaceSlug }: ProposalOrigin) {
   if (proposal.flow) {
     return (
-      <a
-        href={flowHref(workspaceSlug, proposal.flow)}
-        target="_blank"
-        rel="noreferrer"
-        className="min-w-0 font-medium text-quiet-text-secondary underline decoration-current/40 underline-offset-[3px] hover:text-quiet-accent focus-visible:outline-2 focus-visible:outline-quiet-field"
-      >
-        <span className="sr-only">Flow </span>
-        <bdi>{proposal.flow.name}</bdi>
-      </a>
+      <ProposalSource kind="Flow" name={proposal.flow.name} href={flowHref(workspaceSlug, proposal.flow)} />
     )
   }
   const author = authorNames.get(proposal.agent_id || proposal.created_by)
   return (
     <span>
-      {author && <bdi>{author}</bdi>}
+      {author && <ProposalSource kind={proposal.agent_id ? 'Agent' : 'By'} name={author} />}
       {proposal.mcp_client_name && (
         <ClientSourceLabel className={author ? 'ml-1' : ''} name={proposal.mcp_client_name} />
       )}

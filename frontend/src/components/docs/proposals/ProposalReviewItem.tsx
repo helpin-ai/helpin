@@ -3,8 +3,16 @@ import { QuietTextAction } from '@/components/design-system/quiet'
 import { ArrowDown01Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import type { ReviewEntry } from './documentReview'
-import { ProposalByline, type ProposalOrigin } from './ProposalByline'
+import { ProposalByline, ProposalSource, type ProposalOrigin } from './ProposalByline'
 import { proposalSourceHref, pullRequestNumber } from './proposalSources'
+
+const sourceKinds = {
+  document: 'Article',
+  conversation: 'Conversation',
+  coverage_gap: 'Coverage gap',
+  agent_run: 'Run',
+  url: 'Link',
+}
 
 type Props = Omit<ProposalOrigin, 'proposal'> & {
   entry: ReviewEntry
@@ -136,34 +144,18 @@ export function ProposalReviewItem({
           <div
             id={id + '-sources'}
             hidden={expandable && !open}
-            className="flex flex-col items-start gap-1 text-quiet-text-secondary"
+            className="flex flex-col items-start gap-1 text-xs leading-5 text-quiet-text-secondary"
           >
             {sources.map(({ href, ...s }, i) => {
               const pr = href && pullRequestNumber(href)
-              return href ? (
-                <a
+              const kind = sourceKinds[s.type]
+              return (
+                <ProposalSource
                   key={i}
                   href={href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-medium text-quiet-text-secondary underline decoration-current/40 underline-offset-[3px] hover:text-quiet-accent focus-visible:outline-2 focus-visible:outline-quiet-field"
-                >
-                  {pr
-                    ? 'View PR #' + pr
-                    : s.label ||
-                      (s.type === 'coverage_gap'
-                        ? 'View coverage gap'
-                        : s.type === 'conversation'
-                          ? 'View conversation'
-                          : s.type === 'document'
-                            ? 'View document'
-                            : 'View source')}{' '}
-                  ↗
-                </a>
-              ) : (
-                <span key={i} className="text-xs">
-                  {s.label}
-                </span>
+                  kind={!pr && s.label && (href || s.type !== 'url') ? kind : undefined}
+                  name={pr ? 'View PR #' + pr : s.label || kind || 'View source'}
+                />
               )
             })}
           </div>

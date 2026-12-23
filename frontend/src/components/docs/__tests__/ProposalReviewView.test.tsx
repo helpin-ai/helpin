@@ -423,7 +423,10 @@ describe('Article review', () => {
     })
     const sidebar = view.querySelector('aside')!
     expect(sidebar.querySelectorAll('a')).toHaveLength(1)
-    expect(sidebar.querySelector('a')?.href).toContain('show_rule=help-sync')
+    const link = sidebar.querySelector('a')!
+    expect(link.href).toContain('show_rule=help-sync')
+    expect(link.textContent).toBe('Flow Help sync')
+    expect(link.querySelector('.sr-only')).toBeNull()
     expect(sidebar.textContent).not.toMatch(/assistant|Example client/)
     expect([...sidebar.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
       first.created_at,
@@ -454,6 +457,7 @@ describe('Article review', () => {
     expect(sidebar.querySelector('header')?.textContent).toContain('3 total')
     expect(sidebar.querySelector('footer')?.textContent).not.toContain('remaining')
     expect(sidebar.querySelector('a')?.href).toContain('show_rule=sync')
+    expect(sidebar.querySelector('a')?.textContent).toBe('Flow Documentation sync')
     expect(sidebar.textContent).not.toContain('Same article')
     const disclosure = sidebar.querySelector<HTMLButtonElement>('nav button[aria-expanded]')!
     expect(disclosure.textContent).toContain('2 sources')
@@ -465,6 +469,7 @@ describe('Article review', () => {
     expect(sidebar.textContent).toContain('Editor')
     expect(sidebar.textContent).not.toContain('Flow assistant')
     expect(sources.querySelector('a')?.pathname).toBe('/w/docs-test/docs/documents/other-doc')
+    expect(sources.querySelector('a')?.textContent).toBe('Article Related article')
     expect(sources.textContent).toContain('Reference notes')
     expect(sidebar.querySelector('[aria-current]')?.textContent).toContain(before.summary)
     act(() => disclosure.click())
@@ -619,6 +624,16 @@ describe('Document review banner', () => {
     const { view } = banner([item, proposal({ id: 'b', mcp_client_name: 'Desktop' })])
     expect(view.querySelector('a')).toBeNull()
     expect(view.textContent).toContain('Docs assistant via Desktop')
+  })
+
+  it('identifies direct agent suggestions in the notice and sidebar', () => {
+    const item = proposal({ agent_id: 'agent-1', agent_run_id: 'run' })
+    expect(banner([item]).view.textContent).toContain('from agent Docs assistant')
+    expect(banner([item], false, true).view.textContent).toContain('by agent Docs assistant')
+    const view = renderView(item, undefined, undefined, vi.fn(), {
+      authorNames: new Map([['agent-1', 'Docs assistant']]),
+    })
+    expect(view.querySelector('aside')?.textContent).toContain('Agent Docs assistant')
   })
 
   it('only links runs for reviewers with access to activity', () => {

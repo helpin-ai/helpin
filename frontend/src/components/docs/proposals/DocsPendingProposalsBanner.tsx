@@ -63,7 +63,9 @@ function SuggestionOrigin({ proposals, authorNames, workspaceSlug, canViewActivi
           ? 'the article '
           : source.type === 'coverage_gap'
             ? 'the coverage gap '
-            : ''
+            : source.type === 'agent_run'
+              ? 'the agent run '
+              : ''
     return (
       <>
         Suggestions based on {context}
@@ -78,11 +80,12 @@ function SuggestionOrigin({ proposals, authorNames, workspaceSlug, canViewActivi
   if (!proposals.every((p) => (p.agent_id || p.created_by) === id && p.mcp_client_name === client)) {
     return <>Suggestions from multiple sources</>
   }
+  const agentLabel = author && first.agent_id ? 'agent ' : ''
   const run = first.agent_run_id
   if (canViewActivity && run && proposals.every((p) => p.agent_run_id === run)) {
     return (
       <>
-        Edits suggested by{' '}
+        Edits suggested by {agentLabel}
         <OriginLink href={buildAutomationActivityPath(workspaceSlug, { run_id: run })}>
           {author || 'an agent'}
         </OriginLink>
@@ -96,7 +99,8 @@ function SuggestionOrigin({ proposals, authorNames, workspaceSlug, canViewActivi
         {author && (
           <>
             {' '}
-            from <bdi className="font-semibold">{author}</bdi>
+            from {agentLabel}
+            <bdi className="font-semibold">{author}</bdi>
           </>
         )}
         {client && (
