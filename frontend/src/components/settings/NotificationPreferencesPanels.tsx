@@ -1,11 +1,12 @@
 import type { ModuleNotificationRow } from '@/lib/slackNotificationRows';
 import type { SlackNotificationControls } from './SlackNotificationSettings';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { DesktopNotificationControl } from './DesktopNotificationControl';
 import { desktopCategoryEnabled } from '@/lib/desktopNotifications';
 import { SettingsSection } from './SettingsSection';
 import { Card, CardContent } from '@/components/ui/card';
-import { InformationCircleIcon } from '@/lib/icons';
+import { InformationCircleIcon, Notification02Icon, type IconComponent } from '@/lib/icons';
+import { SettingsRow, SettingsSubheading, SettingsSwitch } from './SettingsFields';
 import { toast } from 'sonner';
 
 import {
@@ -20,9 +21,7 @@ import {
 } from '@/lib/notificationTypes';
 import { cn } from '@/lib/utils';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
-import { QuietUnderlineInput } from '@/components/design-system/quiet';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
+import { QuietSelect, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -51,17 +50,12 @@ function PreferenceHelp({ title, children }: { title: string; children: string }
   );
 }
 
-function PreferenceRow({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4 py-3">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{title}</p>
-        {description ? <p className="mt-1 text-xs text-quiet-text-secondary">{description}</p> : null}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
+const FREQUENCIES = [
+  { value: 'immediate', label: 'Immediately' },
+  { value: 'daily', label: 'Daily digest' },
+  { value: 'weekly', label: 'Weekly digest' },
+  { value: 'never', label: 'Direct alerts only' },
+];
 
 function isActiveDnd(doNotDisturb?: boolean, dndUntil?: string | null) {
   if (dndUntil) {
@@ -123,67 +117,64 @@ export function AccountNotificationPreferences({ cardClassName }: CardClassNameP
     return <div role="alert" className="text-sm text-quiet-text-secondary">Couldn’t load notification settings. <Button variant="ghost" onClick={() => refetch()}>Try again</Button></div>;
   }
 
+  const day = settings?.email_digest_day ?? 1;
+  const time = settings?.email_digest_time ?? '09:00';
+  const timezone = settings?.timezone || 'UTC';
+  const summary = dndActive ? 'All notifications paused' : !emailEnabled ? 'Email notifications off' : [
+    FREQUENCIES.find(({ value }) => value === digestFrequency)?.label,
+    digestFrequency === 'weekly' && WEEKDAY_OPTIONS[day]?.label,
+    usesDigestSchedule && time,
+    usesDigestSchedule && timezone,
+  ].filter(Boolean).join(' · ');
+
   return (
-    <div className={cardClassName}>
-      <div className="divide-y divide-quiet-divider-strong">
-        <PreferenceRow title="Pause all notifications">
-          <Switch aria-label="Pause all notifications" checked={dndActive} disabled={updateSettings.isPending} onCheckedChange={handleDndToggle} />
-        </PreferenceRow>
-        <DesktopNotificationControl />
-        <PreferenceRow title="Email notifications">
-          <Switch aria-label="Email notifications" checked={emailEnabled} disabled={updateSettings.isPending} onCheckedChange={(value) => handleToggle('email_enabled', value)} />
-        </PreferenceRow>
-      </div>
-      {emailEnabled ? (
-        <div className="grid gap-x-6 gap-y-4 border-b border-quiet-divider-strong pb-5 pt-2 sm:grid-cols-2">
-          <div className="space-y-2">
-            <div className="flex items-center gap-1"><Label htmlFor="email-delivery">Email frequency</Label><PreferenceHelp title="Email frequency">Digests group routine updates. Direct mentions, agent requests and unread customer replies can arrive sooner. Individual emails are limited to five per hour and one per item every 15 minutes. Extra alerts join a daily digest, or weekly if selected.</PreferenceHelp></div>
-            <Select value={digestFrequency} disabled={updateSettings.isPending} onValueChange={(value) => handleSelect('email_digest_frequency', value)}>
-              <SelectTrigger id="email-delivery" variant="underline" className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="immediate">Immediately</SelectItem>
-                <SelectItem value="daily">Daily digest (recommended)</SelectItem>
-                <SelectItem value="weekly">Weekly digest</SelectItem>
-                <SelectItem value="never">Direct alerts only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {usesDigestSchedule ? <>
-            <div className="space-y-2">
-              <div className="flex items-center gap-1"><Label htmlFor="digest-time">Delivery time</Label><PreferenceHelp title="Delivery time">{`Uses your saved timezone: ${settings?.timezone || 'UTC'}.`}</PreferenceHelp></div>
-              <QuietUnderlineInput id="digest-time" type="time" className="dark:[color-scheme:dark]" value={settings?.email_digest_time ?? '09:00'} disabled={updateSettings.isPending} onChange={(event) => handleDigestTimeChange(event.target.value)} />
-            </div>
-            {digestFrequency === 'weekly' ? (
-              <div className="space-y-2">
-                <Label htmlFor="digest-day">Delivery day</Label>
-                <Select value={String(settings?.email_digest_day ?? 1)} disabled={updateSettings.isPending} onValueChange={handleDigestDayChange}>
-                  <SelectTrigger id="digest-day" variant="underline" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{WEEKDAY_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-            ) : null}
-          </> : null}
-        </div>
-      ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-        <div className="flex items-center gap-1"><Label htmlFor="unread-badge">Unread notification count</Label><PreferenceHelp title="Unread notification count">Choose what counts toward the number on the notification bell.</PreferenceHelp></div>
-        <Select value={settings?.badge_mode ?? 'all'} disabled={updateSettings.isPending} onValueChange={(value) => handleSelect('badge_mode', value)}>
-          <SelectTrigger id="unread-badge" variant="underline" className="w-48"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All notifications</SelectItem>
-            <SelectItem value="mentions_only">Mentions only</SelectItem>
-            <SelectItem value="none">No badge</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+    <SettingsSection title="Notification preferences" icon={Notification02Icon} className={cardClassName}
+      description="Applies to all your workspaces" summary={summary} defaultOpen>
+      <SettingsSwitch label="Pause all notifications" description={dndActive ? 'Resume to receive updates again.' : undefined}
+        checked={dndActive} disabled={updateSettings.isPending} onCheckedChange={handleDndToggle} />
+      <SettingsSubheading>In Helpin</SettingsSubheading>
+      <SettingsRow label="Unread count" htmlFor="unread-badge" description="What the notification bell counts.">
+        <QuietSelect id="unread-badge" label="Unread count" variant="underline"
+          value={settings?.badge_mode ?? 'all'} disabled={updateSettings.isPending} onChange={(value) => handleSelect('badge_mode', value)}
+          options={[
+            { value: 'all', label: 'All notifications' },
+            { value: 'mentions_only', label: 'Mentions only' },
+            { value: 'none', label: 'No badge' },
+          ]} />
+      </SettingsRow>
+      <DesktopNotificationControl />
+      <SettingsSwitch label="Email notifications" className="mt-2 border-t border-quiet-divider-strong [&_label]:font-semibold"
+        checked={emailEnabled} disabled={updateSettings.isPending} onCheckedChange={(value) => handleToggle('email_enabled', value)} />
+      {emailEnabled && <>
+        <SettingsRow label="Frequency" htmlFor="email-delivery"
+          hint="We recommend the daily digest for routine updates. Individual emails are limited to five per hour and one per item every 15 minutes. Extra alerts join a daily digest, or weekly if selected.">
+          <QuietSelect id="email-delivery" label="Frequency" variant="underline" value={digestFrequency}
+            disabled={updateSettings.isPending} options={FREQUENCIES} onChange={(value) => handleSelect('email_digest_frequency', value)} />
+        </SettingsRow>
+        {digestFrequency === 'weekly' && (
+          <SettingsRow label="Delivery day" htmlFor="digest-day">
+            <QuietSelect id="digest-day" label="Delivery day" variant="underline" value={String(day)}
+              disabled={updateSettings.isPending} options={WEEKDAY_OPTIONS} onChange={handleDigestDayChange} />
+          </SettingsRow>
+        )}
+        {usesDigestSchedule && (
+          <SettingsRow label="Delivery time" htmlFor="digest-time" description={`Your timezone · ${timezone}`}>
+            <QuietUnderlineInput id="digest-time" type="time" aria-describedby="digest-time-description"
+              className="w-auto min-w-24 dark:[color-scheme:dark]" value={time} disabled={updateSettings.isPending}
+              onChange={(event) => handleDigestTimeChange(event.target.value)} />
+          </SettingsRow>
+        )}
+        <p className="pt-2 text-xs leading-relaxed text-quiet-text-secondary">Direct mentions, agent requests and unread customer replies can arrive sooner.</p>
+      </>}
+    </SettingsSection>
   );
 }
 
 export function WorkspaceMuteNotificationsCard({
   workspaceId,
+  workspaceName,
   cardClassName,
-}: CardClassNameProps & { workspaceId: string }) {
+}: CardClassNameProps & { workspaceId: string; workspaceName: string }) {
   const { data: prefs, isLoading } = useNotificationPreferences(workspaceId);
   const { data: accountSettings } = useUserNotificationSettings();
   const updatePrefs = useUpdateNotificationPreferences(workspaceId);
@@ -213,26 +204,33 @@ export function WorkspaceMuteNotificationsCard({
 
   return (
     <Card className={cn("gap-0 rounded-lg border-border/70 py-0", cardClassName)}><CardContent className="px-4 py-1">
-      <PreferenceRow title="Mute this workspace" description="Only affects your notifications, including support alerts.">
-        <Switch aria-label="Mute this workspace" checked={prefs?.mute_workspace ?? false} disabled={updatePrefs.isPending} onCheckedChange={handleMuteToggle} />
-      </PreferenceRow>
+      <SettingsSwitch label={`Mute ${workspaceName}`} description="Only your notifications, including support alerts, will be muted."
+        checked={prefs?.mute_workspace ?? false} disabled={updatePrefs.isPending} onCheckedChange={handleMuteToggle} />
       {notice ? <p role="status" className="pb-3 pt-1 text-xs text-quiet-accent">{notice}</p> : null}
     </CardContent></Card>
   );
 }
 
-const channelGrid = 'grid grid-cols-[minmax(0,1fr)_repeat(4,2.5rem)] items-center gap-1 sm:grid-cols-[minmax(0,1fr)_repeat(4,4rem)] sm:gap-2';
+const channelGrid = 'grid grid-cols-4 items-center gap-x-1 gap-y-2 @min-[28rem]:grid-cols-[minmax(0,1fr)_repeat(4,minmax(3.75rem,12%))] @min-[28rem]:gap-x-2';
+const channels = [
+  { key: 'in_app', label: 'In-app' },
+  { key: 'desktop', label: 'Desktop' },
+  { key: 'email', label: 'Email' },
+  { key: 'slack', label: 'Slack' },
+] as const;
 
 export function NotificationCategoriesCard({
   workspaceId,
   cardClassName,
   title,
+  icon,
   categories,
   controls,
   target,
 }: CardClassNameProps & {
   workspaceId: string;
   title: string;
+  icon?: IconComponent;
   categories: ModuleNotificationRow[];
   controls: SlackNotificationControls;
   target?: string;
@@ -262,39 +260,52 @@ export function NotificationCategoriesCard({
     return <Skeleton aria-label={title} className="h-16 w-full" />;
   }
 
+  const rows = categories.map(category => ({
+    category,
+    enabled: {
+      in_app: isChannelEnabled(prefs, category.key, 'in_app'),
+      desktop: prefs ? desktopCategoryEnabled(prefs, category.key) : false,
+      email: isChannelEnabled(prefs, category.key, 'email'),
+      slack: Boolean(controls.settings.data?.linked && controls.settings.data.categories?.[category.slackRow]),
+    },
+  }));
+  const counts = channels.map(({ key, label }) => {
+    const count = rows.filter(row => row.enabled[key]).length;
+    return count ? `${label} ${count}` : null;
+  }).filter(Boolean).join(' · ');
+
   return (
-    <SettingsSection title={title} className={cardClassName} defaultOpen={categories.some(row => row.slackRow === target)}>
-      <div>
-        <div className={cn(channelGrid, "border-b border-quiet-divider-strong py-2 text-xs text-quiet-text-secondary")}>
-          <span><span className="sr-only">Activity type</span></span>
-          <span className="text-center">In-app</span><QuickTooltip label="Desktop alerts follow your enabled in-app categories. Enable desktop notifications for this browser in Account settings."><span tabIndex={0} className="text-center">Desktop</span></QuickTooltip><span className="text-center">Email</span><span className="text-center">Slack</span>
-        </div>
-        <div className="divide-y divide-quiet-divider-strong">
-          {categories.map((category) => (
-            <div key={category.key} ref={target === category.slackRow ? targetRef : undefined} tabIndex={target === category.slackRow ? -1 : undefined} className={cn(channelGrid, "rounded-sm py-3 focus-visible:outline-ring focus-visible:outline-2")}>
-              <div className="flex min-w-0 items-center gap-1">
-                <span className="text-sm">{category.label}</span>
-                <PreferenceHelp title={category.label}>
-                  {category.description + (category.key === 'support_replies' ? '. If you turn on email, Helpin alerts you only if the reply is still unread and unanswered after 3 minutes.' : '.')}
-                </PreferenceHelp>
-              </div>
-              <div className="flex justify-center">
-                <Switch aria-label={`${category.label}: in-app`} checked={isChannelEnabled(prefs, category.key, 'in_app')} disabled={!prefs || updatePrefs.isPending} onCheckedChange={(value) => handleToggle(category.key, 'in_app', value)} />
-              </div>
-              <div className="flex justify-center">
-                <Switch aria-label={`${category.label}: desktop`} checked={prefs ? desktopCategoryEnabled(prefs, category.key) : false} disabled={!prefs || updatePrefs.isPending || !isChannelEnabled(prefs, category.key, 'in_app')} onCheckedChange={(value) => handleToggle(category.key, 'desktop', value)} />
-              </div>
-              <div className="flex justify-center">
-                <Switch aria-label={`${category.label}: email`} checked={isChannelEnabled(prefs, category.key, 'email')} disabled={!prefs || updatePrefs.isPending} onCheckedChange={(value) => handleToggle(category.key, 'email', value)} />
-              </div>
-              <div className="flex justify-center">
-                <Switch aria-label={`${title}, ${category.label}: Slack`} checked={controls.settings.data?.categories?.[category.slackRow] ?? false}
-                  disabled={!controls.settings.data?.linked || controls.save.isPending || controls.settings.isError}
-                  onCheckedChange={enabled => controls.save.mutate({ row: category.slackRow, enabled })} />
-              </div>
+    <SettingsSection title={title} icon={icon} className={cardClassName} summary={prefs ? counts || 'All channels off' : undefined}
+      defaultOpen={categories.some(row => row.slackRow === target)}>
+      <div className={cn(channelGrid, 'hidden border-b border-quiet-divider-strong py-2 text-xs text-quiet-text-secondary @min-[28rem]:grid')}>
+        <span>Activity</span>
+        {channels.map(({ key, label }) => <span key={key} className="text-center">{label}</span>)}
+      </div>
+      <div className="divide-y divide-quiet-divider-strong">
+        {rows.map(({ category, enabled }) => (
+          <div key={category.key} ref={target === category.slackRow ? targetRef : undefined} tabIndex={target === category.slackRow ? -1 : undefined}
+            className={cn(channelGrid, 'rounded-sm py-4 focus-visible:outline-ring focus-visible:outline-2 @min-[28rem]:py-3')}>
+            <div className="col-span-4 flex min-w-0 items-center gap-1 @min-[28rem]:col-span-1">
+              <span className="text-sm">{category.label}</span>
+              <PreferenceHelp title={category.label}>
+                {category.description + (category.key === 'support_replies' ? '. If you turn on email, Helpin alerts you only if the reply is still unread and unanswered after 3 minutes.' : '.')}
+              </PreferenceHelp>
             </div>
-          ))}
-        </div>
+            {channels.map(({ key, label }) => (
+              <div key={key} className="flex flex-col items-center gap-1.5">
+                <span aria-hidden className="text-xs text-quiet-text-secondary @min-[28rem]:hidden">{label}</span>
+                <Switch className="after:-inset-x-1" checked={enabled[key]}
+                  aria-label={key === 'slack' ? `${title}, ${category.label}: Slack` : `${category.label}: ${label.toLowerCase()}`}
+                  disabled={key === 'slack'
+                    ? !controls.settings.data?.linked || controls.save.isPending || controls.settings.isError
+                    : !prefs || updatePrefs.isPending || (key === 'desktop' && !enabled.in_app)}
+                  onCheckedChange={value => key === 'slack'
+                    ? controls.save.mutate({ row: category.slackRow, enabled: value })
+                    : handleToggle(category.key, key, value)} />
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     </SettingsSection>
   );

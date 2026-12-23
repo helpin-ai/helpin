@@ -122,10 +122,14 @@ Use `frontend/src/pages/pm/EpicDetail.tsx` as the visual reference for PM detail
 
 ## Settings section composition
 
-Use `frontend/src/pages/NotificationSettings.tsx` as the reference for a settings page with collapsible groups and `frontend/src/components/settings/ConversationRoutingTab.tsx` for persistent section containers.
+Use `frontend/src/pages/NotificationSettings.tsx` for collapsible groups and `frontend/src/components/settings/GeneralTab.tsx` for always-visible groups. Chat Widget and Help Center share branding controls.
 
 - Keep `QuietPageHeader` for the route header. Group related controls into full-width, vertically stacked sections with subtle borders, rounded corners, clear headings, and consistent padding. Avoid nested cards for individual rows.
-- Reuse `SettingsSection` from `@/components/settings/SettingsSection` for collapsible groups. It owns the container, header, chevron, focus treatment, and body divider; content remains mounted when collapsed. For always-visible groups, use the existing settings `Card`/`CardContent` composition rather than a disclosure that cannot collapse. These are explicit exceptions to the generic no-card rule.
+- Use `SettingsSection` and `SettingsGroup` from `@/components/settings/SettingsSection`. Both have the same header and body divider. Only `SettingsSection` has a chevron. Its native disclosure keeps fields mounted and lets settings search open a group by `optionId`.
+- Give a collapsed group a short `summary` of the current selection, schedule or enabled channels. Show a blocking validation message in its place when a field prevents saving. Keep the title stable when the group opens.
+- Use `SettingsRow`, `SettingsSwitch` and `SettingsSubheading` from `SettingsFields.tsx`. Pair labels with control IDs. Stack fields below labels in narrow containers, including forms beside a preview. Keep switches beside their labels. In a narrow notification grid, repeat the channel names above each row of switches.
+- Share `SettingsImage`, `ThemeSetting` and `BrandColorPicker` across branding forms. Keep file requirements visible and preserve the upload and removal permissions on each surface.
+- Preserve the page’s save behavior. With manual saves, distinguish pending edits from the last saved publication status. Identify individual settings that take effect immediately, especially those shared with another surface. A separate logo upload must preserve edits in progress.
 - Keep section titles readable with `text-sm font-semibold text-quiet-text-primary`. Use secondary text for useful supporting scope, never placeholder-level contrast for navigation or section headings. Preserve this hierarchy in dark mode.
 - On dense settings pages, open the general or most frequently needed group by default and collapse optional module/advanced groups. Short forms may stay open. Keep group titles visible, and reveal a section containing a validation error or a search/deep-link target so the relevant control can be reached.
 - Match the settings sidebar's grouping and order where the same categories appear on settings home or a settings page. Preserve personal/workspace/organization scope where it changes the effect of a control.

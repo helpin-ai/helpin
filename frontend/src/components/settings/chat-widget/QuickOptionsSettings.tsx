@@ -1,10 +1,8 @@
-import { QuietIconAction } from '@/components/design-system/quiet';
-import { ActionSelect, Field, NO_CHANGE } from '@/components/support/MacroActionsEditor';
+import { QuietIconAction, QuietUnderlineInput, QuietSelect } from '@/components/design-system/quiet';
+import { SettingsSubheading, SettingsSwitch } from '../SettingsFields';
 import { SupportTagPicker } from '@/components/support/SupportTagPicker';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { useInboxScopes, useSupportTags } from '@/hooks/queries/useSupport';
 import { Cancel01Icon, PlusSignIcon } from '@/lib/icons';
 import type { SupportWidgetQuickOption } from '@/lib/pmTypes';
@@ -29,12 +27,15 @@ export function QuickOptionsSettings({ workspaceId, options, showWhenClosed, onC
     onChange(options.map((option, i) => (i === index ? { ...option, ...next } : option)));
 
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">Shown under the greeting, up to {QUICK_OPTIONS_MAX}. Each one starts a conversation in its inbox, with its tags.</p>
+    <div className="mt-2 space-y-3 border-t border-quiet-divider-strong pt-1">
+      <div>
+        <SettingsSubheading>Quick options</SettingsSubheading>
+        <p className="mt-1 text-xs text-quiet-text-secondary">Add up to {QUICK_OPTIONS_MAX} buttons. Each one can route a conversation to a different inbox and apply tags.</p>
+      </div>
       {options.map((option, index) => (
-        <div key={option.id} className="space-y-2 rounded-lg border border-border p-3">
+        <div key={option.id} className="space-y-2 border-b border-quiet-divider-strong pb-3">
           <div className="flex items-center gap-2">
-            <Input
+            <QuietUnderlineInput
               aria-label={`Option ${index + 1} label`}
               placeholder="Talk to sales"
               value={option.label}
@@ -46,47 +47,41 @@ export function QuickOptionsSettings({ workspaceId, options, showWhenClosed, onC
             </QuietIconAction>
           </div>
           {!option.label.trim() && <p className="text-xs text-destructive">Enter a label to save your changes.</p>}
-          <Field id={`quick-option-inbox-${index}`} label="Inbox">
-            <ActionSelect
-              id={`quick-option-inbox-${index}`}
-              noneLabel="Default routing"
-              value={option.mailbox_id ?? NO_CHANGE}
-              onChange={(selected) => update(index, { mailbox_id: selected === NO_CHANGE ? null : selected })}
-              options={inboxes}
-            />
-          </Field>
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-muted-foreground">Tags</div>
-            <div className="min-h-8 rounded-md border px-2 py-1">
-              <SupportTagPicker
-                workspaceId={workspaceId}
-                selectedTags={tags.filter((tag) => option.tag_ids?.includes(tag.id))}
-                selectedTagIds={option.tag_ids ?? []}
-                onSelectedTagIdsChange={(tagIds) => update(index, { tag_ids: tagIds })}
-              />
+          <div className="grid gap-3 @min-[26rem]:grid-cols-2 @min-[26rem]:pr-9">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor={`quick-option-inbox-${index}`} className="text-xs text-quiet-text-secondary">Inbox</Label>
+              <QuietSelect id={`quick-option-inbox-${index}`} label={`Option ${index + 1} inbox`} variant="underline"
+                value={option.mailbox_id ?? ''} options={[{ value: '', label: 'Default routing' }, ...inboxes]}
+                onChange={selected => update(index, { mailbox_id: selected || null })} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="text-xs font-medium text-quiet-text-secondary">Tags</div>
+              <div className="min-h-8 border-b border-quiet-field">
+                <SupportTagPicker
+                  workspaceId={workspaceId}
+                  selectedTags={tags.filter((tag) => option.tag_ids?.includes(tag.id))}
+                  selectedTagIds={option.tag_ids ?? []}
+                  onSelectedTagIdsChange={(tagIds) => update(index, { tag_ids: tagIds })}
+                />
+              </div>
             </div>
           </div>
         </div>
       ))}
       {options.length < QUICK_OPTIONS_MAX && (
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...options, { id: crypto.randomUUID(), label: '' }])}>
+        <Button type="button" variant="ghost" size="sm" className="-ml-2 text-quiet-positive" onClick={() => onChange([...options, { id: crypto.randomUUID(), label: '' }])}>
           <PlusSignIcon className="h-4 w-4" />
           Add option
         </Button>
       )}
       {options.length > 0 && (
-        <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="quick-options-show-when-closed">Show options above the launcher when closed</Label>
-          <Switch id="quick-options-show-when-closed" checked={showWhenClosed} onCheckedChange={onShowWhenClosedChange} />
-        </div>
+        <SettingsSwitch className="py-0.5" id="quick-options-show-when-closed" label="Show options above the closed launcher"
+          checked={showWhenClosed} onCheckedChange={onShowWhenClosedChange} />
       )}
       {options.length > 0 && showWhenClosed && (
-        <div className="flex items-center justify-between gap-4">
-          <Label htmlFor="quick-options-show-greeting">Show the greeting above the options</Label>
-          <Switch id="quick-options-show-greeting" checked={showGreeting} onCheckedChange={onShowGreetingChange} />
-        </div>
+        <SettingsSwitch className="py-0.5" id="quick-options-show-greeting" label="Show the greeting above the options"
+          checked={showGreeting} onCheckedChange={onShowGreetingChange} />
       )}
-
     </div>
   );
 }

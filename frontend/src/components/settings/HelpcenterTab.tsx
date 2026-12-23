@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   DndContext,
@@ -21,9 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -33,17 +31,22 @@ import { HelpcenterLocalesCard } from '@/components/settings/helpcenter/Helpcent
 import { HelpcenterCustomDomainStatus, type HelpcenterDomainVerification } from '@/components/settings/helpcenter/HelpcenterCustomDomainStatus';
 import { HelpcenterTranslationsTable } from '@/components/settings/helpcenter/HelpcenterTranslationsTable';
 import { StickyFormFooter } from '@/components/settings/StickyFormFooter';
-import { HelpAssistantSetting } from '@/components/settings/HelpAssistantSetting';
+import { useHelpAssistantSetting } from './useHelpAssistantSetting';
+import { SettingsSection } from './SettingsSection';
+import { SettingsRow, SettingsSubheading, SettingsSwitch } from './SettingsFields';
+import { BrandingSummary, SettingsImage, ThemeSetting } from './SettingsBranding';
+import { BrandColorPicker } from '@/components/pm/ColorPicker';
+import { getHelpcenterLocaleLabel } from '@/lib/docsTypes';
+import { QuietSelect, QuietUnderlineInput, QuietUnderlineTextarea } from '@/components/design-system/quiet';
 import { SortableFooterLinkRow, SortableHeaderLinkRow, SortableSocialLinkRow } from '@/components/settings/helpcenter/HelpcenterSortableRows';
 import {
-  PlusSignIcon, InformationCircleIcon, ArrowDown01Icon, Cancel01Icon,
+  PlusSignIcon, ArrowDown01Icon, Cancel01Icon,
   GlobeIcon, PaintBoardIcon, LayoutGridIcon, Link01Icon, Image01Icon,
   LanguageCircleIcon, DragDropVerticalIcon, Copy01Icon, Tick01Icon,
-  Folder01Icon, Message01Icon,
+  Folder01Icon, Message01Icon, Search01Icon, ArrowRight01Icon,
 } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { IconPicker, StoredIcon } from '@/components/ui/icon-picker';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { buildCollectionTreeOptions } from '@/components/docs/CollectionTreePicker';
 import {
   Popover,
@@ -548,11 +551,11 @@ function ReverseProxyGuideCard({
   onCopy: (value: string, label: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-border/60 bg-muted/30 p-4 sm:flex-row sm:items-center">
+    <div className="flex flex-wrap items-center gap-3 border-t border-quiet-divider-strong py-3">
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border bg-background text-xs font-semibold text-foreground">
         {badge}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-36">
         <p className="text-sm font-medium">{title}</p>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
       </div>
@@ -603,19 +606,11 @@ export function HelpcenterTab({
   const [config, setConfig] = useState<ConfigState>(DEFAULT_CONFIG);
   // The saved custom domain's verification, as the server last reported it.
   const [domainVerification, setDomainVerification] = useState<HelpcenterDomainVerification | null>(null);
-  // Snapshot of config at the time of last load or save. Used to
-  // detect unsaved changes via JSON comparison.
-  const [savedSnapshot, setSavedSnapshot] = useState('');
+  const [reverseProxyBasePathInput, setReverseProxyBasePathInput] = useState(DEFAULT_REVERSE_PROXY_BASE_PATH);
+  const [savedConfig, setSavedConfig] = useState<ConfigState | null>(null);
   const [spaces, setSpaces] = useState<DocsSpace[]>([]);
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
-  const toggleSection = (key: string) => {
-    setExpandedSections(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  };
-  const isExpanded = (key: string) => expandedSections.has(key);
+  const assistant = useHelpAssistantSetting(workspaceId);
+  const savedSnapshot = useMemo(() => JSON.stringify(savedConfig), [savedConfig]);
   const [homepageSpaceSlug, setHomepageSpaceSlug] = useState('');
   const [spaceCollections, setSpaceCollections] = useState<DocsCollection[]>([]);
   const { data: localesConfig } = useDocsHelpcenterLocales(workspaceId);
@@ -638,6 +633,7 @@ export function HelpcenterTab({
       setLoading(true);
       const { docsService } = await import('@/lib/services/docsService');
       const res = await docsService.getHelpcenterConfig(workspaceId);
+      let initial: ConfigState;
       if (res.data) {
         const d = res.data;
         setDomainVerification(d);
@@ -681,12 +677,11 @@ export function HelpcenterTab({
         const effectiveBrand = loaded.brand_name || workspaceName;
         if (!loaded.brand_name && workspaceName) loaded.brand_name = workspaceName;
         const defaults = deriveDefaults(effectiveBrand, loaded);
-        setConfig({ ...loaded, ...defaults });
-        setReverseProxyBasePathInput(loaded.reverse_proxy_base_path);
+        initial = { ...loaded, ...defaults };
       } else {
         // No config exists yet — pre-fill everything from workspace name
         const fresh = { ...DEFAULT_CONFIG, brand_name: workspaceName };
-        setConfig({ ...fresh, ...deriveDefaults(workspaceName, fresh) });
+        initial = { ...fresh, ...deriveDefaults(workspaceName, fresh) };
       }
       // Load external_capable spaces for featured card pickers
       const spacesRes = await docsService.listSpaces(workspaceId);
@@ -710,25 +705,19 @@ export function HelpcenterTab({
               colRes.data,
               space.slug,
             );
-            setConfig(prev => ({ ...prev, homepage_featured_cards: synced }));
+            initial = { ...initial, homepage_featured_cards: synced };
           }
         }
       }
 
+      // Only mark the form dirty for edits made after defaults and collection icons are synced.
+      setConfig(initial);
+      setSavedConfig(initial);
+      setReverseProxyBasePathInput(initial.reverse_proxy_base_path);
       setLoading(false);
     };
     load();
   }, [workspaceId, workspaceName]);
-
-  // Capture the snapshot once loading finishes — this is the
-  // baseline for dirty detection. Intentionally reads config at
-  // the moment loading completes, after all sync/default logic.
-  useEffect(() => {
-    if (!loading && !savedSnapshot) {
-      setSavedSnapshot(JSON.stringify(config));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -789,7 +778,7 @@ export function HelpcenterTab({
     } else {
       if (res.data) setDomainVerification(res.data);
       toast.success('Help center settings saved');
-      setSavedSnapshot(JSON.stringify(config));
+      setSavedConfig(config);
     }
   };
 
@@ -1019,16 +1008,12 @@ export function HelpcenterTab({
   }, [config.homepage_featured_cards, homepageSpaceSlug, spaceCollections]);
 
   // ── Asset upload helpers ──
-  const logoInputRef = useRef<HTMLInputElement>(null);
-  const logoDarkInputRef = useRef<HTMLInputElement>(null);
-  const faviconInputRef = useRef<HTMLInputElement>(null);
   const ogImageInputRef = useRef<HTMLInputElement>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingLogoDark, setUploadingLogoDark] = useState(false);
   const [uploadingFavicon, setUploadingFavicon] = useState(false);
   const [uploadingOGImage, setUploadingOGImage] = useState(false);
   const [copiedGuideLabel, setCopiedGuideLabel] = useState('');
-  const [reverseProxyBasePathInput, setReverseProxyBasePathInput] = useState(DEFAULT_REVERSE_PROXY_BASE_PATH);
 
   const copyGuideText = useCallback(async (value: string, label: string) => {
     try {
@@ -1042,12 +1027,11 @@ export function HelpcenterTab({
   }, []);
 
   const handleAssetUpload = async (
-    e: ChangeEvent<HTMLInputElement>,
+    file: File | undefined,
     assetType: 'logo' | 'logo_dark' | 'favicon' | 'og_image',
     setUploading: (v: boolean) => void,
     field: 'brand_logo_url' | 'brand_logo_dark_url' | 'favicon_url' | 'og_image_url',
   ) => {
-    const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Please select an image file');
@@ -1058,16 +1042,21 @@ export function HelpcenterTab({
       return;
     }
     setUploading(true);
-    const { docsService } = await import('@/lib/services/docsService');
-    const res = await docsService.uploadHelpcenterAsset(workspaceId, assetType, file);
-    setUploading(false);
-    e.target.value = '';
-    if (res.error || !res.data) {
-      toast.error(res.error ?? 'Upload failed');
-      return;
+    try {
+      const { docsService } = await import('@/lib/services/docsService');
+      const res = await docsService.uploadHelpcenterAsset(workspaceId, assetType, file);
+      if (res.error || !res.data) {
+        toast.error(res.error ?? 'Upload failed');
+        return;
+      }
+      const url = res.data.url;
+      setConfig(prev => ({ ...prev, [field]: url }));
+      toast.success(`${assetType === 'favicon' ? 'Favicon' : assetType === 'og_image' ? 'Social image' : 'Logo'} uploaded`);
+    } catch {
+      toast.error('Upload failed');
+    } finally {
+      setUploading(false);
     }
-    setConfig((prev) => ({ ...prev, [field]: res.data!.url }));
-    toast.success(`${assetType === 'favicon' ? 'Favicon' : assetType === 'og_image' ? 'Social image' : 'Logo'} uploaded`);
   };
 
   if (loading) {
@@ -1155,666 +1144,305 @@ export function HelpcenterTab({
     { value: 'reverse_proxy', label: 'Reverse proxy' },
   ];
 
+  const assistance = [
+    config.chat_widget_enabled && 'Live chat',
+    config.ai_answers_enabled && 'AI search',
+    assistant.enabled && 'Ask AI',
+  ].filter(Boolean);
+  const published = savedConfig?.is_published ?? false;
+  const pendingPublish = published !== config.is_published;
+  const themeName = config.theme_mode === 'system' ? 'System' : config.theme_mode === 'dark' ? 'Dark' : 'Light';
+
   return (
-    <form onSubmit={handleSave} className="space-y-5">
+    <form onSubmit={handleSave} className="space-y-3">
       {/* ── Sticky Save Bar — only visible when there are unsaved changes ── */}
-      <StickyFormFooter visible={savedSnapshot !== '' && JSON.stringify(config) !== savedSnapshot}>
+      <StickyFormFooter visible={savedConfig !== null && JSON.stringify(config) !== savedSnapshot}>
         <span className="text-xs text-muted-foreground mr-2">Unsaved changes</span>
         <Button type="submit" disabled={saving} size="sm">
           {saving ? 'Saving...' : 'Save Changes'}
         </Button>
       </StickyFormFooter>
 
-      {/* ── Publish Status Bar ── */}
-      <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4">
-        <div>
-          <p className="text-sm font-medium">Help Center</p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {config.is_published
-              ? 'Your help center is publicly accessible.'
-              : 'Toggle to make your help center visible to the public.'}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Badge
-            variant={config.is_published ? 'default' : 'secondary'}
-            className={`text-[11px] px-1.5 py-0 ${config.is_published ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/15' : ''}`}
-          >
-            {config.is_published ? 'Live' : 'Offline'}
-          </Badge>
-          <Switch
-            checked={config.is_published}
-            onCheckedChange={(v) => setConfig({ ...config, is_published: v })}
-          />
-        </div>
+      <div className="rounded-lg border border-border/70 bg-card px-4 py-1">
+        <SettingsSwitch
+          id="hc-publish" label="Publish help center"
+          suffix={<span role="status" className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs text-quiet-text-secondary">
+            <span className={cn('size-1.5 rounded-full', published ? 'bg-quiet-positive' : 'bg-quiet-text-tertiary')} />
+            {published ? 'Live' : 'Offline'}
+          </span>}
+          description={pendingPublish
+            ? config.is_published ? 'Save changes to make the help center public.' : 'Save changes to take the help center offline.'
+            : config.is_published ? 'Anyone can visit the public help center.' : 'Visitors cannot access the help center.'}
+          checked={config.is_published}
+          onCheckedChange={checked => setConfig({ ...config, is_published: checked })}
+        />
       </div>
+      <SettingsSection title="Branding" icon={PaintBoardIcon} defaultOpen bodyClassName="py-1"
+        summary={<BrandingSummary color={config.brand_color}>{config.brand_name || workspaceName} · {themeName} theme</BrandingSummary>}>
+        <SettingsRow label="Brand name" htmlFor="hc-brand-name">
+          <QuietUnderlineInput id="hc-brand-name" value={config.brand_name} placeholder="Your company"
+            onChange={event => setConfig({ ...config, brand_name: event.target.value })} />
+        </SettingsRow>
+        <SettingsRow label="Brand color" htmlFor="hc-brand-color">
+          <BrandColorPicker label="Brand color" id="hc-brand-color" value={config.brand_color} onChange={brand_color => setConfig({ ...config, brand_color })} />
+        </SettingsRow>
+        <ThemeSetting value={config.theme_mode} onChange={value => setConfig({ ...config, theme_mode: value as HelpcenterThemeMode })}
+          description={config.theme_mode === 'system' ? 'Visitors can switch themes.' : 'Visitors see only this theme.'} />
+        <SettingsSubheading>Logos and browser icon</SettingsSubheading>
+        <SettingsImage label="Light mode logo" description="200 × 50 px · SVG or PNG" background="light"
+          url={config.brand_logo_url} accept="image/png,image/jpeg,image/webp,image/svg+xml" busy={uploadingLogo}
+          onFile={file => handleAssetUpload(file, 'logo', setUploadingLogo, 'brand_logo_url')}
+          onRemove={() => setConfig({ ...config, brand_logo_url: '' })} />
+        <SettingsImage label="Dark mode logo" description="200 × 50 px · SVG or PNG" background="dark"
+          url={config.brand_logo_dark_url} accept="image/png,image/jpeg,image/webp,image/svg+xml" busy={uploadingLogoDark}
+          onFile={file => handleAssetUpload(file, 'logo_dark', setUploadingLogoDark, 'brand_logo_dark_url')}
+          onRemove={() => setConfig({ ...config, brand_logo_dark_url: '' })} />
+        <SettingsImage label="Favicon" description="Browser tab icon · 32 × 32 px"
+          url={config.favicon_url} accept="image/png,image/jpeg,image/svg+xml,image/x-icon,image/vnd.microsoft.icon" busy={uploadingFavicon}
+          onFile={file => handleAssetUpload(file, 'favicon', setUploadingFavicon, 'favicon_url')}
+          onRemove={() => setConfig({ ...config, favicon_url: '' })} />
+      </SettingsSection>
 
-      {/* ── Section: Branding ── */}
-      <div className={cn("overflow-hidden rounded-lg border bg-card transition-shadow", isExpanded('branding') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" onClick={() => toggleSection('branding')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <PaintBoardIcon className="h-4 w-4" />
+      <SettingsSection title="Domain & SEO" icon={GlobeIcon} optionId="helpcenter-domain"
+        summary={activePublicUrl || 'Configure your public URL and search visibility'} bodyClassName="py-1">
+        <SettingsRow label="Public URL mode" htmlFor="hc-public-url-mode"
+          hint="Choose the URL visitors and search engines should use. Reverse proxy takes priority for canonical links and sitemaps.">
+          <QuietSelect id="hc-public-url-mode" label="Public URL mode" variant="underline" options={publicUrlModes}
+            value={config.public_url_mode} onChange={value => selectPublicUrlMode(value as HelpcenterPublicUrlMode)} />
+        </SettingsRow>
+        <SettingsRow label="Current public URL">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 wrap-anywhere font-mono text-xs text-quiet-text-primary">{activePublicUrl}</span>
+            <button type="button" aria-label="Copy current public URL" onClick={() => copyGuideText(activePublicUrl, 'Current public URL')}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-quiet-text-secondary hover:bg-quiet-hover focus-visible:outline-2 focus-visible:outline-ring">
+              {copiedGuideLabel === 'Current public URL' ? <Tick01Icon className="size-3.5" /> : <Copy01Icon className="size-3.5" />}
+            </button>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Branding</p>
-            <p className="text-xs text-muted-foreground">Logo, colors, and theme for your help center</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('branding') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('branding')}>
-          <div>
-          <div className="border-t border-border px-6 py-6 space-y-6">
-          {/* Upload zones */}
-          <div className="grid gap-6 sm:grid-cols-3">
-            {/* Logo (light) upload zone */}
-            <div className="space-y-2">
-              <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Logo (Light)</Label>
-              {config.brand_logo_url ? (
-                <div className="group relative flex h-28 items-center justify-center rounded-lg border-2 border-dashed bg-muted/30 transition-colors hover:bg-muted/50">
-                  <img src={config.brand_logo_url} alt="Logo" className="max-h-16 max-w-[160px] object-contain" />
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-background/80 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button type="button" variant="outline" size="sm" disabled={uploadingLogo} onClick={() => logoInputRef.current?.click()}>
-                      {uploadingLogo ? 'Uploading...' : 'Replace'}
-                    </Button>
-                    <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfig({ ...config, brand_logo_url: '' })}>
-                      Remove
-                    </Button>
-                  </div>
+        </SettingsRow>
+        {isReverseProxyMode && (
+          <div className="my-3 rounded-lg border border-primary/20 bg-muted/20 p-4 wrap-anywhere">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium">Reverse Proxy</p>
+                  <Badge variant="outline" className="h-5 rounded-md px-1.5 text-[10px] font-medium">
+                    Enabled
+                  </Badge>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={uploadingLogo}
-                  onClick={() => logoInputRef.current?.click()}
-                  className="flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-muted/20 text-muted-foreground transition-colors hover:border-primary/30 hover:bg-muted/40 hover:text-foreground"
-                >
-                  <Image01Icon className="h-6 w-6" />
-                  <span className="text-xs">{uploadingLogo ? 'Uploading...' : '200 × 50 px · SVG or PNG'}</span>
-                </button>
-              )}
-              <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={(e) => handleAssetUpload(e, 'logo', setUploadingLogo, 'brand_logo_url')} />
-            </div>
-            {/* Logo (dark) upload zone */}
-            <div className="space-y-2">
-              <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Logo (Dark)</Label>
-              {config.brand_logo_dark_url ? (
-                <div className="group relative flex h-28 items-center justify-center rounded-lg border-2 border-dashed bg-secondary transition-colors hover:bg-secondary/80">
-                  <img src={config.brand_logo_dark_url} alt="Logo (dark)" className="max-h-16 max-w-[160px] object-contain" />
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-secondary/80 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button type="button" variant="outline" size="sm" disabled={uploadingLogoDark} onClick={() => logoDarkInputRef.current?.click()}>
-                      {uploadingLogoDark ? 'Uploading...' : 'Replace'}
-                    </Button>
-                    <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfig({ ...config, brand_logo_dark_url: '' })}>
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={uploadingLogoDark}
-                  onClick={() => logoDarkInputRef.current?.click()}
-                  className="flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-secondary text-muted-foreground transition-colors hover:border-primary/30 hover:bg-secondary/80 hover:text-foreground"
-                >
-                  <Image01Icon className="h-6 w-6" />
-                  <span className="text-xs">{uploadingLogoDark ? 'Uploading...' : '200 × 50 px · SVG or PNG'}</span>
-                </button>
-              )}
-              <input ref={logoDarkInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={(e) => handleAssetUpload(e, 'logo_dark', setUploadingLogoDark, 'brand_logo_dark_url')} />
-            </div>
-            {/* Favicon upload zone */}
-            <div className="space-y-2">
-              <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Favicon</Label>
-              {config.favicon_url ? (
-                <div className="group relative flex h-28 items-center justify-center rounded-lg border-2 border-dashed bg-muted/30 transition-colors hover:bg-muted/50">
-                  <img src={config.favicon_url} alt="Favicon" className="h-10 w-10 object-contain" />
-                  <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-background/80 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button type="button" variant="outline" size="sm" disabled={uploadingFavicon} onClick={() => faviconInputRef.current?.click()}>
-                      {uploadingFavicon ? 'Uploading...' : 'Replace'}
-                    </Button>
-                    <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfig({ ...config, favicon_url: '' })}>
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={uploadingFavicon}
-                  onClick={() => faviconInputRef.current?.click()}
-                  className="flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-muted/20 text-muted-foreground transition-colors hover:border-primary/30 hover:bg-muted/40 hover:text-foreground"
-                >
-                  <Image01Icon className="h-5 w-5" />
-                  <span className="text-xs">{uploadingFavicon ? 'Uploading...' : '32 × 32 px · ICO, PNG, or SVG'}</span>
-                </button>
-              )}
-              <input ref={faviconInputRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/x-icon,image/vnd.microsoft.icon" className="hidden" onChange={(e) => handleAssetUpload(e, 'favicon', setUploadingFavicon, 'favicon_url')} />
-            </div>
-          </div>
-
-          <Separator />
-
-          {/* Brand Name + Color + Theme */}
-          <div className="grid gap-5 sm:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor="hc-brand-name">Brand Name</Label>
-              <Input
-                id="hc-brand-name"
-                value={config.brand_name}
-                onChange={(e) => setConfig({ ...config, brand_name: e.target.value })}
-                placeholder="Your Company"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hc-brand-color">Brand Color</Label>
-              <div className="flex items-center gap-2">
-                <div className="relative shrink-0">
-                  <div
-                    className="h-9 w-9 rounded-md border shadow-sm cursor-pointer"
-                    style={{ backgroundColor: config.brand_color }}
-                  />
-                  <input
-                    type="color"
-                    id="hc-brand-color"
-                    value={config.brand_color}
-                    onChange={(e) => setConfig({ ...config, brand_color: e.target.value })}
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                  />
-                </div>
-                <Input
-                  value={config.brand_color}
-                  onChange={(e) => setConfig({ ...config, brand_color: e.target.value })}
-                  className="flex-1 font-mono text-sm"
-                  placeholder="#3b82f6"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="hc-theme-mode">Theme Mode</Label>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <InformationCircleIcon className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-[260px] text-xs leading-relaxed">
-                      <p><strong>Light</strong> — Forces light theme, hides toggle</p>
-                      <p><strong>Dark</strong> — Forces dark theme, hides toggle</p>
-                      <p><strong>System</strong> — Follows visitor&apos;s OS, shows toggle</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              <Select
-                value={config.theme_mode}
-                onValueChange={(v) => setConfig({ ...config, theme_mode: v as HelpcenterThemeMode })}
-              >
-                <SelectTrigger id="hc-theme-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="light">Light</SelectItem>
-                  <SelectItem value="dark">Dark</SelectItem>
-                  <SelectItem value="system">System (auto)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section: Domain & SEO ── */}
-      <div className={cn("overflow-hidden rounded-lg border bg-card transition-shadow", isExpanded('domain-seo') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" data-settings-option="helpcenter-domain" aria-expanded={isExpanded('domain-seo')} onClick={() => toggleSection('domain-seo')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <GlobeIcon className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Domain & SEO</p>
-            <p className="text-xs text-muted-foreground">URL configuration and search engine optimization</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('domain-seo') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('domain-seo')}>
-          <div>
-          <div className="border-t border-border px-6 py-6 space-y-6">
-          <div className="max-w-4xl rounded-lg border border-border/70 bg-card p-3 shadow-sm">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 space-y-1">
-                <Label id="hc-public-url-mode-label">Public URL mode</Label>
-                <p className="text-xs text-muted-foreground">
-                  Choose the URL visitors and search engines should use; reverse proxy takes priority for canonical links and sitemaps.
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Route <span className="font-mono text-foreground">{reverseProxyPublicUrl}</span> to <span className="font-mono text-foreground">{reverseProxyOrigin}</span>.
                 </p>
               </div>
-              <div
-                role="radiogroup"
-                aria-labelledby="hc-public-url-mode-label"
-                className="inline-flex w-fit max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-md bg-muted p-0.5"
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full sm:w-auto"
+                onClick={disableReverseProxyMode}
               >
-                {publicUrlModes.map((mode) => {
-                  const selected = config.public_url_mode === mode.value;
-                  return (
-                    <button
-                      key={mode.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => selectPublicUrlMode(mode.value)}
-                      className={cn(
-                        'h-8 whitespace-nowrap rounded-[5px] px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        selected
-                          ? 'bg-background text-foreground shadow-sm'
-                          : 'text-muted-foreground hover:bg-background/70 hover:text-foreground',
-                      )}
-                    >
-                      {mode.label}
-                    </button>
-                  );
-                })}
-              </div>
+                Disable Reverse Proxy
+              </Button>
             </div>
 
-            <div className="mt-3 inline-flex max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5">
-              <span className="shrink-0 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Current</span>
-              <span className="min-w-0 truncate font-mono text-xs text-foreground">{activePublicUrl}</span>
-              <button
-                type="button"
-                onClick={() => copyGuideText(activePublicUrl, 'Current public URL')}
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label="Copy current public URL"
-              >
-                {copiedGuideLabel === 'Current public URL' ? (
-                  <Tick01Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Copy01Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </div>
-          <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="hc-subdomain">Help Center URL</Label>
-              <div className="flex items-center">
-                <Input
-                  id="hc-subdomain"
-                  name="helpcenter-subdomain"
-                  value={config.subdomain}
-                  onChange={(e) => setConfig({ ...config, subdomain: e.target.value })}
-                  placeholder="yourcompany…"
+            <div className="mt-4 grid grid-cols-1 gap-4 @min-[42rem]:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="hc-reverse-proxy-host">Public host</Label>
+                <QuietUnderlineInput
+                  id="hc-reverse-proxy-host"
+                  name="helpcenter-reverse-proxy-host"
+                  inputMode="url"
+                  value={config.reverse_proxy_host}
+                  onChange={(e) => setConfig({ ...config, reverse_proxy_host: normalizeDomainForDisplay(e.target.value) })}
+                  placeholder="yourdomain.com…"
                   autoComplete="off"
                   spellCheck={false}
-                  className="rounded-r-none"
-                />
-                <span className="flex h-9 shrink-0 items-center rounded-r-md border border-l-0 bg-muted/50 px-3 text-sm text-muted-foreground">.helpin.center</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Used as your default URL when no custom domain is set.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hc-custom-domain">Custom Domain</Label>
-              <Input
-                id="hc-custom-domain"
-                name="helpcenter-custom-domain"
-                inputMode="url"
-                value={config.custom_domain}
-                onChange={(e) => setConfig({ ...config, custom_domain: e.target.value })}
-                placeholder="help.yourcompany.com…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <HelpcenterCustomDomainStatus
-                verification={domainVerification}
-                editedDomain={config.custom_domain}
-                editable
-                onCheck={async () => {
-                  const { docsService } = await import('@/lib/services/docsService');
-                  const checked = await docsService.verifyHelpcenterCustomDomain(workspaceId);
-                  if (checked.error || !checked.data) {
-                    toast.error(checked.error || 'Could not check DNS. Try again.');
-                    return null;
-                  }
-                  setDomainVerification(checked.data);
-                  return checked.data;
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hc-support-email">Support Email</Label>
-              <Input
-                id="hc-support-email"
-                type="email"
-                value={config.support_email}
-                onChange={(e) => setConfig({ ...config, support_email: e.target.value })}
-                placeholder="support@yourcompany.com"
-              />
-            </div>
-          </div>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="hc-demo-mode">Demo mode</Label>
-                <Switch id="hc-demo-mode" checked={config.demo_mode} onCheckedChange={(checked) => setConfig({ ...config, demo_mode: checked })} />
-              </div>
-              <p className="text-xs text-muted-foreground">Shows a demo disclosure and excludes this Help Center from search engines. This does not restrict public access.</p>
-              <div className="flex items-center justify-between">
-                <Label htmlFor="hc-indexing">Allow search engine indexing</Label>
-                <Switch id="hc-indexing" disabled={config.demo_mode} checked={!config.demo_mode && config.search_indexing_enabled} onCheckedChange={(checked) => setConfig({ ...config, search_indexing_enabled: checked })} />
-              </div>
-              <Label htmlFor="hc-official-docs">Official documentation URL</Label>
-              <Input id="hc-official-docs" type="url" value={config.official_docs_url} onChange={(e) => setConfig({ ...config, official_docs_url: e.target.value })} placeholder="https://docs.example.com" />
-              <Label htmlFor="hc-seo-title">Meta Title</Label>
-              <Input
-                id="hc-seo-title"
-                value={config.seo_title}
-                onChange={(e) => setConfig({ ...config, seo_title: e.target.value })}
-                placeholder="Help Center - Your Company"
-              />
-              <p className="text-[11px] text-muted-foreground">{config.seo_title.length}/60 characters</p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hc-seo-desc">Meta Description</Label>
-              <Textarea
-                id="hc-seo-desc"
-                value={config.seo_description}
-                onChange={(e) => setConfig({ ...config, seo_description: e.target.value })}
-                placeholder="Find answers, guides, and documentation..."
-                rows={3}
-              />
-              <p className="text-[11px] text-muted-foreground">{config.seo_description.length}/160 characters</p>
-            </div>
-            <div className="grid gap-4 rounded-lg border border-border/60 bg-muted/20 p-4">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">Social sharing</p>
-                <p className="text-xs text-muted-foreground">Default Open Graph tags for the help center home and article pages without their own override.</p>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="hc-og-title">Social Title</Label>
-                  <Input
-                    id="hc-og-title"
-                    value={config.og_title}
-                    onChange={(e) => setConfig({ ...config, og_title: e.target.value })}
-                    placeholder="Falls back to meta title"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="hc-og-image-alt">Image Alt Text</Label>
-                  <Input
-                    id="hc-og-image-alt"
-                    value={config.og_image_alt}
-                    onChange={(e) => setConfig({ ...config, og_image_alt: e.target.value })}
-                    placeholder={`${config.brand_name || 'Help center'} preview image`}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="hc-og-desc">Social Description</Label>
-                <Textarea
-                  id="hc-og-desc"
-                  value={config.og_description}
-                  onChange={(e) => setConfig({ ...config, og_description: e.target.value })}
-                  placeholder="Falls back to meta description"
-                  rows={2}
+                  className="font-mono"
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Social Image</Label>
-                {config.og_image_url ? (
-                  <div className="group relative aspect-[1200/630] max-w-md overflow-hidden rounded-lg border bg-muted">
-                    <img src={config.og_image_url} alt={config.og_image_alt || 'Social preview'} className="h-full w-full object-cover" />
-                    <div className="absolute inset-0 flex items-center justify-center gap-2 bg-background/80 opacity-0 transition-opacity group-hover:opacity-100">
-                      <Button type="button" variant="outline" size="sm" disabled={uploadingOGImage} onClick={() => ogImageInputRef.current?.click()}>
-                        {uploadingOGImage ? 'Uploading...' : 'Replace'}
-                      </Button>
-                      <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfig({ ...config, og_image_url: '' })}>
-                        Remove
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={uploadingOGImage}
-                    onClick={() => ogImageInputRef.current?.click()}
-                    className="flex aspect-[1200/630] max-w-md flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-background text-muted-foreground transition-colors hover:border-primary/30 hover:bg-muted/40 hover:text-foreground"
-                  >
-                    <Image01Icon className="h-6 w-6" />
-                    <span className="text-xs">{uploadingOGImage ? 'Uploading...' : '1200 x 630 px · PNG, JPEG, or WebP'}</span>
-                  </button>
-                )}
-                <input ref={ogImageInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => handleAssetUpload(e, 'og_image', setUploadingOGImage, 'og_image_url')} />
+                <Label htmlFor="hc-reverse-proxy-base-path">Public base path</Label>
+                <QuietUnderlineInput
+                  id="hc-reverse-proxy-base-path"
+                  name="helpcenter-reverse-proxy-base-path"
+                  value={reverseProxyBasePathInput}
+                  onChange={(e) => {
+                    setReverseProxyBasePathInput(e.target.value);
+                    setConfig({ ...config, reverse_proxy_base_path: e.target.value });
+                  }}
+                  onBlur={() => {
+                    setReverseProxyBasePathInput(reverseProxyBasePath);
+                    setConfig({ ...config, reverse_proxy_base_path: reverseProxyBasePath });
+                  }}
+                  placeholder="/docs…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
               </div>
-            </div>
-          </div>
-          </div>
-          {isReverseProxyMode && (
-            <div className="rounded-lg border border-primary/20 bg-muted/20 p-4">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium">Reverse Proxy</p>
-                    <Badge variant="outline" className="h-5 rounded-md px-1.5 text-[10px] font-medium">
-                      Enabled
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Route <span className="font-mono text-foreground">{reverseProxyPublicUrl}</span> to <span className="font-mono text-foreground">{reverseProxyOrigin}</span>.
-                  </p>
+              <div className="grid grid-cols-1 gap-2 @min-[32rem]:grid-cols-2 @min-[42rem]:grid-cols-1">
+                <div className="rounded-md border bg-background px-3 py-2">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Tenant header</p>
+                  <p className="mt-1 wrap-anywhere font-mono text-xs text-foreground">X-Helpin-HC-Tenant: {reverseProxyTenant}</p>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full sm:w-auto"
-                  onClick={disableReverseProxyMode}
-                >
-                  Disable Reverse Proxy
-                </Button>
-              </div>
-
-              <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(220px,280px)_minmax(220px,280px)_1fr]">
-                <div className="space-y-2">
-                  <Label htmlFor="hc-reverse-proxy-host">Public host</Label>
-                  <Input
-                    id="hc-reverse-proxy-host"
-                    name="helpcenter-reverse-proxy-host"
-                    inputMode="url"
-                    value={config.reverse_proxy_host}
-                    onChange={(e) => setConfig({ ...config, reverse_proxy_host: normalizeDomainForDisplay(e.target.value) })}
-                    placeholder="yourdomain.com…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="hc-reverse-proxy-base-path">Public base path</Label>
-                  <Input
-                    id="hc-reverse-proxy-base-path"
-                    name="helpcenter-reverse-proxy-base-path"
-                    value={reverseProxyBasePathInput}
-                    onChange={(e) => {
-                      setReverseProxyBasePathInput(e.target.value);
-                      setConfig({ ...config, reverse_proxy_base_path: e.target.value });
-                    }}
-                    onBlur={() => {
-                      setReverseProxyBasePathInput(reverseProxyBasePath);
-                      setConfig({ ...config, reverse_proxy_base_path: reverseProxyBasePath });
-                    }}
-                    placeholder="/docs…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-                  <div className="rounded-md border bg-background px-3 py-2">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Tenant header</p>
-                    <p className="mt-1 truncate font-mono text-xs text-foreground">X-Helpin-HC-Tenant: {reverseProxyTenant}</p>
-                  </div>
-                  <div className="rounded-md border bg-background px-3 py-2">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Base path header</p>
-                    <p className="mt-1 truncate font-mono text-xs text-foreground">X-Helpin-HC-Basepath: {reverseProxyBasePath}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium">Cloudflare Worker</p>
-                    <Button type="button" variant="outline" size="sm" onClick={() => copyGuideText(cloudflareWorkerSnippet, 'Cloudflare Worker')}>
-                      {copiedGuideLabel === 'Cloudflare Worker' ? <Tick01Icon className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : <Copy01Icon className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
-                      {copiedGuideLabel === 'Cloudflare Worker' ? 'Copied' : 'Copy'}
-                    </Button>
-                  </div>
-                  <CodeSnippet code={cloudflareWorkerSnippet} onCopy={copyGuideText} />
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-sm font-medium">Other setups</p>
-                  <ReverseProxyGuideCard
-                    title="AWS CloudFront"
-                    description={`${reverseProxyBasePath}/* forwards to the Helpin origin with tenant and base-path headers.`}
-                    badge="aws"
-                    code={awsProxySnippet}
-                    onCopy={copyGuideText}
-                  />
-                  <ReverseProxyGuideCard
-                    title="Vercel"
-                    description={`Rewrite ${reverseProxyBasePath} and ${reverseProxyBasePath}/:path* to the Helpin origin.`}
-                    badge="▲"
-                    code={vercelRewriteSnippet}
-                    onCopy={copyGuideText}
-                  />
+                <div className="rounded-md border bg-background px-3 py-2">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground">Base path header</p>
+                  <p className="mt-1 wrap-anywhere font-mono text-xs text-foreground">X-Helpin-HC-Basepath: {reverseProxyBasePath}</p>
                 </div>
               </div>
             </div>
-          )}
+
+            <div className="mt-4 grid grid-cols-1 gap-4 @min-[42rem]:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-medium">Cloudflare Worker</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => copyGuideText(cloudflareWorkerSnippet, 'Cloudflare Worker')}>
+                    {copiedGuideLabel === 'Cloudflare Worker' ? <Tick01Icon className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : <Copy01Icon className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    {copiedGuideLabel === 'Cloudflare Worker' ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+                <CodeSnippet code={cloudflareWorkerSnippet} onCopy={copyGuideText} />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Other setups</p>
+                <ReverseProxyGuideCard
+                  title="AWS CloudFront"
+                  description={`${reverseProxyBasePath}/* forwards to the Helpin origin with tenant and base-path headers.`}
+                  badge="aws"
+                  code={awsProxySnippet}
+                  onCopy={copyGuideText}
+                />
+                <ReverseProxyGuideCard
+                  title="Vercel"
+                  description={`Rewrite ${reverseProxyBasePath} and ${reverseProxyBasePath}/:path* to the Helpin origin.`}
+                  badge="▲"
+                  code={vercelRewriteSnippet}
+                  onCopy={copyGuideText}
+                />
+              </div>
+            </div>
           </div>
+        )}
+        <SettingsRow label="Help center URL" htmlFor="hc-subdomain" description="Used when no custom domain is set.">
+          <div className="flex items-center">
+            <QuietUnderlineInput id="hc-subdomain" name="helpcenter-subdomain" value={config.subdomain}
+              onChange={event => setConfig({ ...config, subdomain: event.target.value })} placeholder="yourcompany"
+              autoComplete="off" spellCheck={false} aria-describedby="hc-subdomain-description" />
+            <span className="shrink-0 pl-1 text-sm text-quiet-text-secondary">.helpin.center</span>
           </div>
+        </SettingsRow>
+        <SettingsRow label="Custom domain" htmlFor="hc-custom-domain">
+          <QuietUnderlineInput id="hc-custom-domain" name="helpcenter-custom-domain" inputMode="url" value={config.custom_domain}
+            onChange={event => setConfig({ ...config, custom_domain: event.target.value })}
+            placeholder="help.yourcompany.com" autoComplete="off" spellCheck={false} />
+        </SettingsRow>
+        <div className="pb-2">
+          <HelpcenterCustomDomainStatus
+            verification={domainVerification}
+            editedDomain={config.custom_domain}
+            editable
+            onCheck={async () => {
+              const { docsService } = await import('@/lib/services/docsService');
+              const checked = await docsService.verifyHelpcenterCustomDomain(workspaceId);
+              if (checked.error || !checked.data) {
+                toast.error(checked.error || 'Could not check DNS. Try again.');
+                return null;
+              }
+              setDomainVerification(checked.data);
+              return checked.data;
+            }}
+          />
         </div>
-      </div>
-
-      {/* ── Section: Chat Widget ── */}
-      <div className={cn("overflow-hidden rounded-lg border bg-card transition-shadow", isExpanded('chat-widget') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" onClick={() => toggleSection('chat-widget')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Message01Icon className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Chat Widget</p>
-            <p className="text-xs text-muted-foreground">Let visitors start a conversation from your public help center</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('chat-widget') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('chat-widget')}>
-          <div>
-            <div className="border-t border-border px-6 py-6">
-              <div className="max-w-4xl space-y-4">
-                <div className="flex flex-col gap-4 rounded-lg border border-border/70 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <Label htmlFor="hc-chat-widget-enabled">Show chat widget on help center</Label>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Adds the chat launcher to published help center pages using your Support chat widget settings.
-                    </p>
-                  </div>
-                  <Switch
-                    id="hc-chat-widget-enabled"
-                    checked={config.chat_widget_enabled}
-                    onCheckedChange={(checked) => setConfig({ ...config, chat_widget_enabled: checked })}
-                    aria-label="Show chat widget on help center"
-                  />
-                </div>
-                <div className="flex flex-col gap-4 rounded-lg border border-border/70 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <Label htmlFor="hc-ai-answers-enabled">AI answers in help center search</Label>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Lets visitors request an AI-generated answer grounded in your published articles. Answers cite their sources and are rate limited.
-                    </p>
-                  </div>
-                  <Switch
-                    id="hc-ai-answers-enabled"
-                    checked={config.ai_answers_enabled}
-                    onCheckedChange={(checked) => setConfig({ ...config, ai_answers_enabled: checked })}
-                    aria-label="AI answers in help center search"
-                  />
-                </div>
-                <HelpAssistantSetting workspaceId={workspaceId} editable />
-                <div className="flex gap-3 rounded-lg border border-border/60 bg-muted/30 p-4 text-xs leading-relaxed text-muted-foreground">
-                  <InformationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  <p>
-                    Widget branding, routing, business hours, identity capture, and AI behavior are managed in{' '}
-                    {workspaceSlug ? (
-                      <Link
-                        to="/w/$slug/settings/chat-general"
-                        params={{ slug: workspaceSlug }}
-                        className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
-                      >
-                        Chat widget settings
-                      </Link>
-                    ) : (
-                      <span className="font-medium text-foreground">Chat widget settings</span>
-                    )}
-                    .
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Section: Homepage ── */}
-      <div className={cn("overflow-hidden rounded-lg border bg-card transition-shadow", isExpanded('homepage') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" onClick={() => toggleSection('homepage')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <LayoutGridIcon className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Homepage</p>
-            <p className="text-xs text-muted-foreground">Hero section and featured content visitors see first</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('homepage') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('homepage')}>
-          <div>
-          <div className="border-t border-border px-6 py-6 space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="hc-hero-title">Hero Title</Label>
-              <Input
-                id="hc-hero-title"
-                value={config.homepage_hero_title}
-                onChange={(e) => setConfig({ ...config, homepage_hero_title: e.target.value })}
-                placeholder="How can we help?"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="hc-search-placeholder">Search Placeholder</Label>
-              <Input
-                id="hc-search-placeholder"
-                value={config.search_placeholder}
-                onChange={(e) => setConfig({ ...config, search_placeholder: e.target.value })}
-                placeholder="Search articles..."
-              />
-            </div>
-          </div>
+        <SettingsRow label="Support email" htmlFor="hc-support-email">
+          <QuietUnderlineInput id="hc-support-email" type="email" value={config.support_email}
+            onChange={event => setConfig({ ...config, support_email: event.target.value })} placeholder="support@yourcompany.com" />
+        </SettingsRow>
+        <SettingsSubheading>Search visibility</SettingsSubheading>
+        <SettingsSwitch id="hc-demo-mode" label="Demo mode" checked={config.demo_mode} onCheckedChange={checked => setConfig({ ...config, demo_mode: checked })}
+          description="Shows a demo disclosure and excludes this help center from search engines. Visitors can still access it." />
+        <SettingsSwitch id="hc-indexing" label="Allow search engine indexing" disabled={config.demo_mode}
+          className="border-t border-quiet-divider-strong" checked={!config.demo_mode && config.search_indexing_enabled}
+          onCheckedChange={checked => setConfig({ ...config, search_indexing_enabled: checked })} />
+        <SettingsRow label="Official documentation URL" htmlFor="hc-official-docs">
+          <QuietUnderlineInput id="hc-official-docs" type="url" value={config.official_docs_url}
+            onChange={event => setConfig({ ...config, official_docs_url: event.target.value })} placeholder="https://docs.example.com" />
+        </SettingsRow>
+        <SettingsRow label="Meta title" htmlFor="hc-seo-title">
+          <QuietUnderlineInput id="hc-seo-title" value={config.seo_title} onChange={event => setConfig({ ...config, seo_title: event.target.value })}
+            placeholder="Help Center - Your Company" />
+          <p className="mt-1 text-right text-xs text-quiet-text-secondary tabular-nums">{config.seo_title.length}/60 characters</p>
+        </SettingsRow>
+        <SettingsRow label="Meta description" htmlFor="hc-seo-desc">
+          <QuietUnderlineTextarea id="hc-seo-desc" value={config.seo_description} placeholder="Find answers, guides, and documentation..."
+            onChange={event => setConfig({ ...config, seo_description: event.target.value })} />
+          <p className="mt-1 text-right text-xs text-quiet-text-secondary tabular-nums">{config.seo_description.length}/160 characters</p>
+        </SettingsRow>
+        <SettingsSubheading>Social sharing</SettingsSubheading>
+        <p className="mt-1 text-xs leading-relaxed text-quiet-text-secondary">Default Open Graph tags for the homepage and articles without their own overrides.</p>
+        <SettingsRow label="Social title" htmlFor="hc-og-title">
+          <QuietUnderlineInput id="hc-og-title" value={config.og_title} onChange={event => setConfig({ ...config, og_title: event.target.value })}
+            placeholder="Falls back to meta title" />
+        </SettingsRow>
+        <SettingsRow label="Social description" htmlFor="hc-og-desc">
+          <QuietUnderlineTextarea id="hc-og-desc" value={config.og_description} onChange={event => setConfig({ ...config, og_description: event.target.value })}
+            placeholder="Falls back to meta description" />
+        </SettingsRow>
+        <SettingsRow label="Social image" description="1200 × 630 px · PNG, JPEG or WebP · Up to 2 MB">
           <div className="space-y-2">
-            <Label htmlFor="hc-hero-subtitle">Hero Subtitle</Label>
-            <Input
-              id="hc-hero-subtitle"
-              value={config.homepage_hero_subtitle}
-              onChange={(e) => setConfig({ ...config, homepage_hero_subtitle: e.target.value })}
-              placeholder="Search our knowledge base or browse topics below"
-            />
+            {config.og_image_url && (
+              <img src={config.og_image_url} alt={config.og_image_alt || 'Social preview'}
+                className="aspect-[1200/630] w-full max-w-md rounded-lg border object-cover" />
+            )}
+            <div className="flex flex-wrap gap-4">
+              <button type="button" disabled={uploadingOGImage} onClick={() => ogImageInputRef.current?.click()}
+                className="inline-flex items-center gap-2 py-1 text-sm font-medium hover:underline">
+                <Image01Icon className="size-4" />
+                {uploadingOGImage ? 'Uploading…' : config.og_image_url ? 'Replace image' : 'Upload image'}
+              </button>
+              {config.og_image_url && (
+                <button type="button" disabled={uploadingOGImage} className="text-xs text-quiet-text-secondary hover:text-quiet-danger-action"
+                  aria-label="Remove social image" onClick={() => setConfig({ ...config, og_image_url: '' })}>Remove</button>
+              )}
+            </div>
+            <input ref={ogImageInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={event => {
+              void handleAssetUpload(event.target.files?.[0], 'og_image', setUploadingOGImage, 'og_image_url');
+              event.target.value = '';
+            }} />
           </div>
+        </SettingsRow>
+        <SettingsRow label="Image alt text" htmlFor="hc-og-image-alt">
+          <QuietUnderlineInput id="hc-og-image-alt" value={config.og_image_alt} onChange={event => setConfig({ ...config, og_image_alt: event.target.value })}
+            placeholder={`${config.brand_name || 'Help center'} preview image`} />
+        </SettingsRow>
+      </SettingsSection>
 
-          <Separator />
+      <SettingsSection title="Homepage" icon={LayoutGridIcon} summary={<span className="block truncate">{config.homepage_hero_title || 'Search and introduction'}</span>}>
+        <SettingsRow label="Headline" htmlFor="hc-hero-title">
+          <QuietUnderlineInput id="hc-hero-title" value={config.homepage_hero_title} placeholder="How can we help?"
+            onChange={event => setConfig({ ...config, homepage_hero_title: event.target.value })} />
+        </SettingsRow>
+        <SettingsRow label="Supporting text" htmlFor="hc-hero-subtitle">
+          <QuietUnderlineTextarea id="hc-hero-subtitle" value={config.homepage_hero_subtitle} placeholder="Search our knowledge base or browse topics below"
+            onChange={event => setConfig({ ...config, homepage_hero_subtitle: event.target.value })} />
+        </SettingsRow>
+        <SettingsRow label="Search placeholder" htmlFor="hc-search-placeholder">
+          <QuietUnderlineInput id="hc-search-placeholder" value={config.search_placeholder} placeholder="Search articles…"
+            onChange={event => setConfig({ ...config, search_placeholder: event.target.value })} />
+        </SettingsRow>
+        <div className="mt-2 border-t border-quiet-divider-strong py-4">
+          <p className="mb-2 text-xs font-medium text-quiet-text-secondary">Homepage preview</p>
+          <div className={cn('rounded-lg px-4 py-7 text-center wrap-anywhere',
+            config.theme_mode === 'dark' ? 'bg-zinc-900 text-zinc-50' : config.theme_mode === 'light' ? 'bg-zinc-50 text-zinc-900' : 'bg-quiet-row-hover text-quiet-text-primary')}>
+            <strong className="text-xl font-semibold">{config.homepage_hero_title || `${config.brand_name || workspaceName} documentation`}</strong>
+            <p className="mt-1 text-xs opacity-80">{config.homepage_hero_subtitle || 'Search our knowledge base or browse topics below'}</p>
+            <div className="mx-auto mt-4 flex max-w-sm items-center gap-2 rounded-lg border border-current/15 bg-current/5 px-3 py-2.5 text-left text-xs">
+              <Search01Icon className="size-4 shrink-0" />
+              <span className="flex-1 truncate">{config.search_placeholder || 'Search documentation...'}</span>
+              <ArrowRight01Icon className="size-4 shrink-0" />
+            </div>
+          </div>
+        </div>
+        <Separator className="mb-4" />
 
           {/* Featured Cards */}
           <div className="space-y-3">
@@ -1884,26 +1512,29 @@ export function HelpcenterTab({
                 </DndContext>
             )}
           </div>
-          </div>
-          </div>
-        </div>
-      </div>
+      </SettingsSection>
 
-      {/* ── Section: Navigation ── */}
-      <div className={cn("overflow-hidden rounded-lg border bg-card transition-shadow", isExpanded('navigation') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" onClick={() => toggleSection('navigation')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Link01Icon className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Navigation</p>
-            <p className="text-xs text-muted-foreground">Header links and footer configuration</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('navigation') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('navigation')}>
-          <div>
-          <div className="border-t border-border px-6 py-6">
+      <SettingsSection title="Chat and AI assistance" icon={Message01Icon} bodyClassName="divide-y divide-quiet-divider-strong py-1"
+        summary={assistance.join(' · ') || (assistant.ready ? 'Off' : 'Chat widget, AI search and Ask AI')}>
+        <SettingsSwitch id="hc-chat-widget-enabled" label="Show the chat widget" aria-label="Show chat widget on help center"
+          description={<>Visitors can start a conversation on published help pages.
+            {workspaceSlug && <Link to="/w/$slug/settings/chat-general" params={{ slug: workspaceSlug }}
+              className="mt-1.5 flex w-fit items-center gap-1 font-medium text-quiet-positive hover:underline">
+              Chat widget settings <ArrowRight01Icon className="size-3.5" />
+            </Link>}
+          </>}
+          checked={config.chat_widget_enabled} onCheckedChange={checked => setConfig({ ...config, chat_widget_enabled: checked })} />
+        <SettingsSwitch id="hc-ai-answers-enabled" label="AI answers in search" aria-label="AI answers in help center search"
+          description="Visitors can request an answer with citations from published articles."
+          hint="Limits apply to how often visitors can request an answer."
+          checked={config.ai_answers_enabled} onCheckedChange={checked => setConfig({ ...config, ai_answers_enabled: checked })} />
+        <SettingsSwitch id={`help-assistant-${workspaceId}`} label="Ask AI assistant" aria-label="Ask AI help assistant"
+          description="Saves immediately for both the help center and customer portal. Visitors can ask follow-up questions and reach support."
+          hint="Answers cite published articles. Signed-in customers can also get answers from articles available to them in the portal."
+          checked={assistant.enabled} disabled={!assistant.ready || assistant.pending} onCheckedChange={assistant.onChange} />
+      </SettingsSection>
+
+      <SettingsSection title="Navigation" icon={Link01Icon} summary="Header links and footer configuration" bodyClassName="py-4">
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Header Links */}
             <div className="space-y-3 rounded-lg border border-border/60 p-4">
@@ -1943,19 +1574,11 @@ export function HelpcenterTab({
                 <p className="text-xs text-muted-foreground mt-0.5">Footer text links, social links, and copyright.</p>
               </div>
               <div className="space-y-3 rounded-md border border-border/50 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <Label htmlFor="hc-footer-show-copyright" className="text-sm">Copyright</Label>
-                    <p className="text-xs text-muted-foreground mt-0.5">Show copyright text in the public footer.</p>
-                  </div>
-                  <Switch
-                    id="hc-footer-show-copyright"
-                    checked={config.footer_show_copyright}
-                    onCheckedChange={(checked) => setConfig({ ...config, footer_show_copyright: checked })}
-                  />
-                </div>
-                <Input
-                  id="hc-footer-copyright"
+                <SettingsSwitch id="hc-footer-show-copyright" label="Copyright" className="py-1"
+                  description="Show copyright text in the public footer." checked={config.footer_show_copyright}
+                  onCheckedChange={checked => setConfig({ ...config, footer_show_copyright: checked })} />
+                <QuietUnderlineInput
+                  id="hc-footer-copyright" aria-label="Copyright text"
                   value={config.footer_copyright_text}
                   onChange={(e) => setConfig({ ...config, footer_copyright_text: e.target.value })}
                   placeholder={`\u00A9 ${new Date().getFullYear()} Your Company. All rights reserved.`}
@@ -2021,26 +1644,10 @@ export function HelpcenterTab({
               </div>
             </div>
           </div>
-          </div>
-          </div>
-        </div>
-      </div>
+      </SettingsSection>
 
-      {/* ── Section: Locales ── */}
-      <div className={cn("rounded-lg border bg-card transition-shadow", isExpanded('locales') ? "border-primary/20" : "border-border/60")}>
-        <button type="button" onClick={() => toggleSection('locales')} className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <LanguageCircleIcon className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Languages & Translation</p>
-            <p className="text-xs text-muted-foreground">Manage supported languages and translation settings</p>
-          </div>
-          <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', isExpanded('locales') && 'rotate-180')} />
-        </button>
-        <div className="accordion-animate" data-open={isExpanded('locales')}>
-          <div>
-          <div className="border-t border-border px-6 py-6">
+      <SettingsSection title="Languages and translation" icon={LanguageCircleIcon} className="overflow-visible" bodyClassName="py-4"
+        summary={<span className="block truncate">{normalizedLocalesConfig.enabled_locales.map(getHelpcenterLocaleLabel).join(' · ')}</span>}>
             <div className="space-y-6">
               <HelpcenterLocalesCard
                 key={`${normalizedLocalesConfig.default_locale}:${normalizedLocalesConfig.enabled_locales.join(',')}:${String(normalizedLocalesConfig.show_language_switcher)}:${String(normalizedLocalesConfig.fallback_to_default_locale)}`}
@@ -2104,11 +1711,7 @@ export function HelpcenterTab({
                 enabledLocales={normalizedLocalesConfig.enabled_locales}
               />
             </div>
-          </div>
-          </div>
-        </div>
-      </div>
-
+      </SettingsSection>
     </form>
   );
 }

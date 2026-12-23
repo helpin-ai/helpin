@@ -1,6 +1,6 @@
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { useChatSettings, useUpdateCustomerPortalSettings } from '@/hooks/queries/useSupport';
+import { useHelpAssistantSetting } from './useHelpAssistantSetting';
 
 /**
  * HelpAssistantSetting turns the Ask AI help assistant on or off. The help
@@ -8,9 +8,7 @@ import { useChatSettings, useUpdateCustomerPortalSettings } from '@/hooks/querie
  * both settings pages; it saves as soon as it changes.
  */
 export function HelpAssistantSetting({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
-  const settings = useChatSettings(workspaceId);
-  const update = useUpdateCustomerPortalSettings(workspaceId);
-  const enabled = update.isPending ? update.variables?.help_assistant_enabled === true : settings.data?.settings.help_assistant_enabled === true;
+  const assistant = useHelpAssistantSetting(workspaceId);
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-border/70 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 space-y-1">
@@ -21,9 +19,9 @@ export function HelpAssistantSetting({ workspaceId, editable }: { workspaceId: s
       </div>
       <Switch
         id={`help-assistant-${workspaceId}`}
-        checked={enabled}
-        disabled={!editable || !settings.data || update.isPending}
-        onCheckedChange={(checked) => update.mutate({ help_assistant_enabled: checked })}
+        checked={assistant.enabled}
+        disabled={!editable || !assistant.ready || assistant.pending}
+        onCheckedChange={assistant.onChange}
         aria-label="Ask AI help assistant"
       />
     </div>

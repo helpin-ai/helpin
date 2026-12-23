@@ -1,20 +1,21 @@
 import { billingEnabled } from '@edition/config';
 import { SettingsSaveBar } from './SettingsSaveBar';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { workspacesService } from '@/lib/services/workspacesService';
 import { findWorkspaceWebsiteContentSource, buildWorkspaceWebsiteContentSourcePayload } from '@/lib/workspaceWebsiteSource';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Favicon } from '@/components/ui/favicon';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { QuietUnderlineInput } from '@/components/design-system/quiet';
+import { SettingsGroup } from './SettingsSection';
+import { SettingsImage } from './SettingsBranding';
+import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { Camera01Icon, Loading01Icon, Delete01Icon } from '@/lib/icons';
+import { Building03Icon, Clock01Icon, Link01Icon, Loading01Icon, Delete01Icon } from '@/lib/icons';
 import { TimezoneSelector } from './TimezoneSelector';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,23 +23,35 @@ import { toast } from 'sonner';
 import { useCreateSupportContentSource, useSupportContentSources } from '@/hooks/queries/useSupport';
 import { LINEAR_CARD_CLASS } from './settingsConstants';
 
-export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
+interface GeneralTabProps {
   workspaceId: string;
   editable: boolean;
   /** Only the workspace owner can delete it; the server enforces the same rule. */
   canDeleteWorkspace: boolean;
-}) {
+}
+
+export function GeneralTab(props: GeneralTabProps) {
+  return <GeneralSettings key={props.workspaceId} {...props} />;
+}
+
+function GeneralSettings({ workspaceId, editable, canDeleteWorkspace }: GeneralTabProps) {
   const workspace = useWorkspaceStore((s) => s.currentWorkspace);
   const { data: contentSources = [] } = useSupportContentSources(workspaceId);
   const createWebsiteSource = useCreateSupportContentSource(workspaceId);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [name, setName] = useState(workspace?.name ?? '');
-  const [websiteUrl, setWebsiteUrl] = useState(workspace?.website_url ?? '');
-  const [workspaceKeyInput, setWorkspaceKeyInput] = useState(workspace?.workspace_key ?? '');
-  const [timezone, setTimezone] = useState(workspace?.timezone ?? 'UTC');
-  const [linkPreviewsEnabled, setLinkPreviewsEnabled] = useState(workspace?.link_previews_enabled ?? true);
-  const [logoUrl, setLogoUrl] = useState(workspace?.logo_url ?? '');
+  // Logo uploads save immediately. Keep the other fields editable across those store updates.
+  const saved = {
+    name: workspace?.name ?? '',
+    websiteUrl: workspace?.website_url ?? '',
+    workspaceKeyInput: workspace?.workspace_key ?? '',
+    timezone: workspace?.timezone ?? 'UTC',
+    linkPreviewsEnabled: workspace?.link_previews_enabled ?? true,
+  };
+  const [draft, setDraft] = useState<Partial<typeof saved>>({});
+  const { name, websiteUrl, workspaceKeyInput, timezone, linkPreviewsEnabled } = { ...saved, ...draft };
+  const dirty = Object.entries(draft).some(([field, value]) => value !== saved[field as keyof typeof saved]);
+  const setWorkspaceKeyInput = (value: string) => setDraft(prev => ({ ...prev, workspaceKeyInput: value }));
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -47,15 +60,6 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
   const [keyChangeOpen, setKeyChangeOpen] = useState(false);
   const [pendingKey, setPendingKey] = useState('');
   const [keyHistory, setKeyHistory] = useState<{ old_key: string; new_key: string; changed_at: string }[]>([]);
-
-  useEffect(() => {
-    setName(workspace?.name ?? '');
-    setWebsiteUrl(workspace?.website_url ?? '');
-    setWorkspaceKeyInput(workspace?.workspace_key ?? '');
-    setLogoUrl(workspace?.logo_url ?? '');
-    setTimezone(workspace?.timezone ?? 'UTC');
-    setLinkPreviewsEnabled(workspace?.link_previews_enabled ?? true);
-  }, [workspace?.id, workspace?.updated_at]);
 
   useEffect(() => {
     if (!workspaceId) return;
@@ -72,25 +76,19 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
     [savedWebsiteUrl, contentSources],
   );
 
-  const formatNow = useCallback(() =>
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      month: 'short', day: 'numeric',
-      hour: 'numeric', minute: '2-digit',
-      hour12: true,
-    }).format(new Date()),
-    [timezone],
-  );
-  const [currentTime, setCurrentTime] = useState(formatNow);
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    setCurrentTime(formatNow());
-    const id = setInterval(() => setCurrentTime(formatNow()), 60_000);
+    const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
-  }, [formatNow]);
+  }, []);
+  const currentTime = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit',
+    hour12: true,
+  }).format(now);
 
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleLogoUpload = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       toast.error('Please select an image file');
       return;
@@ -102,13 +100,11 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
     setUploadingLogo(true);
     const { data, error } = await workspacesService.uploadLogo(workspaceId, file);
     setUploadingLogo(false);
-    e.target.value = '';
     if (error || !data) {
       toast.error(error ?? 'Upload failed');
       return;
     }
     toast.success('Logo updated');
-    setLogoUrl(data.logo_url ?? '');
     useWorkspaceStore.getState().setCurrentWorkspace(data);
   };
 
@@ -120,7 +116,6 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
       toast.error(error);
     } else {
       toast.success('Logo removed');
-      setLogoUrl('');
       if (data) useWorkspaceStore.getState().setCurrentWorkspace(data);
     }
   };
@@ -159,6 +154,7 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
       toast.success('Workspace updated');
       if (data) {
         useWorkspaceStore.getState().setCurrentWorkspace(data);
+        setDraft({});
       }
     }
   };
@@ -222,207 +218,76 @@ export function GeneralTab({ workspaceId, editable, canDeleteWorkspace }: {
     }
   }, [websiteContentSource?.sync_status]);
 
+  const taskPrefix = workspaceKeyInput || workspace?.workspace_key;
+  const invalidPrefix = workspaceKeyInput.length === 1;
+
   return (
-    <div className="space-y-6">
-      {editable && (
+    <div className="space-y-3">
+      {editable && dirty && (
         <SettingsSaveBar>
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving...' : 'Save'}
+          <span className="mr-2 text-xs text-muted-foreground">Unsaved changes</span>
+          <Button size="sm" onClick={handleSave} disabled={saving || uploadingLogo || invalidPrefix || !name.trim()}>
+            {saving ? 'Saving...' : 'Save Changes'}
           </Button>
         </SettingsSaveBar>
       )}
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardContent className="space-y-6 pt-6">
-          <div className="space-y-2">
-            <Label>Logo</Label>
-            <div className="flex items-center gap-4">
-              <div className="relative group">
-                <Favicon
-                  src={logoUrl || undefined}
-                  url={websiteUrl || workspace?.website_url}
-                  name={name || workspace?.name}
-                  size={128}
-                  className="h-16 w-16 rounded-lg"
-                  fallbackClassName="text-xl"
-                />
-                {editable && (
-                  <label className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-                    {uploadingLogo ? (
-                      <Loading01Icon className="h-5 w-5 text-white animate-spin" />
-                    ) : (
-                      <Camera01Icon className="h-5 w-5 text-white" />
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleLogoUpload}
-                      disabled={uploadingLogo}
-                    />
-                  </label>
-                )}
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm text-muted-foreground">
-                  Upload a logo for your workspace. Recommended size: 128x128px.
-                </p>
-                {editable && logoUrl && (
-                  <Button variant="ghost" size="sm" className="h-7 text-xs text-destructive hover:text-destructive" onClick={handleRemoveLogo} disabled={saving}>
-                    Remove logo
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="ws-name">Workspace Name</Label>
-              <Input
-                id="ws-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={!editable}
-                placeholder="My Workspace"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="ws-key">Task Key Prefix</Label>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="text-muted-foreground cursor-help">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p className="max-w-[200px]">2-5 uppercase letters used in task IDs (e.g. {workspace?.workspace_key || 'ACM'}-123). Changing this updates new task keys; old references persist.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              <Input
-                id="ws-key"
-                value={workspaceKeyInput}
-                onChange={(e) => setWorkspaceKeyInput(e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 5))}
-                disabled={!editable}
-                placeholder="ACM"
-                maxLength={5}
-              />
-              {keyHistory.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-muted-foreground">Previously:</span>
-                  {keyHistory.map((h, i) => (
-                    <Badge key={i} variant="outline" className="text-[11px]">{h.old_key}</Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="ws-website">Website</Label>
-              <Input
-                id="ws-website"
-                type="url"
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                disabled={!editable}
-                placeholder="https://acme.com"
-              />
-              {!savedWebsiteUrl && (
-                <p className="text-xs text-muted-foreground">
-                  Optional public website. Bare domains are normalized to `https://...`.
-                </p>
-              )}
-              {savedWebsiteUrl && (
-                <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium">Workspace website</p>
-                        {websiteSourceStatusLabel && <Badge variant="secondary">{websiteSourceStatusLabel}</Badge>}
-                      </div>
-                      {websiteContentSource ? (
-                        <p className="text-xs text-muted-foreground">
-                          Connected as a Website Content Source. Manage sync and Support AI access from Knowledge.
-                        </p>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">
-                          Saved for identity, but not yet connected as a Content Source for Support AI.
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!websiteContentSource && editable && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => void handleAddWebsiteSource()}
-                          disabled={createWebsiteSource.isPending}
-                        >
-                          {createWebsiteSource.isPending ? 'Adding...' : 'Add as Source'}
-                        </Button>
-                      )}
-                      <Button type="button" size="sm" variant="outline" onClick={openKnowledgeSettings}>
-                        Open Knowledge
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="ws-tz">Timezone</Label>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="text-muted-foreground cursor-help">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p className="max-w-[200px]">Used for sprint boundaries, due dates, and reporting. All members see the same deadlines.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </div>
-              <TimezoneSelector id="ws-tz" value={timezone} onChange={setTimezone} disabled={!editable} />
-              <p className="text-xs text-muted-foreground">
-                Current date and time: <span className="font-medium text-foreground">{currentTime}</span>
+      <SettingsGroup title="Workspace identity" icon={Building03Icon}>
+        <SettingsImage
+          label="Workspace logo" description="128 × 128 px recommended · Up to 2 MB"
+          accept="image/*" url={workspace?.logo_url ?? ''} disabled={!editable || saving} busy={uploadingLogo}
+          onFile={handleLogoUpload} onRemove={handleRemoveLogo}
+          fallback={<Favicon url={websiteUrl || workspace?.website_url} name={name || workspace?.name} size={128} className="size-10 rounded-lg border-none text-sm" />}
+        />
+        <SettingsRow label="Workspace name" htmlFor="ws-name">
+          <QuietUnderlineInput id="ws-name" value={name} onChange={event => setDraft({ ...draft, name: event.target.value })} disabled={!editable || saving} placeholder="My workspace"
+            aria-invalid={!name.trim()} aria-describedby={!name.trim() ? 'ws-name-error' : undefined} />
+          {!name.trim() && <p role="alert" id="ws-name-error" className="mt-1 text-xs text-quiet-danger-action">Enter a workspace name.</p>}
+        </SettingsRow>
+        <SettingsRow label="Website" htmlFor="ws-website" description="Optional public website" hint="If you enter a bare domain, Helpin adds https://.">
+          <QuietUnderlineInput id="ws-website" type="url" value={websiteUrl} onChange={event => setDraft({ ...draft, websiteUrl: event.target.value })} disabled={!editable || saving} placeholder="https://example.com" />
+          {savedWebsiteUrl && (
+            <div className="mt-2 space-y-2 text-xs text-quiet-text-secondary">
+              <p className="wrap-anywhere">
+                {websiteContentSource
+                  ? 'Connected to Knowledge. Manage syncing and Support AI access there.'
+                  : 'The saved website isn’t connected to Knowledge for Support AI.'}
+                {websiteSourceStatusLabel && <span className="ml-1 font-medium">{websiteSourceStatusLabel}</span>}
               </p>
+              <div className="flex flex-wrap gap-3">
+                {!websiteContentSource && editable && (
+                  <button type="button" className="font-medium text-quiet-positive hover:underline" onClick={() => void handleAddWebsiteSource()} disabled={createWebsiteSource.isPending}>
+                    {createWebsiteSource.isPending ? 'Adding…' : 'Add as source'}
+                  </button>
+                )}
+                <button type="button" className="font-medium text-quiet-positive hover:underline" onClick={openKnowledgeSettings}>Open Knowledge</button>
+              </div>
             </div>
-          </div>
-
-        </CardContent>
-      </Card>
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardHeader>
-          <CardTitle>Link previews</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center justify-between gap-6">
-            <div className="space-y-1">
-              <Label htmlFor="ws-link-previews">Show details in link previews</Label>
-              <p id="ws-link-previews-description" className="text-sm text-muted-foreground">
-                Anyone with a link can see its title, description, and key details.
-              </p>
-            </div>
-            <Switch
-              id="ws-link-previews"
-              aria-describedby="ws-link-previews-description"
-              checked={linkPreviewsEnabled}
-              onCheckedChange={setLinkPreviewsEnabled}
-              disabled={!editable || saving}
-            />
-          </div>
-        </CardContent>
-      </Card>
+          )}
+        </SettingsRow>
+        <SettingsRow label="Task key prefix" htmlFor="ws-key" description="Applies to new tasks. Existing references still work." hint="Use two to five uppercase letters.">
+          <QuietUnderlineInput id="ws-key" value={workspaceKeyInput}
+            onChange={event => setWorkspaceKeyInput(event.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 5))}
+            disabled={!editable || saving} placeholder={workspace?.workspace_key || 'ACM'} maxLength={5}
+            aria-invalid={invalidPrefix} aria-describedby={invalidPrefix ? 'ws-key-error' : 'ws-key-description'} />
+          {invalidPrefix
+            ? <p role="alert" id="ws-key-error" className="mt-1 text-xs text-quiet-danger-action">Use 2 to 5 letters.</p>
+            : taskPrefix && <p className="mt-1.5 text-xs text-quiet-text-secondary">Example task ID <code>{taskPrefix}-123</code></p>}
+          {keyHistory.length > 0 && (
+            <p className="mt-1 text-xs text-quiet-text-secondary">Previous prefixes · {keyHistory.map(entry => entry.old_key).join(', ')}</p>
+          )}
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Time and deadlines" icon={Clock01Icon}>
+        <SettingsRow label="Workspace timezone" htmlFor="ws-tz" description="Used for sprints, due dates and reports for everyone in this workspace.">
+          <TimezoneSelector id="ws-tz" value={timezone} onChange={value => setDraft({ ...draft, timezone: value })} disabled={!editable || saving} variant="underline" />
+          <p className="mt-1.5 text-xs text-quiet-text-secondary tabular-nums">{currentTime}</p>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Link previews" icon={Link01Icon}>
+        <SettingsSwitch id="ws-link-previews" label="Show details in shared links"
+          description="Anyone with the link can see the title, description and key details."
+          checked={linkPreviewsEnabled} onCheckedChange={checked => setDraft({ ...draft, linkPreviewsEnabled: checked })} disabled={!editable || saving} />
+      </SettingsGroup>
       {canDeleteWorkspace && (
         <Card className={cn(LINEAR_CARD_CLASS, 'border-destructive/30')}>
           <CardHeader>
