@@ -2,7 +2,8 @@ import { SettingsDetail } from '@/components/settings/SettingsSection';
 import { ColorPicker } from '@/components/pm/ColorPicker';
 import { defaultStageColor } from '@/lib/crmStageColors';
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { FormActions } from "@/components/design-system/form-actions";
+import { FormDialogBody, FormDialogContent, FormFieldGroup } from "@/components/design-system/overlay-layout";
 import {
   QuietUnderlineInput as Input,
   QuietTextAction,
@@ -361,7 +362,7 @@ export function PipelineStageDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <FormDialogContent size="wide">
         <DialogHeader>
           <DialogTitle creation={!stage}>{stage ? "Edit stage" : "Add stage"}</DialogTitle>
           <DialogDescription>
@@ -370,123 +371,130 @@ export function PipelineStageDialog({
               : `Add a step to ${pipeline.name}.`}
           </DialogDescription>
         </DialogHeader>
-        <ConflictNotice onReload={onReload} pending={pending} />
         <form
-          className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          <fieldset disabled={pending} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="stage-name">Stage name</Label>
-              <Input
-                autoFocus
-                id="stage-name"
-                required
-                maxLength={200}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="e.g. Discovery call"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Color</Label>
-              <ColorPicker value={color} onChange={setColor} />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="stage-type">Outcome</Label>
+          <FormDialogBody>
+            <ConflictNotice onReload={onReload} pending={pending} />
+            <fieldset disabled={pending} className="grid min-w-0 grid-cols-1 gap-[var(--overlay-gap)]">
+              <FormFieldGroup>
+                <Label htmlFor="stage-name">Stage name</Label>
+                <Input
+                  autoFocus
+                  id="stage-name"
+                  required
+                  maxLength={200}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Discovery call"
+                />
+              </FormFieldGroup>
+              <FormFieldGroup className="gap-2.5">
+                <span id="stage-color" data-slot="label">Color</span>
+                <div role="group" aria-labelledby="stage-color">
+                  <ColorPicker
+                    value={color}
+                    onChange={setColor}
+                    className="grid grid-cols-[repeat(17,24px)] justify-between gap-[7px] max-[608px]:max-w-[332px] max-[608px]:grid-cols-[repeat(9,24px)] max-[608px]:gap-x-[3px] max-[608px]:gap-y-[9px]"
+                  />
+                </div>
+              </FormFieldGroup>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-[416px]:gap-x-3 max-[355px]:grid-cols-1">
+                <FormFieldGroup>
+                  <Label htmlFor="stage-type">Outcome</Label>
+                  <Select
+                    value={type}
+                    disabled={pending || !!typeBlock}
+                    onValueChange={(value) => {
+                      const nextType = value as PipelineStageType;
+                      setType(nextType);
+                      setPosition(
+                        otherStages.filter((s) => s.stage_type === nextType)
+                          .length,
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      variant="underline"
+                      className="w-full px-0.5"
+                      id="stage-type"
+                      aria-describedby="stage-outcome-hint"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STAGE_TYPES.map((value) => (
+                        <SelectItem value={value} key={value}>
+                          {STAGE_LABELS[value]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormFieldGroup>
+                <FormFieldGroup>
+                  <Label htmlFor="stage-probability">Win probability (%)</Label>
+                  <Input
+                    id="stage-probability"
+                    type="number"
+                    aria-describedby={validProbability ? "stage-outcome-hint" : "stage-probability-error"}
+                    aria-invalid={!validProbability}
+                    min={0}
+                    max={100}
+                    step={1}
+                    required
+                    disabled={type !== "open"}
+                    value={type === "open" ? probability : effectiveProbability}
+                    onChange={(event) => setProbability(event.target.value)}
+                  />
+                </FormFieldGroup>
+                <p id="stage-outcome-hint" className="col-span-full text-xs leading-[18px] text-quiet-text-secondary">
+                  {typeBlock ||
+                    (type === "open"
+                      ? "Open stages track deals in progress. Set their estimated chance of winning."
+                      : `${STAGE_LABELS[type]} stages close the deal and use ${effectiveProbability}% probability.`)}
+                </p>
+                {!validProbability && (
+                  <p id="stage-probability-error" role="alert" className="col-span-full text-xs text-quiet-danger-action">
+                    Enter a whole number from 0 to 100.
+                  </p>
+                )}
+              </div>
+              <FormFieldGroup>
+                <Label htmlFor="stage-position">
+                  Position in {STAGE_LABELS[type].toLowerCase()} stages
+                </Label>
                 <Select
-                  value={type}
-                  disabled={pending || !!typeBlock}
-                  onValueChange={(value) => {
-                    const nextType = value as PipelineStageType;
-                    setType(nextType);
-                    setPosition(
-                      otherStages.filter((s) => s.stage_type === nextType)
-                        .length,
-                    );
-                  }}
+                  disabled={pending}
+                  value={String(position)}
+                  onValueChange={(value) => setPosition(Number(value))}
                 >
                   <SelectTrigger
                     variant="underline"
                     className="w-full px-0.5"
-                    id="stage-type"
+                    id="stage-position"
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {STAGE_TYPES.map((value) => (
-                      <SelectItem value={value} key={value}>
-                        {STAGE_LABELS[value]}
+                    <SelectItem value="0">1 · First stage</SelectItem>
+                    {group.map((candidate, index) => (
+                      <SelectItem value={String(index + 1)} key={candidate.id}>
+                        {index + 2} · After {candidate.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="stage-probability">Win probability (%)</Label>
-                <Input
-                  id="stage-probability"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={1}
-                  required
-                  disabled={type !== "open"}
-                  value={type === "open" ? probability : effectiveProbability}
-                  onChange={(event) => setProbability(event.target.value)}
-                />
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {typeBlock ||
-                (type === "open"
-                  ? "Open stages track deals in progress. Set their estimated chance of winning."
-                  : `${STAGE_LABELS[type]} stages close the deal and use ${effectiveProbability}% probability.`)}
-            </p>
-            <div className="space-y-2">
-              <Label htmlFor="stage-position">
-                Position in {STAGE_LABELS[type].toLowerCase()} stages
-              </Label>
-              <Select
-                disabled={pending}
-                value={String(position)}
-                onValueChange={(value) => setPosition(Number(value))}
-              >
-                <SelectTrigger
-                  variant="underline"
-                  className="w-full px-0.5"
-                  id="stage-position"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="0">1 · First stage</SelectItem>
-                  {group.map((candidate, index) => (
-                    <SelectItem value={String(index + 1)} key={candidate.id}>
-                      {index + 2} · After {candidate.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </fieldset>
-          <DialogFooter>
-            <QuietTextAction type="button" disabled={pending} onClick={onClose}>
-              Cancel
-            </QuietTextAction>
-            <QuietPrimaryAction
-              type="submit"
-              disabled={pending || !name.trim() || !validProbability}
-            >
-              {pending ? "Saving…" : stage ? "Save stage" : "Add stage"}
-            </QuietPrimaryAction>
-          </DialogFooter>
+              </FormFieldGroup>
+            </fieldset>
+          </FormDialogBody>
+          <FormActions type="submit" onCancel={onClose} pending={pending} pendingLabel="Saving…" disabled={!name.trim() || !validProbability}>
+            {stage ? "Save stage" : "Add stage"}
+          </FormActions>
         </form>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   );
 }
@@ -518,7 +526,7 @@ export function DeletePipelineStageDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <FormDialogContent size="compact">
         <DialogHeader>
           <DialogTitle>Delete “{stage.name}”?</DialogTitle>
           <DialogDescription>
@@ -527,10 +535,10 @@ export function DeletePipelineStageDialog({
               : "This stage has no deals. Removing it cannot be undone."}
           </DialogDescription>
         </DialogHeader>
-        <ConflictNotice onReload={onReload} pending={pending} />
-        <div className="space-y-3">
+        <FormDialogBody>
+          <ConflictNotice onReload={onReload} pending={pending} />
           {destinations.length > 0 && (
-            <div className="space-y-2">
+            <FormFieldGroup>
               <Label htmlFor="stage-destination">
                 Move deals to{count === 0 ? " (optional)" : ""}
               </Label>
@@ -554,39 +562,32 @@ export function DeletePipelineStageDialog({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </FormFieldGroup>
           )}
           <p className="border-l border-quiet-divider-strong pl-3 text-sm leading-relaxed text-muted-foreground">
             {count > 0
               ? "Your deals will be kept. Only stages with the same outcome are available, so open deals stay open and closed deals keep their outcome."
               : "If deals arrive before deletion, they will move to your chosen stage. Without a destination, deletion will be stopped."}
           </p>
-        </div>
-        <DialogFooter>
-          <QuietTextAction disabled={pending} onClick={onClose}>
-            Cancel
-          </QuietTextAction>
-          <Button
-            variant="destructive"
-            disabled={pending || (count > 0 && !destination)}
-            onClick={() =>
-              void onSave({
-                stages: stagePayload(remaining),
-                expected_updated_at: pipeline.updated_at,
-                stage_migrations: destination
-                  ? { [stage.id]: destination }
-                  : undefined,
-              })
-            }
-          >
-            {pending
-              ? "Deleting…"
-              : count > 0 || destination
-                ? "Move deals & delete stage"
-                : "Delete stage"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+        </FormDialogBody>
+        <FormActions
+          destructive
+          pending={pending}
+          onCancel={onClose}
+          disabled={count > 0 && !destination}
+          onClick={() =>
+            void onSave({
+              stages: stagePayload(remaining),
+              expected_updated_at: pipeline.updated_at,
+              stage_migrations: destination
+                ? { [stage.id]: destination }
+                : undefined,
+            })
+          }
+        >
+          {count > 0 || destination ? "Move deals & delete stage" : "Delete stage"}
+        </FormActions>
+      </FormDialogContent>
     </Dialog>
   );
 }

@@ -171,6 +171,11 @@ Reference surfaces demonstrate composition and domain behavior; the Quiet primit
 
 ### Form dialogs
 
+Use [the shared overlay layout](../../../../frontend/src/components/design-system/overlay-layout.tsx) for form dialogs and right-side detail drawers. Choose `compact` (448px) for one decision, `standard` (512px) for a short form, or `wide` (576px) for multiple columns or long lists. The layout uses 24px side padding on desktop and 16–18px on phones.
+
+- Use `FormDialogContent` with `DialogHeader`, `FormDialogBody` and `FormActions`. A native form may wrap the body and actions. Put each label and its control in a `FormFieldGroup` for a 5px gap. Keep the title, close control, and actions outside the scrolling body. The layout adds dividers only when the body overflows. Keep blocking validation in the footer's `feedback` slot when its field may be out of view.
+- Use `DetailSheetContent` with `SheetHeader`, `DetailSheetBody` and an optional `SheetFooter`. The drawer fills a phone screen. Keep the footer clear of the support launcher. Use the existing specialized layouts for relationship pickers and full-screen editors.
+
 Use `frontend/src/components/crm/CreateDealDialog.tsx` as the default field presentation for create/edit form dialogs, including Objective Add Key Result. Text, date, and numeric fields use `QuietUnderlineInput`. Selectors use the shared dropdown adapter with `SelectTrigger variant="underline" className="w-full px-0.5"`. Keep labels above fields and associate them with control IDs.
 
 Reuse [`FormActions`](../../../../frontend/src/components/design-system/form-actions.tsx) for the standard footer. It pairs a quiet Cancel action with one named primary action and reserves space for the pending state. For custom layouts, use its `FormSecondaryAction` and `FormPrimaryAction` parts.

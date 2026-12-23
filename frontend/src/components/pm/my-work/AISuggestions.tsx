@@ -2,10 +2,11 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';
-import { QuietEmptyState, QuietListRow, QuietTextAction } from '@/components/design-system/quiet';
+import { QuietEmptyState, QuietListRow, QuietPrimaryAction, QuietTextAction } from '@/components/design-system/quiet';
 import { ActionHint } from '@/components/design-system/action-hint';
-import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { DetailSheetBody, DetailSheetContent } from '@/components/design-system/overlay-layout';
+import { FormSecondaryAction } from '@/components/design-system/form-actions';
+import { Sheet, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { pmAISuggestionsService as service, type PMAISuggestion } from '@/lib/services/pmAISuggestionsService';
 import { unwrapRequired } from '@/lib/queryUtils';
@@ -87,45 +88,44 @@ function SuggestionReview({ ws, memberId, slug, canEdit, canReadCRM, item, onClo
     catch { toast.error('Unable to copy. Select the draft text to copy it.'); }
   };
   return <Sheet open onOpenChange={(open) => { if (!open && !decision.isPending) onClose(); }}>
-    <SheetContent onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
-      className="gap-0 overflow-hidden data-[side=right]:w-full data-[side=right]:sm:max-w-[600px]">
-      <SheetHeader className="shrink-0 border-b border-quiet-divider-strong py-5 pr-14">
-        <SheetTitle className="break-words text-xl font-semibold leading-snug">{title}</SheetTitle>
+    <DetailSheetContent onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
+      <SheetHeader>
+        <SheetTitle>{title}</SheetTitle>
         <SheetDescription className="sr-only">Review this AI-drafted meeting follow-up.</SheetDescription>
       </SheetHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain break-words px-6 py-5">
+      <DetailSheetBody className="wrap-anywhere">
         {query.isPending ? <p role="status" className="text-sm text-quiet-text-tertiary">Loading draft…</p>
           : query.isError ? <QuietEmptyState title="Draft unavailable" description="It may have changed or already been reviewed." action={<QuietTextAction onClick={() => void query.refetch()}>Try again</QuietTextAction>} />
           : data && <>
-            <div className="mb-6 text-xs leading-6 text-quiet-text-tertiary">
+            <div className="mb-5 text-xs leading-5 text-quiet-text-secondary">
               {canReadCRM ? <Link to="/w/$slug/crm/meetings/$meetingId" params={{ slug, meetingId: data.meeting_id }} className="text-quiet-text-secondary underline decoration-quiet-field underline-offset-4 hover:text-quiet-text-primary">{data.meeting_title || 'Open meeting'}</Link> : <span>{data.meeting_title || 'Meeting'}</span>}
               {validDate(data.meeting_at) && <span> · {meetingDate(data.meeting_at!)}</span>}
               {validDate(data.created_at) && <div><Tooltip><TooltipTrigger asChild><time tabIndex={0} dateTime={data.created_at} className="focus-visible:outline-2 focus-visible:outline-quiet-field">Suggested {timeAgo(data.created_at)}</time></TooltipTrigger><TooltipContent>{new Date(data.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</TooltipContent></Tooltip></div>}
             </div>
             <div className="mb-4 flex items-center justify-between gap-4"><h3 className="text-sm font-medium text-quiet-text-secondary">Suggested follow-up</h3><QuietTextAction onClick={() => void copy()}>{copied ? 'Copied' : 'Copy draft'}</QuietTextAction></div>
             {!subjectIsTitle && data.draft_subject && <p className="mb-3 text-sm font-medium">{data.draft_subject}</p>}
-            <p className="whitespace-pre-wrap text-sm leading-7 text-quiet-text-primary">{data.draft_body}</p>
+            <p className="text-[13.5px] leading-[1.75] whitespace-pre-wrap text-quiet-text-primary">{data.draft_body}</p>
           </>}
-      </div>
-      {data && !query.isError && <div className="shrink-0 border-t border-quiet-divider-strong px-6 py-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        {decisionError && <p role="alert" className="mb-3 text-sm text-quiet-accent">{decisionError}</p>}
+      </DetailSheetBody>
+      {data && !query.isError && <SheetFooter>
+        {decisionError && <p role="alert" className="text-sm text-quiet-danger-action">{decisionError}</p>}
         {canEdit ? (
-          <div className="flex items-center justify-between gap-4">
-            <QuietTextAction disabled={decision.isPending || query.isFetching} onClick={() => { setDecisionError(''); decision.mutate('dismiss'); }}>
+          <div className="flex flex-wrap items-center justify-end gap-4">
+            <FormSecondaryAction disabled={decision.isPending || query.isFetching} onClick={() => { setDecisionError(''); decision.mutate('dismiss'); }}>
               Dismiss
-            </QuietTextAction>
+            </FormSecondaryAction>
             <ActionHint label="Mark reviewed" hint="Marking reviewed records your review. Nothing is sent.">
-              <Button variant="outline" size="sm" disabled={decision.isPending || query.isFetching || !data.revision}
+              <QuietPrimaryAction type="button" aria-busy={decision.isPending} disabled={decision.isPending || query.isFetching || !data.revision}
                 onClick={() => { setDecisionError(''); decision.mutate('accept'); }}>
                 {decision.isPending ? 'Saving…' : 'Mark reviewed'}
-              </Button>
+              </QuietPrimaryAction>
             </ActionHint>
           </div>
         ) : (
           <p className="text-xs text-quiet-text-tertiary">You can read and copy this draft. PM edit access is needed to mark it reviewed or dismiss it.</p>
         )}
-      </div>}
-    </SheetContent>
+      </SheetFooter>}
+    </DetailSheetContent>
   </Sheet>;
 }
 function validDate(at?: string | null) { return !!at && !Number.isNaN(Date.parse(at)); }

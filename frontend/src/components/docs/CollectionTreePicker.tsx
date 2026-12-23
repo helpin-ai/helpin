@@ -84,6 +84,7 @@ interface CollectionTreePickerProps {
   disabled?: boolean
   /** Optional extra classnames for the trigger. */
   triggerClassName?: string
+  triggerId?: string
   /**
    * When false, the "None" option is hidden — useful when the caller
    * requires the selection to live inside a collection.
@@ -110,6 +111,7 @@ export function CollectionTreePicker({
   placeholder = 'Select collection…',
   disabled = false,
   triggerClassName,
+  triggerId,
   allowNone = true,
 }: CollectionTreePickerProps) {
   const [open, setOpen] = useState(false)
@@ -144,6 +146,7 @@ export function CollectionTreePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
         <button
+          id={triggerId}
           type="button"
           className={cn(
             'flex w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-left text-sm shadow-sm transition-colors hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-60',

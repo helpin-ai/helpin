@@ -346,17 +346,19 @@ export function ColorPicker({
   onChange,
   shape = 'circle',
   presets = PRESET_COLORS,
+  className,
 }: {
   value: string;
   onChange: (color: string) => void;
   shape?: 'circle' | 'square';
   presets?: readonly string[];
+  className?: string;
 }) {
   const isCustom = Boolean(value) && !presets.includes(value);
   const { open: customOpen, setOpen: setCustomOpen, hsv, hexInput, setHexInput, handleHsvChange, applyHex } = useColorPopover(value, onChange, '#3b82f6');
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {presets.map((c) => (
         <button
           key={c}

@@ -138,6 +138,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await page.evaluate(() => {
       // Match the floating launcher's footprint, including its stacking layer.
       const launcher = document.createElement('button');
+      launcher.id = 'helpin-widget-container';
       launcher.dataset.testid = 'chat-launcher';
       launcher.textContent = 'Chat';
       launcher.style.cssText = 'position:fixed;bottom:20px;right:20px;width:60px;height:60px;border-radius:50%;z-index:999999;pointer-events:auto;background:#222;color:white';
