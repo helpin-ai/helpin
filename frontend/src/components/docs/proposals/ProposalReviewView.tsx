@@ -1,6 +1,9 @@
 import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  LayoutTable01Icon,
+  LeftToRightListBulletIcon,
+  TextAlignLeftIcon,
   ArrowLeft02Icon,
   LayoutTwoColumnIcon,
   SourceCodeIcon,
@@ -22,9 +25,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
-import { ProposalComparison, Rich } from './ProposalComparison'
-import { sides, reviewIssue, describe, equal, fingerprint, reviewUnits } from './proposalCompare'
-import { asProposalBlockNode, proposalDiffRows, proposalScopeLabel } from '@/components/docs/proposalPreview'
+import { ReviewContent } from './ReviewContent'
+import { documentReview, type ReviewEntry } from './documentReview'
+import { ProposalComparison } from './ProposalComparison'
+import { asProposalBlockNode, proposalScopeLabel } from '@/components/docs/proposalPreview'
 
 function proposalSourceHref(
   source: NonNullable<DocsChangeProposal['sources']>[number],
@@ -39,7 +43,73 @@ function proposalSourceHref(
   return null
 }
 
-export type ReviewPosition = { index: number; compact: boolean }
+function ProposalAuthor({
+  proposal,
+  authorNames,
+}: {
+  proposal: DocsChangeProposal
+  authorNames: ReadonlyMap<string, string>
+}) {
+  return (
+    <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+      <ProposalByline proposal={proposal} authorNames={authorNames} />
+    </div>
+  )
+}
+
+function Attribution({
+  proposal,
+  authorNames,
+  workspaceSlug,
+  showAuthor = true,
+}: {
+  proposal: DocsChangeProposal
+  authorNames: ReadonlyMap<string, string>
+  workspaceSlug: string
+  showAuthor?: boolean
+}) {
+  return (
+    <>
+      {showAuthor && <ProposalAuthor proposal={proposal} authorNames={authorNames} />}
+      {!!proposal.sources?.length && (
+        <div className="flex flex-col items-start gap-1">
+          {proposal.sources.map((s, i) => {
+            const href = proposalSourceHref(s, workspaceSlug)
+            const pr = href?.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/i)
+            return href ? (
+              <a
+                key={i}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                <Link01Icon className="mr-1 inline size-3" />
+                {pr
+                  ? 'View PR #' + pr[1]
+                  : s.label ||
+                    (s.type === 'coverage_gap'
+                      ? 'View coverage gap'
+                      : s.type === 'conversation'
+                        ? 'View conversation'
+                        : s.type === 'document'
+                          ? 'View document'
+                          : 'View source')}{' '}
+                ↗
+              </a>
+            ) : (
+              <span key={i} className="text-xs">
+                {s.label}
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </>
+  )
+}
+
+export type ReviewPosition = { index: number; proposalId: string }
 
 function editsIn(canvas: HTMLElement | null) {
   return canvas?.querySelectorAll<HTMLElement>(
@@ -76,7 +146,6 @@ export function ProposalReviewView({
   initialSlug,
   publishing,
   onDiscard,
-  onSelectProposal,
 }: {
   proposal: DocsChangeProposal
   authorNames: ReadonlyMap<string, string>
@@ -93,19 +162,17 @@ export function ProposalReviewView({
   discarding: boolean
   workspaceSlug: string
   onBack: () => void
-  onApply: () => void
+  onApply: (ids: string[]) => void
   resume?: ReviewPosition
   onDecision?: (decision: DocsProposalDecision, position: ReviewPosition) => void
-  onAcceptPublish?: (slug?: string) => void
+  onAcceptPublish?: (ids: string[], slug?: string) => void
   initialSlug?: string
   publishing?: boolean
-  onDiscard: () => void
-  onSelectProposal: (proposalId: string) => void
+  onDiscard: (ids: string[]) => void
 }) {
   const titleRef = useRef<HTMLHeadingElement | null>(null)
 
-  const [mode, setMode] = useState('Changes')
-  const [compact, setCompact] = useState(resume?.compact ?? false)
+  const [requestedMode, setMode] = useState('Changes')
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [slug, setSlug] = useState(initialSlug ?? '')
@@ -114,155 +181,243 @@ export function ProposalReviewView({
   const [expanded, setExpanded] = useState(false)
   const queue = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
-  const [cursor, setCursor] = useState(resume?.index ?? -1)
-  const restoring = useRef(!!resume)
-  const block = blocks?.find((b) => b.id === proposal.block_id)
-  const live = proposal.scope === 'document' ? currentContent : block?.content
-  const pair = sides(proposal, live)
-  const units = useMemo(
-    () => reviewUnits({ left: pair.left, right: pair.right }, proposal.scope),
-    [pair.left, pair.right, proposal.scope],
-  )
-  const issue = reviewIssue(proposal, blocks, currentContent)
-  const summary =
-    describe(proposal, live) ||
-    (units.size ? units.size + ' ' + (units.size === 1 ? 'change' : 'changes') + ' remaining' : '')
-  const pending = proposal.status === 'pending'
-  const index = pendingProposals.findIndex((p) => p.id === proposal.id)
-  const busy = applying || discarding || publishing
-  const overlapping = pendingProposals.some(
-    (p) =>
-      p.id !== proposal.id &&
-      (p.scope === 'document' || proposal.scope === 'document' || p.block_id === proposal.block_id),
-  )
-  const instruction =
-    /\b(?:discard|reject|ignore|supersedes?|in place of)\b.{0,60}\b(?:proposal|suggestion)\b/i.test(
-      proposal.content_markdown,
-    )
-  const base = proposal.base_markdown || currentText
+  const [cursor, setCursor] = useState(-1)
 
-  const structured =
-    (proposal.scope === 'insert_after' || !!pair.left || (proposal.scope === 'document' && !base)) &&
-    (proposal.scope === 'delete_block' || !!pair.right)
-  // Source must compare like with like too. The old Markdown snapshot can
-  // contain flattened table cells, so use the canonical stored JSON when available.
-  const rows = useMemo(() => {
-    if (!structured) return proposalDiffRows(proposal.scope, base, proposal.content_markdown ?? '')
-    if (mode !== 'Source') return []
-    const source = (node: unknown) => (node ? JSON.stringify(JSON.parse(fingerprint(node)), null, 2) : '')
-    return proposalDiffRows(proposal.scope, source(pair.left), source(pair.right))
-  }, [proposal, base, structured, mode, pair.left, pair.right])
-  const unchanged = structured ? equal(pair.left, pair.right) : rows.every((r) => r.kind === 'kept')
-  const previous = pendingProposals[index - 1],
-    next = pendingProposals[index + 1]
-  const context = asProposalBlockNode(live ?? proposal.base_content)
-  const canAccept = canEdit && pending && !issue && !busy && !loadFailed && !checking && !unchanged
-  const warning = loadFailed
-    ? 'Could not verify the current draft.'
-    : checking
-      ? 'Checking the latest draft…'
-      : issue ||
-        (instruction
-          ? 'This text may contain instructions for the reviewer. They will be saved as article content.'
-          : overlapping
-            ? 'Another proposal affects this location. Check both before accepting.'
-            : '')
+  const { entries, byBlock, summary, count, hasDocument, outline } = useMemo(
+    () => documentReview(proposal, pendingProposals, blocks, currentContent, currentText),
+    [proposal, pendingProposals, blocks, currentContent, currentText],
+  )
+  const ids = entries.map((e) => e.p.id)
+  const pending = proposal.status === 'pending'
+  const busy = applying || discarding || publishing
+  const editable = canEdit && pending && !busy && !checking && !loadFailed
+  const conflict = entries.some((e) => e.overlap)
+  const blocked = conflict || entries.some((e) => e.issue)
+  const mode = blocked && requestedMode === 'Proposed' ? 'Changes' : requestedMode
+  const showOutline = outline.length > 1
+  const canExpand = entries.length > 1 || showOutline
+  const canAccept = editable && !blocked && entries.every((e) => !e.unchanged)
+  const [activeId, setActive] = useState(proposal.id)
+  const active = entries.find((e) => e.p.id === activeId) ?? entries[0]!
+  const commonAuthor = entries.every(
+    ({ p }) =>
+      (p.agent_id || p.created_by) === (proposal.agent_id || proposal.created_by) &&
+      p.mcp_client_name === proposal.mcp_client_name &&
+      p.created_at === proposal.created_at,
+  )
+  const switchTo = useRef<string | null>(null)
+  const initial = useRef(true)
+  function select(index: number) {
+    const changes = editsIn(canvas.current)
+    if (!changes?.length) return
+    const position = (index + changes.length) % changes.length
+    const target = changes[position]!
+    setCursor(position)
+    setActive(target.closest<HTMLElement>('[data-review-entry]')?.dataset.reviewEntry ?? proposal.id)
+    focusEdit(target)
+  }
+  function jump(direction: number) {
+    select(cursor < 0 ? (direction < 0 ? -1 : 0) : cursor + direction)
+  }
+  function goTo(entry: ReviewEntry) {
+    setExpanded(false)
+    setActive(entry.p.id)
+    if (mode !== 'Changes') {
+      switchTo.current = entry.p.id
+      setCursor(entry.start)
+      setMode('Changes')
+    } else if (entry.size) select(entry.start)
+    else scrollSection(entry.p.id)
+  }
+  function scrollSection(id: string) {
+    const section = Array.from(
+      canvas.current?.querySelectorAll<HTMLElement>('[data-review-entry]') ?? [],
+    ).find((el) => el.dataset.reviewEntry === id)
+    section?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+  }
   useLayoutEffect(() => {
-    titleRef.current?.focus({ preventScroll: true })
-    const active = queue.current?.querySelector<HTMLElement>('[aria-current]')
-    active?.scrollIntoView?.({ block: 'nearest' })
-  }, [proposal.id, expanded])
+    if (checking || loadFailed) return
+    if (initial.current) {
+      initial.current = false
+      titleRef.current?.focus({ preventScroll: true })
+      const start = entries.find((e) => e.p.id === proposal.id)?.start ?? 0
+      if (resume && resume.proposalId === proposal.id) {
+        select(start + Math.min(resume.index, Math.max(0, active.size - 1)))
+      } else {
+        const target = editsIn(canvas.current)?.[start]
+        const viewport = canvas.current?.getBoundingClientRect()
+        if (target && viewport && (start > 0 || target.getBoundingClientRect().top > viewport.bottom - 48)) {
+          select(start)
+        }
+      }
+    } else if (switchTo.current) {
+      const id = switchTo.current
+      switchTo.current = null
+      const entry = entries.find((e) => e.p.id === id)
+      if (mode === 'Changes' && entry?.size)
+        select(cursor >= entry.start && cursor < entry.start + entry.size ? cursor : entry.start)
+      else scrollSection(id)
+    }
+  })
   useLayoutEffect(() => {
-    if (!restoring.current || checking) return
-    restoring.current = false
-    const edits = editsIn(canvas.current)
-    if (!edits?.length) return
-    const index = Math.min(cursor, edits.length - 1)
-    setCursor(index)
-    focusEdit(edits[index]!)
-  }, [checking, cursor])
+    const current = queue.current?.querySelector<HTMLElement>(
+      showOutline ? 'nav > div:last-child [aria-current]' : '[aria-current]',
+    )
+    current?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeId, expanded, showOutline, cursor])
+  function trackSection() {
+    const area = canvas.current
+    if (!area || mode !== 'Changes' || !area.clientHeight || busy) return
+    const bounds = area.getBoundingClientRect()
+    const edits = editsIn(area)
+    const current = edits?.[cursor]?.getBoundingClientRect()
+    if (current && current.bottom > bounds.top + 76 && current.top < bounds.bottom) return
+    const visible = Array.from(edits ?? []).findIndex((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.bottom > bounds.top + 76 && rect.top < bounds.bottom
+    })
+    if (visible < 0) return
+    const id = edits?.[visible]?.closest<HTMLElement>('[data-review-entry]')?.dataset.reviewEntry
+    if (id) setActive(id)
+    setCursor(visible)
+  }
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
+    if (mode !== 'Changes' || menuOpen || busy) return
+    function key(e: KeyboardEvent) {
       if (
-        e.repeat ||
-        busy ||
-        menuOpen ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.shiftKey ||
         e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.repeat ||
         (e.target instanceof HTMLElement &&
           e.target.closest(
             'input,textarea,select,[contenteditable=true],[role=dialog],[role=menu],[role=listbox]',
           ))
       )
         return
-      const target = e.key === 'j' ? next : e.key === 'k' ? previous : null
-      if (target) {
+      if (e.key === 'j' || e.key === 'k') {
         e.preventDefault()
-        onSelectProposal(target.id)
+        jump(e.key === 'j' ? 1 : -1)
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [busy, menuOpen, next, previous, onSelectProposal])
-  function jump(direction: number) {
-    const edits = editsIn(canvas.current)
-    if (!edits?.length) return
-    const position =
-      cursor < 0 && direction < 0 ? edits.length - 1 : (cursor + direction + edits.length) % edits.length
-    setCursor(position)
-    focusEdit(edits[position]!)
-  }
-  const position = blocks?.findIndex((b) => b.id === proposal.block_id) ?? -1
-  const nearby = (offset: number) => asProposalBlockNode(blocks?.[position + offset]?.content)
-  const showAround =
-    position >= 0 &&
-    proposal.scope !== 'document' &&
-    !issue &&
-    !(compact && mode === 'Changes') &&
-    mode !== 'Source'
-  const before = showAround && proposal.scope !== 'insert_after' ? nearby(-1) : null
-  const after = showAround ? nearby(1) : null
-  const details = (
-    <>
-      <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-        <ProposalByline proposal={proposal} authorNames={authorNames} />
-      </div>
-      {!!proposal.sources?.length && (
-        <div className="flex flex-col items-start gap-1">
-          {proposal.sources.map((s, i) => {
-            const href = proposalSourceHref(s, workspaceSlug)
-            const pr = href?.match(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/i)
-            return href ? (
-              <a
-                key={i}
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                <Link01Icon className="mr-1 inline size-3" />
-                {pr
-                  ? 'View PR #' + pr[1]
-                  : s.label || (s.type === 'coverage_gap' ? 'View coverage gap' : 'View document')}{' '}
-                ↗
-              </a>
-            ) : (
-              <span key={i} className="text-xs">
-                {s.label}
-              </span>
-            )
-          })}
+  })
+  function renderEntry(entry: ReviewEntry) {
+    const { p, issue, overlap, structured, units, unchanged } = entry
+    const fallback = !structured || !units.size
+    const canDecide = editable && !issue && !overlap && !unchanged
+    const warn =
+      issue ||
+      (overlap
+        ? 'Competing edit. Reject the version you don’t want before accepting.'
+        : entry.instruction
+          ? 'Reviewer instructions may be saved as article text. Check the wording before accepting.'
+          : '')
+    const single = (action: string) => (action === 'accept' ? onApply([p.id]) : onDiscard([p.id]))
+    const variants = entry.block ? byBlock.get(entry.block.id) : undefined
+    const version =
+      variants && variants.length > 1
+        ? 'Version ' + (variants.indexOf(entry) + 1) + ' of ' + variants.length
+        : entry.title
+    return (
+      <div key={p.id} data-review-entry={p.id} className="min-w-0 scroll-mt-14">
+        {warn && mode !== 'Current' && (
+          <div
+            role="alert"
+            className="mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+          >
+            <div className="min-w-32 flex-1">
+              <strong className="block">{version}</strong>
+              {warn}
+            </div>
+            {pending && canEdit && (issue || overlap) && (
+              <Button disabled={!editable} variant="outline" size="sm" onClick={() => single('reject')}>
+                Reject this version
+              </Button>
+            )}
+          </div>
+        )}
+        <div
+          data-review-change={mode === 'Changes' && fallback && !unchanged ? '' : undefined}
+          className="focus-visible:outline-ring"
+        >
+          <ReviewContent
+            entry={entry}
+            mode={mode}
+            onDecision={
+              canDecide && onDecision
+                ? (d) => {
+                    if (!d.before.length) single(d.action)
+                    else
+                      onDecision(d, {
+                        proposalId: p.id,
+                        index: Math.max(
+                          0,
+                          [...units.values()].findIndex((u) => u.before === d.before),
+                        ),
+                      })
+                  }
+                : undefined
+            }
+          />
+          {mode === 'Changes' &&
+            entries.length > 1 &&
+            editable &&
+            !issue &&
+            !overlap &&
+            (fallback || unchanged) && (
+              <div className="mt-2 flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={() => single('reject')}>
+                  Reject
+                </Button>
+                {!unchanged && (
+                  <Button variant="outline" size="sm" onClick={() => single('accept')}>
+                    Accept
+                  </Button>
+                )}
+              </div>
+            )}
         </div>
-      )}
-    </>
-  )
+      </div>
+    )
+  }
+  function renderBlock(block: DocsBlock) {
+    const items = byBlock.get(block.id) ?? []
+    const live = asProposalBlockNode(block.content)
+    const clean = live?.type ? (
+      <ProposalComparison pair={{ right: live }} mode="Proposed" workspaceId={proposal.workspace_id} />
+    ) : (
+      <p>{block.content_text}</p>
+    )
+    if (mode === 'Current')
+      return (
+        <div key={block.id} data-review-entry={items[0]?.p.id}>
+          {clean}
+        </div>
+      )
+    if (!items.length) return mode === 'Source' ? null : <Fragment key={block.id}>{clean}</Fragment>
+    return (
+      <Fragment key={block.id}>
+        {items.every((e) => e.p.scope === 'insert_after') && mode !== 'Source' && clean}
+        {items.map((e) =>
+          mode === 'Proposed' && e.p.scope === 'delete_block' ? (
+            <span data-review-entry={e.p.id} key={e.p.id} />
+          ) : (
+            renderEntry(e)
+          ),
+        )}
+      </Fragment>
+    )
+  }
+  const whole = hasDocument || !blocks || !pending
+
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div role="status" className="sr-only">
-        Reviewing proposal {proposal.summary}
+        Reviewing changes to {title}
       </div>
       <div className="flex min-h-0 flex-1 flex-col @[710px]:flex-row">
         <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
@@ -281,17 +436,19 @@ export function ProposalReviewView({
                 size="sm"
                 variant="ghost"
                 key={m}
-                title={m === 'Current' && issue ? 'Original' : m}
-                aria-label={m === 'Current' && issue ? 'Original' : m}
+                title={m}
+                aria-label={m}
                 className={cn(
                   'shrink-0 rounded-none border-b-2 border-transparent px-1 @[500px]:px-2 text-xs text-muted-foreground',
                   m === mode && 'border-b-foreground text-foreground',
                 )}
                 aria-pressed={mode === m}
+                disabled={m === 'Proposed' && blocked}
                 onClick={() => {
-                  setCursor(-1)
-                  if (m !== mode && canvas.current) canvas.current.scrollTop = 0
-                  setMode(m)
+                  if (mode !== m) {
+                    switchTo.current = activeId
+                    setMode(m)
+                  }
                 }}
               >
                 {m === 'Side by side' || m === 'Source' ? (
@@ -299,191 +456,86 @@ export function ProposalReviewView({
                     {m === 'Source' ? <SourceCodeIcon /> : <LayoutTwoColumnIcon />}
                     <span className="hidden @[510px]:inline">{m}</span>
                   </>
-                ) : m === 'Current' && issue ? (
-                  'Original'
                 ) : (
                   m
                 )}
               </Button>
             ))}
           </div>
-          <div ref={canvas} className="min-h-0 flex-1 overflow-auto">
+          <div ref={canvas} onScroll={trackSection} className="min-h-0 flex-1 overflow-auto">
             <div
               className={cn(
                 'mx-auto max-w-3xl space-y-3 px-4 py-4 @[710px]:px-8',
                 mode === 'Side by side' && 'max-w-none',
+                mode === 'Changes' && count > 0 && '[--review-toolbar-height:2.625rem]',
               )}
             >
               <h1 className="text-2xl font-semibold tracking-tight">
                 {title || proposalScopeLabel(proposal.scope)}
               </h1>
-              {mode === 'Changes' && !unchanged && structured && (
-                <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
-                  <span className="ml-auto pr-2 tabular-nums" aria-live="polite">
-                    {cursor >= 0 && units.size > 1 ? (
-                      'Change ' + (cursor + 1) + ' of ' + units.size
-                    ) : units.size ? (
-                      <>
-                        <span className="@[460px]:hidden">
-                          {units.size} {units.size === 1 ? 'change' : 'changes'}
-                        </span>
-                        <span className="hidden @[460px]:inline">{summary}</span>
-                      </>
-                    ) : (
-                      summary || proposalScopeLabel(proposal.scope)
+              {mode === 'Changes' && count > 0 && (
+                <div className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
+                  <span className="mr-auto hidden @[470px]:inline">{summary}</span>
+                  <div role="group" aria-label="Article changes" className="ml-auto flex items-center gap-1">
+                    <span
+                      aria-live="polite"
+                      className={cn('pr-1 tabular-nums', cursor < 0 && '@[470px]:sr-only')}
+                    >
+                      {cursor >= 0 && count > 1
+                        ? 'Change ' + (cursor + 1) + ' of ' + count
+                        : count + ' ' + (count === 1 ? 'change' : 'changes')}
+                    </span>
+                    {count > 1 && (
+                      <QuickTooltip label="Previous change" shortcut="K">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Previous change"
+                          onClick={() => jump(-1)}
+                        >
+                          <ArrowUp02Icon />
+                        </Button>
+                      </QuickTooltip>
                     )}
-                  </span>
-                  {(compact ||
-                    before ||
-                    after ||
-                    ['table', 'doc', 'bulletList', 'orderedList', 'taskList'].includes(
-                      pair.left?.type ?? '',
-                    )) && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="order-first px-2 text-xs aria-pressed:bg-muted aria-pressed:text-foreground"
-                      aria-pressed={compact}
-                      onClick={() => {
-                        setCursor(-1)
-                        setCompact(!compact)
-                      }}
-                    >
-                      <span
-                        aria-hidden
-                        className="flex size-3.5 items-center justify-center rounded-[3px] border border-current text-[11px]"
-                      >
-                        {compact ? '✓' : ''}
-                      </span>
-                      Changes only
-                    </Button>
-                  )}
-                  {units.size > 0 && (
-                    <div
-                      role="group"
-                      aria-label="Changes in this proposal"
-                      className="flex items-center border-l pl-1"
-                    >
-                      {units.size > 1 && (
-                        <QuickTooltip label="Previous change">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Previous change"
-                            onClick={() => jump(-1)}
-                          >
-                            <ArrowUp02Icon />
-                          </Button>
-                        </QuickTooltip>
-                      )}
+                    <QuickTooltip label={count === 1 ? 'Find change' : 'Next change'} shortcut="J">
                       <Button
                         variant="ghost"
                         size="sm"
                         className="px-2 text-xs text-foreground"
                         onClick={() => jump(1)}
                       >
-                        {units.size === 1 ? 'Find change' : 'Next change'}
+                        {count === 1 ? 'Find change' : 'Next change'}
                         <ArrowDown02Icon />
                       </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {before && ['paragraph', 'heading'].includes(before.type ?? '') && (
-                <div className="proposal-rich">
-                  <Rich right={before} clean />
-                </div>
-              )}
-              {unchanged && mode === 'Changes' && <p>No changes detected.</p>}
-              {mode === 'Source' || (!structured && mode === 'Changes') ? (
-                <>
-                  {structured && (
-                    <div className="space-y-2 text-sm">
-                      <p className="font-medium">Stored document structure</p>
-                      {proposal.content_markdown && (
-                        <details>
-                          <summary className="cursor-pointer">Proposed Markdown</summary>
-                          <pre className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            {proposal.content_markdown}
-                          </pre>
-                        </details>
-                      )}
-                    </div>
-                  )}
-                  {!structured && (
-                    <p className="text-xs text-muted-foreground">
-                      Structured comparison unavailable. Showing source text.
-                    </p>
-                  )}
-                  <div className="font-mono text-sm">
-                    {rows.map((r, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          'flex gap-2 whitespace-pre-wrap [overflow-wrap:anywhere]',
-                          r.kind === 'added' && 'bg-emerald-500/10',
-                          r.kind === 'deleted' && 'bg-rose-500/10',
-                        )}
-                      >
-                        <span>{r.kind === 'added' ? '+' : r.kind === 'deleted' ? '-' : ''}</span>
-                        <span>
-                          {r.kind === 'kept'
-                            ? r.text
-                            : r.segments.map((v, k) =>
-                                !v.changed ? (
-                                  v.text
-                                ) : r.kind === 'added' ? (
-                                  <ins key={k}>{v.text}</ins>
-                                ) : (
-                                  <del key={k}>{v.text}</del>
-                                ),
-                              )}
-                        </span>
-                      </div>
-                    ))}
+                    </QuickTooltip>
                   </div>
-                </>
-              ) : !structured ? (
-                <div className="whitespace-pre-wrap">
-                  {mode !== 'Proposed' && <p>{proposal.scope === 'insert_after' ? '' : base}</p>}
-                  {mode !== 'Current' && <p>{proposal.content_markdown}</p>}
                 </div>
+              )}
+              {(checking || loadFailed) && (
+                <div role="alert" className="text-sm">
+                  {loadFailed ? (
+                    <>
+                      Could not verify the latest article.{' '}
+                      <Button variant="ghost" size="sm" onClick={onRetry}>
+                        Retry
+                      </Button>
+                    </>
+                  ) : (
+                    'Checking the latest article…'
+                  )}
+                </div>
+              )}
+              {whole ? (
+                mode === 'Current' && hasDocument && pending && blocks?.length ? (
+                  blocks.map(renderBlock)
+                ) : (
+                  entries.map(renderEntry)
+                )
               ) : (
-                <ProposalComparison
-                  key={mode}
-                  pair={pair}
-                  units={units}
-                  onDecision={
-                    canAccept && onDecision
-                      ? (d) => {
-                          if (!d.before.length) {
-                            if (d.action === 'accept') onApply()
-                            else onDiscard()
-                          } else {
-                            const index = [...units.values()].findIndex((u) => u.before === d.before)
-                            onDecision(d, { index: Math.max(0, index), compact })
-                          }
-                        }
-                      : undefined
-                  }
-                  workspaceId={proposal.workspace_id}
-                  compact={mode === 'Changes' && compact}
-                  mode={mode}
-                  context={proposal.scope === 'insert_after' ? (context ?? undefined) : undefined}
-                />
-              )}
-              {after && ['paragraph', 'heading'].includes(after.type ?? '') && (
-                <div className="proposal-rich">
-                  <Rich right={after} clean />
-                </div>
-              )}
-              {issue && context && (
-                <details>
-                  <summary className="cursor-pointer text-sm font-medium">Latest draft</summary>
-                  <div className="proposal-rich">
-                    <Rich right={context} clean />
-                  </div>
-                </details>
+                <>
+                  {blocks.map(renderBlock)}
+                  {mode !== 'Current' && entries.filter((e) => !e.block).map(renderEntry)}
+                </>
               )}
             </div>
           </div>
@@ -491,22 +543,9 @@ export function ProposalReviewView({
         <aside className="flex max-h-[45%] shrink-0 flex-col border-t @[710px]:max-h-none @[710px]:w-[266px] @[900px]:w-[300px] @[710px]:border-l @[710px]:border-t-0">
           <header className="flex min-h-10 items-center gap-1 border-b px-4 py-1">
             <h2 tabIndex={-1} ref={titleRef} className="mr-auto text-sm font-semibold outline-none">
-              {index >= 0 ? (
-                pendingProposals.length > 1 ? (
-                  <>
-                    <span className="hidden @[710px]:inline">Proposals ({pendingProposals.length})</span>
-                    <span className="@[710px]:hidden">
-                      Proposal {index + 1} of {pendingProposals.length}
-                    </span>
-                  </>
-                ) : (
-                  'Proposal'
-                )
-              ) : (
-                'Proposal · ' + proposal.status
-              )}
+              Review changes
             </h2>
-            {pendingProposals.length > 1 && (
+            {canExpand && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -514,93 +553,121 @@ export function ProposalReviewView({
                 aria-expanded={expanded}
                 onClick={() => setExpanded(!expanded)}
               >
-                {expanded ? 'Close list' : 'Switch proposal'}
+                {expanded ? 'Close' : 'All sections'}{' '}
+                <ArrowDown01Icon className={expanded ? 'rotate-180' : ''} />
               </Button>
             )}
           </header>
           <div ref={queue} className="min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
-            <div
-              className={cn(
-                'space-y-3 px-4 py-3 empty:hidden',
-                !warning && pendingProposals.length > 1 && index >= 0 && '@[710px]:hidden',
-              )}
-            >
-              {(!expanded || index < 0) && (
-                <div
-                  className={cn('space-y-2', pendingProposals.length > 1 && index >= 0 && '@[710px]:hidden')}
-                >
-                  <p className="text-sm leading-relaxed">{proposal.summary}</p>
-                  {details}
-                </div>
-              )}
-              {warning && (
-                <p
-                  role="alert"
-                  className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs leading-relaxed"
-                >
-                  {warning}
-                  {loadFailed && (
-                    <Button variant="ghost" size="sm" onClick={onRetry}>
-                      Retry
-                    </Button>
-                  )}
-                </p>
-              )}
-            </div>
-            {pendingProposals.length > 1 && (
-              <nav aria-label="Document proposals" className="py-2">
-                <div className={cn(!expanded && 'hidden @[710px]:block')}>
-                  {pendingProposals.map((p, i) => {
-                    const target = blocks?.find((b) => b.id === p.block_id)
-                    const kind = target?.type ?? asProposalBlockNode(p.content)?.type
-                    const names: Record<string, string> = {
-                      table: 'Table',
-                      bulletList: 'List',
-                      orderedList: 'Numbered list',
-                      taskList: 'Checklist',
-                      heading: 'Heading',
-                      paragraph: 'Paragraph',
-                      codeBlock: 'Code',
-                      image: 'Image',
-                      resizableImage: 'Image',
-                    }
-                    const active = p.id === proposal.id
-                    return (
-                      <div
-                        key={p.id}
+            {commonAuthor && (
+              <div className="hidden border-b px-4 py-3 @[710px]:block">
+                <ProposalAuthor proposal={proposal} authorNames={authorNames} />
+              </div>
+            )}
+            <nav aria-label="Changes by section" className="py-1">
+              {entries.map((entry, i) => {
+                const { p, kind, size, title } = entry
+                const selected = entry === active
+                const Icon =
+                  kind === 'table'
+                    ? LayoutTable01Icon
+                    : kind?.endsWith('List')
+                      ? LeftToRightListBulletIcon
+                      : TextAlignLeftIcon
+                const variants = entry.block ? byBlock.get(entry.block.id) : undefined
+                const version =
+                  variants && variants.length > 1 ? 'Version ' + (variants.indexOf(entry) + 1) : null
+                const shared = entries[i - 1]?.section === entry.section
+                const label =
+                  version ??
+                  (shared
+                    ? (kind === 'table' ? 'Table' : kind?.endsWith('List') ? 'List' : 'Edit') +
+                      ' · ' +
+                      (entry.start + 1)
+                    : null)
+                return (
+                  <div
+                    key={p.id}
+                    className={cn(
+                      'border-l-2 border-transparent',
+                      selected && 'border-foreground bg-muted/50',
+                      !expanded && !selected && 'hidden @[710px]:block',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-current={selected && !showOutline ? 'location' : undefined}
+                      onClick={() => goTo(entry)}
+                      className="block w-full px-4 py-3 text-left hover:bg-muted focus-visible:outline-ring"
+                    >
+                      <span className="flex items-center gap-2 text-sm font-semibold">
+                        <Icon className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1">{label ? title + ' · ' + label : title}</span>
+                        <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                          {size}
+                          <span className="sr-only"> {size === 1 ? 'change' : 'changes'}</span>
+                        </span>
+                      </span>
+                      <span
                         className={cn(
-                          'border-l-2 border-transparent',
-                          active && 'border-foreground bg-muted/60',
+                          'mt-1.5 block text-sm leading-relaxed',
+                          !selected && 'text-muted-foreground',
                         )}
                       >
-                        <button
-                          disabled={busy}
-                          aria-current={active ? 'true' : undefined}
-                          onClick={() => {
-                            setExpanded(false)
-                            onSelectProposal(p.id)
-                          }}
-                          className={cn('block w-full px-4 py-3 text-left text-sm hover:bg-muted')}
-                        >
-                          <span className="block font-semibold">
-                            {i + 1}.{' '}
-                            {p.scope === 'block' && kind && names[kind]
-                              ? names[kind]
-                              : proposalScopeLabel(p.scope)}
-                          </span>
-                          <span
-                            className={cn('mt-1 block leading-relaxed', !active && 'text-muted-foreground')}
-                          >
-                            {p.summary}
-                          </span>
-                        </button>
-                        {active && <div className="space-y-2 px-4 pb-3">{details}</div>}
+                        {p.summary}
+                      </span>
+                      {(entry.issue || entry.overlap || entry.unchanged) && (
+                        <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">
+                          {entry.issue ? 'Out of date' : entry.overlap ? 'Competing edit' : 'No difference'}
+                        </span>
+                      )}
+                    </button>
+                    {(!commonAuthor || !!p.sources?.length) && (
+                      <div className="space-y-2 px-4 pb-3">
+                        <Attribution
+                          proposal={p}
+                          authorNames={authorNames}
+                          workspaceSlug={workspaceSlug}
+                          showAuthor={!commonAuthor}
+                        />
                       </div>
-                    )
-                  })}
+                    )}
+                    {commonAuthor && selected && (
+                      <div className="px-4 pb-3 @[710px]:hidden">
+                        <ProposalAuthor proposal={p} authorNames={authorNames} />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+              {showOutline && (
+                <div className={cn('border-t py-2', !expanded && 'hidden @[710px]:block')}>
+                  {outline.map((item) => (
+                    <button
+                      type="button"
+                      key={item.start}
+                      aria-current={
+                        cursor >= item.start && cursor < item.start + item.size ? 'location' : undefined
+                      }
+                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-current:bg-muted aria-current:font-medium"
+                      onClick={() => {
+                        setExpanded(false)
+                        if (mode === 'Changes') select(item.start)
+                        else {
+                          switchTo.current = proposal.id
+                          setCursor(item.start)
+                          setMode('Changes')
+                        }
+                      }}
+                    >
+                      <span className="flex-1">{item.title}</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">{item.size}</span>
+                    </button>
+                  ))}
                 </div>
-              </nav>
-            )}
+              )}
+            </nav>
           </div>
           <footer className="shrink-0 border-t px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             {publishing ? (
@@ -612,30 +679,32 @@ export function ProposalReviewView({
               <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
             ) : (
               <>
-                {index >= 0 && pendingProposals.length > 1 && (
-                  <p className="mb-2 hidden text-xs text-muted-foreground @[710px]:block">
-                    Reviewing proposal {index + 1} of {pendingProposals.length}
-                  </p>
-                )}
+                <p className="mb-2 text-xs text-muted-foreground">
+                  {blocked
+                    ? 'Resolve the flagged changes before accepting all.'
+                    : entries.some((e) => e.unchanged)
+                      ? 'Reject unchanged suggestions before accepting all.'
+                      : count + ' ' + (count === 1 ? 'change' : 'changes') + ' remaining in this article'}
+                </p>
                 <div className="flex items-center justify-between gap-2">
-                  <QuickTooltip label="Reject all remaining changes in this proposal.">
+                  <QuickTooltip label="Reject all remaining changes in this article.">
                     <Button
                       variant="ghost"
                       size="sm"
                       className="px-2 text-xs"
-                      disabled={busy}
-                      onClick={() => onDiscard()}
+                      disabled={busy || checking || loadFailed}
+                      onClick={() => onDiscard(ids)}
                     >
                       {discarding && <Loading01Icon className="animate-spin" />}Reject all
                     </Button>
                   </QuickTooltip>
                   <div className="inline-flex items-center">
-                    <QuickTooltip label="Accept all remaining changes in this proposal without publishing.">
+                    <QuickTooltip label="Accept all remaining changes in this article without publishing.">
                       <Button
                         size="sm"
                         className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
                         disabled={!canAccept}
-                        onClick={() => onApply()}
+                        onClick={() => onApply(ids)}
                       >
                         {applying && <Loading01Icon className="animate-spin" />}Accept all
                       </Button>
@@ -669,7 +738,9 @@ export function ProposalReviewView({
                           )}
                           <DropdownMenuItem
                             disabled={!canAccept || (initialSlug !== undefined && !slug)}
-                            onSelect={() => onAcceptPublish(initialSlug === undefined ? undefined : slug)}
+                            onSelect={() =>
+                              onAcceptPublish(ids, initialSlug === undefined ? undefined : slug)
+                            }
                             className="flex-col items-start gap-1"
                           >
                             <span className="font-medium">Accept all &amp; publish</span>

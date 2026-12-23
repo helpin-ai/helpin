@@ -8,7 +8,7 @@ import type { Editor } from '@tiptap/react'
 import { InlineProposalReview } from '../InlineProposalReview'
 import type { DocsProposalAnchor } from '../ProposalAnchorExtension'
 import { ProposalReviewView } from '../proposals/ProposalReviewView'
-import type { DocsChangeProposal } from '@/lib/docsTypes'
+import type { DocsChangeProposal, DocsBlock } from '@/lib/docsTypes'
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('@/components/editor/NwdiagBlock', () => ({ NwdiagBlock: () => null }))
@@ -34,9 +34,10 @@ function proposal(overrides: Partial<DocsChangeProposal>): DocsChangeProposal {
 
 function renderView(
   item: DocsChangeProposal,
-  onAcceptPublish?: (slug?: string) => void,
+  onAcceptPublish?: (ids: string[], slug?: string) => void,
   initialSlug?: string,
   onDecision = vi.fn(),
+  options: Partial<React.ComponentProps<typeof ProposalReviewView>> = {},
 ): HTMLElement {
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -59,7 +60,7 @@ function renderView(
           onBack={vi.fn()}
           onApply={vi.fn()}
           onDiscard={vi.fn()}
-          onSelectProposal={vi.fn()}
+          {...options}
         />
       </TooltipProvider>,
     )
@@ -160,6 +161,14 @@ function table(rows: string[][]) {
   }
 }
 describe('Structured proposal review', () => {
+  it('keeps long runs of unchanged rows visible without a filter or fold controls', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => [String(i), 'Original ' + i])
+    const view = renderView(
+      proposal({ base_content: table(rows), content: table([...rows, ['new', 'Added']]) }),
+    )
+    expect(view.querySelectorAll('tbody tr')).toHaveLength(13)
+    expect(view.textContent).not.toMatch(/Changes only|unchanged rows/i)
+  })
   it('isolates one changed cell and one added row, preserving neighboring rows', () => {
     const view = renderView(
       proposal({
@@ -270,12 +279,12 @@ describe('Proposal decisions', () => {
     act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Accept row a"]')!.click())
     expect(decide).toHaveBeenCalledWith(
       { action: 'accept', kind: 'replace', before: [1], after: [2] },
-      { index: 1, compact: false },
+      { index: 1, proposalId: item.id },
     )
     act(() => view.querySelector<HTMLButtonElement>('[aria-label^="Reject row b"]')!.click())
     expect(decide).toHaveBeenCalledWith(
       { action: 'reject', kind: 'add', before: [1], after: [1] },
-      { index: 0, compact: false },
+      { index: 0, proposalId: item.id },
     )
   })
   it('shows a phrase replacement with one arrow across a shared space', () => {
@@ -307,7 +316,136 @@ describe('Proposal decisions', () => {
     act(() => view.querySelector<HTMLButtonElement>('[aria-label="Reject paragraph 2"]')!.click())
     expect(decide).toHaveBeenCalledWith(
       { action: 'reject', kind: 'add', before: [0], after: [1] },
-      { index: 1, compact: false },
+      { index: 1, proposalId: item.id },
     )
+  })
+})
+
+describe('Article review', () => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+  const block = (id: string, content: ReturnType<typeof paragraph> | ReturnType<typeof table>) =>
+    ({ id, revision: 1, content, type: content.type }) as DocsBlock
+  const before = proposal({
+    id: 'first',
+    block_id: 'a',
+    revision: 1,
+    summary: 'Fix the title',
+    base_content: paragraph('Old'),
+    content: paragraph('Updated'),
+  })
+  const after = proposal({
+    id: 'second',
+    block_id: 'b',
+    revision: 1,
+    summary: 'Correct the table',
+    base_content: table([['x', 'Original']]),
+    content: table([
+      ['x', 'Revised'],
+      ['y', 'New row'],
+    ]),
+  })
+  const blocks = [
+    block('a', paragraph('Old')),
+    block('middle', paragraph('Keep this context')),
+    block('b', table([['x', 'Original']])),
+  ]
+  const pendingProposals = [after, before]
+  function button(view: HTMLElement, label: string) {
+    return [...view.querySelectorAll('button')].find((el) => el.textContent === label)!
+  }
+  it('keeps context in article order and maps jump, individual and bulk decisions to the correct IDs', () => {
+    const onDecision = vi.fn(),
+      onApply = vi.fn(),
+      onDiscard = vi.fn()
+    const view = renderView(before, undefined, undefined, onDecision, {
+      blocks,
+      pendingProposals,
+      onApply,
+      onDiscard,
+    })
+    expect(
+      [...view.querySelectorAll('[data-review-entry]')].map((el) => el.getAttribute('data-review-entry')),
+    ).toEqual(['first', 'second'])
+    expect(view.querySelector('section')?.textContent).toContain('Keep this context')
+    expect(view.querySelectorAll('[data-review-change]')).toHaveLength(3)
+    act(() => view.querySelectorAll<HTMLButtonElement>('nav button')[1]!.click())
+    expect(view.textContent).toContain('Change 2 of 3')
+    expect(document.activeElement?.tagName).toBe('TR')
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label="Accept row x"]')!.click())
+    expect(onDecision).toHaveBeenCalledWith(
+      { kind: 'replace', action: 'accept', before: [1], after: [1] },
+      { index: 0, proposalId: 'second' },
+    )
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label="Reject paragraph 1"]')!.click())
+    expect(onDiscard).toHaveBeenCalledWith(['first'])
+    act(() => button(view, 'Accept all').click())
+    expect(onApply).toHaveBeenCalledWith(['first', 'second'])
+    act(() => button(view, 'Reject all').click())
+    expect(onDiscard).toHaveBeenLastCalledWith(['first', 'second'])
+  })
+  it('composes clean previews across additions, updates and deletions', () => {
+    const insert = proposal({
+      id: 'insert',
+      block_id: 'middle',
+      scope: 'insert_after',
+      content: { type: 'doc', content: [paragraph('Extra paragraph')] },
+    })
+    const deletion = { ...after, scope: 'delete_block' as const, content: {} }
+    const view = renderView(before, undefined, undefined, vi.fn(), {
+      blocks,
+      pendingProposals: [insert, deletion, before],
+    })
+    act(() => button(view, 'Proposed').click())
+    const body = view.querySelector('section')!
+    expect(body.textContent).toContain('UpdatedKeep this contextExtra paragraph')
+    expect(body.querySelector('table')).toBeNull()
+    act(() => button(view, 'Current').click())
+    expect(body.textContent).toContain('OldKeep this context')
+    expect(body.textContent).not.toContain('Extra paragraph')
+    expect(body.querySelector('table')?.textContent).toContain('Original')
+  })
+  it('indexes headings even when the changes arrived as a single article replacement', () => {
+    const heading = (text: string) => ({ ...paragraph(text), type: 'heading' })
+    const doc = (a: string, b: string) => ({
+      type: 'doc',
+      content: [heading('Getting started'), paragraph(a), heading('Setup'), paragraph(b)],
+    })
+    const view = renderView(
+      proposal({
+        scope: 'document',
+        base_content: doc('One', 'Two'),
+        content: doc('Updated one', 'Updated two'),
+      }),
+    )
+    const links = view.querySelectorAll<HTMLButtonElement>('nav button')
+    expect(links).toHaveLength(3)
+    expect(links[2]!.textContent).toContain('Setup')
+    act(() => links[2]!.click())
+    expect(view.textContent).toContain('Change 2 of 2')
+    expect(document.activeElement?.textContent).toContain('Updated')
+  })
+  it('blocks competing changes while retaining independent decisions elsewhere', () => {
+    const alternate = { ...before, id: 'alt', summary: 'Other version', content: paragraph('Different') }
+    const onDiscard = vi.fn()
+    const view = renderView(before, undefined, undefined, vi.fn(), {
+      blocks,
+      pendingProposals: [...pendingProposals, alternate],
+      onDiscard,
+    })
+    expect(button(view, 'Accept all').disabled).toBe(true)
+    expect(button(view, 'Proposed').disabled).toBe(true)
+    expect(view.querySelector('[aria-label="Accept row x"]')).toBeTruthy()
+    expect(view.querySelector('[aria-label="Accept paragraph 1"]')).toBeNull()
+    act(() => button(view, 'Reject this version').click())
+    expect(onDiscard).toHaveBeenCalledWith(['alt'])
+  })
+  it('checks every revision including changes away from the initial selection', () => {
+    const view = renderView(before, undefined, undefined, vi.fn(), {
+      blocks,
+      pendingProposals: [before, { ...after, revision: 9 }],
+    })
+    expect(button(view, 'Accept all').disabled).toBe(true)
+    expect(view.querySelector('[role=alert]')?.textContent).toContain('target block changed')
+    expect(view.querySelector('[aria-label="Accept row x"]')).toBeNull()
   })
 })

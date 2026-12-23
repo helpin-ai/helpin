@@ -49,7 +49,7 @@ export function InlineProposalReview({
         size="sm"
         className="my-1 max-w-full text-xs"
         disabled={waitingForSave}
-        aria-label={'Review proposal ' + proposal.summary}
+        aria-label={'Review change ' + proposal.summary}
         onClick={() => onReview(proposal.id)}
       >
         <span className="shrink-0">{waitingForSave ? 'Saving…' : 'Review change'}</span>

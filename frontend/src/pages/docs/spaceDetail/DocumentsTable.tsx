@@ -189,8 +189,8 @@ export function DocumentsTable({
 }: DocumentsTableProps) {
   const navigate = useNavigate()
   const [reviewOnly, setReviewOnly] = useState(false)
-  const pendingCount = documents.reduce((sum, doc) =>
-    statuses.length && !statuses.includes(doc.status) ? sum : sum + (doc.pending_change_proposal_count ?? 0), 0)
+  const pendingCount = documents.filter(doc =>
+    (!statuses.length || statuses.includes(doc.status)) && (doc.pending_change_proposal_count ?? 0) > 0).length
   const [searchQuery, setSearchQuery] = useState('')
   // Optimistic row layout while a drop saves; cleared once the caller
   // has refetched (or the save failed and the server order returns).
@@ -274,7 +274,7 @@ export function DocumentsTable({
 
   const saving = pendingLayout !== null
   const canDrag = Boolean(ordering) && canEdit && !query && !reviewOnly && !saving
-  const dragHint = reviewOnly ? 'Clear the proposals filter to reorder' : query ? 'Clear the search to reorder' : 'Drag to reorder'
+  const dragHint = reviewOnly ? 'Clear the review filter to reorder' : query ? 'Clear the search to reorder' : 'Drag to reorder'
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -364,7 +364,7 @@ export function DocumentsTable({
             <QuietTextAction
               type="button"
               aria-pressed={reviewOnly}
-              aria-label="Show documents with pending proposals"
+              aria-label="Show documents with proposed changes"
               className={cn('gap-1.5', reviewOnly && 'font-medium text-quiet-text-primary underline underline-offset-4')}
               onClick={() => setReviewOnly(!reviewOnly)}
             >

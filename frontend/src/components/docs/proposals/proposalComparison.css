@@ -214,3 +214,17 @@
 .proposal-unit > .proposal-actions {
   margin: 5px 6px 0 8px;
 }
+
+.proposal-grid[data-fits] {
+  overflow: visible;
+}
+.proposal-grid[data-fits] > table > thead {
+  position: sticky;
+  top: var(--review-toolbar-height, 0px);
+  z-index: 2;
+  box-shadow: 0 1px var(--border);
+  background: var(--background);
+}
+.proposal-grid[data-fits] tr[data-review-change] {
+  scroll-margin-top: calc(var(--review-toolbar-height, 0px) + 2.5rem);
+}

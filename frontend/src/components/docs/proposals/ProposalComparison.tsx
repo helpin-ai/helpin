@@ -1,4 +1,4 @@
-import { createContext, useContext, Fragment, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, Fragment, type ReactNode } from 'react'
 import { Tick01Icon, Cancel01Icon, MinusSignIcon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import type { DocsProposalDecision } from '@/lib/docsTypes'
 import type { Units } from './proposalCompare'
@@ -17,7 +17,7 @@ import { align, children, equal, tableRows, fingerprint, type Pair } from './pro
 import './proposalComparison.css'
 
 type Actions = { units?: Units; onDecision?: (decision: DocsProposalDecision) => void }
-const Options = createContext<Actions & { compact: boolean; workspaceId?: string }>({ compact: false })
+const Options = createContext<Actions & { workspaceId?: string }>({})
 
 function Controls({ node }: { node: Node }) {
   const { units, onDecision } = useContext(Options)
@@ -184,65 +184,6 @@ function Words({ left, right }: { left: Node; right: Node }) {
   })
 }
 
-function ContextRun({
-  count,
-  children: body,
-  columns,
-}: {
-  count: number
-  children: ReactNode
-  columns?: number
-}) {
-  const [open, setOpen] = useState(false)
-  const control = (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="w-full text-xs text-muted-foreground"
-      aria-expanded={open}
-      onClick={() => setOpen(!open)}
-    >
-      {open ? 'Hide' : 'Show'} {count} unchanged {columns ? 'rows' : 'blocks'}
-    </Button>
-  )
-  return (
-    <>
-      {columns ? (
-        <tr>
-          <td colSpan={columns}>{control}</td>
-        </tr>
-      ) : (
-        control
-      )}
-      {open && body}
-    </>
-  )
-}
-
-function sequence(
-  pairs: Pair[],
-  compact: boolean,
-  render: (p: Pair, i: number) => ReactNode,
-  columns?: number,
-) {
-  const output: ReactNode[] = []
-  for (let i = 0; i < pairs.length; ) {
-    let end = i
-    if (compact) while (end < pairs.length && equal(pairs[end]!.left, pairs[end]!.right)) end++
-    if (end - i >= 4) {
-      output.push(
-        render(pairs[i]!, i),
-        <ContextRun key={'run' + i} count={end - i - 2} columns={columns}>
-          {pairs.slice(i + 1, end - 1).map((p, k) => render(p, i + k + 1))}
-        </ContextRun>,
-        render(pairs[end - 1]!, end - 1),
-      )
-    } else for (let k = i; k < Math.max(i + 1, end); k++) output.push(render(pairs[k]!, k))
-    i = Math.max(i + 1, end)
-  }
-  return output
-}
-
 function ChangeMarker({ kind, row = false }: { kind: 'added' | 'removed' | 'edited'; row?: boolean }) {
   const Icon = kind === 'added' ? PlusSignIcon : kind === 'removed' ? MinusSignIcon : PencilEdit01Icon
   const label = kind === 'added' ? 'Added' : kind === 'removed' ? 'Removed' : 'Edited'
@@ -264,8 +205,29 @@ function ChangeMarker({ kind, row = false }: { kind: 'added' | 'removed' | 'edit
   )
 }
 
+// Horizontal overflow creates a separate scroll container. Keep the header
+// pinned to the article toolbar only on tables that fit in the review pane.
+function ReviewGrid({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = ref.current
+    const table = root?.querySelector('table')
+    if (!root || !table || typeof ResizeObserver === 'undefined') return
+    const update = () => root.toggleAttribute('data-fits', table.offsetWidth <= root.clientWidth)
+    const observer = new ResizeObserver(update)
+    observer.observe(root)
+    observer.observe(table)
+    update()
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div ref={ref} className="proposal-grid overflow-auto">
+      {children}
+    </div>
+  )
+}
+
 function Grid({ left, right, clean }: Pair & { clean: boolean }) {
-  const { compact } = useContext(Options)
   const rows =
     left && right
       ? tableRows(left, right)
@@ -311,19 +273,12 @@ function Grid({ left, right, clean }: Pair & { clean: boolean }) {
   }
   const header = children(rows[0]?.right ?? rows[0]?.left)[0]?.type === 'tableHeader'
   return (
-    <div className="overflow-auto">
+    <ReviewGrid>
       <table>
         {header && <thead>{row(rows[0]!, -1)}</thead>}
-        <tbody>
-          {sequence(
-            rows.slice(header ? 1 : 0),
-            compact && !clean,
-            row,
-            children(rows[0]?.right ?? rows[0]?.left).length,
-          )}
-        </tbody>
+        <tbody>{rows.slice(header ? 1 : 0).map(row)}</tbody>
       </table>
-    </div>
+    </ReviewGrid>
   )
 }
 
@@ -393,7 +348,7 @@ function Both({ left, right }: Pair) {
 }
 
 export function Rich({ left, right, clean = false }: Pair & { clean?: boolean }): ReactNode {
-  const { compact, workspaceId } = useContext(Options)
+  const { workspaceId } = useContext(Options)
   const n = right ?? left
   if (!n) return null
   if (left && right && equal(left, right)) return <Rich right={right} clean />
@@ -461,7 +416,7 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
     if (left && right && ['paragraph', 'heading', 'codeBlock'].includes(n.type ?? ''))
       return <Words left={left} right={right} />
     const pairs = align(children(left), children(right))
-    return sequence(pairs, compact && n.type === 'doc', render)
+    return pairs.map(render)
   }
   switch (n.type) {
     case 'heading': {
@@ -489,13 +444,9 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
         <>
           {metadata}
           <List start={Number(n.attrs?.start ?? 1)}>
-            {pairs.map((pair: Pair, i) =>
-              compact && !clean && equal(pair.left, pair.right) ? null : (
-                <li key={i} value={compact && List === 'ol' ? Number(n.attrs?.start ?? 1) + i : undefined}>
-                  {render(pair, i)}
-                </li>
-              ),
-            )}
+            {pairs.map((pair, i) => (
+              <li key={i}>{render(pair, i)}</li>
+            ))}
           </List>
         </>
       )
@@ -528,34 +479,23 @@ export function Rich({ left, right, clean = false }: Pair & { clean?: boolean })
 export function ProposalComparison({
   pair,
   mode,
-  compact,
   workspaceId,
-  context,
   units,
   onDecision,
 }: Actions & {
   pair: Pair
   mode: string
-  compact: boolean
   workspaceId?: string
-  context?: Node
 }) {
   return (
     <Options.Provider
       value={{
-        compact,
         workspaceId,
         units: mode === 'Changes' ? units : undefined,
         onDecision: mode === 'Changes' ? onDecision : undefined,
       }}
     >
       <div className="proposal-rich @container">
-        {context && (
-          <div className="mb-3 border-b pb-3 text-muted-foreground">
-            <small>Insert after</small>
-            <Rich right={context} clean />
-          </div>
-        )}
         {mode === 'Changes' ? (
           <DecisionBlock node={pair.right ?? pair.left}>
             {!pair.left && pair.right?.type === 'doc' ? (

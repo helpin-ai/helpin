@@ -2014,6 +2014,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals/{proposalId}", h.Docs.GetChangeProposal)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/apply", h.Docs.ApplyChangeProposal)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/decide", h.Docs.DecideChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/resolve", h.Docs.ResolveChangeProposals)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/discard", h.Docs.DiscardChangeProposal)
 
 					// Comments — docs.read / docs.edit

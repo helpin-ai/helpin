@@ -135,7 +135,8 @@ describe('DocumentsTable', () => {
       makeDoc({id: 'Ready'}),
       makeDoc({id: 'Review', pending_change_proposal_count: 2}),
     ]} />)
-    const filter = container.querySelector('[aria-label="Show documents with pending proposals"]')
+    const filter = container.querySelector('[aria-label="Show documents with proposed changes"]')
+    expect(filter?.textContent).toContain('Proposed changes (1)')
     click(filter)
     expect(rowTitles(container)).toEqual(['Review'])
     click(filter)

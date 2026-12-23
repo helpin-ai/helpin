@@ -162,6 +162,10 @@ export const docsService = {
     api.get<DocsChangeProposal[]>(`/docs/documents/${docId}/change-proposals${qs(wsId)}`),
   getChangeProposal: (wsId: string, docId: string, proposalId: string) =>
     api.get<DocsChangeProposal>(`/docs/documents/${docId}/change-proposals/${proposalId}${qs(wsId)}`),
+  resolveChangeProposals: (wsId: string, docId: string, ids: string[], action: 'accept' | 'reject') =>
+    api.post<{ proposals: DocsChangeProposal[]; content?: DocsContent }>(
+      `/docs/documents/${docId}/change-proposals/resolve${qs(wsId)}`, { proposal_ids: ids, action },
+    ),
   decideChangeProposal: (wsId: string, docId: string, proposalId: string, decision: DocsProposalDecision) =>
     api.post<{ proposal: DocsChangeProposal; remaining: DocsChangeProposal[]; content?: DocsContent }>(
       `/docs/documents/${docId}/change-proposals/${proposalId}/decide${qs(wsId)}`, decision,

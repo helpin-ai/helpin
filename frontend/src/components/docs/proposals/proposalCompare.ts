@@ -168,7 +168,7 @@ type Unit = Omit<DocsProposalDecision, 'action'> & { label: string }
 export type Units = Map<Node, Unit>
 
 // A missing node refers to a gap in its parent's sequence. Count only real
-// children on each side so folding context never shifts a server index.
+// children on each side to preserve the original server indices.
 export function reviewUnits(pair: Pair, scope: string): Units {
   const units: Units = new Map()
   function collect({ left, right }: Pair, before: number[], after: number[]) {

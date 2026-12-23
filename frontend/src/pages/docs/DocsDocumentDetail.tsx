@@ -76,6 +76,7 @@ import {
   useDocsChangeProposals,
   useApplyDocsChangeProposal,
   useDecideDocsChangeProposal,
+  useResolveDocsChangeProposals,
   useDiscardDocsChangeProposal,
 } from '@/hooks/queries'
 import { cn, timeAgo } from '@/lib/utils'
@@ -124,7 +125,7 @@ import type { TranslationRow } from '@/components/docs/helpcenter/TranslationsPa
 import { ArticleLocalePillRail } from '@/components/docs/helpcenter/ArticleLocalePillRail'
 import { MissingArticleTranslationDialog } from '@/components/docs/helpcenter/MissingArticleTranslationDialog'
 import { PublishSlugDialog } from '@/components/docs/helpcenter/PublishSlugDialog'
-import { PendingProposalBadge } from '@/components/docs/proposals/PendingProposalBadge'
+import { inArticleOrder } from '@/components/docs/proposals/documentReview'
 import { ProposalReviewView, type ReviewPosition } from '@/components/docs/proposals/ProposalReviewView'
 import { InlineProposalReview } from '@/components/docs/InlineProposalReview'
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog'
@@ -281,7 +282,7 @@ function DocsPendingProposalsBanner({
   reviewLabel: string
   onReview: () => void
 }) {
-  const scopeLabel = proposalScopeLabel(proposal.scope)
+  const scopeLabel = count > 1 ? 'Changes ready for review' : proposalScopeLabel(proposal.scope) + ' ready'
   return (
     <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
@@ -289,13 +290,12 @@ function DocsPendingProposalsBanner({
           <MagicWand01Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{scopeLabel} ready</span>
-              {count > 1 && <PendingProposalBadge count={count} />}
-              <span className="text-[11px] text-amber-800/70 dark:text-amber-200/70">
+              <span className="text-sm font-medium">{scopeLabel}</span>
+              {count === 1 && <span className="text-[11px] text-amber-800/70 dark:text-amber-200/70">
                 {timeAgo(proposal.created_at)}
-              </span>
+              </span>}
             </div>
-            <p className="mt-1 text-sm text-amber-900/85 dark:text-amber-100/85">{proposal.summary}</p>
+            {count === 1 && <p className="mt-1 text-sm text-amber-900/85 dark:text-amber-100/85">{proposal.summary}</p>}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 lg:justify-end">
@@ -452,7 +452,7 @@ export function DocsDocumentDetail({
       cancelled = true
     }
   }, [mermaidPreloadKey, mermaidSources])
-  const { data: changeProposals = [], isSuccess: proposalsReady, isError: proposalsError, refetch: retryProposals } = useDocsChangeProposals(wsId, docId)
+  const { data: unsortedProposals, isSuccess: proposalsReady, isError: proposalsError, refetch: retryProposals } = useDocsChangeProposals(wsId, docId)
   const {
     data: searchedChangeProposal,
     isLoading: searchedChangeProposalLoading,
@@ -460,17 +460,19 @@ export function DocsDocumentDetail({
     error: searchedChangeProposalFetchError,
   } = useDocsChangeProposal(wsId, docId, proposalSearchId === 'first' ? null : proposalSearchId)
   // Resolve the space filter shortcut once. Keep the actual ID in shared URLs.
+  const changeProposals = useMemo(() => inArticleOrder(unsortedProposals ?? [], blocks), [unsortedProposals, blocks])
   const firstPending = changeProposals[0]?.id
   useEffect(() => {
-    if (proposalSearchId === 'first' && (proposalsReady || proposalsError)) {
+    if (proposalSearchId === 'first' && !blocksLoading && (proposalsReady || proposalsError)) {
       setProposalSearchId(firstPending ?? null, true)
     }
-  }, [proposalSearchId, proposalsReady, proposalsError, firstPending, setProposalSearchId])
+  }, [proposalSearchId, proposalsReady, proposalsError, firstPending, setProposalSearchId, blocksLoading])
   const { data: localesConfig } = useDocsHelpcenterLocales(wsId)
   const { data: articleTranslations = [] } = useDocsHelpcenterArticleTranslations(wsId, docId)
 
   const saveContent = useSaveDocsContent(wsId)
   const createRepairVersion = useCreateDocsVersion(wsId)
+  const batchReview = useResolveDocsChangeProposals(wsId, docId)
   const decideChange = useDecideDocsChangeProposal(wsId, docId)
   const applyChangeProposal = useApplyDocsChangeProposal(wsId)
   const discardChangeProposal = useDiscardDocsChangeProposal(wsId)
@@ -509,11 +511,8 @@ export function DocsDocumentDetail({
     () => blocks.find((block) => block.id === focusedBlockId) ?? null,
     [blocks, focusedBlockId],
   )
-  const visibleChangeProposal = useMemo(
-    () => changeProposals.find((proposal) => proposal.block_id === focusedBlockId) ?? changeProposals[0] ?? null,
-    [changeProposals, focusedBlockId],
-  )
-  const [resumeReview, setResumeReview] = useState<(ReviewPosition & { id: string }) | null>(null)
+  const visibleChangeProposal = changeProposals[0]
+  const [resumeReview, setResumeReview] = useState<ReviewPosition | null>(null)
   const activeReviewProposal = proposalSearchId ? searchedChangeProposal : null
   const documentCommandContext = useMemo(
     () => buildDocsDocumentCommandContext(doc),
@@ -733,20 +732,20 @@ export function DocsDocumentDetail({
     }
   }, [previewVersion, revertVersion, docId])
 
-  const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
-    const proposal = proposalId
-      ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
-      : activeReviewProposal ?? visibleChangeProposal
-    if (!proposal) return
+  const handleDiscardChangeProposal = async (ids: string[]) => {
+    if (!ids.length || batchReview.isPending || discardChangeProposal.isPending) return
     try {
-      await discardChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal rejected')
-      setProposalStatusMessage('Proposal discarded.')
-      if (activeReviewProposal) setProposalSearchId(nextPending(changeProposals, proposal.id)?.id ?? null, true)
+      if (ids.length > 1) await batchReview.mutateAsync({ ids, action: 'reject' })
+      else await discardChangeProposal.mutateAsync({ docId, proposalId: ids[0]! })
+      const message = ids.length > 1 ? 'Changes rejected' : 'Change rejected'
+      toast.success(message)
+      setProposalStatusMessage(message)
+      setResumeReview(null)
+      setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null, true)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to discard proposal')
+      toast.error(err instanceof Error ? err.message : 'Failed to reject changes')
     }
-  }, [activeReviewProposal, changeProposals, discardChangeProposal, docId, setProposalSearchId, visibleChangeProposal])
+  }
 
   // Title state — keep a local draft only for the active document.
   const [titleDraftState, setTitleDraftState] = useState<{ docId: string; value: string } | null>(null)
@@ -1047,20 +1046,21 @@ export function DocsDocumentDetail({
   const [publishingProposal, setPublishingProposal] = useState(false)
   const canPublishProposal = canPublishDocs && canEditDocs && !effectiveReadOnly && isSourceLocaleActive &&
     !!space && !!doc && (!isExternalHelpCenter || !!doc.collection_id)
-  const handleApplyChangeProposal = async (publish = false, slug?: string) => {
+  const handleApplyChangeProposal = async (ids: string[], publish = false, slug?: string) => {
     if (waitingForEditorSave) {
-      toast.error('Finish saving your edits before applying this proposal.')
+      toast.error('Finish saving your edits before accepting changes.')
       return
     }
-    const proposal = activeReviewProposal
-    if (!proposal || applyChangeProposal.isPending || publishingProposal || publishDoc.isPending) return
+    if (!ids.length || batchReview.isPending || applyChangeProposal.isPending || publishingProposal || publishDoc.isPending) return
     if (publish && !canPublishProposal) return
     let accepted
     try {
-      accepted = await applyChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
+      accepted = ids.length > 1
+        ? await batchReview.mutateAsync({ ids, action: 'accept' })
+        : await applyChangeProposal.mutateAsync({ docId, proposalId: ids[0]! })
     } catch (err) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
-      const message = err instanceof Error ? err.message : 'Failed to apply proposal'
+      const message = err instanceof Error ? err.message : 'Could not accept changes'
       toast.error(
         message.includes('stale')
           ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
@@ -1071,18 +1071,19 @@ export function DocsDocumentDetail({
       return
     }
 
-    let message = 'Proposal accepted'
+    let message = ids.length > 1 ? 'Changes accepted' : 'Change accepted'
     if (publish) {
       setPublishingProposal(true)
       try {
         // React Query may still be rendering the old draft. Publish the exact
         // document returned by Apply, including edits outside the target block.
+        if (!accepted.content) throw new Error('Review the saved article before publishing.')
         const publishedContent = await preparePublishedContent(accepted.content.content as JSONContent)
         await publishDoc.mutateAsync({ id: docId, slug, published_content: publishedContent })
-        message = 'Proposal accepted and article published'
+        message = 'Changes accepted and article published'
       } catch (error) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
-        message = 'Proposal accepted. Publishing did not complete.'
+        message = 'Changes accepted. Publishing did not complete.'
         toast.error(message, { description: error instanceof Error ? error.message : 'Check the article and retry Publish.' })
         setProposalStatusMessage(message)
         setProposalSearchId(null, true)
@@ -1093,7 +1094,8 @@ export function DocsDocumentDetail({
     }
     toast.success(message)
     setProposalStatusMessage(message)
-    setProposalSearchId(nextPending(changeProposals, proposal.id)?.id ?? null, true)
+    setResumeReview(null)
+    setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null, true)
   }
 
   const handlePublish = async () => {
@@ -1748,12 +1750,12 @@ export function DocsDocumentDetail({
         proposalSearchId === 'first' || searchedChangeProposalLoading ? (
           <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
             <Loading01Icon className="mr-2 h-4 w-4 animate-spin" />
-            Loading proposal…
+            Loading changes…
           </div>
         ) : searchedChangeProposalError || !activeReviewProposal ? (
           <div className="flex min-h-0 flex-1 items-center justify-center px-6">
             <div className="max-w-md text-center">
-              <h2 className="text-lg font-semibold text-foreground">This proposal is no longer available</h2>
+              <h2 className="text-lg font-semibold text-foreground">This review is no longer available</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 {searchedChangeProposalFetchError instanceof Error
                   ? searchedChangeProposalFetchError.message
@@ -1770,8 +1772,8 @@ export function DocsDocumentDetail({
             title={doc?.title}
             blocks={blocksLoading ? undefined : blocks}
             currentContent={content?.content}
-            checking={waitingForEditorSave || (activeReviewProposal.scope === 'document' ? contentLoading : blocksLoading)}
-            loadFailed={activeReviewProposal.scope === 'document' ? contentError : blocksError}
+            checking={waitingForEditorSave || blocksLoading || contentLoading || (!proposalsReady && !proposalsError)}
+            loadFailed={proposalsError || blocksError || contentError}
             onRetry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })}
             proposal={activeReviewProposal}
             authorNames={proposalAuthorNames}
@@ -1782,14 +1784,14 @@ export function DocsDocumentDetail({
                 : (content?.content_text ?? '')
             }
             canEdit={canEditDocs && !effectiveReadOnly}
-            applying={applyChangeProposal.isPending || publishDoc.isPending || decideChange.isPending}
-            resume={resumeReview?.id === activeReviewProposal.id ? resumeReview : undefined}
+            applying={applyChangeProposal.isPending || publishDoc.isPending || decideChange.isPending || (batchReview.isPending && batchReview.variables.action === 'accept')}
+            resume={resumeReview?.proposalId === activeReviewProposal.id ? resumeReview : undefined}
             onDecision={async (decision, position) => {
               if (waitingForEditorSave || decideChange.isPending) return
               try {
-                const { remaining } = await decideChange.mutateAsync({ proposalId: activeReviewProposal.id, decision })
-                const next = remaining[0] ?? nextPending(changeProposals, activeReviewProposal.id)
-                setResumeReview(remaining[0] ? { id: remaining[0].id, ...position } : null)
+                const { remaining } = await decideChange.mutateAsync({ proposalId: position.proposalId, decision })
+                const next = remaining[0] ?? nextPending(changeProposals, position.proposalId)
+                setResumeReview(remaining[0] ? { ...position, proposalId: remaining[0].id } : null)
                 const message = decision.action === 'accept' ? 'Change accepted' : 'Change rejected'
                 toast.success(message)
                 setProposalStatusMessage(message)
@@ -1798,18 +1800,14 @@ export function DocsDocumentDetail({
                 toast.error(error instanceof Error ? error.message : 'Could not save this decision.')
               }
             }}
-            discarding={discardChangeProposal.isPending}
+            discarding={discardChangeProposal.isPending || (batchReview.isPending && batchReview.variables.action === 'reject')}
             workspaceSlug={wsSlug}
             onBack={() => setProposalSearchId(null)}
-            onApply={() => void handleApplyChangeProposal()}
-            onAcceptPublish={canPublishProposal ? (slug) => void handleApplyChangeProposal(true, slug) : undefined}
+            onApply={(ids) => void handleApplyChangeProposal(ids)}
+            onAcceptPublish={canPublishProposal ? (ids, slug) => void handleApplyChangeProposal(ids, true, slug) : undefined}
             initialSlug={isExternalHelpCenter && doc?.status === 'draft' ? doc.hc_slug || suggestDocsSlug(doc.title ?? 'untitled') : undefined}
             publishing={publishingProposal}
             onDiscard={handleDiscardChangeProposal}
-            onSelectProposal={(id) => {
-              setResumeReview(null)
-              setProposalSearchId(id, true)
-            }}
           />
         )
       ) : (
