@@ -478,12 +478,14 @@
   animation: agent-dock-title-word 150ms var(--ease-out-quart) both;
 }
 
-.agent-dock-roster [data-session-group="needs_you"] { --session-color: #d97706; }
-.agent-dock-roster [data-session-group="working"] { --session-color: #059669; }
-.agent-dock-roster [data-session-group="done"] { --session-color: #8b5ac7; }
-.agent-dock-roster [data-session-group="idle"] { --session-color: #a5a29b; }
-.dark .agent-dock-roster [data-session-group="working"] { --session-color: #44c698; }
-.dark .agent-dock-roster [data-session-group="done"] { --session-color: #c99af6; }
+.agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-700); }
+.agent-dock-roster [data-session-group="working"] { --session-color: var(--color-blue-700); }
+.agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-700); }
+.agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-600); }
+.dark .agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-400); }
+.dark .agent-dock-roster [data-session-group="working"] { --session-color: var(--color-blue-400); }
+.dark .agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-400); }
+.dark .agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-400); }
 .agent-dock-show-sessions { display: none; }
 
 @media (min-width: 720px) and (max-width: 999px) {

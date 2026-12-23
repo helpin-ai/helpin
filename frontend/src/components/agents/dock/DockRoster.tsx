@@ -154,12 +154,11 @@ export function DockRoster(props: DockRosterProps) {
                 aria-expanded={!collapsed[key]}
                 aria-controls={groupId + '-rows'}
                 onClick={() => setCollapsed(previous => ({ ...previous, [key]: !previous[key] }))}
-                className="agent-dock-group-header sticky top-0 z-[3] flex w-full items-center gap-[7px] bg-[#fbfaf8] px-3.5 pb-1.5 pt-2.5 text-[10.5px] font-bold uppercase tracking-[.09em] text-[#716d65] hover:text-[#383530] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:bg-[#16171d] dark:text-[#a2aab9] dark:hover:text-white"
+                className="agent-dock-group-header sticky top-0 z-[3] flex w-full items-center gap-[7px] bg-[#fbfaf8] px-3.5 pb-1.5 pt-2.5 text-[11.5px] font-semibold uppercase tracking-[.03em] text-[color:var(--session-color)] hover:bg-quiet-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:bg-quiet-backdrop"
               >
-                <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--session-color)]" />
                 <span>{sessionGroups[key]}</span>
                 <span className="font-medium tabular-nums tracking-normal">{rows.length}</span>
-                <ArrowDown01Icon className={cn('ms-auto h-3.5 w-3.5 transition-transform', collapsed[key] && '-rotate-90')} />
+                <ArrowDown01Icon className={cn('ms-auto h-3.5 w-3.5 text-quiet-text-tertiary transition-transform', collapsed[key] && '-rotate-90')} />
               </button>
               <div id={groupId + '-rows'} hidden={collapsed[key]}>
                 {rows.map(row => <SessionRow key={row.kind + row.id} row={row} roster={props} />)}
