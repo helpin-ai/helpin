@@ -266,6 +266,20 @@
     box-shadow: none;
   }
 
+  /* Keep the button's column and tab stop. Touch and hybrid devices have no hover requirement. */
+  @media (min-width: 40rem) and (hover: hover) and (pointer: fine) {
+    @media not (any-pointer: coarse) {
+      [data-removable-row]:not(:hover, :focus-within) [data-row-remove]:not([aria-expanded="true"]) {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      [data-touch-hint] {
+        display: none;
+      }
+    }
+  }
+
   /* Add touch space around the 32px controls without moving the labels. */
   @media (pointer: coarse) {
     [data-form-action]::after {

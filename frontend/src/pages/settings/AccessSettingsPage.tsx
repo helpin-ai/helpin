@@ -1,7 +1,7 @@
 import { ModuleAccessTab } from '@/components/settings';
 import { SettingsPageFrame } from './SettingsPageFrame';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
+import { SettingsGroup } from '@/components/settings/SettingsSection';
+import { SettingsSwitch } from '@/components/settings/SettingsFields';
 import { settingsService } from '@/lib/services/settingsService';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/lib/queryKeys';
@@ -59,26 +59,13 @@ function SecurityEnforcementPanel({
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">Two-factor enforcement</CardTitle>
-        <CardDescription>
-          Require workspace members to verify with two-factor authentication before accessing workspace data.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <p className="text-sm font-medium">{enabled ? 'Required for this workspace' : 'Not required'}</p>
-            <p className="text-sm text-muted-foreground">
-              {mfaEnabled
-                ? 'Members who have not enabled 2FA will be guided through setup when they enter the workspace.'
-                : 'Enable 2FA on your profile before requiring it for everyone else.'}
-            </p>
-          </div>
-          <Switch checked={enabled} onCheckedChange={(checked) => void handleChange(checked)} disabled={!canToggle} />
-        </div>
-      </CardContent>
-    </Card>
+    <SettingsGroup title="Two-factor enforcement"
+      description="Require workspace members to verify with two-factor authentication before accessing workspace data." bodyClassName="py-1">
+      <SettingsSwitch label={enabled ? 'Required for this workspace' : 'Not required'}
+        description={mfaEnabled
+              ? 'Members who have not enabled 2FA will be guided through setup when they enter the workspace.'
+              : 'Enable 2FA on your profile before requiring it for everyone else.'}
+        checked={enabled} onCheckedChange={(checked) => void handleChange(checked)} disabled={!canToggle} />
+    </SettingsGroup>
   );
 }

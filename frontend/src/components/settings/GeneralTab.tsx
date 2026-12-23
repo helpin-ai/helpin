@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { workspacesService } from '@/lib/services/workspacesService';
 import { findWorkspaceWebsiteContentSource, buildWorkspaceWebsiteContentSourcePayload } from '@/lib/workspaceWebsiteSource';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Favicon } from '@/components/ui/favicon';
 import { Input } from '@/components/ui/input';
@@ -14,14 +13,12 @@ import { SettingsGroup } from './SettingsSection';
 import { SettingsImage } from './SettingsBranding';
 import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { cn } from '@/lib/utils';
 import { Building03Icon, Clock01Icon, Link01Icon, Loading01Icon, Delete01Icon } from '@/lib/icons';
 import { TimezoneSelector } from './TimezoneSelector';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useCreateSupportContentSource, useSupportContentSources } from '@/hooks/queries/useSupport';
-import { LINEAR_CARD_CLASS } from './settingsConstants';
 
 interface GeneralTabProps {
   workspaceId: string;
@@ -289,28 +286,21 @@ function GeneralSettings({ workspaceId, editable, canDeleteWorkspace }: GeneralT
           checked={linkPreviewsEnabled} onCheckedChange={checked => setDraft({ ...draft, linkPreviewsEnabled: checked })} disabled={!editable || saving} />
       </SettingsGroup>
       {canDeleteWorkspace && (
-        <Card className={cn(LINEAR_CARD_CLASS, 'border-destructive/30')}>
-          <CardHeader>
-            <CardTitle className="text-destructive">Danger Zone</CardTitle>
-            <CardDescription>
-              Irreversible actions that permanently affect this workspace.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Delete this workspace</p>
-                <p className="text-xs text-muted-foreground">
-                  Permanently delete this workspace and all of its data including tasks, epics, sprints, attachments, and settings. This action cannot be undone.
-                </p>
-              </div>
-              <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
-                <Delete01Icon className="h-4 w-4 mr-2" />
-                Delete
-              </Button>
+        <SettingsGroup title="Danger Zone" className="border-destructive/30"
+          description="Irreversible actions that permanently affect this workspace." bodyClassName="py-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 flex-1 basis-64">
+              <p className="text-sm font-medium">Delete this workspace</p>
+              <p className="text-xs text-muted-foreground">
+                Permanently delete this workspace and all of its data including tasks, epics, sprints, attachments, and settings. This action cannot be undone.
+              </p>
             </div>
-          </CardContent>
-        </Card>
+            <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+              <Delete01Icon className="h-4 w-4 mr-2" />
+              Delete
+            </Button>
+          </div>
+        </SettingsGroup>
       )}
 
       <Dialog open={deleteOpen} onOpenChange={(open) => { setDeleteOpen(open); if (!open) setDeleteConfirmText(''); }}>

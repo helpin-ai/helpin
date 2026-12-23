@@ -155,13 +155,13 @@ export function SlackChannels({
   })
   const closeEditor = () => { setDraft(null); setDismissedInbox(initialInbox) }
   return (
-    <Card className="gap-0 rounded-lg py-0">
+    <Card className="gap-0 rounded-lg border-border/70 py-0">
       <CardContent className="px-4 py-3">
         <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
           <SlackIcon className="size-5 shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className="text-sm font-semibold">Slack</h2>
+              <h2 className="text-sm font-semibold text-quiet-text-primary">Slack</h2>
               {data?.connected && <QuietStatusText tone="positive">Connected</QuietStatusText>}
             </div>
             <p className="text-xs text-muted-foreground">
@@ -226,8 +226,8 @@ export function SlackChannels({
           </p>
         )}
         {data?.connected && (
-          <div className="mt-3 border-t">
-            <label className="flex items-center justify-between gap-3 border-b py-3 text-sm">
+          <div className="-mx-4 mt-3 border-t border-quiet-divider-strong px-4">
+            <label className="flex items-center justify-between gap-3 border-b border-quiet-divider-light py-3.5 text-sm font-medium">
               AI questions, drafts, and summaries
               <Switch
                 checked={!!data.ai_enabled}

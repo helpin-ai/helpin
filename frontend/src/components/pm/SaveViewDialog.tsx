@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { GlobeIcon, LockIcon } from '@/lib/icons';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
+import { FormDialogBody, FormDialogContent, FormFieldGroup } from '@/components/design-system/overlay-layout';
+import { QuietUnderlineInput } from '@/components/design-system/quiet';
+import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
+
+const visibilityOptions = [
+  { shared: false, text: 'Personal', icon: LockIcon },
+  { shared: true, text: 'Shared', icon: GlobeIcon },
+];
 
 export function SaveViewDialog({
   open,
@@ -45,60 +47,53 @@ export function SaveViewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[400px] gap-0 p-0">
-        <DialogHeader className="px-5 pt-5 pb-5">
-          <DialogTitle className="text-sm font-medium">{title}</DialogTitle>
+      <FormDialogContent size="compact" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3 px-5 pb-5">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Untitled view"
-            autoFocus
-            className="h-9"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submit();
-            }}
-          />
-          <div className="grid grid-cols-2 gap-1 rounded-md border border-border/70 bg-muted/30 p-0.5">
-            <button
-              type="button"
-              onClick={() => setIsShared(false)}
-              className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
-                !isShared
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <LockIcon className="h-3 w-3" />
-              Personal
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsShared(true)}
-              className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors ${
-                isShared
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <GlobeIcon className="h-3 w-3" />
-              Shared
-            </button>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            {isShared ? 'Visible to everyone in this workspace.' : 'Only visible to you.'}
-          </p>
-        </div>
-        <DialogFooter className="border-t border-border/60 px-5 py-2.5">
-          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button size="sm" disabled={!name.trim()} onClick={submit}>
+        <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
+          <FormDialogBody>
+            <FormFieldGroup>
+              <Label htmlFor="view-name">View name</Label>
+              <QuietUnderlineInput
+                id="view-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Untitled view"
+                autoFocus
+              />
+            </FormFieldGroup>
+            <fieldset className="min-w-0">
+              <legend className="mb-2">Visibility</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-quiet-divider-strong bg-quiet-hover p-[3px]">
+                {visibilityOptions.map(({ shared, text, icon: Icon }) => (
+                  <button
+                    key={text}
+                    type="button"
+                    aria-pressed={isShared === shared}
+                    onClick={() => setIsShared(shared)}
+                    className={cn(
+                      'flex h-8 items-center justify-center gap-1.5 rounded-md text-[12.5px] font-medium focus-visible:outline-2 focus-visible:outline-ring',
+                      isShared === shared
+                        ? 'bg-popover text-quiet-text-primary shadow-sm'
+                        : 'text-quiet-text-secondary hover:text-quiet-text-primary',
+                    )}
+                  >
+                    <Icon className="size-3.5" aria-hidden="true" />
+                    {text}
+                  </button>
+                ))}
+              </div>
+              <p aria-live="polite" className="mt-2 text-xs text-quiet-text-secondary">
+                {isShared ? 'Visible to everyone in this workspace.' : 'Only visible to you.'}
+              </p>
+            </fieldset>
+          </FormDialogBody>
+          <FormActions type="submit" disabled={!name.trim()} onCancel={() => onOpenChange(false)}>
             {saveLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          </FormActions>
+        </form>
+      </FormDialogContent>
     </Dialog>
   );
 }

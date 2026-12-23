@@ -1,5 +1,5 @@
 import { Switch } from '@/components/ui/switch';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsDetail, SettingsGroup } from '../SettingsSection';
 import { QuietUnderlineInput } from '@/components/design-system/quiet';
 
 interface Props {
@@ -15,24 +15,9 @@ interface Props {
 
 export function AIFollowUpSettings(props: Props) {
   return (
-    <Card className="gap-5 rounded-lg border-border/70">
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
-        <div className="space-y-1">
-          <CardTitle
-            role="heading"
-            aria-level={2}
-            className="text-sm font-semibold text-quiet-text-primary"
-          >
-            <label htmlFor="ai-follow-up-enabled">Follow-ups</label>
-          </CardTitle>
-          <p
-            id="ai-follow-up-help"
-            className="text-sm text-quiet-text-secondary"
-          >
-            Check in when a customer goes quiet, then close the conversation if
-            they don’t reply.
-          </p>
-        </div>
+    <SettingsGroup title={<label htmlFor="ai-follow-up-enabled">Follow-ups</label>} bodyClassName="py-4"
+      description={<span id="ai-follow-up-help">Check in when a customer goes quiet, then close the conversation if they don’t reply.</span>}
+      action={(
         <Switch
           id="ai-follow-up-enabled"
           aria-label="Follow up on quiet conversations"
@@ -40,9 +25,9 @@ export function AIFollowUpSettings(props: Props) {
           checked={props.enabled}
           onCheckedChange={props.onEnabledChange}
         />
-      </CardHeader>
+      )}>
       {props.enabled && (
-        <CardContent className="space-y-4">
+        <div className="space-y-4">
           <p className="text-xs text-quiet-text-secondary">
             Only conversations with public AI replies are eligible.
             Conversations handled by a teammate or with outstanding work are
@@ -135,10 +120,7 @@ export function AIFollowUpSettings(props: Props) {
             Enabling also includes eligible conversations active in the last 30
             days.
           </p>
-          <details className="border-t border-quiet-divider pt-4 text-xs text-quiet-text-secondary">
-            <summary className="w-fit cursor-pointer font-medium text-quiet-text-primary focus-visible:outline-2 focus-visible:outline-ring">
-              Messages and limits
-            </summary>
+          <SettingsDetail title="Messages and limits" className="border-t border-quiet-divider-strong pt-2">
             <div className="mt-3 max-w-2xl space-y-2 leading-relaxed">
               <p>
                 Check-ins refer to the customer’s question, for example: “Were
@@ -154,9 +136,9 @@ export function AIFollowUpSettings(props: Props) {
                 resolutions.
               </p>
             </div>
-          </details>
-        </CardContent>
+          </SettingsDetail>
+        </div>
       )}
-    </Card>
+    </SettingsGroup>
   );
 }

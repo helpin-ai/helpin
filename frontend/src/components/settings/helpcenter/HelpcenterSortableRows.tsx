@@ -1,7 +1,7 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { DragDropVerticalIcon, Delete01Icon } from '@/lib/icons';
-import { Button } from '@/components/ui/button';
+import { DragDropVerticalIcon } from '@/lib/icons';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type {
@@ -45,7 +45,7 @@ export function SortableHeaderLinkRow({
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="group flex items-center gap-2">
+    <div ref={setNodeRef} style={style} data-removable-row="" className="flex items-center gap-2">
       <button type="button" {...attributes} {...listeners} className="shrink-0 cursor-grab touch-none text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing">
         <DragDropVerticalIcon className="h-4 w-4" />
       </button>
@@ -70,9 +70,11 @@ export function SortableHeaderLinkRow({
           <SelectItem value="button">Button</SelectItem>
         </SelectContent>
       </Select>
-      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" onClick={onRemove}>
-        <Delete01Icon className="h-3.5 w-3.5 text-destructive" />
-      </Button>
+      <RowRemoveAction
+        label={link.label.trim() ? `Remove header link ${link.label.trim()}` : 'Remove header link'}
+        question={link.label.trim() || link.url.trim() ? 'Remove this header link?' : null}
+        onRemove={onRemove}
+      />
     </div>
   );
 }
@@ -96,7 +98,7 @@ export function SortableFooterLinkRow({
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="group flex items-center gap-2">
+    <div ref={setNodeRef} style={style} data-removable-row="" className="flex items-center gap-2">
       <button type="button" {...attributes} {...listeners} className="shrink-0 cursor-grab touch-none text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing">
         <DragDropVerticalIcon className="h-4 w-4" />
       </button>
@@ -112,9 +114,11 @@ export function SortableFooterLinkRow({
         placeholder="https://..."
         className="h-8 flex-1 text-sm"
       />
-      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" onClick={onRemove}>
-        <Delete01Icon className="h-3.5 w-3.5 text-destructive" />
-      </Button>
+      <RowRemoveAction
+        label={link.label.trim() ? `Remove footer link ${link.label.trim()}` : 'Remove footer link'}
+        question={link.label.trim() || link.url.trim() ? 'Remove this footer link?' : null}
+        onRemove={onRemove}
+      />
     </div>
   );
 }
@@ -141,7 +145,7 @@ export function SortableSocialLinkRow({
   const selectedPlatform = link.platform || 'linkedin';
 
   return (
-    <div ref={setNodeRef} style={style} className="group flex items-center gap-2">
+    <div ref={setNodeRef} style={style} data-removable-row="" className="flex items-center gap-2">
       <button type="button" {...attributes} {...listeners} className="shrink-0 cursor-grab touch-none text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing">
         <DragDropVerticalIcon className="h-4 w-4" />
       </button>
@@ -171,9 +175,11 @@ export function SortableSocialLinkRow({
         placeholder="https://..."
         className="h-8 flex-1 text-sm"
       />
-      <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" onClick={onRemove}>
-        <Delete01Icon className="h-3.5 w-3.5 text-destructive" />
-      </Button>
+      <RowRemoveAction
+        label={`Remove social link ${selectedMeta.label}`}
+        question={link.url.trim() ? 'Remove this social link?' : null}
+        onRemove={onRemove}
+      />
     </div>
   );
 }

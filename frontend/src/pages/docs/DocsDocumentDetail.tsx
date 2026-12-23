@@ -122,6 +122,7 @@ import { BlockCommentTrigger } from '@/components/docs/BlockCommentTrigger'
 import { DocsRailHeader } from '@/components/docs/DocsRailHeader'
 import { MoveDocumentDialog } from '@/components/docs/MoveDocumentDialog'
 import { EditArticleTranslationDialog } from '@/components/docs/helpcenter/EditArticleTranslationDialog'
+import { TranslationReviewHint } from '@/components/docs/helpcenter/TranslationReviewHint'
 import type { TranslationRow } from '@/components/docs/helpcenter/TranslationsPanel'
 import { ArticleLocalePillRail } from '@/components/docs/helpcenter/ArticleLocalePillRail'
 import { MissingArticleTranslationDialog } from '@/components/docs/helpcenter/MissingArticleTranslationDialog'
@@ -2236,20 +2237,22 @@ export function DocsDocumentDetail({
                 <Separator className="my-4" />
                 <div className="space-y-1">
                   {activeTranslationStatus === 'needs_review' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markArticleTranslationReviewed.mutate(activeLocale, {
-                          onSuccess: () => toast.success('Translation marked as reviewed'),
-                          onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to mark reviewed'),
-                        })
-                      }}
-                      disabled={markArticleTranslationReviewed.isPending}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-50 disabled:pointer-events-none"
-                    >
-                      <Tick01Icon className="h-4 w-4 text-muted-foreground" />
-                      Mark as reviewed
-                    </button>
+                    <TranslationReviewHint className="w-full">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markArticleTranslationReviewed.mutate(activeLocale, {
+                            onSuccess: () => toast.success('Translation marked as reviewed'),
+                            onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to mark reviewed'),
+                          })
+                        }}
+                        disabled={markArticleTranslationReviewed.isPending}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-50 disabled:pointer-events-none"
+                      >
+                        <Tick01Icon className="h-4 w-4 text-muted-foreground" />
+                        Mark reviewed
+                      </button>
+                    </TranslationReviewHint>
                   )}
                   {activeTranslationStatus === 'published' && (
                     <button

@@ -4,11 +4,10 @@ import {
   useUpdateChatSettings,
 } from '@/hooks/queries/useSupport';
 import { useSettingsAutosave } from '@/hooks/useSettingsAutosave';
-import { Card, CardContent } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SettingsGroup } from './SettingsSection';
+import { SettingsSwitch } from './SettingsFields';
 import { SettingsSaveBar } from './SettingsSaveBar';
 import { SettingsSaveStatus } from './SettingsSaveStatus';
 import { SettingsAutosaveGuard } from './SettingsAutosaveGuard';
@@ -88,15 +87,14 @@ function TranslationSettingsEditor({
           A workspace support administrator can change these settings.
         </p>
       )}
-      <Card>
-        <CardContent className="space-y-5">
-          <TranslationLanguagePicker label="Reading language" value={draft.default_agent_language} languages={TRANSLATION_LANGUAGES} disabled={disabled} onChange={value=>setDraft(d=>({...d,default_agent_language:value}))}/>
-          <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-5">
-            <Label htmlFor="translation-enabled" title="Enable Live Translate for new conversations. Existing conversations keep their setting.">Live Translate on by default</Label>
-            <Switch id="translation-enabled" checked={draft.translation_enabled} disabled={disabled} onCheckedChange={value=>setDraft(d=>({...d,translation_enabled:value}))}/>
-          </div>
-        </CardContent>
-      </Card>
+      <SettingsGroup title="Translation preferences" bodyClassName="pt-4">
+        <TranslationLanguagePicker label="Reading language" value={draft.default_agent_language} languages={TRANSLATION_LANGUAGES} disabled={disabled} onChange={value=>setDraft(d=>({...d,default_agent_language:value}))}/>
+        <SettingsSwitch id="translation-enabled" label="Live Translate on by default"
+          description="Enable Live Translate for new conversations. Existing conversations keep their setting."
+          className="mt-4 border-t border-quiet-divider-light"
+          checked={draft.translation_enabled} disabled={disabled}
+          onCheckedChange={value => setDraft(d => ({ ...d, translation_enabled: value }))} />
+      </SettingsGroup>
     </div>
   );
 }

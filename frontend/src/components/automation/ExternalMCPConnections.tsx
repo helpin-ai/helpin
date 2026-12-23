@@ -1,3 +1,5 @@
+import { SettingsChevron } from '@/components/settings/SettingsSection';
+import { settingsDisclosurePanel, settingsDisclosureHeader, restoreSettingsTitle } from '@/components/settings/settingsStyles';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { ExternalMCPConnectDialog } from '@/components/automation/ExternalMCPConnectDialog';
@@ -24,7 +26,6 @@ import {
 } from '@/hooks/queries/useExternalMCP';
 import type { ExternalMCPServer, ExternalMCPTool } from '@/lib/externalMCPTypes';
 import {
-  ArrowDown01Icon,
   ArrowReloadHorizontalIcon,
   DatabaseIcon,
   Delete01Icon,
@@ -262,7 +263,7 @@ function ExternalMCPServerCard({
   };
 
   return (
-    <section className={cn('min-w-0 max-w-full overflow-hidden rounded-xl border bg-background transition-opacity', !server.enabled && 'opacity-70')}>
+    <section className={cn(settingsDisclosurePanel(!!expandedSection), 'max-w-full transition-opacity', !server.enabled && 'opacity-70')}>
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-muted/30">
           <DatabaseIcon className="h-4 w-4 text-muted-foreground" />
@@ -290,13 +291,21 @@ function ExternalMCPServerCard({
           </div>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-1 border-t border-border/70 px-3 py-2">
+      <div className={cn(settingsDisclosureHeader(!!expandedSection), 'flex-wrap gap-1 border-t border-border/70 px-3 py-2')}>
         {canManageSettings && needsOAuth ? <Button size="sm" onClick={() => void connect()} disabled={oauth.isPending}>{oauth.isPending ? <Loading01Icon className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Key01Icon className="mr-1.5 h-3.5 w-3.5" />}{server.status === 'pending_oauth' ? 'Connect' : 'Reconnect'}</Button> : null}
-        <Button size="sm" variant="ghost" aria-label={`${expandedSection === 'agents' ? 'Hide' : 'Show'} agent access`} aria-expanded={expandedSection === 'agents'} onClick={() => setExpandedSection((value) => value === 'agents' ? null : 'agents')}>
+        <Button size="sm" variant={expandedSection === 'agents' ? 'outline' : 'ghost'} aria-label={`${expandedSection === 'agents' ? 'Hide' : 'Show'} agent access`} aria-expanded={expandedSection === 'agents'} onClick={event => {
+          const header = event.currentTarget.parentElement;
+          if (expandedSection && header?.parentElement) restoreSettingsTitle(header, header.parentElement);
+          setExpandedSection(value => value === 'agents' ? null : 'agents');
+        }}>
           <UserGroupIcon className="mr-1.5 h-4 w-4" />Agent access <span className="ml-1 text-muted-foreground">{agentsLoading ? '…' : agentsError ? '—' : assignedAgents}</span>
-          <ArrowDown01Icon className={cn('ml-1.5 h-3.5 w-3.5 transition-transform', expandedSection === 'agents' && 'rotate-180')} />
+          <SettingsChevron open={expandedSection === 'agents'} />
         </Button>
-        {tools.length > 0 ? <Button size="sm" variant="ghost" aria-expanded={expandedSection === 'tools'} onClick={() => setExpandedSection((value) => value === 'tools' ? null : 'tools')}>{expandedSection === 'tools' ? 'Hide tools' : 'Show tools'}<ArrowDown01Icon className={cn('ml-1.5 h-3.5 w-3.5 transition-transform', expandedSection === 'tools' && 'rotate-180')} /></Button> : null}
+        {tools.length > 0 ? <Button size="sm" variant={expandedSection === 'tools' ? 'outline' : 'ghost'} aria-expanded={expandedSection === 'tools'} onClick={event => {
+          const header = event.currentTarget.parentElement;
+          if (expandedSection && header?.parentElement) restoreSettingsTitle(header, header.parentElement);
+          setExpandedSection(value => value === 'tools' ? null : 'tools');
+        }}>{expandedSection === 'tools' ? 'Hide tools' : 'Show tools'}<SettingsChevron open={expandedSection === 'tools'} /></Button> : null}
         {canManageSettings && server.status === 'connected' && tools.length === 0 ? <Button size="sm" variant="ghost" disabled={refresh.isPending} onClick={() => void sync()}><ArrowReloadHorizontalIcon className="mr-1.5 h-4 w-4" />Refresh tools</Button> : null}
         {canManageSettings ? <DropdownMenu>
           <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={`More actions for ${server.name}`}><MoreHorizontalIcon className="h-4 w-4" /></Button></DropdownMenuTrigger>

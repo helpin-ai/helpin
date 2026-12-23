@@ -1,3 +1,4 @@
+import { settingsToolbar } from '@/components/settings/settingsStyles';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
@@ -182,7 +183,7 @@ export function RecurringTemplatesSettings({ workspaceId, initialTeamId, editabl
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={settingsToolbar}>
         <QuietSearchInput
           toolbar
           placeholder="Search recurring templates"
@@ -190,7 +191,7 @@ export function RecurringTemplatesSettings({ workspaceId, initialTeamId, editabl
           onValueChange={setSearch}
         />
         <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="h-8 w-[180px]">
+          <SelectTrigger className="h-8 w-fit max-w-full">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -201,7 +202,7 @@ export function RecurringTemplatesSettings({ workspaceId, initialTeamId, editabl
           </SelectContent>
         </Select>
         <Select value={teamFilter} onValueChange={setTeamFilter}>
-          <SelectTrigger className="h-8 w-[180px]">
+          <SelectTrigger className="h-8 w-fit max-w-full">
             <SelectValue placeholder="All teams" />
           </SelectTrigger>
           <SelectContent>

@@ -5,6 +5,13 @@ import { Label } from '@/components/ui/label';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Switch } from '@/components/ui/switch';
 
+/** Give narrow pinned cells a natural break before the domain. */
+export function SettingsEmailAddress({ email }: { email: string }) {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return email;
+  return <>{email.slice(0, at)}<wbr />{email.slice(at)}</>;
+}
+
 interface RowProps {
   label: string;
   htmlFor?: string;

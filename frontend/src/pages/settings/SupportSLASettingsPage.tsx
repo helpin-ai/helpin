@@ -7,7 +7,7 @@ export function SupportSLASettingsPage() {
   return (
     <SettingsPageFrame section="support-sla">
       {({ workspaceId, permissions }) => (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <SupportAIPrioritySetting workspaceId={workspaceId} editable={permissions.has('support.admin')} />
           <SupportSLATiers workspaceId={workspaceId} editable={permissions.has('support.admin')} />
           <SupportSLAPolicies workspaceId={workspaceId} editable={permissions.has('support.admin')} />

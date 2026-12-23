@@ -1,3 +1,4 @@
+import { settingsPanel } from '@/components/settings/settingsStyles'
 import { Navigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Mail01Icon, Message01Icon, SlackIcon, TelegramIcon } from '@/lib/icons'
@@ -38,7 +39,7 @@ function WorkspaceChannelSettings({
   return (
     <div className="space-y-4">
       {hasSupport && (
-        <div className="divide-y rounded-lg border border-border/70">
+        <div className={`${settingsPanel} divide-y divide-quiet-divider-light`}>
           {[
             { label: 'Chat', icon: Message01Icon, section: 'chat-general' },
             {
@@ -51,7 +52,7 @@ function WorkspaceChannelSettings({
           ].map(({ label, icon: Icon, section }) => (
             <div key={label} className="flex items-center gap-3 px-4 py-3">
               <Icon className="size-5" />
-              <span className="flex-1 text-sm font-semibold">{label}</span>
+              <span className="flex-1 text-sm font-semibold text-quiet-text-primary">{label}</span>
               <Button size="sm" variant="ghost" asChild>
                 <a aria-label={`Manage ${label}`} href={`/w/${encodeURIComponent(slug)}/settings/${section}`}>
                   Manage

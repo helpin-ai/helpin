@@ -696,13 +696,28 @@ export function QuietStatusBadge({ children, tone = 'neutral', color, className 
   );
 }
 
-export function QuietPropertyRow({ icon: Icon, label, value, emptyPrompt, className }: { icon?: ElementType; label: ReactNode; value?: ReactNode; emptyPrompt?: ReactNode; className?: string }) {
+export function QuietPropertyRow({ icon: Icon, label, value, emptyPrompt, className, wrap = false }: {
+  icon?: ElementType;
+  label: ReactNode;
+  value?: ReactNode;
+  emptyPrompt?: ReactNode;
+  className?: string;
+  wrap?: boolean;
+}) {
   const empty = value === null || value === undefined || value === '';
   return (
-    <div className={cn('group flex min-h-8 items-center gap-2.5 px-4 py-[7px] transition-colors hover:bg-quiet-row-hover', className)}>
-      {Icon ? <Icon className="h-[15px] w-[15px] shrink-0 text-quiet-muted" /> : <span className="w-[15px] shrink-0" />}
-      <span className="w-[92px] shrink-0 text-sm text-quiet-text-secondary">{label}</span>
-      <span className={cn('min-w-0 flex-1 truncate text-sm', empty ? 'font-normal text-quiet-muted' : 'font-medium text-quiet-text-primary')}>{empty ? emptyPrompt : value}</span>
+    <div className={cn(
+      'group flex min-h-8 items-center gap-2.5 px-4 py-[7px] transition-colors hover:bg-quiet-row-hover',
+      wrap && 'items-baseline gap-3.5 px-0 py-[11px]',
+      className,
+    )}>
+      {Icon ? <Icon className="h-[15px] w-[15px] shrink-0 text-quiet-muted" /> : !wrap && <span className="w-[15px] shrink-0" />}
+      <span className={cn('w-[92px] shrink-0 text-sm text-quiet-text-secondary', wrap && 'w-[24%] min-w-[74px] text-[13px]')}>{label}</span>
+      <span className={cn(
+        'min-w-0 flex-1 text-sm',
+        wrap ? 'text-[13px] leading-5 wrap-anywhere' : 'truncate',
+        empty ? 'font-normal text-quiet-muted' : 'font-medium text-quiet-text-primary',
+      )}>{empty ? emptyPrompt : value}</span>
     </div>
   );
 }

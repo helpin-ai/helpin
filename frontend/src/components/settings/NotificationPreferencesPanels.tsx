@@ -211,7 +211,7 @@ export function WorkspaceMuteNotificationsCard({
   );
 }
 
-const channelGrid = 'grid grid-cols-4 items-center gap-x-1 gap-y-2 @min-[28rem]:grid-cols-[minmax(0,1fr)_repeat(4,minmax(3.75rem,12%))] @min-[28rem]:gap-x-2';
+const channelGrid = 'grid grid-cols-4 items-center gap-x-1 gap-y-2 @min-[28rem]:grid-cols-[minmax(10.5rem,1.65fr)_repeat(4,minmax(3.75rem,1fr))] @min-[28rem]:gap-x-2';
 const channels = [
   { key: 'in_app', label: 'In-app' },
   { key: 'desktop', label: 'Desktop' },

@@ -2,9 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Copy01Icon, Tick01Icon, ArrowDown01Icon } from '@/lib/icons';
+import { Copy01Icon, Tick01Icon } from '@/lib/icons';
 import type { SupportEmailRoute } from '@/lib/pmTypes';
 import { forwardingStep, forwardingTestState, readForwardingProgress, type ForwardingProvider } from './emailForwardingProgress';
+import { SettingsChevron, SettingsGroupHeader } from './SettingsSection';
+import { restoreSettingsTitle, settingsDisclosureHeader, settingsPanel } from './settingsStyles';
 
 const titles = ['Add the Helpin address', 'Approve the confirmation', 'Enable forwarding in your provider', 'Test delivery'];
 function SetupLink({ href, children }: { href: string; children: ReactNode }) {
@@ -109,13 +111,46 @@ export function EmailForwardingSetup({ route, busy, confirmationHref, inboxHref,
     </div>,
   ];
 
-  return <section className="mt-3 overflow-hidden rounded-lg border bg-card sm:ml-11" aria-label="Email forwarding setup">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"><div><h3 className="text-sm font-medium">Set up email forwarding</h3><p className="mt-0.5 text-xs text-muted-foreground">Step {Math.min(step, 4)} of 4 · Delivery is verified in the final step</p></div><div className="flex items-center gap-2"><Label htmlFor={`provider-${route.id}`} className="text-xs">Provider</Label><select id={`provider-${route.id}`} value={provider} onChange={event => setProgress(current => ({ ...current, provider: event.target.value as ForwardingProvider }))} className="h-8 rounded-md border bg-background px-2 text-xs"><option value="gmail">Gmail</option><option value="outlook">Outlook</option><option value="other">Other</option></select></div></div>
+  return <section className={`${settingsPanel} mt-3 sm:ml-11`} aria-label="Email forwarding setup">
+    <SettingsGroupHeader title="Set up email forwarding"
+      description={`Step ${Math.min(step, 4)} of 4 · Delivery is verified in the final step`}
+      action={(
+        <div className="flex items-center gap-2">
+          <Label htmlFor={`provider-${route.id}`} className="text-xs">Provider</Label>
+          <select id={`provider-${route.id}`} value={provider}
+            onChange={event => setProgress(current => ({ ...current, provider: event.target.value as ForwardingProvider }))}
+            className="h-8 rounded-md border bg-background px-2 text-xs">
+            <option value="gmail">Gmail</option>
+            <option value="outlook">Outlook</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+      )} />
     <div className="divide-y">{titles.map((title, index) => {
       const number = index + 1;
       const complete = number < step;
       const open = number === expanded;
-      return <div key={title}><button type="button" aria-expanded={open} aria-controls={`forwarding-${route.id}-${number}`} onClick={() => setExpanded(open ? 0 : number)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs ${complete ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : number === step ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{complete ? <Tick01Icon className="size-3.5" aria-label="Complete" /> : number}</span><span className="flex-1 text-sm font-medium">{title}</span><ArrowDown01Icon aria-hidden="true" className={`size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} /></button>{open && <div id={`forwarding-${route.id}-${number}`} className="px-4 pb-4 text-sm leading-relaxed text-muted-foreground sm:pl-13">{contents[index]}</div>}</div>;
+      const panelId = `forwarding-${route.id}-${number}`;
+      return (
+        <div key={title}>
+          <button type="button" aria-expanded={open} aria-controls={panelId}
+            onClick={event => {
+              const button = event.currentTarget;
+              if (open && button.parentElement) restoreSettingsTitle(button, button.parentElement);
+              setExpanded(open ? 0 : number);
+            }}
+            className={`${settingsDisclosureHeader(open)} w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}>
+            <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs ${complete ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : number === step ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+              {complete ? <Tick01Icon className="size-3.5" aria-label="Complete" /> : number}
+            </span>
+            <span className="flex-1 text-sm font-medium">{title}</span>
+            <SettingsChevron open={open} />
+          </button>
+          <div id={panelId} hidden={!open} className="p-4 text-sm leading-relaxed text-quiet-text-secondary sm:pl-13">
+            {open && contents[index]}
+          </div>
+        </div>
+      );
     })}</div>
   </section>;
 }

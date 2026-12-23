@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { FormActions } from '@/components/design-system/form-actions'
+import { FormDialogBody, FormDialogContent, FormFieldGroup } from '@/components/design-system/overlay-layout'
+import { quietUnderlineControlClassName } from '@/components/design-system/quiet'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -15,7 +15,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select'
+} from '@/components/design-system/quiet-dropdown-select'
 import { useDocsSpaces, useDocsCollections, useMoveDocsDocument } from '@/hooks/queries'
 import { toast } from 'sonner'
 import type { MoveDocsDocumentRequest } from '@/lib/docsTypes'
@@ -88,7 +88,7 @@ function MoveDocumentDialogContent({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!isPending) onOpenChange(next) }}>
-      <DialogContent>
+      <FormDialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>{documentCount ? `Move ${documentCount} document${documentCount === 1 ? '' : 's'}` : 'Move document'}</DialogTitle>
@@ -97,46 +97,50 @@ function MoveDocumentDialogContent({
             </DialogDescription>
           </DialogHeader>
 
-          <fieldset disabled={isPending} className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label>Space</Label>
-              <Select disabled={isPending} value={spaceId} onValueChange={(value) => { setSpaceId(value); setCollectionId(null) }}>
-                <SelectTrigger aria-label="Destination space">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(spaces ?? []).map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.icon ?? '📁'} {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <FormDialogBody>
+            <fieldset disabled={isPending} className="grid min-w-0 grid-cols-1 gap-[var(--overlay-gap)]">
+              <FormFieldGroup>
+                <Label htmlFor="move-document-space">Space</Label>
+                <Select disabled={isPending} value={spaceId} onValueChange={(value) => { setSpaceId(value); setCollectionId(null) }}>
+                  <SelectTrigger id="move-document-space" aria-label="Destination space" variant="underline" className="w-full px-0.5">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(spaces ?? []).map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.icon ?? '📁'} {s.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormFieldGroup>
 
-            <div className="grid gap-2">
-              <Label>Collection</Label>
-              <CollectionTreePicker
-                disabled={isPending}
-                collections={collections ?? []}
-                spaceId={spaceId}
-                value={collectionId}
-                onChange={setCollectionId}
-                noneLabel="None (Uncategorized)"
-              />
-            </div>
-          </fieldset>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={isPending} onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!spaceId || (!onMove && !hasChanged) || isPending}>
-              {isPending ? 'Moving...' : 'Move'}
-            </Button>
-          </DialogFooter>
+              <FormFieldGroup>
+                <Label htmlFor="move-document-collection">Collection</Label>
+                <CollectionTreePicker
+                  triggerId="move-document-collection"
+                  triggerClassName={`overlay-picker ${quietUnderlineControlClassName} hover:bg-transparent aria-expanded:border-quiet-text-primary`}
+                  disabled={isPending}
+                  collections={collections ?? []}
+                  spaceId={spaceId}
+                  value={collectionId}
+                  onChange={setCollectionId}
+                  noneLabel="None (Uncategorized)"
+                />
+              </FormFieldGroup>
+            </fieldset>
+          </FormDialogBody>
+          <FormActions
+            type="submit"
+            onCancel={() => onOpenChange(false)}
+            disabled={!spaceId || (!onMove && !hasChanged)}
+            pending={isPending}
+            pendingLabel="Moving…"
+          >
+            Move
+          </FormActions>
         </form>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }

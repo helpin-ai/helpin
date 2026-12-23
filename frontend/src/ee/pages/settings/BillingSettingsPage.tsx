@@ -1,3 +1,4 @@
+import { SettingsGroup, SettingsSection } from '@/components/settings/SettingsSection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
@@ -31,7 +32,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from '@/components/settings/SettingsFields';
 import { UsageDetail } from '@/ee/components/billing/UsageDetail';
 import { useAuthStore } from '@/stores/authStore';
 import { useApplyBillingTestScenario, useBillingCheckout, useBillingPlanChange, useBillingPlanChangePreview, useBillingPortal, useConfirmBillingCheckout, useResumeBillingSubscription, useSetBillingOnDemand, useWorkspaceBilling } from '@/ee/hooks/queries/useBilling';
@@ -657,7 +658,7 @@ function BillingSettingsContent({
           portalLoading={portal.isPending}
           actionDisabled={!canManageBilling}
         />
-        <Card className="overflow-hidden">
+        <Card className="gap-0 rounded-lg border-border/70 py-0">
           <CardContent className="p-0">
             <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1">
@@ -727,144 +728,114 @@ function BillingSettingsContent({
         {billing.warning && <p className="text-sm text-destructive">{billing.warning}</p>}
       </section>
 
-      <section className="space-y-3">
-        <SectionHeading
-          title="Extra AI usage"
-          description="Allow exact metered AI usage after the included allowance is consumed."
-        />
-        <Card>
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-sm font-medium">{(billing.extra_ai_usage_enabled ?? billing.on_demand_enabled) ? 'Enabled' : 'Disabled'}</p>
-                <p className="text-sm text-muted-foreground">
-                  {isFounderPlan
-                    ? 'Founder has an internal monthly soft budget. Usage is never blocked or invoiced and may exceed 100%.'
-                    : (billing.extra_ai_usage_available ?? billing.on_demand_available)
-                    ? 'Only the exact extra usage is added to the monthly invoice, before applicable tax.'
-                    : 'Available on the Starter and Growth plans with an active subscription.'}
-                </p>
-              </div>
-              <Switch
-                checked={billing.extra_ai_usage_enabled ?? billing.on_demand_enabled}
-                onCheckedChange={(checked) => void toggleOnDemand(checked)}
-                disabled={!canManageBilling || !(billing.extra_ai_usage_available ?? billing.on_demand_available) || setOnDemand.isPending}
-              />
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="space-y-3">
-        <SectionHeading
-          title="AI usage"
-          description={`Current allowance resets on ${formatDate(billing.ai_usage_period_end || billing.current_period_end)}.`}
-        />
-        <Card>
-          <CardContent className="space-y-5 p-5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-medium">{formatAIUsagePercent(usagePct)} used</span>
-                <span className="text-muted-foreground">
-                  {billing.ai_usage_unlimited ? 'Internal soft budget' : `${formatAIUsagePercent(Math.max(0, 100 - usagePct))} remaining`}
-                </span>
-              </div>
-              <div
-                className="flex h-2 overflow-hidden rounded-full bg-muted"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.min(100, usagePct)}
-                aria-valuetext={`${formatAIUsagePercent(usagePct)} used, ${formatAIUsagePercent(reservedPct)} reserved`}
-              >
-                <span className="bg-primary" style={{ width: `${Math.min(100, usagePct)}%` }} />
-                <span className="bg-primary/35" style={{ width: `${Math.min(Math.max(0, 100 - usagePct), reservedPct)}%` }} />
-              </div>
-              {(billing.ai_usage_reserved_microusd ?? 0) > 0 && (
-                <p className="text-xs text-muted-foreground">An active AI run has reserved part of the remaining allowance.</p>
-              )}
-              {(billing.ai_usage_overage_microusd ?? 0) > 0 && !billing.ai_usage_unlimited && (
-                <p className="text-xs text-muted-foreground">Extra AI usage is accruing for this period.</p>
-              )}
-              {billing.ai_usage_unlimited && usagePct >= 100 && (
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                  Founder usage is above the internal monthly soft budget; AI remains available and no invoice is created.
-                </p>
-              )}
-            </div>
-            <UsageDetail
-              workspaceId={workspaceId}
-              periodStart={billing.ai_usage_period_start || billing.current_period_start}
-              periodEnd={billing.ai_usage_period_end || billing.current_period_end}
-              mockUsage={mockUsage}
-            />
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="space-y-3">
-        <SectionHeading
-          title="Billing management"
+      <SettingsGroup title="Extra AI usage" description="Allow exact metered AI usage after the included allowance is consumed.">
+        <SettingsSwitch label={(billing.extra_ai_usage_enabled ?? billing.on_demand_enabled) ? 'Enabled' : 'Disabled'} aria-label="Extra AI usage"
           description={isFounderPlan
-            ? 'The Founder plan is managed by Helpin, so Stripe checkout and billing portal actions are disabled.'
-            : 'Payment method, billing address, invoices, and cancellation are handled securely in Stripe.'}
+              ? 'Founder has an internal monthly soft budget. Usage is never blocked or invoiced and may exceed 100%.'
+              : (billing.extra_ai_usage_available ?? billing.on_demand_available)
+              ? 'Only the exact extra usage is added to the monthly invoice, before applicable tax.'
+              : 'Available on the Starter and Growth plans with an active subscription.'}
+          checked={billing.extra_ai_usage_enabled ?? billing.on_demand_enabled}
+          onCheckedChange={(checked) => void toggleOnDemand(checked)}
+          disabled={!canManageBilling || !(billing.extra_ai_usage_available ?? billing.on_demand_available) || setOnDemand.isPending}
         />
+      </SettingsGroup>
+
+      <SettingsGroup title="AI usage" description={`Current allowance resets on ${formatDate(billing.ai_usage_period_end || billing.current_period_end)}.`} bodyClassName="space-y-5 py-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span className="font-medium">{formatAIUsagePercent(usagePct)} used</span>
+            <span className="text-muted-foreground">
+              {billing.ai_usage_unlimited ? 'Internal soft budget' : `${formatAIUsagePercent(Math.max(0, 100 - usagePct))} remaining`}
+            </span>
+          </div>
+          <div
+            className="flex h-2 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, usagePct)}
+            aria-valuetext={`${formatAIUsagePercent(usagePct)} used, ${formatAIUsagePercent(reservedPct)} reserved`}
+          >
+            <span className="bg-primary" style={{ width: `${Math.min(100, usagePct)}%` }} />
+            <span className="bg-primary/35" style={{ width: `${Math.min(Math.max(0, 100 - usagePct), reservedPct)}%` }} />
+          </div>
+          {(billing.ai_usage_reserved_microusd ?? 0) > 0 && (
+            <p className="text-xs text-muted-foreground">An active AI run has reserved part of the remaining allowance.</p>
+          )}
+          {(billing.ai_usage_overage_microusd ?? 0) > 0 && !billing.ai_usage_unlimited && (
+            <p className="text-xs text-muted-foreground">Extra AI usage is accruing for this period.</p>
+          )}
+          {billing.ai_usage_unlimited && usagePct >= 100 && (
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+              Founder usage is above the internal monthly soft budget; AI remains available and no invoice is created.
+            </p>
+          )}
+        </div>
+        <UsageDetail
+          workspaceId={workspaceId}
+          periodStart={billing.ai_usage_period_start || billing.current_period_start}
+          periodEnd={billing.ai_usage_period_end || billing.current_period_end}
+          mockUsage={mockUsage}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Billing management"
+        description={isFounderPlan
+          ? 'The Founder plan is managed by Helpin, so Stripe checkout and billing portal actions are disabled.'
+          : 'Payment method, billing address, invoices, and cancellation are handled securely in Stripe.'} bodyClassName="p-0">
         {isFounderPlan ? (
-          <Card>
-            <CardContent className="p-5">
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground">
-                  <CreditCard className="h-4 w-4" />
-                </span>
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">No payment method required</p>
-                  <p className="text-sm text-muted-foreground">
-                    This workspace is on the Founder plan. Plan changes, payment methods, invoices, and cancellation are not managed through Stripe.
-                  </p>
-                </div>
+          <div className="p-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground">
+                <CreditCard className="h-4 w-4" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-sm font-medium">No payment method required</p>
+                <p className="text-sm text-muted-foreground">
+                  This workspace is on the Founder plan. Plan changes, payment methods, invoices, and cancellation are not managed through Stripe.
+                </p>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         ) : (
-          <Card>
-            <CardContent className="divide-y p-0">
-              <PortalAction
-                icon={CreditCard}
-                title="Change payment method"
-                description="Update the card or payment method used for this workspace."
-                disabled={!canUsePortal || portal.isPending}
-                loading={portal.isPending}
-                onClick={() => void openPortal('payment method management')}
-              />
-              <PortalAction
-                icon={MapPin}
-                title="Update address details"
-                description="Edit billing address, tax information, and receipt details."
-                disabled={!canUsePortal || portal.isPending}
-                loading={portal.isPending}
-                onClick={() => void openPortal('billing details')}
-              />
-              <PortalAction
-                icon={ReceiptText}
-                title="View invoices"
-                description="Open Stripe to review receipts, invoices, and payment history."
-                disabled={!canUsePortal || portal.isPending}
-                loading={portal.isPending}
-                onClick={() => void openPortal('invoices')}
-              />
-              <PortalAction
-                icon={Ban}
-                title="Cancel subscription"
-                description="Manage cancellation for the current workspace subscription."
-                disabled={!canUsePortal || billing.locked || portal.isPending}
-                loading={portal.isPending}
-                danger
-                onClick={() => void openPortal('subscription cancellation')}
-              />
-            </CardContent>
-          </Card>
+          <div className="divide-y p-0">
+            <PortalAction
+              icon={CreditCard}
+              title="Change payment method"
+              description="Update the card or payment method used for this workspace."
+              disabled={!canUsePortal || portal.isPending}
+              loading={portal.isPending}
+              onClick={() => void openPortal('payment method management')}
+            />
+            <PortalAction
+              icon={MapPin}
+              title="Update address details"
+              description="Edit billing address, tax information, and receipt details."
+              disabled={!canUsePortal || portal.isPending}
+              loading={portal.isPending}
+              onClick={() => void openPortal('billing details')}
+            />
+            <PortalAction
+              icon={ReceiptText}
+              title="View invoices"
+              description="Open Stripe to review receipts, invoices, and payment history."
+              disabled={!canUsePortal || portal.isPending}
+              loading={portal.isPending}
+              onClick={() => void openPortal('invoices')}
+            />
+            <PortalAction
+              icon={Ban}
+              title="Cancel subscription"
+              description="Manage cancellation for the current workspace subscription."
+              disabled={!canUsePortal || billing.locked || portal.isPending}
+              loading={portal.isPending}
+              danger
+              onClick={() => void openPortal('subscription cancellation')}
+            />
+          </div>
         )}
-      </section>
+      </SettingsGroup>
 
       {import.meta.env.DEV && (
         <BillingTestScenarioPanel
@@ -894,52 +865,44 @@ function BillingTestScenarioPanel({
 }) {
   const scenario = BILLING_TEST_SCENARIOS.find((item) => item.id === selected) ?? BILLING_TEST_SCENARIOS[0];
   return (
-    <section className="space-y-3">
-      <SectionHeading
-        title="Billing test scenarios"
-        description="Dev-only database states for testing billing, limits, locks, and upgrade prompts."
-      />
-      <Card>
-        <CardContent className="space-y-5 p-5">
-          <div className="grid gap-2 sm:grid-cols-2">
-            {BILLING_TEST_SCENARIOS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`rounded-md border px-3 py-3 text-left text-sm transition ${
-                  selected === item.id
-                    ? 'border-primary bg-primary/[0.06] text-foreground'
-                    : 'bg-background hover:bg-muted/40'
-                }`}
-                onClick={() => onSelect(item.id)}
-                disabled={loading}
-              >
-                <span className="block font-medium">{item.label}</span>
-                <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.description}</span>
-              </button>
-            ))}
-          </div>
+    <SettingsGroup title="Billing test scenarios" description="Dev-only database states for testing billing, limits, locks, and upgrade prompts." bodyClassName="space-y-5 py-4">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {BILLING_TEST_SCENARIOS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`rounded-md border px-3 py-3 text-left text-sm transition ${
+              selected === item.id
+                ? 'border-primary bg-primary/[0.06] text-foreground'
+                : 'bg-background hover:bg-muted/40'
+            }`}
+            onClick={() => onSelect(item.id)}
+            disabled={loading}
+          >
+            <span className="block font-medium">{item.label}</span>
+            <span className="mt-1 block text-xs leading-5 text-muted-foreground">{item.description}</span>
+          </button>
+        ))}
+      </div>
 
-          <div className="rounded-md border bg-muted/20 p-4">
-            <p className="text-sm font-semibold">After enabling: {scenario.label}</p>
-            <ul className="mt-3 space-y-2">
-              {scenario.next.map((step) => (
-                <li key={step} className="flex items-start gap-2 text-sm text-muted-foreground">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+      <div className="rounded-md border bg-muted/20 p-4">
+        <p className="text-sm font-semibold">After enabling: {scenario.label}</p>
+        <ul className="mt-3 space-y-2">
+          {scenario.next.map((step) => (
+            <li key={step} className="flex items-start gap-2 text-sm text-muted-foreground">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>{step}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
-          <Button type="button" onClick={onApply} disabled={disabled || loading} className="w-full sm:w-auto">
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Enable selected case
-          </Button>
-          {disabled && <p className="text-xs text-muted-foreground">Only workspace owners can apply billing test scenarios.</p>}
-        </CardContent>
-      </Card>
-    </section>
+      <Button type="button" onClick={onApply} disabled={disabled || loading} className="w-full sm:w-auto">
+        {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        Enable selected case
+      </Button>
+      {disabled && <p className="text-xs text-muted-foreground">Only workspace owners can apply billing test scenarios.</p>}
+    </SettingsGroup>
   );
 }
 
@@ -1293,7 +1256,7 @@ function PlanComparison() {
         align="center"
         size="lg"
       />
-      <Card>
+      <Card className="gap-0 rounded-lg border-border/70 py-0">
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
@@ -1347,21 +1310,13 @@ function BillingFAQs() {
         align="center"
         size="lg"
       />
-      <Card>
-        <CardContent className="divide-y p-0">
-          {BILLING_FAQS.map((faq) => (
-            <details key={faq.q} className="group px-5 py-4">
-              <summary className="cursor-pointer list-none text-sm font-medium">
-                <span className="flex items-center justify-between gap-4">
-                  {faq.q}
-                  <span className="text-lg leading-none text-muted-foreground transition-transform group-open:rotate-45">+</span>
-                </span>
-              </summary>
-              <p className="mt-3 pr-8 text-sm text-muted-foreground">{faq.a}</p>
-            </details>
-          ))}
-        </CardContent>
-      </Card>
+      <div className="space-y-3">
+        {BILLING_FAQS.map((faq) => (
+          <SettingsSection key={faq.q} title={faq.q} bodyClassName="pt-4">
+            <p className="text-sm leading-relaxed text-quiet-text-secondary">{faq.a}</p>
+          </SettingsSection>
+        ))}
+      </div>
     </section>
   );
 }

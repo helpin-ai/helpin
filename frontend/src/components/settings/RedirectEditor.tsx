@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormActions } from '@/components/design-system/form-actions';
+import { FormDialogBody, FormDialogContent, FormDropdown, FormField } from '@/components/design-system/overlay-layout';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { QuietDropdown } from '@/components/design-system/quiet';
-import { ArrowDown01Icon, CheckmarkCircle02Icon, Copy01Icon } from '@/lib/icons';
+import { QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
+import { redirectPageURL } from '@/lib/docsRedirectPaths';
+import { ArrowDown01Icon, CheckmarkCircle02Icon } from '@/lib/icons';
 import { redirectCsv } from '@/lib/docsRedirectCsv';
 import { docsRedirectService, type RedirectPair, type RedirectReviewRow, type RedirectTarget } from '@/lib/services/docsRedirectService';
 import { RedirectLink, RedirectPath } from './RedirectLinks';
@@ -21,27 +23,41 @@ interface Props {
   onSave: (pair: RedirectPair) => Promise<void>;
 }
 
-function PageField({ label, value, options, onSelect, placeholder }: {
-  label: string;
-  value: string;
-  options: { value: string; label: string; keywords?: string[] }[];
-  onSelect: (value: string) => void;
-  placeholder: string;
-}) {
-  const selected = options.find(item => item.value === value);
+function DestinationActions({ base, page, url }: { base: string; page: RedirectTarget; url: string | null }) {
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(value === url ? 'URL copied.' : 'Path copied.');
+    } catch {
+      toast.error('Couldn’t copy. Select the destination text to copy it.');
+    }
+  };
+
+  if (!url) return <QuietTextAction type="button" onClick={() => void copy(page.path)}>Copy path</QuietTextAction>;
   return (
-    <div className="min-w-0 space-y-1">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
-      <QuietDropdown label={label} options={options} selected={selected ? [value] : []} onSelect={onSelect}
-        searchPlaceholder={'Find ' + label.split(' ')[0].toLowerCase()} searchMode="auto"
-        contentProps={{ align: 'start' }}
-        trigger={
-          <Button type="button" aria-label={label} variant="ghost" disabled={!options.length}
-            className="w-full justify-between rounded-none border-b px-1 font-normal">
-            <span className="truncate">{selected?.label || placeholder}</span><ArrowDown01Icon className="size-3.5" />
-          </Button>
-        } />
+    <div className="flex shrink-0 items-center gap-2 pointer-coarse:gap-1">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <QuietTextAction type="button" aria-label="Copy destination" className="h-6 gap-[3px] px-[3px] font-medium pointer-coarse:h-8">
+            Copy <ArrowDown01Icon className="size-[13px]" />
+          </QuietTextAction>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="end" className="min-w-36">
+          <DropdownMenuItem onSelect={() => void copy(url)}>Copy URL</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void copy(page.path)}>Copy path</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <RedirectLink base={base} path={page.path} label="destination" />
     </div>
+  );
+}
+
+function PublishedMark({ page }: { page: RedirectTarget }) {
+  return (
+    <span className="inline-flex shrink-0 text-quiet-positive">
+      <CheckmarkCircle02Icon className="size-3.5" aria-hidden />
+      <span className="sr-only">Published {page.kind}</span>
+    </span>
   );
 }
 
@@ -58,27 +74,35 @@ function PagePicker({ pages, path, onChange }: { pages: RedirectTarget[]; path: 
   const articles = inSpace.filter(page => page.kind === 'article' &&
     (!collection || (page.collection_public_id === collection.public_id && page.locale === collection.locale)));
   const options = (items: RedirectTarget[]) => items.map(page => ({
-    value: page.path, label: page.title + ' · ' + page.public_id + (page.path.startsWith('/' + page.locale + '/') ? ' · ' + page.locale : ''),
-    keywords: [page.path],
+    value: page.path,
+    label: page.title,
+    keywords: [page.path, page.public_id, page.locale],
+    trailing: (
+      <span className="shrink-0 font-mono text-xs text-quiet-text-secondary">
+        {page.path.startsWith('/' + page.locale + '/') && page.locale + ' '}{page.public_id}
+      </span>
+    ),
   }));
+  const articleOptions = [...(collection ? [{ value: 'none', label: 'Use the collection' }] : []), ...options(articles)];
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-[2fr_3fr]">
-        <PageField label="Space" value={spaceId} options={spaces} placeholder="Choose a space" onSelect={id => {
+    <>
+      <div className="form-pair">
+        <FormDropdown id="redirect-space" label="Space" selected={[spaceId]} options={spaces} placeholder="Choose a space" onSelect={id => {
           setPickedSpace(id); setPickedCollection(''); onChange('');
         }} />
-        <PageField label="Collection" value={collection?.path || ''} placeholder="Choose a collection"
+        <FormDropdown id="redirect-collection" label="Collection" selected={[collection?.path || 'all']} placeholder="Choose a collection"
           options={[{ value: 'all', label: 'All collections' }, ...options(collections)]}
           onSelect={choice => {
             const next = choice === 'all' ? '' : choice;
             setPickedCollection(next); onChange(next);
           }} />
       </div>
-      <PageField label="Article · Optional" value={current?.kind === 'article' ? current.path : ''}
-        options={[...(collection ? [{ value: 'none', label: 'Use the collection' }] : []), ...options(articles)]}
+      <FormDropdown id="redirect-article" label="Article" optional={!!collection}
+        selected={current?.kind === 'article' ? [current.path] : collection ? ['none'] : []}
+        options={articleOptions} disabled={!articleOptions.length}
         placeholder={articles.length ? 'Choose an article' : 'No published articles'}
         onSelect={choice => onChange(choice === 'none' ? collection?.path || '' : choice)} />
-    </div>
+    </>
   );
 }
 
@@ -98,6 +122,11 @@ export function RedirectEditor({ workspaceId, base, initial, redirectId, current
   const duplicate = !fixing && row?.before && row.before.id !== redirectId;
   const problem = result?.error || (duplicate ? 'A redirect already exists for this old path.' : row?.problem);
   const ready = !!page && !problem && !saving;
+  const url = page ? redirectPageURL(base, page.path) : null;
+  const showCheck = Boolean(source.trim() && target.trim());
+  const resolved = showCheck && !problem && page;
+  const alreadyShown = resolved && mode === 'paste' && target.trim() === (url ?? resolved.path);
+  const actions = resolved && <DestinationActions base={base} page={resolved} url={url} />;
   useEffect(() => {
     let active = true;
     docsRedirectService.targets(workspaceId).then(({ data, error }) => {
@@ -134,55 +163,58 @@ export function RedirectEditor({ workspaceId, base, initial, redirectId, current
   };
   return (
     <Dialog open onOpenChange={open => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <FormDialogContent size="wide">
+        <DialogHeader>
+          <DialogTitle creation={!initial}>{fixing ? 'Choose destination' : redirectId ? 'Edit redirect' : 'Add redirect'}</DialogTitle>
+          <DialogDescription className="sr-only">Choose a published article or collection for this old path.</DialogDescription>
+        </DialogHeader>
         <form onSubmit={submit}>
-          <DialogHeader>
-            <DialogTitle creation={!initial}>{fixing ? 'Choose destination' : redirectId ? 'Edit redirect' : 'Add redirect'}</DialogTitle>
-            <DialogDescription className="sr-only">Choose a published article or collection for this old path.</DialogDescription>
-          </DialogHeader>
-          <div data-form-body="inline" className="space-y-4 pb-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="source-path">Old path</Label>
-              <div className="flex items-center gap-1">
-                <Input id="source-path" required className="min-w-0 font-mono text-xs" placeholder="/old-path"
-                  value={source} onChange={event => setSource(event.target.value)} />
+          <FormDialogBody>
+            <FormField id="source-path" label="Old path">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <QuietUnderlineInput id="source-path" required autoFocus className="min-w-0 flex-1" placeholder="/old-path"
+                  value={source} onChange={event => setSource(event.target.value)} aria-invalid={Boolean(duplicate)} />
                 <RedirectLink base={base} path={source.trim()} />
               </div>
-              {current && source === initial?.source_path && (
-                <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                  Currently in {current.space_name}<RedirectPath base={base} path={current.path} />
+              {current && source === initial?.source_path && target.trim() !== current.path && target.trim() !== base + current.path && (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-quiet-text-secondary">
+                  Current destination <RedirectPath base={base} path={current.path} />
                 </div>
               )}
               {row?.current_page && !row.before && (
                 <p className="text-xs text-amber-700 dark:text-amber-400">This will redirect a live page in {row.current_page.space_name}.</p>
               )}
-            </div>
+            </FormField>
             <Tabs value={mode} onValueChange={setMode}>
-              <TabsList variant="quiet"><TabsTrigger value="pick">Pick a page</TabsTrigger><TabsTrigger value="paste">Paste a path</TabsTrigger></TabsList>
+              <TabsList aria-label="Destination" variant="quiet" className="w-full gap-5 rounded-none border-b border-quiet-divider-strong">
+                <TabsTrigger value="pick">Pick a page</TabsTrigger>
+                <TabsTrigger value="paste">Paste a path</TabsTrigger>
+              </TabsList>
             </Tabs>
             {mode === 'pick' ? (
               failed ? <p role="alert">Couldn’t load pages. Paste the destination path to continue.</p>
-                : !pages ? <p className="text-sm text-muted-foreground">Loading pages…</p>
-                  : !pages.length ? <p className="text-sm text-muted-foreground">No published pages found.</p>
+                : !pages ? <p className="text-sm text-quiet-text-secondary">Loading pages…</p>
+                  : !pages.length ? <p className="text-sm text-quiet-text-secondary">No published pages found.</p>
                     : <PagePicker pages={pages} path={target} onChange={setTarget} />
             ) : (
-              <div className="space-y-2">
-                <Label htmlFor="redirect-target">Destination path or URL</Label>
-                <div className="flex items-center gap-1">
-                  <Input id="redirect-target" className="min-w-0 font-mono text-xs" placeholder="/articles/getting-started-1234abcd"
+              <FormField id="redirect-target" label={<>Destination path or URL{alreadyShown && <PublishedMark page={resolved} />}</>}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <QuietUnderlineInput id="redirect-target" className="min-w-0 flex-1" placeholder="/articles/getting-started-1234abcd"
                     value={target} onChange={event => setTarget(event.target.value)} />
-                  <RedirectLink base={base} path={target.trim()} />
+                  {alreadyShown ? actions : !resolved && <RedirectLink base={base} path={target.trim()} />}
                 </div>
-              </div>
+              </FormField>
             )}
-            <div aria-live="polite" className="space-y-1 text-sm">
-              {problem && <p className="text-amber-700 dark:text-amber-400">{problem}</p>}
+            {showCheck && !result && <p role="status" className="text-xs text-quiet-text-secondary">Checking destination…</p>}
+            {row?.candidates?.length ? (
+              <div>
+                <h3 className="text-[13px] font-semibold">Suggested destinations</h3>
               {row?.candidates?.map(candidate => (
                 <div className="flex items-center gap-2 border-b py-2" key={candidate.path}>
                   <Button variant="ghost" type="button" disabled={candidate.path === row.source_path}
                     className="h-auto min-w-0 flex-1 justify-start px-1 text-left" onClick={() => setTarget(candidate.path)}>
                     <span className="min-w-0">
-                      <span className="block truncate">{candidate.title} · {candidate.space_name}</span>
+                      <span className="block truncate">{candidate.title}<span className="ml-2 text-xs text-quiet-text-secondary">{candidate.space_name}</span></span>
                       <code className="block truncate text-xs font-normal text-muted-foreground">{candidate.path}</code>
                       {candidate.path === row.source_path && <span>Same as old path</span>}
                     </span>
@@ -190,33 +222,33 @@ export function RedirectEditor({ workspaceId, base, initial, redirectId, current
                   <RedirectLink base={base} path={candidate.path} label={candidate.title} />
                 </div>
               ))}
-              {row && page && !problem && (
-                <div className="flex items-start gap-2 pt-1">
-                  <CheckmarkCircle02Icon className="mt-0.5 size-4 shrink-0 text-teal-700 dark:text-teal-400" />
-                  <div className="min-w-0 flex-1">
-                    <span className="text-teal-700 dark:text-teal-400">Published {page.kind}</span>
-                    <span className="ml-2 text-xs text-muted-foreground">301 · {row.redirects_to ? 'Redirect chain' : 'One hop'} · {page.space_name}</span>
-                    <RedirectPath base={base} path={page.path} />
-                    {row.redirects_to && (
-                      <div className="text-xs text-amber-700 dark:text-amber-400">
-                        This page redirects again to <RedirectPath base={base} path={row.redirects_to} />
-                      </div>
-                    )}
-                  </div>
-                  <Button variant="ghost" size="icon" type="button" aria-label="Copy destination path"
-                    onClick={() => navigator.clipboard.writeText(page.path).then(() => toast.success('Path copied.'), () => toast.error('Couldn’t copy path.'))}>
-                    <Copy01Icon className="size-4" />
-                  </Button>
+              </div>
+            ) : null}
+            {resolved && !alreadyShown && (
+              <div aria-live="polite" className="min-w-0">
+                <div className="-mt-[3px] mb-[3px] flex items-center justify-between gap-2 pointer-coarse:-mt-1.5 pointer-coarse:mb-0">
+                  <h3 className="flex items-center gap-1.5 text-[13px] leading-[18px] font-[560]">
+                    {url ? 'Destination URL' : 'Destination path'} <PublishedMark page={resolved} />
+                  </h3>
+                  {actions}
                 </div>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={!ready}>{saving ? 'Saving…' : fixing ? 'Use destination' : redirectId ? 'Save changes' : 'Add redirect'}</Button>
-          </DialogFooter>
+                <span className="block cursor-text text-[12.5px] leading-[19px] tracking-[-0.01em] text-balance wrap-anywhere text-quiet-text-secondary select-all">
+                  {url ?? resolved.path}
+                </span>
+              </div>
+            )}
+            {resolved && row?.redirects_to && (
+              <div className="text-xs text-amber-700 dark:text-amber-400">
+                This page redirects again to <RedirectPath base={base} path={row.redirects_to} />
+              </div>
+            )}
+          </FormDialogBody>
+          <FormActions type="submit" pending={saving} pendingLabel="Saving…" disabled={!ready} onCancel={onClose}
+            feedback={problem && <p role="alert" className="text-xs leading-[18px] text-quiet-danger-action">{problem}</p>}>
+            {fixing ? 'Use destination' : redirectId ? 'Save changes' : 'Add redirect'}
+          </FormActions>
         </form>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   );
 }

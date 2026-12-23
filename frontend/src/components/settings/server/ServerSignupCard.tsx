@@ -1,3 +1,4 @@
+import { SettingsGroup } from '../SettingsSection';
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';
@@ -50,18 +51,14 @@ function ServerSignupForm({ slug, current }: { slug: string; current: SignupPoli
   };
 
   return (
-    <Card className="rounded-lg border-border/70 py-0">
-      <CardContent className="p-4">
+    <SettingsGroup headingId="server-signup-title" title="Signup" bodyClassName="space-y-4 py-4"
+      description="Invitations always work, whichever option you choose.">
         <form onSubmit={(event) => void save(event)} className="space-y-4" aria-labelledby="server-signup-title">
-          <div>
-            <h2 id="server-signup-title" className="text-sm font-semibold text-quiet-text-primary">Signup</h2>
-            <p className="mt-0.5 text-[12.5px] text-quiet-text-tertiary">Invitations always work, whichever option you choose.</p>
-          </div>
           {current.recommend_invite_only && (
             <div className="relative py-1 pl-4" role="note">
               <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-quiet-accent" />
               <p className="text-sm font-medium text-quiet-text-primary">Anyone who can reach this server can sign up</p>
-              <p className="mt-0.5 text-[12.5px] text-quiet-text-tertiary">Switch to invite only unless this server is meant to be public.</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-quiet-text-secondary">Switch to invite only unless this server is meant to be public.</p>
             </div>
           )}
           <div className="max-w-md space-y-1.5">
@@ -74,7 +71,7 @@ function ServerSignupForm({ slug, current }: { slug: string; current: SignupPoli
                 {MODES.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
               </SelectContent>
             </Select>
-            <p className="text-[12.5px] text-quiet-text-tertiary">{selected.help}</p>
+            <p className="text-xs leading-relaxed text-quiet-text-secondary">{selected.help}</p>
           </div>
           {mode === 'domains' && (
             <div className="max-w-md space-y-1.5">
@@ -86,9 +83,9 @@ function ServerSignupForm({ slug, current }: { slug: string; current: SignupPoli
                 placeholder="example.com, example.org"
                 autoComplete="off"
               />
-              <p className="text-[12.5px] text-quiet-text-tertiary">Separate domains with commas. Subdomains must be listed on their own.</p>
+              <p className="text-xs leading-relaxed text-quiet-text-secondary">Separate domains with commas. Subdomains must be listed on their own.</p>
               {domainsBlocked && (
-                <p className="text-[12.5px] text-quiet-accent" role="alert">
+                <p className="text-xs text-quiet-accent" role="alert">
                   New accounts confirm their email first, so set up email in{' '}
                   <Link to="/w/$slug/settings/system-status" params={{ slug }} className="underline underline-offset-2">System status</Link>{' '}
                   before choosing this option.
@@ -100,7 +97,6 @@ function ServerSignupForm({ slug, current }: { slug: string; current: SignupPoli
             {update.isPending ? 'Saving…' : 'Save signup policy'}
           </QuietPrimaryAction>
         </form>
-      </CardContent>
-    </Card>
+    </SettingsGroup>
   );
 }

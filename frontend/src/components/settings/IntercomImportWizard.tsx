@@ -1,3 +1,4 @@
+import { SettingsDetail } from './SettingsSection';
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -353,12 +354,11 @@ function IntercomImportProgress({ workspaceId, started }: { workspaceId: string;
           {conversations?.status === 'cancelled' ? <p className="text-sm text-muted-foreground">Stopped. Conversations imported so far stay.</p> : null}
           {conversationJob.isError ? <p className="text-sm text-destructive">The import status could not be loaded.</p> : null}
           {conversations && conversations.failures.length > 0 ? (
-            <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer">Show failures</summary>
+            <SettingsDetail title="Show failures">
               <ul className="mt-1 space-y-0.5">
                 {conversations.failures.slice(0, 20).map((failure) => <li key={failure.external_id}>#{failure.external_id}: {failure.error}</li>)}
               </ul>
-            </details>
+            </SettingsDetail>
           ) : null}
         </section>
       ) : null}

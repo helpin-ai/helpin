@@ -1,3 +1,4 @@
+import { settingsHeader, settingsPanel } from '../settingsStyles'
 import { useMemo, useState } from 'react'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { toast } from 'sonner'
@@ -116,9 +117,9 @@ export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">
+    <div className={settingsPanel}>
+      <div className={`${settingsHeader} flex-wrap justify-between`}>
+        <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-quiet-text-secondary">
           Each request is signed with the webhook's secret. Failed deliveries are retried for about a day; an endpoint that keeps failing is turned off.
         </p>
         {editable ? (
@@ -136,7 +137,7 @@ export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string
           action={editable ? <Button size="sm" variant="outline" onClick={() => openEditor(null)}>Add a webhook</Button> : undefined}
         />
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Webhooks">
+        <ul className="divide-y divide-quiet-divider-light" aria-label="Webhooks">
           {webhooks.map((webhook) => {
             const status = health(webhook)
             const scope = webhook.mailbox_ids.length ? webhook.mailbox_ids.map((id) => inboxNames.get(id) ?? 'Archived inbox').join(', ') : 'All inboxes'
