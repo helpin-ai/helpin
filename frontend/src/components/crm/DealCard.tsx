@@ -3,8 +3,8 @@ import { revenueSuffix } from './dealCreationDefaults';
 import { useMemo } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar03Icon, UserAdd01Icon } from '@/lib/icons';
-import { differenceInDays, format, isBefore, parseISO, startOfDay } from 'date-fns';
+import { UserAdd01Icon } from '@/lib/icons';
+import { BoardCard, BoardCardDate, BoardCardFooter, BoardCardHeading } from '@/components/design-system/board-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { MemberPickerPopover } from '@/components/pm/MemberPickerPopover';
@@ -13,8 +13,6 @@ import { findAssignableMember } from '@/lib/assignableMembers';
 import { useDealDisplayStore } from '@/stores/dealDisplayStore';
 import type { CRMDeal } from '@/lib/crmTypes';
 import type { AssignableMember } from '@/lib/types';
-
-const pillBase = 'flex h-5 items-center gap-1 rounded-sm border-[0.5px] px-2 text-xs font-medium';
 
 interface DealCardProps {
   deal: CRMDeal;
@@ -57,29 +55,15 @@ export function DealCard({
 
   const displayProps = useDealDisplayStore((s) => s.properties);
 
-  const closeDate = useMemo(() => {
-    if (!deal.close_date) return null;
-    const date = parseISO(deal.close_date);
-    const today = startOfDay(new Date());
-    const overdue = isBefore(date, today) && deal.stage?.stage_type === 'open';
-    const daysAway = differenceInDays(date, today);
-    const approaching = deal.stage?.stage_type === 'open' && !overdue && daysAway <= 7;
-    return {
-      label: format(date, 'MMM d'),
-      overdue,
-      approaching,
-    };
-  }, [deal.close_date, deal.stage?.stage_type]);
-
   const currentOwnerName = useMemo(() => {
     const ownerKey = deal.owner_member_id;
     if (!ownerKey) return null;
     return ownerNameMap?.get(ownerKey) ?? null;
   }, [deal.owner_member_id, ownerNameMap]);
 
-
   return (
-    <article
+    <BoardCard
+      dragActive={isOverlay || isDragging}
       ref={setNodeRef}
       data-deal-id={deal.id}
       aria-label={deal.name}
@@ -98,71 +82,46 @@ export function DealCard({
         } else { listeners?.onKeyDown?.(event); }
       }}
       className={cn(
-        'group cursor-pointer rounded-lg border border-border/60 bg-card p-3 shadow-sm transition-all',
-        'hover:border-border hover:shadow-md',
+        'group cursor-pointer',
         isDragging && 'opacity-30',
         isOverlay && 'rotate-2 shadow-lg',
       )}
     >
-      {/* Row 1: display_id + stage type icon */}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {deal.stage && (
-          <span title={deal.stage.name} className="h-3 w-3 shrink-0 rounded-full border border-border/50" style={{backgroundColor: deal.stage.color || defaultStageColor(deal.stage.stage_type, deal.stage.position)}} />
+      <BoardCardHeading
+        title={deal.name}
+        identifier={deal.display_id}
+        icon={deal.stage && (
+          <span
+            title={deal.stage.name}
+            className="mx-0.5 size-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: deal.stage.color || defaultStageColor(deal.stage.stage_type, deal.stage.position) }}
+          />
         )}
-        <span className="font-mono text-xs">{deal.display_id}</span>
-        <span className="flex-1" />
-      </div>
+      />
 
-      {/* Row 2: Deal name */}
-      <h4 className="mt-1.5 line-clamp-2 text-sm font-medium leading-snug text-foreground">
-        {deal.name}
-      </h4>
-
-      {/* Row 3: Amount + Probability */}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 empty:hidden">
         {displayProps.amount && deal.amount != null && (
-          <span className={cn(pillBase, 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/50 dark:text-green-400')}>
+          <span className="min-w-0 wrap-anywhere text-sm font-[610] tracking-[-0.012em] text-quiet-positive tabular-nums">
             {deal.currency} {new Intl.NumberFormat().format(deal.amount)}{revenueSuffix(deal.revenue_type)}
           </span>
         )}
-
         {displayProps.probability && deal.probability != null && (
-          <div className="flex items-center gap-1.5">
-            <div className="h-1 w-12 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary/60"
-                style={{ width: `${deal.probability}%` }}
-              />
+          <div
+            className="flex h-[22px] items-center gap-[7px] text-xs font-medium text-quiet-text-secondary tabular-nums"
+            title="Win probability"
+          >
+            <div className="h-1 w-[58px] overflow-hidden rounded-full bg-quiet-icon-well" aria-hidden="true">
+              <div className="h-full rounded-full bg-quiet-positive" style={{ width: `${deal.probability}%` }} />
             </div>
-            <span className="text-xs tabular-nums text-muted-foreground">{deal.probability}%</span>
+            <span><span className="sr-only">Win probability </span>{deal.probability}%</span>
           </div>
         )}
       </div>
 
-      {/* Row 4: Footer - close date + owner */}
-      <div className="mt-2 flex items-center gap-1.5">
-        {displayProps.close_date && closeDate && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className={cn(
-                pillBase,
-                closeDate.overdue
-                  ? 'border-red-300 bg-red-50 text-red-600 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                  : closeDate.approaching
-                    ? 'border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-400'
-                    : 'border-border bg-muted/50 text-muted-foreground',
-              )}>
-                <Calendar03Icon className="h-3 w-3 shrink-0" />
-                {closeDate.label}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {closeDate.overdue ? 'Overdue' : closeDate.approaching ? 'Closing soon' : 'Close date'}: {closeDate.label}
-            </TooltipContent>
-          </Tooltip>
+      <BoardCardFooter>
+        {displayProps.close_date && deal.close_date && (
+          <BoardCardDate kind="close" value={deal.close_date} active={deal.stage?.stage_type === 'open'} />
         )}
-
-        <span className="flex-1" />
 
         {/* Owner avatar / assign button */}
         {displayProps.owner && (assignableMembers && workspaceId && onOwnerChange ? (
@@ -175,7 +134,7 @@ export function DealCard({
               onOwnerChange(deal.id, value === '__none__' ? '' : value);
             }}
             align="end"
-            triggerClassName="shrink-0 rounded-full transition-opacity hover:opacity-80"
+            triggerClassName="ml-auto shrink-0 rounded-full p-0 transition-opacity hover:bg-transparent hover:opacity-80"
             contentClassName="w-[220px]"
             renderTrigger={() => {
               const selectedMember = findAssignableMember(assignableMembers, deal.owner_member_id);
@@ -187,10 +146,10 @@ export function DealCard({
                   avatarSeed={selectedMember.avatar_seed}
                   avatarBackgroundMode={selectedMember.avatar_background_mode}
                   avatarBackgroundColor={selectedMember.avatar_background_color}
-                  className="h-7 w-7"
+                  className="size-[26px]"
                 />
               ) : (
-                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary">
+                <span className="flex size-[26px] items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary">
                   <UserAdd01Icon className="h-3.5 w-3.5" />
                 </span>
               );
@@ -199,14 +158,14 @@ export function DealCard({
         ) : currentOwnerName ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="shrink-0">
-                <UserAvatar name={currentOwnerName} className="h-7 w-7" />
+              <span className="ml-auto shrink-0">
+                <UserAvatar name={currentOwnerName} className="size-[26px]" />
               </span>
             </TooltipTrigger>
             <TooltipContent side="top">{currentOwnerName}</TooltipContent>
           </Tooltip>
         ) : null)}
-      </div>
-    </article>
+      </BoardCardFooter>
+    </BoardCard>
   );
 }
