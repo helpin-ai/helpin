@@ -25,7 +25,7 @@ var (
 	deliveryAsk     = regexp.MustCompile(`\b(?:(?:send|forward|share|provide|email|mail|attach|resend|enviar|envía|envoyer|schicken)(?: me| us)?|(?:need|want|like|get) a copy)\b`)
 	guidanceAsk     = regexp.MustCompile(`\b(?:how (?:do|can|could|would|to)|where (?:do|can|is|are)|show me how|walk me through|instructions|on my own|cómo|dónde|comment)\b`)
 	explicitAsk     = regexp.MustCompile(`\b(?:can you|could you|would you|please|just|team to) (?:please )?(?:send|email|share|forward|resend|attach)\b`)
-	directShare     = regexp.MustCompile(`\b(?:(?:your|the) (?:latest |requested )?(?:invoice|export|receipt|contacts? list|customer data) (?:is )?(?:attached|enclosed|linked|below|here|at)|(?:here (?:is|are)|attached|enclosed|sharing|sending|find attached|link to) (?:is |are )?(?:a copy of )?(?:your|the|our) (?:latest |requested )?(?:invoice|receipt|export|customer data|contact list|account details)|invoice (?:number|no) [a-z0-9]+|your (?:account balance|billing address|card ending|invoice total) (?:is|was))\b`)
+	directShare     = regexp.MustCompile(`\b(?:(?:your|the) (?:latest |requested )?(?:invoice|export|receipt|contacts? list|customer data) (?:is )?(?:attached|enclosed|linked|below|here|at)|(?:here (?:is|are)|attached|enclosed|sharing|sending|find attached|link to) (?:is |are )?(?:a copy of )?(?:your|the|our) (?:latest |requested )?(?:invoice|receipt|export|customer data|contact list|account details)|invoice (?:number|no) (?:is )?(?:[a-z]{1,6} ?)?[0-9][a-z0-9]*|your (?:account balance|billing address|card ending|invoice total) (?:is|was))\b`)
 	followupAsk     = regexp.MustCompile(`\b(?:send|email|share|forward|resend) (?:me |us )?(?:it|that|them|those|a copy)\b`)
 )
 

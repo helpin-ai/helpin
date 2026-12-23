@@ -1,11 +1,12 @@
 package service
 
 import (
-	"github.com/helpin-ai/helpin/server/internal/decision"
-	"github.com/helpin-ai/helpin/server/internal/model"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/helpin-ai/helpin/server/internal/decision"
+	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
 func TestVerificationActions(t *testing.T) {
@@ -16,10 +17,11 @@ func TestVerificationActions(t *testing.T) {
 		"Email me when my export is ready":                   "",
 		"Please email my latest invoice":                     verifyAddress,
 		"Please send a copy of my contacts list to me":       verifyAddress,
-		"Where is my receipt? Can you send it to me?":        verifyAddress,
-		"I need the invoice copy":                            reviewSharing,
-		"Change my account email to another address":         requireSignIn,
-		"I lost access to my original email":                 requireSignIn,
+		"The customer contacts list. Could you email me a copy at avery@recipient.test when it’s ready?": verifyAddress,
+		"Where is my receipt? Can you send it to me?":                                                    verifyAddress,
+		"I need the invoice copy":                    reviewSharing,
+		"Change my account email to another address": requireSignIn,
+		"I lost access to my original email":         requireSignIn,
 	} {
 		if got := basicVerificationHint(body); got != want {
 			t.Errorf("%q => %q, want %q", body, got, want)
@@ -51,6 +53,21 @@ func TestVerificationHintUsesOnlyAmbiguousEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestVerificationKeepsSelfServiceGuidanceAvailable(t *testing.T) {
+	for text, private := range map[string]bool{
+		"Here is the invoice guide.":                           false,
+		"Find your invoice number in the billing tab.":         false,
+		"Here is the invoice guide. Your invoice is attached.": true,
+		"Your invoice number is INV-2054.":                     true,
+		"Here is your requested export.":                       true,
+	} {
+		if got := sharesPrivateRecord(text, nil); got != private {
+			t.Errorf("private record detection for %q: got %v, want %v", text, got, private)
+		}
+	}
+}
+
 func TestWidgetProofIsBound(t *testing.T) {
 	now := time.Now()
 	c := &model.SupportConversation{ID: "c", WorkspaceID: "w", AnonymousID: strPtr("a"), CustomerEmail: strPtr("visitor@recipient.test")}

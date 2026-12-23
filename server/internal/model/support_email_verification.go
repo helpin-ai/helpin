@@ -12,8 +12,8 @@ type SupportEmailVerification struct {
 	RecipientKey   string     `gorm:"not null" json:"-"`
 	State          string     `gorm:"not null" json:"-"`
 	CodeMAC        string     `gorm:"not null" json:"-"`
-	Attempts       int        `gorm:"not null" json:"-"`
-	Sends          int        `gorm:"not null" json:"-"`
+	Attempts       int32      `gorm:"not null" json:"-"`
+	Sends          int32      `gorm:"not null" json:"-"`
 	RequestedAt    time.Time  `gorm:"not null" json:"-"`
 	ExpiresAt      time.Time  `gorm:"not null" json:"-"`
 	LastSentAt     *time.Time `json:"-"`

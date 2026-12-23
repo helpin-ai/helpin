@@ -20,6 +20,7 @@ var ErrWidgetVerificationRequired = errors.New("verify this visitor’s email be
 var ErrWidgetPrivateAudience = errors.New("use the signed-in account to share these details with the authorized recipient")
 
 var privateFilename = regexp.MustCompile(`\b(?:invoice|receipt|contacts?|customers?|export|statement|payroll|patient|confidential)(?:[0-9]+)?\b`)
+var publicGuideName = regexp.MustCompile(`\b(?:invoice|receipt|export|contact list|customer data) (?:guide|instructions|tutorial|help article|documentation)\b`)
 
 func widgetOriginConversation(c *model.SupportConversation) bool {
 	return c != nil && (c.Channel == model.SupportChannelWidget || c.Source == model.SupportChannelWidget || c.MergeHasWidget)
@@ -29,7 +30,9 @@ func widgetOriginConversation(c *model.SupportConversation) bool {
 // of disclosure in the outgoing message, or a file in a private delivery turn.
 func sharesPrivateRecord(content string, files []model.SupportAttachmentPayload) bool {
 	text := screeningText(content)
-	if directShare.MatchString(text) {
+	// "Here is the invoice guide" is ordinary help. Ignore only the guide
+	// phrase, so a separate disclosure or an attached invoice is still checked.
+	if directShare.MatchString(publicGuideName.ReplaceAllString(text, "guide")) {
 		return true
 	}
 	if len(files) == 0 {

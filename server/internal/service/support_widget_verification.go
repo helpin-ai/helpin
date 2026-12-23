@@ -39,6 +39,9 @@ type WidgetVerificationAction struct {
 func widgetVerificationView(v *repository.VerificationContext, now time.Time) WidgetVerificationView {
 	p := v.Proof
 	state := currentVerification(v, now)
+	if state == verificationExpired && (p.State != verificationSent && p.State != verificationOffered || now.Sub(p.ExpiresAt) >= 10*time.Minute) {
+		return WidgetVerificationView{State: verificationNone}
+	}
 	switch state {
 	case verificationOffered, verificationSent, verificationLocked, verificationDone, verificationExpired, verificationSkipped:
 	default:

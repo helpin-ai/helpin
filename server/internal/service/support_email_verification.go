@@ -73,8 +73,14 @@ func (s *SupportInboxService) verificationStatus(ctx context.Context, db *gorm.D
 	c := &v.Conversation
 	state := currentVerification(v, now)
 	view := EmailVerificationStatus{State: state}
+	if state == "signed" {
+		view.ExpiresAt = &v.Session.ExpiresAt
+	}
 	if state != verificationNone && state != verificationUnavailable && state != "signed" && state != verificationExpired {
 		view.ExpiresAt = &v.Proof.ExpiresAt
+		if v.Session.ExpiresAt.Before(*view.ExpiresAt) {
+			view.ExpiresAt = &v.Session.ExpiresAt
+		}
 	}
 	last, err := repository.NewSupportMessageRepository(db).LatestVerificationTurn(ctx, c.WorkspaceID, c.ID)
 	if err != nil {
@@ -97,6 +103,9 @@ func (s *SupportInboxService) verificationStatus(ctx context.Context, db *gorm.D
 		return view, nil
 	}
 	view.CanRequest = s.verifySenderAvailable(c)
+	if !view.CanRequest && state == verificationNone {
+		view.State = verificationUnavailable
+	}
 	return view, nil
 }
 
@@ -115,8 +124,20 @@ func (s *SupportInboxService) GetEmailVerification(ctx context.Context, workspac
 		return EmailVerificationStatus{}, ErrVerificationUnavailable
 	}
 	view, err := s.verificationStatus(ctx, s.conversationRepo.DB(), v, time.Now().UTC())
+	if err != nil {
+		return EmailVerificationStatus{}, err
+	}
+	if view.Guidance != "" && view.State != verificationOffered && view.State != verificationSent {
+		answered, err := s.messageRepo.VerificationTurnAnswered(ctx, workspace, id)
+		if err != nil {
+			return EmailVerificationStatus{}, err
+		}
+		if answered {
+			view.Guidance = ""
+		}
+	}
 	view.CanRequest = view.CanRequest && screeningReviewer(ctx, workspace, authorization.PermSupportEdit) != nil
-	return view, err
+	return view, nil
 }
 
 // RequestEmailVerification offers verification to one current visitor. No email

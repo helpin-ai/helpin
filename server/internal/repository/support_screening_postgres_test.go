@@ -141,8 +141,8 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 	workspace, id, session := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, sql := range []string{
 		"CREATE TABLE workspaces(id uuid PRIMARY KEY)",
-		"CREATE TABLE support_conversations(id uuid PRIMARY KEY, workspace_id uuid, channel text, merged_into_id uuid, anonymized_at timestamptz, deleted_at timestamptz)",
-		"CREATE TABLE support_widget_sessions(id uuid PRIMARY KEY, workspace_id uuid, conversation_id uuid, created_at timestamptz)",
+		"CREATE TABLE support_conversations(id uuid PRIMARY KEY, workspace_id uuid, channel text, merged_into_id uuid, anonymized_at timestamptz, deleted_at timestamptz, customer_email text, anonymous_id text)",
+		"CREATE TABLE support_widget_sessions(id uuid PRIMARY KEY, workspace_id uuid, conversation_id uuid, created_at timestamptz, customer_email text, anonymous_id text, session_token text, revoked_at timestamptz)",
 	} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
@@ -163,7 +163,7 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 	if err = db.Exec("INSERT INTO support_conversations (id,workspace_id,channel) VALUES (?,?,'widget')", id, workspace).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Exec("INSERT INTO support_widget_sessions VALUES (?,?,?,now())", session, workspace, id).Error; err != nil {
+	if err = db.Exec("INSERT INTO support_widget_sessions (id,workspace_id,conversation_id,created_at) VALUES (?,?,?,now())", session, workspace, id).Error; err != nil {
 		t.Fatal(err)
 	}
 	r := NewSupportConversationRepository(db)
@@ -197,5 +197,21 @@ func checkVerificationReservations(t *testing.T, db *gorm.DB) {
 	v, err := r.VerificationForConversation(t.Context(), workspace, id, false)
 	if err != nil || v.Proof.Attempts != 8 {
 		t.Fatalf("lost an attempt: %v", err)
+	}
+	for _, table := range []string{"support_conversations", "support_widget_sessions"} {
+		if err := db.Save(&v.Proof).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, address := range []any{"changed@recipient.test", nil} {
+			if err := db.Table(table).Where("workspace_id = ?", workspace).Update("customer_email", address).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Model(&model.SupportEmailVerification{}).Count(&n).Error; err != nil || n != 0 {
+			t.Fatalf("restoring an address on %s restored its old proof: %d %v", table, n, err)
+		}
+		if err := db.Model(&model.SupportVerificationSend{}).Count(&n).Error; err != nil || n != 1 {
+			t.Fatalf("identity edit cleared the rate limit: %d %v", n, err)
+		}
 	}
 }

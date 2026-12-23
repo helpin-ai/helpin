@@ -24,6 +24,20 @@ func (r *SupportMessageRepository) LatestVerificationTurn(ctx context.Context, w
 	return &m, nil
 }
 
+// VerificationTurnAnswered concerns inbox guidance only. A public answer
+// clears the prompt, but does not clear delivery restrictions on that turn.
+func (r *SupportMessageRepository) VerificationTurnAnswered(ctx context.Context, workspace, conversation string) (bool, error) {
+	var last model.SupportMessage
+	err := r.db.WithContext(ctx).Select("sender_type").Where(
+		"workspace_id = ? AND conversation_id = ? AND sender_type IN ? AND message_type = 'reply' AND NOT is_internal",
+		workspace, conversation, []string{"customer", "user", "agent", "ai"}).
+		Order("created_at DESC, id DESC").Take(&last).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil && last.SenderType != "customer", err
+}
+
 // VerificationAttachmentNames reads the stored filenames rather than trusting
 // message text or a client-supplied filename.
 func VerificationAttachmentNames(ctx context.Context, db *gorm.DB, workspace, id string, ids []string) ([]model.SupportAttachmentPayload, error) {

@@ -4604,6 +4604,7 @@ a.helpin-source-item:focus-visible {
 
 /* Visitor verification stays separate from the public chat composer. */
 .helpin-verify {
+  box-sizing: border-box;
   flex: 0 1 auto;
   min-height: 0;
   max-height: calc(100% - 100px);
@@ -4623,6 +4624,7 @@ a.helpin-source-item:focus-visible {
 .helpin-verify p { margin: 5px 0 0; color: var(--helpin-fg-secondary); overflow-wrap: anywhere; }
 .helpin-verify .helpin-verify-hint { font-size: 12px; }
 .helpin-verify input {
+  box-sizing: border-box;
   width: 100%; margin-top: 12px; padding: 8px; border: 1px solid var(--helpin-card-border);
   border-radius: 10px; text-align: center; letter-spacing: .36em; font: 500 22px/1.35 monospace;
   color: var(--helpin-fg); background: var(--helpin-bg);
@@ -4632,6 +4634,7 @@ a.helpin-source-item:focus-visible {
 .helpin-verify-actions { flex-wrap: wrap; margin-top: 12px; }
 .helpin-verify-result { justify-content: space-between; padding-block: 8px; }
 .helpin-verify button {
+  box-sizing: border-box;
   background: none; border: 0; border-radius: 10px; min-height: 34px; padding: 5px 1px;
   color: var(--helpin-fg-secondary); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer;
 }

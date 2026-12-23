@@ -274,6 +274,59 @@ func TestWidgetVerificationGuardsActualDelivery(t *testing.T) {
 	}
 }
 
+func TestWidgetVerificationSignedSessionSkipsCode(t *testing.T) {
+	h := setupVerification(t, "Can you send my invoice?")
+	s := h.svc
+	ctx := t.Context()
+	session, err := s.sessionRepo.GetByToken(ctx, h.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	session.IdentityTrust, session.IdentityMethod, session.IdentityVerifiedAt = model.IdentityTrustVerified, model.IdentityMethodSignedWidget, &now
+	if err := s.sessionRepo.Update(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.GetEmailVerification(h.staff, screeningWorkspace, h.id)
+	if err != nil || v.State != "signed" || v.Guidance != "" || v.CanRequest || v.ExpiresAt == nil {
+		t.Fatalf("signed identity was challenged: %+v %v", v, err)
+	}
+	if _, err := s.RequestEmailVerification(h.staff, screeningWorkspace, h.id, h.email); err == nil || h.calls != 0 {
+		t.Fatal("offered an unnecessary code")
+	}
+}
+
+func TestWidgetVerificationSelfServiceAnswer(t *testing.T) {
+	h := setupVerification(t, "Can you send my invoice?")
+	s := h.svc
+	ctx := t.Context()
+	add := func(internal bool, content string) {
+		t.Helper()
+		if err := s.messageRepo.Create(ctx, &model.SupportMessage{
+			ConversationID: h.id, WorkspaceID: screeningWorkspace, SenderType: "user",
+			IsInternal: internal, MessageType: "reply", Content: content,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(true, "Check the billing guide.")
+	if v, err := s.GetEmailVerification(h.staff, screeningWorkspace, h.id); err != nil || v.Guidance != verifyAddress {
+		t.Fatalf("internal note cleared guidance: %+v %v", v, err)
+	}
+	add(false, "Sign in and go to Billing to download the invoice.")
+	v, err := s.GetEmailVerification(h.staff, screeningWorkspace, h.id)
+	if err != nil || v.Guidance != "" || !v.CanRequest || h.calls != 0 {
+		t.Fatalf("self-service should end the alert and preserve manual verification: %+v %v", v, err)
+	}
+	c, err := s.loadConversationAccessible(h.staff, screeningWorkspace, h.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWidgetReply(ctx, s.messageRepo.DB(), c, model.CreateMessageRequest{Content: "Here is your invoice."}); !errors.Is(err, ErrWidgetVerificationRequired) {
+		t.Fatal("self-service reply released private delivery")
+	}
+}
+
 func TestWidgetVerificationResend(t *testing.T) {
 	h := setupVerification(t, "I need help.")
 	s, ctx := h.svc, t.Context()
