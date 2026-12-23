@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { SettingsGroup, SettingsDisclosure } from '../SettingsSection';
 import { useId, useRef, useState } from 'react';
 import { formatDistance } from 'date-fns';
@@ -25,7 +26,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon, Delete01Icon,
+  ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon,
   FloppyDiskIcon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon, PencilEdit01Icon, Shield01Icon,
 } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -337,12 +338,7 @@ function WorkspacePermissionRow({ label, value, hint }: { label: string; value: 
 function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (
     <QuickTooltip label={label}>
-      <Button
-        type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}
-        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive dark:hover:bg-destructive/20"
-      >
-        <Delete01Icon aria-hidden="true" className="size-4" />
-      </Button>
+      <RowRemoveButton aria-label={label} disabled={disabled} onClick={onClick} />
     </QuickTooltip>
   );
 }
@@ -472,7 +468,7 @@ function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onR
                       ? 'Reconnect to request write access.'
                       : 'Writes are currently restricted by role, module access, or a platform setting.';
                 return (
-                  <TableRow key={connection.id}>
+                  <TableRow key={connection.id} data-removable-row="">
                     <TableCell className="font-medium">{connection.client_name}</TableCell>
                     <TableCell>
                       {connection.connected_by_name || 'Unknown member'}
@@ -549,7 +545,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
               <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Created by</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
-                  <TableRow key={principal.id}>
+                  <TableRow key={principal.id} data-removable-row="">
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
                     <TableCell>{principal.created_by_name || principal.created_by || 'Unknown'}</TableCell>
                     <TableCell>
@@ -574,9 +570,9 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                         </QuickTooltip>
                         {principal.status === 'active' && (
                           <QuickTooltip label="Revoke account">
-                            <QuietIconAction aria-label={`Revoke account ${principal.name}`} disabled={revoke.isPending} className="text-destructive hover:text-destructive focus-visible:text-destructive" onClick={() => void handleRevoke(principal)}>
-                              <CancelCircleIcon />
-                            </QuietIconAction>
+                            <RowRemoveButton aria-label={`Revoke account ${principal.name}`} disabled={revoke.isPending} onClick={() => void handleRevoke(principal)}>
+                              <CancelCircleIcon aria-hidden="true" />
+                            </RowRemoveButton>
                           </QuickTooltip>
                         )}
                       </div>

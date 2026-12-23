@@ -1,7 +1,8 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon, Delete01Icon } from '@/lib/icons';
+import { Loading01Icon, PencilEdit01Icon, PlusSignIcon, Tag01Icon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { QuietPrimaryAction } from '@/components/design-system/quiet';
 import { FormActions } from '@/components/design-system/form-actions';
@@ -67,7 +68,7 @@ function LabelCard({
 }) {
   const { label, stats } = entry;
   return (
-    <div className="group relative flex min-w-0 flex-col gap-2.5 rounded-lg border border-border/60 bg-card p-3.5 transition-colors hover:border-border hover:bg-muted/30">
+    <div data-removable-row="" className="group relative flex min-w-0 flex-col gap-2.5 rounded-lg border border-border/60 bg-card p-3.5 transition-colors hover:border-border hover:bg-muted/30">
       <div className="flex items-start gap-2.5">
         <span
           className="mt-0.5 h-3.5 w-3.5 rounded-full shrink-0 ring-2 ring-background"
@@ -80,7 +81,7 @@ function LabelCard({
           )}
         </div>
         {editable && (
-          <div className="flex shrink-0 items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+          <div className="flex shrink-0 items-center gap-0.5 opacity-100 [@media(hover:hover)]:opacity-0 [@media(any-pointer:coarse)]:opacity-100! max-sm:opacity-100! group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="icon-xs"
@@ -90,15 +91,7 @@ function LabelCard({
             >
               <PencilEdit01Icon className="h-3 w-3" />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="text-muted-foreground hover:text-destructive"
-              aria-label={`Delete ${label.name}`}
-              onClick={onDelete}
-            >
-              <Delete01Icon className="h-3 w-3" />
-            </Button>
+            <RowRemoveButton className="size-6" aria-label={`Delete ${label.name}`} onClick={onDelete} />
           </div>
         )}
       </div>

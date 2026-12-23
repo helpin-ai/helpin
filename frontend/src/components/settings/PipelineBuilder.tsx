@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { BASE_BRANCH_TOKEN, describeMergeDestination } from '@/lib/branchLabels';
@@ -13,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { BotIcon, GitBranchIcon, Cancel01Icon, CheckmarkCircle02Icon, Loading01Icon, ZapIcon, PlusSignIcon, Delete01Icon, Tick01Icon } from '@/lib/icons';
+import { BotIcon, GitBranchIcon, Cancel01Icon, CheckmarkCircle02Icon, Loading01Icon, ZapIcon, PlusSignIcon, Tick01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 
 // State, type, automation, branch and actions share the same tracks, including during creation.
@@ -441,7 +442,7 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
               }, {} as Record<StateType, string | null>);
 
               return (
-                <div key={state.id} className="group/state-row">
+                <div key={state.id} data-removable-row="" className="group/state-row">
                   <div
                     className={cn(
                       workflowColumns,
@@ -596,14 +597,10 @@ export const PipelineBuilder = forwardRef<PipelineBuilderHandle, PipelineBuilder
                           {states.length > 1 && (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-destructive focus-visible:opacity-100 group-hover/state-row:opacity-100"
+                                <RowRemoveButton
                                   onClick={() => setDeleteConfirm(state.id)}
                                   aria-label="Remove state"
-                                >
-                                  <Delete01Icon className="h-3.5 w-3.5" />
-                                </button>
+                                />
                               </TooltipTrigger>
                               <TooltipContent side="top">Remove state</TooltipContent>
                             </Tooltip>

@@ -1,5 +1,6 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action'
 import { useState } from 'react'
-import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
+import { QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -13,7 +14,7 @@ import {
   type CustomFieldOption,
   type CustomFieldType,
 } from '@/lib/customFields'
-import { Delete01Icon, PlusSignIcon } from '@/lib/icons'
+import { PlusSignIcon } from '@/lib/icons'
 
 /** What the dialog edits: an existing field, or a new one with optional presets. */
 export type CustomFieldDraft =
@@ -146,7 +147,7 @@ function CustomFieldForm({
             {options.map((option, index) => {
               const locked = savedOptions.has(option.value)
               return (
-                <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                <li key={index} data-removable-row="" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                   <QuietUnderlineInput
                     aria-label={`Option ${index + 1} value`}
                     value={option.value}
@@ -163,14 +164,17 @@ function CustomFieldForm({
                     placeholder="Label (optional)"
                     onChange={(event) => setOptions(options.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))}
                   />
-                  <QuietIconAction type="button" aria-label={`Remove option ${index + 1}`} onClick={() => setOptions(options.filter((_, i) => i !== index))}>
-                    <Delete01Icon className="h-4 w-4" />
-                  </QuietIconAction>
+                  <RowRemoveAction
+                    label={`Remove option ${index + 1}`}
+                    disabled={saving}
+                    question={option.label.trim() || option.value.trim() ? `Remove “${option.label.trim() || option.value.trim()}” from this field?` : null}
+                    onRemove={() => setOptions(options.filter((_, i) => i !== index))}
+                  />
                 </li>
               )
             })}
           </ol>
-          <QuietTextAction type="button" disabled={options.length >= MAX_OPTIONS} onClick={() => setOptions([...options, { value: '', label: '' }])}>
+          <QuietTextAction type="button" data-add-row="" disabled={options.length >= MAX_OPTIONS} onClick={() => setOptions([...options, { value: '', label: '' }])}>
             <PlusSignIcon className="h-4 w-4" />
             Add option
           </QuietTextAction>

@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { ForwardingRelativeTime } from './ForwardingRelativeTime';
 import { EmailForwardingSetup } from './EmailForwardingSetup';
@@ -5,7 +6,7 @@ import { emailForwardingInboxHref } from './emailForwardingLinks';
 import { ForwardingSetupTransition } from './ForwardingSetupTransition';
 import { type ReactNode, useCallback } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Copy01Icon, InboxIcon, MailAdd01Icon, Delete01Icon } from '@/lib/icons';
+import { Copy01Icon, InboxIcon, MailAdd01Icon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -289,7 +290,7 @@ function EmailRouteRow({
   const inboxHref = emailForwardingInboxHref(workspaceSlug, route?.mailbox_id);
 
   return (
-    <div className="py-3 px-1">
+    <div data-removable-row="" className="py-3 px-1">
       <div className="flex items-center gap-3">
         {/* Status dot */}
         <Tooltip>
@@ -337,9 +338,7 @@ function EmailRouteRow({
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => onDisable()} disabled={busy}>
-                    <Delete01Icon className="h-3.5 w-3.5" />
-                  </Button>
+                  <RowRemoveButton className="size-8" aria-label="Disable forwarding" onClick={onDisable} disabled={busy} />
                 </TooltipTrigger>
                 <TooltipContent>Disable forwarding</TooltipContent>
               </Tooltip>

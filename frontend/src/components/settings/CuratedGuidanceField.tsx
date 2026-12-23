@@ -1,6 +1,7 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { SettingsDetail } from './SettingsSection';
 import { useState } from 'react';
-import { Delete01Icon, PencilEdit01Icon, PinIcon, PlusSignIcon } from '@/lib/icons';
+import { PencilEdit01Icon, PinIcon, PlusSignIcon } from '@/lib/icons';
 import type {
   CreateCuratedGuidanceRequest,
   CuratedGuidance,
@@ -261,7 +262,7 @@ export function CuratedGuidanceField({ workspaceId, agentId }: { workspaceId: st
               {items.length > 0 ? (
                 <div className="divide-y rounded-lg border">
                   {items.map((item) => (
-                    <div key={item.id} className="flex items-start gap-3 p-3">
+                    <div data-removable-row="" key={item.id} className="flex items-start gap-3 p-3">
                       <PinIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -279,9 +280,7 @@ export function CuratedGuidanceField({ workspaceId, agentId }: { workspaceId: st
                         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={editorOpen} aria-label={`Edit ${item.title}`} onClick={() => openEditor(item)}>
                           <PencilEdit01Icon className="h-3.5 w-3.5" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive" disabled={editorOpen} aria-label={`Delete ${item.title}`} onClick={() => setDeleting(item)}>
-                          <Delete01Icon className="h-3.5 w-3.5" />
-                        </Button>
+                        <RowRemoveButton className="size-8" disabled={editorOpen} aria-label={`Delete ${item.title}`} onClick={() => setDeleting(item)} />
                       </div>
                     </div>
                   ))}

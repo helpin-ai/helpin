@@ -1,6 +1,7 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowReloadHorizontalIcon, BookOpen01Icon, Delete01Icon, File01Icon, GlobeIcon, InformationCircleIcon, LinkSquare01Icon, MagicWand01Icon, PencilEdit01Icon, PlusSignIcon, Settings02Icon } from '@/lib/icons';
+import { ArrowReloadHorizontalIcon, BookOpen01Icon, File01Icon, GlobeIcon, InformationCircleIcon, LinkSquare01Icon, MagicWand01Icon, PencilEdit01Icon, PlusSignIcon, Settings02Icon } from '@/lib/icons';
 import { useAllDocsCollections, useDocsDocuments, useDocsSpaces } from '@/hooks/queries';
 import { useChatSettings, useAgentKnowledgeSources, useUpdateAgentKnowledgeSources, useReindexAgentKnowledgeSource, useSupportContentSources, useCreateSupportContentSource, useCreateSupportContentSourceFile, useUpdateSupportContentSource, useDeleteSupportContentSource, useReindexSupportContentSource } from '@/hooks/queries/useSupport';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -30,6 +31,7 @@ import { SettingsGroup } from './SettingsSection';
 import { UpgradeRequiredDialog } from '@edition';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Favicon } from '@/components/ui/favicon';
@@ -92,6 +94,7 @@ function KnowledgePageIntro({
 
 export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const workspace = useWorkspaceStore((s) => s.currentWorkspace);
   const [companyDescription, setCompanyDescription] = useState(workspace?.company_product_context ?? workspace?.description ?? '');
   const [savingDescription, setSavingDescription] = useState(false);
@@ -354,11 +357,14 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
     }
   };
 
-  const handleRemoveSource = (source: ReturnType<typeof buildKnowledgeSourceRows>[number]) => {
+  const handleRemoveSource = async (source: ReturnType<typeof buildKnowledgeSourceRows>[number]) => {
+    if (!await confirm({
+      title: `Remove “${source.name}” from knowledge sources?`,
+      confirmText: 'Remove',
+      variant: 'destructive',
+    })) return;
     if (source.type === 'website' || source.type === 'file') {
-      if (window.confirm(`Remove ${source.name} from sources?`)) {
-        deleteContentSource.mutate(source.sourceId);
-      }
+      deleteContentSource.mutate(source.sourceId);
       return;
     }
     if (chatWidgetAgentId) {
@@ -574,7 +580,7 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
                   const isSyncing = source.status === 'queued' || source.status === 'running';
                   return (
                     <Fragment key={source.id}>
-                      <TableRow>
+                      <TableRow data-removable-row="">
                         <TableCell>
                           <div className="flex min-w-0 items-center gap-2">
                             <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground @max-[470px]:hidden">
@@ -652,25 +658,20 @@ export function KnowledgeTab({ workspaceId }: { workspaceId: string }) {
 	                            </TooltipTrigger>
 	                            <TooltipContent>Sync now</TooltipContent>
 	                          </Tooltip>
-	                          <Tooltip>
-	                            <TooltipTrigger asChild>
-	                              <Button
-	                                type="button"
-	                                size="icon"
-	                                variant="ghost"
-	                                className="h-8 w-8 text-muted-foreground hover:text-destructive"
-	                                onClick={() => handleRemoveSource(source)}
-	                                disabled={
-	                                  ((source.type === 'website' || source.type === 'file') && deleteContentSource.isPending)
-	                                  || (source.type === 'helpin_docs' && (!chatWidgetAgentId || updateKnowledgeSources.isPending))
-	                                }
-	                                aria-label="Delete source"
-	                              >
-	                                <Delete01Icon className="h-3.5 w-3.5" />
-	                              </Button>
-	                            </TooltipTrigger>
-	                            <TooltipContent>Delete source</TooltipContent>
-	                          </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <RowRemoveButton
+                                    aria-label="Delete source"
+                                    className="size-8"
+                                    onClick={() => void handleRemoveSource(source)}
+                                    disabled={
+                                      ((source.type === 'website' || source.type === 'file') && deleteContentSource.isPending)
+                                      || (source.type === 'helpin_docs' && (!chatWidgetAgentId || updateKnowledgeSources.isPending))
+                                    }
+                                  />
+                                </TooltipTrigger>
+                                <TooltipContent>Delete source</TooltipContent>
+                              </Tooltip>
 	                          </div>
 	                        </TableCell>
                       </TableRow>

@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action'
 import { SettingsGroupHeader } from '../SettingsSection'
 import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useState } from 'react'
@@ -14,7 +15,7 @@ import {
   useSLATiers,
   useUpdateSLATier,
 } from '@/hooks/queries/useSupportSLATiers'
-import { ArrowDown01Icon, ArrowUp01Icon, Delete01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
+import { ArrowDown01Icon, ArrowUp01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import type { SupportSLATier } from '@/lib/pmTypes'
 
 function plural(count: number, singular: string, pluralForm: string) {
@@ -155,7 +156,7 @@ export function SupportSLATiers({ workspaceId, editable }: { workspaceId: string
       ) : (
         <ol className="divide-y divide-quiet-divider-light" aria-label="SLA tiers">
           {tiers.map((tier, index) => (
-            <li key={tier.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="sla-tier">
+            <li data-removable-row="" key={tier.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="sla-tier">
               <div className={settingsListText}>
                 <div className="wrap-anywhere text-sm font-medium text-quiet-text-primary">{tier.name}</div>
                 <div className="mt-0.5 wrap-anywhere text-xs leading-relaxed text-quiet-text-secondary">
@@ -173,9 +174,7 @@ export function SupportSLATiers({ workspaceId, editable }: { workspaceId: string
                   <QuietIconAction aria-label={`Edit ${tier.name}`} onClick={() => openEditor(tier)}>
                     <PencilEdit01Icon className="h-4 w-4" />
                   </QuietIconAction>
-                  <QuietIconAction aria-label={`Delete ${tier.name}`} className="hover:text-destructive" onClick={() => void remove(tier)}>
-                    <Delete01Icon className="h-4 w-4" />
-                  </QuietIconAction>
+                  <RowRemoveButton aria-label={`Delete ${tier.name}`} onClick={() => void remove(tier)} />
                 </div>
               ) : null}
             </li>

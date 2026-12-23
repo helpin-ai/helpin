@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
@@ -13,6 +14,7 @@ import type {
 } from '@/lib/pmTypes';
 import { GitProviderIcon } from '@/components/git/GitProviderIcon';
 import { gitProviderOf } from '@/components/git/gitProvider';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsSection } from '@/components/settings/SettingsSection';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,7 +24,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import {
   ArrowReloadHorizontalIcon,
   CheckmarkCircle02Icon,
-  Delete01Icon,
   GitBranchIcon,
   GitPullRequestIcon,
   GlobeIcon,
@@ -39,6 +40,7 @@ type WorkspaceRepositoriesTabProps = {
 
 export function WorkspaceRepositoriesTab({ workspaceId, editable }: WorkspaceRepositoriesTabProps) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.slug);
   const currentOrganization = useOrganizationStore((state) => state.currentOrganization);
   const canManageOrgGit = currentOrganization?.role === 'owner' || currentOrganization?.role === 'admin';
@@ -297,7 +299,7 @@ export function WorkspaceRepositoriesTab({ workspaceId, editable }: WorkspaceRep
                 const claimedByThisWorkspace = repo.claimed_by?.workspace_id === workspaceId;
                 const checked = claimedByThisWorkspace || selectedRepoIDs.includes(repo.external_id);
                 return (
-                  <div key={repo.external_id} className="rounded-lg border border-border/60 p-4">
+                  <div key={repo.external_id} data-removable-row="" className="rounded-lg border border-border/60 p-4">
                     <TooltipProvider>
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div className="flex min-w-0 items-start gap-3">
@@ -362,14 +364,17 @@ export function WorkspaceRepositoriesTab({ workspaceId, editable }: WorkspaceRep
                         {claimedByThisWorkspace ? (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              <RowRemoveButton
+                                className="size-8"
                                 disabled={!editable}
-                                aria-label="Disconnect repository"
+                                aria-label={`Disconnect repository ${repo.full_name}`}
                                 onClick={async () => {
                                   if (!repo.claimed_by?.repo_id) return;
+                                  if (!await confirm({
+                                    title: `Disconnect ${repo.full_name} from this workspace?`,
+                                    confirmText: 'Disconnect',
+                                    variant: 'destructive',
+                                  })) return;
                                   const { error } = await gitService.unwireRepository(workspaceId, repoPickerIntegrationId, repo.claimed_by.repo_id);
                                   if (error) {
                                     toast.error(error);
@@ -379,9 +384,7 @@ export function WorkspaceRepositoriesTab({ workspaceId, editable }: WorkspaceRep
                                   await loadAvailableRepos(repoPickerIntegrationId);
                                   await loadGitStatus();
                                 }}
-                              >
-                                <Delete01Icon className="h-4 w-4" />
-                              </Button>
+                              />
                             </TooltipTrigger>
                             <TooltipContent>Disconnect from workspace</TooltipContent>
                           </Tooltip>

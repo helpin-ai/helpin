@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { QuietEmptyState, QuietListRow, QuietTextAction } from '@/components/design-system/quiet';
+import { ActionHint } from '@/components/design-system/action-hint';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -108,7 +109,21 @@ function SuggestionReview({ ws, memberId, slug, canEdit, canReadCRM, item, onClo
       </div>
       {data && !query.isError && <div className="shrink-0 border-t border-quiet-divider-strong px-6 py-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {decisionError && <p role="alert" className="mb-3 text-sm text-quiet-accent">{decisionError}</p>}
-        {canEdit ? <><div className="flex items-center justify-between gap-4"><QuietTextAction disabled={decision.isPending || query.isFetching} onClick={() => { setDecisionError(''); decision.mutate('dismiss'); }}>Dismiss</QuietTextAction><Button variant="outline" size="sm" disabled={decision.isPending || query.isFetching || !data.revision} onClick={() => { setDecisionError(''); decision.mutate('accept'); }}>{decision.isPending ? 'Saving…' : 'Mark reviewed'}</Button></div><p className="mt-3 text-xs text-quiet-text-tertiary">Marking reviewed records your review. Nothing is sent.</p></> : <p className="text-xs text-quiet-text-tertiary">You can read and copy this draft. PM edit access is needed to mark it reviewed or dismiss it.</p>}
+        {canEdit ? (
+          <div className="flex items-center justify-between gap-4">
+            <QuietTextAction disabled={decision.isPending || query.isFetching} onClick={() => { setDecisionError(''); decision.mutate('dismiss'); }}>
+              Dismiss
+            </QuietTextAction>
+            <ActionHint label="Mark reviewed" hint="Marking reviewed records your review. Nothing is sent.">
+              <Button variant="outline" size="sm" disabled={decision.isPending || query.isFetching || !data.revision}
+                onClick={() => { setDecisionError(''); decision.mutate('accept'); }}>
+                {decision.isPending ? 'Saving…' : 'Mark reviewed'}
+              </Button>
+            </ActionHint>
+          </div>
+        ) : (
+          <p className="text-xs text-quiet-text-tertiary">You can read and copy this draft. PM edit access is needed to mark it reviewed or dismiss it.</p>
+        )}
       </div>}
     </SheetContent>
   </Sheet>;

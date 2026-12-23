@@ -49,9 +49,21 @@ test('shows a concise source-backed list and records review without sending or c
   await expect(drawer.getByText(draft.draft_body)).toBeVisible();
   await expect(drawer.getByText(suggestion.title, { exact: true })).toHaveCount(1);
   await expect(drawer.getByRole('link', { name: suggestion.meeting_title })).toHaveAttribute('href', '/w/acme/crm/meetings/meeting-1');
-  await expect(drawer.getByText('Marking reviewed records your review. Nothing is sent.')).toBeVisible();
+  const hint = 'Marking reviewed records your review. Nothing is sent.';
+  const review = drawer.getByRole('button', { name: 'Mark reviewed', exact: true });
+  await expect(drawer.getByText(hint)).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'About Mark reviewed' })).toBeHidden();
+  await review.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(hint);
   await page.screenshot({ path: '/tmp/helpin-my-work-ai-drawer.png' });
-  await drawer.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Dismiss', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(review).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(hint);
+  expect(writes).toEqual([]);
+  await review.click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByText("You're all caught up")).toBeVisible();
   await expect(page.getByRole('heading', { name: 'AI suggestions', exact: true })).toBeFocused();
@@ -98,13 +110,21 @@ test('supports list retry and pagination', async ({ page }) => {
 
 test('keeps long drafts and footer usable on a narrow dark screen and restores keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await setup(page, { long: true });
+  const writes = await setup(page, { long: true });
   await page.evaluate(() => document.documentElement.classList.add('dark'));
   const row = page.getByRole('button', { name: /Confirm the release checklist/ });
   await row.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Mark reviewed', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+  const info = page.getByRole('button', { name: 'About Mark reviewed' });
+  await info.click();
+  const help = page.getByRole('dialog', { name: 'About Mark reviewed' });
+  await expect(help).toHaveText('Marking reviewed records your review. Nothing is sent.');
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await expect(info).toBeFocused();
+  expect(writes).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: '/tmp/helpin-my-work-ai-mobile.png' });
   await page.keyboard.press('Escape');

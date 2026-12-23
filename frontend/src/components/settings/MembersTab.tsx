@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { settingsHeader, settingsHeading, settingsPanel, settingsToolbar } from './settingsStyles';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
@@ -25,7 +26,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
-import { PencilEdit01Icon, Delete01Icon, Copy01Icon, PlusSignIcon, ArrowReloadHorizontalIcon, UserGroupIcon, SecurityCheckIcon, Shield01Icon } from '@/lib/icons';
+import { PencilEdit01Icon, Copy01Icon, PlusSignIcon, ArrowReloadHorizontalIcon, UserGroupIcon, SecurityCheckIcon, Shield01Icon } from '@/lib/icons';
 import { QuietPageHeader, QuietSearchInput } from '@/components/design-system/quiet';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -397,7 +398,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                   const modules = getMemberModuleAccess(member.id, member.role, memberTeams, moduleAccess.data?.grants ?? []);
                   const canEdit = canEditMemberRole(member) || canRemoveMember(member) || (editable && canManageTeams && !workspaceWide) || (canManageModuleAccess && !workspaceWide);
                   return (
-                    <TableRow key={member.id} className="group/member">
+                    <TableRow key={member.id} data-removable-row="" className="group/member">
                       <TableCell className="py-4">
                         <div className="flex items-center gap-3 @max-[665px]:gap-1.5 @max-[470px]:items-start">
                           <UserAvatar name={member.full_name || member.email} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode} avatarBackgroundColor={member.avatar_background_color} presenceStatus={memberPresenceByUserId?.get(member.user_id)?.status ?? null} className="size-9 shrink-0 @max-[665px]:size-6" fallbackClassName="text-xs" />
@@ -428,9 +429,14 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                         </QuickTooltip>
                       </TableCell>
                       {editable && <TableCell className="text-right">
-                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 @max-[665px]:opacity-100! group-hover/member:opacity-100 group-focus-within/member:opacity-100">
+                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(any-pointer:coarse)]:opacity-100! @max-[665px]:opacity-100! group-hover/member:opacity-100 group-focus-within/member:opacity-100">
                           {canEdit && <QuickTooltip label="Edit member"><Button variant="ghost" size="icon" className="h-8 w-8" disabled={removingMemberId === member.id || (canManageModuleAccess && moduleAccess.isLoading)} aria-label={`Edit ${member.full_name || member.email}`} onClick={() => setEditingMember(member)}><PencilEdit01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
-                          {canRemoveMember(member) && <QuickTooltip label="Remove member"><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={removingMemberId !== null} aria-label={`Remove ${member.full_name || member.email}`} onClick={() => setRemovingMember(member)}><Delete01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
+                          {canRemoveMember(member) && (
+                            <QuickTooltip label="Remove member">
+                              <RowRemoveButton className="size-8" disabled={removingMemberId !== null}
+                                aria-label={`Remove ${member.full_name || member.email}`} onClick={() => setRemovingMember(member)} />
+                            </QuickTooltip>
+                          )}
                         </div>
                       </TableCell>}
                     </TableRow>

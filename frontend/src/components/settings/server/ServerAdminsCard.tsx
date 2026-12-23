@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { SettingsGroup } from '../SettingsSection';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
@@ -5,10 +6,10 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
-import { QuietIconAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
+import { QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { useGrantServerAdmin, useRevokeServerAdmin, useServerAdmins } from '@/hooks/queries/useInstance';
 import type { ServerAdmin } from '@/lib/instanceTypes';
-import { Delete01Icon, UserAdd01Icon } from '@/lib/icons';
+import { UserAdd01Icon } from '@/lib/icons';
 import { useAuthStore } from '@/stores/authStore';
 
 /** Settings → Signup & admins: the accounts that administer this server. */
@@ -49,7 +50,7 @@ export function ServerAdminsCard() {
               const fromEnv = admin.source === 'env';
               const reason = fromEnv ? 'Set by HELPIN_ADMIN_EMAILS on the server' : lastAdmin ? 'Add another admin before removing this one' : null;
               return (
-                <li key={admin.user_id} className="flex items-center gap-3 py-2.5">
+                <li key={admin.user_id} data-removable-row="" className="flex items-center gap-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-quiet-text-primary">
                       {admin.full_name || admin.email}
@@ -61,13 +62,11 @@ export function ServerAdminsCard() {
                   </div>
                   <QuickTooltip label={reason ?? `Remove ${admin.email} as server admin`}>
                     <span>
-                      <QuietIconAction
+                      <RowRemoveButton
                         aria-label={`Remove ${admin.email} as server admin`}
                         disabled={Boolean(reason) || revoke.isPending}
                         onClick={() => setRemoving(admin)}
-                      >
-                        <Delete01Icon className="size-4" aria-hidden="true" />
-                      </QuietIconAction>
+                      />
                     </span>
                   </QuickTooltip>
                 </li>

@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { settingsPanel, settingsToolbar } from './settingsStyles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { docsRedirectService, type DocsRedirect, type RedirectPair } from '@/lib/services/docsRedirectService';
@@ -321,7 +322,7 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
               </TableHeader>
               <TableBody>
                 {redirects.map((r) => (
-                  <TableRow key={r.id} data-state={selectedIds.has(r.id) ? 'selected' : undefined}>
+                  <TableRow key={r.id} data-removable-row="" data-state={selectedIds.has(r.id) ? 'selected' : undefined}>
                     {editable && (
                       <TableCell data-cell="select">
                         <Checkbox
@@ -362,16 +363,11 @@ function WorkspaceRedirects({ workspaceId, editable }: { workspaceId: string; ed
                             </Button>
                           </QuickTooltip>
                           <QuickTooltip label="Delete redirect">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7"
+                            <RowRemoveButton
                               disabled={deletingId === r.id}
                               aria-label={"Delete redirect " + r.source_path}
                               onClick={() => setDeleteConfirmId(r.id)}
-                            >
-                              <Delete01Icon className="h-3 w-3" />
-                            </Button>
+                            />
                           </QuickTooltip>
                         </div>
                       </TableCell>

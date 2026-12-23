@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action'
 import { SettingsGroupHeader } from '../SettingsSection'
 import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useMemo, useState } from 'react'
@@ -14,7 +15,7 @@ import {
   useSLAPolicies,
   useUpdateSLAPolicy,
 } from '@/hooks/queries/useSupportOperations'
-import { ArrowDown01Icon, ArrowUp01Icon, PencilEdit01Icon, PlusSignIcon, Delete01Icon } from '@/lib/icons'
+import { ArrowDown01Icon, ArrowUp01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import { SUPPORT_SLA_NO_TIER, type SupportSLAPolicy, type SupportSLAPolicyInput } from '@/lib/pmTypes'
 import { useSLATeammates, useSLATiers } from '@/hooks/queries/useSupportSLATiers'
 import { useRequestTypes } from '@/hooks/queries/useCustomFields'
@@ -139,7 +140,7 @@ export function SupportSLAPolicies({ workspaceId, editable }: { workspaceId: str
               policy.request_type_ids?.length ? policy.request_type_ids.map((id) => requestTypeNames.get(id) ?? 'Deleted request type').join(', ') : null,
             ].filter(Boolean)
             return (
-              <li key={policy.id} data-testid="sla-policy">
+              <li data-removable-row="" key={policy.id} data-testid="sla-policy">
                 {scopeChanged ? (
                   <div className="px-4 pt-3 text-xs font-medium text-quiet-text-secondary" data-testid="sla-policy-scope">
                     {scope}
@@ -172,9 +173,7 @@ export function SupportSLAPolicies({ workspaceId, editable }: { workspaceId: str
                       <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${policy.name}`} onClick={() => openEditor(policy)}>
                         <PencilEdit01Icon className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" aria-label={`Delete ${policy.name}`} onClick={() => void remove(policy)}>
-                        <Delete01Icon className="h-4 w-4" />
-                      </Button>
+                      <RowRemoveButton aria-label={`Delete ${policy.name}`} onClick={() => void remove(policy)} />
                     </div>
                   ) : null}
                 </div>

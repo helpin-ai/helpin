@@ -1,10 +1,11 @@
-import { QuietIconAction, QuietUnderlineInput, QuietSelect } from '@/components/design-system/quiet';
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
+import { QuietUnderlineInput, QuietSelect } from '@/components/design-system/quiet';
 import { SettingsSubheading, SettingsSwitch } from '../SettingsFields';
 import { SupportTagPicker } from '@/components/support/SupportTagPicker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useInboxScopes, useSupportTags } from '@/hooks/queries/useSupport';
-import { Cancel01Icon, PlusSignIcon } from '@/lib/icons';
+import { PlusSignIcon } from '@/lib/icons';
 import type { SupportWidgetQuickOption } from '@/lib/pmTypes';
 
 const QUICK_OPTIONS_MAX = 4;
@@ -33,7 +34,7 @@ export function QuickOptionsSettings({ workspaceId, options, showWhenClosed, onC
         <p className="mt-1 text-xs text-quiet-text-secondary">Add up to {QUICK_OPTIONS_MAX} buttons. Each one can route a conversation to a different inbox and apply tags.</p>
       </div>
       {options.map((option, index) => (
-        <div key={option.id} className="space-y-2 border-b border-quiet-divider-strong pb-3">
+        <div key={option.id} data-removable-row="" className="space-y-2 border-b border-quiet-divider-strong pb-3">
           <div className="flex items-center gap-2">
             <QuietUnderlineInput
               aria-label={`Option ${index + 1} label`}
@@ -42,9 +43,11 @@ export function QuickOptionsSettings({ workspaceId, options, showWhenClosed, onC
               maxLength={QUICK_OPTION_LABEL_MAX}
               onChange={(event) => update(index, { label: event.target.value })}
             />
-            <QuietIconAction aria-label={`Remove option ${index + 1}`} onClick={() => onChange(options.filter((_, i) => i !== index))}>
-              <Cancel01Icon />
-            </QuietIconAction>
+            <RowRemoveAction
+              label={`Remove option ${index + 1}`}
+              question={option.label.trim() || option.mailbox_id || option.tag_ids?.length ? `Remove quick option ${index + 1}?` : null}
+              onRemove={() => onChange(options.filter((_, i) => i !== index))}
+            />
           </div>
           {!option.label.trim() && <p className="text-xs text-destructive">Enter a label to save your changes.</p>}
           <div className="grid gap-3 @min-[26rem]:grid-cols-2 @min-[26rem]:pr-9">
@@ -69,7 +72,7 @@ export function QuickOptionsSettings({ workspaceId, options, showWhenClosed, onC
         </div>
       ))}
       {options.length < QUICK_OPTIONS_MAX && (
-        <Button type="button" variant="ghost" size="sm" className="-ml-2 text-quiet-positive" onClick={() => onChange([...options, { id: crypto.randomUUID(), label: '' }])}>
+        <Button type="button" data-add-row="" variant="ghost" size="sm" className="-ml-2 text-quiet-positive" onClick={() => onChange([...options, { id: crypto.randomUUID(), label: '' }])}>
           <PlusSignIcon className="h-4 w-4" />
           Add option
         </Button>

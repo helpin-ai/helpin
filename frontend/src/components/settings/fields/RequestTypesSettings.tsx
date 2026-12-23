@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action'
 import { SettingsGroupHeader } from '../SettingsSection'
 import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useState } from 'react'
@@ -15,7 +16,7 @@ import {
 } from '@/hooks/queries/useCustomFields'
 import { useSupportMailboxes } from '@/hooks/queries/useSupport'
 import type { SupportRequestType, SupportRequestTypeInput } from '@/lib/customFields'
-import { ArrowDown01Icon, ArrowUp01Icon, Delete01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
+import { ArrowDown01Icon, ArrowUp01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import { RequestTypeDialog } from './RequestTypeDialog'
 
 function plural(count: number, singular: string, pluralForm: string) {
@@ -99,7 +100,7 @@ export function RequestTypesSettings({ workspaceId, editable }: { workspaceId: s
           {requestTypes.map((requestType, index) => {
             const fieldNames = requestType.fields.map((field) => labels.get(field.key)).filter(Boolean)
             return (
-              <li key={requestType.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="request-type">
+              <li data-removable-row="" key={requestType.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="request-type">
                 <div className={settingsListText}>
                   <div className="wrap-anywhere text-sm font-medium text-quiet-text-primary">{requestType.name}</div>
                   <div className="mt-0.5 wrap-anywhere text-xs leading-relaxed text-quiet-text-secondary">
@@ -124,9 +125,7 @@ export function RequestTypesSettings({ workspaceId, editable }: { workspaceId: s
                       <PencilEdit01Icon className="h-4 w-4" />
                     </QuietIconAction>
                     {requestType.conversation_count === 0 ? (
-                      <QuietIconAction aria-label={`Delete ${requestType.name}`} className="hover:text-destructive" onClick={() => void remove(requestType)}>
-                        <Delete01Icon className="h-4 w-4" />
-                      </QuietIconAction>
+                      <RowRemoveButton aria-label={`Delete ${requestType.name}`} onClick={() => void remove(requestType)} />
                     ) : null}
                   </div>
                 ) : (

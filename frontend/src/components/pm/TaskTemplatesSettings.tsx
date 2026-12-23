@@ -1,7 +1,8 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { settingsToolbar } from '@/components/settings/settingsStyles';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { CheckListIcon, Copy01Icon, File01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, Delete01Icon, SparklesIcon, UserGroupIcon } from '@/lib/icons';
+import { CheckListIcon, Copy01Icon, File01Icon, Loading01Icon, PencilEdit01Icon, PlusSignIcon, SparklesIcon, UserGroupIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { InlineDeleteConfirm } from '@/components/ui/inline-delete-confirm';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -108,7 +109,7 @@ function TemplateCard({
   const desc = template.description?.replace(/<[^>]*>/g, '').trim();
   const defaultStateLabel = stateName ?? (template.workflow_state_id ? 'State unavailable' : 'No default state');
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!canManage) return;
+    if (!canManage || event.currentTarget !== event.target) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onEdit();
@@ -116,7 +117,7 @@ function TemplateCard({
   };
 
   return (
-    <div
+    <div data-removable-row=""
       role={canManage ? 'button' : undefined}
       tabIndex={canManage ? 0 : undefined}
       onClick={canManage ? onEdit : undefined}
@@ -175,17 +176,14 @@ function TemplateCard({
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground hover:text-destructive"
+              <RowRemoveButton
+                className="size-6"
+                aria-label={`Delete ${template.name}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   onDelete();
                 }}
-              >
-                <Delete01Icon className="h-3 w-3" />
-              </Button>
+              />
             </TooltipTrigger>
             <TooltipContent side="top">Delete</TooltipContent>
           </Tooltip>

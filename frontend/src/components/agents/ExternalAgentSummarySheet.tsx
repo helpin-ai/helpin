@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { ActionHint } from '@/components/design-system/action-hint';
 import { QuietMetaLine, QuietPropertyRow, QuietStatusText } from '@/components/design-system/quiet';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AgentAvatar } from '@/components/agents/AgentAvatar';
@@ -6,6 +7,8 @@ import { useExternalAgents } from '@/hooks/queries/useExternalAgents';
 import { externalAgentProtocolLabel } from '@/lib/externalAgents';
 import type { ExternalAgentStatus } from '@/lib/externalAgentTypes';
 import type { Agent, AgentTriggerMode } from '@/lib/pmTypes';
+
+const settingsHint = 'Workspace settings control the connection, access token, and team access. The external agent controls its model, instructions, tools, and skills.';
 
 const TRIGGER_MODE_COPY: Record<AgentTriggerMode, string> = {
   auto_on_assignment: 'Starts when a task is assigned to it',
@@ -80,20 +83,20 @@ export function ExternalAgentSummarySheet({
               {external?.status === 'error' && external.last_error ? (
                 <p className="text-[12.5px] leading-5 text-quiet-accent">{external.last_error}</p>
               ) : null}
-              <p className="text-[12.5px] leading-5 text-quiet-text-tertiary">
-                Its connection, access token, and which teams can assign it tasks are managed in Settings.
-                Model, instructions, tools, and skills belong to the external agent itself.
-              </p>
               {workspaceSlug ? (
-                <Link
-                  to="/w/$slug/settings/external-agents"
-                  params={{ slug: workspaceSlug }}
-                  className="inline-flex text-[12.5px] text-quiet-text-secondary underline underline-offset-4 hover:text-quiet-text-primary"
-                  onClick={() => onOpenChange(false)}
-                >
-                  Manage in Settings → External agents
-                </Link>
-              ) : null}
+                <ActionHint label="External agent settings" hint={settingsHint}>
+                  <Link
+                    to="/w/$slug/settings/external-agents"
+                    params={{ slug: workspaceSlug }}
+                    className="inline-flex text-[12.5px] text-quiet-text-secondary underline underline-offset-4 hover:text-quiet-text-primary"
+                    onClick={() => onOpenChange(false)}
+                  >
+                    Manage in Settings → External agents
+                  </Link>
+                </ActionHint>
+              ) : (
+                <p className="text-[12.5px] leading-5 text-quiet-text-tertiary">{settingsHint}</p>
+              )}
             </div>
           </>
         ) : null}

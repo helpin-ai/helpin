@@ -49,6 +49,8 @@ The Task detail sheet follows the same header contract. Its optional breadcrumb 
 
 ## Shared interactions
 
+- Put **secondary action explanations** on their control with `ActionHint`. Show the hint on hover or keyboard focus and provide a separate info button on touch screens. Keep warnings, permissions, validation, and consequences people need to decide visible.
+- For **row removal**, mark the row with `data-removable-row` and use `RowRemoveAction`. Confirm populated entries in place. Pass a null question only for empty drafts. Use `RowRemoveButton` if an existing confirmation handles the deletion. Reserve the button's space, reveal it on row hover or focus, and use red on the button's own hover or focus. Keep it visible on touch and narrow screens.
 - Reuse the same component across **sibling pages** that perform the same task. Apply changes consistently across all affected pages within the agreed rollout scope. Preserve intentional domain differences.
 - Make the **whole row clickable** when it has one action. Show a cue before hover, such as a visible link or chevron. Use a keyboard-accessible link for navigation or a button for an action. Keep selection, editing, dragging, and secondary controls independent. Never nest interactive controls inside a row button or link.
 - Summarize **long secondary lists** first, then show a few items and “Show more”. Preserve pagination, scrolling, and virtualization in primary tables, inboxes, and work queues.

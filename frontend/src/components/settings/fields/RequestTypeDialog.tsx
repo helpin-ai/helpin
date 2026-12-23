@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action'
 import { useState } from 'react'
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown'
 import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
@@ -14,7 +15,7 @@ import {
   type SupportRequestType,
   type SupportRequestTypeInput,
 } from '@/lib/customFields'
-import { ArrowDown01Icon, ArrowUp01Icon, Delete01Icon, PlusSignIcon } from '@/lib/icons'
+import { ArrowDown01Icon, ArrowUp01Icon, PlusSignIcon } from '@/lib/icons'
 import { CONVERSATION_PRIORITY_OPTIONS } from '@/lib/supportInboxFilters'
 import { CustomFieldDialog } from './CustomFieldDialog'
 
@@ -168,7 +169,7 @@ function RequestTypeForm({
             const field = byKey.get(entry.key)
             const label = field?.display_label ?? entry.key
             return (
-              <li key={entry.key} className="space-y-2 px-3 py-2.5" data-testid="request-type-field">
+              <li key={entry.key} data-removable-row="" className="space-y-2 px-3 py-2.5" data-testid="request-type-field">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <span className="text-sm font-medium">{label}</span>{' '}
@@ -180,9 +181,12 @@ function RequestTypeForm({
                   <QuietIconAction type="button" aria-label={`Move ${label} down`} disabled={index === selected.length - 1} onClick={() => move(index, 1)}>
                     <ArrowDown01Icon className="h-4 w-4" />
                   </QuietIconAction>
-                  <QuietIconAction type="button" aria-label={`Remove ${label}`} onClick={() => setSelected(selected.filter((_, i) => i !== index))}>
-                    <Delete01Icon className="h-4 w-4" />
-                  </QuietIconAction>
+                  <RowRemoveAction
+                    label={`Remove ${label}`}
+                    disabled={saving}
+                    question={`Remove “${label}” from this request type?`}
+                    onRemove={() => setSelected(selected.filter((_, i) => i !== index))}
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
                   <label className="inline-flex items-center gap-2">

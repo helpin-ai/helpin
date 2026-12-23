@@ -52,14 +52,20 @@ describe('business hours editor', () => {
   });
 
   it('adds and removes time ranges', () => {
+    const confirmRemoval = () => click(document.querySelector<HTMLButtonElement>('[data-slot="popover-content"] button:last-child')!);
     click(button('Add a time range on Monday'));
     expect(latest.mon.slots).toEqual([{ start: '09:00', end: '17:00' }, { start: '17:00', end: '18:00' }]);
 
     click(button('Remove Monday 9:00am to 5:00pm'));
+    expect(latest.mon.slots).toHaveLength(2);
+    confirmRemoval();
     expect(latest.mon.slots).toEqual([{ start: '17:00', end: '18:00' }]);
     expect(latest.mon.start).toBe('17:00');
 
     click(button('Remove Monday 5:00pm to 6:00pm'));
+    expect(latest.mon.enabled).toBe(true);
+    expect(document.querySelector('[data-slot="popover-content"]')?.textContent).toContain('close on Monday');
+    confirmRemoval();
     expect(latest.mon.enabled).toBe(false);
   });
 
