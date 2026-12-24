@@ -183,6 +183,7 @@ const (
 
 // EventTypeToCategory maps individual event types to their notification category.
 var EventTypeToCategory = map[string]string{
+	"support.credential_changed":            NotifCategoryIntegrations,
 	"crm.signal_ready":                      NotifCategoryCRMSignals,
 	"external_mcp.reauthorization_required": NotifCategoryIntegrations,
 	"task.created":                          NotifCategorySubscriptions,

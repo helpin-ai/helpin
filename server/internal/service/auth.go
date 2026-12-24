@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/auth"
 	appcrypto "github.com/helpin-ai/helpin/server/internal/crypto"
@@ -416,7 +417,7 @@ func (s *AuthService) ExchangeOAuthMobileHandoff(ctx context.Context, rawCode st
 		return nil, ErrInvalidOAuthHandoff
 	}
 
-	accessToken, refreshToken, err := s.generateTokenPairForUser(user, true, handoff.MFASatisfied)
+	accessToken, refreshToken, err := issueUserSession(s.jwtManager, user, true, handoff.MFASatisfied, auth.WithOriginalAuthTime(jwt.NewNumericDate(handoff.CreatedAt)))
 	if err != nil {
 		return nil, fmt.Errorf("generate oauth mobile session: %w", err)
 	}
@@ -1051,7 +1052,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*m
 	if !rememberMe && claims.ExpiresAt != nil && time.Until(claims.ExpiresAt.Time) > auth.RefreshTokenTTL {
 		rememberMe = true
 	}
-	accessToken, newRefresh, err := s.generateTokenPairForUser(user, rememberMe, claims.MFASatisfied)
+	accessToken, newRefresh, err := issueUserSession(s.jwtManager, user, rememberMe, claims.MFASatisfied, auth.WithOriginalAuthTime(claims.AuthTime))
 	if err != nil {
 		s.logger.ErrorContext(ctx, "failed to generate tokens during refresh", "user_id", user.ID, "error", err)
 		return nil, fmt.Errorf("generate tokens: %w", err)

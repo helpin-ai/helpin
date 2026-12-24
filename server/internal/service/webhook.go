@@ -25,7 +25,7 @@ import (
 var ErrWebhookInvalid = errors.New("invalid webhook")
 
 // ErrWebhookSecretsUnavailable means no encryption key is configured.
-var ErrWebhookSecretsUnavailable = errors.New("webhook signing secrets need WEBHOOK_ENCRYPTION_KEY or CRM_ENCRYPTION_KEY")
+var ErrWebhookSecretsUnavailable = errors.New("webhook signing secrets need WEBHOOK_ENCRYPTION_KEY")
 
 func invalidWebhook(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrWebhookInvalid, fmt.Sprintf(format, args...))
@@ -224,12 +224,13 @@ func (s *WebhookService) CreateEndpoint(ctx context.Context, workspaceID, actorI
 	if err := s.repo.CreateEndpoint(ctx, endpoint); err != nil {
 		return nil, err
 	}
+	s.inbox.credentialChanged(ctx, workspaceID, actorID, endpoint.ID, "Support webhook created")
 	return &model.WebhookEndpointSecret{Endpoint: endpoint, Secret: secret}, nil
 }
 
 // UpdateEndpoint replaces an endpoint's settings. Turning it back on
 // clears the failure history that turned it off.
-func (s *WebhookService) UpdateEndpoint(ctx context.Context, workspaceID, endpointID string, req model.WebhookEndpointRequest) (*model.WebhookEndpoint, error) {
+func (s *WebhookService) UpdateEndpoint(ctx context.Context, workspaceID, endpointID, actorID string, req model.WebhookEndpointRequest) (*model.WebhookEndpoint, error) {
 	endpoint, err := s.repo.GetEndpoint(ctx, workspaceID, endpointID)
 	if err != nil {
 		return nil, err
@@ -250,6 +251,7 @@ func (s *WebhookService) UpdateEndpoint(ctx context.Context, workspaceID, endpoi
 	if err := s.repo.UpdateEndpoint(ctx, workspaceID, endpointID, fields); err != nil {
 		return nil, err
 	}
+	s.inbox.credentialChanged(ctx, workspaceID, actorID, endpoint.ID, "Support webhook settings changed")
 	if !endpoint.Enabled {
 		if err := s.repo.FailPendingDeliveries(ctx, endpointID, "The endpoint was turned off."); err != nil {
 			return nil, err
@@ -259,7 +261,7 @@ func (s *WebhookService) UpdateEndpoint(ctx context.Context, workspaceID, endpoi
 }
 
 // RotateSecret replaces an endpoint's signing secret and returns it once.
-func (s *WebhookService) RotateSecret(ctx context.Context, workspaceID, endpointID string) (*model.WebhookEndpointSecret, error) {
+func (s *WebhookService) RotateSecret(ctx context.Context, workspaceID, endpointID, actorID string) (*model.WebhookEndpointSecret, error) {
 	endpoint, err := s.repo.GetEndpoint(ctx, workspaceID, endpointID)
 	if err != nil {
 		return nil, err
@@ -273,12 +275,17 @@ func (s *WebhookService) RotateSecret(ctx context.Context, workspaceID, endpoint
 	}); err != nil {
 		return nil, err
 	}
+	s.inbox.credentialChanged(ctx, workspaceID, actorID, endpoint.ID, "Webhook signing secret replaced")
 	return &model.WebhookEndpointSecret{Endpoint: endpoint, Secret: secret}, nil
 }
 
 // DeleteEndpoint removes an endpoint and its delivery log.
-func (s *WebhookService) DeleteEndpoint(ctx context.Context, workspaceID, endpointID string) error {
-	return s.repo.DeleteEndpoint(ctx, workspaceID, endpointID)
+func (s *WebhookService) DeleteEndpoint(ctx context.Context, workspaceID, endpointID, actorID string) error {
+	if err := s.repo.DeleteEndpoint(ctx, workspaceID, endpointID); err != nil {
+		return err
+	}
+	s.inbox.credentialChanged(ctx, workspaceID, actorID, endpointID, "Support webhook deleted")
+	return nil
 }
 
 // ListDeliveries returns an endpoint's recent deliveries.

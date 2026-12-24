@@ -3106,6 +3106,9 @@ func (s *GitService) signGitHubInstallState(organizationID, workspaceID, actorID
 }
 
 func (s *GitService) resolveGitHubInstallState(ctx context.Context, stateToken string) (*gitHubInstallState, *model.Workspace, string, error) {
+	if s.stateSecret == "" {
+		return nil, nil, "", fmt.Errorf("github app state secret is not configured")
+	}
 	stateToken = strings.TrimSpace(stateToken)
 	if stateToken == "" {
 		return nil, nil, "", fmt.Errorf("github app callback state is missing")

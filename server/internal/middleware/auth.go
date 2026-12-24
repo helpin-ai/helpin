@@ -80,8 +80,17 @@ func bearerToken(header string) string {
 // RequireInternalAPISecret validates the Authorization bearer token against
 // INTERNAL_API_SECRET env var for service-to-service calls.
 func RequireInternalAPISecret(next http.Handler) http.Handler {
+	return requireServiceSecret("INTERNAL_API_SECRET", next)
+}
+
+// RequireEventsAPISecret limits capture to the widget registry and proof checks.
+func RequireEventsAPISecret(next http.Handler) http.Handler {
+	return requireServiceSecret("EVENTS_INTERNAL_API_SECRET", next)
+}
+
+func requireServiceSecret(name string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		secret := os.Getenv("INTERNAL_API_SECRET")
+		secret := os.Getenv(name)
 		if secret == "" {
 			writeError(w, http.StatusServiceUnavailable, "internal API not configured")
 			return

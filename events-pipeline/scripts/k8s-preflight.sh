@@ -57,7 +57,8 @@ check_secret() {
   done
 }
 
-check_secret helpin-secrets INTERNAL_API_SECRET OPENROUTER_API_KEY
+check_secret helpin-secrets OPENROUTER_API_KEY
+check_secret "${EVENTS_CREDENTIAL_SECRET_NAME:-helpin-secrets}" EVENTS_INTERNAL_API_SECRET
 check_secret ghcr-helpin-json-key .dockerconfigjson
 
 for crd in \

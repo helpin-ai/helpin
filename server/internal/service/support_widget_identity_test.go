@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -89,6 +90,7 @@ func TestListWidgetTokensCarriesCanonicalWorkspaceAndOrigins(t *testing.T) {
 		WorkspaceID:              "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA",
 		WidgetKey:                "widget-key",
 		SecretKey:                "server-secret",
+		Credentials:              model.WidgetCredentialState{EventHash: repository.EventFingerprint("event-bearer")},
 		AllowedOrigins:           model.DocsStringArray{"https://app.example.com"},
 		IdentityVerificationMode: model.IdentityVerificationModeReportOnly,
 		Settings:                 "{}",
@@ -104,6 +106,10 @@ func TestListWidgetTokensCarriesCanonicalWorkspaceAndOrigins(t *testing.T) {
 	}
 	if len(tokens) != 1 || tokens[0].WorkspaceID != "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" {
 		t.Fatalf("tokens = %#v", tokens)
+	}
+	body, err := json.Marshal(tokens)
+	if err != nil || strings.Contains(string(body), "server_secret") || strings.Contains(string(body), "server-secret") || strings.Contains(string(body), "event-bearer") || !strings.Contains(string(body), repository.EventFingerprint("event-bearer")) {
+		t.Fatal("registry must carry only event fingerprints and public metadata")
 	}
 	if len(tokens[0].Origins) != 1 || tokens[0].Origins[0] != "https://app.example.com" {
 		t.Fatalf("origins = %#v", tokens[0].Origins)

@@ -93,6 +93,10 @@ func main() {
 		fatalWithSentry("failed to load config", err)
 	}
 
+	if err := config.ValidateAPIKeys(); err != nil {
+		fatalWithSentry("invalid API key configuration", err)
+	}
+
 	// Initialize structured logger.
 	metrics := observability.NewMetrics()
 	logger := slog.New(metrics.BackgroundHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLogLevel(cfg.LogLevel)})))
@@ -141,6 +145,27 @@ func main() {
 		fatalWithSentry("failed to ping database", err)
 	}
 	slog.Info("connected to database")
+
+	// Offline only. Exit before starting a listener, worker or external client.
+	if len(os.Args) > 1 && os.Args[1] == "rewrap-credentials" {
+		if len(os.Args) != 2 {
+			log.Fatal("rewrap-credentials takes no arguments")
+		}
+		var previous [][]byte
+		for _, name := range []string{"PREVIOUS_WIDGET_SECRET_ENCRYPTION_KEY", "PREVIOUS_TOTP_ENCRYPTION_KEY", "PREVIOUS_WEBHOOK_ENCRYPTION_KEY"} {
+			key, err := decodeOptionalAES256HexKey(os.Getenv(name))
+			if err != nil || len(key) != 32 {
+				log.Fatalf("missing or invalid %s", name)
+			}
+			previous = append(previous, key)
+		}
+		store := repository.NewSupportInboxInstallationRepository(db)
+		if err := store.RewrapCredentials(context.Background(), resolveTOTPEncryptionKey(cfg), resolveWebhookEncryptionKey(cfg), previous[0], previous[1], previous[2]); err != nil {
+			log.Fatalf("credential re-encryption failed: %v", err)
+		}
+		slog.Info("credential re-encryption completed")
+		return
+	}
 
 	var clickHouseDB *sql.DB
 	if cfg.ClickHouseDSN != "" {
@@ -521,6 +546,13 @@ func main() {
 	supportTagRepo := repository.NewSupportTagRepository(db)
 	productAnalytics := service.NewProductAnalyticsService(productAnalyticsOutboxRepo)
 	supportInstallRepo := repository.NewSupportInboxInstallationRepository(db)
+	legacyKey, err := decodeOptionalAES256HexKey(strings.TrimSpace(cfg.CRMEncryptionKey))
+	if err != nil {
+		fatalWithSentry("invalid key for credential migration", err)
+	}
+	if err := supportInstallRepo.ProtectCredentials(context.Background(), resolveTOTPEncryptionKey(cfg), resolveWebhookEncryptionKey(cfg), legacyKey); err != nil {
+		fatalWithSentry("failed to protect stored credentials", err)
+	}
 	supportSessionRepo := repository.NewSupportInboxSessionRepository(db)
 	supportSessionRepo.SetRedisClient(redisClient)
 	supportAttachmentRepo := repository.NewSupportAttachmentRepository(db)
@@ -2084,7 +2116,7 @@ func main() {
 			if err != nil || user == nil {
 				return middleware.AccountStatus{}, err
 			}
-			return middleware.AccountStatus{Exists: true, SuspendedAt: user.SuspendedAt, SessionsRevokedAt: user.SessionsRevokedAt, PlatformOperator: user.IsPlatformOperator()}, nil
+			return middleware.AccountStatus{Exists: true, TOTPVerified: user.TOTPVerified, SuspendedAt: user.SuspendedAt, SessionsRevokedAt: user.SessionsRevokedAt, PlatformOperator: user.IsPlatformOperator()}, nil
 		}, 15*time.Second),
 		Settings:            handler.NewSettingsHandler(settingsService, automationInventoryService),
 		Automation:          handler.NewAutomationHandler(automationInventoryService, ruleEngine, agentService, flowTemplateRegistry, flowTemplateInstaller, flowTemplateUninstaller),
@@ -2860,17 +2892,11 @@ func resolveTOTPEncryptionKey(cfg *config.Config) []byte {
 	if cfg == nil {
 		return nil
 	}
-	if key, err := decodeOptionalAES256HexKey(strings.TrimSpace(cfg.TOTPEncryptionKey)); err != nil {
-		slog.Warn("invalid TOTP_ENCRYPTION_KEY (must be a 32-byte hex-encoded AES key)", "error", err)
-	} else if len(key) == 32 {
-		return key
+	key, err := decodeOptionalAES256HexKey(cfg.TOTPEncryptionKey)
+	if err != nil {
+		return nil
 	}
-	if key, err := decodeOptionalAES256HexKey(strings.TrimSpace(cfg.CRMEncryptionKey)); err != nil {
-		slog.Warn("invalid CRM_ENCRYPTION_KEY for TOTP fallback (must be a 32-byte hex-encoded AES key)", "error", err)
-	} else if len(key) == 32 {
-		return key
-	}
-	return nil
+	return key
 }
 
 func resolvePMImportEncryptionKey(cfg *config.Config) []byte {
@@ -2915,21 +2941,16 @@ func resolveChannelEncryptionKey(cfg *config.Config) []byte {
 	return nil
 }
 
-// resolveWebhookEncryptionKey returns WEBHOOK_ENCRYPTION_KEY, or
-// CRM_ENCRYPTION_KEY when it is unset.
+// resolveWebhookEncryptionKey returns only the dedicated webhook key.
 func resolveWebhookEncryptionKey(cfg *config.Config) []byte {
 	if cfg == nil {
 		return nil
 	}
-	if key, err := decodeOptionalAES256HexKey(cfg.WebhookEncryptionKey); err != nil {
-		slog.Warn("invalid WEBHOOK_ENCRYPTION_KEY (must be a 32-byte hex-encoded AES key)", "error", err)
-	} else if len(key) == 32 {
-		return key
+	key, err := decodeOptionalAES256HexKey(cfg.WebhookEncryptionKey)
+	if err != nil {
+		return nil
 	}
-	if key, err := decodeOptionalAES256HexKey(strings.TrimSpace(cfg.CRMEncryptionKey)); err == nil && len(key) == 32 {
-		return key
-	}
-	return nil
+	return key
 }
 
 func resolveGitOAuthEncryptionKey(cfg *config.Config) []byte {

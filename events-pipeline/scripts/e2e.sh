@@ -200,7 +200,7 @@ apply_clickhouse_migrations
     ./target/debug/nats-bootstrap
 )
 
-python3 -m http.server --bind 127.0.0.1 --directory "$fixture_dir" 18080 \
+python3 "$fixture_dir/../token_server.py" "$fixture_dir" \
   >"$run_dir/token.log" 2>&1 &
 token_pid=$!
 wait_http "token fixture" http://127.0.0.1:18080/tokens.json
@@ -215,7 +215,7 @@ start_writers
     NATS_CLIENT_KEY_FILE="$E2E_NATS_TLS_DIR/client.key" \
     PRINT_SINK=false \
     NETWORK_ENRICHMENT_ENABLED=false \
-    HTTP_TOKENS_URL=http://127.0.0.1:18080/tokens.json \
+    EVENTS_INTERNAL_API_SECRET=fixture-capture HTTP_TOKENS_URL=http://127.0.0.1:18080/tokens.json \
     FALLBACK_DIR="$run_dir/fallback" \
     ARCHIVE_SPILL_DIR="$run_dir/archive-spill" \
     ARCHIVE_SPILL_MAX_BYTES=16777216 \

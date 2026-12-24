@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -365,12 +367,14 @@ func (r *SupportMessageRepository) SetCancellableUntil(ctx context.Context, id s
 
 // SupportInboxInstallationRepository handles widget installations.
 type SupportInboxInstallationRepository struct {
-	db *gorm.DB
+	db     *gorm.DB
+	key    []byte
+	otpKey []byte
 }
 
 // NewSupportInboxInstallationRepository creates a new SupportInboxInstallationRepository.
 func NewSupportInboxInstallationRepository(db *gorm.DB) *SupportInboxInstallationRepository {
-	return &SupportInboxInstallationRepository{db: db}
+	return &SupportInboxInstallationRepository{db: db, key: widgetKeyFromEnvironment("WIDGET_SECRET_ENCRYPTION_KEY"), otpKey: widgetKeyFromEnvironment("WIDGET_OTP_SECRET")}
 }
 
 // GetByWorkspace returns the widget installation for a workspace.
@@ -382,7 +386,7 @@ func (r *SupportInboxInstallationRepository) GetByWorkspace(ctx context.Context,
 		}
 		return nil, fmt.Errorf("get widget installation: %w", err)
 	}
-	return &inst, nil
+	return r.openInstallation(&inst)
 }
 
 // GetByWidgetKey returns the installation by public widget key.
@@ -394,7 +398,7 @@ func (r *SupportInboxInstallationRepository) GetByWidgetKey(ctx context.Context,
 		}
 		return nil, fmt.Errorf("get widget by key: %w", err)
 	}
-	return &inst, nil
+	return r.openInstallation(&inst)
 }
 
 // GetByID returns the installation by its UUID.
@@ -406,11 +410,21 @@ func (r *SupportInboxInstallationRepository) GetByID(ctx context.Context, id str
 		}
 		return nil, fmt.Errorf("get widget by id: %w", err)
 	}
-	return &inst, nil
+	return r.openInstallation(&inst)
 }
 
 // Create creates a new installation.
 func (r *SupportInboxInstallationRepository) Create(ctx context.Context, inst *model.SupportWidgetInstallation) error {
+	if inst.SecretKey == "" {
+		var secret [32]byte
+		if _, err := rand.Read(secret[:]); err != nil {
+			return err
+		}
+		inst.SecretKey = hex.EncodeToString(secret[:])
+	}
+	if err := r.sealInstallation(inst); err != nil {
+		return err
+	}
 	if err := r.db.WithContext(ctx).Create(inst).Error; err != nil {
 		return fmt.Errorf("create widget installation: %w", err)
 	}
@@ -419,7 +433,7 @@ func (r *SupportInboxInstallationRepository) Create(ctx context.Context, inst *m
 
 // Update saves an installation.
 func (r *SupportInboxInstallationRepository) Update(ctx context.Context, inst *model.SupportWidgetInstallation) error {
-	if err := r.db.WithContext(ctx).Save(inst).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(inst).Omit("CredentialCiphertext", "WidgetKey", "WorkspaceID").Select("*").Updates(inst).Error; err != nil {
 		return fmt.Errorf("update widget installation: %w", err)
 	}
 	return nil
@@ -469,90 +483,12 @@ func (r *SupportInboxInstallationRepository) ListAllActive(ctx context.Context) 
 	if err := r.db.WithContext(ctx).Where("active = true").Find(&installations).Error; err != nil {
 		return nil, fmt.Errorf("list active installations: %w", err)
 	}
+	for i := range installations {
+		if _, err := r.openInstallation(&installations[i]); err != nil {
+			return nil, err
+		}
+	}
 	return installations, nil
-}
-
-// RegenerateKeys updates just the widget_key and secret_key columns.
-func (r *SupportInboxInstallationRepository) RegenerateKeys(ctx context.Context, id, widgetKey, secretKey, actorUserID string) error {
-	return r.rotateKeys(ctx, id, &widgetKey, secretKey, actorUserID)
-}
-
-// RotateSecret rotates only the server/signing secret and retains its read alias.
-func (r *SupportInboxInstallationRepository) RotateSecret(ctx context.Context, id, secretKey, actorUserID string) error {
-	return r.rotateKeys(ctx, id, nil, secretKey, actorUserID)
-}
-
-// RecordSecretReveal audits an administrator viewing the signing secret.
-func (r *SupportInboxInstallationRepository) RecordSecretReveal(ctx context.Context, inst *model.SupportWidgetInstallation, actorUserID string) error {
-	audit := model.SupportCredentialRotationAudit{
-		WorkspaceID:    inst.WorkspaceID,
-		InstallationID: inst.ID,
-		ActorUserID:    actorUserID,
-		RotationKind:   model.CredentialAuditSigningSecretRevealed,
-	}
-	if err := r.db.WithContext(ctx).Create(&audit).Error; err != nil {
-		return fmt.Errorf("audit widget secret reveal: %w", err)
-	}
-	return nil
-}
-
-func (r *SupportInboxInstallationRepository) rotateKeys(
-	ctx context.Context,
-	id string,
-	widgetKey *string,
-	secretKey, actorUserID string,
-) error {
-	if err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var installation model.SupportWidgetInstallation
-		if err := tx.Where("id = ?", id).First(&installation).Error; err != nil {
-			return fmt.Errorf("get widget installation for rotation: %w", err)
-		}
-
-		now := time.Now().UTC()
-		aliases := []model.WorkspaceEventProjectAlias{{
-			WorkspaceID: installation.WorkspaceID,
-			ProjectID:   installation.SecretKey,
-			Source:      "retired_server_secret",
-			ValidFrom:   &installation.CreatedAt,
-			ValidTo:     &now,
-		}}
-		updates := map[string]interface{}{"secret_key": secretKey}
-		if widgetKey != nil {
-			aliases = append(aliases, model.WorkspaceEventProjectAlias{
-				WorkspaceID: installation.WorkspaceID,
-				ProjectID:   installation.WidgetKey,
-				Source:      "retired_widget_key",
-				ValidFrom:   &installation.CreatedAt,
-				ValidTo:     &now,
-			})
-			updates["widget_key"] = *widgetKey
-		}
-		for i := range aliases {
-			if err := tx.Where("project_id = ?", aliases[i].ProjectID).
-				FirstOrCreate(&aliases[i]).Error; err != nil {
-				return fmt.Errorf("retain event project alias: %w", err)
-			}
-		}
-		if err := tx.Model(&model.SupportWidgetInstallation{}).
-			Where("id = ?", id).Updates(updates).Error; err != nil {
-			return fmt.Errorf("rotate widget credentials: %w", err)
-		}
-		if actorUserID != "" {
-			audit := model.SupportCredentialRotationAudit{
-				WorkspaceID:    installation.WorkspaceID,
-				InstallationID: installation.ID,
-				ActorUserID:    actorUserID,
-				RotationKind:   model.CredentialAuditSigningSecretRotated,
-			}
-			if err := tx.Create(&audit).Error; err != nil {
-				return fmt.Errorf("audit widget secret rotation: %w", err)
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	return nil
 }
 
 // SupportInboxSessionRepository handles widget sessions.
@@ -643,8 +579,12 @@ func (r *SupportInboxSessionRepository) Create(ctx context.Context, session *mod
 // Update saves a session.
 func (r *SupportInboxSessionRepository) Update(ctx context.Context, session *model.SupportWidgetSession) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(session).Error; err != nil {
-			return fmt.Errorf("update widget session: %w", err)
+		result := tx.Model(session).Where("revoked_at IS NULL").Select("*").Updates(session)
+		if result.Error != nil {
+			return fmt.Errorf("update widget session: %w", result.Error)
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("widget session unavailable")
 		}
 		return projectWidgetSessionCountry(tx, session.WorkspaceID, session.ConversationID, session.AnonymousID)
 	})
@@ -3280,7 +3220,7 @@ func (r *SupportInboxSessionRepository) UpgradeIdentityProvenanceByAnonymousID(
 	updates["identity_verifier_version"] = verifierVersion
 
 	query := r.db.WithContext(ctx).Model(&model.SupportWidgetSession{}).
-		Where("workspace_id = ? AND anonymous_id = ?", workspaceID, anonymousID)
+		Where("workspace_id = ? AND anonymous_id = ? AND revoked_at IS NULL", workspaceID, anonymousID)
 	if err := query.Updates(updates).Error; err != nil {
 		return fmt.Errorf("upgrade session identity provenance: %w", err)
 	}

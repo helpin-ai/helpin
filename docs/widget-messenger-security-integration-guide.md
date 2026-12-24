@@ -18,12 +18,10 @@ any non-default port) or an HTTPS subdomain pattern such as
 access. Use the SDK/API URLs belonging to your Helpin deployment; the current
 loader filename is `lib.js`.
 
-Copy the installation's signing secret from Settings → Chat widget → Allowed
-websites → Signing secret (requires the `support.admin` permission), as described in
-[website origins and visitor identity](community/widget-identity.md). Keep it only
-in your application's backend secret configuration. The public widget key is a
-different value. Regenerating the secret invalidates proofs signed with the
-previous one.
+Generate a signing secret in **Settings → Chat widget → Allowed websites** with
+the `support.admin` permission. Follow the [credential rotation instructions](community/widget-identity.md#generate-and-rotate-credentials)
+and save the one-time value in your backend secret manager. Put only the public
+widget key in the browser.
 
 ## 2. Sign the authenticated user's identity
 

@@ -685,12 +685,13 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		})
 
 		// ---- Internal service-to-service routes (bearer token auth) ----
+		r.With(middleware.RequireEventsAPISecret).Get("/internal/widget-tokens", h.SupportInboxWidget.GetWidgetTokens)
+		r.With(middleware.RequireEventsAPISecret).Post("/internal/widget-tokens/verify", h.SupportInboxWidget.VerifyEventCredentials)
 		r.Route("/internal", func(r chi.Router) {
 			r.Use(middleware.RequireInternalAPISecret)
 			if h.AIConnection != nil {
 				r.Post("/agent-runtime/model-credentials/refresh", h.AIConnection.Refresh)
 			}
-			r.Get("/widget-tokens", h.SupportInboxWidget.GetWidgetTokens)
 			if h.AgentRuntimeHost != nil {
 				r.Route("/agent-runtime", func(r chi.Router) {
 					r.Post("/events", h.AgentRuntimeHost.ApplyEvent)
@@ -1443,9 +1444,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportAdmin)).Get("/inbox/installations/follow-up-preview", h.SupportInbox.PreviewConversationFollowUps)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/routing-usage", h.SupportInbox.GetRoutingUsageStatus)
 				r.With(requirePerm(authorization.PermSupportAdmin)).Patch("/inbox/installations", h.SupportInbox.UpdateInstallationSettings)
-				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/installations/regenerate-key", h.SupportInbox.RegenerateWidgetKey)
-				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/installations/reveal-secret", h.SupportInbox.RevealWidgetSecret)
-				r.With(requirePerm(authorization.PermSupportAdmin)).Post("/inbox/installations/rotate-secret", h.SupportInbox.RotateWidgetSecret)
+				r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/inbox/installations/regenerate-key", h.SupportInbox.RegenerateWidgetKey)
+				r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/inbox/installations/rotate-secret", h.SupportInbox.RotateWidgetSecret)
 
 				// Customer portal access
 				if h.CustomerPortalAdmin != nil {
@@ -1533,10 +1533,10 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					if h.SupportWebhooks != nil {
 						r.With(requirePerm(authorization.PermSupportAdmin)).Get("/webhooks", h.SupportWebhooks.List)
 						r.With(requirePerm(authorization.PermSupportAdmin)).Get("/webhooks/event-types", h.SupportWebhooks.EventTypes)
-						r.With(requirePerm(authorization.PermSupportAdmin)).Post("/webhooks", h.SupportWebhooks.Create)
-						r.With(requirePerm(authorization.PermSupportAdmin)).Put("/webhooks/{webhookId}", h.SupportWebhooks.Update)
-						r.With(requirePerm(authorization.PermSupportAdmin)).Delete("/webhooks/{webhookId}", h.SupportWebhooks.Delete)
-						r.With(requirePerm(authorization.PermSupportAdmin)).Post("/webhooks/{webhookId}/rotate-secret", h.SupportWebhooks.RotateSecret)
+						r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/webhooks", h.SupportWebhooks.Create)
+						r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Put("/webhooks/{webhookId}", h.SupportWebhooks.Update)
+						r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Delete("/webhooks/{webhookId}", h.SupportWebhooks.Delete)
+						r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/webhooks/{webhookId}/rotate-secret", h.SupportWebhooks.RotateSecret)
 						r.With(requirePerm(authorization.PermSupportAdmin)).Post("/webhooks/{webhookId}/test", h.SupportWebhooks.Test)
 						r.With(requirePerm(authorization.PermSupportAdmin)).Get("/webhooks/{webhookId}/deliveries", h.SupportWebhooks.Deliveries)
 						r.With(requirePerm(authorization.PermSupportAdmin)).Post("/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver", h.SupportWebhooks.Redeliver)

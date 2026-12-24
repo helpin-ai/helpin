@@ -28,6 +28,12 @@ Configure `server/.env` using the comments in the example file. At minimum, set 
 database connection and authentication secrets, and configure the infrastructure
 URLs for the services you run. Keep real credentials out of version control.
 
+Generate independent values for `JWT_SECRET`, `WIDGET_SECRET_ENCRYPTION_KEY`,
+`WIDGET_OTP_SECRET`, `WEBHOOK_ENCRYPTION_KEY` and `TOTP_ENCRYPTION_KEY`.
+Use a fresh `openssl rand -hex 32` for each one. The event pipeline additionally
+needs `EVENTS_INTERNAL_API_SECRET` on capture and the API. Keep the encryption
+keys stable across restarts. See [upgrading an existing database](community/development.md#upgrading-an-existing-database).
+
 Start the local infrastructure:
 
 ```bash

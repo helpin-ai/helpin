@@ -1560,7 +1560,11 @@ export interface SupportInstallationResponse extends WidgetOriginSettings {
   widget_key: string;
   /** Origins from the workspace website, offered only while `allowed_origins` is empty. Not saved. */
   suggested_allowed_origins?: string[];
-  /** Whether an identity signing secret exists. The secret is only returned by reveal/rotate. */
+  event_key_configured?: boolean;
+  legacy_shared_credential?: boolean;
+  signing_overlap_until?: number;
+  event_overlap_until?: number;
+  /** Whether a signing credential has been issued to the customer. */
   signing_secret_configured?: boolean;
   settings: SupportInboxSettings;
   active: boolean;
@@ -1569,6 +1573,7 @@ export interface SupportInstallationResponse extends WidgetOriginSettings {
 }
 
 export interface WidgetSigningSecretResponse {
+  previous_valid_until?: number;
   secret_key: string;
   rotated_at?: string;
 }

@@ -67,6 +67,7 @@ func (h *SupportWebhookHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Create handles POST /api/support/webhooks. The secret is returned once.
 func (h *SupportWebhookHandler) Create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req model.WebhookEndpointRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -91,7 +92,7 @@ func (h *SupportWebhookHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	endpoint, err := h.webhooks.UpdateEndpoint(r.Context(), getWorkspaceID(r), ids[0], req)
+	endpoint, err := h.webhooks.UpdateEndpoint(r.Context(), getWorkspaceID(r), ids[0], middleware.GetUserID(r.Context()), req)
 	if err != nil {
 		writeWebhookError(w, err)
 		return
@@ -105,7 +106,7 @@ func (h *SupportWebhookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.webhooks.DeleteEndpoint(r.Context(), getWorkspaceID(r), ids[0]); err != nil {
+	if err := h.webhooks.DeleteEndpoint(r.Context(), getWorkspaceID(r), ids[0], middleware.GetUserID(r.Context())); err != nil {
 		writeWebhookError(w, err)
 		return
 	}
@@ -114,11 +115,12 @@ func (h *SupportWebhookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 // RotateSecret handles POST /api/support/webhooks/{webhookId}/rotate-secret.
 func (h *SupportWebhookHandler) RotateSecret(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ids, ok := webhookIDs(w, r, "webhookId")
 	if !ok {
 		return
 	}
-	rotated, err := h.webhooks.RotateSecret(r.Context(), getWorkspaceID(r), ids[0])
+	rotated, err := h.webhooks.RotateSecret(r.Context(), getWorkspaceID(r), ids[0], middleware.GetUserID(r.Context()))
 	if err != nil {
 		writeWebhookError(w, err)
 		return

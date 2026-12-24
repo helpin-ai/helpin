@@ -27,18 +27,21 @@ func (roleMemberRepo) GetTeamMemberships(context.Context, string) ([]authorizati
 	return nil, nil
 }
 
-// Revealing or rotating the widget identity signing secret must require the
+// Rotating the widget identity signing secret must require the
 // support admin permission through the real registered middleware chain.
 func TestWidgetSigningSecretRoutesRequireSupportAdmin(t *testing.T) {
 	jwt := auth.NewJWTManager("test-secret")
 	authz := authorization.NewAuthzService(nil, roleMemberRepo{}, nil)
 	router := New(Handlers{}, jwt, authz, nil, nil)
 	for _, path := range []string{
-		"/api/support/inbox/installations/reveal-secret",
+		"/api/support/inbox/installations/regenerate-key",
 		"/api/support/inbox/installations/rotate-secret",
 	} {
 		var target http.Handler
 		if err := chi.Walk(router, func(method, route string, _ http.Handler, middlewares ...func(http.Handler) http.Handler) error {
+			if strings.HasSuffix(strings.TrimRight(route, "/"), "/installations/reveal-secret") {
+				t.Fatal("old secrets must never be readable")
+			}
 			if method != http.MethodPost || strings.TrimRight(route, "/") != path {
 				return nil
 			}
@@ -73,7 +76,10 @@ func TestWidgetSigningSecretRoutesRequireSupportAdmin(t *testing.T) {
 					req.Header.Set("Authorization", "Bearer "+token)
 				}
 				response := httptest.NewRecorder()
-				middleware.RequireAuth(jwt)(target).ServeHTTP(response, req)
+				active := middleware.RequireActiveAccount(func(context.Context, string) (middleware.AccountStatus, error) {
+					return middleware.AccountStatus{Exists: true}, nil
+				}, 0)
+				middleware.RequireAuth(jwt)(active(target)).ServeHTTP(response, req)
 				if response.Code != tc.want {
 					t.Fatalf("status %d, want %d: %s", response.Code, tc.want, response.Body.String())
 				}

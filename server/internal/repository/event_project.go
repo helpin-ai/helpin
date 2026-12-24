@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	appcrypto "github.com/helpin-ai/helpin/server/internal/crypto"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -28,7 +29,7 @@ func (r *EventProjectRepository) ResolveProjectSet(ctx context.Context, workspac
 
 	var aliases []model.WorkspaceEventProjectAlias
 	if err := r.db.WithContext(ctx).
-		Select("project_id").
+		Select("id", "workspace_id", "project_id", "source").
 		Where("workspace_id = ?", canonical).
 		Order("created_at ASC").
 		Find(&aliases).Error; err != nil {
@@ -40,6 +41,13 @@ func (r *EventProjectRepository) ResolveProjectSet(ctx context.Context, workspac
 	seen := map[string]struct{}{canonical: {}}
 	for _, alias := range aliases {
 		projectID := strings.TrimSpace(alias.ProjectID)
+		if encoded, ok := strings.CutPrefix(projectID, aliasEnvelope); ok {
+			var err error
+			projectID, err = appcrypto.DecryptStringWithAAD(encoded, widgetKeyFromEnvironment("WIDGET_SECRET_ENCRYPTION_KEY"), aliasAAD(&alias))
+			if err != nil {
+				return nil, errWidgetCredentials
+			}
+		}
 		if projectID == "" {
 			continue
 		}

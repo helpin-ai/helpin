@@ -33,7 +33,7 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadWorker()
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
@@ -46,6 +46,7 @@ func main() {
 			gormlogger.Config{
 				SlowThreshold:             200 * time.Millisecond,
 				IgnoreRecordNotFoundError: true,
+				ParameterizedQueries:      true,
 				LogLevel:                  gormlogger.Warn,
 			},
 		),
@@ -96,7 +97,7 @@ func main() {
 		githubAppClient,
 		cfg.AppBaseURL,
 		cfg.GitHubAppSlug,
-		cfg.JWTSecret,
+		"", // Background jobs never initiate GitHub installation flows.
 	).SetGitHubAppSource(githubAppConfig)
 
 	result, err := gitService.ReconcileOpenPullRequestStatuses(ctx, *limit, !*apply)

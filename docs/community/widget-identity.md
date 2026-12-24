@@ -42,25 +42,33 @@ Select **Require server-signed identities** only after integrating signing on
 your application's server. Anonymous chat remains available. Identity requests
 with missing, expired, or mismatched signatures are rejected in this mode.
 
-A workspace administrator (a role with the `support.admin` permission) can view
-the signing secret in **Settings → Chat widget → Allowed websites**, under
-**Signing secret**. The secret is masked by default: select the eye icon to
-reveal it, the copy icon to copy it, or the regenerate icon to replace it. Each reveal is recorded in the workspace's credential
-audit. Store the secret in your backend's secret configuration; never in the
-browser or an install snippet. The public widget key and server signing secret
-are different values.
+### Generate and rotate credentials
 
-Regenerating issues a new secret after confirmation. The previous
-secret stops working immediately, so update your server configuration right
-away. Until you do, signed identities are rejected when signatures are
-required, or treated as unverified otherwise. Regenerating the public widget
-key also replaces the signing secret.
+Sign in again and complete two-factor authentication if enabled. Within 10 minutes,
+open **Settings → Chat widget → Allowed websites** using a role with the
+`support.admin` permission. Choose **Generate signing secret**. Save it directly
+in your backend secret manager. The dialog closes after two minutes. You cannot
+retrieve an existing secret. Only the public widget key belongs in the browser.
 
-Scripts can use the same authenticated endpoints:
-`POST /api/support/inbox/installations/reveal-secret?workspace_id=WORKSPACE_ID`
-returns the current `secret_key`, and
+If your backend sends events, generate a separate **Server event key**. Send it
+only in the `X-Auth-Token` header over HTTPS. On installations that still use
+one key for both tasks, rotate the event key first and update the sender, then
+rotate the signing secret and update your signer.
+
+- **Rotate** keeps the current credential valid for 24 hours. Any earlier
+  credential expires immediately. Update the backend and verify the new key
+  before the deadline.
+- **Replace immediately** invalidates previous versions of that credential.
+  Replacing the signing secret also ends signed visitor sessions. If a shared
+  key might have leaked, replace both credentials immediately.
+- Regenerating the public widget key invalidates signed sessions and the old
+  signing secret. Generate a new signing secret and update the embed and signer.
+
+An authenticated administrator can also send
 `POST /api/support/inbox/installations/rotate-secret?workspace_id=WORKSPACE_ID`
-returns a new one.
+with `{"kind":"signing","overlap":true}`. For an event key, use `"kind":"events"`.
+The response includes the new `secret_key` once. Omitting `overlap` requests
+immediate replacement. Keep the response out of logs.
 
 Example server-side signing in Python (standard library only):
 

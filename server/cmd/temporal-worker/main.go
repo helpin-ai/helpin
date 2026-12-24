@@ -64,7 +64,7 @@ func main() {
 		}
 	}()
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadWorker()
 	if err != nil {
 		fatalWithSentry("failed to load config", err)
 	}
@@ -430,7 +430,7 @@ func main() {
 		githubAppClient,
 		cfg.AppBaseURL,
 		cfg.GitHubAppSlug,
-		cfg.JWTSecret,
+		"", // Background jobs never initiate GitHub installation flows.
 	).
 		SetEpicDeliveryDependencies(epicDeliveryTargetRepo, epicRepo).
 		SetGitLabDependencies(gitCredentialRepo, resolveGitOAuthEncryptionKey(cfg)).

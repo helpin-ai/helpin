@@ -4,14 +4,15 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$repo_root"
 
-set -a
 source server/.env
 source events-pipeline/.env.events
-set +a
+# Keep API-only keys out of the pipeline and its child processes.
+unset WIDGET_SECRET_ENCRYPTION_KEY WIDGET_OTP_SECRET WEBHOOK_ENCRYPTION_KEY TOTP_ENCRYPTION_KEY JWT_SECRET INTERNAL_API_SECRET CRM_ENCRYPTION_KEY
+export -n EVENTS_INTERNAL_API_SECRET HELPIN_EVENT_TEST_SERVER_KEY
 
 token_url=${HELPIN_EVENT_TOKEN_URL:-http://127.0.0.1:8080/api/internal/widget-tokens}
 test_workspace_id=${HELPIN_EVENT_TEST_WORKSPACE_ID:-${EVENT_TEST_PROJECT_ID:-}}
-token_response=$(curl -fsS -H "Authorization: Bearer $INTERNAL_API_SECRET" "$token_url")
+token_response=$(printf 'Authorization: Bearer %s\n' "$EVENTS_INTERNAL_API_SECRET" | curl -fsS --header @- "$token_url")
 mapfile -t token_context < <(TOKEN_RESPONSE="$token_response" HELPIN_EVENT_TEST_WORKSPACE_ID="$test_workspace_id" python3 -c '
 import json, os
 tokens = json.loads(os.environ["TOKEN_RESPONSE"])["tokens"]

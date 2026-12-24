@@ -509,18 +509,33 @@ type SupportCannedResponse struct {
 
 func (SupportCannedResponse) TableName() string { return "support_canned_responses" }
 
+// WidgetCredentialState is held inside the authenticated installation envelope.
+// Only fingerprints of newly issued event credentials are retained.
+type WidgetCredentialState struct {
+	Signing           string
+	PreviousSigning   string
+	SigningUntil      int64
+	EventHash         string
+	PreviousEventHash string
+	EventUntil        int64
+	LegacyShared      bool
+	Issued            bool
+}
+
 // SupportWidgetInstallation holds workspace-level widget configuration.
 type SupportWidgetInstallation struct {
-	ID                       string          `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	WorkspaceID              string          `json:"workspace_id" gorm:"type:uuid;not null;uniqueIndex"`
-	WidgetKey                string          `json:"widget_key" gorm:"not null"` // public key for embedding
-	SecretKey                string          `json:"-" gorm:"not null"`          // S2S auth and identity signing
-	AllowedOrigins           DocsStringArray `json:"allowed_origins" gorm:"type:text[];not null;default:'{}'"`
-	IdentityVerificationMode string          `json:"identity_verification_mode" gorm:"not null;default:'report_only'"`
-	Settings                 string          `json:"settings" gorm:"type:jsonb;not null;default:'{}'"`
-	Active                   bool            `json:"active" gorm:"not null;default:true"`
-	CreatedAt                time.Time       `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt                time.Time       `json:"updated_at" gorm:"autoUpdateTime"`
+	ID                       string                `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	WorkspaceID              string                `json:"workspace_id" gorm:"type:uuid;not null;uniqueIndex"`
+	WidgetKey                string                `json:"widget_key" gorm:"not null"` // public key for embedding
+	CredentialCiphertext     string                `json:"-" gorm:"column:secret_key;not null"`
+	SecretKey                string                `json:"-" gorm:"-"`
+	Credentials              WidgetCredentialState `json:"-" gorm:"-"`
+	AllowedOrigins           DocsStringArray       `json:"allowed_origins" gorm:"type:text[];not null;default:'{}'"`
+	IdentityVerificationMode string                `json:"identity_verification_mode" gorm:"not null;default:'report_only'"`
+	Settings                 string                `json:"settings" gorm:"type:jsonb;not null;default:'{}'"`
+	Active                   bool                  `json:"active" gorm:"not null;default:true"`
+	CreatedAt                time.Time             `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt                time.Time             `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 func (SupportWidgetInstallation) TableName() string { return "support_widget_installations" }
@@ -1938,7 +1953,7 @@ type WidgetToken struct {
 	ID                       string   `json:"id"`
 	WorkspaceID              string   `json:"workspace_id"`
 	ClientSecret             string   `json:"client_secret"`
-	ServerSecret             string   `json:"server_secret"`
+	EventHashes              []string `json:"event_hashes"`
 	Origins                  []string `json:"origins"`
 	IdentityVerificationMode string   `json:"identity_verification_mode"`
 }
@@ -2188,7 +2203,11 @@ type InstallationSettingsResponse struct {
 	SuggestedAllowedOrigins  []string `json:"suggested_allowed_origins,omitempty"`
 	IdentityVerificationMode string   `json:"identity_verification_mode"`
 	// SigningSecretConfigured reports whether an identity signing secret exists.
-	// The secret itself is only returned by the audited reveal/rotate endpoints.
+	// Only issuance returns the raw value.
+	EventKeyConfigured      bool                 `json:"event_key_configured"`
+	LegacyShared            bool                 `json:"legacy_shared_credential"`
+	SigningOverlapUntil     int64                `json:"signing_overlap_until,omitempty"`
+	EventOverlapUntil       int64                `json:"event_overlap_until,omitempty"`
 	SigningSecretConfigured bool                 `json:"signing_secret_configured"`
 	Settings                SupportInboxSettings `json:"settings"`
 	Active                  bool                 `json:"active"`
@@ -2196,16 +2215,11 @@ type InstallationSettingsResponse struct {
 	UpdatedAt               string               `json:"updated_at"`
 }
 
-// RevealWidgetSecretResponse returns the current signing secret to an
-// authorized administrator. Each reveal is audited.
-type RevealWidgetSecretResponse struct {
-	SecretKey string `json:"secret_key"`
-}
-
 // RotateWidgetSecretResponse returns a newly rotated secret exactly once.
 type RotateWidgetSecretResponse struct {
-	SecretKey string `json:"secret_key"`
-	RotatedAt string `json:"rotated_at"`
+	SecretKey          string `json:"secret_key"`
+	RotatedAt          string `json:"rotated_at"`
+	PreviousValidUntil int64  `json:"previous_valid_until,omitempty"`
 }
 
 // SupportAIControlRequest changes ownership without sending a customer message.

@@ -191,6 +191,11 @@ func (s *SupportInboxService) UpgradeWidgetSession(ctx context.Context, sessionT
 
 	db := s.conversationRepo.DB()
 	txErr := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if provenance.method == model.IdentityMethodSignedWidget {
+			if err := s.installationRepo.LockCurrentIdentity(tx, inst); err != nil {
+				return err
+			}
+		}
 		convRepoTx := s.conversationRepo.WithTx(tx)
 		sessionRepoTx := s.sessionRepo.WithTx(tx)
 		contactRepoTx := s.contactRepo.WithTx(tx)
@@ -328,6 +333,11 @@ func (s *SupportInboxService) IdentifyByAnonymousID(ctx context.Context, widgetK
 
 	db := s.conversationRepo.DB()
 	txErr := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if provenance.method == model.IdentityMethodSignedWidget {
+			if err := s.installationRepo.LockCurrentIdentity(tx, inst); err != nil {
+				return err
+			}
+		}
 		convRepoTx := s.conversationRepo.WithTx(tx)
 		sessionRepoTx := s.sessionRepo.WithTx(tx)
 		contactRepoTx := s.contactRepo.WithTx(tx)
@@ -1811,7 +1821,7 @@ func (s *SupportInboxService) ListWidgetTokens(ctx context.Context) ([]model.Wid
 			ID:                       inst.ID,
 			WorkspaceID:              strings.ToLower(workspaceID.String()),
 			ClientSecret:             inst.WidgetKey,
-			ServerSecret:             inst.SecretKey,
+			EventHashes:              widgetEventHashes(&inst, time.Now()),
 			Origins:                  []string(inst.AllowedOrigins),
 			IdentityVerificationMode: inst.IdentityVerificationMode,
 		})

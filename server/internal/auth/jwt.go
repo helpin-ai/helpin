@@ -54,7 +54,7 @@ type Claims struct {
 	RememberMe      bool                  `json:"remember_me,omitempty"`
 	MFASatisfied    bool                  `json:"mfa,omitempty"`
 	IsPlatformAdmin bool                  `json:"pa,omitempty"`
-	// AuthTime is when the user last proved TOTP; set on admin tokens only.
+	// AuthTime records the last sign-in or step-up. Refresh preserves this timestamp.
 	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
 	// SessionExpiresAt is the admin session's absolute end; admin tokens only.
 	SessionExpiresAt *jwt.NumericDate `json:"sexp,omitempty"`
@@ -124,12 +124,18 @@ type JWTManager struct {
 }
 
 type tokenPairOptions struct {
+	authTime        *jwt.NumericDate
 	sessionVersion  *int64
 	mfaSatisfied    bool
 	isPlatformAdmin bool
 }
 
 type TokenPairOption func(*tokenPairOptions)
+
+// WithOriginalAuthTime preserves the sign-in timestamp even on legacy tokens without one.
+func WithOriginalAuthTime(t *jwt.NumericDate) TokenPairOption {
+	return func(opts *tokenPairOptions) { opts.authTime = t }
+}
 
 func WithSessionVersion(version int64) TokenPairOption {
 	return func(opts *tokenPairOptions) { opts.sessionVersion = &version }
@@ -156,7 +162,7 @@ func NewJWTManager(secret string) *JWTManager {
 // When rememberMe is true, the refresh token lasts 30 days; otherwise 7 days.
 func (m *JWTManager) GenerateTokenPair(userID, email string, rememberMe bool, options ...TokenPairOption) (accessToken, refreshToken string, err error) {
 	now := time.Now()
-	opts := tokenPairOptions{}
+	opts := tokenPairOptions{authTime: jwt.NewNumericDate(now)}
 	for _, option := range options {
 		if option != nil {
 			option(&opts)
@@ -170,6 +176,7 @@ func (m *JWTManager) GenerateTokenPair(userID, email string, rememberMe bool, op
 		TokenUse:        TokenUseAccess,
 		RememberMe:      rememberMe,
 		MFASatisfied:    opts.mfaSatisfied,
+		AuthTime:        opts.authTime,
 		IsPlatformAdmin: opts.isPlatformAdmin,
 		SessionVersion:  opts.sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -195,6 +202,7 @@ func (m *JWTManager) GenerateTokenPair(userID, email string, rememberMe bool, op
 		TokenUse:        TokenUseRefresh,
 		RememberMe:      rememberMe,
 		MFASatisfied:    opts.mfaSatisfied,
+		AuthTime:        opts.authTime,
 		IsPlatformAdmin: opts.isPlatformAdmin,
 		SessionVersion:  opts.sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -298,11 +306,11 @@ func (m *JWTManager) GenerateImpersonationToken(targetID, targetEmail, sessionID
 // ValidateToken parses and validates a JWT string, returning the claims if valid.
 func (m *JWTManager) ValidateToken(tokenString string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return m.secret, nil
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, fmt.Errorf("invalid token: %w", err)
 	}
@@ -342,11 +350,11 @@ func (m *JWTManager) Generate2FAToken(userID, email string, rememberMe bool, ver
 // Validate2FAToken validates a short-lived 2FA challenge token.
 func (m *JWTManager) Validate2FAToken(tokenString string) (*TwoFAClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &TwoFAClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return m.secret, nil
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, fmt.Errorf("invalid 2fa token: %w", err)
 	}
@@ -387,11 +395,11 @@ func (m *JWTManager) GeneratePreviewToken(docID, workspaceID string) (string, er
 // ValidatePreviewToken validates a preview JWT and returns its claims.
 func (m *JWTManager) ValidatePreviewToken(tokenString string) (*PreviewClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &PreviewClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return m.secret, nil
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, fmt.Errorf("invalid preview token: %w", err)
 	}

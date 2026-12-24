@@ -68,7 +68,7 @@ func validateWidgetIdentityProof(
 	verification *model.WidgetIdentityVerification,
 	now time.Time,
 ) error {
-	if verification == nil || verification.Version != widgetIdentityVerifierVersion {
+	if installation.SecretKey == "" || verification == nil || verification.Version != widgetIdentityVerifierVersion {
 		return fmt.Errorf("identity proof is missing or unsupported")
 	}
 	issuedAt := time.Unix(verification.IssuedAt, 0)
@@ -97,11 +97,13 @@ func validateWidgetIdentityProof(
 		fmt.Sprintf("%d", verification.IssuedAt),
 		fmt.Sprintf("%d", verification.ExpiresAt),
 	}, "\n")
-	mac := hmac.New(sha256.New, []byte(installation.SecretKey))
-	if _, err := mac.Write([]byte(message)); err != nil {
-		return fmt.Errorf("sign identity proof: %w", err)
+	valid := func(secret string) bool {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(message))
+		return hmac.Equal(provided, mac.Sum(nil))
 	}
-	if !hmac.Equal(provided, mac.Sum(nil)) {
+	state := installation.Credentials
+	if !valid(installation.SecretKey) && !(state.PreviousSigning != "" && now.Unix() < state.SigningUntil && valid(state.PreviousSigning)) {
 		return fmt.Errorf("identity proof signature does not match")
 	}
 	return nil
