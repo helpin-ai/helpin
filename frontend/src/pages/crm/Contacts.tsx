@@ -15,7 +15,8 @@ import { ContactLimitNotice, isContactLimitError } from '@edition';
 import { queryKeys } from '@/lib/queryKeys';
 import { crmContactService } from '@/lib/services/crmService';
 import { ContactsTable } from '@/components/crm/ContactsTable';
-import { ContactsActiveFilterBar, ContactsFilterBar } from '@/components/crm/ContactsFilterBar';
+import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
+import { ContactsFilterBar } from '@/components/crm/ContactsFilterBar';
 import { CRMDataEmptyState } from '@/components/crm/CRMDataEmptyState';
 import { useTitle } from '@/hooks/useTitle';
 import { toast } from 'sonner';
@@ -59,7 +60,7 @@ export function ContactsPage() {
   const deferredContacts = useDeferredValue(contacts);
   const totalCount = data?.pages[0]?.total ?? 0;
 
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(wsId);
+  const { members: assignableMembers, loading: loadingOwners } = useAssignableWorkspaceMembers(wsId);
   const ownerNameMap = useMemo(
     () => buildAssignableMemberNameMap(assignableMembers),
     [assignableMembers],
@@ -106,15 +107,14 @@ export function ContactsPage() {
         )}
       />
 
-      <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
-        <QuietSearchInput
-          toolbar
+      <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} loadingOwners={loadingOwners} searchInput={(
+        <QuietSearchInput toolbar containerClassName="max-sm:flex-1 max-sm:min-w-0"
           placeholder="Search contacts"
           value={searchParams.search ?? ''}
           onValueChange={value => setParam('search', value)}
         />
-        <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} />
-        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+      )}>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 max-sm:w-full max-sm:justify-between">
           {showSeedButton && (
             <Button
               size="sm"
@@ -133,9 +133,7 @@ export function ContactsPage() {
           )}
           <span ref={setTableToolbarContainer} className="contents" />
         </div>
-      </header>
-
-      <ContactsActiveFilterBar workspaceId={wsId} assignableMembers={assignableMembers} />
+      </ContactsFilterBar>
 
       {/* Content */}
       <div className="min-h-0 flex-1 overflow-hidden p-3">
@@ -154,13 +152,15 @@ export function ContactsPage() {
             ownerNameMap={ownerNameMap}
             toolbarContainer={tableToolbarContainer}
             isLoading={isLoading}
-            hasActiveFilters={hasActiveFilters}
+            filteredEmptyState={hasActiveFilters && (
+              <QueryFilterEmptyState entity="contacts" search={searchParams.search} onClear={clearFilters}
+                hasFilters={!!(searchParams.filters || searchParams.stage || searchParams.status || searchParams.owner)} />
+            )}
             hasNextPage={!!hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             onFetchNextPage={fetchNextPage}
             onRowClick={(id) => navigate({ to: '/w/$slug/crm/contacts/$contactId', params: { slug: wsSlug, contactId: id } })}
             onCreateClick={() => openGlobalCreate('crm_contact')}
-            onClearFilters={clearFilters}
             onContactUpdated={() => refetch()}
             onContactDeleted={() => refetch()}
           />

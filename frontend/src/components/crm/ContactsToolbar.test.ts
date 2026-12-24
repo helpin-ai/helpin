@@ -7,15 +7,21 @@ describe('Contacts toolbar layout', () => {
     const pageSource = readFileSync(resolve(__dirname, '../../pages/crm/Contacts.tsx'), 'utf8');
     const tableSource = readFileSync(resolve(__dirname, './ContactsTable.tsx'), 'utf8');
 
-    expect(pageSource.indexOf('<QuietSearchInput')).toBeLessThan(pageSource.indexOf('<ContactsFilterBar'));
+    const toolbar = readFileSync(resolve(__dirname, '../ui/query-builder/QueryFilterBar.tsx'), 'utf8');
+    expect(pageSource).toContain('<ContactsFilterBar');
+    expect(pageSource).toContain('placeholder="Search contacts"');
+    expect(toolbar).toContain('{search}');
+    expect(toolbar.indexOf('{search}')).toBeLessThan(toolbar.indexOf('<QueryBuilderPopover'));
+    expect(toolbar.indexOf('<QueryBuilderPopover')).toBeLessThan(toolbar.indexOf('{children}'));
     expect(pageSource).toContain('context={!isLoading ? totalCount : undefined}');
     expect(pageSource).toContain('max-w-full flex-wrap items-center justify-end');
     expect(pageSource).toContain('hidden h-7 text-xs sm:inline-flex');
     expect(pageSource).toContain('<span ref={setTableToolbarContainer} className="contents" />');
-    expect(pageSource).toContain('<ContactsActiveFilterBar');
+    expect(toolbar).toContain('aria-label="Applied filters"');
+    expect(toolbar.indexOf('</header>')).toBeLessThan(toolbar.indexOf('aria-label="Applied filters"'));
     expect(pageSource).toContain('toolbarContainer={tableToolbarContainer}');
     expect(tableSource).toContain('createPortal(tableToolbar, toolbarContainer)');
-    expect(tableSource).toContain('min-w-[150px] max-w-[190px]');
+    expect(tableSource).toContain('<QuietFilterDropdown label="Group by" showLabel="inline"');
     expect(tableSource).not.toContain('totalCount?: number');
   });
 

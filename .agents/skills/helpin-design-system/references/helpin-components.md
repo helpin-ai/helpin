@@ -98,6 +98,10 @@ For collection pages such as Tasks, Epics, and Objectives, use a full-height fle
 
 Use `PMFilterBar` and `PMFilterPill` from `@/components/pm/PMFilterControls` for the established Tasks/Epics presentation. Despite the module path, these components accept generic filter definitions and values. Reuse their presentation when adding comparable filters elsewhere; retain any existing query-builder operators and domain semantics.
 
+For Contacts and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. Keep search and Filters together on narrow screens. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+
+Use the same field icons, owner avatars, and status or stage colors in both menus and their selected values. Supply these through the field definitions, as in `frontend/src/components/crm/crmFilterFields.tsx`. Place submenu arrows in the `QuietDropdownOption.indicator` slot so they align with selection checkmarks.
+
 - Render applied filters below the toolbar as **field → is → editable value → remove**, followed by **Clear all**. The compact pill is an explicit functional exception to the rule against decorative chips.
 - Feed `definitions`, `values`, and `visibleKeys` from the page's filter state; route `onToggle`, `onRemove`, and `onClearAll` back to that same state so dropdowns, owner avatars, pills, results, and persisted views stay synchronized. Do not keep a second selection state for the pills.
 - Keep Owner first when present, and preserve member avatars in owner option lists. Reuse `OwnerAvatarFilterRow` for the existing toolbar avatar selector.
