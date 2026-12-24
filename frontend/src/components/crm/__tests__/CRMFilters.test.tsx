@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
+import { buildCompanyFilterDefinitions } from '@/lib/crmCompanyFilters';
+import type { CRMPipeline } from '@/lib/crmTypes';
+import { CompaniesFilterBar } from '../CompaniesFilterBar';
+import { DealsFilterBar } from '../DealsFilterBar';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseQueryFilterGroup, serializeQueryFilterGroup, type QueryFilterGroup } from '@/lib/queryBuilder';
@@ -110,7 +114,7 @@ it('shows loading and resolves the owner menu without exposing an ID input', asy
   expect(document.querySelector('input[aria-label="Owner value"]')).toBeNull();
   await render();
   await click(option('m1'));
-  expect(filters()?.rules).toEqual([{ field: 'owner_member_id', operator: 'is', value: 'm1' }]);
+  expect(filters()?.rules).toEqual([{ field: 'owner_member_id', operator: 'is_any_of', values: ['m1'] }]);
 });
 
 it('adds and edits custom choices without losing an unloaded saved condition', async () => {
@@ -130,4 +134,136 @@ it('adds and edits custom choices without losing an unloaded saved condition', a
   expect(filters()?.rules).toEqual([
     saved, { field: 'custom_properties.regions', operator: 'is_any_of', values: ['na', 'eu'] },
   ]);
+});
+
+const members = ['Alex Quinn', 'Bea Fox', 'Casey Yu', 'Dev Park'].map((display_name, i) => ({
+  id: 'm' + i, display_name, role: 'member', status: 'active' as const, email: 'member' + i + '@example.test',
+}));
+const companyFields = buildCompanyFilterDefinitions({
+  industries: [{ value: 'Design', count: 2 }],
+  custom_properties: [], scanned_companies: 2, truncated: false,
+}, members);
+const industry = { field: 'industry', operator: 'is_any_of' as const, values: ['Design'] };
+const owners = { field: 'owner_member_id', operator: 'is_any_of' as const, values: ['m3', 'm1'] };
+
+function CompanyFilters({ onApply }: { onApply: (value?: QueryFilterGroup) => void }) {
+  const [value, setValue] = useState<QueryFilterGroup | undefined>({ logic: 'and', rules: [owners, industry] });
+  return <CompaniesFilterBar definitions={companyFields} members={members} loadingOwners={false}
+    value={value} onChange={next => { setValue(next); onApply(next); }}
+    search="" onSearch={vi.fn()} groupBy="none" onGroupBy={vi.fn()}>{null}</CompaniesFilterBar>;
+}
+
+it('keeps Group by beside search as a single choice outside the applied conditions', async () => {
+  const changeGroup = vi.fn();
+  const onApply = vi.fn();
+  await act(async () => root.render(
+    <CompaniesFilterBar definitions={companyFields} members={members} loadingOwners={false}
+      search="" onSearch={vi.fn()} groupBy="none" onGroupBy={changeGroup} onChange={onApply}>{null}</CompaniesFilterBar>,
+  ));
+  const group = button('Group by: None');
+  expect(group.closest('header')?.querySelector('[placeholder="Search companies"]')).toBeTruthy();
+  await click(group);
+  expect(document.querySelector('[data-slot="selection-checkbox"]')).toBeNull();
+  await click(option('industry'));
+  expect(changeGroup).toHaveBeenCalledWith('industry');
+  expect(group.getAttribute('aria-expanded')).toBe('false');
+  expect(onApply).not.toHaveBeenCalled();
+});
+
+it('allows a removed owner to be deselected without displaying a raw ID or dropping active owners', async () => {
+  await render({ logic: 'and', rules: [{ ...owners, values: ['retired-user-id', 'm1'] }] });
+  await click(button('Edit Owner value'));
+  const retired = option('retired-user-id');
+  expect(retired.textContent).toBe('Unknown owner');
+  expect(retired.getAttribute('aria-checked')).toBe('true');
+  await click(retired);
+  expect(filters()?.rules).toEqual([{ ...owners, values: ['m1'] }]);
+  expect(option('retired-user-id')).toBeNull();
+});
+
+it('keeps checked members in place during edits, then brings them to the top on reopen', async () => {
+  const onApply = vi.fn();
+  await act(async () => root.render(<CompanyFilters onApply={onApply} />));
+  const owner = button('Edit Owner value');
+  expect(owner.textContent).toContain('2 people');
+  expect(owner.getAttribute('aria-description')).toBe('2 selected. Dev Park, Bea Fox');
+  await click(owner);
+  const order = () => Array.from(document.querySelectorAll('[cmdk-item]'), el => el.getAttribute('data-value'));
+  expect(order()).toEqual(['m3', 'm1', 'm0', 'm2']);
+  expect(option('m2').getAttribute('aria-checked')).toBe('false');
+  expect(document.querySelectorAll('[data-slot="selection-checkbox"]')).toHaveLength(4);
+  await click(option('m2'));
+  expect(order()).toEqual(['m3', 'm1', 'm0', 'm2']);
+  await click(option('m0'));
+  expect(owner.textContent).toContain('4 people');
+  expect(owner.querySelectorAll('[data-slot="avatar"]')).toHaveLength(3);
+  await click(action('Done'));
+  await click(owner);
+  expect(order()).toEqual(['m3', 'm1', 'm2', 'm0']);
+  await click(button('Clear Owner selections'));
+  expect(onApply).toHaveBeenLastCalledWith({ logic: 'and', rules: [industry] });
+  expect(document.querySelector('[data-slot="selection-footer"]')?.textContent).toContain('Select one or more');
+  await click(option('m1'));
+  expect(onApply).toHaveBeenLastCalledWith({ logic: 'and', rules: [{ ...owners, values: ['m1'] }, industry] });
+  await click(action('Done'));
+  expect(owner.textContent).toContain('Bea Fox');
+  await click(button('Filters'));
+  expect(option('owner_member_id')).toBeNull();
+  expect(option('industry')).toBeNull();
+});
+
+it('stages clearing company filters and preserves the applied choices on Cancel', async () => {
+  const onApply = vi.fn();
+  await act(async () => root.render(<CompanyFilters onApply={onApply} />));
+  const advanced = async () => { await click(button('Filters')); await click(action('Advanced filters')); };
+  await advanced();
+  expect(button('Owner value').textContent).toContain('2 people');
+  await click(button('Owner value'));
+  await click(option('m0'));
+  await click(action('Done'));
+  expect(button('Owner value').textContent).toContain('3 people');
+  expect(button('Edit Owner value').textContent).toContain('2 people');
+  await click(action('Clear all filters'));
+  await click(action('Cancel'));
+  expect(onApply).not.toHaveBeenCalled();
+  await advanced();
+  expect(button('Owner value').textContent).toContain('2 people');
+  await click(action('Clear all filters'));
+  expect(onApply).not.toHaveBeenCalled();
+  await click(action('Apply filters'));
+  expect(onApply).toHaveBeenCalledWith(undefined);
+  expect(button('Edit Owner value')).toBeNull();
+});
+
+it('renders the same stage colors, labels and counts in quick and advanced deal filters', async () => {
+  const pipeline: CRMPipeline = {
+    id: 'sales', workspace_id: 'workspace', name: 'Sales', is_default: true, position: 0,
+    default_commercial_motion: 'new_business', deal_count: 0, created_at: '', updated_at: '',
+    stages: ['New', 'Demo', 'Review'].map((name, position) => ({
+      id: name, name, pipeline_id: 'sales', position, probability: 20, stage_type: 'open',
+      color: '#887766', created_at: '', updated_at: '',
+    })),
+  };
+  function Deals() {
+    const [value, setValue] = useState<QueryFilterGroup>();
+    return <DealsFilterBar members={members} pipeline={pipeline} onPipelineChange={vi.fn()}
+      value={value} onChange={setValue} searchInput={null}>{null}</DealsFilterBar>;
+  }
+  await act(async () => root.render(<Deals />));
+  await click(button('Filters'));
+  await click(option('stage_id'));
+  await click(option('New'));
+  await click(option('Demo'));
+  const stage = button('Edit Stage value');
+  expect(stage.textContent).toBe('New, Demo');
+  expect(stage.querySelectorAll('[style*="background-color"]')).toHaveLength(2);
+  await click(option('Review'));
+  expect(stage.textContent).toContain('+2 more');
+  await click(action('Done'));
+  await click(button('Filters'));
+  await click(action('Advanced filters'));
+  expect(button('Stage value').getAttribute('aria-description')).toBe('3 selected. New, Demo, Review');
+  await click(button('Stage value'));
+  expect(option('Review').getAttribute('aria-checked')).toBe('true');
+  expect(option('Review').querySelector('[style*="background-color"]')).toBeTruthy();
 });

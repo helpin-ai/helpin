@@ -74,6 +74,7 @@ export function EpicFilterBar({
   const definitions = categories.map((category) => ({
     key: category.key,
     label: category.label,
+    people: category.key === 'owner',
     options: category.options.map((option) => ({
       value: option.value,
       label: option.label,
@@ -92,6 +93,7 @@ export function EpicFilterBar({
         {categories.map((category) => (
           <QuietFilterDropdown
             multiple
+            people={category.key === 'owner'}
             key={category.key}
             label={category.label}
             emptyLabel={category.emptyLabel}

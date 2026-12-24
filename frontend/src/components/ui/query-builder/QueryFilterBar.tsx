@@ -11,7 +11,7 @@ import {
   QuietDropdownContent, QuietDropdownRoot, QuietDropdownTrigger,
   type QuietDropdownProps,
 } from '@/components/design-system/quiet-dropdown';
-import { QuietEmptyState } from '@/components/design-system/quiet';
+import { QuietFilteredEmptyState } from '@/components/design-system/quiet';
 import { missingField, rangeReversed, usesChoices, valueLabel } from './queryFilterValues';
 import { QueryBuilderPopover } from './QueryBuilderPopover';
 import {
@@ -25,16 +25,14 @@ export function QueryFilterEmptyState({ entity, search, hasFilters, onClear }: {
   onClear: () => void;
 }) {
   const hasSearch = !!search?.trim();
-  const action = hasSearch ? (hasFilters ? 'Clear search and filters' : 'Clear search') : 'Clear filters';
-  return (
-    <QuietEmptyState className="border-0" title={'No matching ' + entity}
-      description={hasFilters ? 'Try another value or remove a filter.' : 'Try a different search.'}
-      action={<Button type="button" variant="outline" size="sm" onClick={onClear}>{action}</Button>} />
-  );
+  return <QuietFilteredEmptyState title={'No matching ' + entity}
+    description={hasFilters ? 'Try another value or remove a filter.' : 'Try a different search.'}
+    clearLabel={hasSearch ? (hasFilters ? 'Clear search and filters' : 'Clear search') : 'Clear filters'}
+    onClear={onClear} />;
 }
 
 type Part = 'field' | 'operator' | 'value';
-type Editor = { index: number; part: Part; draft?: QueryFilterRule };
+type Editor = { index: number; part: Part; draft?: QueryFilterRule; vacant?: boolean };
 type FilterBarProps = {
   fields: QueryMenuField[];
   value?: QueryFilterGroup;
@@ -46,6 +44,7 @@ type FilterBarProps = {
   /** Separate exact-match conditions on older links that also contain an OR group. */
   scope?: { field: string; value: string; setValue: (value?: string) => void }[];
   onClearAll?: () => void;
+  uniqueFields?: boolean;
 };
 
 function newRule(field: QueryMenuField): QueryFilterRule {
@@ -98,7 +97,7 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
 }) {
   const pill = useRef<HTMLDivElement>(null);
   const shown = valueLabel(field, rule);
-  const selected = field.options?.find(o => o.value === rule.value);
+  const valueClass = cn(segment, 'max-w-56 border-l border-border font-semibold', shown && 'text-quiet-text-primary');
   const contentProps: QuietDropdownProps['contentProps'] = {
     onInteractOutside: event => {
       if (pill.current?.contains(event.target as Node)) event.preventDefault();
@@ -115,18 +114,18 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
     onOpenChange: (next: boolean) => edit(part, next ? rule : undefined),
   });
   const trigger = (
-    <button type="button" className={cn(segment, 'max-w-56 border-l border-border font-semibold', shown && 'text-quiet-text-primary')}
+    <button type="button" className={valueClass}
       aria-label={'Edit ' + field.label + ' value'} aria-description={shown} title={shown || 'Choose value'}>
-      {selected?.leading}<span className="min-w-0 truncate">{shown || 'Choose value'}</span>{chevron}
+      <span className="min-w-0 truncate">{shown || 'Choose value'}</span>{chevron}
     </button>
   );
   const fieldLabel = <><span className="shrink-0 max-[400px]:hidden">{field.icon}</span><span className="truncate">{field.label}</span></>;
-  const caption = cn(segment, 'border-r border-border bg-muted/40 font-medium max-[400px]:max-w-[38vw]');
+  const caption = cn(segment, 'border-r border-border bg-muted/40 font-medium max-[400px]:max-w-[36vw] max-[400px]:shrink-0');
   return (
     <div ref={pill} className="inline-flex max-w-full items-stretch overflow-hidden rounded-[7px] border border-border bg-quiet-surface text-ui">
       {fixed ? <span className={caption}>{fieldLabel}</span> : (
         <FieldPicker {...bind('field')} contentProps={contentProps} fields={fields} field={field.field} arrows
-          trigger={<button type="button" className={caption} aria-label={'Change field ' + field.label}>{fieldLabel}</button>}
+          trigger={<button type="button" className={caption} title={field.label} aria-label={'Change field ' + field.label}>{fieldLabel}</button>}
           onSelect={key => {
             const next = fields.find(f => f.field === key);
             if (next && key !== field.field) edit('value', newRule(next));
@@ -149,8 +148,8 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
           }} />
       )}
       {operatorUsesValue(rule.operator) && (usesChoices(field, rule) ? (
-        <ChoicePicker {...bind('value')} contentProps={contentProps} inline field={field} rule={rule} trigger={trigger}
-          onChange={next => next.values?.length === 0 ? remove() : commit(next)} />
+        <ChoicePicker {...bind('value')} contentProps={contentProps} inline field={field} rule={rule}
+          className={valueClass} arrow={chevron} onChange={commit} />
       ) : (
         <QuietDropdownRoot open={editing === 'value'} onOpenChange={bind('value').onOpenChange}>
           <QuietDropdownTrigger asChild>{trigger}</QuietDropdownTrigger>
@@ -161,6 +160,7 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
           </QuietDropdownContent>
         </QuietDropdownRoot>
       ))}
+      {field.note && <span className="hidden items-center pr-2 text-xs text-quiet-text-tertiary sm:inline-flex">{field.note}</span>}
       <button type="button" aria-label={'Remove ' + field.label + ' filter'} className={cn(segment, 'w-7 shrink-0 border-l border-border px-0 text-quiet-text-tertiary')} onClick={remove}>
         <Cancel01Icon className="size-3.5" />
       </button>
@@ -169,7 +169,7 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
 }
 
 export function QueryFilterBar({
-  fields, value, onChange, label, prefix, search, children, scope = [], onClearAll,
+  fields, value, onChange, label, prefix, search, children, scope = [], onClearAll, uniqueFields,
 }: FilterBarProps) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -177,7 +177,8 @@ export function QueryFilterBar({
   const count = rules.length + scope.length;
   const logic = value?.logic ?? 'and';
   const display = [...rules];
-  if (editor?.draft && editor.index >= 0) display[editor.index] = editor.draft;
+  // A cleared multi-select stays editable without displacing the next applied rule.
+  if (editor?.draft && editor.index >= 0) display.splice(editor.index, editor.vacant ? 0 : 1, editor.draft);
   const fieldMap = new Map(fields.map(field => [field.field, field]));
   const rows = display.map((rule, index) => ({ rule, index }));
   if (logic === 'and') {
@@ -206,35 +207,39 @@ export function QueryFilterBar({
           triggerClassName="h-8 gap-1.5 rounded-md px-2 text-sm text-quiet-text-primary"
           emptyDescription="Add a condition to start filtering."
           quick={{
-            triggerRef: trigger, count, onClearAll,
+            triggerRef: trigger, count, onClearAll, uniqueFields,
             onAdd: field => setEditor({ index: rules.length, part: 'value', draft: newRule(field) }),
           }} />
       </div>
       {children}
     </header>
     {allRows.length > 0 && (
-      <section aria-label="Applied filters" className="ui-divider-bottom-fade flex max-h-[34dvh] shrink-0 flex-wrap items-center gap-[7px] overflow-y-auto px-3 py-[7px]">
+      <section data-filter-row aria-label="Applied filters" className="ui-divider-bottom-fade flex max-h-[34dvh] shrink-0 flex-wrap items-center gap-[7px] overflow-y-auto px-3 py-[7px]">
         {allRows.map(({ rule, index }) => {
           const fixed = scope[-index - 1];
           const field = fieldMap.get(rule.field) ?? missingField(rule);
+          const target = editor?.vacant && index > editor.index ? index - 1 : index;
+          const vacant = editor?.index === index && editor.vacant;
+          const available = uniqueFields ? fields.filter(f => !display.some((r, i) => i !== index && r.field === f.field)) : fields;
           return <div key={index} className="contents">
             {logic === 'or' && index > 0 && <span className="text-xs text-quiet-text-secondary">or</span>}
-            <FilterPill field={field} fields={fields} rule={rule} fixed={!!fixed}
+            <FilterPill field={field} fields={available} rule={rule} fixed={!!fixed}
               restoreFocus={() => trigger.current?.focus()}
               editing={editor?.index === index ? editor.part : undefined}
-              edit={(part, draft) => setEditor(prev => draft ? { index, part, draft } :
+              edit={(part, draft) => setEditor(prev => draft ? { index: target, part, draft, vacant } :
                 prev?.index === index && prev.part === part ? null : prev)}
               commit={next => {
-                setEditor(null);
+                const editingList = editor?.index === index && editor.part === 'value' && operatorUsesValueList(next.operator);
+                setEditor(editingList ? { index, part: 'value', draft: next, vacant: !next.values?.length } : null);
                 if (fixed) return fixed.setValue(next.value);
                 const updated = [...rules];
-                updated[index] = next;
+                updated.splice(target, vacant ? 0 : 1, next);
                 onChange(normalizeQueryFilterGroup({ logic, rules: updated }));
               }}
               remove={() => {
                 setEditor(null);
                 if (fixed) fixed.setValue();
-                else if (index < rules.length) onChange(normalizeQueryFilterGroup({ logic, rules: rules.filter((_, i) => i !== index) }));
+                else if (!vacant && target < rules.length) onChange(normalizeQueryFilterGroup({ logic, rules: rules.filter((_, i) => i !== target) }));
                 trigger.current?.focus();
               }} />
           </div>;

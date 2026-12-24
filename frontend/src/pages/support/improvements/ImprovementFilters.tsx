@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { QuietSearchInput } from '@/components/design-system/quiet'
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown'
+import { FilterSelectionFooter } from '@/components/design-system/filter-selection'
 import { PMFilterBar } from '@/components/pm/PMFilterControls'
 import { isShortcutBlockedTarget } from '@/lib/keyboardShortcuts'
 import {
@@ -201,6 +202,7 @@ export function ImprovementFilters({
     definitions.filter((d) => values[d.key].length).map((d) => d.key),
   )
   const [query, setQuery] = useState(search.q ?? '')
+  const [openFilter, setOpenFilter] = useState<Key | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const sort = search.sort ?? 'priority'
   const orders: Record<string, string> = {
@@ -275,7 +277,18 @@ export function ImprovementFilters({
             key={key}
             label={label}
             multiple
+            selectedFirst
             selected={values[key]}
+            open={openFilter === key}
+            onOpenChange={open => setOpenFilter(open ? key : null)}
+            footer={
+              <FilterSelectionFooter
+                label={label}
+                count={values[key].length}
+                onClear={() => onChange({ [key]: undefined, q: query || undefined })}
+                onDone={() => setOpenFilter(null)}
+              />
+            }
             options={options.map(({ value, label, icon }) => ({
               value,
               label,

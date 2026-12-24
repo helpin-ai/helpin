@@ -1,6 +1,6 @@
 import { useDeferredValue } from 'react';
 import { Link } from '@tanstack/react-router';
-import { QuietFilterDropdown, QuietEmptyState, QuietPageHeader, QuietPageViewport, QuietSearchInput, QuietTextAction } from '@/components/design-system/quiet';
+import { QuietFilterDropdown, QuietEmptyState, QuietFilteredEmptyState, QuietPageHeader, QuietPageViewport, QuietSearchInput, QuietTextAction } from '@/components/design-system/quiet';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PMFilterBar } from '@/components/pm/PMFilterControls';
@@ -54,6 +54,7 @@ function SignalsList({ ws, slug, canEdit, search, onChange }: Props & { ws: stri
   const filtered = !!query || scope !== 'all' || state !== 'all' || category !== 'all';
   const filterValues = { scope: scope === 'all' ? [] : [scope], state: state === 'all' ? [] : [state], category: category === 'all' ? [] : [category] };
   const visibleKeys = new Set(inboxFilterDefinitions.filter(({ key }) => filterValues[key].length > 0).map(({ key }) => key));
+  const noMatches = filtered && list.isSuccess && !list.data.data.length;
   return <div className="flex h-full min-h-0 flex-col overflow-hidden">
     <QuietPageHeader variant="shell" title="Signals" description="Know what needs attention. Agree the next step." actions={<div className="flex flex-wrap items-center gap-4 text-sm">
       <Link to="/w/$slug/crm/insights" params={{ slug }} search={{ view: 'evidence' }} className="text-quiet-text-secondary hover:text-quiet-text-primary">Evidence</Link>
@@ -83,7 +84,8 @@ function SignalsList({ ws, slug, canEdit, search, onChange }: Props & { ws: stri
         onToggle={(key, value) => change({ [key]: filterValues[key].includes(value) ? 'all' : value })}
         onRemove={(key) => change({ [key]: 'all' })} onClearAll={() => clear('needs_attention')} />
     </div>
-    <QuietPageViewport className="min-h-0 flex-1">
+    <QuietPageViewport className={noMatches ? 'min-h-0 flex-1 py-0 md:py-0' : 'min-h-0 flex-1'}
+      contentClassName={noMatches ? 'flex h-full flex-col' : undefined}>
     {list.isPending ? <PlaybookLoading /> : list.isError ? <PlaybookError error={list.error} retry={() => void list.refetch()} /> : <>
       {category === 'all' && list.data.uncategorized_count > 0 && <p className="py-3 text-xs text-quiet-text-tertiary">{list.data.uncategorized_count} {list.data.uncategorized_count === 1 ? 'signal needs' : 'signals need'} customer context before a category can be determined. Included in All.</p>}
       {list.data.data.length ? <Table aria-label="Signals" aria-busy={list.isFetching || (search.q?.trim() || '') !== query}>
@@ -95,7 +97,11 @@ function SignalsList({ ws, slug, canEdit, search, onChange }: Props & { ws: stri
           <TableCell className="min-w-32 max-w-44 whitespace-normal">{item.owner_name || 'Unassigned'}{item.owner_member_id && !item.owner_available && <span className="block text-xs text-quiet-accent">Unavailable</span>}</TableCell>
           <TableCell className="text-sm tabular-nums text-quiet-text-secondary"><Tooltip><TooltipTrigger asChild><span tabIndex={0}>{{ high: 'High', medium: 'Medium', low: 'Low', unscored: 'Not scored' }[item.priority_band]}</span></TooltipTrigger><TooltipContent>{item.priority === null ? 'This recommendation has no signal priority score yet.' : 'Signal priority score: ' + item.priority.toLocaleString(undefined, { maximumFractionDigits: 1 })}</TooltipContent></Tooltip></TableCell>
         </TableRow>)}</TableBody>
-      </Table> : <QuietEmptyState title={filtered ? 'No signals match this view' : 'No signals yet'} description={filtered ? 'Try another category, assignment, or status.' : 'Customer activity and recommendations will appear here when there is something to follow up on.'} action={filtered ? <QuietTextAction onClick={() => clear('all')}>Show all signals</QuietTextAction> : <Link className="text-sm text-quiet-accent hover:underline" to="/w/$slug/crm/insights" params={{ slug }} search={{ view: 'evidence' }}>Explore customer evidence</Link>} />}
+      </Table> : filtered ? (
+        <QuietFilteredEmptyState title="No signals match this view" description="Try another category, assignment, or status."
+          onClear={() => clear('all')} clearLabel="Show all signals" />
+      ) : <QuietEmptyState title="No signals yet" description="Customer activity and recommendations will appear here when there is something to follow up on."
+        action={<Link className="text-sm text-quiet-accent hover:underline" to="/w/$slug/crm/insights" params={{ slug }} search={{ view: 'evidence' }}>Explore customer evidence</Link>} />}
       <PlaybookPagination page={filters.page || 1} total={list.data.total} pageSize={list.data.page_size} onChange={(page) => onChange({ ...search, page })} busy={list.isFetching} />
     </>}
     </QuietPageViewport>

@@ -188,6 +188,39 @@ describe('SupportSearchToolbar', () => {
     container.remove()
   })
 
+  it('keeps checked draft choices until Apply and restores the route on navigation', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    routerMocks.search = { q: 'returns' }
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    const render = async () => act(async () => root.render(<SupportSearchPage embedded />))
+    const assignee = () => container.querySelector<HTMLButtonElement>('[aria-label^="Assignee:"]')!
+    const click = async (target: HTMLElement) => act(async () => target.click())
+    const button = (label: string) => Array.from(document.querySelectorAll('button')).find(b => b.textContent === label)!
+    try {
+      await render()
+      await click(assignee())
+      await click(document.querySelector<HTMLElement>('[cmdk-item][data-value="u-ana"]')!)
+      await click(document.querySelector<HTMLElement>('[cmdk-item][data-value="unassigned"]')!)
+      await click(button('Done'))
+      await render()
+      expect(assignee().getAttribute('aria-description')).toBe('2 selected. Ana Ruiz, Unassigned')
+      expect(assignee().textContent).not.toContain('2 people')
+      expect(routerMocks.navigate).not.toHaveBeenCalled()
+      await click(button('Apply'))
+      expect(routerMocks.navigate).toHaveBeenCalledWith(expect.objectContaining({
+        search: expect.objectContaining({ assigned_to: 'u-ana,unassigned' }),
+      }))
+      routerMocks.search = { q: 'returns', assigned_to: 'u-ana' }
+      await render()
+      expect(assignee().getAttribute('aria-label')).toBe('Assignee: Ana Ruiz')
+    } finally {
+      act(() => root.unmount())
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('does not show the introductory search section before a search is started', () => {
     const container = document.createElement('div')
     document.body.appendChild(container)

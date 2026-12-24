@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 
+import { FilterSelection, FilterSelectionFooter, SelectionDetails } from './filter-selection';
+import { selectedChoices, selectionDescription } from './filterChoices';
 import { QuietDropdown } from './quiet-dropdown';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './quiet-dropdown-select';
 import { ArrowDown01Icon, Cancel01Icon } from '@/lib/icons';
@@ -72,10 +74,11 @@ interface QuietFilterDropdownBaseProps {
   bordered?: boolean;
   /** Name selected items in a form where the field already has a visible label. */
   showSelectedNames?: boolean;
+  people?: boolean;
 }
 
 export type QuietFilterDropdownProps = QuietFilterDropdownBaseProps & (
-  | { multiple?: false; value: string; onChange: (value: string) => void }
+  | { multiple?: false; value: string; onChange: (value: string) => void; onClear?: () => void }
   | { multiple: true; selected: string[]; onChange: (values: string[]) => void }
 );
 
@@ -90,12 +93,14 @@ export function QuietFilterDropdown(props: QuietFilterDropdownProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const selected = props.multiple ? props.selected : [props.value];
+  const items = selectedChoices(options, selected, props.people ? 'Unknown member' : undefined);
+  const clear = props.multiple ? (selected.length ? () => props.onChange([]) : undefined) : props.onClear;
   const summary = selected.length === 0
     ? emptyLabel
     : selected.length === 1
-      ? (options.find((option) => option.value === selected[0])?.label ?? selected[0]) || emptyLabel
+      ? items[0].label || emptyLabel
       : props.showSelectedNames
-        ? selected.map(value => options.find(option => option.value === value)?.label ?? value).join(', ')
+        ? items.map(item => item.label).join(', ')
         : `${selected.length} selected`;
 
   const select = (value: string) => {
@@ -113,8 +118,10 @@ export function QuietFilterDropdown(props: QuietFilterDropdownProps) {
       <div className="flex min-w-0 items-center">
         <QuietDropdown label={label} open={open} onOpenChange={setOpen} disabled={disabled}
           selected={selected} options={options.map(option => ({ ...option, className: option.labelClassName }))}
-          multiple={props.multiple} onSelect={select} searchMode={searchable ? 'auto' : 'off'}
-          searchPlaceholder={`Search ${label.toLowerCase()}…`} contentClassName={popoverClassName} footer={props.footer}
+          triggerWrapper={props.multiple ? button => <SelectionDetails open={open} items={items}>{button}</SelectionDetails> : undefined}
+          selectedFirst multiple={props.multiple} onSelect={select} searchMode={searchable ? 'auto' : 'off'}
+          searchPlaceholder={`Search ${label.toLowerCase()}…`} contentClassName={popoverClassName} footer={props.footer ?? (props.multiple &&
+            <FilterSelectionFooter label={label} count={selected.length} onClear={() => props.onChange([])} onDone={() => setOpen(false)} />)}
           trigger={(
             <button
               ref={triggerRef}
@@ -122,22 +129,26 @@ export function QuietFilterDropdown(props: QuietFilterDropdownProps) {
               type="button"
               disabled={disabled}
               aria-label={`${label}: ${summary}`}
+              aria-description={selected.length > 1 ? selectionDescription(items) : undefined}
               className={cn(quietSelectTriggerClassName, 'inline-flex h-7 items-center justify-between gap-1.5 px-2 text-xs', bordered && 'border border-quiet-divider-strong')}
             >
               {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
-              {selected.length === 1 && options.find(option => option.value === selected[0])?.leading}
+              {selected.length === 1 && items[0].leading}
               {showLabel === 'inline' && <span className="shrink-0 text-quiet-text-tertiary">{label}:</span>}
-              <span className="truncate">{props.multiple && selected.length > 1 && !showLabel && !props.showSelectedNames ? `${label}: ` : ''}{summary}</span>
+              {props.multiple && items.length > 1 ? <>
+                {!showLabel && !props.showSelectedNames && <span className="shrink-0">{label}: </span>}
+                <FilterSelection items={items} people={props.people && items.every(item => !!item.leading)} />
+              </> : <span className="truncate">{summary}</span>}
               <ArrowDown01Icon aria-hidden="true" className="size-3.5 shrink-0 text-quiet-text-tertiary" />
             </button>
           )} />
-        {props.multiple && selected.length > 0 && (
+        {clear && (
           <button
             type="button"
             disabled={disabled}
             aria-label={`Clear ${label} filter`}
             className={cn(quietSelectTriggerClassName, 'inline-flex size-8 shrink-0 items-center justify-center')}
-            onClick={() => { props.onChange([]); triggerRef.current?.focus(); }}
+            onClick={() => { clear(); triggerRef.current?.focus(); }}
           >
             <Cancel01Icon aria-hidden="true" className="size-3.5" />
           </button>

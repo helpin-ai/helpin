@@ -43,6 +43,7 @@ interface QueryBuilderPopoverProps {
     triggerRef: Ref<HTMLButtonElement>;
     onClearAll?: () => void;
     count: number;
+    uniqueFields?: boolean;
   };
   value?: QueryFilterGroup;
   onApply: (group?: QueryFilterGroup) => void;
@@ -262,16 +263,18 @@ export function QueryBuilderPopover({
     [draftRules, fieldMap, logic, quick],
   );
 
+  const nextField = quick?.uniqueFields
+    ? fields.find(field => !draftRules.some(rule => rule.field === field.field))
+    : firstField;
   const addRule = () => {
-    const nextField = firstField;
     if (!nextField) return;
     setDraftRules((current) => [...current, createDraftRule(nextField)]);
   };
 
   const clearRules = () => {
     setDraftRules([]);
-    if (quick?.onClearAll) quick.onClearAll();
-    else onApply(undefined);
+    if (quick) return;
+    onApply(undefined);
     setOpen(false);
   };
 
@@ -298,7 +301,7 @@ export function QueryBuilderPopover({
           </Button>
         </PopoverTrigger>
         {quick && picking ? <AddFilterMenu
-          fields={fields}
+          fields={quick.uniqueFields ? fields.filter(field => !value?.rules.some(rule => rule.field === field.field)) : fields}
           onAdd={field => {
             transferringFocus.current = true;
             setOpen(false);
@@ -314,8 +317,12 @@ export function QueryBuilderPopover({
         /> : <PopoverContent
           align="start"
           collisionPadding={quick ? 10 : undefined}
+          onOpenAutoFocus={quick ? event => {
+            event.preventDefault();
+            (event.target as HTMLElement).focus({ preventScroll: true });
+          } : undefined}
           aria-label={quick ? 'Advanced filters' : undefined}
-          className={cn('w-[min(680px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] gap-0 p-0', quick && 'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain', !quick && presentation === 'quiet' && '[&_input]:rounded-none [&_input]:border-0 [&_input]:border-b [&_input]:border-quiet-field [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0 [&_input]:focus-visible:border-b-2 [&_[data-slot=select-trigger]]:rounded-none [&_[data-slot=select-trigger]]:border-0 [&_[data-slot=select-trigger]]:border-b [&_[data-slot=select-trigger]]:border-quiet-field [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none')}
+          className={cn('w-[min(680px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] gap-0 p-0', quick && 'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain outline-none', !quick && presentation === 'quiet' && '[&_input]:rounded-none [&_input]:border-0 [&_input]:border-b [&_input]:border-quiet-field [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0 [&_input]:focus-visible:border-b-2 [&_[data-slot=select-trigger]]:rounded-none [&_[data-slot=select-trigger]]:border-0 [&_[data-slot=select-trigger]]:border-b [&_[data-slot=select-trigger]]:border-quiet-field [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none')}
         >
           <div className="border-b border-border/70 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -329,7 +336,7 @@ export function QueryBuilderPopover({
                   </Badge>
                 )}
               </div>
-              {activeCount > 0 && (
+              {activeCount > 0 && (!quick || draftRules.length > 0) && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -356,7 +363,9 @@ export function QueryBuilderPopover({
                   index={index}
                   rule={rule}
                   field={fieldMap.get(rule.field)}
-                  fields={fields}
+                  fields={quick?.uniqueFields
+                    ? fields.filter(field => !draftRules.some(other => other.id !== rule.id && other.field === field.field))
+                    : fields}
                   canRemove={draftRules.length > 1}
                   logic={logic}
                   renderValue={renderValue}
@@ -411,7 +420,7 @@ export function QueryBuilderPopover({
             <div className={cn('flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3',
               quick && 'sticky -bottom-2.5 -mb-2 gap-1 bg-popover pb-2 [&_button]:h-7 [&_button]:px-2 [&_button]:text-ui',
             )}>
-              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={addRule} disabled={draftRules.length >= maxRules}>
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={addRule} disabled={!nextField || draftRules.length >= maxRules}>
                 <PlusSignIcon className="mr-1.5 h-3 w-3" />
                 Add filter
               </Button>
@@ -432,7 +441,8 @@ export function QueryBuilderPopover({
                   className="h-6 px-2 text-[11px]"
                   disabled={!hasDraftChanges || hasIncompleteRules}
                   onClick={() => {
-                    onApply(normalizeQueryFilterGroup({
+                    if (!draftRules.length && quick?.onClearAll) quick.onClearAll();
+                    else onApply(normalizeQueryFilterGroup({
                       logic,
                       rules: draftRules.map(stripDraftRule),
                     }));

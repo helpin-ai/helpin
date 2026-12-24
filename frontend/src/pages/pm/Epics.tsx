@@ -6,7 +6,7 @@ import {
   flexRender,
   getCoreRowModel,
   useReactTable,
-  type ColumnDef,
+  type TableOptions,
   type ColumnSizingState,
   type OnChangeFn,
   type Row,
@@ -50,7 +50,7 @@ import { QuietDropdownOptions, QuietDropdownEmpty, QuietDropdownGroup, QuietDrop
 import { QuietDropdownRoot as Popover, QuietDropdownContent as PopoverContent, QuietDropdownTrigger as PopoverTrigger } from '@/components/design-system/quiet-dropdown';
 import { pmEpicService } from '@/lib/services/pmEpicService';
 import { pmObjectiveService } from '@/lib/services/pmObjectiveService';
-import { QuietPageHeader, QuietPrimaryAction } from '@/components/design-system/quiet';
+import { QuietFilteredEmptyState, QuietPageHeader, QuietPrimaryAction } from '@/components/design-system/quiet';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useAccessibleTeams } from '@/hooks/useAccessibleTeams';
 import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
@@ -559,7 +559,7 @@ interface EpicVirtualTableProps {
   groups: EpicGroup[];
   groupBy: EpicGroupBy;
   collapsedGroupKeys: Set<string>;
-  columns: ColumnDef<EpicWithStats, any>[];
+  columns: TableOptions<EpicWithStats>['columns'];
   columnVisibility: VisibilityState;
   onRowClick: (entry: EpicWithStats) => void;
   sorting: SortingState;
@@ -582,11 +582,13 @@ function EpicVirtualTable({
   columnSizing,
   onColumnSizingChange,
   onToggleGroup }: EpicVirtualTableProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const parentRef = useRef<HTMLDivElement>(null);
   const tableSurfaceRef = useTableSurface(parentRef);
   const nameDefSize = columns.find((col) => col.id === 'name')?.size ?? 280;
   const columnSizingVersion = useMemo(() => `${nameDefSize}:${JSON.stringify(columnSizing)}`, [nameDefSize, columnSizing]);
   const columnVisibilityVersion = useMemo(() => JSON.stringify(columnVisibility), [columnVisibility]);
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data,
     columns,
@@ -603,13 +605,8 @@ function EpicVirtualTable({
     getCoreRowModel: getCoreRowModel(),
   });
 
-  const rowByEpicId = useMemo(() => {
-    const map = new Map<string, Row<EpicWithStats>>();
-    for (const row of table.getRowModel().rows) {
-      map.set(row.original.epic.id, row);
-    }
-    return map;
-  }, [table, data, columnVisibility, columnSizingVersion]);
+  const rows = table.getRowModel().rows;
+  const rowByEpicId = useMemo(() => new Map(rows.map(row => [row.original.epic.id, row])), [rows]);
 
   const items = useMemo<EpicVirtualItem[]>(() => {
     if (groupBy === 'none') {
@@ -1077,14 +1074,26 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
 
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [groupBy, setGroupBy] = useState<EpicGroupBy>('state');
-  const [filters, setFilters] = useState<EpicFilterState>({});
+  const workspaceId = workspace?.id;
+  const storageKey = workspaceId ? `pm_epics_view_${workspaceId}_${teamId ?? 'all'}` : null;
+  const [initialView] = useState(() => loadEpicViewState(storageKey));
+  const [loadedKey, setLoadedKey] = useState(storageKey);
+  const [groupBy, setGroupBy] = useState(initialView.groupBy);
+  const [filters, setFilters] = useState(initialView.filters);
+  const [visibleColumns, setVisibleColumns] = useState(initialView.visibleColumns ?? DEFAULT_VISIBLE);
+  // Restore the new scope before its first query or persistence effect can use the previous filters.
+  if (loadedKey !== storageKey) {
+    const next = loadEpicViewState(storageKey);
+    setLoadedKey(storageKey);
+    setGroupBy(next.groupBy);
+    setFilters(next.filters);
+    setVisibleColumns(next.visibleColumns ?? DEFAULT_VISIBLE);
+  }
   const [tableSorting, setTableSorting] = useState<SortingState>([]);
   const [tableColumnSizing, setTableColumnSizing] = useState<ColumnSizingState>({});
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(new Set());
   const deferredSearch = useDeferredValue(search);
 
-  const workspaceId = workspace?.id;
   const slug = workspace?.slug;
   const showArchived = filters.state?.includes(ARCHIVED_STATE_VALUE) ?? false;
   const epicFilters = useMemo(() => ({ archived: showArchived, team_id: teamId }), [showArchived, teamId]);
@@ -1125,9 +1134,6 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
   const { canEdit } = usePermissions(access);
   const { teams, findTeamName } = useAccessibleTeams(workspaceId ?? '');
   const isSingleTeam = teams.length <= 1;
-  const storageKey = useMemo(() => (workspaceId ? `pm_epics_view_${workspaceId}_${teamId ?? 'all'}` : null), [workspaceId, teamId]);
-
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(DEFAULT_VISIBLE);
   const { members: assignableMembers } = useAssignableWorkspaceMembers(workspaceId);
   const { data: epicStates = EMPTY_EPIC_STATES } = useEpicStates(workspaceId ?? '');
   const ownerNameMap = useMemo(() => buildAssignableMemberNameMap(assignableMembers), [assignableMembers]);
@@ -1513,7 +1519,7 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
         cell: (info) => <span className="text-table text-muted-foreground">{format(parseISO(info.row.original.epic.updated_at), 'MMM d')}</span>,
       }),
     ],
-    [allLabels, allObjectives, assignableMembers, canEdit, columnHelper, epicStateMap, epicStates, findTeamName, nameColumnSize, ownerNameMap, setAllLabels, teamMap, teams, updateEpicField, updateEpicObjectives, workspaceId],
+    [allLabels, allObjectives, assignableMembers, canEdit, epicStateMap, epicStates, findTeamName, nameColumnSize, ownerNameMap, setAllLabels, teamMap, teams, updateEpicField, updateEpicObjectives, workspaceId],
   );
 
   const columnVisibility = useMemo<VisibilityState>(() => {
@@ -1537,24 +1543,8 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
     };
   }, [visibleColumns, isSingleTeam]);
 
-  const hasLoadedViewStateRef = useRef(false);
-
   useEffect(() => {
-    hasLoadedViewStateRef.current = false;
-    const next = loadEpicViewState(storageKey);
-    setGroupBy(next.groupBy);
-    setFilters(next.filters);
-    if (next.visibleColumns) setVisibleColumns(next.visibleColumns);
-    hasLoadedViewStateRef.current = true;
-  }, [storageKey]);
-
-  useEffect(() => {
-    if (!hasLoadedViewStateRef.current) return;
-    if (!storageKey) return;
-    // visibleColumns is persisted synchronously inside its onChange handler so
-    // we don't read it here; instead preserve whatever is currently in storage.
-    const current = loadEpicViewState(storageKey);
-    saveEpicViewState(storageKey, groupBy, filters, current.visibleColumns ?? visibleColumns);
+    saveEpicViewState(storageKey, groupBy, filters, visibleColumns);
   }, [filters, groupBy, storageKey, visibleColumns]);
 
   // Refresh when epic is created via global modal
@@ -1603,13 +1593,11 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
   const sortedEpics = useMemo(() => sortEntriesForTable(filteredEpics, tableSorting, epicStates, ownerNameMap, teamMap), [epicStates, filteredEpics, ownerNameMap, tableSorting, teamMap]);
 
   const groupedEpics = useMemo(() => buildEpicGroups(sortedEpics, groupBy, filters, epicStates, ownerNameMap, objectiveNameMap, tableSorting.length > 0), [epicStates, filters, groupBy, objectiveNameMap, ownerNameMap, sortedEpics, tableSorting.length]);
-  useEffect(() => {
-    setCollapsedGroupKeys((current) => {
-      const validKeys = new Set(groupedEpics.map((group) => group.key));
-      const remaining = [...current].filter((key) => validKeys.has(key));
-      return remaining.length === current.size ? current : new Set(remaining);
-    });
-  }, [groupedEpics]);
+  if (collapsedGroupKeys.size) {
+    const validKeys = new Set(groupedEpics.map(group => group.key));
+    const remaining = [...collapsedGroupKeys].filter(key => validKeys.has(key));
+    if (remaining.length !== collapsedGroupKeys.size) setCollapsedGroupKeys(new Set(remaining));
+  }
 
   const teamLabel = teamId ? findTeamName(teamId) : null;
   const showControls = epics.length > 0;
@@ -1672,7 +1660,8 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
               const preservedArchived = filterKey === 'state' && previous.includes(ARCHIVED_STATE_VALUE) ? [ARCHIVED_STATE_VALUE] : [];
               const merged = [...next, ...preservedArchived];
               if (merged.length === 0) {
-                const { [filterKey]: _omit, ...rest } = current;
+                const rest = { ...current };
+                delete rest[filterKey];
                 return rest;
               }
               return { ...current, [filterKey]: merged };
@@ -1686,7 +1675,8 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
               const without = previous.filter((value) => value !== ARCHIVED_STATE_VALUE);
               const updated = next ? [...without, ARCHIVED_STATE_VALUE] : without;
               if (updated.length === 0) {
-                const { state: _omit, ...rest } = current;
+                const rest = { ...current };
+                delete rest.state;
                 return rest;
               }
               return { ...current, state: updated };
@@ -1702,17 +1692,11 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
           onGroupByChange={(value) => setGroupBy(value as EpicGroupBy)}
           displayProperties={ALL_PROPERTIES}
           visibleProperties={visibleColumns}
-          onVisiblePropertiesChange={(next) => {
-            setVisibleColumns(next);
-            if (storageKey) {
-              const current = loadEpicViewState(storageKey);
-              saveEpicViewState(storageKey, current.groupBy ?? groupBy, current.filters ?? filters, next);
-            }
-          }}
+          onVisiblePropertiesChange={setVisibleColumns}
         />
       ) : null}
 
-      {loading ? null : epics.length === 0 ? (
+      {loading || (epicsQuery.isError && !epicsQuery.data) ? null : epics.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 px-4">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-violet-500/10 mb-5">
             <Layers01Icon className="h-7 w-7 text-violet-500" />
@@ -1746,10 +1730,9 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
           </div>
         </div>
       ) : sortedEpics.length === 0 ? (
-        <div className="rounded-lg border border-border/60 bg-muted/20 px-4 py-10 text-center">
-          <p className="text-sm font-medium">No epics match the current search and filters.</p>
-          <p className="mt-1 text-sm text-muted-foreground">Adjust the active filters or clear them to see more epics.</p>
-        </div>
+        <QuietFilteredEmptyState title="No matching epics" description="Try another search or remove a filter."
+          clearLabel={search.trim() ? (Object.keys(filters).length ? 'Clear search and filters' : 'Clear search') : 'Clear filters'}
+          onClear={handleClearFilters} />
       ) : (
         <EpicVirtualTable data={sortedEpics} groups={groupedEpics} groupBy={groupBy} collapsedGroupKeys={collapsedGroupKeys} columns={columns} columnVisibility={columnVisibility} onRowClick={openEpic} sorting={tableSorting} onSortingChange={setTableSorting} columnSizing={tableColumnSizing} onColumnSizingChange={setTableColumnSizing} onToggleGroup={handleToggleGroup} />
       )}

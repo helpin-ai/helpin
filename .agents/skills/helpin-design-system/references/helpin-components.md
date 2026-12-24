@@ -35,7 +35,8 @@ Import from `@/components/design-system/quiet`.
 | Stacked scan row | `QuietListRow` |
 | Inline facts/provenance | `QuietMetaLine` |
 | Dot plus status word | `QuietStatusText` |
-| Working empty state | `QuietEmptyState` |
+| Setup, inline empty state, or blocker | `QuietEmptyState` |
+| Filtered full-page list with no matches | `QuietFilteredEmptyState` |
 | Conversation authoring shell | `QuietConversationComposer`, `QuietComposerEditorSurface` |
 | Conversation formatting/actions | `QuietComposerToolbar`, `QuietComposerAITools`, `QuietComposerFormatButton` |
 
@@ -98,7 +99,14 @@ For collection pages such as Tasks, Epics, and Objectives, use a full-height fle
 
 Use `PMFilterBar` and `PMFilterPill` from `@/components/pm/PMFilterControls` for the established Tasks/Epics presentation. Despite the module path, these components accept generic filter definitions and values. Reuse their presentation when adding comparable filters elsewhere; retain any existing query-builder operators and domain semantics.
 
-For Contacts and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. Keep search and Filters together on narrow screens. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+For Contacts, Companies, and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. Keep search and Filters together on narrow screens. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+
+Use [FilterSelection, SelectionDetails, and FilterSelectionFooter](../../../../frontend/src/components/design-system/filter-selection.tsx) for multi-select filters in toolbars, applied filters, and Advanced filters.
+
+- Show a checkbox on every option, including unchecked options. Keep the menu open as choices change. Show “Select one or more” until the first selection, then the total, **Clear**, and **Done**. Clear affects only this field. Done closes the menu. In Advanced filters, **Apply filters** commits the draft.
+- Put selected choices first on open. Keep the order stable while the user checks or unchecks options. Keep single-choice menus on a single checkmark and close them after selection.
+- Show a single person’s avatar and name. For multiple people, stack up to three avatars and show the total, such as “4 people”. Treat a mix of people and special options such as Unassigned as ordinary values.
+- Keep both labels and their indicators when two ordinary values fit. Otherwise show the first label and “+N more”. Fall back to “N selected” when space is tight. Show the selected names on hover and keyboard focus, with up to six entries and an overflow count. Make every selection available in the reopened menu.
 
 Use the same field icons, owner avatars, and status or stage colors in both menus and their selected values. Supply these through the field definitions, as in `frontend/src/components/crm/crmFilterFields.tsx`. Place submenu arrows in the `QuietDropdownOption.indicator` slot so they align with selection checkmarks.
 

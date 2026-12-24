@@ -1,8 +1,8 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { PlusSignIcon } from '@/lib/icons';
-import { QuietPageHeader, QuietPrimaryAction, QuietSearchInput } from '@/components/design-system/quiet';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { QuietPageHeader, QuietPrimaryAction } from '@/components/design-system/quiet';
+import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useInfiniteCompanies } from '@/hooks/useInfiniteCompanies';
 import { useAssignableWorkspaceMembers } from '@/hooks/useAssignableWorkspaceMembers';
@@ -16,35 +16,12 @@ import { CompanySLATierBulkBar } from '@/components/crm/CompanySLATierBulkBar';
 import { usePermissions, useWorkspaceAccess } from '@/hooks/queries';
 import { useSLATiers } from '@/hooks/queries/useSupportSLATiers';
 import { useCustomFields } from '@/hooks/queries/useCustomFields';
-import { isConditionFilter } from '@/lib/pmFilterConditions';
-import { CRMDataEmptyState, CRMNoResultsState } from '@/components/crm/CRMDataEmptyState';
-import { CompaniesAppliedFilters, CompaniesFilterTrigger } from '@/components/crm/CompaniesFilterBar';
+import { CRMDataEmptyState, CRMListError } from '@/components/crm/CRMDataEmptyState';
+import { CompaniesFilterBar } from '@/components/crm/CompaniesFilterBar';
 import { useCompanyFilterOptions } from '@/hooks/useCompanyFilterOptions';
 import { useTitle } from '@/hooks/useTitle';
-import {
-  buildCompanyFilterDefinitions,
-  EMPTY_COMPANY_FILTERS,
-  companyFilterGroupToState,
-  companyFiltersToGroup,
-  removeCompanyFilter,
-  toggleCompanyFilterValue,
-  type CompanyFilterConditions,
-  type CompanyFilterModes,
-  type CompanyFilterState,
-} from '@/lib/crmCompanyFilters';
-import {
-  isPMFilterConditionComplete,
-  optionModeUsesValues,
-  type PMFilterCondition,
-  type PMFilterOptionMode,
-} from '@/lib/pmFilterConditions';
-import { parseQueryFilterGroup, serializeQueryFilterGroup } from '@/lib/queryBuilder';
-
-const COMPANY_GROUP_BY_OPTIONS: { value: CompanyGroupByOption; label: string }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'industry', label: 'Industry' },
-  { value: 'owner', label: 'Owner' },
-];
+import { buildCompanyFilterDefinitions, readCompanyFilters } from '@/lib/crmCompanyFilters';
+import { serializeQueryFilterGroup, type QueryFilterGroup } from '@/lib/queryBuilder';
 
 export function CompaniesPage() {
   useTitle('Companies');
@@ -65,58 +42,23 @@ export function CompaniesPage() {
   // Applied filters live in the URL as a query-builder group, as on Deals and Contacts.
   const routeSearch = useSearch({ strict: false }) as { filters?: string };
   const { data: filterOptions } = useCompanyFilterOptions(wsId);
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(wsId);
+  const { members: assignableMembers, loading: loadingOwners } = useAssignableWorkspaceMembers(wsId);
   const { fields: fieldDefinitions } = useCustomFields(wsId, 'crm_company');
   const filterDefinitions = useMemo(
     () => buildCompanyFilterDefinitions(filterOptions, assignableMembers, fieldDefinitions),
     [filterOptions, assignableMembers, fieldDefinitions],
   );
-  const numberFilterKeys = useMemo(
-    () => new Set(filterDefinitions.filter(isConditionFilter).map((definition) => definition.key)),
-    [filterDefinitions],
-  );
-  const dateFilterKeys = useMemo(
-    () => new Set(filterDefinitions.filter((definition) => definition.kind === 'date').map((definition) => definition.key)),
-    [filterDefinitions],
-  );
-  const appliedFilters = useMemo(
-    () => companyFilterGroupToState(parseQueryFilterGroup(routeSearch.filters), numberFilterKeys),
-    [routeSearch.filters, numberFilterKeys],
-  );
-  const appliedFilterGroup = companyFiltersToGroup(appliedFilters, dateFilterKeys);
-  const serializedFilters = serializeQueryFilterGroup(appliedFilterGroup);
-  const appliedFilterCount = appliedFilterGroup?.rules.length ?? 0;
-  // Fields added from the trigger but still awaiting a value keep their pill
-  // visible; incomplete number conditions stay here until they can be applied.
-  const [pendingFilterKeys, setPendingFilterKeys] = useState<Set<string>>(() => new Set());
-  const [draftConditions, setDraftConditions] = useState<CompanyFilterConditions>({});
-  // Operators chosen for option filters that do not have values yet.
-  const [draftModes, setDraftModes] = useState<CompanyFilterModes>({});
-  const filterValues = appliedFilters.values;
-  const filterConditions = useMemo(
-    () => ({ ...appliedFilters.conditions, ...draftConditions }),
-    [appliedFilters.conditions, draftConditions],
-  );
-  const filterModes = useMemo(
-    () => ({ ...appliedFilters.modes, ...draftModes }),
-    [appliedFilters.modes, draftModes],
-  );
-  const setAppliedFilters = useCallback((next: CompanyFilterState) => {
+  const appliedFilters = readCompanyFilters(routeSearch.filters);
+  const serializedFilters = serializeQueryFilterGroup(appliedFilters);
+  const setAppliedFilters = useCallback((next?: QueryFilterGroup) => {
     void navigate({
       search: (previous: Record<string, unknown>) => ({
         ...previous,
-        filters: serializeQueryFilterGroup(companyFiltersToGroup(next, dateFilterKeys)),
+        filters: serializeQueryFilterGroup(next),
       }),
       replace: true,
     } as never);
-  }, [navigate, dateFilterKeys]);
-  const visibleFilterKeys = useMemo(() => {
-    const keys = new Set([...pendingFilterKeys, ...Object.keys(filterConditions), ...Object.keys(appliedFilters.modes)]);
-    for (const [key, selected] of Object.entries(filterValues)) {
-      if (selected.length > 0) keys.add(key);
-    }
-    return keys;
-  }, [filterValues, filterConditions, appliedFilters.modes, pendingFilterKeys]);
+  }, [navigate]);
   const hasActiveFilters = Boolean(serializedFilters);
 
   const customPropertyKeys = useMemo(
@@ -127,6 +69,7 @@ export function CompaniesPage() {
   const {
     data,
     isLoading,
+    isError,
     refetch,
     fetchNextPage,
     hasNextPage,
@@ -148,74 +91,10 @@ export function CompaniesPage() {
     [assignableMembers],
   );
 
-  const withoutKey = <T,>(record: Record<string, T>, key: string) => {
-    const next = { ...record };
-    delete next[key];
-    return next;
-  };
-  const addFilter = (key: string) => {
-    setPendingFilterKeys((current) => new Set(current).add(key));
-    const definition = filterDefinitions.find((entry) => entry.key === key);
-    if (definition && isConditionFilter(definition)) {
-      // Dates start at "before", numbers at "greater than".
-      setDraftConditions((current) => ({ ...current, [key]: { operator: definition.kind === 'date' ? 'lt' : 'gt' } }));
-    }
-  };
-  const toggleFilter = (key: string, value: string) => {
-    const mode = filterModes[key];
-    setDraftModes((current) => withoutKey(current, key));
-    setAppliedFilters({
-      ...appliedFilters,
-      values: toggleCompanyFilterValue(filterValues, key, value),
-      modes: mode ? { ...appliedFilters.modes, [key]: mode } : appliedFilters.modes,
-    });
-  };
-  const changeOptionMode = (key: string, mode: PMFilterOptionMode) => {
-    const hasValues = (filterValues[key] ?? []).length > 0;
-    if (!optionModeUsesValues(mode) || hasValues) {
-      setDraftModes((current) => withoutKey(current, key));
-      setAppliedFilters({ ...appliedFilters, modes: { ...appliedFilters.modes, [key]: mode } });
-      return;
-    }
-    // Waiting for values: keep the operator locally and stop applying the old one.
-    setDraftModes((current) => ({ ...current, [key]: mode }));
-    if (appliedFilters.modes[key]) {
-      setAppliedFilters({ ...appliedFilters, modes: withoutKey(appliedFilters.modes, key) });
-    }
-  };
-  const changeCondition = (key: string, condition: PMFilterCondition) => {
-    if (isPMFilterConditionComplete(condition)) {
-      setDraftConditions((current) => withoutKey(current, key));
-      setAppliedFilters({ ...appliedFilters, conditions: { ...appliedFilters.conditions, [key]: condition } });
-      return;
-    }
-    // Keep the pill while its number is missing, and stop applying the old condition.
-    setDraftConditions((current) => ({ ...current, [key]: condition }));
-    if (appliedFilters.conditions[key]) {
-      setAppliedFilters({ ...appliedFilters, conditions: withoutKey(appliedFilters.conditions, key) });
-    }
-  };
-  const removeFilter = (key: string) => {
-    setPendingFilterKeys((current) => {
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
-    setDraftConditions((current) => withoutKey(current, key));
-    setDraftModes((current) => withoutKey(current, key));
-    setAppliedFilters(removeCompanyFilter(appliedFilters, key));
-  };
-  const clearFilters = () => {
-    setPendingFilterKeys(new Set());
-    setDraftConditions({});
-    setDraftModes({});
-    setAppliedFilters(EMPTY_COMPANY_FILTERS);
-  };
   const clearSearchAndFilters = () => {
     setSearch('');
-    clearFilters();
+    setAppliedFilters(undefined);
   };
-
 
   return (
     <div className="flex h-full flex-col">
@@ -232,57 +111,25 @@ export function CompaniesPage() {
         )}
       />
 
-      <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2 max-[360px]:gap-x-0">
-        <QuietSearchInput toolbar placeholder="Search companies" value={search} onValueChange={setSearch} />
-        <CompaniesFilterTrigger
-          definitions={filterDefinitions}
-          values={filterValues}
-          activeCount={appliedFilterCount}
-          visibleKeys={visibleFilterKeys}
-          onAdd={addFilter}
-          onToggle={toggleFilter}
-        />
-        <div className="ml-auto flex items-center">
-          <Select value={groupBy} onValueChange={(value) => setGroupBy(value as CompanyGroupByOption)}>
-            <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[160px] max-[360px]:min-w-0 gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:ring-0 focus-visible:border-transparent">
-              <span className="shrink-0 text-muted-foreground">Group by:</span>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {COMPANY_GROUP_BY_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span ref={setTableToolbarContainer} className="contents" />
-        </div>
-      </header>
-      <CompaniesAppliedFilters
-        definitions={filterDefinitions}
-        values={filterValues}
-        conditions={filterConditions}
-        onConditionChange={changeCondition}
-        optionModes={filterModes}
-        onOptionModeChange={changeOptionMode}
-        visibleKeys={visibleFilterKeys}
-        onToggle={toggleFilter}
-        onRemove={removeFilter}
-        onClearAll={clearFilters}
-      />
+      <CompaniesFilterBar key={wsId} definitions={filterDefinitions} members={assignableMembers} loadingOwners={loadingOwners}
+        value={appliedFilters} onChange={setAppliedFilters} search={search} onSearch={setSearch}
+        groupBy={groupBy} onGroupBy={setGroupBy}>
+        <span ref={setTableToolbarContainer} className="contents" />
+      </CompaniesFilterBar>
 
       {/* Content */}
       <div className="min-h-0 flex-1 overflow-hidden p-3">
-        {showCompaniesEmptyState ? (
+        {isError && !data ? (
+          <CRMListError entity="companies" retry={() => void refetch()} />
+        ) : showCompaniesEmptyState ? (
           <CRMDataEmptyState
             kind="companies"
             onCreateClick={() => setShowCreate(true)}
           />
         ) : showNoResultsState ? (
-          <CRMNoResultsState
-            kind="companies"
-            query={normalizedSearch}
+          <QueryFilterEmptyState
+            entity="companies"
+            search={normalizedSearch}
             hasFilters={hasActiveFilters}
             onClear={clearSearchAndFilters}
           />

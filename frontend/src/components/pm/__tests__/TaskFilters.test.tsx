@@ -112,7 +112,9 @@ describe('TaskFilters', () => {
   it('renders a saved former owner and allows deselecting it with the switch off', () => {
     const rendered = renderFilters({ assignableMembers: [deactivated], externalFilters: { owner_member_ids: 'former' } });
     const label = 'Kim Guest (Deactivated)';
-    clickElement(Array.from(rendered.container.querySelectorAll('button')).find(button => button.textContent === label));
+    const trigger = rendered.container.querySelector('button[aria-label="Edit Owner value"]');
+    expect(trigger?.getAttribute('aria-description')).toBe(label);
+    clickElement(trigger);
     expect(document.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
     clickElement(findCommandItem(label));
     expect(rendered.container.textContent).not.toContain(label);
@@ -178,6 +180,29 @@ describe('TaskFilters', () => {
     rendered.cleanup();
   });
 
+  it('summarizes saved owners and keeps multi-select controls out of single-choice lists', () => {
+    const rendered = renderFilters({
+      assignableMembers: ['Taylor', 'Sam'].map((display_name, i) => ({
+        display_name, id: 'm' + i, status: 'active', email: '', role: 'member',
+      })),
+      externalFilters: { owner_member_ids: 'm0,m1' },
+    });
+    try {
+      const owner = rendered.container.querySelector('[aria-label="Edit Owner value"]');
+      expect(owner?.textContent).toContain('2 people');
+      expect(owner?.querySelectorAll('[data-slot="avatar"]')).toHaveLength(2);
+      clickElement(owner);
+      expect(findCommandItem('Taylor')?.getAttribute('aria-checked')).toBe('true');
+      clickElement(findCommandItem('Taylor'));
+      expect(rendered.onChange).toHaveBeenLastCalledWith({ owner_member_ids: 'm1' });
+      clickElement(owner);
+      clickElement(rendered.container.querySelector('button'));
+      clickElement(findCommandItem('Archived'));
+      expect(document.querySelector('[data-slot="selection-checkbox"]')).toBeNull();
+      expect(document.querySelector('[data-slot="selection-footer"]')).toBeNull();
+    } finally { rendered.cleanup(); }
+  });
+
   it('keeps search for filter value lists that need lookup', () => {
     const rendered = renderFilters({
       assignableMembers: [
@@ -219,7 +244,8 @@ describe('TaskFilters', () => {
 
     const popover = document.body.querySelector('[data-radix-popper-content-wrapper] [data-slot="popover-content"]');
     const ownerOption = findCommandItem('Alexandria Owner With A Very Long Display Name');
-    const checkbox = ownerOption?.querySelector('div');
+    const checkbox = ownerOption?.querySelector('[data-slot="selection-checkbox"]');
+    expect(ownerOption?.getAttribute('aria-checked')).toBe('false');
     const label = ownerOption?.querySelector('span.truncate');
 
     expect(popover?.className).toContain('w-80');

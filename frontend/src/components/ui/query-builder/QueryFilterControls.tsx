@@ -5,7 +5,9 @@ import {
   getOperatorsForField, operatorUsesRange, operatorUsesValue, operatorUsesValueList,
   QUERY_FILTER_OPERATOR_LABELS, type QueryBuilderFieldDefinition, type QueryFilterOperator, type QueryFilterRule,
 } from '@/lib/queryBuilder';
-import { valueLabel, rangeReversed, usesChoices, groupFields } from './queryFilterValues';
+import { FilterSelection, FilterSelectionFooter, SelectionDetails } from '@/components/design-system/filter-selection';
+import { selectedChoices, selectionDescription } from '@/components/design-system/filterChoices';
+import { rangeReversed, usesChoices, groupFields } from './queryFilterValues';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { QuietUnderlineInput } from '@/components/design-system/quiet';
@@ -17,6 +19,7 @@ import {
 export interface QueryMenuField extends QueryBuilderFieldDefinition {
   icon?: ReactNode;
   loading?: boolean;
+  note?: string;
   menuWidth?: string;
   options?: QuietDropdownOption[];
 }
@@ -32,8 +35,8 @@ export function AddFilterMenu({ fields, onAdd, onAdvanced, onCloseAutoFocus }: {
   onCloseAutoFocus: ComponentProps<typeof QuietDropdownContent>['onCloseAutoFocus'];
 }) {
   return (
-    <QuietDropdownContent aria-label="Add filter" className="gap-0" onCloseAutoFocus={onCloseAutoFocus}>
-      <QuietDropdownOptions searchPlaceholder="Filter by…">
+    <QuietDropdownContent aria-label="Add filter" className="w-[258px] gap-0" onCloseAutoFocus={onCloseAutoFocus}>
+      <QuietDropdownOptions searchPlaceholder="Filter by…" listClassName="max-h-[278px]">
         <QuietDropdownEmpty>No matching fields</QuietDropdownEmpty>
         {groupFields(fields).map(([group, entries]) => (
           <QuietDropdownGroup key={group} heading={group || undefined}>
@@ -89,24 +92,49 @@ type ValueProps = {
   onChange: (rule: QueryFilterRule) => void;
 };
 
-export function ChoicePicker({ field, rule, onChange, trigger, inline = false, ...picker }: ValueProps & PickerProps & {
-  trigger: ReactElement;
+// Matches _maxAnyOfValues in server/internal/querybuilder/builder.go.
+const choiceLimit = 50;
+
+export function ChoicePicker({ field, rule, onChange, className, arrow, inline = false, ...picker }: ValueProps & PickerProps & {
+  className: string;
+  arrow: ReactNode;
   inline?: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
+  const open = picker.open ?? localOpen;
   const setOpen = picker.onOpenChange ?? setLocalOpen;
   const list = operatorUsesValueList(rule.operator);
   const selected = list ? rule.values ?? [] : rule.value ? [rule.value] : [];
+  const missing = field.type === 'member' ? 'Unknown owner' : field.field === 'stage_id' ? 'Unknown stage' : undefined;
+  const choices = field.options ?? [];
+  const items = selectedChoices(choices, selected, missing);
+  // A saved choice can outlive a member, stage, or sampled property. Let users remove it individually.
+  const unavailable = list && open && !field.loading
+    ? items.filter(item => !choices.some(option => option.value === item.value)) : [];
+  const options = unavailable.length ? [...unavailable, ...choices] : choices;
+  const label = inline ? 'Edit ' + field.label + ' value' : field.label + ' value';
+  const placeholder = list ? 'Select values' : field.placeholder || 'Choose value';
   function select(value: string) {
     if (!list) return onChange({ ...rule, value });
     const values = selected.includes(value) ? selected.filter(v => v !== value) : [...selected, value];
     onChange({ ...rule, values });
   }
-  return <QuietDropdown {...picker} label={field.label} trigger={trigger}
-    open={picker.open ?? localOpen} onOpenChange={setOpen}
-    options={field.options} loading={field.loading} selected={selected} multiple={list && !inline}
+  return <QuietDropdown {...picker} label={field.label}
+    trigger={<button type="button" aria-label={label} aria-description={selectionDescription(items)}
+      title={items.length === 1 ? items[0].label : undefined} className={className}>
+      <FilterSelection items={items} people={field.type === 'member'} placeholder={placeholder} />{arrow}
+    </button>}
+    triggerWrapper={list ? button => <SelectionDetails open={open} items={items}>{button}</SelectionDetails> : undefined}
+    open={open} onOpenChange={setOpen}
+    options={list && selected.length >= choiceLimit
+      ? options.map(option => selected.includes(option.value) ? option : { ...option, disabled: true })
+      : options}
+    loading={field.loading} selected={selected} multiple={list} selectedFirst
     contentClassName={cn('gap-0', field.menuWidth)} onSelect={select}
-    footer={!inline && selected.length > 0 && (
+    footer={list ? (
+      <FilterSelectionFooter label={field.label} count={selected.length} limit={choiceLimit}
+        onClear={() => onChange({ ...rule, values: [] })} onDone={() => setOpen(false)} />
+    ) : !inline && selected.length > 0 && (
       <button type="button" className="w-full rounded-md px-2 py-1.5 text-left text-sm text-quiet-text-secondary hover:bg-quiet-hover"
         onClick={() => { onChange({ field: rule.field, operator: rule.operator }); setOpen(false); }}>
         Clear value
@@ -141,6 +169,7 @@ export function QueryValueInputs({ field, rule, onChange, autoFocus }: ValueProp
         );
       })}
     </div>
+    {field.note && <p className="mt-1 text-xs text-quiet-text-tertiary">{field.note}</p>}
     {rangeReversed(field, rule) && <p role="alert" className="mt-1 text-xs text-destructive">The end must be at least the start.</p>}
   </>;
 }
@@ -158,13 +187,11 @@ export function AdvancedRule({ index, rule, field, fields, onChange, onFieldChan
   logic: string;
 }) {
   const name = 'Filter ' + (index + 1);
-  const selected = field.options?.find(option => option.value === rule.value);
-  const label = valueLabel(field, rule);
   return (
     <div className="grid grid-cols-[1fr_28px] items-center gap-x-3 gap-y-2 border-b border-quiet-divider-light pb-3 last:border-0 min-[596px]:grid-cols-[42px_minmax(0,1.08fr)_minmax(0,0.84fr)_minmax(0,1.2fr)_24px] min-[596px]:border-0 min-[596px]:pb-0">
       <span className="text-ui text-quiet-text-tertiary">{index ? logic : 'Where'}</span>
       <FieldPicker field={field.field} fields={fields} onSelect={onFieldChange}
-        trigger={<button type="button" role="combobox" aria-label={name + ' field'} aria-description={field.label} className={cn(selectClass, 'max-[596px]:col-span-full')}>
+        trigger={<button type="button" role="combobox" title={field.label} aria-label={name + ' field'} aria-description={field.label} className={cn(selectClass, 'max-[596px]:col-span-full')}>
           {field.icon}<span className="truncate">{field.label}</span>{down}
         </button>} />
       <ComparisonPicker field={field} operator={rule.operator} onSelect={onOperatorChange}
@@ -173,10 +200,7 @@ export function AdvancedRule({ index, rule, field, fields, onChange, onFieldChan
         </button>} />
       <div className="min-w-0 max-[596px]:col-span-full">
         {operatorUsesValue(rule.operator) && (usesChoices(field, rule)
-          ? <ChoicePicker field={field} rule={rule} onChange={onChange}
-            trigger={<button type="button" aria-label={field.label + ' value'} aria-description={label} title={label} className={selectClass}>
-              {selected?.leading}<span className={cn('truncate', !label && 'text-quiet-text-tertiary')}>{label || field.placeholder || 'Select value'}</span>{down}
-            </button>} />
+          ? <ChoicePicker field={field} rule={rule} onChange={onChange} className={selectClass} arrow={down} />
           : <QueryValueInputs field={field} rule={rule} onChange={onChange} />)}
       </div>
       <Button type="button" variant="ghost" size="icon" className="size-6 max-[596px]:col-start-2 max-[596px]:row-start-1"

@@ -8,6 +8,7 @@ import type { AssignableMember, TeamUserMembership } from '@/lib/types';
 import { usePMBoardStore, type BoardFilters } from '@/stores/pmBoardStore';
 import { isDefaultView } from '@/lib/pmDefaultViews';
 import { useCompanies, useContacts, useConversations, useDeals } from '@/hooks/queries';
+import { UserAvatar } from './UserAvatar';
 import { OwnerAvatarFilterRow } from './OwnerAvatarFilterRow';
 import { filterAssignableMembersForTeam, taskMemberFilterOptions, taskOwnerFilterOptions } from '@/components/pm/task-detail/taskFilterMembers';
 import { SaveViewDialog } from './SaveViewDialog';
@@ -191,6 +192,7 @@ export function TaskFilterProvider({
 
     const contactOptions: FilterOption[] = (contactsRes?.data ?? []).map((contact) => ({
       value: contact.id,
+      icon: <UserAvatar name={`${contact.first_name} ${contact.last_name ?? ''}`.trim() || contact.email} fallbackColorSeed={contact.email} className="size-5" />,
       label: `${contact.first_name}${contact.last_name ? ` ${contact.last_name}` : ''}${contact.email ? ` (${contact.email})` : ''}`,
     }));
 
@@ -227,12 +229,12 @@ export function TaskFilterProvider({
       { key: 'priority' as FilterKey, label: 'Priority', options: priorityOptions },
       { key: 'severity' as FilterKey, label: 'Severity', options: severityOptions },
       { key: 'task_type' as FilterKey, label: 'Type', options: typeOptions },
-      { key: 'owner_member_ids' as FilterKey, label: 'Owner', options: taskOwnerFilterOptions(assignableMembers), missingLabel: 'Unknown owner', searchableValues: true },
-      { key: 'requester_member_id' as FilterKey, label: 'Requester', options: taskMemberFilterOptions(assignableMembers), missingLabel: 'Unknown requester', searchableValues: true },
+      { key: 'owner_member_ids' as FilterKey, label: 'Owner', people: true, options: taskOwnerFilterOptions(assignableMembers), missingLabel: 'Unknown owner', searchableValues: true },
+      { key: 'requester_member_id' as FilterKey, label: 'Requester', people: true, options: taskMemberFilterOptions(assignableMembers), missingLabel: 'Unknown requester', searchableValues: true },
       { key: 'label_id' as FilterKey, label: 'Label', options: labelOptions, searchableValues: true },
       { key: 'epic_id' as FilterKey, label: 'Epic', options: epicOptions, searchableValues: true, contentClassName: EPIC_PICKER_WIDTH },
       { key: 'sprint_id' as FilterKey, label: 'Sprint', options: sprintOptions, searchableValues: true },
-      { key: 'contact_id' as FilterKey, label: 'Contact', options: contactOptions, searchableValues: true },
+      { key: 'contact_id' as FilterKey, label: 'Contact', people: true, options: contactOptions, searchableValues: true },
       { key: 'company_id' as FilterKey, label: 'Company', options: companyOptions, searchableValues: true },
       { key: 'deal_id' as FilterKey, label: 'Deal', options: dealOptions, searchableValues: true },
       { key: 'support_conversation_id' as FilterKey, label: 'Support', options: supportConversationOptions, searchableValues: true },
@@ -338,7 +340,7 @@ export function TaskFilterProvider({
 // ── Trigger button (goes in the header row) ────────────────────────
 
 export function TaskFilterTrigger() {
-  const { definitions, filterState, visibleKeys, activeCount, handleAdd, handleToggle, setMenuOpen, loadingOptions } = useFilterContext();
+  const { definitions, filterState, visibleKeys, activeCount, handleAdd, handleToggle, handleRemove, setMenuOpen, loadingOptions } = useFilterContext();
   return (
     <PMFilterTrigger
       definitions={definitions}
@@ -348,6 +350,7 @@ export function TaskFilterTrigger() {
       onOpenChange={setMenuOpen}
       loadingOptions={loadingOptions}
       onAdd={handleAdd}
+      onClearField={handleRemove}
       onToggle={handleToggle}
     />
   );

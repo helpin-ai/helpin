@@ -86,7 +86,8 @@ describe('QuietFilterDropdown interactions', () => {
     await search('accepting');
     await click(item('live'));
     expect(trigger().getAttribute('aria-label')).toBe('Status: 2 selected');
-    expect(trigger().textContent).toBe('Status: 2 selected');
+    expect(trigger().textContent).toBe('Status: Draft, Accepting signals');
+    expect(trigger().getAttribute('aria-description')).toBe('2 selected. Draft, Accepting signals');
     await search('');
     expect(item('draft').getAttribute('data-checked')).toBe('true');
     expect(item('live').getAttribute('data-checked')).toBe('true');
@@ -97,6 +98,21 @@ describe('QuietFilterDropdown interactions', () => {
     expect(trigger().getAttribute('aria-label')).toBe('Status: All statuses');
     expect(document.activeElement).toBe(trigger());
     expect(document.querySelector('[aria-label="Clear Status filter"]')).toBeNull();
+  });
+
+  it('allows Space to select in a non-searchable list and returns focus to the list on Clear', async () => {
+    function Filter() {
+      const [selected, setSelected] = useState(['draft']);
+      return <QuietFilterDropdown multiple label="Status" selected={selected} onChange={setSelected} options={options} searchable={false} />;
+    }
+    await render(<Filter />);
+    await click(trigger());
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="Clear Status selections"]')!);
+    const list = document.querySelector<HTMLElement>('[role="listbox"]')!;
+    expect(document.activeElement).toBe(list);
+    await act(async () => list.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })));
+    expect(list.querySelectorAll('[aria-checked="true"]')).toHaveLength(1);
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
   });
 
   it('shows no results and preserves a selection that is absent from the available options', async () => {

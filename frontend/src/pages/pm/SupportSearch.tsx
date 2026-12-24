@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Search01Icon, Cancel01Icon, ArrowLeft02Icon, ArrowRight02Icon, InboxIcon, FilterHorizontalIcon } from '@/lib/icons';
+import { UserAvatar } from '@/components/pm/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { QuietFilterDropdown, QuietSearchInput } from '@/components/design-system/quiet';
@@ -239,7 +240,10 @@ export function SupportSearchToolbar({
           multiple
           showLabel
           label="Assignee"
-          options={[...assignmentOptions, ...teammates]}
+          people
+          options={[...assignmentOptions, ...teammates.map(member => ({
+            ...member, leading: <UserAvatar name={member.label} className="size-5" />,
+          }))]}
           selected={splitFilterValues(draft.assigned_to)}
           onChange={(next) => onDraftChange('assigned_to', joinFilterValues(next))}
         />
@@ -362,11 +366,15 @@ export function SupportSearchPage({ embedded = false }: { embedded?: boolean } =
   const goToSearch = (search: SupportSearchRouteSearch) => {
     void navigate({ to: '/w/$slug/search', params: { slug }, search: { ...search, ...searchScope } as never });
   };
-  const activeSearch = useMemo(
-    () => cleanedSearch({ ...routeSearch, per_page: routeSearch.per_page ?? SEARCH_PER_PAGE }),
-    [routeSearch],
-  );
+  const activeSearch = cleanedSearch({ ...routeSearch, per_page: routeSearch.per_page ?? SEARCH_PER_PAGE });
+  // Normalize route values before comparing them. Local checkbox edits must survive re-renders.
+  const searchKey = JSON.stringify(activeSearch);
+  const [appliedKey, setAppliedKey] = useState(searchKey);
   const [draft, setDraft] = useState(activeSearch);
+  if (searchKey !== appliedKey) {
+    setAppliedKey(searchKey);
+    setDraft(activeSearch);
+  }
   const hasInput = hasSupportConversationSearchInput(activeSearch);
   const { data, isFetching, error } = useSupportConversationSearch(workspaceId, activeSearch, hasInput);
   const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
@@ -377,10 +385,6 @@ export function SupportSearchPage({ embedded = false }: { embedded?: boolean } =
   const teammates = members
     .filter((member) => member.user_id !== userId)
     .map((member) => ({ value: member.user_id, label: member.full_name || member.email }));
-
-  useEffect(() => {
-    setDraft(activeSearch);
-  }, [activeSearch]);
 
   const updateDraft = (key: keyof SupportSearchRouteSearch, value: string | number | undefined) => {
     setDraft((current) => ({ ...current, [key]: value, page: undefined }));

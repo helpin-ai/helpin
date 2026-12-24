@@ -17,7 +17,7 @@ import { crmContactService } from '@/lib/services/crmService';
 import { ContactsTable } from '@/components/crm/ContactsTable';
 import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
 import { ContactsFilterBar } from '@/components/crm/ContactsFilterBar';
-import { CRMDataEmptyState } from '@/components/crm/CRMDataEmptyState';
+import { CRMDataEmptyState, CRMListError } from '@/components/crm/CRMDataEmptyState';
 import { useTitle } from '@/hooks/useTitle';
 import { toast } from 'sonner';
 
@@ -139,6 +139,8 @@ export function ContactsPage() {
       <div className="min-h-0 flex-1 overflow-hidden p-3">
         {isContactLimitError(error) ? (
           <ContactLimitNotice workspaceSlug={wsSlug} />
+        ) : error && !data ? (
+          <CRMListError entity="contacts" retry={() => void refetch()} />
         ) : showContactsEmptyState ? (
           <CRMDataEmptyState
             kind="contacts"

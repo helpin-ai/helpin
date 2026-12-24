@@ -1,4 +1,5 @@
 import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
+import { CRMListError } from '@/components/crm/CRMDataEmptyState';
 import { DealsFilterBar } from '@/components/crm/DealsFilterBar';
 import { parseQueryFilterGroup, serializeQueryFilterGroup, type QueryFilterGroup } from '@/lib/queryBuilder';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
@@ -151,7 +152,7 @@ export function DealsPage() {
   const activePipeline = pipelines?.find((p) => p.id === activePipelineId);
 
   // Deals
-  const { data, isLoading, refetch } = useDeals(wsId, {
+  const { data, isLoading, isError, refetch } = useDeals(wsId, {
     search: search || undefined,
     filters: routeSearch.filters || undefined,
     pipeline_id: activePipelineId,
@@ -211,7 +212,9 @@ export function DealsPage() {
 
       {/* Content */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {showEmptyState ? (
+        {isError && !data ? (
+          <CRMListError entity="deals" retry={() => void refetch()} />
+        ) : showEmptyState ? (
           <div className="min-h-0 flex-1 overflow-auto">
             <DealsEmptyState
               hasPipeline={!!activePipeline?.stages?.length}

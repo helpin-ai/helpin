@@ -214,7 +214,9 @@ Anything derived—AI summaries, enrichment, signals, or synchronized content—
 
 ### Empty states
 
-Hide sections that do not apply. If an empty result matters, show a left-aligned 14px/500 title, one 13px/1.6 explanation, and any useful progress rule or hairline list of what the feature watches for. Offer an add action only when the user can supply the missing data. For other blockers, show an available remedy such as “Clear filters” or “Connect inbox” as an underline action. Use plain status text when the user can only monitor or lacks permission. Avoid centered illustrations, apologies, and decorative icon wells.
+For a full-page list with no matches, use `QuietFilteredEmptyState` in the space below the toolbar and applied filters. Center the text horizontally. Place the group about 43% down the results area, with a maximum lift of 56px from center. Center it vertically in short panes and allow scrolling. Keep the search and active filters visible. Label the recovery button for what it clears. Show a load error with Retry when a request fails.
+
+Hide sections that do not apply. For setup prompts and embedded empty states, show a left-aligned 14px/500 title, one 13px/1.6 explanation, and any useful progress rule or hairline list of what the feature watches for. Offer an add action only when the user can supply the missing data. For other blockers, show an available remedy such as “Clear filters” or “Connect inbox” as an underline action. Use plain status text when the user can only monitor or lacks permission. Avoid centered illustrations, apologies, and decorative icon wells.
 
 ### Chat
 

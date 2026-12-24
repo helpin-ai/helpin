@@ -2,7 +2,8 @@ import { isQueryFilterRuleComplete, operatorUsesRange, operatorUsesValueList, ty
 
 /** Preserve free entry for custom properties with no known choices. Never ask for a raw member or stage ID. */
 export function usesChoices(field: QueryBuilderFieldDefinition, rule: QueryFilterRule) {
-  return !!field.options?.length || field.type === 'member' || (field.type === 'enum' && !operatorUsesValueList(rule.operator));
+  return !!field.options?.length || field.type === 'member' || (field.type === 'enum' &&
+    (!operatorUsesValueList(rule.operator) || !field.field.startsWith('custom_properties.')));
 }
 
 /** Ungrouped fields first, then custom fields in their existing order. */

@@ -7,7 +7,7 @@ import {
   filterTaskListLocalTasks,
   mergeTaskListInlineUpdate,
   type LocalTaskFilterValues,
-} from '../TaskListView';
+} from '../taskListFilters';
 
 const baseTask = {
   id: 'task-1',

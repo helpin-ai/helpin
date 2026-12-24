@@ -777,6 +777,23 @@ export function QuietListRow({
   );
 }
 
+/** Full-list searches use the space below the controls. Inline empty states stay left aligned. */
+export function QuietFilteredEmptyState({ title, description, onClear, clearLabel = 'Clear filters' }: {
+  title: string;
+  description: string;
+  onClear: () => void;
+  clearLabel?: string;
+}) {
+  return (
+    <div data-slot="filtered-empty" className="h-full min-h-0 flex-1 overflow-auto [container-type:size]">
+      {/* Lift the content by 7% of the results height, up to 56px. Keep short panes centered. */}
+      <QuietEmptyState className="flex min-h-full flex-col items-center justify-center border-0 pb-[calc(2rem+clamp(0px,min(14cqh,50cqh-140px),112px))] text-center"
+        title={title} description={description}
+        action={<Button type="button" variant="outline" size="sm" onClick={onClear}>{clearLabel}</Button>} />
+    </div>
+  );
+}
+
 export function QuietEmptyState({ title, description, action, children, className }: { title: ReactNode; description: ReactNode; action?: ReactNode; children?: ReactNode; className?: string }) {
   return (
     <div className={cn('border-y border-quiet-divider-strong px-4 py-8 text-left sm:px-6', className)}>
