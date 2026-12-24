@@ -348,6 +348,18 @@ func createProductToolAgentRunTables(t *testing.T, db *gorm.DB) {
 		"run-1", "ws-1", "agent-1", "support_conversation", "conv-1", "running", "agent-runtime", "rt-run-1", []byte(`{}`), []byte(`{"result":"partial"}`), now, now)
 }
 
+func TestDraftSupportReplyRejectsLiveCustomerRun(t *testing.T) {
+	db := newTestDB(t)
+	createProductToolAgentRunTables(t, db)
+	mustExec(t, db, "UPDATE agent_runs SET input=? WHERE id='run-1'", []byte(`{"trigger":{"trigger_type":"support_chat"}}`))
+	svc := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	svc.SetAgentRunDependencies(repository.NewAgentRunRepository(db), nil)
+	meta := model.InternalCommandContext{WorkspaceID: "ws-1", AgentID: "agent-1", RunID: "rt-run-1", TargetType: "support_conversation", TargetID: "conv-1"}
+	if _, err := svc.Execute(context.Background(), meta, "support.draft_reply", json.RawMessage(`{"content":"Private finding"}`)); err == nil || !strings.Contains(err.Error(), "cannot stage drafts") {
+		t.Fatalf("expected live draft rejection, got %v", err)
+	}
+}
+
 func TestDraftSupportReplyCommandStagesDraftOnRunOutputSummary(t *testing.T) {
 	db := newTestDB(t)
 	createProductToolAgentRunTables(t, db)

@@ -20,6 +20,7 @@ func (s *SlackService) searchThreadTasks(ctx context.Context, a *model.SupportCh
 	return tasks, err
 }
 
+const slackLinkNotice = "Anyone who can read this thread will see the task key and sharing mode."
 const slackSyncNotice = "With two-way sync, channel readers can see the title, status, priority, type, severity, due date, blocked status and replies here, even without a Helpin account. Updates show who made them. Other task comments stay in Helpin."
 
 func threadLinkView(meta string, choose any, pm bool, mode string) map[string]any {
@@ -33,7 +34,7 @@ func threadLinkView(meta string, choose any, pm bool, mode string) map[string]an
 			opts = append(opts, map[string]any{"text": slackText(choice[1]), "value": choice[0]})
 		}
 		blocks = append(blocks, selectBlock("mode", "Thread sharing", opts, mode, false),
-			map[string]any{"type": "context", "elements": []any{slackText(slackSyncNotice)}})
+			map[string]any{"type": "context", "elements": []any{slackText(slackLinkNotice + " " + slackSyncNotice)}})
 	}
 	return map[string]any{"type": "modal", "callback_id": "helpin_link_task", "private_metadata": meta, "title": slackText("Link task"), "submit": slackText("Continue"), "close": slackText("Cancel"), "blocks": blocks}
 }
@@ -94,7 +95,7 @@ func (s *SlackService) offerThreadMatches(ctx context.Context, a *model.SupportC
 	if len(tasks) == 0 {
 		return s.taskPrompt(ctx, token, m, "No matching tasks. Try a shorter title or a task key.")
 	}
-	blocks := []any{map[string]any{"type": "section", "text": slackText("Choose a task to link. New replies will stay in Slack until you enable sync.")}}
+	blocks := []any{map[string]any{"type": "section", "text": slackText("Choose a task to link. " + slackLinkNotice + " Replies stay in Slack until you enable sync.")}}
 	for _, item := range tasks {
 		data, err := json.Marshal(slackThreadAction{Account: a.ID, Channel: m.Channel, Root: m.Root(), Task: item.ID, User: m.User, Mode: model.SlackLinked, Issued: s.channels.now().Unix()})
 		if err != nil {

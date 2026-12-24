@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -27,41 +28,114 @@ type supportMCPToolCallReader interface {
 	ListToolCalls(context.Context, string) ([]AgentRuntimeToolCall, error)
 }
 
+var errSupportTeamOnly = errors.New("private findings require a verified customer and a private reply channel")
+
+func supportTeamOnlyResult() json.RawMessage {
+	return mustJSON(map[string]any{
+		"status": "evidence_unavailable", "reason": "team_only",
+		"next_action": "Nothing was sent. Keep findings private. Use add_support_conversation_note for any new actionable finding and flag the identity or audience check the team needs. Omit raw records, secrets and codes. Hand off with escalate_to_human without customer_update. Do not retry a public reply.",
+	})
+}
+
+// Read the runtime ledger once per proposed message. The model's citations
+// cannot tell us whether it has seen private data. A resumed run can still
+// remember an earlier lookup, including details returned in an error.
+type supportToolAudit struct {
+	runtimeID string
+	calls     []AgentRuntimeToolCall
+}
+
+func (a supportToolAudit) hasPrivateLookup() bool {
+	for _, call := range a.calls {
+		if call.RunID == a.runtimeID && isExternalMCPAlias(call.ToolName) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *AgentService) supportToolAudit(ctx context.Context, run *model.AgentRun) (supportToolAudit, error) {
+	if run == nil || s == nil {
+		return supportToolAudit{}, nil
+	}
+	if id, ok := agentRuntimeRunID(run); ok {
+		if reader, ok := s.agentRuntimeClient.(supportMCPToolCallReader); ok {
+			calls, err := reader.ListToolCalls(ctx, id)
+			if err == nil {
+				return supportToolAudit{runtimeID: id, calls: calls}, nil
+			}
+			slog.WarnContext(ctx, "support tool history unavailable", "run_id", run.ID)
+		}
+	}
+	// A runtime outage must not silently turn a connected run into a
+	// public-only one. Runs with no external tools can still give general help.
+	if external := s.externalMCPService; external != nil && external.repo != nil {
+		bindings, err := external.repo.ListRunBindings(ctx, run.WorkspaceID, run.ID)
+		if err != nil || len(bindings) > 0 {
+			return supportToolAudit{}, fmt.Errorf("cannot verify private tool history")
+		}
+	}
+	return supportToolAudit{}, nil
+}
+
+// A confirmed email recipient or a current signed visitor is eligible for
+// evidence review. Sharing a thread across sessions or recipients requires a
+// teammate to check the audience, even with a matching contact record.
+func supportPrivateAccountEmail(ctx context.Context, repo *repository.SupportConversationRepository, conv *model.SupportConversation, source *model.SupportMessage) (string, error) {
+	if normalizedWidgetEmail(conv.CustomerEmail) == "" || (source != nil && source.ScreeningDecision().Verification == requireSignIn) {
+		return "", errSupportTeamOnly
+	}
+	if conv.MergeRevision > 0 {
+		group, err := repository.NewSupportMergeRepository(repo.DB()).Group(ctx, conv.WorkspaceID, conv.ID)
+		if err != nil || len(group) != 1 || group[0].ID != conv.ID {
+			return "", errSupportTeamOnly
+		}
+	}
+	var session *model.SupportWidgetSession
+	if conv.Channel == "widget" {
+		if model.SupportAIReplyChannel(conv, source) != "chat" {
+			return "", errSupportTeamOnly
+		}
+		var err error
+		session, err = repository.NewSupportInboxSessionRepository(repo.DB()).GetLatestByConversation(ctx, conv.WorkspaceID, conv.ID)
+		if err != nil {
+			return "", fmt.Errorf("load customer identity: %w", err)
+		}
+	}
+	return supportMCPVerifiedCustomerEmail(conv, session)
+}
+
+// Model reviews may take long enough for a session to expire, a contact to
+// change or a teammate to add recipients. Re-check the reviewed audience.
+func (s *SupportAIService) privateAudienceCurrent(ctx context.Context, conv *model.SupportConversation, source *model.SupportMessage, reviewedEmail string) bool {
+	current, err := s.conversationRepo.GetByID(ctx, conv.WorkspaceID, conv.ID, "", model.RoleOwner)
+	if err != nil || current == nil || model.SupportAIConversationBlocked(current) || current.Channel != conv.Channel ||
+		current.MergeRevision != conv.MergeRevision || derefString(current.AnonymousID) != derefString(conv.AnonymousID) {
+		return false
+	}
+	email, err := supportPrivateAccountEmail(ctx, s.conversationRepo, current, source)
+	return err == nil && email == reviewedEmail
+}
+
 // MCP aliases in claim citations refer to the latest audited lookup this turn.
 // Resolve them here instead of trusting an agent-supplied finding or saving raw
 // customer data as knowledge evidence.
-func (s *InternalCommandService) supportMCPReplyEvidence(ctx context.Context, meta model.InternalCommandContext, conv *model.SupportConversation, source *model.SupportMessage, response *AIResponseContract) ([]KnowledgeSearchResult, string, error) {
+func (s *InternalCommandService) supportMCPReplyEvidence(ctx context.Context, audit supportToolAudit, conv *model.SupportConversation, source *model.SupportMessage, response *AIResponseContract) ([]KnowledgeSearchResult, string, error) {
 	aliases := supportMCPCitedTools(response)
-	if len(aliases) == 0 {
+	if len(aliases) == 0 && !audit.hasPrivateLookup() {
 		return nil, "", nil
 	}
-	if s.agentService == nil || s.agentService.externalMCPService == nil || s.agentService.externalMCPService.repo == nil {
+	email, err := supportPrivateAccountEmail(ctx, s.supportAIService.conversationRepo, conv, source)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(aliases) == 0 {
+		return nil, "", errCommandInput("this run used private tools. Cite the exact read-only tool for the current turn or hand off without a customer update")
+	}
+	if audit.runtimeID == "" || s.agentService == nil || s.agentService.externalMCPService == nil || s.agentService.externalMCPService.repo == nil {
 		return nil, "", fmt.Errorf("MCP evidence is unavailable")
 	}
-	client, ok := s.agentService.agentRuntimeClient.(supportMCPToolCallReader)
-	if !ok {
-		return nil, "", fmt.Errorf("MCP results are unavailable")
-	}
-	run, err := s.resolveCommandRun(ctx, meta)
-	if err != nil {
-		return nil, "", err
-	}
-	runtimeID, ok := agentRuntimeRunID(run)
-	if !ok || run.WorkspaceID != conv.WorkspaceID || run.TargetID != conv.ID || run.TargetType != "support_conversation" {
-		return nil, "", fmt.Errorf("MCP evidence requires this conversation's active run")
-	}
-	var session *model.SupportWidgetSession
-	if conv.Channel != "email" {
-		session, err = repository.NewSupportInboxSessionRepository(s.supportAIService.conversationRepo.DB()).GetLatestByConversation(ctx, conv.WorkspaceID, conv.ID)
-		if err != nil {
-			return nil, "", fmt.Errorf("load customer identity: %w", err)
-		}
-	}
-	email, err := supportMCPVerifiedCustomerEmail(conv, session)
-	if err != nil {
-		return nil, "", err
-	}
-	tools, err := s.agentService.externalMCPService.repo.ListEnabledToolsByAliases(ctx, meta.WorkspaceID, aliases)
+	tools, err := s.agentService.externalMCPService.repo.ListEnabledToolsByAliases(ctx, conv.WorkspaceID, aliases)
 	if err != nil {
 		return nil, "", err
 	}
@@ -69,17 +143,13 @@ func (s *InternalCommandService) supportMCPReplyEvidence(ctx context.Context, me
 	for _, tool := range tools {
 		readOnly[tool.RuntimeAlias] = tool.Access == model.ExternalMCPToolAccessRead
 	}
-	calls, err := client.ListToolCalls(ctx, runtimeID)
-	if err != nil {
-		return nil, "", fmt.Errorf("load MCP results: %w", err)
-	}
 	var evidence []KnowledgeSearchResult
 	totalBytes := 0
 	for _, alias := range aliases {
 		if !readOnly[alias] {
 			return nil, "", errCommandInput("MCP evidence must come from an enabled read-only tool")
 		}
-		result, err := supportMCPReadEvidence(calls, runtimeID, alias, source.CreatedAt)
+		result, err := supportMCPReadEvidence(audit.calls, audit.runtimeID, alias, source.CreatedAt)
 		if err != nil {
 			return nil, "", err
 		}
@@ -109,17 +179,17 @@ func supportMCPCitedTools(response *AIResponseContract) []string {
 }
 
 func supportMCPVerifiedCustomerEmail(conv *model.SupportConversation, session *model.SupportWidgetSession) (string, error) {
-	email := strings.ToLower(strings.TrimSpace(derefString(conv.CustomerEmail)))
-	if email == "" {
-		return "", errCommandInput("a verified customer email is required for private account findings")
+	email := normalizedWidgetEmail(conv.CustomerEmail)
+	if email == "" || len(conv.EmailCC) != 0 || len(conv.MergeEmailRecipients) != 0 || conv.MergedIntoID != nil {
+		return "", errSupportTeamOnly
 	}
 	// Email replies use the existing confirmed recipient regardless of inbox
 	// assignment. Widget claims require identity established by HMAC verification.
-	if conv.Channel == "email" && conv.PrimaryRecipientState == "confirmed" {
+	if conv.Channel == "email" && conv.PrimaryRecipientState == model.SupportPrimaryRecipientStateConfirmed {
 		return email, nil
 	}
-	if session == nil || session.WorkspaceID != conv.WorkspaceID || derefString(session.ConversationID) != conv.ID || session.RevokedAt != nil || session.IdentityTrust != model.IdentityTrustVerified || session.IdentityMethod != model.IdentityMethodSignedWidget || !strings.EqualFold(strings.TrimSpace(derefString(session.CustomerEmail)), email) {
-		return "", errCommandInput("customer identity is not verified; ask the customer to use their signed-in support session before discussing private account findings")
+	if conv.Channel != "widget" || !signedWidgetSession(conv, session, time.Now()) {
+		return "", errSupportTeamOnly
 	}
 	return email, nil
 }
@@ -135,7 +205,7 @@ func supportMCPReadEvidence(calls []AgentRuntimeToolCall, runtimeID, alias strin
 			latest = call
 		}
 	}
-	if latest == nil || latest.CreatedAt.IsZero() || latest.CreatedAt.Before(since) || latest.Mutating || latest.Error != "" || len(latest.Output) > supportMCPResultMaxBytes {
+	if latest == nil || latest.CreatedAt.IsZero() || latest.CreatedAt.Before(since) || latest.Mutating || latest.Error != "" || (latest.Status != "" && latest.Status != "completed") || len(latest.Output) > supportMCPResultMaxBytes {
 		return KnowledgeSearchResult{}, errCommandInput("no successful read from %s for this customer turn; repeat a narrow lookup if needed", alias)
 	}
 	var output any
@@ -242,15 +312,23 @@ func (s *InternalCommandService) checkedSupportHandoffUpdate(ctx context.Context
 	if err != nil {
 		return drop("settings_unavailable", err)
 	}
+	run, err := s.resolveCommandRun(ctx, meta)
+	if err != nil || !supportReplyRunMatches(run, meta, conv) {
+		return drop("run_unavailable", err)
+	}
+	audit, err := s.agentService.supportToolAudit(ctx, run)
+	if err != nil {
+		return drop("audit_unavailable", err)
+	}
 	var evidence []KnowledgeSearchResult
-	if run, runErr := s.resolveCommandRun(ctx, meta); runErr == nil && run != nil && s.supportRunEvidenceRepo != nil {
+	if s.supportRunEvidenceRepo != nil {
 		rows, listErr := s.supportRunEvidenceRepo.ListByRun(ctx, meta.WorkspaceID, run.ID)
 		if listErr != nil {
 			return drop("knowledge_unavailable", listErr)
 		}
 		evidence = supportEvidenceFromRows(rows)
 	}
-	mcpEvidence, email, err := s.supportMCPReplyEvidence(ctx, meta, conv, source, contract)
+	mcpEvidence, email, err := s.supportMCPReplyEvidence(ctx, audit, conv, source, contract)
 	if err != nil {
 		return drop("evidence_unavailable", err)
 	}
@@ -281,13 +359,16 @@ func (s *InternalCommandService) checkedSupportHandoffUpdate(ctx context.Context
 	}
 	input := newSupportReplyReview(source.Content, contract, evidence)
 	input.AccountVerified = len(mcpEvidence) > 0
-	input.CompletedActions = s.supportReplyActionReceipts(ctx, meta, source)
+	input.CompletedActions = supportActionReceipts(audit.calls, audit.runtimeID, conv.ID, source.CreatedAt)
 	actions, err := supportAI.reviewSupportReplyActions(ctx, meta.WorkspaceID, conv.ID, input)
 	if err != nil {
 		return drop("review_unavailable", err)
 	}
 	if !*actions.Allowed {
 		return drop(actions.Reason, nil)
+	}
+	if len(mcpEvidence) > 0 && !supportAI.privateAudienceCurrent(ctx, conv, source, email) {
+		return drop("audience_changed", nil)
 	}
 	return update
 }

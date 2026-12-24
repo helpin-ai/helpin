@@ -62,6 +62,24 @@ function renderBubble(
 }
 
 describe('MessageBubble', () => {
+  it.each([
+    ['email_verification_requested', 'Ben requested email verification'],
+    ['email_verified', 'Avery verified their email'],
+    ['email_verification_skipped', 'Avery chose to continue in chat'],
+  ] as const)('shows who acted and when for %s', (event, text) => {
+    const rendered = renderBubble({
+      id: 'm', workspace_id: 'ws', conversation_id: 'c', sender_type: 'system',
+      sender_display_name: event === 'email_verification_requested' ? 'Ben Morgan' : undefined,
+      message_type: 'system', system_event_type: event, is_internal: true, content: 'Verification event',
+      created_at: '2026-09-24T10:00:00Z', updated_at: '2026-09-24T10:00:00Z',
+    }, undefined, { customerDisplayName: 'Avery Lane' })
+    try {
+      const eventRow = rendered.container.querySelector('[data-support-system-callout]')
+      expect(eventRow?.textContent).toContain(text)
+      expect(eventRow?.querySelector('time')?.dateTime).toBe('2026-09-24T10:00:00Z')
+    } finally { rendered.cleanup() }
+  })
+
   it.each(['reply', 'note', 'system'] as const)('shows the calling app on a teammate %s', (messageType) => {
     const rendered = renderBubble({
       id: 'm', workspace_id: 'ws', conversation_id: 'c', sender_type: 'user', sender_display_name: 'Ada',

@@ -16,7 +16,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/model"
 )
 
-const supportChatNudgeContent = "System correction: you ended your turn without responding to the visitor. Finish with exactly one appropriate action: send_support_reply for a reply, escalate_to_human for a genuine inquiry needing a teammate, or skip_support_reply for spam/notifications needing no reply. Do not stop without a terminal tool outcome."
+const supportChatNudgeContent = "System correction: you ended your turn without responding to the visitor. Finish with exactly one appropriate action: send_support_reply for a reply, escalate_to_human for a genuine inquiry needing a teammate, skip_support_reply for mail needing no reply, or request_support_email_verification for an eligible widget question. Do not stop without a terminal tool outcome."
 
 // OnSupportChatRunStateChanged settles a customer turn after its run pauses or fails.
 func (s *SupportChatService) OnSupportChatRunStateChanged(ctx context.Context, run *model.AgentRun) {
@@ -194,6 +194,13 @@ func (s *SupportChatService) drainDeferredMessages(ctx context.Context, run *mod
 	if err != nil || len(rows) == 0 {
 		return
 	}
+	if s.privateSupportContext(ctx, run) {
+		conv, err := s.conversationRepo.GetByID(ctx, run.WorkspaceID, conversationID, "", model.RoleOwner)
+		if err == nil && conv != nil && derefString(conv.AIActiveRunID) == run.ID {
+			s.reviveDeferredConversation(ctx, conv, run)
+		}
+		return
+	}
 	turn, rows, err := s.deferredChatTurn(ctx, rows)
 	if err != nil {
 		slog.WarnContext(ctx, "support chat: load deferred turn failed", "error", err, "conversation_id", conversationID)
@@ -224,6 +231,9 @@ func (s *SupportChatService) drainDeferredMessages(ctx context.Context, run *mod
 func (s *SupportChatService) SweepSupportChat(ctx context.Context, staleAfter time.Duration, limit int) error {
 	if s == nil || s.processingRepo == nil {
 		return nil
+	}
+	if err := s.sweepVerifiedQuestions(ctx, staleAfter, limit); err != nil {
+		slog.ErrorContext(ctx, "support verification sweep failed", "error", err)
 	}
 	rows, err := s.processingRepo.ListDeferredOlderThan(ctx, time.Now().Add(-staleAfter), limit)
 	if err != nil {

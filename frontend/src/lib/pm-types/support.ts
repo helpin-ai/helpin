@@ -814,6 +814,9 @@ export const SUPPORT_SYSTEM_EVENT_TYPES = [
   'email_recipients_updated',
   'visitor_email_requested',
   'visitor_email_provided',
+  'email_verification_requested',
+  'email_verified',
+  'email_verification_skipped',
   'tag_added',
   'tag_removed',
   'task_created',
@@ -831,6 +834,15 @@ export const SUPPORT_SYSTEM_EVENT_TYPES = [
 ] as const;
 
 export type SupportSystemEventType = (typeof SUPPORT_SYSTEM_EVENT_TYPES)[number];
+
+export interface SupportEmailVerification {
+  state: 'none' | 'offered' | 'sent' | 'verified' | 'signed' | 'skipped' | 'expired' | 'locked' | 'unavailable';
+  guidance?: 'verify_email' | 'authenticate' | 'review';
+  can_request: boolean;
+  request_again_at?: string;
+  visitor_resend_limit_reached?: boolean;
+  expires_at?: string;
+}
 
 export interface SupportMessage {
   returned_emails?: SupportReturnedEmail[];

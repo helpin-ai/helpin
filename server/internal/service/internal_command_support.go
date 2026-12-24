@@ -141,14 +141,19 @@ func (s *InternalCommandService) executeListConversationMessages(ctx context.Con
 			return nil, err
 		}
 	}
-	history, err := s.supportMessageRepo.ListForSupportAI(ctx, meta.WorkspaceID, conversationID, true)
+	// Only a teammate (including their own Ask session) may read team notes.
+	// Autonomous support, its research children and scheduled follow-ups must
+	// have the same audience as the public transcript, before counting or
+	// hydrating attachments. A signed visitor still cannot read team notes.
+	includeInternal := !meta.LiveSupportChat && (meta.ActorID != "" || meta.AgentID == "")
+	history, err := s.supportMessageRepo.ListForSupportAI(ctx, meta.WorkspaceID, conversationID, includeInternal)
+	if err != nil {
+		return nil, fmt.Errorf("list ticket messages: %w", err)
+	}
 	total := int64(len(history))
 	end := max(0, len(history)-req.Offset)
 	start := max(0, end-req.Limit)
 	messages := history[start:end]
-	if err != nil {
-		return nil, fmt.Errorf("list ticket messages: %w", err)
-	}
 	fileService := s.supportAttachmentService
 	if fileService == nil && s.supportInboxService != nil {
 		fileService = s.supportInboxService.attachmentService
@@ -236,6 +241,9 @@ func (s *InternalCommandService) executeDraftSupportReply(ctx context.Context, m
 	run, err := s.resolveCommandRun(ctx, meta)
 	if err != nil {
 		return nil, err
+	}
+	if supportRunUsesReplyTools(run) {
+		return nil, errCommandInput("live support cannot stage drafts. Use the checked reply or handoff tool, or add_support_conversation_note for the team")
 	}
 
 	draft := map[string]any{

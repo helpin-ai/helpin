@@ -3,9 +3,13 @@ package service
 import (
 	"context"
 	"fmt"
+	"html"
+	"log/slog"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/channels/slack"
@@ -209,14 +213,14 @@ func (s *SlackService) setThreadMode(ctx context.Context, a *model.SupportChanne
 		return "", threadInputError("Check the Slack workspace and message link.")
 	}
 	if opts.host != "" {
-		var parent struct{ Messages []slack.Message }
-		if err := s.api.Get(ctx, token, "conversations.history", url.Values{"channel": {ch}, "latest": {ref.Root}, "inclusive": {"true"}, "limit": {"1"}}, &parent); err != nil || len(parent.Messages) != 1 || parent.Messages[0].TS != ref.Root || parent.Messages[0].Root() != ref.Root {
-			return "", threadInputError("Copy the link to the original message in Slack.")
+		ref.IncludeTaskTitle, err = s.checkPastedThread(ctx, token, ch, ref.Root, &detail.Task, opts)
+		if err != nil {
+			return "", err
 		}
 	}
 	var earlier []model.PMComment
 	if opts.history {
-		earlier, err = s.taskThreadHistory(ctx, a, token, ch, ref, detail)
+		earlier, err = s.taskThreadHistory(ctx, a, token, ch, &ref, detail)
 		if err != nil {
 			return "", err
 		}
@@ -225,25 +229,84 @@ func (s *SlackService) setThreadMode(ctx context.Context, a *model.SupportChanne
 	return mode, err
 }
 
+type slackTaskReplyPage struct {
+	Messages []slack.Message
+	More     bool `json:"has_more"`
+	Metadata struct {
+		Next string `json:"next_cursor"`
+	} `json:"response_metadata"`
+}
+
+// Verify the pasted message and decide if the first confirmation needs a title.
+func (s *SlackService) checkPastedThread(ctx context.Context, token, ch, root string, task *model.PMTask, opts threadSettings) (bool, error) {
+	var parent struct {
+		Messages []struct {
+			slack.Message
+			ReplyCount int `json:"reply_count"`
+		}
+	}
+	params := url.Values{"channel": {ch}, "latest": {root}, "inclusive": {"true"}, "limit": {"1"}}
+	err := s.api.Get(ctx, token, "conversations.history", params, &parent)
+	if err != nil || len(parent.Messages) != 1 || parent.Messages[0].TS != root || parent.Messages[0].Root() != root {
+		return false, threadInputError("Copy the link to the original message in Slack.")
+	}
+	msg := parent.Messages[0]
+	if opts.mode != model.SlackTwoWay || s.slackMessageNamesTask(msg.Text, task) {
+		return false, nil
+	}
+	if msg.ReplyCount == 0 || opts.history {
+		// Explicit imports check each page as they read it.
+		return true, nil
+	}
+	// Without an import, limit the optional title check to one short lookup.
+	// Prefer the compact confirmation when the history is incomplete.
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	var page slackTaskReplyPage
+	params = url.Values{"channel": {ch}, "ts": {root}, "limit": {"50"}}
+	if err := s.api.Get(ctx, token, "conversations.replies", params, &page); err != nil {
+		slog.DebugContext(ctx, "Slack thread title check unavailable", "task_id", task.ID, "error", err)
+		return false, nil
+	}
+	if page.More || page.Metadata.Next != "" || len(page.Messages) < msg.ReplyCount+1 {
+		return false, nil
+	}
+	for _, reply := range page.Messages {
+		if s.slackMessageNamesTask(reply.Text, task) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (s *SlackService) slackMessageNamesTask(text string, task *model.PMTask) bool {
+	title := strings.ToLower(feedOneLine(task.Name))
+	if title == "" || strings.Contains(strings.ToLower(feedOneLine(html.UnescapeString(text))), title) {
+		return true
+	}
+	shared := s.sharedTask(text)
+	if shared.ID != "" {
+		return shared.ID == task.ID
+	}
+	return shared.Task != "" && (strings.EqualFold(shared.Task, task.TaskKey) || shared.Task == strconv.Itoa(task.DisplayID))
+}
+
 // Explicit imports use the same member and author rules as live replies.
 // Do not silently import a partial thread or make a second copy of a live reply.
-func (s *SlackService) taskThreadHistory(ctx context.Context, a *model.SupportChannelAccount, token, ch string, ref model.SlackThread, task *model.TaskDetail) ([]model.PMComment, error) {
+func (s *SlackService) taskThreadHistory(ctx context.Context, a *model.SupportChannelAccount, token, ch string, ref *model.SlackThread, task *model.TaskDetail) ([]model.PMComment, error) {
 	var comments []model.PMComment
 	params := url.Values{"channel": {ch}, "ts": {ref.Root}, "limit": {"50"}}
 	for range 4 {
-		var page struct {
-			Messages []slack.Message
-			More     bool `json:"has_more"`
-			Metadata struct {
-				Next string `json:"next_cursor"`
-			} `json:"response_metadata"`
-		}
+		var page slackTaskReplyPage
 		if err := s.api.Get(ctx, token, "conversations.replies", params, &page); err != nil {
 			return nil, threadInputError("Slack could not provide the thread history. Try again without earlier replies.")
 		}
 		var timestamps []string
 		for _, m := range page.Messages {
 			timestamps = append(timestamps, m.TS)
+			if ref.IncludeTaskTitle && s.slackMessageNamesTask(m.Text, &task.Task) {
+				ref.IncludeTaskTitle = false
+			}
 		}
 		posted, err := s.repo.TaskReplyReceipts(ctx, a.ID, ref.Channel, timestamps)
 		if err != nil {

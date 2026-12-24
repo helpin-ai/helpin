@@ -171,8 +171,11 @@ func (s *SupportAIService) loadIncomingSupportMessage(ctx context.Context, event
 	if err != nil {
 		return nil, err
 	}
-	if saved == nil {
-		return supportMsg, nil
+	if saved == nil || saved.WorkspaceID != event.WorkspaceID || saved.ConversationID != event.ConversationID {
+		return nil, nil
+	}
+	if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, saved); err != nil || stopped {
+		return nil, err
 	}
 	if strings.TrimSpace(saved.Content) == "" && strings.TrimSpace(event.Content) != "" {
 		saved.Content = event.Content

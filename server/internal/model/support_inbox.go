@@ -379,13 +379,16 @@ type SupportConversationSearchParams struct {
 
 // SupportMessage represents a message within a support conversation.
 type SupportMessage struct {
-	ExpectedMergeRevision     *int64   `json:"-" gorm:"-"`
-	ExpectedLatestPublicReply *string  `json:"-" gorm:"-"`
-	WidgetConversationIDs     []string `json:"-" gorm:"-"`
-	MergeParticipantEmail     *string  `json:"-" gorm:"-"`
-	TrustedInbound            bool     `json:"-" gorm:"-"`
-	OriginConversationID      *string  `json:"origin_conversation_id,omitempty" gorm:"type:uuid;index"`
-	MergeRevision             int64    `json:"-" gorm:"not null;default:0"`
+	// ImmediateWidgetReply is echoed after the originating socket joins a new conversation.
+	// Only the separately persisted public reply goes over the wire.
+	ImmediateWidgetReply      *SupportMessage `json:"-" gorm:"-"`
+	ExpectedMergeRevision     *int64          `json:"-" gorm:"-"`
+	ExpectedLatestPublicReply *string         `json:"-" gorm:"-"`
+	WidgetConversationIDs     []string        `json:"-" gorm:"-"`
+	MergeParticipantEmail     *string         `json:"-" gorm:"-"`
+	TrustedInbound            bool            `json:"-" gorm:"-"`
+	OriginConversationID      *string         `json:"origin_conversation_id,omitempty" gorm:"type:uuid;index"`
+	MergeRevision             int64           `json:"-" gorm:"not null;default:0"`
 	// Private execution guard, used only while committing a durable staff send.
 	PendingGuard         *SupportPendingSend `json:"-" gorm:"-"`
 	PendingAttachmentIDs []string            `json:"-" gorm:"-"`

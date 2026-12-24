@@ -278,6 +278,8 @@ func (h *Hub) Broadcast(event Event) {
 		})
 	}
 	switch {
+	case event.Entity == "support_conversation" && event.Action == "email_verification":
+		widgetData, _ = json.Marshal(widgetMessage{Type: "email_verification:changed", Data: json.RawMessage("{}")})
 	case event.Entity == "support_conversation_message" && event.Action == "created" && len(event.Data) > 0:
 		wm := widgetMessage{Type: "message:received", Data: widgetEventData}
 		widgetData, _ = json.Marshal(wm)

@@ -445,6 +445,7 @@
 /api/support/inbox/conversations/{id}/assignees
 /api/support/inbox/conversations/{id}/associations
 /api/support/inbox/conversations/{id}/email-delivery
+/api/support/inbox/conversations/{id}/email-verification
 /api/support/inbox/conversations/{id}/history
 /api/support/inbox/conversations/{id}/merge-candidates
 /api/support/inbox/conversations/{id}/merges
@@ -475,6 +476,7 @@
 /api/support/inbox/portal/companies/{companyId}
 /api/support/inbox/portal/contacts/{contactId}/access
 /api/support/inbox/routing-usage
+/api/support/inbox/screening/counts
 /api/support/inbox/search
 /api/support/inbox/tags
 /api/support/inbox/teammates/presence

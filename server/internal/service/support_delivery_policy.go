@@ -343,6 +343,9 @@ func checkReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversa
 }
 
 func checkQueuedReplyPolicy(ctx context.Context, db *gorm.DB, c *model.SupportConversation, req model.CreateMessageRequest, queuedAt *time.Time) error {
+	if err := checkWidgetReply(ctx, db, c, req); err != nil {
+		return err
+	}
 	if req.DeliveryMode != model.SupportDeliveryEmailOnly && req.DeliveryMode != model.SupportDeliveryChatAndEmail && !slices.Contains(req.Channels, "email") {
 		return nil
 	}

@@ -272,6 +272,9 @@ func TestRuntimeAgentFromHelpinAgentAlwaysIncludesSupportDeliveryContract(t *tes
 	if !slices.Contains(out.AllowedTools, "skip_support_reply") {
 		t.Fatal("existing Echo copies must receive the no-reply tool")
 	}
+	if !slices.Contains(out.AllowedTools, "request_support_email_verification") || !strings.Contains(out.SystemPrompt, "verified_email_check") {
+		t.Fatal("existing Echo copies must receive the verification tool and continuation instructions together")
+	}
 }
 
 func TestRuntimeAgentFromHelpinAgentSendsScribeAsOnePromptWithoutCoreSkillRefs(t *testing.T) {

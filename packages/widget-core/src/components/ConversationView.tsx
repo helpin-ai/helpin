@@ -1,3 +1,5 @@
+import { EmailVerification } from './EmailVerification';
+import type { VerifyWidgetEmail } from '../types';
 import { useAttachmentUploads } from '../hooks/useAttachmentUploads';
 import type { UploadAttachment } from '../hooks/useAttachmentUploads';
 import { FunctionComponent } from 'preact';
@@ -43,6 +45,8 @@ interface ConversationViewProps {
   isExpanded?: boolean;
   onToggleExpanded?: () => void;
   transcriptEmail?: string;
+  onVerifyEmail?: VerifyWidgetEmail;
+  verificationRevision?: number;
   onRequestTranscript?: (email?: string) => Promise<{ success: boolean; message: string }>;
   showHumanAvailability?: boolean;
   showPreChatForm?: boolean;
@@ -80,6 +84,8 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
   isExpanded = false,
   onToggleExpanded,
   transcriptEmail,
+  onVerifyEmail,
+  verificationRevision,
   onRequestTranscript,
   showHumanAvailability = false,
   contactCaptureCompleted = false,
@@ -689,6 +695,14 @@ export const ConversationView: FunctionComponent<ConversationViewProps> = ({
             ? queuedMessageCount === 1 ? 'Sending message…' : `Sending ${queuedMessageCount} messages…`
             : `${queuedMessageCount === 1 ? '1 message saved' : `${queuedMessageCount} messages saved`} — sending automatically when reconnected`}
         </div>
+      )}
+      {onVerifyEmail && conversation?.id && !isFinished && !showEmailForm && (
+        <EmailVerification
+          key={conversation.id}
+          conversationId={conversation.id}
+          revision={verificationRevision}
+          request={onVerifyEmail}
+        />
       )}
       {showEmailForm ? (
         <div className="helpin-email-composer">

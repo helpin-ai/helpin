@@ -13,11 +13,18 @@ import (
 // lock. Concurrent replies emit one reopen, and failures leave neither behind.
 func (s *SupportInboxService) createWidgetReply(ctx context.Context, msg *model.SupportMessage) (*model.SupportMessage, error) {
 	var reopened *model.SupportMessage
+	screening := s.screenWidget(ctx, msg.WorkspaceID, msg.ConversationID, msg.Content)
 	changed := false
 	err := s.messageRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := screenWidgetMessage(ctx, tx, msg, screening); err != nil {
+			return err
+		}
 		var err error
 		reopened, changed, err = s.createCustomerReplyTx(ctx, tx, msg)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.createWidgetDecline(ctx, tx, msg)
 	})
 	if err != nil {
 		return nil, err

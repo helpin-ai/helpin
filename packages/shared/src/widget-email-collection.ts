@@ -16,7 +16,8 @@ export function widgetEmailCollectionState(
 ) {
   const timing = features.emailCaptureTiming ?? (features.preChatForm ? 'before_handoff' : 'never');
   const firstAIReply = messages.find(message => message.role === 'ai' && !message.isInternal
-    && !message.systemEventType && !message.delayedTeamReply && message.aiProgressState !== 'checking' && !message.isStreaming);
+    && !message.systemEventType && !message.delayedTeamReply && message.aiReplyKind !== 'decline'
+    && message.aiProgressState !== 'checking' && !message.isStreaming);
   const isFinished = ['resolved', 'closed', 'spam'].includes(conversation?.status || '')
     || ['resolved_by_human', 'resolved_by_ai'].includes(conversation?.flowState || '');
   const atHandoff = conversation?.flowState

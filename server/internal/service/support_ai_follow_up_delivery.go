@@ -26,6 +26,11 @@ func prepareSupportFollowUp(ctx context.Context, tx *gorm.DB, conv *model.Suppor
 	if source == nil || source.WorkspaceID != conv.WorkspaceID || source.ConversationID != conv.ID || source.IsInternal || source.SenderType != "ai" || conv.AnonymizedAt != nil {
 		return cancel("conversation_changed")
 	}
+	if stopped, err := repository.NewSupportMessageRepository(tx).ScreeningInterrupted(ctx, source); err != nil {
+		return "", err
+	} else if stopped {
+		return cancel("conversation_changed")
+	}
 	channel := model.SupportAIReplyChannel(conv, source)
 	if source.DeliveryMode() == model.SupportDeliveryEmailOnly {
 		channel = "email"

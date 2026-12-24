@@ -88,3 +88,19 @@ export interface CustomerInfo {
   externalId?: string;
   metadata?: Record<string, unknown>;
 }
+
+export interface WidgetVerificationView {
+  state: 'none' | 'offered' | 'sent' | 'verified' | 'skipped' | 'locked' | 'expired';
+  request_id?: string;
+  masked_email?: string;
+  expires_at?: string;
+  resend_at?: string;
+  issue?: 'invalid' | 'locked';
+}
+
+export type VerifyWidgetEmail = (
+  conversationId: string,
+  action: 'status' | 'send' | 'verify' | 'skip',
+  requestId?: string,
+  code?: string,
+) => Promise<WidgetVerificationView>;

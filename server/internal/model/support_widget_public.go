@@ -176,7 +176,7 @@ func PublicWidgetMetadata(raw string) string {
 	}
 	metadata.VisitorFeedback = (SupportMessage{Metadata: raw}).VisitorFeedback()
 	switch metadata.AIReplyKind {
-	case "answer", "clarify", "conversational", "confirmation", "greeting":
+	case "answer", "clarify", "conversational", "confirmation", "greeting", "decline":
 	default:
 		metadata.AIReplyKind = ""
 	}

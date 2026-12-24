@@ -378,13 +378,20 @@ func (s *AgentRunFinalizerService) finalizeRunCompletedRules(ctx context.Context
 	return nil
 }
 
+// Live replies and scheduled follow-ups have dedicated authorization and
+// delivery paths. A runtime summary is never another way to publish them.
+func supportRunUsesReplyTools(run *model.AgentRun) bool {
+	trigger := runInputTriggerType(run)
+	return trigger == supportChatTriggerType || trigger == supportFollowUpTriggerType
+}
+
 // finalizeSupportDraft mirrors temporalapp finalizeSupportConversationRun:
 // turn output_summary.draft_reply into a SupportMessage, publish the realtime
 // event and refresh visitor conversation lists. Naturally idempotent: the
 // reply message ID equals the run ID (create-if-not-exists) and the recorded
 // sent_message_id short-circuits replays.
 func (s *AgentRunFinalizerService) finalizeSupportDraft(ctx context.Context, run *model.AgentRun) error {
-	if runInputTriggerType(run) == supportFollowUpTriggerType {
+	if supportRunUsesReplyTools(run) {
 		return nil
 	}
 	if s.supportMessageRepo == nil || s.conversationRepo == nil || s.runRepo == nil {
