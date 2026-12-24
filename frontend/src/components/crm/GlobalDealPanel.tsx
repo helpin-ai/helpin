@@ -48,7 +48,8 @@ export function GlobalDealPanel({ workspaceId }: GlobalDealPanelProps) {
     <Sheet
       open={!!activeDealId}
       onOpenChange={(open) => {
-        if (!open) void handleClose();
+        // A rejected flush keeps the panel open with its inline retry action.
+        if (!open) void handleClose().catch(() => undefined);
       }}
     >
       <SheetContent

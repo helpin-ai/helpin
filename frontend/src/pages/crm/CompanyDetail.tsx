@@ -1,5 +1,6 @@
+import { useRecordAutosave } from '@/hooks/useRecordAutosave';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
@@ -8,7 +9,6 @@ import {
   DollarCircleIcon,
   GlobeIcon,
   Loading01Icon,
-  Delete01Icon,
   UserGroupIcon,
   LinkSquare01Icon,
   MapPinIcon,
@@ -17,7 +17,7 @@ import {
 	ZapIcon,
 	UserIcon,
 } from '@/lib/icons';
-import { QuietBreadcrumbs, QuietDetailAction, QuietDetailHeader, QuietEmptyState, QuietIconAction, QuietMetaLine, QuietTextAction, QuietTitleInput } from '@/components/design-system/quiet';
+import { QuietBreadcrumbs, QuietDetailAction, QuietRecordMenu, QuietDetailHeader, QuietEmptyState, QuietIconAction, QuietMetaLine, QuietTextAction, QuietTitleInput } from '@/components/design-system/quiet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Favicon } from '@/components/ui/favicon';
 import { TiptapEditor } from '@/components/ui/tiptap-editor';
@@ -121,14 +121,15 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
   const deleteCompany = useDeleteCompany(wsId);
 
   const [form, setForm] = useState<FormState | null>(null);
-  const [pendingPatch, setPendingPatch] = useState<UpdateCRMCompanyRequest>({});
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  useUnsavedChangesGuard(saving || Object.keys(pendingPatch).length > 0, 'Wait for your company changes to save before refreshing.');
+  const { queuePatch, saving, saved, saveError, retry, isDirty, discard } = useRecordAutosave<UpdateCRMCompanyRequest>(
+    (patch) => updateCompany.mutateAsync({ id: companyId, ...patch }),
+  );
+  useUnsavedChangesGuard(isDirty, 'Wait for your company changes to save before refreshing.');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [createDealOpen, setCreateDealOpen] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
   const [timelinePreview, setTimelinePreview] = useState<CRMCompanyTimelineItem | null>(null);
+  const detailsRef = useRef<HTMLHeadingElement>(null);
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
   const [desktopDetailsCollapsed, setDesktopDetailsCollapsed] = useState(activeTab !== 'overview');
   const descriptionEditStartRef = useRef('');
@@ -141,8 +142,8 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
   }, [activeTab]);
 
   useEffect(() => {
-    if (company) {
-      // The detail form is intentionally reset when navigating between company records.
+    if (company && !isDirty()) {
+      // Never replace a draft with an older background response.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setForm({
         name: company.name,
@@ -156,39 +157,17 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
 		customer_success_owner_member_id: company.customer_success_owner_member_id ?? '',
       });
     }
-  }, [company]);
-
-  useEffect(() => {
-    if (saving || Object.keys(pendingPatch).length === 0 || !wsId || !companyId) return;
-    const timer = window.setTimeout(async () => {
-      const patch = pendingPatch;
-      setPendingPatch({});
-      setSaving(true);
-      try {
-        await updateCompany.mutateAsync({ id: companyId, ...patch });
-        setSaveError(null);
-      } catch {
-        setSaveError('Failed to save');
-        setPendingPatch((current) => ({ ...patch, ...current }));
-      }
-      setSaving(false);
-    }, 650);
-    return () => window.clearTimeout(timer);
-    // updateCompany is a mutation wrapper; its mutateAsync function is stable for this workspace.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wsId, companyId, pendingPatch, saving]);
-
-  const queuePatch = (patch: UpdateCRMCompanyRequest) => setPendingPatch((current) => ({ ...current, ...patch }));
+  }, [company, isDirty]);
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K], patch: UpdateCRMCompanyRequest) => {
     setForm((current) => (current ? { ...current, [key]: value } : current));
     queuePatch(patch);
   };
 
-  const beginDescriptionEditing = useCallback(() => {
+  const beginDescriptionEditing = () => {
     descriptionEditStartRef.current = form?.description ?? '';
     setEditingDescription(true);
-  }, [form?.description]);
+  };
 
   const cancelDescriptionEditing = () => {
     if (!form) return;
@@ -201,9 +180,22 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
     setEditingDescription(false);
   };
 
+  const showDetails = () => {
+    if (!window.matchMedia('(min-width: 64rem)').matches) {
+      setMobileDetailsOpen(true);
+      return;
+    }
+    setDesktopDetailsCollapsed(false);
+    requestAnimationFrame(() => {
+      detailsRef.current?.focus({ preventScroll: true });
+      detailsRef.current?.scrollIntoView({ block: 'start' });
+    });
+  };
+
   const handleDelete = async () => {
     try {
       await deleteCompany.mutateAsync(companyId);
+      discard();
       toast.success('Company deleted');
       navigate({ to: '/w/$slug/crm/companies', params: { slug: wsSlug } });
     } catch {
@@ -277,9 +269,9 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
     );
   }
 
-  const renderRailContent = () => (
+  const renderRailContent = (desktop = false) => (
     <>
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-foreground/70">Details</h3>
+      <h3 ref={desktop ? detailsRef : undefined} tabIndex={-1} className="mb-3 text-xs font-semibold uppercase tracking-wide text-foreground/70">Details</h3>
       <div className="grid grid-cols-[16px_72px_1fr] items-center gap-x-2 gap-y-2.5">
         <MetadataRow icon={GlobeIcon} label="Domain">
           <input className={railInputClassName} value={form.domain} onChange={(e) => updateField('domain', e.target.value, { domain: e.target.value })} placeholder="None" />
@@ -392,11 +384,13 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
     <div className="flex h-full flex-col">
       <QuietDetailHeader
         className="lg:px-10"
+        recordTitle={form.name || "Company name"}
         breadcrumbs={<QuietBreadcrumbs items={[{ id: 'companies', label: 'Companies', onClick: goBack }]} onBack={goBack} backLabel="Back to companies" />}
         avatar={<Favicon src={company.logo_url} url={form.domain} name={form.name} size={64} className="h-10 w-10 rounded-[10px]" fallbackClassName="text-sm" />}
         title={(
           <QuietTitleInput
             aria-label="Company name"
+            title={form.name}
             presentation="header"
             className="max-w-[32rem] border-b-transparent pb-0.5 hover:border-quiet-field focus-visible:border-quiet-text-primary"
             value={form.name}
@@ -404,22 +398,13 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
             placeholder="Company name"
           />
         )}
-        meta={<QuietMetaLine items={[<span className="font-mono" key="id">{company.display_id}</span>, form.domain || null]} />}
-        state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" />}
+        meta={<QuietMetaLine items={[form.domain || null, <span className="font-mono" key="id">{company.display_id}</span>]} />}
+        state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" saved={saved} onRetry={retry} />}
+        onDetails={showDetails}
         actions={(
           <>
-            <QuietDetailAction
-              tone="danger"
-              icon={<Delete01Icon className="h-4 w-4" />}
-              label="Delete company"
-              onClick={() => setDeleteConfirmOpen(true)}
-            />
-            <QuietDetailAction
-              tone="primary"
-              icon={<PlusSignIcon className="h-3.5 w-3.5" />}
-              label="New deal"
-              onClick={() => setCreateDealOpen(true)}
-            />
+            <QuietDetailAction showLabel tone="primary" icon={<PlusSignIcon className="size-4" />} label="New deal" onClick={() => setCreateDealOpen(true)} />
+            <QuietRecordMenu onDetails={showDetails} remove={{ label: 'Delete company', onSelect: () => setDeleteConfirmOpen(true) }} />
           </>
         )}
       />
@@ -608,7 +593,7 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
           contentClassName="px-5 py-5 pb-40"
           label="Company details"
         >
-          {renderRailContent()}
+          {renderRailContent(true)}
         </DesktopDetailRail>
       </div>
 

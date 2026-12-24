@@ -18,7 +18,7 @@ function ContactDetailRoute() {
   return (
     <div className="h-full overflow-hidden">
       <ContactDetailPage
-        contactId={contactId}
+        key={contactId} contactId={contactId}
         activeTab={normalizeContactDetailTab(tab)}
         emailThreadId={thread}
         onTabChange={(nextTab) => void navigate({ search: { tab: normalizeContactDetailTab(nextTab), thread: nextTab === 'emails' ? thread : undefined } })}

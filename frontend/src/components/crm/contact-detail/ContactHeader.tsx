@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { QuietBreadcrumbs, QuietDetailHeader, QuietMetaLine, QuietStatusBadge } from '@/components/design-system/quiet';
+import { getContactHeaderSubtitleParts } from './contactDetailFields';
 import { UserAvatar } from '@/components/pm/UserAvatar';
 import type { LifecycleStage } from '@/lib/crmTypes';
 
@@ -18,6 +19,7 @@ interface ContactHeaderProps {
   state?: ReactNode;
   actions?: ReactNode;
   onBack: () => void;
+  onDetails?: () => void;
   onNameChange: (first: string, last: string) => void;
 }
 
@@ -31,10 +33,6 @@ function splitFullName(value: string): [string, string] {
   const idx = trimmed.indexOf(' ');
   if (idx === -1) return [trimmed, ''];
   return [trimmed.slice(0, idx), trimmed.slice(idx + 1)];
-}
-
-export function getContactHeaderSubtitleParts(jobTitle?: string, companyName?: string): string[] {
-  return [jobTitle, companyName].map((value) => value?.trim()).filter((value): value is string => Boolean(value));
 }
 
 export function ContactHeader({
@@ -51,6 +49,7 @@ export function ContactHeader({
   state,
   actions,
   onBack,
+  onDetails,
   onNameChange,
 }: ContactHeaderProps) {
   const initialName = `${firstName ?? ''} ${lastName ?? ''}`.trim();
@@ -72,6 +71,8 @@ export function ContactHeader({
   return (
     <QuietDetailHeader
       className="lg:px-10"
+      recordTitle={display}
+      onDetails={onDetails}
       breadcrumbs={<QuietBreadcrumbs items={[{ id: 'contacts', label: 'Contacts', onClick: onBack }]} onBack={onBack} backLabel="Back to contacts" />}
       avatar={(
         <UserAvatar
@@ -102,6 +103,7 @@ export function ContactHeader({
                   setEditing(false);
                 }
               }}
+              aria-label="Full name"
               placeholder="Full name"
               className={contactHeaderNameInputClassName}
             />
@@ -113,6 +115,7 @@ export function ContactHeader({
                 setEditing(true);
               }}
               className={contactHeaderNameClassName}
+              title={display}
             >
               {display}
             </button>
@@ -135,7 +138,7 @@ export function ContactHeader({
                 );
               })}
             </span>
-          ) : 'No title or company',
+          ) : null,
           displayId ? <span className="font-mono">{displayId}</span> : null,
         ]} />
       )}
