@@ -78,6 +78,23 @@ API, frontend, and worker. Its backend shortcut requires Air. These commands
 use the default Community build; use `just backend-ee`, `just worker-ee`, and
 `just frontend-ee` when intentionally developing the Enterprise edition.
 
+For an Enterprise build, initialize credential protection once per database,
+including a fresh install. Stop all writers and older services, back up the
+database and its matching keys, then apply and validate schema migrations.
+From `server/`, run these commands with the API configuration:
+
+```bash
+go run -tags ee ./cmd/api check-credentials
+go run -tags ee ./cmd/api protect-credentials
+go run -tags ee ./cmd/api check-credentials
+```
+
+Stop on any error. The first check runs the conversion under table locks and
+rolls it back. The second command commits it. The last check validates the
+protected rows. Enterprise startup refuses to serve an uninitialized database.
+Use a restored copy for rehearsals. Earlier binaries require the earlier
+database and its matching keys.
+
 ## Validate changes
 
 Run checks appropriate to the components you changed:

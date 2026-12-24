@@ -1475,26 +1475,50 @@ func installationSettingsResponse(inst *model.SupportWidgetInstallation, setting
 	}
 }
 
-// RotateWidgetSecret issues a single-use response. Old clients default to immediate rotation.
+// RotateWidgetSecret retains immediate signing replacement for legacy callers.
+// Never interpret an event or overlap request as an immediate signing change.
 func (h *SupportInboxHandler) RotateWidgetSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	workspace := getWorkspaceID(r)
+	if r.ContentLength != 0 {
+		var payload map[string]json.RawMessage
+		if !decodeCredentialRequest(w, r, &payload) || payload == nil || len(payload) != 0 {
+			writeError(w, http.StatusBadRequest, "use rotate-credential for typed rotation")
+			return
+		}
+	}
+	h.issueWidgetCredential(w, r, "signing", false)
+}
+
+// RotateWidgetCredential deliberately has a different URL from older APIs
+// which ignore the request body and immediately replace the signing key.
+func (h *SupportInboxHandler) RotateWidgetCredential(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req struct {
 		Kind    string `json:"kind"`
-		Overlap bool   `json:"overlap"`
+		Overlap *bool  `json:"overlap"`
 	}
-	if workspace == "" || (r.ContentLength != 0 && decodeJSON(r, &req) != nil) {
-		writeError(w, http.StatusBadRequest, "invalid rotation request")
+	if !decodeCredentialRequest(w, r, &req) || req.Overlap == nil || (req.Kind != "signing" && req.Kind != "events") {
+		writeError(w, http.StatusBadRequest, "specify the credential kind and overlap policy")
 		return
 	}
-	if req.Kind == "" {
-		req.Kind = "signing"
-	}
-	if req.Kind != "signing" && req.Kind != "events" {
-		writeError(w, http.StatusBadRequest, "invalid credential kind")
+	h.issueWidgetCredential(w, r, req.Kind, *req.Overlap)
+}
+
+func decodeCredentialRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
+	body := http.MaxBytesReader(w, r.Body, 1024)
+	defer body.Close()
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(dst) == nil && decoder.Decode(new(any)) == io.EOF
+}
+
+func (h *SupportInboxHandler) issueWidgetCredential(w http.ResponseWriter, r *http.Request, kind string, overlap bool) {
+	workspace := getWorkspaceID(r)
+	if workspace == "" {
+		writeError(w, http.StatusBadRequest, "workspace_id is required")
 		return
 	}
-	result, err := h.supportService.RotateWidgetCredential(r.Context(), workspace, middleware.GetUserID(r.Context()), req.Kind, req.Overlap)
+	result, err := h.supportService.RotateWidgetCredential(r.Context(), workspace, middleware.GetUserID(r.Context()), kind, overlap)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "Could not issue the credential. Check the installation and try again.")
 		return

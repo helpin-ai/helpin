@@ -1446,6 +1446,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportAdmin)).Patch("/inbox/installations", h.SupportInbox.UpdateInstallationSettings)
 				r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/inbox/installations/regenerate-key", h.SupportInbox.RegenerateWidgetKey)
 				r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/inbox/installations/rotate-secret", h.SupportInbox.RotateWidgetSecret)
+				r.With(requirePerm(authorization.PermSupportAdmin), middleware.RequireRecentAuthentication).Post("/inbox/installations/rotate-credential", h.SupportInbox.RotateWidgetCredential)
 
 				// Customer portal access
 				if h.CustomerPortalAdmin != nil {

@@ -2,6 +2,7 @@ use std::env;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::health::HealthRegistry;
 use arc_swap::ArcSwap;
 use serde::Deserialize;
 use tokio::task::spawn;
@@ -57,74 +58,26 @@ impl HttpTokens {
         self.tokens.store(Arc::new(tokens));
     }
 
-    pub async fn new() -> Arc<Self> {
-        tracing::info!("Loading authorization tokens");
-
-        // Retry with backoff on startup (3 attempts: 2s, 5s, 10s)
-        let backoff_delays = [
-            Duration::from_secs(2),
-            Duration::from_secs(5),
-            Duration::from_secs(10),
-        ];
-        let mut tokens: Option<Vec<Token>> = None;
-
-        for (attempt, delay) in backoff_delays.iter().enumerate() {
-            match Self::fetch_tokens().await {
-                Ok(t) if !t.is_empty() => {
-                    tokens = Some(t);
-                    break;
-                }
-                Ok(_) => {
-                    tracing::warn!(
-                        "Token fetch attempt {} returned empty tokens, retrying in {:?}",
-                        attempt + 1,
-                        delay
-                    );
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        "Token fetch attempt {} failed: {:?}, retrying in {:?}",
-                        attempt + 1,
-                        err,
-                        delay
-                    );
-                }
+    pub async fn new(health: HealthRegistry) -> Arc<Self> {
+        // A successful empty registry is authoritative. A failed initial load
+        // must never make this pod eligible for a rolling traffic switch.
+        health.set_registry_ready(false);
+        let tokens = match Self::fetch_tokens().await {
+            Ok(tokens) => {
+                health.set_registry_ready(true);
+                tokens
             }
-            if attempt < backoff_delays.len() - 1 {
-                sleep(*delay).await;
+            Err(err) => {
+                tracing::warn!("Initial event registry unavailable: {}", err);
+                vec![]
             }
-        }
-
-        // Last attempt if all retries failed
-        let tokens = match tokens {
-            Some(t) => t,
-            None => match Self::fetch_tokens().await {
-                Ok(t) => {
-                    if t.is_empty() {
-                        tracing::error!(
-                            "All token fetch attempts returned empty. Starting with no tokens."
-                        );
-                    }
-                    t
-                }
-                Err(err) => {
-                    tracing::error!(
-                        "All token fetch attempts failed: {:?}. Starting with no tokens.",
-                        err
-                    );
-                    vec![]
-                }
-            },
         };
-
-        tracing::info!("Tokens loaded: {:?} tokens", tokens.len());
         let tokens_list = Arc::new(HttpTokens::from_tokens(tokens));
-        let cloned_tokens = Arc::clone(&tokens_list);
-        spawn(Self::update_tokens(cloned_tokens));
+        spawn(Self::update_tokens(Arc::clone(&tokens_list), health));
         tokens_list
     }
 
-    async fn update_tokens(tokens_list: Arc<Self>) {
+    async fn update_tokens(tokens_list: Arc<Self>, health: HealthRegistry) {
         tracing::debug!("Running background task to update tokens every 10 seconds.");
         let mut etag: Option<String> = None;
         let mut last_success = Instant::now();
@@ -143,6 +96,7 @@ impl HttpTokens {
                     metrics::increment_counter!("token_registry_stale_retentions_total");
                     tracing::warn!("Failed to refresh event registry: {:?}", err);
                     if last_success.elapsed() >= Duration::from_secs(60) {
+                        health.set_registry_ready(false);
                         tokens_list.replace(vec![]);
                         etag = None;
                     }
@@ -173,6 +127,7 @@ impl HttpTokens {
                 new_tokens.len()
             );
             tokens_list.replace(new_tokens);
+            health.set_registry_ready(true);
             metrics::histogram!(
                 "token_registry_refresh_duration_seconds",
                 refresh_started.elapsed().as_secs_f64(),
@@ -201,7 +156,9 @@ impl HttpTokens {
             .send()
             .await
             .map_err(|_| RetryableSinkError)?;
-        if response.status().is_client_error() {
+        if response.status() == reqwest::StatusCode::FORBIDDEN
+            || response.status() == reqwest::StatusCode::BAD_REQUEST
+        {
             return Err(TokenValidationError);
         }
         if !response.status().is_success() {
@@ -228,9 +185,11 @@ impl HttpTokens {
         let mut request = TOKEN_HTTP_CLIENT.get(&url);
 
         // The capture service has no access to agent-runtime credentials.
-        if let Ok(secret) = env::var("EVENTS_INTERNAL_API_SECRET") {
-            request = request.bearer_auth(secret);
-        }
+        let secret = env::var("EVENTS_INTERNAL_API_SECRET")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or("EVENTS_INTERNAL_API_SECRET is required")?;
+        request = request.bearer_auth(secret);
         if let Some(etag) = etag {
             request = request.header(reqwest::header::IF_NONE_MATCH, etag);
         }
@@ -241,6 +200,9 @@ impl HttpTokens {
             .map_err(|e| format!("HTTP request to {} failed: {}", url, e))?;
 
         if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+            if etag.is_none() {
+                return Err("unexpected 304 without a previous registry".into());
+            }
             return Ok((None, etag.map(ToString::to_string)));
         }
         if !response.status().is_success() {
@@ -278,7 +240,7 @@ mod tests {
         let mut server = mockito::Server::new_async().await;
         env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
-        for status in [200, 403, 503] {
+        for status in [200, 403, 401, 429, 503] {
             let handler = server
                 .mock("POST", "/tokens/verify")
                 .match_header("authorization", "Bearer fixture-capture")
@@ -300,6 +262,31 @@ mod tests {
             HttpTokens::verify(serde_json::json!({})).await,
             Err(RetryableSinkError)
         ));
+        env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
+    }
+
+    #[tokio::test]
+    async fn readiness_distinguishes_failed_registry_from_valid_empty_registry() {
+        let _guard = ENV_LOCK.lock().await;
+        let mut server = mockito::Server::new_async().await;
+        env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
+        for (code, ready) in [(401, false), (503, false), (304, false), (200, true)] {
+            let handler = server
+                .mock("GET", "/tokens")
+                .match_header("authorization", "Bearer fixture-capture")
+                .with_status(code)
+                .with_body(r#"{"tokens":[]}"#)
+                .create_async()
+                .await;
+            let health = HealthRegistry::new();
+            let tokens = HttpTokens::new(health.clone()).await;
+            assert_eq!(tokens.len(), 0);
+            assert_eq!(health.is_ready(), ready);
+            handler.assert_async().await;
+            handler.remove_async().await;
+        }
         env::remove_var("HTTP_TOKENS_URL");
         env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }

@@ -146,25 +146,21 @@ func main() {
 	}
 	slog.Info("connected to database")
 
-	// Offline only. Exit before starting a listener, worker or external client.
-	if len(os.Args) > 1 && os.Args[1] == "rewrap-credentials" {
+	// Check before startup migrations, background work or serving requests.
+	supportInstallRepo := repository.NewSupportInboxInstallationRepository(db)
+	if len(os.Args) > 1 {
 		if len(os.Args) != 2 {
-			log.Fatal("rewrap-credentials takes no arguments")
+			log.Fatal("unexpected API arguments")
 		}
-		var previous [][]byte
-		for _, name := range []string{"PREVIOUS_WIDGET_SECRET_ENCRYPTION_KEY", "PREVIOUS_TOTP_ENCRYPTION_KEY", "PREVIOUS_WEBHOOK_ENCRYPTION_KEY"} {
-			key, err := decodeOptionalAES256HexKey(os.Getenv(name))
-			if err != nil || len(key) != 32 {
-				log.Fatalf("missing or invalid %s", name)
-			}
-			previous = append(previous, key)
+		if err := runCredentialCommand(context.Background(), os.Args[1], supportInstallRepo, cfg); err != nil {
+			log.Fatalf("credential command failed: %v", err)
 		}
-		store := repository.NewSupportInboxInstallationRepository(db)
-		if err := store.RewrapCredentials(context.Background(), resolveTOTPEncryptionKey(cfg), resolveWebhookEncryptionKey(cfg), previous[0], previous[1], previous[2]); err != nil {
-			log.Fatalf("credential re-encryption failed: %v", err)
-		}
-		slog.Info("credential re-encryption completed")
 		return
+	}
+	if deployment.EditionName == "enterprise" {
+		if err := supportInstallRepo.VerifyCredentialProtection(context.Background(), resolveTOTPEncryptionKey(cfg), resolveWebhookEncryptionKey(cfg)); err != nil {
+			fatalWithSentry("credential startup check failed", err)
+		}
 	}
 
 	var clickHouseDB *sql.DB
@@ -329,6 +325,11 @@ func main() {
 		fatalWithSentry("failed to migrate workspaces to organizations", err)
 	}
 	slog.Info("startup: all migrations complete")
+	if deployment.EditionName == "community" {
+		if err := runCredentialCommand(context.Background(), "protect-credentials", supportInstallRepo, cfg); err != nil {
+			fatalWithSentry("failed to protect stored credentials", err)
+		}
+	}
 
 	// Initialize email clients (nil if not configured).
 	appEmailClient, err := email.NewAppSender(email.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLSMode: cfg.SMTPTLSMode}, cfg.PostmarkAppServerToken, cfg.PostmarkAppFromEmail)
@@ -545,14 +546,6 @@ func main() {
 	productAnalyticsOutboxRepo := repository.NewProductAnalyticsOutboxRepository(db)
 	supportTagRepo := repository.NewSupportTagRepository(db)
 	productAnalytics := service.NewProductAnalyticsService(productAnalyticsOutboxRepo)
-	supportInstallRepo := repository.NewSupportInboxInstallationRepository(db)
-	legacyKey, err := decodeOptionalAES256HexKey(strings.TrimSpace(cfg.CRMEncryptionKey))
-	if err != nil {
-		fatalWithSentry("invalid key for credential migration", err)
-	}
-	if err := supportInstallRepo.ProtectCredentials(context.Background(), resolveTOTPEncryptionKey(cfg), resolveWebhookEncryptionKey(cfg), legacyKey); err != nil {
-		fatalWithSentry("failed to protect stored credentials", err)
-	}
 	supportSessionRepo := repository.NewSupportInboxSessionRepository(db)
 	supportSessionRepo.SetRedisClient(redisClient)
 	supportAttachmentRepo := repository.NewSupportAttachmentRepository(db)

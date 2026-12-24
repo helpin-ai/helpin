@@ -48,10 +48,9 @@ async fn start_main_server() {
     let use_print_sink = env::var("PRINT_SINK").unwrap_or_else(|_| "false".to_string());
     tracing::info!("Application booting");
 
-    let tokens = auth::http_tokens::HttpTokens::new().await;
-    tracing::info!("tokens loaded: {:?}", tokens.len());
-
     let health_registry = health::HealthRegistry::new();
+    let tokens = auth::http_tokens::HttpTokens::new(health_registry.clone()).await;
+    tracing::info!("tokens loaded: {:?}", tokens.len());
 
     let app = if use_print_sink == "true" {
         tracing::info!("Using print sink");

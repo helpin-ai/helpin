@@ -79,6 +79,15 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 		return v
 	}
 	r := NewSupportInboxInstallationRepository(db)
+	if err := r.VerifyCredentialProtection(t.Context(), totp, hook); err == nil {
+		t.Fatal("normal startup accepted unconverted data")
+	}
+	if err := r.PreviewCredentialProtection(t.Context(), totp, hook, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if read("SELECT secret_key FROM support_widget_installations") != old || read("SELECT COUNT(*) FROM credential_protection_state") != "0" {
+		t.Fatal("preview or startup committed data")
+	}
 	if err := r.ProtectCredentials(t.Context(), totp, hook, nil); err == nil {
 		t.Fatal("missing legacy key accepted")
 	}
@@ -86,6 +95,12 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 		t.Fatal("partial migration")
 	}
 	if err := r.ProtectCredentials(t.Context(), totp, hook, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.VerifyCredentialProtection(t.Context(), totp, hook); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PreviewCredentialProtection(t.Context(), totp, hook, legacy); err != nil {
 		t.Fatal(err)
 	}
 	stored := read("SELECT secret_key FROM support_widget_installations")
@@ -151,6 +166,9 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 	}
 	r = next
 	exec("UPDATE support_widget_installations SET widget_key='different'")
+	if err := r.PreviewCredentialProtection(t.Context(), newTOTP, newHook, nil); err == nil {
+		t.Fatal("full preview missed invalid binding")
+	}
 	if _, err := r.GetByWorkspace(t.Context(), "ws"); err == nil {
 		t.Fatal("wrong credential binding accepted")
 	}

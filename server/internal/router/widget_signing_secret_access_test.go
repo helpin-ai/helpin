@@ -36,6 +36,7 @@ func TestWidgetSigningSecretRoutesRequireSupportAdmin(t *testing.T) {
 	for _, path := range []string{
 		"/api/support/inbox/installations/regenerate-key",
 		"/api/support/inbox/installations/rotate-secret",
+		"/api/support/inbox/installations/rotate-credential",
 	} {
 		var target http.Handler
 		if err := chi.Walk(router, func(method, route string, _ http.Handler, middlewares ...func(http.Handler) http.Handler) error {
