@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { QuietEmptyState, QuietFilterDropdown, QuietPageHeader } from '@/components/design-system/quiet'
+import { QuietScrollableTabsList } from '@/components/design-system/quiet-scrollable-tabs'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs'
 import { useInboxScopes } from '@/hooks/queries/useSupport'
 import { useSupportReportOverview } from '@/hooks/queries/useSupportReports'
 import { Download04Icon, Loading01Icon } from '@/lib/icons'
@@ -102,9 +103,11 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
         }
       />
       <div className="shrink-0 border-b border-quiet-divider-strong">
-        <TabsList variant="quiet" aria-label="Support reports" className="mx-auto flex w-full max-w-7xl gap-5 overflow-x-auto px-4 sm:px-6 lg:px-8 data-[variant=quiet]:border-b-0">
-          {SUPPORT_REPORT_TABS.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
-        </TabsList>
+        <div className="mx-auto max-w-7xl">
+          <QuietScrollableTabsList value={tab} aria-label="Support reports" className="px-3.5 sm:px-6 lg:px-8">
+            {SUPPORT_REPORT_TABS.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+          </QuietScrollableTabsList>
+        </div>
       </div>
       <TabsContent key={tab} value={tab} className="min-h-0 min-w-0 overflow-y-auto">
         <div className="mx-auto w-full max-w-7xl space-y-10 px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">

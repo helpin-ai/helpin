@@ -31,7 +31,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { QuietBreadcrumbs, QuietDetailAction, QuietDetailHeader, QuietEmptyState, QuietIconAction, QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchInput, QuietTextAction, quietRelationshipResultRowClassName } from '@/components/design-system/quiet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { QuietScrollableTabsList } from '@/components/design-system/quiet-scrollable-tabs';
+import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent,
@@ -1082,20 +1083,13 @@ export function ContactDetailPage({
       )}>
         <div className="flex min-h-0 flex-col overflow-hidden">
           <div className="flex items-end border-b border-quiet-divider-strong px-3 sm:px-5 lg:px-8">
-            <div className="min-w-0 flex-1 overflow-x-auto px-1 pt-1">
-              <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as ContactDetailTab)} className="min-w-max gap-0">
-                <TabsList variant="quiet" aria-label="Contact detail views" className="border-b-0">
+            <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as ContactDetailTab)} className="min-w-0 flex-1 gap-0 pt-1">
+              <QuietScrollableTabsList value={activeTab} aria-label="Contact detail views" className="px-1">
                 {contactDetailTabLabels.map((tab) => (
-                  <TabsTrigger
-                    key={tab.value}
-                    value={tab.value}
-                  >
-                    {tab.label}
-                  </TabsTrigger>
+                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
                 ))}
-                </TabsList>
-              </Tabs>
-            </div>
+              </QuietScrollableTabsList>
+            </Tabs>
             <QuietIconAction
               className="mb-1 ml-2 shrink-0 lg:hidden"
               onClick={() => setMobileDetailsOpen(true)}

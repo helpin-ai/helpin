@@ -19,6 +19,7 @@ Import from `@/components/design-system/quiet`.
 | Breadcrumb-led editable entity/document header | `QuietDetailHeader`, `QuietBreadcrumbs`, `QuietDetailAction` |
 | Main + rail detail shell | `QuietDetailLayout`, `QuietDetailRail` |
 | Primary line tabs | `Tabs`, `TabsList variant="quiet"`, `TabsTrigger` from `@/components/ui/tabs` |
+| Primary tabs that can overflow | Use `QuietScrollableTabsList` from `@/components/design-system/quiet-scrollable-tabs` inside `Tabs`. Pass the same controlled `value` to both. Keep `TabsTrigger` for each option and use `QuietTabCount` for inline counts. |
 | Divider-led section | `QuietSection`, `QuietSectionHeader` |
 | Hairline metric overview | `QuietMetricGrid`, `QuietMetricBlock` |
 | Default secondary action | `QuietTextAction` |

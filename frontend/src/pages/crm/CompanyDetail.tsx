@@ -39,7 +39,8 @@ import { RichTextMentionContent } from '@/components/pm/RichTextMentionContent';
 import { openTaskRoute } from '@/components/pm/task-detail/taskRouteNavigation';
 import { openDealRoute } from '@/components/crm/deal-detail/dealRouteNavigation';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { QuietScrollableTabsList } from '@/components/design-system/quiet-scrollable-tabs';
+import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { EmailTimeline } from '@/components/crm/EmailTimeline';
 import { DesktopDetailRail } from '@/components/crm/DesktopDetailRail';
@@ -431,20 +432,13 @@ export function CompanyDetailPage({ companyId, activeTab: requestedTab = 'overvi
       )}>
         <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
           <div className="flex items-end border-b border-quiet-divider-strong px-3 sm:px-5 lg:px-8">
-            <div className="min-w-0 flex-1 overflow-x-auto px-1 pt-1">
-              <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as CompanyDetailTab)} className="min-w-max gap-0">
-                <TabsList variant="quiet" aria-label="Company detail views" className="border-b-0">
+            <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as CompanyDetailTab)} className="min-w-0 flex-1 gap-0 pt-1">
+              <QuietScrollableTabsList value={activeTab} aria-label="Company detail views" className="px-1">
                 {visibleTabLabels.map((tab) => (
-                  <TabsTrigger
-                    key={tab.value}
-                    value={tab.value}
-                  >
-                    {tab.label}
-                  </TabsTrigger>
+                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
                 ))}
-                </TabsList>
-              </Tabs>
-            </div>
+              </QuietScrollableTabsList>
+            </Tabs>
             <QuietIconAction className="mb-1 ml-2 shrink-0 lg:hidden" onClick={() => setMobileDetailsOpen(true)} aria-label="Open company details">
               <LayoutTwoColumnIcon className="h-4 w-4" />
             </QuietIconAction>
