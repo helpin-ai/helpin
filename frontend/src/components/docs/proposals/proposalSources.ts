@@ -1,6 +1,14 @@
 import { buildAutomationActivityPath, buildAutomationFlowsPath } from '@/lib/automationUi'
 import type { DocsChangeProposal, DocsChangeProposalSource } from '@/lib/docsTypes'
 
+export const sourceKinds = {
+  document: 'Article',
+  conversation: 'Conversation',
+  coverage_gap: 'Coverage gap',
+  agent_run: 'Run',
+  url: 'Link',
+}
+
 export function flowHref(slug: string, flow: NonNullable<DocsChangeProposal['flow']>) {
   return buildAutomationFlowsPath(slug, { show_rule: flow.id, show_rule_title: flow.name })
 }
