@@ -237,6 +237,11 @@ func (r *SupportCoverageRepository) RebuildCandidates(ctx context.Context, item 
 	q := r.db.WithContext(ctx).Table(rebuildSources).Select("group_id,analysis").
 		Where("workspace_id=? AND rebuild_id=? AND mailbox_id IS NOT DISTINCT FROM ? AND seq<? AND is_seed AND NOT excluded", item.WorkspaceID, item.RebuildID, item.MailboxID, item.Seq).
 		Where("analysis->>'primary_recommendation_type'=?", fix)
+	if search.CustomerGoal != "" {
+		// Filter before LIMIT so unrelated requests for the same tool cannot
+		// crowd an older matching correction out of the shortlist.
+		q = q.Where("COALESCE(proposal->'metadata'->>'customer_goal','') IN ('', ?)", search.CustomerGoal)
+	}
 	predicate := "normalized_need=?"
 	order := "normalized_need=? DESC"
 	args := []any{search.NormalizedNeed}

@@ -185,7 +185,7 @@ func (r *CoverageV2Repository) StartAnalysisAttempt(ctx context.Context, batchID
 			// An overlapping scan must respect the same rule as the queue.
 			var current int64
 			if err := tx.Model(&model.CoverageAnalysisAttempt{}).Where("id = ?", latest.ID).
-				Where(currentCoverageAttemptSQL).Count(&current).Error; err != nil {
+				Where(currentCoverageAttemptSQL(tx)).Count(&current).Error; err != nil {
 				return err
 			}
 			if current == 0 {
@@ -269,7 +269,7 @@ func runnableCoverageAttempts(query *gorm.DB, due time.Time) *gorm.DB {
 	return query.Where("((status IN ? AND (retry_at IS NULL OR retry_at <= ?)) OR (status = ? AND lease_expires_at <= ?))",
 		[]string{model.CoverageAttemptQueued, model.CoverageAttemptRetryable}, due, model.CoverageAttemptLeased, due).
 		Where("NOT EXISTS (SELECT 1 FROM coverage_analysis_attempts newer WHERE newer.workspace_id = coverage_analysis_attempts.workspace_id AND newer.logical_work_key = coverage_analysis_attempts.logical_work_key AND newer.attempt > coverage_analysis_attempts.attempt)").
-		Where(currentCoverageAttemptSQL)
+		Where(currentCoverageAttemptSQL(query))
 }
 
 func (r *CoverageV2Repository) claimAttempts(ctx context.Context, workspaceID, owner string, due, now time.Time, leaseDuration time.Duration, limit int) ([]model.CoverageAnalysisAttempt, error) {
@@ -886,13 +886,35 @@ func (r *CoverageV2Repository) CoverageRolloutStats(ctx context.Context, workspa
 // source. A newer reassessment supersedes older failures even when its content
 // hash or segment changed. Keep history, but never present or retry it as
 // outstanding work after the source has been reassessed.
-const currentCoverageAttemptSQL = `NOT EXISTS (SELECT 1 FROM coverage_analysis_attempts newer
+const latestCoverageAttemptSQL = `NOT EXISTS (SELECT 1 FROM coverage_analysis_attempts newer
     WHERE newer.workspace_id = coverage_analysis_attempts.workspace_id
       AND newer.source_kind = coverage_analysis_attempts.source_kind
       AND newer.source_id = coverage_analysis_attempts.source_id
       AND (newer.created_at > coverage_analysis_attempts.created_at
         OR (newer.created_at = coverage_analysis_attempts.created_at AND newer.attempt > coverage_analysis_attempts.attempt)
         OR (newer.created_at = coverage_analysis_attempts.created_at AND newer.attempt = coverage_analysis_attempts.attempt AND newer.id > coverage_analysis_attempts.id)))`
+
+// A rebuild runs outside the attempt queue. Its completed runs and analyses
+// exist only after atomic publication and disappear on undo. Keep attempts
+// intact for historical batch diagnostics. Scope this check to the identical
+// public transcript (including segment boundaries) and a later successful run.
+func currentCoverageAttemptSQL(db *gorm.DB) string {
+	if db.Dialector.Name() != "postgres" {
+		return latestCoverageAttemptSQL
+	}
+	return latestCoverageAttemptSQL + ` AND NOT EXISTS (
+    SELECT 1 FROM support_coverage_conversation_analyses a
+    JOIN support_coverage_analysis_runs r ON r.workspace_id=a.workspace_id AND r.id=a.run_id
+    WHERE coverage_analysis_attempts.source_kind='conversation'
+      AND coverage_analysis_attempts.content_hash<>''
+      AND a.workspace_id=coverage_analysis_attempts.workspace_id
+      AND a.conversation_id=CASE WHEN coverage_analysis_attempts.source_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+          THEN coverage_analysis_attempts.source_id::uuid END
+      AND a.transcript_hash=coverage_analysis_attempts.content_hash
+      AND a.status IN ('analyzed','skipped')
+      AND r.status='completed' AND r.analyzer_version LIKE 'rebuild:%' AND r.metadata->>'rebuild_id' IS NOT NULL
+      AND r.started_at > GREATEST(coverage_analysis_attempts.created_at,coverage_analysis_attempts.started_at))`
+}
 
 type CoverageFailureCounts struct {
 	DeadLetter          int64 `json:"dead_letter"`
@@ -918,7 +940,7 @@ func (r *CoverageV2Repository) FailedAttemptSummary(ctx context.Context, workspa
 			COUNT(*) FILTER (WHERE status = ?) OVER () AS retryable`,
 			model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration, model.CoverageAttemptRetryable).
 		Where("workspace_id = ? AND status IN ?", workspaceID, []string{model.CoverageAttemptRetryable, model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration}).
-		Where(currentCoverageAttemptSQL).
+		Where(currentCoverageAttemptSQL(r.db)).
 		Order("CASE WHEN status = 'retryable' THEN 1 ELSE 0 END, created_at DESC, id").Limit(limit).Find(&rows).Error
 	if err != nil {
 		return CoverageFailureCounts{}, nil, err
@@ -955,7 +977,7 @@ func (r *CoverageV2Repository) ListFailedAttemptsForBatch(ctx context.Context, w
 func (r *CoverageV2Repository) ReplayAttempt(ctx context.Context, workspaceID, attemptID string) error {
 	result := r.db.WithContext(ctx).Model(&model.CoverageAnalysisAttempt{}).
 		Where("workspace_id = ? AND id = ? AND status IN ?", workspaceID, attemptID, []string{model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration, model.CoverageAttemptRetryable}).
-		Where(currentCoverageAttemptSQL).
+		Where(currentCoverageAttemptSQL(r.db)).
 		Updates(map[string]interface{}{"status": model.CoverageAttemptQueued, "retry_budget_used": 0, "failure_class": "", "failure_message": "", "retry_at": time.Now().UTC(), "lease_owner": "", "lease_expires_at": nil})
 	if result.Error != nil {
 		return result.Error
