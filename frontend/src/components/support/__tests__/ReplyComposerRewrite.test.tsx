@@ -93,6 +93,26 @@ describe('ReplyComposer AI loading state', () => {
     sessionStorage.clear();
   });
 
+  it('enables save when a populated note changes and disables it again on revert', () => {
+    setup();
+    const note = {
+      id: 'note-1', workspace_id: 'ws-1', conversation_id: 'conv-1',
+      sender_type: 'user' as const, is_internal: true, content: 'Original note',
+      created_at: '2026-03-27T20:00:00Z', updated_at: '2026-03-27T20:00:00Z',
+    };
+    act(() => {
+      root.render(<TooltipProvider><ReplyComposer workspaceId="ws-1" conversationId="conv-1" editingNote={note} /></TooltipProvider>);
+    });
+    const save = button('Save changes');
+    const editor = (save.closest('[data-support-reply-composer]')!.querySelector('.tiptap') as HTMLElement & { editor: Editor }).editor;
+    expect(save.disabled).toBe(true);
+    act(() => { editor.commands.setContent('Updated note'); });
+    expect(save.disabled).toBe(false);
+    act(() => { editor.commands.setContent(note.content); });
+    expect(save.disabled).toBe(true);
+    expect(useSupportInboxStore.getState().drafts['conv-1']).toBe('**Original** draft');
+  });
+
   it('flushes freshly typed formatted content before a user refreshes', () => {
     setup();
     const editor = (container.querySelector('.tiptap') as HTMLElement & { editor: Editor }).editor;

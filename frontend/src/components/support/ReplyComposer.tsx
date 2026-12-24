@@ -1243,6 +1243,8 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     }),
   ], []);
 
+  const initialNoteMarkdown = useRef<string | null>(null);
+  const [noteTextChanged, setNoteTextChanged] = useState(false);
   const editor = useEditor({
     content: editingNote?.content ?? useSupportInboxStore.getState().drafts[conversationId] ?? '',
     extensions,
@@ -1403,6 +1405,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       const text = ed.getText();
       setDraftHasContent(!!text.trim());
       const markdown = getEditorMarkdown(ed);
+      if (editingNote) setNoteTextChanged(markdown.trim() !== initialNoteMarkdown.current);
 
       // Debounce draft save (markdown so formatting persists across reloads)
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
@@ -1439,7 +1442,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     },
   });
 
-  const initialNoteMarkdown = useRef<string | null>(null);
   if (editingNote && editor && initialNoteMarkdown.current === null) initialNoteMarkdown.current = getEditorMarkdown(editor).trim();
   const editAttachmentsRef = useRef(pendingAttachments);
   editAttachmentsRef.current = pendingAttachments;
@@ -1890,7 +1892,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 
   if (!editor) return <ReplyComposerLoading />;
 
-  const noteChanged = !editingNote || getEditorMarkdown(editor).trim() !== initialNoteMarkdown.current
+  const noteChanged = !editingNote || noteTextChanged
     || JSON.stringify(pendingAttachments.map(a => a.attachmentId).sort()) !== JSON.stringify((editingNote.attachments ?? []).map(a => a.id).sort());
   const content = editor.getText();
   const hasContent = content.trim().length > 0;
