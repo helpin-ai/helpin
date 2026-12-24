@@ -7,14 +7,15 @@ export HELPIN_EVENT_LAB_HOST="${HELPIN_EVENT_LAB_HOST:-helpin-dev-fe.localhost}"
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
-set -a
 if [[ -f "$repo_root/server/.env" ]]; then
   source "$repo_root/server/.env"
 fi
 if [[ -f "$repo_root/events-pipeline/.env.events" ]]; then
   source "$repo_root/events-pipeline/.env.events"
 fi
-set +a
+# Keep API-only keys out of the pipeline and its child processes.
+unset WIDGET_SECRET_ENCRYPTION_KEY WIDGET_OTP_SECRET WEBHOOK_ENCRYPTION_KEY TOTP_ENCRYPTION_KEY JWT_SECRET INTERNAL_API_SECRET CRM_ENCRYPTION_KEY
+export -n EVENTS_INTERNAL_API_SECRET HELPIN_EVENT_TEST_SERVER_KEY
 
 runtime_dir=${HELPIN_EVENTS_RUNTIME_DIR:-/tmp/helpin-events-local}
 log_dir="$runtime_dir/logs"
@@ -48,11 +49,7 @@ wait_http() {
 }
 
 fetch_token_registry() {
-  local args=(--fail --silent --show-error)
-  if [[ -n "${INTERNAL_API_SECRET:-}" ]]; then
-    args+=(--header "Authorization: Bearer $INTERNAL_API_SECRET")
-  fi
-  curl "${args[@]}" "$token_url"
+  printf 'Authorization: Bearer %s\n' "$EVENTS_INTERNAL_API_SECRET" | curl --fail --silent --show-error --header @- "$token_url"
 }
 
 wait_token_registry() {
@@ -98,6 +95,9 @@ start_process_in_dir() {
 
   (
     cd "$directory"
+    if [[ "$name" == event-capture ]]; then
+      export EVENTS_INTERNAL_API_SECRET
+    fi
     nohup "$@" >"$log_dir/$name.log" 2>&1 </dev/null &
     echo "$!" >"$pid_dir/$name.pid"
   )
@@ -222,7 +222,6 @@ print(token["workspace_id"])
       PRINT_SINK=false \
       NETWORK_ENRICHMENT_ENABLED=false \
       HTTP_TOKENS_URL="$token_url" \
-      INTERNAL_API_SECRET="${INTERNAL_API_SECRET:-}" \
       FALLBACK_DIR="$runtime_dir/fallback" \
       ARCHIVE_SPILL_DIR="$runtime_dir/archive-spill" \
       LOG_LEVEL=INFO \

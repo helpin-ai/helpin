@@ -8,7 +8,10 @@ use tokio::task::spawn;
 use tokio::time::sleep;
 
 lazy_static::lazy_static! {
-    static ref TOKEN_HTTP_CLIENT: reqwest::Client = reqwest::Client::new();
+    static ref TOKEN_HTTP_CLIENT: reqwest::Client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .build().expect("create event authorization client");
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq, Hash, Clone)]
@@ -16,7 +19,7 @@ pub struct Token {
     pub id: String,
     pub workspace_id: String,
     pub client_secret: String,
-    pub server_secret: String,
+    pub event_hashes: Vec<String>,
     pub origins: Vec<String>,
     #[serde(default = "default_identity_verification_mode")]
     pub identity_verification_mode: String,
@@ -138,10 +141,11 @@ impl HttpTokens {
                 Err(err) => {
                     metrics::increment_counter!("token_registry_fetch_failures_total");
                     metrics::increment_counter!("token_registry_stale_retentions_total");
-                    tracing::warn!(
-                        "Failed to fetch new tokens: {:?}. Keeping stale tokens.",
-                        err
-                    );
+                    tracing::warn!("Failed to refresh event registry: {:?}", err);
+                    if last_success.elapsed() >= Duration::from_secs(60) {
+                        tokens_list.replace(vec![]);
+                        etag = None;
+                    }
                     metrics::histogram!(
                         "token_registry_refresh_duration_seconds",
                         refresh_started.elapsed().as_secs_f64(),
@@ -163,17 +167,7 @@ impl HttpTokens {
                 continue;
             };
 
-            if new_tokens.is_empty() {
-                metrics::increment_counter!("token_registry_stale_retentions_total");
-                tracing::warn!("Token fetch returned empty list. Keeping stale tokens.");
-                metrics::histogram!(
-                    "token_registry_refresh_duration_seconds",
-                    refresh_started.elapsed().as_secs_f64(),
-                    "result" => "empty"
-                );
-                continue;
-            }
-
+            // A successful empty snapshot revokes the last installation.
             tracing::info!(
                 "Authorization HTTP tokens updated. Total tokens: {:?}",
                 new_tokens.len()
@@ -185,6 +179,39 @@ impl HttpTokens {
                 "result" => "updated"
             );
         }
+    }
+
+    pub(crate) async fn verify(
+        payload: serde_json::Value,
+    ) -> Result<Vec<bool>, crate::api::CaptureError> {
+        use crate::api::CaptureError::{RetryableSinkError, TokenValidationError};
+        #[derive(Deserialize)]
+        struct Decision {
+            verified: Vec<bool>,
+        }
+        let url = env::var("HTTP_TOKENS_URL").map_err(|_| RetryableSinkError)?;
+        let secret = env::var("EVENTS_INTERNAL_API_SECRET").map_err(|_| RetryableSinkError)?;
+        if secret.trim().is_empty() {
+            return Err(RetryableSinkError);
+        }
+        let response = TOKEN_HTTP_CLIENT
+            .post(format!("{}/verify", url.trim_end_matches('/')))
+            .bearer_auth(secret)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|_| RetryableSinkError)?;
+        if response.status().is_client_error() {
+            return Err(TokenValidationError);
+        }
+        if !response.status().is_success() {
+            return Err(RetryableSinkError);
+        }
+        let decision = response
+            .json::<Decision>()
+            .await
+            .map_err(|_| RetryableSinkError)?;
+        Ok(decision.verified)
     }
 
     async fn fetch_tokens() -> Result<Vec<Token>, String> {
@@ -200,8 +227,8 @@ impl HttpTokens {
 
         let mut request = TOKEN_HTTP_CLIENT.get(&url);
 
-        // Attach bearer token if INTERNAL_API_SECRET is set
-        if let Ok(secret) = env::var("INTERNAL_API_SECRET") {
+        // The capture service has no access to agent-runtime credentials.
+        if let Ok(secret) = env::var("EVENTS_INTERNAL_API_SECRET") {
             request = request.bearer_auth(secret);
         }
         if let Some(etag) = etag {
@@ -244,6 +271,39 @@ mod tests {
 
     static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+    #[tokio::test]
+    async fn verification_requires_live_authorization() {
+        use crate::api::CaptureError::{RetryableSinkError, TokenValidationError};
+        let _guard = ENV_LOCK.lock().await;
+        let mut server = mockito::Server::new_async().await;
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
+        env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
+        for status in [200, 403, 503] {
+            let handler = server
+                .mock("POST", "/tokens/verify")
+                .match_header("authorization", "Bearer fixture-capture")
+                .with_status(status)
+                .with_body(r#"{"verified":[true,false]}"#)
+                .create_async()
+                .await;
+            let decision = HttpTokens::verify(serde_json::json!({})).await;
+            match status {
+                200 => assert_eq!(decision.unwrap(), vec![true, false]),
+                403 => assert!(matches!(decision, Err(TokenValidationError))),
+                _ => assert!(matches!(decision, Err(RetryableSinkError))),
+            }
+            handler.assert_async().await;
+            handler.remove_async().await;
+        }
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
+        assert!(matches!(
+            HttpTokens::verify(serde_json::json!({})).await,
+            Err(RetryableSinkError)
+        ));
+        env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
+    }
+
     struct FakeHttpTokens {
         tokens: Vec<Token>,
     }
@@ -264,7 +324,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret".to_string(),
-            server_secret: "secret".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         }];
@@ -283,7 +343,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret".to_string(),
-            server_secret: "secret".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         }];
@@ -301,6 +361,7 @@ mod tests {
         let _guard = ENV_LOCK.lock().await;
         // Ensure HTTP_TOKENS_URL is not set for this test
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
 
         let result = HttpTokens::fetch_tokens().await;
         assert!(result.is_err(), "Should error when HTTP_TOKENS_URL not set");
@@ -321,6 +382,7 @@ mod tests {
             .create_async()
             .await;
 
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
 
         let result = HttpTokens::fetch_tokens().await;
@@ -332,6 +394,7 @@ mod tests {
 
         mock.assert_async().await;
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }
 
     #[tokio::test]
@@ -344,6 +407,7 @@ mod tests {
             .create_async()
             .await;
 
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
 
         let result = HttpTokens::fetch_tokens().await;
@@ -351,6 +415,7 @@ mod tests {
 
         mock.assert_async().await;
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }
 
     #[tokio::test]
@@ -365,6 +430,7 @@ mod tests {
             .create_async()
             .await;
 
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
 
         let result = HttpTokens::fetch_tokens().await;
@@ -376,6 +442,7 @@ mod tests {
 
         mock.assert_async().await;
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }
 
     #[tokio::test]
@@ -386,10 +453,11 @@ mod tests {
             .mock("GET", "/tokens")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{"tokens": [{"id": "1", "workspace_id": "00000000-0000-0000-0000-000000000001", "client_secret": "cs1", "server_secret": "ss1", "origins": ["localhost"]}]}"#)
+            .with_body(r#"{"tokens": [{"id": "1", "workspace_id": "00000000-0000-0000-0000-000000000001", "client_secret": "cs1", "event_hashes": ["ss1"], "origins": ["localhost"]}]}"#)
             .create_async()
             .await;
 
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
 
         let result = HttpTokens::fetch_tokens().await;
@@ -398,10 +466,11 @@ mod tests {
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].id, "1");
         assert_eq!(tokens[0].client_secret, "cs1");
-        assert_eq!(tokens[0].server_secret, "ss1");
+        assert_eq!(tokens[0].event_hashes, vec!["ss1"]);
 
         mock.assert_async().await;
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }
 
     #[tokio::test]
@@ -416,6 +485,7 @@ mod tests {
             .create_async()
             .await;
 
+        env::set_var("EVENTS_INTERNAL_API_SECRET", "fixture-capture");
         env::set_var("HTTP_TOKENS_URL", format!("{}/tokens", server.url()));
 
         let result = HttpTokens::fetch_tokens().await;
@@ -424,5 +494,6 @@ mod tests {
 
         mock.assert_async().await;
         env::remove_var("HTTP_TOKENS_URL");
+        env::remove_var("EVENTS_INTERNAL_API_SECRET");
     }
 }

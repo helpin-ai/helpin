@@ -195,7 +195,7 @@ type Config struct {
 	ChatGPTClientID           string
 	ExternalMCPEnabled        bool
 	ExternalMCPEncryptionKey  string
-	// WebhookEncryptionKey encrypts webhook signing secrets; CRM_ENCRYPTION_KEY is the fallback.
+	// WebhookEncryptionKey encrypts webhook signing secrets.
 	WebhookEncryptionKey string
 	// ChannelEncryptionKey encrypts connected channel credentials (bot tokens); CRM_ENCRYPTION_KEY is the fallback.
 	ChannelEncryptionKey string
@@ -327,14 +327,26 @@ type Config struct {
 // DATABASE_URL and JWT_SECRET are required; PORT defaults to "8080",
 // CORS_ORIGINS is a comma-separated list of allowed origins (defaults to "http://localhost:5173").
 func Load() (*Config, error) {
+	return loadConfig(true)
+}
+
+// LoadWorker omits the session signing key for processes that never issue user tokens.
+func LoadWorker() (*Config, error) {
+	return loadConfig(false)
+}
+
+func loadConfig(requireJWT bool) (*Config, error) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL environment variable is required")
 	}
 
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		return nil, fmt.Errorf("JWT_SECRET environment variable is required")
+	var jwtSecret string
+	if requireJWT {
+		jwtSecret = os.Getenv("JWT_SECRET")
+		if !strongSecret(jwtSecret) {
+			return nil, fmt.Errorf("JWT_SECRET must be a random secret of at least 32 bytes")
+		}
 	}
 
 	port := os.Getenv("PORT")

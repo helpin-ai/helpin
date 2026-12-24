@@ -5,10 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { WidgetSigningSecret } from '../WidgetSigningSecret';
 
-const mocks = vi.hoisted(() => ({ reveal: vi.fn(), rotate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ reset: vi.fn(), rotate: vi.fn() }));
 vi.mock('@/hooks/queries/useSupport', () => ({
-  useRevealWidgetSigningSecret: () => ({ mutateAsync: mocks.reveal, isPending: false }),
-  useRotateWidgetSigningSecret: () => ({ mutateAsync: mocks.rotate, isPending: false }),
+  useRotateWidgetSigningSecret: () => ({ mutateAsync: mocks.rotate, reset: mocks.reset, isPending: false }),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,64 +38,62 @@ const button = (label: string) =>
   Array.from(document.body.querySelectorAll('button')).find(candidate =>
     candidate.getAttribute('aria-label') === label || candidate.textContent === label);
 
-describe('widget signing secret', () => {
-  it('explains that only admins can manage the secret and never fetches it for others', async () => {
+describe('widget credentials', () => {
+  it('omits all credential controls for non-admins', async () => {
     await render({ canManage: false });
-    expect(container.textContent).toContain('Only workspace admins can view or regenerate the signing secret.');
-    expect(container.querySelector('input')).toBeNull();
-    expect(mocks.reveal).not.toHaveBeenCalled();
-  });
-
-  it('masks the secret until an admin reveals it', async () => {
-    mocks.reveal.mockResolvedValue({ secret_key: 'sk_live_secret' });
-    await render();
-    const input = container.querySelector('input')!;
-    expect(input.value).not.toContain('sk_live_secret');
-    expect(mocks.reveal).not.toHaveBeenCalled();
-
-    await act(async () => button('Reveal signing secret')!.click());
-    expect(mocks.reveal).toHaveBeenCalledTimes(1);
-    expect(input.value).toBe('sk_live_secret');
-
-    await act(async () => button('Hide signing secret')!.click());
-    expect(input.value).not.toContain('sk_live_secret');
-    await act(async () => button('Reveal signing secret')!.click());
-    expect(mocks.reveal).toHaveBeenCalledTimes(1);
-  });
-
-  it('copies the secret without revealing it on screen', async () => {
-    mocks.reveal.mockResolvedValue({ secret_key: 'sk_live_secret' });
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    await render();
-    await act(async () => button('Copy signing secret')!.click());
-    expect(writeText).toHaveBeenCalledWith('sk_live_secret');
-    expect(container.querySelector('input')!.value).not.toContain('sk_live_secret');
-  });
-
-  it('requires confirmation before regenerating and then shows the new secret', async () => {
-    mocks.rotate.mockResolvedValue({ secret_key: 'sk_live_rotated' });
-    await render();
-    expect(button('Regenerate signing secret')!.textContent).toBe('');
-    await act(async () => button('Regenerate signing secret')!.click());
+    expect(container.textContent).toContain('Only workspace admins');
+    expect(container.querySelector('button')).toBeNull();
     expect(mocks.rotate).not.toHaveBeenCalled();
-    const dialog = document.body.querySelector('[role="alertdialog"]')!;
-    expect(dialog.textContent).toContain('The current secret stops working immediately');
-    expect(dialog.textContent).toContain('can only chat anonymously');
-
-    const confirm = Array.from(dialog.querySelectorAll('button')).find(candidate => candidate.textContent === 'Regenerate secret')!;
-    await act(async () => confirm.click());
-    expect(mocks.rotate).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('input')!.value).toBe('sk_live_rotated');
   });
 
-  it('keeps the current secret when regeneration is cancelled', async () => {
-    await render({ enforced: false });
-    await act(async () => button('Regenerate signing secret')!.click());
-    const dialog = document.body.querySelector('[role="alertdialog"]')!;
-    expect(dialog.textContent).toContain('treated as unverified');
-    const cancel = Array.from(dialog.querySelectorAll('button')).find(candidate => candidate.textContent === 'Cancel')!;
-    await act(async () => cancel.click());
+  it('never offers an existing secret and requires explicit confirmation', async () => {
+    await render({ shared: true });
+    expect(button('Reveal signing secret')).toBeUndefined();
+    expect(container.textContent).toContain('legacy signing secret');
+    await act(async () => button('Rotate signing secret')!.click());
+    expect(document.body.textContent).toContain('24 hours');
+    await act(async () => button('Cancel')!.click());
     expect(mocks.rotate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Rotate signing secret', 'Rotate', 'signing', true],
+    ['Replace signing secret immediately', 'Replace immediately', 'signing', false],
+    ['Generate server event key', 'Generate', 'events', false],
+  ] as const)('shows a key once for %s and clears it on close', async (label, confirm, kind, overlap) => {
+    mocks.rotate.mockResolvedValue({ secret_key: 'issued-test-only' });
+    await render();
+    await act(async () => button(label)!.click());
+    if (confirm === 'Replace immediately') expect(document.body.textContent).toContain('must reconnect');
+    await act(async () => button(confirm)!.click());
+    expect(mocks.rotate).toHaveBeenCalledWith({ kind, overlap });
+    expect(mocks.reset).toHaveBeenCalled();
+    expect(document.querySelector('input')?.value).toBe('issued-test-only');
+    await act(async () => button('Done')!.click());
+    expect(document.querySelector('input')).toBeNull();
+  });
+
+  it('automatically closes the one-time view after two minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.rotate.mockResolvedValue({ secret_key: 'issued-test-only' });
+      await render();
+      await act(async () => button('Generate server event key')!.click());
+      await act(async () => button('Generate')!.click());
+      expect(document.querySelector('input')).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(document.querySelector('input')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{ workspaceId: 'other' }, { canManage: false }])('clears the issued secret on %o', async props => {
+    mocks.rotate.mockResolvedValue({ secret_key: 'issued-test-only' });
+    await render();
+    await act(async () => button('Rotate signing secret')!.click());
+    await act(async () => button('Rotate')!.click());
+    await render(props);
+    expect(document.querySelector('input')).toBeNull();
   });
 });

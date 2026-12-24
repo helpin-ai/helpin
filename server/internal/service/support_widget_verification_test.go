@@ -365,7 +365,7 @@ func TestWidgetVerificationResend(t *testing.T) {
 	if err := db.First(&previous).Error; err != nil {
 		t.Fatal(err)
 	}
-	expired := time.Now().Add(-2 * time.Minute)
+	expired := time.Now().UTC().Add(-2 * time.Minute)
 	mustExec(t, db, "UPDATE support_email_verifications SET last_sent_at = ?,attempts=3", expired)
 	mustExec(t, db, "UPDATE support_verification_sends SET created_at = ?", expired)
 	if _, err := s.WidgetEmailVerification(ctx, h.id, a); err != nil {

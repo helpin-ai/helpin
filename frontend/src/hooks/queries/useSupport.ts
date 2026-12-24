@@ -429,20 +429,15 @@ export function useRegenerateWidgetKey(workspaceId: string) {
   });
 }
 
-/**
- * Reveal/rotate the widget identity signing secret. The secret is returned to
- * the caller only and never written to the query cache.
- */
-export function useRevealWidgetSigningSecret(workspaceId: string) {
-  return useMutation({
-    mutationFn: () => supportService.revealWidgetSigningSecret(workspaceId).then(unwrap),
-  });
-}
-
+/** Never retain a credential in the query cache or replay issuance offline. */
 export function useRotateWidgetSigningSecret(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => supportService.rotateWidgetSigningSecret(workspaceId).then(unwrap),
+    gcTime: 0,
+    retry: false,
+    networkMode: 'always',
+    mutationFn: (input: { kind: 'signing' | 'events'; overlap: boolean }) =>
+      supportService.rotateWidgetSigningSecret(workspaceId, input).then(unwrap),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.support.installation(workspaceId) });
     },

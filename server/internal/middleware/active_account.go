@@ -10,6 +10,7 @@ import (
 
 // AccountStatus is what RequireActiveAccount needs to know about a user.
 type AccountStatus struct {
+	TOTPVerified      bool
 	Exists            bool
 	SuspendedAt       *time.Time
 	SessionsRevokedAt *time.Time
@@ -95,4 +96,20 @@ func (c *accountStatusCache) get(ctx context.Context, userID string, lookup Acco
 	c.entries[userID] = cachedAccountStatus{status: status, fetchedAt: now}
 	c.mu.Unlock()
 	return status, nil
+}
+
+// RequireRecentAuthentication gates changes to credentials and destinations.
+// Refreshing a token does not count as signing in.
+func RequireRecentAuthentication(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims := ClaimsFrom(r.Context())
+		status, ok := AccountStatusFrom(r.Context())
+		if !ok || !status.Exists || claims == nil || !claims.IsAppToken() || claims.AuthTime == nil ||
+			time.Since(claims.AuthTime.Time) > 10*time.Minute || time.Until(claims.AuthTime.Time) > time.Minute ||
+			(status.TOTPVerified && !claims.MFASatisfied) {
+			writeErrorCode(w, http.StatusForbidden, "Sign in again and complete two-factor authentication if enabled, then retry within 10 minutes.", "recent_auth_required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

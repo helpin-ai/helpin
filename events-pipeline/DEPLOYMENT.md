@@ -80,11 +80,15 @@ volume. The six-hour storage figures in the capacity baseline apply only to the
 transient JetStream outage buffer;
 size and back up ClickHouse separately from representative compressed data.
 
-The Doppler configuration synchronized to `helpin-secrets` must contain:
+Give the API and capture a dedicated bearer through a restricted Doppler
+configuration. Set `EVENTS_CREDENTIAL_SECRET_NAME` for the preflight check if
+you use a separate Kubernetes Secret. The deployment needs the following values.
 
-- `INTERNAL_API_SECRET`: a strong shared bearer secret. The API and capture
+- `EVENTS_INTERNAL_API_SECRET`: a strong shared bearer secret. The API and capture
   receive the same value. The capture token URL is set in the manifest to the
-  in-cluster API service.
+  in-cluster API service. Allow both GET on the registry and POST on its
+  `/verify` subpath. Keep widget signing secrets and encryption keys out of
+  capture. Deploy the API and capture together during the first cutover.
 - one working LLM route. The checked-in CRM defaults use
   `OPENROUTER_API_KEY`; provider/model override pairs remain optional.
 - `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` when network enrichment is

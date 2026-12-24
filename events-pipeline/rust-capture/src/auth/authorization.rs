@@ -6,6 +6,11 @@ use std::sync::Arc;
 use crate::auth::http_tokens::{HttpTokens, Token};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub(crate) fn fingerprint(secret: &str) -> String {
+    hex::encode(Sha256::digest(secret.as_bytes()))
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,7 +27,7 @@ pub struct AuthorizedCredential {
     pub allowed_origins: Vec<String>,
     pub identity_verification_mode: String,
     #[serde(skip)]
-    pub signing_secret: String,
+    pub event_hash: String,
     #[serde(skip)]
     pub browser_key: String,
 }
@@ -155,11 +160,18 @@ pub fn validate_token(
         return Err(InvalidTokenReason::Empty);
     }
 
+    // Newly issued server credentials must never be passed in URLs.
+    if effective.starts_with("hev_")
+        && headers.get("x-auth-token").and_then(|v| v.to_str().ok()) != Some(effective.as_str())
+    {
+        return Err(InvalidTokenReason::Token);
+    }
+    let digest = fingerprint(effective);
     let mut matched: Option<(&Token, CredentialKind)> = None;
     for token in tokens_snapshot.iter() {
         let kind = if token.client_secret == *effective {
             Some(CredentialKind::Browser)
-        } else if token.server_secret == *effective {
+        } else if token.event_hashes.contains(&digest) {
             Some(CredentialKind::Server)
         } else {
             None
@@ -177,11 +189,15 @@ pub fn validate_token(
         Some((token, credential_kind)) if !token.workspace_id.trim().is_empty() => {
             Ok(AuthorizedCredential {
                 workspace_id: token.workspace_id.to_lowercase(),
-                credential_kind,
+                credential_kind: credential_kind.clone(),
                 installation_id: token.id.clone(),
                 allowed_origins: token.origins.clone(),
                 identity_verification_mode: token.identity_verification_mode.clone(),
-                signing_secret: token.server_secret.clone(),
+                event_hash: if credential_kind == CredentialKind::Server {
+                    digest
+                } else {
+                    String::new()
+                },
                 browser_key: token.client_secret.clone(),
             })
         }
@@ -214,7 +230,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_token".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -242,7 +258,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_toaken".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_toaken")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -268,7 +284,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_token".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -290,7 +306,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_token".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -393,7 +409,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_token".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -410,7 +426,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "secret_api_key".to_string(),
-            server_secret: "secret_token".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec!["localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -446,7 +462,9 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "client_key".to_string(),
-            server_secret: "server_secret_value".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint(
+                "server_secret_value",
+            )],
             origins: vec![],
             identity_verification_mode: "report_only".to_string(),
         };
@@ -462,6 +480,28 @@ mod tests {
     }
 
     #[test]
+    fn issued_server_keys_require_header_and_stay_out_of_serialized_data() {
+        let hash = fingerprint("hev_test_only");
+        let tokens = Arc::new(HttpTokens::from_tokens(vec![Token {
+            id: "installation".into(),
+            workspace_id: "workspace".into(),
+            client_secret: "public".into(),
+            event_hashes: vec![hash.clone()],
+            origins: vec![],
+            identity_verification_mode: "report_only".into(),
+        }]));
+        for value in ["hev_test_only", &hash] {
+            let params = BTreeMap::from([("api_key".into(), value.into())]);
+            assert!(validate_token(params, HeaderMap::new(), tokens.clone()).is_err());
+        }
+        let mut headers = HeaderMap::new();
+        headers.insert("x-auth-token", HeaderValue::from_static("hev_test_only"));
+        let authorized = validate_token(BTreeMap::new(), headers, tokens).unwrap();
+        let data = serde_json::to_string(&authorized).unwrap();
+        assert!(!data.contains(&hash) && !data.contains("hev_test_only"));
+    }
+
+    #[test]
     fn punctuation_in_browser_key_does_not_grant_server_privileges() {
         let mut params = BTreeMap::new();
         params.insert("api_key".to_string(), "browser.key.with.dots".to_string());
@@ -469,7 +509,7 @@ mod tests {
             id: "1".to_string(),
             workspace_id: "00000000-0000-0000-0000-000000000001".to_string(),
             client_secret: "browser.key.with.dots".to_string(),
-            server_secret: "server-secret".to_string(),
+            event_hashes: vec![crate::auth::authorization::fingerprint("server-secret")],
             origins: vec![],
             identity_verification_mode: "report_only".to_string(),
         };

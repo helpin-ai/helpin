@@ -147,8 +147,9 @@ func (s *InternalCommandService) executeSupportRequestVerification(ctx context.C
 		if stopped, err := messages.ScreeningInterrupted(ctx, source); err != nil || stopped {
 			return ErrVerificationUnavailable
 		}
-		inst, err := repository.NewSupportInboxInstallationRepository(tx).GetByWorkspace(ctx, c.WorkspaceID)
-		if err != nil || inst == nil || !inst.Active || inst.SecretKey == "" {
+		installs := repository.NewSupportInboxInstallationRepository(tx)
+		inst, err := installs.GetByWorkspace(ctx, c.WorkspaceID)
+		if err != nil || inst == nil || !inst.Active || installs.OTPKey() == "" {
 			return ErrVerificationUnavailable
 		}
 		settings := effectiveSupportAISettings(parseSettings(inst.Settings), c)

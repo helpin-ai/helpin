@@ -2,14 +2,13 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 
+use crate::auth::http_tokens::HttpTokens;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use axum_macros::debug_handler;
 use base64::Engine;
-use chrono::{TimeZone, Utc};
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use chrono::Utc;
 use uuid::Uuid;
 
 use crate::api::{CaptureError, CaptureResponse, CaptureResponseCode};
@@ -60,7 +59,8 @@ pub async fn event(
         }
     }
 
-    let token = authorization::extract_token_by_key(query_params.clone(), headers.clone());
+    // Use only the installation ID in event data, including error paths.
+    let token = Some(authorized.installation_id.clone());
 
     let events = match headers
         .get("content-type")
@@ -80,10 +80,8 @@ pub async fn event(
         _ => Event::from_bytes(body, headers, query_params, token),
     };
 
-    let events = events.map_err(|e| {
-        tracing::error!("JSON payload is invalid: {:?}", e);
-        CaptureError::RequestDecodingError(format!("JSON payload is invalid: {:?}", e))
-    })?;
+    let events = events
+        .map_err(|_| CaptureError::RequestDecodingError("JSON payload is invalid".to_string()))?;
 
     if events.is_empty() {
         return Err(CaptureError::EmptyBatch);
@@ -96,9 +94,10 @@ pub async fn event(
     }))
 }
 
-pub fn process_single_event(
+fn process_single_event(
     mut event: Event,
     authorization: &AuthorizedCredential,
+    verified: bool,
 ) -> Result<ProcessedEvent, CaptureError> {
     if authorization.credential_kind == CredentialKind::Browser
         && (is_server_only_event(&event.event_type)
@@ -109,7 +108,7 @@ pub fn process_single_event(
     {
         return Err(CaptureError::ForbiddenCommercialEvent);
     }
-    let identity_provenance = event_identity_provenance(&event, authorization);
+    let identity_provenance = event_identity_provenance(&event, authorization, verified);
     event.user.remove("identity_verification");
     event.api_key = authorization.installation_id.clone();
     Ok(ProcessedEvent {
@@ -123,6 +122,7 @@ pub fn process_single_event(
 fn event_identity_provenance(
     event: &Event,
     authorization: &AuthorizedCredential,
+    verified: bool,
 ) -> EventIdentityProvenance {
     if authorization.credential_kind == CredentialKind::Server {
         return EventIdentityProvenance {
@@ -155,17 +155,7 @@ fn event_identity_provenance(
         return EventIdentityProvenance::default();
     }
 
-    let proof = event.user.get("identity_verification");
-    let valid = proof.is_some_and(|proof| {
-        verify_event_identity_proof(
-            proof,
-            authorization,
-            &email,
-            &external_user_id,
-            &company_external_id,
-        )
-    });
-    if valid {
+    if verified {
         EventIdentityProvenance {
             identity_method: "signed_widget".to_string(),
             identity_trust: "verified".to_string(),
@@ -189,68 +179,63 @@ fn event_identity_value(value: &serde_json::Value) -> Option<String> {
         .or_else(|| value.as_i64().map(|number| number.to_string()))
 }
 
-fn verify_event_identity_proof(
-    proof: &serde_json::Value,
-    authorization: &AuthorizedCredential,
-    email: &str,
-    external_user_id: &str,
-    company_external_id: &str,
-) -> bool {
-    let Some(proof) = proof.as_object() else {
-        return false;
-    };
-    if proof.get("version").and_then(|value| value.as_str()) != Some("v1") {
-        return false;
+// Only route unprivileged traffic from the cache. Signed browser claims and
+// server events need a fresh decision for each batch, including during outages.
+async fn verify_batch(
+    events: &[Event],
+    auth: &AuthorizedCredential,
+) -> Result<Vec<bool>, CaptureError> {
+    let mut decisions = vec![false; events.len()];
+    let mut indexes = Vec::new();
+    let mut identities = Vec::new();
+    if auth.credential_kind == CredentialKind::Browser {
+        for (i, event) in events.iter().enumerate() {
+            let Some(proof) = event
+                .user
+                .get("identity_verification")
+                .and_then(|v| v.as_object())
+            else {
+                continue;
+            };
+            let Some(issued) = proof.get("issued_at").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            let Some(expires) = proof.get("expires_at").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            let Some(signature) = proof.get("signature").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if proof.get("version").and_then(|v| v.as_str()) != Some("v1") || signature.len() != 64
+            {
+                continue;
+            }
+            indexes.push(i);
+            identities.push(serde_json::json!({
+                "email":event.user.get("email").and_then(|v|v.as_str()).unwrap_or_default(),
+                "external_user_id":event.user.get("id").and_then(event_identity_value).unwrap_or_default(),
+                "company":{"id":event.company.as_ref().and_then(|c|c.get("id")).and_then(event_identity_value).unwrap_or_default()},
+                "identity_verification":{"issued_at":issued,"expires_at":expires,"signature":signature,"version":"v1"}
+            }));
+        }
+        if indexes.is_empty() {
+            return Ok(decisions);
+        }
+    } else if auth.event_hash.is_empty() {
+        return Err(CaptureError::TokenValidationError);
     }
-    let Some(issued_at) = proof.get("issued_at").and_then(|value| value.as_i64()) else {
-        return false;
-    };
-    let Some(expires_at) = proof.get("expires_at").and_then(|value| value.as_i64()) else {
-        return false;
-    };
-    let now = Utc::now().timestamp();
-    if expires_at < now
-        || issued_at > now + 60
-        || expires_at <= issued_at
-        || expires_at - issued_at > 900
-    {
-        return false;
+    let verified = HttpTokens::verify(serde_json::json!({
+        "installation_id":auth.installation_id,"workspace_id":auth.workspace_id,
+        "widget_key":auth.browser_key,"event_hash":auth.event_hash,"identities":identities
+    }))
+    .await?;
+    if verified.len() != indexes.len() {
+        return Err(CaptureError::TokenValidationError);
     }
-    if Utc.timestamp_opt(issued_at, 0).single().is_none()
-        || Utc.timestamp_opt(expires_at, 0).single().is_none()
-    {
-        return false;
+    for (index, valid) in indexes.into_iter().zip(verified) {
+        decisions[index] = valid
     }
-    let Some(signature) = proof.get("signature").and_then(|value| value.as_str()) else {
-        return false;
-    };
-    if signature != signature.to_lowercase() {
-        return false;
-    }
-    let Ok(provided) = hex::decode(signature) else {
-        return false;
-    };
-    let message = format!(
-        "helpin-widget-identity:v1\n{}\n{}\n{}\n{}\n{}\n{}",
-        event_widget_key(authorization),
-        email,
-        external_user_id,
-        company_external_id,
-        issued_at,
-        expires_at
-    );
-    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(authorization.signing_secret.as_bytes())
-    else {
-        return false;
-    };
-    mac.update(message.as_bytes());
-    mac.verify_slice(&provided).is_ok()
-}
-
-fn event_widget_key(authorization: &AuthorizedCredential) -> &str {
-    // The browser credential secret is not serialized into NATS or disk spill. It is needed only while
-    // validating the domain-separated proof at capture time.
-    &authorization.browser_key
+    Ok(decisions)
 }
 
 pub async fn process_events(
@@ -260,9 +245,11 @@ pub async fn process_events(
 ) -> Result<(), CaptureError> {
     tracing::debug!(count = events.len(), "processing events");
 
+    let verified = verify_batch(&events, authorization).await?;
     let mut events: Vec<ProcessedEvent> = events
         .into_iter()
-        .map(|event| process_single_event(event, authorization))
+        .zip(verified)
+        .map(|(event, valid)| process_single_event(event, authorization, valid))
         .collect::<Result<Vec<_>, _>>()?;
 
     if events.len() == 1 {
@@ -303,7 +290,7 @@ mod tests {
             installation_id: "installation-1".to_string(),
             allowed_origins: vec!["http://localhost".to_string()],
             identity_verification_mode: "report_only".to_string(),
-            signing_secret: "secret_token".to_string(),
+            event_hash: String::new(),
             browser_key: "secret_api_key".to_string(),
         }
     }
@@ -314,7 +301,7 @@ mod tests {
             id: String::from("1"),
             workspace_id: String::from("00000000-0000-0000-0000-000000000001"),
             client_secret: String::from("secret_api_key"),
-            server_secret: String::from("secret_token"),
+            event_hashes: vec![crate::auth::authorization::fingerprint("secret_token")],
             origins: vec![String::from("localhost")],
             identity_verification_mode: String::from("report_only"),
         }]));
@@ -375,7 +362,7 @@ mod tests {
             ..Default::default()
         };
 
-        let processed = process_single_event(event, &authorization).unwrap();
+        let processed = process_single_event(event, &authorization, false).unwrap();
 
         assert_eq!(processed.event.api_key, authorization.installation_id);
         assert!(!processed.event.user.contains_key("identity_verification"));
@@ -390,7 +377,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = process_single_event(event, &test_authorization());
+        let result = process_single_event(event, &test_authorization(), false);
         assert!(matches!(
             result,
             Err(crate::api::CaptureError::ForbiddenCommercialEvent)
@@ -410,7 +397,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = process_single_event(event, &test_authorization());
+        let result = process_single_event(event, &test_authorization(), false);
         assert!(matches!(
             result,
             Err(crate::api::CaptureError::ForbiddenCommercialEvent)
@@ -430,7 +417,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = process_single_event(event, &test_authorization());
+        let result = process_single_event(event, &test_authorization(), false);
         assert!(matches!(
             result,
             Err(crate::api::CaptureError::ForbiddenCommercialEvent)
