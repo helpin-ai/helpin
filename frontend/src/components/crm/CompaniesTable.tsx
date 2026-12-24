@@ -1,4 +1,4 @@
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -156,6 +156,7 @@ export function CompaniesTable({
   customPropertyKeys = NO_CUSTOM_PROPERTY_KEYS,
   renderBulkActions,
 }: CompaniesTableProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const selectable = Boolean(renderBulkActions);
   const [localCompanies, setLocalCompanies] = useState<CRMCompany[]>(companies);
   const [expanded, setExpanded] = useState<ExpandedState>(true);
@@ -223,7 +224,7 @@ export function CompaniesTable({
     [groupBy, columnVisibility],
   );
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   useEffect(() => { setLocalCompanies(companies); }, [companies]);
 
@@ -245,7 +246,10 @@ export function CompaniesTable({
         return current.map((c) => (c.id === companyId ? { ...c, ...patch } : c));
       });
 
-      const { display_id: _did, workspace_id: _wid, custom_properties: _cp, created_at: _ca, updated_at: _ua, id: _id, ...apiSafe } = patch as Record<string, unknown>;
+      const apiSafe: Record<string, unknown> = { ...patch };
+      for (const key of ['display_id', 'workspace_id', 'custom_properties', 'created_at', 'updated_at', 'id']) {
+        delete apiSafe[key];
+      }
       const { error } = await crmCompanyService.update(workspaceId, companyId, apiSafe);
       if (error) setLocalCompanies(snapshot);
       else onCompanyUpdated?.();
@@ -457,6 +461,7 @@ export function CompaniesTable({
     return colId ? [colId] : [];
   }, [groupBy]);
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: localCompanies,
     columns: tableColumns,
@@ -502,6 +507,7 @@ export function CompaniesTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
@@ -696,7 +702,7 @@ export function CompaniesTable({
                   key={row.id}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={{ ...virtualRowStyle(virtualRow.start), contain: 'paint', willChange: 'transform' }}
+                  style={{ ...virtualRowStyle(virtualRow.start - scrollMargin), contain: 'paint', willChange: 'transform' }}
                 >
                   {isGrouped ? (
                     <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} />

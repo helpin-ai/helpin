@@ -1,5 +1,6 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   createColumnHelper,
@@ -584,7 +585,7 @@ function EpicVirtualTable({
   onToggleGroup }: EpicVirtualTableProps) {
   'use no memo'; // TanStack Table reads live state through stable instance methods.
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
   const nameDefSize = columns.find((col) => col.id === 'name')?.size ?? 280;
   const columnSizingVersion = useMemo(() => `${nameDefSize}:${JSON.stringify(columnSizing)}`, [nameDefSize, columnSizing]);
   const columnVisibilityVersion = useMemo(() => JSON.stringify(columnVisibility), [columnVisibility]);
@@ -653,6 +654,7 @@ function EpicVirtualTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => items[index].type + '-' + items[index].key, [items]),
     count: items.length,
@@ -731,7 +733,7 @@ function EpicVirtualTable({
               const item = items[virtualRow.index];
               if (!item) return null;
               return (
-                <div key={`${item.type}-${item.key}`} ref={virtualizer.measureElement} data-index={virtualRow.index} style={virtualRowStyle(virtualRow.start)}>
+                <div key={`${item.type}-${item.key}`} ref={virtualizer.measureElement} data-index={virtualRow.index} style={virtualRowStyle(virtualRow.start - scrollMargin)}>
                   {item.type === 'group' ? (
                     <MemoEpicGroupRow item={item} onToggle={onToggleGroup} />
                   ) : (
@@ -1607,9 +1609,10 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <TablePage className="flex h-full min-h-0 flex-1 flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Epics"
         context={teamLabel}
         description="Track long-running initiatives and their task progress."
@@ -1736,6 +1739,6 @@ export function EpicsPage({ teamId }: EpicsPageProps) {
       ) : (
         <EpicVirtualTable data={sortedEpics} groups={groupedEpics} groupBy={groupBy} collapsedGroupKeys={collapsedGroupKeys} columns={columns} columnVisibility={columnVisibility} onRowClick={openEpic} sorting={tableSorting} onSortingChange={setTableSorting} columnSizing={tableColumnSizing} onColumnSizingChange={setTableColumnSizing} onToggleGroup={handleToggleGroup} />
       )}
-    </div>
+    </TablePage>
   );
 }

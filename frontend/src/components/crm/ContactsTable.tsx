@@ -1,4 +1,4 @@
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTableSettings } from '@/hooks/useTableSettings';
@@ -29,6 +29,7 @@ import {
   CheckmarkCircle02Icon,
   Delete01Icon,
   DragDropVerticalIcon,
+  Tick01Icon,
   HashtagIcon,
   Link01Icon,
   LinkSquare01Icon,
@@ -207,7 +208,7 @@ export function ContactsTable({
   const columnOrderVersion = useMemo(() => JSON.stringify(columnOrder), [columnOrder]);
   const columnVisibilityVersion = useMemo(() => JSON.stringify([groupBy, columnVisibility]), [groupBy, columnVisibility]);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   // Escape clears selection
   useEffect(() => {
@@ -627,6 +628,7 @@ export function ContactsTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
@@ -730,11 +732,12 @@ export function ContactsTable({
         type="button"
         size="sm"
         variant={isReorderMode ? 'default' : 'outline'}
-        className="h-7 text-xs"
+        className="h-7 text-xs max-sm:size-8 max-sm:px-0"
+        title={isReorderMode ? 'Finish reordering columns' : 'Reorder columns'}
         onClick={() => setIsReorderMode((current) => !current)}
       >
-        <DragDropVerticalIcon className="mr-1 h-3.5 w-3.5" />
-        {isReorderMode ? 'Done' : 'Reorder'}
+        {isReorderMode ? <Tick01Icon className="size-3.5 sm:mr-1" /> : <DragDropVerticalIcon className="size-3.5 sm:mr-1" />}
+        <span className="max-sm:sr-only">{isReorderMode ? 'Done' : 'Reorder'}</span>
       </Button>
       <QuietFilterDropdown label="Group by" showLabel="inline" value={groupBy} options={GROUP_BY_OPTIONS}
         popoverClassName="w-48" onChange={value => startTransition(() => setGroupBy(value as GroupByOption))} />
@@ -850,7 +853,7 @@ export function ContactsTable({
                   key={row.id}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={virtualRowStyle(virtualRow.start)}
+                  style={virtualRowStyle(virtualRow.start - scrollMargin)}
                 >
                   {isGrouped ? (
                     renderGroupHeader(row)

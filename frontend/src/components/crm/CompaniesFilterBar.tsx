@@ -29,11 +29,11 @@ export function CompaniesFilterBar({
 }) {
   const fields = useMemo(() => crmFilterFields(definitions, members, { loadingOwners }), [definitions, members, loadingOwners]);
   return (
-    <QueryFilterBar label="Company view controls" fields={fields} uniqueFields value={companyFilterForDisplay(value, fields)}
+    <QueryFilterBar padded label="Company view controls" fields={fields} uniqueFields value={companyFilterForDisplay(value, fields)}
       onChange={next => onChange(companyFilterForAPI(next, fields))}
-      search={<QuietSearchInput toolbar containerClassName="max-sm:min-w-0 max-sm:flex-1" placeholder="Search companies"
+      search={<QuietSearchInput toolbar placeholder="Search companies"
         value={search} onValueChange={onSearch} />}>
-      <div className="ml-auto flex max-w-full items-center gap-1">
+      <div className="ml-auto flex max-w-full items-center justify-end gap-1 max-sm:min-w-0 max-sm:flex-1">
         <QuietFilterDropdown label="Group by" showLabel="inline" value={groupBy} options={groups}
           onChange={next => onGroupBy(next as CompanyGroupByOption)} popoverClassName="w-48" />
         {children}

@@ -1,8 +1,9 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
 import { QuietSegmentedToggle } from '@/components/design-system/quiet-segmented-toggle';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   DndContext,
@@ -33,7 +34,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useAgents, useWorkspaceAccess, useAutomationRulesByWorkflow, useTeamFieldVisibilityForTeam, useLabels, useEpics, useSprints } from '@/hooks/queries';
 import { TaskCard } from './TaskCard';
 import { CreateTaskModal } from './CreateTaskModal';
-import { TaskFilterProvider, TaskFilterTrigger, TaskFilterBar, TaskOwnerAvatarFilterRow } from './TaskFilters';
+import { TaskFilterProvider, TaskTableToolbar, TaskFilterTrigger, TaskFilterBar, TaskOwnerAvatarFilterRow } from './TaskFilters';
 import { TaskListView } from './TaskListView';
 import { ViewBar } from './ViewBar';
 import { BoardDisplayMenu } from './BoardDisplayMenu';
@@ -417,7 +418,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
   const { data: agents = [] } = useAgents(workspaceId);
   const agentById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 
-  const dragManager = useRef(new DragPreviewManager()).current;
+  const [dragManager] = useState(() => new DragPreviewManager());
   const isDragging = useActiveTask(dragManager) !== null;
   const lastDragOverTime = useRef(0);
   const activeDragTraceID = useRef<string | null>(null);
@@ -487,7 +488,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
       setViewModeState(mode);
       try {
         localStorage.setItem(VIEW_MODE_KEY, mode);
-      } catch {}
+      } catch { /* The current view still works without browser storage. */ }
     },
     [VIEW_MODE_KEY],
   );
@@ -510,7 +511,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
         else next.add(stateId);
         try {
           localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-        } catch {}
+        } catch { /* Keep collapsed columns in memory if storage is unavailable. */ }
         return next;
       });
     },
@@ -968,15 +969,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
 
   // Use a ref so the context value identity never changes — consumers never
   // re-render from callback identity shifts (e.g. ownerNameMap refetch).
-  const boardCallbacksRef = useRef<import('./KanbanBoard.contexts').BoardCallbacksContextValue>({
-    onTaskPatched: handleTaskPatched,
-    onOpen: openTask,
-    onOpenAgentRun: openAgentRun,
-    onCreate: handleCreateForState,
-    onToggleCollapse: toggleCollapse,
-    onLoadMore: loadMoreColumn,
-  });
-  boardCallbacksRef.current = {
+  const callbacks: import('./KanbanBoard.contexts').BoardCallbacksContextValue = {
     onTaskPatched: handleTaskPatched,
     onOpen: openTask,
     onOpenAgentRun: openAgentRun,
@@ -984,12 +977,15 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
     onToggleCollapse: toggleCollapse,
     onLoadMore: loadMoreColumn,
   };
+  const boardCallbacksRef = useRef(callbacks);
+  useLayoutEffect(() => { boardCallbacksRef.current = callbacks; });
 
   return (
     <TaskFilterProvider workspaceId={workspaceId} assignableMembers={assignableMembers} activeTeamId={teamId} userMemberships={userMemberships} labels={refLabels} epics={refEpics} sprints={refSprints} onChange={setFilters} externalFilters={filters}>
-      <div className="flex h-full min-h-0 flex-col">
+      <TablePage className="flex h-full min-h-0 flex-col">
         <QuietPageHeader
           variant="shell"
+          tableToolbar={!error && viewMode === 'list'}
           title="Tasks"
           context={teams.length === 1 ? teamLabel : null}
           actions={
@@ -1000,66 +996,68 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
           }
         />
         {currentUser && <ViewBar workspaceId={workspaceId} currentUserId={currentUser.id} />}
-        <header className="ui-divider-bottom-fade flex min-h-11 flex-wrap items-center gap-2 px-3 py-2">
-          <span ref={setBulkTriggerSlot} className="contents" />
-          <TaskFilterTrigger />
-          <TaskOwnerAvatarFilterRow />
+        <TaskTableToolbar>
+          <header className="ui-divider-bottom-fade flex min-h-11 flex-wrap items-center gap-2 px-3 py-2">
+            <span ref={setBulkTriggerSlot} className="contents" />
+            <TaskFilterTrigger />
+            <TaskOwnerAvatarFilterRow />
 
-          {teams.length > 1 && (
-            <Select
-              value={teamId}
-              onValueChange={(team) => navigate({ to: '.', search: (prev) => ({ ...prev, team }) })}
-            >
-              <SelectTrigger aria-label="Task team" className="h-7 w-auto gap-1.5 px-2.5 text-ui">
-                <span className="text-muted-foreground">Team:</span>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {teams.map((t) => (
-                  <SelectItem key={t.id} value={t.id} textValue={t.name}>
-                    <TeamLabel team={t} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <div className="ml-auto flex items-center gap-1 self-center">
-            <BoardToolbarSlot>
-              {viewMode === 'board' ? (
-                <div className="flex items-center gap-1">
-                  <QuietSegmentedToggle
-                    ariaLabel="Board columns"
-                    value={columnsMode}
-                    options={[
-                      { value: 'state', label: 'States' },
-                      { value: 'state_type', label: 'Categories' },
-                    ]}
-                    onChange={setColumnsMode}
+            {teams.length > 1 && (
+              <Select
+                value={teamId}
+                onValueChange={(team) => navigate({ to: '.', search: (prev) => ({ ...prev, team }) })}
+              >
+                <SelectTrigger aria-label="Task team" className="h-7 w-auto gap-1.5 px-2.5 text-ui">
+                  <span className="text-muted-foreground">Team:</span>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {teams.map((t) => (
+                    <SelectItem key={t.id} value={t.id} textValue={t.name}>
+                      <TeamLabel team={t} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <div className="ml-auto flex items-center gap-1 self-center">
+              <BoardToolbarSlot>
+                {viewMode === 'board' ? (
+                  <div className="flex items-center gap-1">
+                    <QuietSegmentedToggle
+                      ariaLabel="Board columns"
+                      value={columnsMode}
+                      options={[
+                        { value: 'state', label: 'States' },
+                        { value: 'state_type', label: 'Categories' },
+                      ]}
+                      onChange={setColumnsMode}
+                    />
+                    <TaskListGroupingDropdown value={swimlanes} options={swimlaneOptions} onChange={setSwimlanes} />
+                  </div>
+                ) : (
+                  <TaskListGroupingDropdown
+                    value={listGroupBy}
+                    options={listGroupOptions}
+                    onChange={setListGroupBy}
                   />
-                  <TaskListGroupingDropdown value={swimlanes} options={swimlaneOptions} onChange={setSwimlanes} />
-                </div>
-              ) : (
-                <TaskListGroupingDropdown
-                  value={listGroupBy}
-                  options={listGroupOptions}
-                  onChange={setListGroupBy}
-                />
-              )}
-            </BoardToolbarSlot>
-            <BoardToolbarSlot className="gap-1">
-              {showSeedButton ? (
-                <Button size="sm" variant="outline" className="h-7 text-ui" onClick={() => setSeedConfirmOpen(true)} disabled={!workspaceId || isSeeding}>
-                  {isSeeding ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : <StickyNote01Icon className="mr-1 h-3.5 w-3.5" />}
-                  Seed 500
-                </Button>
-              ) : null}
-              <BoardListViewToggle value={viewMode} onChange={setViewMode} />
-            </BoardToolbarSlot>
-            <BoardToolbarSlot>{viewMode === 'board' ? <BoardDisplayMenu emptyLabel={gridLayout ? 'Show empty columns and lanes' : undefined} /> : <ListDisplayMenu disabledKeys={listDisabledKeys} />}</BoardToolbarSlot>
-          </div>
-        </header>
+                )}
+              </BoardToolbarSlot>
+              <BoardToolbarSlot className="gap-1">
+                {showSeedButton ? (
+                  <Button size="sm" variant="outline" className="h-7 text-ui" onClick={() => setSeedConfirmOpen(true)} disabled={!workspaceId || isSeeding}>
+                    {isSeeding ? <Loading01Icon className="mr-1 h-3.5 w-3.5 animate-spin" /> : <StickyNote01Icon className="mr-1 h-3.5 w-3.5" />}
+                    Seed 500
+                  </Button>
+                ) : null}
+                <BoardListViewToggle value={viewMode} onChange={setViewMode} />
+              </BoardToolbarSlot>
+              <BoardToolbarSlot>{viewMode === 'board' ? <BoardDisplayMenu emptyLabel={gridLayout ? 'Show empty columns and lanes' : undefined} /> : <ListDisplayMenu disabledKeys={listDisabledKeys} />}</BoardToolbarSlot>
+            </div>
+          </header>
 
-        <TaskFilterBar />
+          <TaskFilterBar />
+        </TaskTableToolbar>
 
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</div> : null}
 
@@ -1122,7 +1120,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
           variant="default"
           onConfirm={handleSeedTasks}
         />
-      </div>
+      </TablePage>
     </TaskFilterProvider>
   );
 }

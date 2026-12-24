@@ -9,7 +9,7 @@ import type { AssignableMember } from '@/lib/types';
 import { crmFilterFields } from './crmFilterFields';
 
 export function DealsFilterBar({
-  pipelines, pipeline, onPipelineChange, members, loadingOwners, loadingStages, value, onChange, children, searchInput,
+  pipelines, pipeline, onPipelineChange, members, loadingOwners, loadingStages, value, onChange, children, searchInput, footer,
 }: {
   pipelines?: CRMPipeline[];
   pipeline?: CRMPipeline;
@@ -20,6 +20,7 @@ export function DealsFilterBar({
   value?: QueryFilterGroup;
   onChange: (group?: QueryFilterGroup) => void;
   searchInput: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const fields = useMemo(() => crmFilterFields(
@@ -37,13 +38,13 @@ export function DealsFilterBar({
 
   return (
     <QueryFilterBar key={pipeline?.id} label="Deal view controls" fields={fields}
-      value={value} onChange={onChange} search={searchInput}
+      value={value} onChange={onChange} search={searchInput} footer={footer}
       prefix={pipelines && pipelines.length > 1 && (
         <QuietDropdown label="Pipeline" contentClassName="w-64" selected={pipeline ? [pipeline.id] : []}
           options={pipelines.map(p => ({ value: p.id, label: p.name }))} onSelect={selectPipeline}
           trigger={(
             <button type="button" aria-label={'Pipeline: ' + (pipeline?.name ?? 'Select pipeline')}
-              className="inline-flex h-8 min-w-0 max-w-[calc(100%-7.5rem)] items-center gap-1.5 rounded-md px-1.5 text-sm font-medium hover:bg-quiet-hover max-sm:order-1 sm:max-w-[38%]">
+              className="inline-flex h-8 min-w-0 max-w-[calc(100%-7.5rem)] items-center gap-1.5 rounded-md px-1.5 text-sm font-medium hover:bg-quiet-hover max-sm:order-1 max-sm:flex-1 sm:max-w-[38%]">
               <span className="hidden text-quiet-text-tertiary lg:inline">Pipeline</span>
               <span className="truncate" title={pipeline?.name}>{pipeline?.name ?? 'Select pipeline'}</span>
               <ArrowDown01Icon className="size-3.5 shrink-0 text-quiet-text-tertiary" />

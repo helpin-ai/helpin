@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TableToolbarSlot } from './table-toolbar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ArrowLeft02Icon, ArrowRight01Icon, Cancel01Icon, Search01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -53,26 +54,42 @@ export function QuietPageHeader({
   navigation,
   description,
   actions,
+  tableToolbar,
   variant = 'content',
   className,
 }: {
   title: ReactNode;
   context?: ReactNode;
   navigation?: ReactNode;
+  tableToolbar?: boolean;
   description?: ReactNode;
   actions?: ReactNode;
   variant?: 'content' | 'shell';
   className?: string;
 }) {
+  const fullDescription = tableToolbar && !!description;
   return (
     <header className={cn(workspaceSidebarSafeInsetClassName, variant === 'shell' ? 'border-b border-quiet-divider-strong px-4 py-4 sm:px-6 lg:px-8' : '', className)}>
       {navigation ? <div className="mb-2 min-w-0">{navigation}</div> : null}
-      <div className={cn('flex justify-between gap-3 sm:gap-6', variant === 'shell' ? 'items-center' : 'items-start')}>
-        <div className="min-w-0">
+      <div className={cn(
+        'flex justify-between gap-3 sm:gap-6', variant === 'shell' ? 'items-center' : 'items-start',
+        tableToolbar && 'max-sm:gap-1',
+        fullDescription && 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-0',
+      )}>
+        <div className={cn('min-w-0', fullDescription && 'max-sm:contents')}>
           <QuietPageTitle context={context}>{title}</QuietPageTitle>
-          {description ? <p className="mt-1.5 max-w-[760px] text-sm leading-[1.6] text-quiet-text-tertiary [text-wrap:pretty]">{description}</p> : null}
+          {description ? (
+            <p className={cn('mt-1.5 max-w-[760px] text-sm leading-[1.6] text-quiet-text-tertiary [text-wrap:pretty]', fullDescription && 'max-sm:col-span-2 max-sm:row-start-2')}>
+              {description}
+            </p>
+          ) : null}
         </div>
-        {actions ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">{actions}</div> : null}
+        {actions || tableToolbar ? (
+          <div className={cn('flex shrink-0 flex-wrap items-center justify-end gap-3', tableToolbar && 'max-sm:gap-1')}>
+            {tableToolbar && <TableToolbarSlot />}
+            {actions}
+          </div>
+        ) : null}
       </div>
     </header>
   );

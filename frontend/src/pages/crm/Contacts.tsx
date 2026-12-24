@@ -1,3 +1,4 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -91,30 +92,32 @@ export function ContactsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <TablePage className="flex h-full flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Contacts"
         context={!isLoading ? totalCount : undefined}
         actions={(
           <QuietPrimaryAction
-            className="gap-1.5"
+            className="gap-1.5 max-[410px]:size-9 max-[410px]:p-0"
+            title="Add contact"
             onClick={() => openGlobalCreate('crm_contact')}
           >
             <PlusSignIcon className="h-4 w-4" />
-            Add contact
+            <span className="max-[410px]:sr-only">Add contact</span>
           </QuietPrimaryAction>
         )}
       />
 
       <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} loadingOwners={loadingOwners} searchInput={(
-        <QuietSearchInput toolbar containerClassName="max-sm:flex-1 max-sm:min-w-0"
+        <QuietSearchInput toolbar
           placeholder="Search contacts"
           value={searchParams.search ?? ''}
           onValueChange={value => setParam('search', value)}
         />
       )}>
-        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 max-sm:w-full max-sm:justify-between">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 max-sm:min-w-0 max-sm:flex-1 max-sm:flex-nowrap">
           {showSeedButton && (
             <Button
               size="sm"
@@ -178,6 +181,6 @@ export function ContactsPage() {
         variant="default"
         onConfirm={handleSeedContacts}
       />
-    </div>
+    </TablePage>
   );
 }

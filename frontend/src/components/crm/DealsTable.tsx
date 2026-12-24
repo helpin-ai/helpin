@@ -1,7 +1,8 @@
+import { createPortal } from 'react-dom';
 import { useDealEdits } from './useDealEdits';
 import { DealStageSelect, DealStageContent } from './DealStageSelect';
 import { comparableDealTotal, revenueSuffix } from './dealCreationDefaults';
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   useReactTable,
@@ -112,6 +113,7 @@ const EDITABLE_DEAL_COLUMNS = new Set(['stageName', 'amount', 'ownerName', 'prob
 const columnHelper = createColumnHelper<CRMDeal>();
 
 interface DealsTableProps {
+  groupingSlot?: HTMLElement | null;
   deals: CRMDeal[];
   pipeline?: CRMPipeline;
   workspaceId: string;
@@ -125,6 +127,7 @@ interface DealsTableProps {
 }
 
 export function DealsTable({
+  groupingSlot,
   deals,
   pipeline,
   workspaceId,
@@ -136,6 +139,7 @@ export function DealsTable({
   onDealUpdated,
   onDealDeleted,
 }: DealsTableProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const displayProps = useDealDisplayStore((s) => s.properties);
   const [groupBy, setGroupBy] = useState<GroupByOption>('none');
   const [expanded, setExpanded] = useState<ExpandedState>(true);
@@ -170,7 +174,7 @@ export function DealsTable({
 
   const columnSizingVersion = useMemo(() => JSON.stringify(columnSizing), [columnSizing]);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   const stages = useMemo(() => {
     if (!pipeline?.stages) return [];
@@ -388,6 +392,7 @@ export function DealsTable({
     return colId ? [colId] : [];
   }, [groupBy]);
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: localDeals,
     columns: tableColumns,
@@ -422,6 +427,7 @@ export function DealsTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
@@ -498,27 +504,30 @@ export function DealsTable({
     );
   }
 
+  const groupingControls = (
+    <div className="flex items-center gap-2 px-3">
+      <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupByOption)}>
+        <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[170px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:border-transparent focus-visible:ring-0">
+          <span className="shrink-0 text-muted-foreground">Group by:</span>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {GROUP_BY_OPTIONS.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <span className="text-xs tabular-nums text-muted-foreground">
+        {localDeals.length} {localDeals.length === 1 ? 'deal' : 'deals'}
+      </span>
+    </div>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      {/* Group By control */}
-      <div className="flex items-center gap-2 px-3">
-        <Select value={groupBy} onValueChange={(v) => setGroupBy(v as GroupByOption)}>
-          <SelectTrigger className="h-7 w-auto min-w-[130px] max-w-[170px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:border-transparent focus-visible:ring-0">
-            <span className="shrink-0 text-muted-foreground">Group by:</span>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {GROUP_BY_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {localDeals.length} {localDeals.length === 1 ? 'deal' : 'deals'}
-        </span>
-      </div>
+      {groupingSlot ? createPortal(<div className="pb-2">{groupingControls}</div>, groupingSlot) : groupingControls}
 
       {/* Table */}
       <div
@@ -591,7 +600,7 @@ export function DealsTable({
                   key={row.id}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={{ ...virtualRowStyle(virtualRow.start), contain: 'paint', willChange: 'transform' }}
+                  style={{ ...virtualRowStyle(virtualRow.start - scrollMargin), contain: 'paint', willChange: 'transform' }}
                 >
                   {isGrouped ? (
                     <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} stageMap={stageMap} groupBy={groupBy} />

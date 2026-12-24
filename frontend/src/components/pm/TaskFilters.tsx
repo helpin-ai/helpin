@@ -1,3 +1,4 @@
+import { TableToolbar } from '@/components/design-system/table-toolbar';
 import { EPIC_PICKER_WIDTH } from '@/components/pm/epicPickerGroups';
 import { EpicColorSwatch } from './EpicColorSwatch';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -338,6 +339,11 @@ export function TaskFilterProvider({
 }
 
 // ── Trigger button (goes in the header row) ────────────────────────
+
+export function TaskTableToolbar({ children }: { children: React.ReactNode }) {
+  const { activeCount } = useFilterContext();
+  return <TableToolbar count={activeCount}>{children}</TableToolbar>;
+}
 
 export function TaskFilterTrigger() {
   const { definitions, filterState, visibleKeys, activeCount, handleAdd, handleToggle, handleRemove, setMenuOpen, loadingOptions } = useFilterContext();

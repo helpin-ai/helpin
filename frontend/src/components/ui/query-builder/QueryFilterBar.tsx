@@ -11,6 +11,7 @@ import {
   QuietDropdownContent, QuietDropdownRoot, QuietDropdownTrigger,
   type QuietDropdownProps,
 } from '@/components/design-system/quiet-dropdown';
+import { TableToolbar } from '@/components/design-system/table-toolbar';
 import { QuietFilteredEmptyState } from '@/components/design-system/quiet';
 import { missingField, rangeReversed, usesChoices, valueLabel } from './queryFilterValues';
 import { QueryBuilderPopover } from './QueryBuilderPopover';
@@ -39,6 +40,8 @@ type FilterBarProps = {
   onChange: (group?: QueryFilterGroup) => void;
   search: ReactNode;
   prefix?: ReactNode;
+  footer?: ReactNode;
+  padded?: boolean;
   children: ReactNode;
   label: string;
   /** Separate exact-match conditions on older links that also contain an OR group. */
@@ -169,7 +172,7 @@ function FilterPill({ field, fields, rule, editing, edit, commit, remove, fixed,
 }
 
 export function QueryFilterBar({
-  fields, value, onChange, label, prefix, search, children, scope = [], onClearAll, uniqueFields,
+  fields, value, onChange, label, prefix, search, children, footer, padded, scope = [], onClearAll, uniqueFields,
 }: FilterBarProps) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -197,20 +200,18 @@ export function QueryFilterBar({
     trigger.current?.focus();
   }
 
-  return <>
+  return <TableToolbar count={count} padded={padded}>
     <header aria-label={label} className="ui-divider-bottom-fade flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2">
       {prefix}
-      <div className="contents max-sm:flex max-sm:w-full max-sm:items-center max-sm:gap-2">
-        {search}
-        <QueryBuilderPopover fields={fields} value={value} onApply={onChange}
-          allowOr={logic === 'or'} presentation="quiet" triggerLabel="Filters" triggerVariant="ghost"
-          triggerClassName="h-8 gap-1.5 rounded-md px-2 text-sm text-quiet-text-primary"
-          emptyDescription="Add a condition to start filtering."
-          quick={{
-            triggerRef: trigger, count, onClearAll, uniqueFields,
-            onAdd: field => setEditor({ index: rules.length, part: 'value', draft: newRule(field) }),
-          }} />
-      </div>
+      {search}
+      <QueryBuilderPopover fields={fields} value={value} onApply={onChange}
+        allowOr={logic === 'or'} presentation="quiet" triggerLabel="Filters" triggerVariant="ghost"
+        triggerClassName="h-8 gap-1.5 rounded-md px-2 text-sm text-quiet-text-primary"
+        emptyDescription="Add a condition to start filtering."
+        quick={{
+          triggerRef: trigger, count, onClearAll, uniqueFields,
+          onAdd: field => setEditor({ index: rules.length, part: 'value', draft: newRule(field) }),
+        }} />
       {children}
     </header>
     {allRows.length > 0 && (
@@ -247,5 +248,6 @@ export function QueryFilterBar({
         {count > 0 && <button type="button" className="rounded-md px-1.5 py-1 text-ui font-medium text-quiet-text-secondary hover:bg-quiet-hover" onClick={clear}>Clear all</button>}
       </section>
     )}
-  </>;
+    {footer}
+  </TableToolbar>;
 }

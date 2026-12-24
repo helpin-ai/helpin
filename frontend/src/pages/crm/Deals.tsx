@@ -1,3 +1,4 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
 import { CRMListError } from '@/components/crm/CRMDataEmptyState';
 import { DealsFilterBar } from '@/components/crm/DealsFilterBar';
@@ -122,6 +123,7 @@ export function DealsPage() {
   const filterGroup = parseQueryFilterGroup(routeSearch.filters);
   const setFilterGroup = (group?:QueryFilterGroup) => void navigate({search:(previous:Record<string,unknown>)=>({...previous,filters:serializeQueryFilterGroup(group)}),replace:true} as never);
 
+  const [groupingSlot, setGroupingSlot] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [createStageId, setCreateStageId] = useState<string | undefined>();
@@ -186,9 +188,10 @@ export function DealsPage() {
   const showEmptyState = !isLoading && deals.length === 0;
 
   return (
-    <div className="flex h-full flex-col">
+    <TablePage className="flex h-full flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Deals"
         actions={(
           <QuietPrimaryAction className="gap-1.5" onClick={() => openCreate()}>
@@ -202,7 +205,8 @@ export function DealsPage() {
         <DealsFilterBar pipelines={pipelines} pipeline={activePipeline} onPipelineChange={setSelectedPipelineId}
           members={assignableMembers} loadingOwners={loadingOwners} loadingStages={loadingStages}
           value={filterGroup} onChange={setFilterGroup}
-          searchInput={<QuietSearchInput toolbar containerClassName="max-sm:flex-1 max-sm:min-w-0" placeholder="Search deals" value={search} onValueChange={setSearch} />}>
+          footer={view === 'list' && <div ref={setGroupingSlot} className="contents" />}
+          searchInput={<QuietSearchInput toolbar placeholder="Search deals" value={search} onValueChange={setSearch} />}>
           <div className="ml-auto flex items-center gap-1 max-sm:order-2">
             <BoardListViewToggle value={view} onChange={setView} />
             <DealDisplayMenu mode={view} />
@@ -240,6 +244,7 @@ export function DealsPage() {
           />
         ) : (
           <DealsTable
+            groupingSlot={groupingSlot}
             deals={deals}
             pipeline={activePipeline}
             workspaceId={wsId}
@@ -255,6 +260,6 @@ export function DealsPage() {
       </div>
 
       <CreateDealDialog open={showCreate} onOpenChange={setShowCreate} initialPipelineId={activePipelineId} initialStageId={createStageId} />
-    </div>
+    </TablePage>
   );
 }

@@ -138,7 +138,7 @@ Use Helpin's existing authenticated route shell and responsive overflow behavior
 
 - Aim to show the main task and its primary controls above the fold on a typical 14-inch laptop. Check narrow widths too. Keep all content reachable when the viewport shrinks.
 - Use the shared container for the view. Use its available width before wrapping or truncating text. Avoid extra page-local width caps and preserve the specified reading widths, rails, and bounded titles.
-- Standard routes use the centralized Quiet viewport and page header. On [collection pages](helpin-components.md#show-applied-list-filters) such as Tasks, Epics, and Objectives, keep the shell header and full-width search/filter rows outside the results scroller and any centered container, with dividers between rows.
+- Standard routes use the centralized Quiet viewport and page header. On [collection pages](helpin-components.md#show-applied-list-filters) such as Tasks, Epics, and Objectives, keep the shell header and full-width search/filter rows outside the results scroller and any centered container, with dividers between rows. On mobile list tables, let the controls slide away with the rows and return as soon as the user scrolls back. Keep the page title and column headings visible.
 - Detail sheets/pages use the centralized detail layout, tabs, and rail.
 - CRM detail tabs inherit the detail page surface. Full-height Tasks, Emails, and Meetings views must remain transparent rather than painting an opaque `bg-background`; bounded embedded task views may retain their own surface.
 - Specialized editors and dense workflow toolbars may keep their own header composition, but must use the centralized workspace-sidebar safe inset so the collapsed navigation opener never covers controls.

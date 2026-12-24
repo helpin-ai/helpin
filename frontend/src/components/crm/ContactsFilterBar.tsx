@@ -45,7 +45,7 @@ export function ContactsFilterBar({ workspaceId, assignableMembers, loadingOwner
   } : filterGroup;
 
   return (
-    <QueryFilterBar label="Contact view controls" fields={fields} search={searchInput} value={value}
+    <QueryFilterBar padded label="Contact view controls" fields={fields} search={searchInput} value={value}
       scope={merge ? [] : legacy}
       onClearAll={() => setParams({ ...clearLegacy, filters: undefined })}
       onChange={merge ? next => setParams({ ...clearLegacy, filters: serializeQueryFilterGroup(next) }) : setFilterGroup}>

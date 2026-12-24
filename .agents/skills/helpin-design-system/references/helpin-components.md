@@ -99,7 +99,12 @@ For collection pages such as Tasks, Epics, and Objectives, use a full-height fle
 
 Use `PMFilterBar` and `PMFilterPill` from `@/components/pm/PMFilterControls` for the established Tasks/Epics presentation. Despite the module path, these components accept generic filter definitions and values. Reuse their presentation when adding comparable filters elsewhere; retain any existing query-builder operators and domain semantics.
 
-For Contacts, Companies, and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. Keep search and Filters together on narrow screens. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+For Contacts, Companies, and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. On phones, give search a full row. Align Filters on the left of the next row and view controls on the right. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+
+The mobile tables for Companies, Contacts, Deals, Tasks and Epics use [TablePage and TableToolbar](../../../../frontend/src/components/design-system/table-toolbar.tsx). Enable `tableToolbar` on `QuietPageHeader` and connect the viewport with [useToolbarTable](../../../../frontend/src/hooks/useToolbarTable.ts). Pass the measured `scrollMargin` to the virtualizer and subtract it from each virtual row’s start position.
+
+- Below 40rem, move the controls, applied filters and column headings together with vertical scroll distance. Reverse immediately and finish partial movement only after release. Keep the title, primary action and a shortcut with the active filter count available.
+- Preserve horizontal scrolling and sticky columns. Keep controls open during search or menu interaction and on short or empty lists. Desktop, boards and embedded tables keep their existing controls.
 
 Use [FilterSelection, SelectionDetails, and FilterSelectionFooter](../../../../frontend/src/components/design-system/filter-selection.tsx) for multi-select filters in toolbars, applied filters, and Advanced filters.
 

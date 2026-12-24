@@ -1,3 +1,4 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { PlusSignIcon } from '@/lib/icons';
@@ -97,16 +98,17 @@ export function CompaniesPage() {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <TablePage className="flex h-full flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Companies"
         className="max-[360px]:[&>div]:gap-1.5"
         context={!isLoading ? totalCount : undefined}
         actions={(
-          <QuietPrimaryAction className="gap-1.5 max-[360px]:px-2 max-[360px]:[&>svg]:hidden" onClick={() => setShowCreate(true)}>
+          <QuietPrimaryAction className="gap-1.5 max-[430px]:size-9 max-[430px]:p-0" title="Add company" onClick={() => setShowCreate(true)}>
             <PlusSignIcon className="h-4 w-4" />
-            Add company
+            <span className="max-[430px]:sr-only">Add company</span>
           </QuietPrimaryAction>
         )}
       />
@@ -159,6 +161,6 @@ export function CompaniesPage() {
       </div>
 
       <CreateCompanyDialog open={showCreate} onOpenChange={setShowCreate} />
-    </div>
+    </TablePage>
   );
 }
