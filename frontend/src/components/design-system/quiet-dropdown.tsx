@@ -30,6 +30,8 @@ export interface QuietDropdownOption {
   leading?: ReactNode;
   content?: ReactNode;
   trailing?: ReactNode;
+  /** Replaces the checkmark slot on unselected rows, e.g. with a submenu arrow. */
+  indicator?: ReactNode;
   disabled?: boolean;
   partial?: boolean;
   className?: string;
@@ -277,6 +279,7 @@ export function QuietDropdown({
                       ]}
                       disabled={loading || Boolean(error) || option.disabled}
                       data-checked={checked}
+                      indicator={checked ? undefined : option.indicator}
                       data-partial={option.partial || undefined}
                       aria-label={`${option.label}${checked ? ', selected' : option.partial ? ', partially selected' : ''}`}
                       className={cn(
