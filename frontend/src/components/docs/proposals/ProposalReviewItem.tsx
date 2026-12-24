@@ -4,15 +4,7 @@ import { ArrowDown01Icon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import type { ReviewEntry } from './documentReview'
 import { ProposalByline, ProposalSource, type ProposalOrigin } from './ProposalByline'
-import { proposalSourceHref, pullRequestNumber } from './proposalSources'
-
-const sourceKinds = {
-  document: 'Article',
-  conversation: 'Conversation',
-  coverage_gap: 'Coverage gap',
-  agent_run: 'Run',
-  url: 'Link',
-}
+import { proposalSourceHref, pullRequestNumber, sourceKinds } from './proposalSources'
 
 type Props = Omit<ProposalOrigin, 'proposal'> & {
   entry: ReviewEntry
