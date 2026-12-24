@@ -86,7 +86,7 @@ Preserve dedicated MFA and webhook keys that are already in use. If either
 feature previously used the CRM key, keep that original key available for
 the first start and provision independent new keys for those features.
 
-Run migrations, then start one API instance. It protects existing widget keys
+On Community, run migrations, then start one API instance. It protects widget keys
 and historical event aliases, and re-encrypts MFA and webhook data in one
 transaction. Startup stops if decryption fails or the stored key checks do
 not match. Restore the correct configuration before retrying. Never delete

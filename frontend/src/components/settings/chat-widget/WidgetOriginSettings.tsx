@@ -179,16 +179,20 @@ function OriginForm({ workspaceId, installation, canManageSigningSecret = false 
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="button" size="sm" disabled={!(draft || suggested) || mutation.isPending} onClick={() => void save()}>{mutation.isPending ? 'Saving…' : 'Save'}</Button>
-      <WidgetSigningSecret
-        workspaceId={workspaceId}
-        configured={installation.signing_secret_configured ?? true}
-        eventsConfigured={installation.event_key_configured}
-        shared={installation.legacy_shared_credential}
-        signingUntil={installation.signing_overlap_until}
-        eventsUntil={installation.event_overlap_until}
-        canManage={canManageSigningSecret}
-        enforced={installation.identity_verification_mode === 'enforced'}
-      />
+      {canManageSigningSecret && installation.event_key_configured === undefined ? (
+        <p className="text-sm text-quiet-text-secondary">Credential changes are unavailable until the server upgrade finishes. Refresh this page afterward.</p>
+      ) : (
+        <WidgetSigningSecret
+          workspaceId={workspaceId}
+          configured={installation.signing_secret_configured ?? true}
+          eventsConfigured={installation.event_key_configured}
+          shared={installation.legacy_shared_credential}
+          signingUntil={installation.signing_overlap_until}
+          eventsUntil={installation.event_overlap_until}
+          canManage={canManageSigningSecret}
+          enforced={installation.identity_verification_mode === 'enforced'}
+        />
+      )}
     </div>
   );
 }

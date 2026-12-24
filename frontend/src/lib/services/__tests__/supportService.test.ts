@@ -58,3 +58,17 @@ describe('supportService personal read state', () => {
     )
   })
 })
+
+describe('widget credential rotation compatibility', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['events', 'signing'] as const)('uses the typed endpoint for %s', async kind => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await supportService.rotateWidgetSigningSecret('workspace-1', { kind, overlap: true })
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/support/inbox/installations/rotate-credential?workspace_id=workspace-1'),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ kind, overlap: true }) }),
+    )
+  })
+})

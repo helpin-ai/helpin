@@ -101,9 +101,10 @@ query this table synchronously.
   project and identity provenance.
 - Delivery is retry-safe and downstream storage is idempotent.
 - Capture checks each server batch and signed browser identity against
-  the API. If verification is unavailable, the batch fails. A successful empty
-  registry clears all entries. Failed refreshes discard cached entries after
-  60 seconds of staleness.
+  the API. If verification is unavailable, the batch fails. Readiness requires
+  a successful registry fetch. An empty registry clears all entries and counts
+  as a successful fetch. After 60 seconds of failed refreshes, capture drops
+  cached entries and reports unready until a refresh succeeds.
 - Shutdown drains in-flight work and exposes health/readiness state.
 
 ## Development and tests

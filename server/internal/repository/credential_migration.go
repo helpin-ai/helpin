@@ -19,11 +19,33 @@ func aliasAAD(a *model.WorkspaceEventProjectAlias) []byte {
 	return []byte(aliasEnvelope + a.WorkspaceID + ":" + a.ID)
 }
 
-// ProtectCredentials runs before serving traffic. Use a coordinated cutover
+// ProtectCredentials performs the initial offline conversion. Use a coordinated cutover
 // from releases that interpreted secret_key as plaintext. Only the API has
 // access to these keys. No plaintext passes through SQL migration scripts.
 func (r *SupportInboxInstallationRepository) ProtectCredentials(ctx context.Context, totp, webhook, legacy []byte) error {
-	return r.migrateCredentials(ctx, totp, webhook, legacy, nil)
+	return r.migrateCredentials(ctx, totp, webhook, legacy, nil, credentialCutover)
+}
+
+type credentialOperation int
+
+const (
+	credentialStartup credentialOperation = iota
+	credentialPreview
+	credentialCutover
+	credentialRewrap
+)
+
+// VerifyCredentialProtection refuses to initialize an unconverted database.
+// An ordinary rolling deployment must not change the credential format while
+// older API or capture instances may still be serving traffic.
+func (r *SupportInboxInstallationRepository) VerifyCredentialProtection(ctx context.Context, totp, webhook []byte) error {
+	return r.migrateCredentials(ctx, totp, webhook, nil, nil, credentialStartup)
+}
+
+// PreviewCredentialProtection exercises the entire conversion but never commits.
+// Use only against a restore or with all writers stopped.
+func (r *SupportInboxInstallationRepository) PreviewCredentialProtection(ctx context.Context, totp, webhook, legacy []byte) error {
+	return r.migrateCredentials(ctx, totp, webhook, legacy, nil, credentialPreview)
 }
 
 // RewrapCredentials is an offline operation. Only this explicit command may
@@ -38,14 +60,15 @@ func (r *SupportInboxInstallationRepository) RewrapCredentials(ctx context.Conte
 	if bytes.Equal(r.key, oldWidget) && bytes.Equal(totp, oldTOTP) && bytes.Equal(webhook, oldWebhook) {
 		return errors.New("no credential encryption keys have changed")
 	}
-	return r.migrateCredentials(ctx, totp, webhook, nil, previous)
+	return r.migrateCredentials(ctx, totp, webhook, nil, previous, credentialRewrap)
 }
 
-func (r *SupportInboxInstallationRepository) migrateCredentials(ctx context.Context, totp, webhook, legacy []byte, previous map[string][]byte) error {
+func (r *SupportInboxInstallationRepository) migrateCredentials(ctx context.Context, totp, webhook, legacy []byte, previous map[string][]byte, operation credentialOperation) error {
 	if len(r.key) != 32 || len(r.otpKey) != 32 || len(totp) != 32 || len(webhook) != 32 {
 		return errWidgetCredentials
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	previewComplete := errors.New("credential preview complete")
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
 			if err := tx.Exec("SELECT pg_advisory_xact_lock(1862043521)").Error; err != nil {
 				return err
@@ -54,6 +77,9 @@ func (r *SupportInboxInstallationRepository) migrateCredentials(ctx context.Cont
 		var checks []model.CredentialProtection
 		if err := tx.Find(&checks).Error; err != nil {
 			return err
+		}
+		if len(checks) == 0 && operation == credentialStartup {
+			return errors.New("credential cutover pending: drain old instances and run the offline protect-credentials command")
 		}
 		keys := map[string][]byte{"widget": r.key, "totp": totp, "webhook": webhook}
 		verifying := keys
@@ -72,8 +98,13 @@ func (r *SupportInboxInstallationRepository) migrateCredentials(ctx context.Cont
 					return errors.New("credential encryption key does not match the database")
 				}
 			}
-			if previous == nil {
+			if operation == credentialStartup || operation == credentialCutover {
 				return nil
+			}
+			if operation == credentialPreview {
+				// Already converted. Require authenticated envelopes and the
+				// current keys, with no legacy fallback, for the full check.
+				oldWidget, oldTOTP, oldWebhook = r.key, nil, nil
 			}
 		}
 		if tx.Dialector.Name() == "postgres" {
@@ -102,8 +133,15 @@ func (r *SupportInboxInstallationRepository) migrateCredentials(ctx context.Cont
 				return err
 			}
 		}
+		if operation == credentialPreview {
+			return previewComplete
+		}
 		return nil
 	})
+	if err == previewComplete {
+		return nil
+	}
+	return err
 }
 
 func protectInstallations(tx *gorm.DB, r *SupportInboxInstallationRepository, oldWidget []byte) error {

@@ -64,11 +64,15 @@ rotate the signing secret and update your signer.
 - Regenerating the public widget key invalidates signed sessions and the old
   signing secret. Generate a new signing secret and update the embed and signer.
 
+Capture normally refreshes its key list every 10 seconds. Allow for that delay
+before switching a sender to a new event key. After immediate replacement,
+buffer and retry events with the new key until capture accepts it.
+
 An authenticated administrator can also send
-`POST /api/support/inbox/installations/rotate-secret?workspace_id=WORKSPACE_ID`
+`POST /api/support/inbox/installations/rotate-credential?workspace_id=WORKSPACE_ID`
 with `{"kind":"signing","overlap":true}`. For an event key, use `"kind":"events"`.
-The response includes the new `secret_key` once. Omitting `overlap` requests
-immediate replacement. Keep the response out of logs.
+The response includes the new `secret_key` once. Set `overlap` to `false` for
+immediate replacement. Both fields are required. Keep the response out of logs.
 
 Example server-side signing in Python (standard library only):
 
