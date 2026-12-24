@@ -2,10 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useTitle } from '@/hooks/useTitle';
 import { useAuthStore } from '@/stores/authStore';
 import { authService } from '@/lib/services/authService';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsGroup } from '@/components/settings/SettingsSection';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { SettingsRow } from '@/components/settings/SettingsFields';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -33,7 +32,7 @@ import { AvatarCropDialog } from '@/components/profile/AvatarCropDialog';
 import { AvatarPickerDialog } from '@/components/profile/AvatarPickerDialog';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/lib/queryKeys';
-import { QuietPageHeader } from '@/components/design-system/quiet';
+import { QuietPageHeader, QuietUnderlineInput } from '@/components/design-system/quiet';
 
 type PendingAvatarFile = {
   file: File;
@@ -245,73 +244,60 @@ export default function Profile() {
       <QuietPageHeader title="Profile" />
 
       <section className="space-y-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Personal info</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-              <button
-                type="button"
-                aria-label="Change avatar"
-                className="relative group shrink-0 rounded-full ring-1 ring-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                onClick={() => setPickerOpen(true)}
-              >
-                <Avatar className="h-20 w-20">
-                  {profileAvatarSrc && <AvatarImage src={profileAvatarSrc} alt={user?.full_name || 'Avatar'} />}
-                  <AvatarFallback className="text-xl">{initials}</AvatarFallback>
-                </Avatar>
-                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity">
-                  {uploadingAvatar ? (
-                    <Loading01Icon className="h-5 w-5 text-white animate-spin" />
-                  ) : (
-                    <Camera01Icon className="h-5 w-5 text-white" />
-                  )}
-                </span>
-                <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-background bg-foreground text-background shadow-sm">
-                  <Camera01Icon className="h-3.5 w-3.5" />
-                </span>
-              </button>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-lg font-semibold leading-tight">{user?.full_name || 'User'}</h2>
-                <div className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <Mail01Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{user?.email}</span>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Click your avatar to upload a photo or pick a generated style.
-                </p>
+        <SettingsGroup title="Personal info" bodyClassName="py-4">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              aria-label="Change avatar"
+              className="relative group shrink-0 rounded-full ring-1 ring-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              onClick={() => setPickerOpen(true)}
+            >
+              <Avatar className="h-20 w-20">
+                {profileAvatarSrc && <AvatarImage src={profileAvatarSrc} alt={user?.full_name || 'Avatar'} />}
+                <AvatarFallback className="text-xl">{initials}</AvatarFallback>
+              </Avatar>
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity">
+                {uploadingAvatar ? (
+                  <Loading01Icon className="h-5 w-5 text-white animate-spin" />
+                ) : (
+                  <Camera01Icon className="h-5 w-5 text-white" />
+                )}
+              </span>
+              <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-background bg-foreground text-background shadow-sm">
+                <Camera01Icon className="h-3.5 w-3.5" />
+              </span>
+            </button>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-lg font-semibold leading-tight">{user?.full_name || 'User'}</h2>
+              <div className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Mail01Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{user?.email}</span>
               </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Click your avatar to upload a photo or pick a generated style.
+              </p>
             </div>
+          </div>
 
-            <Separator className="my-6" />
+          <Separator className="mt-4 mb-1" />
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="profile-name">Full name</Label>
-                  <Input
-                    id="profile-name"
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                    placeholder="Your full name"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="profile-email">Email</Label>
-                  <Input id="profile-email" value={user?.email ?? ''} disabled />
-                  <p className="text-xs text-muted-foreground">Email cannot be changed.</p>
-                </div>
-              </div>
-              <div className="flex justify-end">
-                <Button type="submit" disabled={saving || !hasProfileChanges}>
-                  {saving ? 'Saving...' : 'Save changes'}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="divide-y divide-quiet-divider-light">
+              <SettingsRow label="Full name" htmlFor="profile-name">
+                <QuietUnderlineInput id="profile-name" value={fullName} onChange={e => setFullName(e.target.value)}
+                  placeholder="Your full name" required />
+              </SettingsRow>
+              <SettingsRow label="Email" htmlFor="profile-email" description="Email cannot be changed.">
+                <QuietUnderlineInput id="profile-email" value={user?.email ?? ''} disabled />
+              </SettingsRow>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={saving || !hasProfileChanges}>
+                {saving ? 'Saving...' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        </SettingsGroup>
       </section>
 
       {currentWorkspace && user && (

@@ -118,7 +118,7 @@ func supportTranscriptSenderName(workspaceName string, conversation *model.Suppo
 // Progress acknowledgments can be stored as public replies, so their durable
 // metadata must be checked before the widget clears old progress indicators.
 func supportTranscriptIncludesMessage(msg model.SupportMessage) bool {
-	if msg.IsInternal || msg.DeletedAt.Valid || msg.SystemEventType != nil || (msg.MessageType != "" && msg.MessageType != "reply") {
+	if msg.StopsAutomation() || msg.IsInternal || msg.DeletedAt.Valid || msg.SystemEventType != nil || (msg.MessageType != "" && msg.MessageType != "reply") {
 		return false
 	}
 	switch msg.SenderType {

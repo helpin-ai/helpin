@@ -1,3 +1,5 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
+import { settingsHeader, settingsHeading, settingsPanel, settingsToolbar } from './settingsStyles';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
 import { useDeactivatedMembers } from '@/hooks/useAssignableWorkspaceMembers';
@@ -24,7 +26,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
-import { PencilEdit01Icon, Delete01Icon, Copy01Icon, PlusSignIcon, ArrowReloadHorizontalIcon, UserGroupIcon, SecurityCheckIcon, Shield01Icon } from '@/lib/icons';
+import { PencilEdit01Icon, Copy01Icon, PlusSignIcon, ArrowReloadHorizontalIcon, UserGroupIcon, SecurityCheckIcon, Shield01Icon } from '@/lib/icons';
 import { QuietPageHeader, QuietSearchInput } from '@/components/design-system/quiet';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
@@ -298,8 +300,8 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
   return (
     <>
       <QuietPageHeader title="Members" context={String(members.length)} />
-      <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="space-y-4">
+        <div className={cn(settingsToolbar, "justify-between")}>
           {members.length > 0 && (
             <QuietSearchInput toolbar placeholder="Search members" value={query} onValueChange={setQuery} />
           )}
@@ -311,16 +313,16 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
         </div>
 
         {editable && pendingInvitations.length > 0 && (
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-sm font-medium">Pending Invitations</h3>
-              <p className="text-sm text-muted-foreground">
+          <div className={settingsPanel}>
+            <div className={cn(settingsHeader, 'flex-col items-start gap-0.5')}>
+              <h3 className={settingsHeading}>Pending Invitations</h3>
+              <p className="text-xs text-quiet-text-secondary">
                 {appEmailConfigured
                   ? 'Invitations that have been sent but not yet accepted.'
                   : 'Email isn’t set up on this server, so share each invite link with the person you invited.'}
               </p>
             </div>
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div>
               <Table aria-label="Pending invitations" scrollColumns={[260, 160, 140, 160]}>
                 <TableHeader>
                   <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -374,7 +376,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
+          <div className={settingsPanel}>
             <Table
               aria-label="Members"
               scrollColumns={editable ? [260, 125, 184, 215, 58, 98] : [260, 125, 184, 215, 58]}
@@ -396,7 +398,7 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                   const modules = getMemberModuleAccess(member.id, member.role, memberTeams, moduleAccess.data?.grants ?? []);
                   const canEdit = canEditMemberRole(member) || canRemoveMember(member) || (editable && canManageTeams && !workspaceWide) || (canManageModuleAccess && !workspaceWide);
                   return (
-                    <TableRow key={member.id} className="group/member">
+                    <TableRow key={member.id} data-removable-row="" className="group/member">
                       <TableCell className="py-4">
                         <div className="flex items-center gap-3 @max-[665px]:gap-1.5 @max-[470px]:items-start">
                           <UserAvatar name={member.full_name || member.email} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed} avatarBackgroundMode={member.avatar_background_mode} avatarBackgroundColor={member.avatar_background_color} presenceStatus={memberPresenceByUserId?.get(member.user_id)?.status ?? null} className="size-9 shrink-0 @max-[665px]:size-6" fallbackClassName="text-xs" />
@@ -427,9 +429,14 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
                         </QuickTooltip>
                       </TableCell>
                       {editable && <TableCell className="text-right">
-                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 @max-[665px]:opacity-100! group-hover/member:opacity-100 group-focus-within/member:opacity-100">
+                        <div className="flex justify-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(any-pointer:coarse)]:opacity-100! @max-[665px]:opacity-100! group-hover/member:opacity-100 group-focus-within/member:opacity-100">
                           {canEdit && <QuickTooltip label="Edit member"><Button variant="ghost" size="icon" className="h-8 w-8" disabled={removingMemberId === member.id || (canManageModuleAccess && moduleAccess.isLoading)} aria-label={`Edit ${member.full_name || member.email}`} onClick={() => setEditingMember(member)}><PencilEdit01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
-                          {canRemoveMember(member) && <QuickTooltip label="Remove member"><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={removingMemberId !== null} aria-label={`Remove ${member.full_name || member.email}`} onClick={() => setRemovingMember(member)}><Delete01Icon className="h-4 w-4" aria-hidden="true" /></Button></QuickTooltip>}
+                          {canRemoveMember(member) && (
+                            <QuickTooltip label="Remove member">
+                              <RowRemoveButton className="size-8" disabled={removingMemberId !== null}
+                                aria-label={`Remove ${member.full_name || member.email}`} onClick={() => setRemovingMember(member)} />
+                            </QuickTooltip>
+                          )}
                         </div>
                       </TableCell>}
                     </TableRow>
@@ -441,9 +448,9 @@ export function MembersTab({ workspaceId, organizationId, editable, canEditTasks
           </div>
         )}
         {editable && filteredDeactivated.length > 0 && (
-          <section aria-label="Deactivated members" className="space-y-2.5">
-            <h3 className="text-sm font-medium">Deactivated members <span className="ml-1 text-muted-foreground">{filteredDeactivated.length}</span></h3>
-            <ul className="divide-y divide-border/60 rounded-lg border border-border">
+          <section aria-label="Deactivated members" className={settingsPanel}>
+            <h3 className={`${settingsHeader} ${settingsHeading}`}>Deactivated members <span className="ml-1 text-muted-foreground">{filteredDeactivated.length}</span></h3>
+            <ul className="divide-y divide-quiet-divider-light">
               {filteredDeactivated.map(member => (
                 <li key={member.id} className="flex items-center gap-2.5 px-3 py-2.5 text-sm text-muted-foreground">
                   <UserAvatar name={member.display_name} avatarUrl={member.avatar_url} avatarStyle={member.avatar_style}

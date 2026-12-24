@@ -1,18 +1,23 @@
-import { proposalSourceHref, pullRequestNumber } from './proposalSources'
+import { ProposalReviewItem } from './ProposalReviewItem'
 import { ProposalByline } from '@/components/docs/proposals/ProposalByline'
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft02Icon,
   LayoutTwoColumnIcon,
   SourceCodeIcon,
-  Link01Icon,
   Loading01Icon,
   ArrowUp02Icon,
   ArrowDown01Icon,
   ArrowDown02Icon,
 } from '@/lib/icons'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
-import { Input } from '@/components/ui/input'
+import {
+  QuietIconAction,
+  QuietMetaLine,
+  QuietPrimaryAction,
+  QuietTextAction,
+  QuietUnderlineInput,
+} from '@/components/design-system/quiet'
 import { sanitizeDocsSlugInput } from '@/lib/docsSlugs'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -28,62 +33,6 @@ import { ReviewContent } from './ReviewContent'
 import { documentReview, type ReviewEntry } from './documentReview'
 import { ProposalComparison } from './ProposalComparison'
 import { asProposalBlockNode, proposalScopeLabel } from '@/components/docs/proposalPreview'
-
-function Attribution({
-  proposal,
-  authorNames,
-  workspaceSlug,
-  canViewActivity = false,
-  showAuthor = true,
-}: {
-  proposal: DocsChangeProposal
-  authorNames: ReadonlyMap<string, string>
-  workspaceSlug: string
-  canViewActivity?: boolean
-  showAuthor?: boolean
-}) {
-  return (
-    <>
-      {showAuthor && (
-        <ProposalByline proposal={proposal} authorNames={authorNames} workspaceSlug={workspaceSlug} />
-      )}
-      {!!proposal.sources?.length && (
-        <div className="flex flex-col items-start gap-1">
-          {proposal.sources.map((s, i) => {
-            const href = proposalSourceHref(s, workspaceSlug, canViewActivity)
-            const pr = href && pullRequestNumber(href)
-            return href ? (
-              <a
-                key={i}
-                href={href}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                <Link01Icon className="mr-1 inline size-3" />
-                {pr
-                  ? 'View PR #' + pr
-                  : s.label ||
-                    (s.type === 'coverage_gap'
-                      ? 'View coverage gap'
-                      : s.type === 'conversation'
-                        ? 'View conversation'
-                        : s.type === 'document'
-                          ? 'View document'
-                          : 'View source')}{' '}
-                ↗
-              </a>
-            ) : (
-              <span key={i} className="text-xs">
-                {s.label}
-              </span>
-            )
-          })}
-        </div>
-      )}
-    </>
-  )
-}
 
 export type ReviewPosition = { index: number; proposalId: string }
 
@@ -177,13 +126,16 @@ export function ProposalReviewView({
   const canAccept = editable && !blocked && entries.every((e) => !e.unchanged)
   const [activeId, setActive] = useState(proposal.id)
   const active = entries.find((e) => e.p.id === activeId) ?? entries[0]!
-  const commonAuthor = entries.every(
-    ({ p }) =>
-      (p.agent_id || p.created_by) === (proposal.agent_id || proposal.created_by) &&
-      p.flow?.id === proposal.flow?.id &&
-      p.mcp_client_name === proposal.mcp_client_name &&
-      p.created_at === proposal.created_at,
+  // The flow is the origin of an automated edit, even when it delegates
+  // different sections to different agents. Keep separate dates per run.
+  const commonOrigin = entries.every(({ p }) =>
+    proposal.flow
+      ? p.flow?.id === proposal.flow.id
+      : !p.flow &&
+        (p.agent_id || p.created_by) === (proposal.agent_id || proposal.created_by) &&
+        p.mcp_client_name === proposal.mcp_client_name,
   )
+  const commonTime = commonOrigin && entries.every(({ p }) => p.created_at === proposal.created_at)
   const switchTo = useRef<string | null>(null)
   const initial = useRef(true)
   function select(index: number) {
@@ -312,16 +264,20 @@ export function ProposalReviewView({
         {warn && mode !== 'Current' && (
           <div
             role="alert"
-            className="mb-2 flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+            className="mb-2 flex flex-wrap items-center gap-2 border-y border-quiet-divider-strong py-2 text-sm text-quiet-accent"
           >
             <div className="min-w-32 flex-1">
               <strong className="block">{version}</strong>
               {warn}
             </div>
             {pending && canEdit && (issue || overlap) && (
-              <Button disabled={!editable} variant="outline" size="sm" onClick={() => single('reject')}>
+              <QuietTextAction
+                disabled={!editable}
+                className="min-h-8 underline"
+                onClick={() => single('reject')}
+              >
                 Reject this version
-              </Button>
+              </QuietTextAction>
             )}
           </div>
         )}
@@ -354,14 +310,20 @@ export function ProposalReviewView({
             !issue &&
             !overlap &&
             (fallback || unchanged) && (
-              <div className="mt-2 flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => single('reject')}>
+              <div className="mt-2 flex justify-end gap-4">
+                <QuietTextAction
+                  className="min-h-8 hover:underline focus-visible:underline"
+                  onClick={() => single('reject')}
+                >
                   Reject
-                </Button>
+                </QuietTextAction>
                 {!unchanged && (
-                  <Button variant="outline" size="sm" onClick={() => single('accept')}>
+                  <QuietTextAction
+                    className="min-h-8 font-medium text-quiet-text-primary hover:underline focus-visible:underline"
+                    onClick={() => single('accept')}
+                  >
                     Accept
-                  </Button>
+                  </QuietTextAction>
                 )}
               </div>
             )}
@@ -469,12 +431,15 @@ export function ProposalReviewView({
                   {title || proposalScopeLabel(proposal.scope)}
                 </h1>
                 {mode === 'Changes' && count > 0 && (
-                  <div className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-y bg-background py-1 text-xs text-muted-foreground">
-                    <span className="mr-auto hidden @[470px]:inline">{summary}</span>
+                  <div className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-y bg-background py-1 text-xs text-quiet-text-secondary">
+                    <QuietMetaLine
+                      items={summary}
+                      className="mr-auto hidden text-xs text-quiet-text-secondary @[470px]:inline-flex"
+                    />
                     <div
                       role="group"
                       aria-label="Article changes"
-                      className="ml-auto flex items-center gap-1"
+                      className="ml-auto flex shrink-0 items-center gap-1"
                     >
                       <span
                         aria-live="polite"
@@ -486,26 +451,19 @@ export function ProposalReviewView({
                       </span>
                       {count > 1 && (
                         <QuickTooltip label="Previous change" shortcut="K">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Previous change"
-                            onClick={() => jump(-1)}
-                          >
+                          <QuietIconAction aria-label="Previous change" onClick={() => jump(-1)}>
                             <ArrowUp02Icon />
-                          </Button>
+                          </QuietIconAction>
                         </QuickTooltip>
                       )}
                       <QuickTooltip label={count === 1 ? 'Find change' : 'Next change'} shortcut="J">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="px-2 text-xs text-foreground"
+                        <QuietTextAction
+                          className="min-h-8 px-2 focus-visible:underline"
                           onClick={() => jump(1)}
                         >
                           {count === 1 ? 'Find change' : 'Next change'}
                           <ArrowDown02Icon />
-                        </Button>
+                        </QuietTextAction>
                       </QuickTooltip>
                     </div>
                   </div>
@@ -515,9 +473,9 @@ export function ProposalReviewView({
                     {loadFailed ? (
                       <>
                         Could not verify the latest article.{' '}
-                        <Button variant="ghost" size="sm" onClick={onRetry}>
+                        <QuietTextAction onClick={onRetry} className="underline">
                           Retry
-                        </Button>
+                        </QuietTextAction>
                       </>
                     ) : (
                       'Checking the latest article…'
@@ -540,50 +498,54 @@ export function ProposalReviewView({
             </section>
             <aside
               aria-label="Review changes"
-              className="review-card flex shrink-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm"
+              className="review-card flex shrink-0 flex-col overflow-hidden rounded-xl border border-quiet-divider-strong bg-card text-quiet-text-primary"
             >
               <header
                 className={cn(
-                  'flex min-h-10 shrink-0 items-center gap-1 px-4 pt-2 pb-1',
-                  !commonAuthor && 'border-b',
+                  'flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 px-4 py-2',
+                  !commonOrigin && 'border-b border-quiet-divider-strong',
                 )}
               >
                 <h2
                   tabIndex={-1}
                   ref={titleRef}
-                  className="mr-auto text-[15px] font-semibold tracking-tight outline-none"
+                  className="mr-auto text-article font-semibold tracking-tight outline-none"
                 >
                   Review changes
                 </h2>
+                {entries.length > 1 && count > 0 && (
+                  <span className="shrink-0 text-xs tabular-nums text-quiet-text-secondary">
+                    {count} total
+                  </span>
+                )}
                 {canExpand && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="px-1 text-xs @[710px]:hidden"
+                  <QuietTextAction
+                    className="min-h-8 px-1 focus-visible:underline @[710px]:hidden"
                     aria-expanded={expanded}
                     onClick={() => setExpanded(!expanded)}
                   >
                     {expanded ? 'Close' : 'All sections'}{' '}
                     <ArrowDown01Icon className={expanded ? 'rotate-180' : ''} />
-                  </Button>
+                  </QuietTextAction>
                 )}
               </header>
               <div
                 ref={queue}
                 className="min-h-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
               >
-                {commonAuthor && (
-                  <div className="border-b px-4 pb-3">
+                {commonOrigin && (
+                  <div className="border-b border-quiet-divider-strong px-4 pb-3">
                     <ProposalByline
                       proposal={proposal}
+                      showTime={commonTime}
                       authorNames={authorNames}
                       workspaceSlug={workspaceSlug}
                     />
                   </div>
                 )}
-                <nav aria-label="Changes by section" className="py-1">
+                <nav aria-label="Changes by section" className="divide-y divide-quiet-divider-light">
                   {entries.map((entry, i) => {
-                    const { p, kind, size, title } = entry
+                    const { p, kind } = entry
                     const selected = entry === active
                     const variants = entry.block ? byBlock.get(entry.block.id) : undefined
                     const version =
@@ -593,66 +555,37 @@ export function ProposalReviewView({
                       version ??
                       (shared
                         ? (kind === 'table' ? 'Table' : kind?.endsWith('List') ? 'List' : 'Edit') +
-                          ' · ' +
+                          ' ' +
                           (entry.start + 1)
                         : null)
                     return (
                       <div
                         key={p.id}
                         className={cn(
-                          'border-l-2 border-transparent',
-                          selected && 'border-foreground bg-muted/50',
+                          'relative',
+                          selected &&
+                            !showOutline &&
+                            'bg-quiet-row-selected before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-quiet-text-primary',
                           !expanded && !selected && 'hidden @[710px]:block',
                         )}
                       >
-                        <button
-                          type="button"
+                        <ProposalReviewItem
+                          entry={entry}
+                          label={label}
+                          current={selected && !showOutline}
                           disabled={busy}
-                          aria-current={selected && !showOutline ? 'location' : undefined}
-                          onClick={() => goTo(entry)}
-                          className="block w-full px-4 py-3 text-left hover:bg-muted focus-visible:outline-ring"
-                        >
-                          <span className="flex items-center gap-2 text-sm font-semibold">
-                            <span className="min-w-0 flex-1">{label ? title + ' · ' + label : title}</span>
-                            <span className="text-xs font-medium tabular-nums text-muted-foreground">
-                              {size}
-                              <span className="sr-only"> {size === 1 ? 'change' : 'changes'}</span>
-                            </span>
-                          </span>
-                          <span
-                            className={cn(
-                              'mt-1.5 block text-sm leading-relaxed',
-                              !selected && 'text-muted-foreground',
-                            )}
-                          >
-                            {p.summary}
-                          </span>
-                          {(entry.issue || entry.overlap || entry.unchanged) && (
-                            <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">
-                              {entry.issue
-                                ? 'Out of date'
-                                : entry.overlap
-                                  ? 'Competing edit'
-                                  : 'No difference'}
-                            </span>
-                          )}
-                        </button>
-                        {(!commonAuthor || !!p.sources?.length) && (
-                          <div className="space-y-2 px-4 pb-3">
-                            <Attribution
-                              proposal={p}
-                              authorNames={authorNames}
-                              workspaceSlug={workspaceSlug}
-                              canViewActivity={canViewActivity}
-                              showAuthor={!commonAuthor}
-                            />
-                          </div>
-                        )}
+                          onSelect={() => goTo(entry)}
+                          showOrigin={!commonOrigin}
+                          showTime={!commonTime}
+                          authorNames={authorNames}
+                          workspaceSlug={workspaceSlug}
+                          canViewActivity={canViewActivity}
+                        />
                       </div>
                     )
                   })}
                   {showOutline && (
-                    <div className={cn('border-t py-2', !expanded && 'hidden @[710px]:block')}>
+                    <div className={cn('py-2', !expanded && 'hidden @[710px]:block')}>
                       {outline.map((item) => (
                         <button
                           type="button"
@@ -660,7 +593,7 @@ export function ProposalReviewView({
                           aria-current={
                             cursor >= item.start && cursor < item.start + item.size ? 'location' : undefined
                           }
-                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-current:bg-muted aria-current:font-medium"
+                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-quiet-row-hover focus-visible:bg-quiet-hover aria-current:bg-quiet-row-selected"
                           onClick={() => {
                             setExpanded(false)
                             if (mode === 'Changes') select(item.start)
@@ -672,70 +605,75 @@ export function ProposalReviewView({
                           }}
                         >
                           <span className="flex-1">{item.title}</span>
-                          <span className="text-xs tabular-nums text-muted-foreground">{item.size}</span>
+                          <span className="text-xs tabular-nums text-quiet-text-secondary">{item.size}</span>
                         </button>
                       ))}
                     </div>
                   )}
                 </nav>
               </div>
-              <footer className="shrink-0 border-t px-4 pt-3 pb-4">
+              <footer className="shrink-0 border-t border-quiet-divider-strong px-4 pt-3 pb-4">
                 {publishing ? (
                   <p role="status" className="flex items-center gap-2 text-xs">
                     <Loading01Icon className="size-4 animate-spin" />
                     Publishing…
                   </p>
                 ) : !pending || !canEdit ? (
-                  <p className="text-xs text-muted-foreground">{pending ? 'Read only' : proposal.status}</p>
+                  <p className="text-xs text-quiet-text-secondary">
+                    {pending ? 'Read only' : proposal.status}
+                  </p>
                 ) : (
                   <>
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      {blocked
-                        ? 'Resolve the flagged changes before accepting all.'
-                        : entries.some((e) => e.unchanged)
-                          ? 'Reject unchanged suggestions before accepting all.'
-                          : count + ' ' + (count === 1 ? 'change' : 'changes') + ' remaining in this article'}
-                    </p>
+                    {(blocked || entries.some((e) => e.unchanged)) && (
+                      <p className="mb-2 text-xs text-quiet-text-secondary">
+                        {blocked
+                          ? 'Resolve the flagged changes before accepting all.'
+                          : 'Reject unchanged suggestions before accepting all.'}
+                      </p>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <QuickTooltip label="Reject all remaining changes in this article.">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="px-2 text-xs"
+                        <QuietTextAction
+                          className="relative min-h-8 hover:underline focus-visible:underline"
+                          aria-label={discarding ? 'Rejecting all' : undefined}
+                          aria-busy={discarding}
                           disabled={busy || checking || loadFailed}
                           onClick={() => onDiscard(ids)}
                         >
-                          {discarding && <Loading01Icon className="animate-spin" />}Reject all
-                        </Button>
+                          {discarding && <Loading01Icon className="absolute animate-spin" />}
+                          <span className={cn(discarding && 'invisible')}>Reject all</span>
+                        </QuietTextAction>
                       </QuickTooltip>
                       <div className="inline-flex items-center">
                         <QuickTooltip label="Accept all remaining changes in this article without publishing.">
-                          <Button
-                            size="sm"
-                            className={cn('px-4 text-xs', onAcceptPublish && 'rounded-r-none pr-3')}
+                          <QuietPrimaryAction
+                            aria-label={applying ? 'Accepting all' : undefined}
+                            aria-busy={applying}
+                            className={cn('relative', onAcceptPublish && 'rounded-r-none')}
                             disabled={!canAccept}
                             onClick={() => onApply(ids)}
                           >
-                            {applying && <Loading01Icon className="animate-spin" />}Accept all
-                          </Button>
+                            {applying && <Loading01Icon className="absolute animate-spin" />}
+                            <span className={cn(applying && 'invisible')}>Accept all</span>
+                          </QuietPrimaryAction>
                         </QuickTooltip>
                         {onAcceptPublish && (
                           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                             <DropdownMenuTrigger asChild>
-                              <Button
+                              <QuietPrimaryAction
                                 size="icon-sm"
-                                className="rounded-l-none border-l-primary-foreground/30"
+                                className="rounded-l-none border-l border-quiet-action-ink/30"
                                 aria-label="More acceptance options"
                                 disabled={!canAccept}
                               >
                                 <ArrowDown01Icon />
-                              </Button>
+                              </QuietPrimaryAction>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-60">
                               {initialSlug !== undefined && (
                                 <label className="block p-2 text-xs">
                                   Public article URL
-                                  <Input
+                                  <QuietUnderlineInput
                                     className="mt-1"
                                     value={slug}
                                     onChange={(event) => setSlug(sanitizeDocsSlugInput(event.target.value))}
@@ -754,7 +692,7 @@ export function ProposalReviewView({
                                 className="flex-col items-start gap-1"
                               >
                                 <span className="font-medium">Accept all &amp; publish</span>
-                                <span className="text-xs text-muted-foreground">{publishMessage}</span>
+                                <span className="text-xs text-quiet-text-secondary">{publishMessage}</span>
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>

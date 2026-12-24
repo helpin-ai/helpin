@@ -1,3 +1,4 @@
+import { TranslationReviewHint } from './TranslationReviewHint'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -107,9 +108,11 @@ export function TranslationsPanel({
                         </Button>
                       )}
                       {row.state === 'needs_review' && (
-                        <Button size="sm" variant="ghost" className="h-8" onClick={() => onMarkReviewed(row.locale)}>
-                          Mark reviewed
-                        </Button>
+                        <TranslationReviewHint>
+                          <Button size="sm" variant="ghost" className="h-8" onClick={() => onMarkReviewed(row.locale)}>
+                            Mark reviewed
+                          </Button>
+                        </TranslationReviewHint>
                       )}
                     </>
                   )}

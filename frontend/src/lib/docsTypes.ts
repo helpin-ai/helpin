@@ -96,10 +96,10 @@ export interface DocsCollection {
   workspace_id: string;
   /**
    * Parent collection in the same space. null means top-level.
-   * The backend enforces a bounded tree with depth 0..2.
+   * A parent must be a top-level collection.
    */
   parent_collection_id: string | null;
-  /** Tree depth: 0 for top-level, 1 for child, 2 for grandchild. */
+  /** Tree depth starts at 0 for a top-level collection. */
   depth: number;
   name: string;
   slug: string;
@@ -274,7 +274,7 @@ export interface DocsChangeProposalApplyResponse {
   content: DocsContent;
 }
 
-export interface DocsReferenceItem {
+interface DocsReferenceItem {
   id: string;
   kind: 'doc_link' | 'entity_embed' | 'citation' | 'comment' | 'agent_run' | string;
   title: string;

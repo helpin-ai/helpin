@@ -1,7 +1,6 @@
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
+import { getPrivacyPolicyURL } from '@helpin-ai/shared';
+import { QuietUnderlineInput, QuietUnderlineTextarea } from '@/components/design-system/quiet';
+import { SettingsRow, SettingsSwitch } from '../SettingsFields';
 
 interface PrivacyNoticeSettingsProps {
   enabled: boolean;
@@ -14,27 +13,38 @@ interface PrivacyNoticeSettingsProps {
 }
 
 export function PrivacyNoticeSettings({ enabled, policyUrl, text, error, onEnabledChange, onPolicyUrlChange, onTextChange }: PrivacyNoticeSettingsProps) {
+  const validPolicy = getPrivacyPolicyURL(policyUrl);
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <Label htmlFor="privacy-notice-enabled">Show privacy notice</Label>
-          <p className="mt-1 text-xs text-muted-foreground">Shown before the first message in each new conversation.</p>
-        </div>
-        <Switch id="privacy-notice-enabled" checked={enabled} onCheckedChange={onEnabledChange} />
-      </div>
-      {enabled && <>
-        <div className="space-y-2">
-          <Label htmlFor="privacy-policy-url">Privacy Policy URL</Label>
-          <Input id="privacy-policy-url" type="url" placeholder="https://example.com/privacy" value={policyUrl} onChange={event => onPolicyUrlChange(event.target.value)} aria-describedby={error ? 'privacy-notice-error' : undefined} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="privacy-notice-text">Notice text</Label>
-          <Textarea id="privacy-notice-text" rows={2} maxLength={500} value={text} onChange={event => onTextChange(event.target.value)} />
-          <p className="text-xs text-muted-foreground">The Privacy Policy link is added at the end.</p>
-        </div>
-      </>}
-      {error && <p id="privacy-notice-error" role="alert" className="text-xs text-destructive">{error}</p>}
-    </div>
+    <>
+      <SettingsSwitch id="privacy-notice-enabled" label="Show a privacy notice"
+        description="Appears before the first message in each new conversation."
+        checked={enabled} onCheckedChange={onEnabledChange} />
+      {enabled && (
+        <>
+          <SettingsRow label="Privacy policy URL" htmlFor="privacy-policy-url">
+            <QuietUnderlineInput
+              id="privacy-policy-url" type="url" placeholder="https://example.com/privacy"
+              value={policyUrl} onChange={event => onPolicyUrlChange(event.target.value)}
+              aria-invalid={Boolean(error && !validPolicy)}
+              aria-describedby={error && !validPolicy ? 'privacy-notice-error' : undefined}
+            />
+            {error && !validPolicy && <p id="privacy-notice-error" role="alert" className="mt-1 text-xs text-quiet-danger-action">{error}</p>}
+          </SettingsRow>
+          <SettingsRow label="Notice text" htmlFor="privacy-notice-text" description="The privacy policy link follows this text.">
+            <QuietUnderlineTextarea
+              id="privacy-notice-text" maxLength={500} value={text} onChange={event => onTextChange(event.target.value)}
+              aria-invalid={Boolean(error && validPolicy)}
+              aria-describedby={error && validPolicy ? 'privacy-notice-error' : 'privacy-notice-text-description'}
+            />
+            {error && validPolicy && <p id="privacy-notice-error" role="alert" className="mt-1 text-xs text-quiet-danger-action">{error}</p>}
+          </SettingsRow>
+          {!error && validPolicy && (
+            <p className="mt-2 border-t border-quiet-divider-strong py-3 text-xs wrap-anywhere text-quiet-text-secondary">
+              {text}{' '}<a href={validPolicy} rel="noreferrer" target="_blank" className="underline underline-offset-2">Privacy Policy</a>
+            </p>
+          )}
+        </>
+      )}
+    </>
   );
 }

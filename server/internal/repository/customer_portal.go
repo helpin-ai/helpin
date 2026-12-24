@@ -58,6 +58,7 @@ func (r *CustomerPortalRepository) WithTx(tx *gorm.DB) *CustomerPortalRepository
 // PortalRequestDraft describes a new portal request. Identity is nil for an
 // anonymous intake request, which stays hidden until its address is confirmed.
 type PortalRequestDraft struct {
+	Screening       model.SupportScreeningDecision
 	WorkspaceID     string
 	Identity        *model.SupportPortalIdentity
 	Email           string
@@ -195,6 +196,9 @@ func (r *CustomerPortalRepository) CreateRequest(ctx context.Context, draft Port
 		// Company colleagues read the request, so its first message names its
 		// author; teammates see which articles the customer already read.
 		messageMetadata := map[string]any{}
+		if draft.Screening.Version != 0 {
+			messageMetadata["support_screening"] = draft.Screening
+		}
 		if draft.Identity != nil {
 			messageMetadata["portal_identity_id"] = draft.Identity.ID
 		}
@@ -213,7 +217,7 @@ func (r *CustomerPortalRepository) CreateRequest(ctx context.Context, draft Port
 		if err := tx.Create(message).Error; err != nil {
 			return err
 		}
-		if draft.DispatchAIMode != "" {
+		if draft.DispatchAIMode != "" && !message.StopsAutomation() {
 			if err := EnqueuePortalAIDispatch(ctx, tx, draft.WorkspaceID, conversation.ID, message.ID, draft.DispatchAIMode); err != nil {
 				return err
 			}

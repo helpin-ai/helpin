@@ -1,3 +1,4 @@
+import { SettingsDetail } from './SettingsSection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -344,15 +345,14 @@ export function NextraImportWizard({ workspaceId }: { workspaceId: string }) {
           )}
 
           {preview.warnings.length > 0 && (
-            <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer">{preview.warnings.length} warning{preview.warnings.length > 1 ? 's' : ''}</summary>
+            <SettingsDetail title={<>{preview.warnings.length} warning{preview.warnings.length > 1 ? 's' : ''}</>}>
               <ul className="mt-2 space-y-1 pl-4 list-disc max-h-32 overflow-y-auto">
                 {preview.warnings.slice(0, 30).map((w, i) => (
                   <li key={i}>{w.message}</li>
                 ))}
                 {preview.warnings.length > 30 && <li>...and {preview.warnings.length - 30} more</li>}
               </ul>
-            </details>
+            </SettingsDetail>
           )}
 
           {/* Target space */}

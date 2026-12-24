@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from '../SettingsFields';
 import { SCALE_DESCRIPTIONS, SCALE_LABELS, getEstimateOptions } from '@/lib/estimateScales';
 import type { EstimateScale, TeamEstimateSettings } from '@/lib/types';
 
@@ -30,21 +30,16 @@ export function EstimateSettingsForm({ teamId, initial, saving, onSave }: {
   const scaleOptions = getEstimateOptions(scale, extended, allowZero);
 
   return (
-    <div className="space-y-5 py-2">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Enable estimates</p>
-          <p className="text-xs text-muted-foreground">Show effort estimates on tasks</p>
-        </div>
-        <Switch checked={enabled} onCheckedChange={setEnabled} />
-      </div>
+    <div className="space-y-3 py-2">
+      <SettingsSwitch label="Enable estimates" description="Show effort estimates on tasks" className="py-2"
+        checked={enabled} onCheckedChange={setEnabled} />
 
       {enabled && (
         <>
           <div className="space-y-2">
-            <Label className="text-sm">Scale</Label>
+            <Label htmlFor="team-estimate-scale" className="text-sm">Scale</Label>
             <Select value={scale} onValueChange={(value) => setScale(value as EstimateScale)}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="team-estimate-scale" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -69,29 +64,14 @@ export function EstimateSettingsForm({ teamId, initial, saving, onSave }: {
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Extended scale</p>
-              <p className="text-xs text-muted-foreground">Add two additional larger values</p>
-            </div>
-            <Switch checked={extended} onCheckedChange={setExtended} />
-          </div>
+          <SettingsSwitch label="Extended scale" description="Add two additional larger values" className="py-2"
+            checked={extended} onCheckedChange={setExtended} />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Allow zero estimates</p>
-              <p className="text-xs text-muted-foreground">Allow tasks to be estimated as zero effort</p>
-            </div>
-            <Switch checked={allowZero} onCheckedChange={setAllowZero} />
-          </div>
+          <SettingsSwitch label="Allow zero estimates" description="Allow tasks to be estimated as zero effort" className="py-2"
+            checked={allowZero} onCheckedChange={setAllowZero} />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium">Count unestimated as 1 point</p>
-              <p className="text-xs text-muted-foreground">Unestimated tasks count as 1 point in calculations</p>
-            </div>
-            <Switch checked={countUnestimated} onCheckedChange={setCountUnestimated} />
-          </div>
+          <SettingsSwitch label="Count unestimated as 1 point" description="Unestimated tasks count as 1 point in calculations" className="py-2"
+            checked={countUnestimated} onCheckedChange={setCountUnestimated} />
         </>
       )}
 

@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
+import { QuietSelect } from '@/components/design-system/quiet-select'
+import { SettingsRow, SettingsSwitch } from '../SettingsFields'
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog'
 import {
   HELP_CENTER_LOCALE_OPTIONS,
@@ -60,72 +58,25 @@ export function HelpcenterLocalesCard({ config, isSaving, onSave }: HelpcenterLo
   }
 
   return (
-    <Card className="border-0 shadow-none p-0">
-      <CardContent className="space-y-5 px-0 pb-0 pt-1">
-        <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
-          <div className="space-y-2">
-            <Label htmlFor="helpcenter-default-locale">Default locale</Label>
-            <Select
-              value={draft.default_locale}
-              onValueChange={(value) => {
-                if (value === draft.default_locale) return
-                setPendingLocaleChange(value)
-              }}
-            >
-              <SelectTrigger id="helpcenter-default-locale" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {localeOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              Published fallback pages resolve from this locale when a requested translation is missing.
-            </p>
-          </div>
+    <>
+      <div>
+        <SettingsRow label="Default locale" htmlFor="helpcenter-default-locale" description="Used for published pages when a translation is missing.">
+          <QuietSelect id="helpcenter-default-locale" label="Default locale" variant="underline"
+            value={draft.default_locale} options={localeOptions}
+            onChange={value => {
+              if (value !== draft.default_locale) setPendingLocaleChange(value)
+            }} />
+        </SettingsRow>
+        <SettingsSwitch label="Show language switcher" id="show-language-switcher"
+          description="Let visitors switch languages in the help center navigation."
+          checked={draft.show_language_switcher} onCheckedChange={checked => setDraft(current => ({ ...current, show_language_switcher: checked }))} />
+        <SettingsSwitch label="Fallback to default locale" id="fallback-to-default" className="border-t border-quiet-divider-strong"
+          description="Show the default language when a translation hasn’t been created or published."
+          checked={draft.fallback_to_default_locale} onCheckedChange={checked => setDraft(current => ({ ...current, fallback_to_default_locale: checked }))} />
 
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
-              <div className="space-y-1">
-                <Label htmlFor="show-language-switcher" className="text-sm font-medium">
-                  Show language switcher
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Let visitors jump between translated help-center pages directly from public navigation.
-                </p>
-              </div>
-              <Switch
-                id="show-language-switcher"
-                checked={draft.show_language_switcher}
-                onCheckedChange={(checked) => setDraft((current) => ({ ...current, show_language_switcher: checked }))}
-              />
-            </div>
-
-            <div className="flex items-start justify-between gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
-              <div className="space-y-1">
-                <Label htmlFor="fallback-to-default" className="text-sm font-medium">
-                  Fallback to default locale
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Serve the default-language page when a requested translation has not been created or published yet.
-                </p>
-              </div>
-              <Switch
-                id="fallback-to-default"
-                checked={draft.fallback_to_default_locale}
-                onCheckedChange={(checked) => setDraft((current) => ({ ...current, fallback_to_default_locale: checked }))}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-3">
+        <div className="space-y-3 border-t border-quiet-divider-strong py-4">
           <div>
-            <h3 className="text-sm font-medium">Enabled locales</h3>
+            <h3 className="text-sm font-semibold">Enabled locales</h3>
             <p className="text-xs text-muted-foreground">
               Select which languages your help center will be available in.
             </p>
@@ -165,7 +116,7 @@ export function HelpcenterLocalesCard({ config, isSaving, onSave }: HelpcenterLo
             {isSaving ? 'Saving locales…' : 'Save locales'}
           </Button>
         </div>
-      </CardContent>
+      </div>
 
       <ConfirmDialog
         open={pendingLocaleChange !== null}
@@ -184,6 +135,6 @@ export function HelpcenterLocalesCard({ config, isSaving, onSave }: HelpcenterLo
           setPendingLocaleChange(null)
         }}
       />
-    </Card>
+    </>
   )
 }

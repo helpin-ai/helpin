@@ -24,6 +24,7 @@ const (
 	JevCoverageTopicMatching  = "coverage_topic_matching"
 	JevAutomationCondition    = "automation_condition"
 	JevAnswerEvidence         = "answer_evidence"
+	JevSupportScreening       = "support_screening"
 )
 
 // JevDecisionStore provides admission and content-free settlement for decisions.
@@ -62,7 +63,7 @@ func NewJevDecisionService(provider decision.Provider, store JevDecisionStore, u
 	copied := make(map[string]decision.Policy, len(policies))
 	for feature, policy := range policies {
 		switch feature {
-		case JevIconSelection, JevMeetingRouting, JevCoverageClassification, JevCoverageTopicMatching, JevAutomationCondition, JevAnswerEvidence:
+		case JevIconSelection, JevMeetingRouting, JevCoverageClassification, JevCoverageTopicMatching, JevAutomationCondition, JevAnswerEvidence, JevSupportScreening:
 		default:
 			return nil, errors.New("unsupported decision feature")
 		}

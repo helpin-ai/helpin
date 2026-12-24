@@ -2,18 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { FormDialogBody, FormDialogContent, FormFieldGroup } from '@/components/design-system/overlay-layout';
+import { FormPrimaryAction, FormSecondaryAction } from '@/components/design-system/form-actions';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { BookOpen01Icon, Loading01Icon } from '@/lib/icons';
-import { QuietSearchInput } from '@/components/design-system/quiet';
+import { QuietSearchInput, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { unwrap } from '@/lib/queryUtils';
 import { docsService } from '@/lib/services/docsService';
 import { queryKeys } from '@/lib/queryKeys';
@@ -117,128 +116,129 @@ export function LinkInsertModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <FormDialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{initialUrl ? 'Edit link' : 'Insert link'}</DialogTitle>
         </DialogHeader>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as TabValue)}>
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="external">External URL</TabsTrigger>
-            <TabsTrigger value="kb">Knowledge Base Article</TabsTrigger>
-          </TabsList>
+        <FormDialogBody>
+          <Tabs className="min-w-0 gap-0" value={tab} onValueChange={(v) => setTab(v as TabValue)}>
+            <TabsList variant="quiet" className="w-full gap-5 rounded-none border-b border-quiet-divider-strong max-[416px]:gap-3">
+              <TabsTrigger className="min-w-0 shrink! text-[12.5px]! leading-[18px] whitespace-normal focus-visible:underline" value="external">External URL</TabsTrigger>
+              <TabsTrigger className="min-w-0 shrink! text-[12.5px]! leading-[18px] whitespace-normal focus-visible:underline" value="kb">Knowledge Base Article</TabsTrigger>
+            </TabsList>
 
-          <TabsContent value="external" className="space-y-4 pt-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="link-label">Link label</Label>
-              <Input
-                id="link-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="What people see"
-                autoFocus
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="link-url">Link URL</Label>
-              <Input
-                id="link-url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="Enter the link URL..."
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && externalCanInsert) {
-                    e.preventDefault();
-                    handleInsert();
-                  }
-                }}
-              />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="kb" className="space-y-3 pt-4">
-            <QuietSearchInput
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search published articles..."
-            />
-
-            <ScrollArea className="h-64 rounded-md border">
-              {isLoadingArticles ? (
-                <div className="flex h-32 items-center justify-center text-muted-foreground">
-                  <Loading01Icon className="h-4 w-4 animate-spin" />
-                </div>
-              ) : articles.length === 0 ? (
-                <div className="flex h-32 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
-                  <BookOpen01Icon className="h-5 w-5 opacity-50" />
-                  <p>{trimmedSearch ? 'No articles match this search.' : 'No published articles yet.'}</p>
-                </div>
-              ) : (
-                <ul className="divide-y">
-                  {articles.map((article) => {
-                    const isSelected = selectedArticleId === article.id;
-                    const slug = article.live_slug || article.hc_slug || '';
-                    return (
-                      <li key={article.id}>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectArticle(article)}
-                          className={cn(
-                            'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-muted/50',
-                            isSelected && 'bg-primary/10 hover:bg-primary/15',
-                          )}
-                        >
-                          <span className="text-sm font-medium">{article.title || 'Untitled'}</span>
-                          {slug && (
-                            <span className="truncate text-[11px] text-muted-foreground">/{slug.replace(/^\/+/, '')}</span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </ScrollArea>
-
-            {selectedArticle && (
-              <div className="space-y-1.5">
-                <Label htmlFor="kb-label">Link label</Label>
-                <Input
-                  id="kb-label"
+            <TabsContent value="external" className="min-w-0 space-y-[var(--overlay-gap)] pt-[var(--overlay-gap)]">
+              <FormFieldGroup>
+                <Label htmlFor="link-label">Link label</Label>
+                <QuietUnderlineInput
+                  id="link-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  placeholder="What people see"
+                  autoFocus
                 />
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
+              </FormFieldGroup>
+              <FormFieldGroup>
+                <Label htmlFor="link-url">Link URL</Label>
+                <QuietUnderlineInput
+                  id="link-url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="Enter the link URL..."
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && externalCanInsert) {
+                      e.preventDefault();
+                      handleInsert();
+                    }
+                  }}
+                />
+              </FormFieldGroup>
+            </TabsContent>
 
-        <DialogFooter className="gap-2 sm:gap-2">
+            <TabsContent value="kb" className="min-w-0 space-y-3 pt-[var(--overlay-gap)]">
+              <QuietSearchInput
+                aria-label="Search published articles"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search published articles..."
+              />
+
+              <ScrollArea className="h-[clamp(8rem,32dvh,16rem)] rounded-md border border-quiet-divider-strong">
+                {isLoadingArticles ? (
+                  <div className="flex h-32 items-center justify-center text-muted-foreground">
+                    <Loading01Icon className="h-4 w-4 animate-spin" />
+                  </div>
+                ) : articles.length === 0 ? (
+                  <div className="flex h-32 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+                    <BookOpen01Icon className="h-5 w-5 opacity-50" />
+                    <p>{trimmedSearch ? 'No articles match this search.' : 'No published articles yet.'}</p>
+                  </div>
+                ) : (
+                  <ul className="divide-y">
+                    {articles.map((article) => {
+                      const isSelected = selectedArticleId === article.id;
+                      const slug = article.live_slug || article.hc_slug || '';
+                      return (
+                        <li key={article.id}>
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => handleSelectArticle(article)}
+                            className={cn(
+                              'flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left transition-colors hover:bg-quiet-hover',
+                              isSelected && 'bg-quiet-hover shadow-[inset_2px_0_var(--quiet-text-primary)]',
+                            )}
+                          >
+                            <span className="max-w-full text-sm font-medium wrap-anywhere">{article.title || 'Untitled'}</span>
+                            {slug && (
+                              <span className="max-w-full truncate text-xs text-quiet-text-tertiary">/{slug.replace(/^\/+/, '')}</span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </ScrollArea>
+
+              {selectedArticle && (
+                <FormFieldGroup>
+                  <Label htmlFor="kb-label">Link label</Label>
+                  <QuietUnderlineInput
+                    id="kb-label"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                  />
+                </FormFieldGroup>
+              )}
+            </TabsContent>
+          </Tabs>
+        </FormDialogBody>
+        <DialogFooter>
           {onRemove && initialUrl && (
-            <Button
+            <QuietTextAction
               type="button"
-              variant="ghost"
-              className="mr-auto text-destructive hover:text-destructive"
+              data-form-action=""
+              className="relative mr-auto h-8 text-quiet-danger-action hover:text-quiet-danger-hover hover:underline"
               onClick={() => {
                 onRemove();
                 onOpenChange(false);
               }}
             >
               Remove link
-            </Button>
+            </QuietTextAction>
           )}
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
+          <FormSecondaryAction onClick={() => onOpenChange(false)}>Cancel</FormSecondaryAction>
+          <FormPrimaryAction
             onClick={handleInsert}
             disabled={tab === 'external' ? !externalCanInsert : !kbCanInsert}
+            pendingLabel="Saving…"
           >
-            Insert Link
-          </Button>
+            {initialUrl ? 'Update link' : 'Insert link'}
+          </FormPrimaryAction>
         </DialogFooter>
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   );
 }

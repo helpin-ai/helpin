@@ -603,6 +603,11 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
       queryClient.invalidateQueries({ queryKey: queryKeys.support.inboxScopes(workspaceId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.support.workspaceUnread() })
     } else if (event.entity === 'support_conversation') {
+      if (event.action === 'email_verification' && event.entity_id) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.support.emailVerification(workspaceId, event.entity_id) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.support.messages(workspaceId, event.entity_id) })
+        return
+      }
       if (event.action === 'typing_started' || event.action === 'typing_stopped') {
         if (!event.entity_id) return
 
@@ -743,6 +748,9 @@ export function useRealtimeSync(workspaceId: string, options: RealtimeSyncOption
       queryClient.invalidateQueries({ queryKey: ['support',workspaceId,'pending-sends',event.parent_id] })
       queryClient.invalidateQueries({ queryKey: queryKeys.support.messages(workspaceId,event.parent_id!) })
     } else if (event.entity === 'support_conversation_message') {
+      if (event.parent_id) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.support.emailVerification(workspaceId, event.parent_id) })
+      }
       void queryClient.invalidateQueries({ queryKey: ['email-delivery', workspaceId] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.crm.emailThreads(workspaceId) })
       if (event.parent_id) {

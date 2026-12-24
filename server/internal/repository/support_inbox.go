@@ -169,6 +169,11 @@ func (r *SupportMessageRepository) create(ctx context.Context, message *model.Su
 		if err := recordSupportMergeMessage(tx, grants); err != nil {
 			return err
 		}
+		if message.SenderType == "customer" && message.ScreeningDecision().Action == model.ScreeningReview {
+			if err := interruptScreenedTurn(tx, message); err != nil {
+				return err
+			}
+		}
 		if message.ConversationID != "" && !model.IsSupportEmailNotice(message) {
 			return tx.Model(&model.SupportConversation{}).Where("id = ? AND workspace_id = ?", message.ConversationID, message.WorkspaceID).Update("updated_at", time.Now()).Error
 		}
@@ -1167,6 +1172,8 @@ func applyConversationFlowState(query *gorm.DB, alias, flowState string) *gorm.D
 
 // ConversationListParams contains user-facing list filters before mailbox access is resolved.
 type ConversationListParams struct {
+	// Screening narrows the regular inbox without bypassing team or mailbox permissions.
+	Screening   string
 	WorkspaceID string
 	UserID      string
 	Status      string
@@ -1534,6 +1541,9 @@ func (r *SupportConversationRepository) applyConversationListParams(query *gorm.
 	query = query.Where(alias + ".merged_into_id IS NULL")
 	query = r.applyMailboxAccess(query, alias, params.WorkspaceMemberID, params.Role)
 	query = r.applyMailboxScopes(query, alias, params.MailboxID, params.MailboxIDs)
+	if params.Screening != "" {
+		query = applyScreeningFilter(query, alias, params.Screening)
+	}
 	query = applyConversationFlowState(query, alias, params.FlowState)
 	query = r.applyConversationSearch(query, strings.TrimSpace(params.Search))
 	if params.Filter == model.SupportConversationListFilterInbox && len(params.Statuses) > 0 {

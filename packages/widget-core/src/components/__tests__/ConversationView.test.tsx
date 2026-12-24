@@ -440,6 +440,20 @@ describe('email collection after AI reply', () => {
     expect(reopened.getByPlaceholderText('Ask a question...')).toBeTruthy();
   });
 
+  it('keeps chat open without asking for email after a fixed decline', () => {
+    for (const required of [true, false]) {
+      const view = renderConversationView({
+        config: emailConfig(required),
+        conversation: { id: 'declined', status: 'open' },
+        messages: [{ ...reply, content: 'I can’t help with that request.', aiReplyKind: 'decline' }],
+      });
+      expect(view.getByText('I can’t help with that request.')).toBeTruthy();
+      expect(view.queryByPlaceholderText('you@example.com')).toBeNull();
+      expect(view.getByPlaceholderText('Ask a question...')).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it('waits for a completed AI reply and ignores a delayed system notice', () => {
     const config = emailConfig();
     for (const message of [{ ...reply, isStreaming: true }, { ...reply, delayedTeamReply: true, captureEmail: true }]) {

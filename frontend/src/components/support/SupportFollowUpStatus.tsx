@@ -2,18 +2,16 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { QuietTextAction } from '@/components/design-system/quiet';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { SupportThreadStatus } from './SupportThreadStatus';
 import {
   AlertCircleIcon,
   Clock01Icon,
-  InformationCircleIcon,
   SparklesIcon,
   StopIcon,
 } from '@/lib/icons';
 import { supportService } from '@/lib/services/supportService';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrapRequired } from '@/lib/queryUtils';
-import { cn } from '@/lib/utils';
 import type { SupportConversation, SupportMessage } from '@/lib/pmTypes';
 import { formatTimestamp } from './helpers';
 import { formatFollowUpTime, getSupportFollowUpStage } from './supportFollowUpState';
@@ -43,7 +41,6 @@ export function SupportFollowUpStatus({
 }: Props) {
   const queryClient = useQueryClient();
   const [now, setNow] = useState(() => new Date());
-  const [helpOpen, setHelpOpen] = useState(false);
   const followUp = conversation.ai_follow_up;
   const stage = getSupportFollowUpStage(conversation, latestPublicMessage);
   const followUpId = followUp?.id;
@@ -117,69 +114,13 @@ export function SupportFollowUpStatus({
     detail = `${failureReasons[followUp.reason ?? ''] ?? 'A technical issue prevented this follow-up from continuing.'} This sequence has stopped and will not close automatically. The customer was not notified about this failure.`;
 
   return (
-    <div
-      data-support-follow-up={stage.kind}
-      role="status"
-      className={cn(
-        'mx-0 my-5 grid grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 border-y border-quiet-divider py-3 sm:mx-8',
-        stage.kind === 'stopped' && 'border-b-0',
-      )}
-    >
-      <Icon
-        className={cn(
-          'mt-0.5 h-4 w-4 text-quiet-text-tertiary',
-          stage.kind === 'failed' && 'text-amber-700 dark:text-amber-300',
-        )}
-      />
-      <div className="min-w-0">
-        <div
-          className={cn(
-            'flex items-center gap-1.5 text-xs font-medium text-quiet-text-primary',
-            stage.kind === 'stopped' && 'font-normal text-quiet-text-secondary',
-          )}
-        >
-          <span>{titles[stage.kind]}</span>
-          <TooltipProvider>
-            <Tooltip open={helpOpen} onOpenChange={setHelpOpen}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="About this AI follow-up"
-                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-quiet-text-tertiary hover:text-quiet-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setHelpOpen(true);
-                  }}
-                >
-                  <InformationCircleIcon className="h-3 w-3" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                <p>{detail}</p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        </div>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-quiet-text-secondary">
-          {stage.deadline ? (
-            <>
-              <time dateTime={stage.deadline} title={formatTimestamp(stage.deadline, now)}>
-                {formatFollowUpTime(stage.deadline, now)}
-              </time>
-              {!closing && ' · if the customer hasn’t replied'}
-            </>
-          ) : stage.kind === 'reviewing' ? (
-            'Reviewing the conversation before sending a message.'
-          ) : stage.kind === 'failed' ? (
-            'A teammate should review this conversation.'
-          ) : stoppedClosing ? (
-            'This sequence will no longer close the conversation.'
-          ) : (
-            'Remaining reminders and automatic closure cancelled.'
-          )}
-        </p>
-      </div>
-      {canStop && (
+    <SupportThreadStatus
+      followUp={stage.kind}
+      icon={Icon}
+      title={titles[stage.kind]}
+      detail={detail}
+      helpLabel="About this AI follow-up"
+      action={canStop && (
         <QuietTextAction
           className="self-center whitespace-nowrap text-[11px] focus-visible:underline focus-visible:underline-offset-4"
           disabled={cancel.isPending}
@@ -195,6 +136,23 @@ export function SupportFollowUpStatus({
           {cancel.isPending ? 'Stopping…' : closing ? 'Stop auto-close' : 'Stop follow-ups'}
         </QuietTextAction>
       )}
-    </div>
+    >
+      {stage.deadline ? (
+        <>
+          <time dateTime={stage.deadline} title={formatTimestamp(stage.deadline, now)}>
+            {formatFollowUpTime(stage.deadline, now)}
+          </time>
+          {!closing && ' · if the customer hasn’t replied'}
+        </>
+      ) : stage.kind === 'reviewing' ? (
+        'Reviewing the conversation before sending a message.'
+      ) : stage.kind === 'failed' ? (
+        'A teammate should review this conversation.'
+      ) : stoppedClosing ? (
+        'This sequence will no longer close the conversation.'
+      ) : (
+        'Remaining reminders and automatic closure cancelled.'
+      )}
+    </SupportThreadStatus>
   );
 }

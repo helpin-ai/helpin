@@ -86,41 +86,52 @@ export function policyToDraft(policy: SupportSLAPolicy): SLAPolicyDraft {
   }
 }
 
-function targetMinutes(draft: SLATargetDraft, label: string, errors: string[]): number | null {
+function targetMinutes(draft: SLATargetDraft, label: string, report: (message: string) => void): number | null {
   if (!draft.enabled) return null
   const amount = Number(draft.amount)
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(amount)) {
-    errors.push(`${label} needs a whole number greater than zero.`)
+    report(`${label} needs a whole number greater than zero.`)
     return null
   }
   const minutes = amount * UNIT_MINUTES[draft.unit]
   if (minutes > MAX_SLA_TARGET_MINUTES) {
-    errors.push(`${label} can be at most 90 days.`)
+    report(`${label} can be at most 90 days.`)
     return null
   }
   return minutes
 }
 
-/** Validates a draft and converts it to the API payload. */
-export function draftToPolicyInput(draft: SLAPolicyDraft): { input: SupportSLAPolicyInput | null; errors: string[] } {
+export type SLAPolicyErrorField = 'name' | 'companies' | 'firstResponse' | 'nextResponse' | 'resolution' | 'targets' | 'warnBefore' | 'notifyUserIds'
+
+/** Surface the first invalid control without coupling focus to the wording of an error. */
+export function draftToPolicyInput(draft: SLAPolicyDraft): {
+  input: SupportSLAPolicyInput | null
+  errors: string[]
+  firstInvalid?: SLAPolicyErrorField
+} {
   const errors: string[] = []
-  const name = draft.name.trim().replace(/\s+/g, ' ')
-  if (!name) errors.push('Give the policy a name.')
-  if (name.length > 120) errors.push('Keep the name under 120 characters.')
-  if (draft.companies.length > MAX_SLA_POLICY_COMPANIES) errors.push(`Name at most ${MAX_SLA_POLICY_COMPANIES} companies.`)
-  const first = targetMinutes(draft.firstResponse, 'First response', errors)
-  const next = targetMinutes(draft.nextResponse, 'Next response', errors)
-  const resolution = targetMinutes(draft.resolution, 'Resolution', errors)
-  if (!draft.firstResponse.enabled && !draft.nextResponse.enabled && !draft.resolution.enabled) {
-    errors.push('Turn on at least one target.')
+  let firstInvalid: SLAPolicyErrorField | undefined
+  const report = (field: SLAPolicyErrorField, message: string) => {
+    firstInvalid ??= field
+    errors.push(message)
   }
-  const warn = targetMinutes(draft.warnBefore, 'The warning', errors)
+  const name = draft.name.trim().replace(/\s+/g, ' ')
+  if (!name) report('name', 'Give the policy a name.')
+  if (name.length > 120) report('name', 'Keep the name under 120 characters.')
+  if (draft.companies.length > MAX_SLA_POLICY_COMPANIES) report('companies', `Name at most ${MAX_SLA_POLICY_COMPANIES} companies.`)
+  const first = targetMinutes(draft.firstResponse, 'First response', message => report('firstResponse', message))
+  const next = targetMinutes(draft.nextResponse, 'Next response', message => report('nextResponse', message))
+  const resolution = targetMinutes(draft.resolution, 'Resolution', message => report('resolution', message))
+  if (!draft.firstResponse.enabled && !draft.nextResponse.enabled && !draft.resolution.enabled) {
+    report('targets', 'Turn on at least one target.')
+  }
+  const warn = targetMinutes(draft.warnBefore, 'The warning', message => report('warnBefore', message))
   const shortest = Math.min(...[first, next, resolution].filter((minutes): minutes is number => minutes !== null))
   if (warn !== null && warn >= shortest) {
-    errors.push(`Warn earlier than the shortest target (${formatSLATarget(shortest)}).`)
+    report('warnBefore', `Warn earlier than the shortest target (${formatSLATarget(shortest)}).`)
   }
-  if (draft.notifyUserIds.length > MAX_SLA_NOTIFY_USERS) errors.push(`Notify at most ${MAX_SLA_NOTIFY_USERS} teammates.`)
-  if (errors.length > 0) return { input: null, errors }
+  if (draft.notifyUserIds.length > MAX_SLA_NOTIFY_USERS) report('notifyUserIds', `Notify at most ${MAX_SLA_NOTIFY_USERS} teammates.`)
+  if (errors.length > 0) return { input: null, errors, firstInvalid }
   return {
     input: {
       name,

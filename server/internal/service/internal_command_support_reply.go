@@ -142,6 +142,7 @@ func normalizeSupportReplyKind(kind string) string {
 func (s *InternalCommandService) registerSupportReplyCommands() {
 	s.registerSupportSkipReplyCommand()
 	s.registerSupportProgressCommand()
+	s.registerSupportVerificationCommand()
 	s.register(InternalCommandDefinition{
 		Name:                 "support.send_reply",
 		Module:               "support",
@@ -151,7 +152,7 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 			CommandName: "support.send_reply",
 			Alias:       "send_support_reply",
 			Category:    "Support",
-			Description: "Send your reply to the visitor. For public product facts, first call search_knowledge. Factual answers must cite knowledge evidence IDs or MCP tool names for each material claim; the server re-validates grounding and confidence. For customer-specific findings, cite the exact MCP tool name in evidence_ids and source_doc_ids. The server uses its latest read-only result this customer turn and checks customer scope, factual support, and privacy. Reply when the evidence is clear; MCP use alone is not a reason to hand off. When child work is pending, a conversational acknowledgment keeps the customer turn open; wait for the child result and then send the final answer. For a useful answer that also needs team action, use escalate_to_human with a grounded customer_update instead of sending first. Never claim or promise an action without a successful result; the entire message is checked, regardless of reply_kind. Otherwise this must be the final successful action of the turn. If the tool returns rewrite_required, rewrite once in customer-facing language and call it again.",
+			Description: "Send your reply to the visitor. For public product facts, first call search_knowledge. Cite knowledge evidence IDs or MCP tool names for each material claim. The server re-validates grounding and confidence. For customer-specific findings, cite the exact MCP tool name in evidence_ids and source_doc_ids. The server uses its latest read-only result this customer turn and checks customer scope, factual support, and privacy. If findings are team-only, put them in a private note or handoff and use escalate_to_human without customer_update. When child work is pending, a conversational acknowledgment keeps the customer turn open. Wait for the child result and then send the final answer. For a useful answer that also needs team action, use escalate_to_human with a grounded customer_update instead of sending first. Never claim or promise an action without a successful result. The entire message is checked, regardless of reply_kind. Otherwise this must be the final successful action of the turn. If the tool returns rewrite_required, rewrite once in customer-facing language and call it again.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -212,6 +213,12 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 	})
 }
 
+func supportReplyRunMatches(run *model.AgentRun, meta model.InternalCommandContext, conv *model.SupportConversation) bool {
+	return run != nil && run.WorkspaceID == conv.WorkspaceID && run.TargetType == "support_conversation" && run.TargetID == conv.ID &&
+		(meta.AgentID == "" || meta.AgentID == run.AgentID) &&
+		(run.ID == derefString(conv.AIActiveRunID) || (conv.AIControlVersion == 0 && derefString(conv.AIActiveRunID) == ""))
+}
+
 func (s *InternalCommandService) executeSupportSendReply(ctx context.Context, meta model.InternalCommandContext, input json.RawMessage) (json.RawMessage, error) {
 	return s.executeSupportReply(ctx, meta, input, false)
 }
@@ -227,6 +234,9 @@ func (s *SupportAIService) supportReplySource(ctx context.Context, conv *model.S
 		if msg.WorkspaceID != conv.WorkspaceID || msg.ConversationID != conv.ID || msg.IsInternal || msg.SenderType != "customer" {
 			return nil, nil
 		}
+		if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, msg); err != nil || stopped {
+			return nil, err
+		}
 		return msg, nil
 	}
 	history, err := s.messageRepo.ListForSupportAI(ctx, conv.WorkspaceID, conv.ID, false)
@@ -235,6 +245,9 @@ func (s *SupportAIService) supportReplySource(ctx context.Context, conv *model.S
 	}
 	for i := range history {
 		if history[i].ID == id && history[i].SenderType == "customer" {
+			if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, &history[i]); err != nil || stopped {
+				return nil, err
+			}
 			return &history[i], nil
 		}
 	}
@@ -298,17 +311,18 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 	}
 
 	var replyRunID string
+	var run *model.AgentRun
 	if meta.RunID != "" {
-		run, err := s.resolveCommandRun(ctx, meta)
+		run, err = s.resolveCommandRun(ctx, meta)
 		if err != nil {
 			return nil, err
 		}
-		if run != nil {
-			replyRunID = run.ID
-		}
-		if run == nil || (run.ID != derefString(conv.AIActiveRunID) && (conv.AIControlVersion > 0 || derefString(conv.AIActiveRunID) != "")) {
+		if !supportReplyRunMatches(run, meta, conv) {
 			return mustJSON(map[string]any{"status": "suppressed", "next_action": "A newer run owns this conversation. End your turn."}), nil
 		}
+		replyRunID = run.ID
+	} else if derefString(conv.AIActiveRunID) != "" {
+		return nil, errCommandInput("reply requires this conversation's active run")
 	}
 	settings, err := supportAI.loadSettings(ctx, meta.WorkspaceID)
 	if err != nil {
@@ -363,7 +377,7 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 
 	// Rebuild the evidence the agent actually saw this run.
 	var evidence []KnowledgeSearchResult
-	if run, runErr := s.resolveCommandRun(ctx, meta); runErr == nil && run != nil && s.supportRunEvidenceRepo != nil {
+	if run != nil && s.supportRunEvidenceRepo != nil {
 		rows, listErr := s.supportRunEvidenceRepo.ListByRun(ctx, meta.WorkspaceID, run.ID)
 		if listErr != nil {
 			slog.WarnContext(ctx, "send_reply: load run evidence failed", "error", listErr, "run_id", run.ID)
@@ -378,7 +392,25 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 		Confidence:   req.Confidence,
 		Claims:       req.Claims,
 	}
-	mcpEvidence, customerEmail, mcpErr := s.supportMCPReplyEvidence(ctx, meta, conv, source, contract)
+	audit, err := s.agentService.supportToolAudit(ctx, run)
+	if err != nil {
+		return mustJSON(map[string]any{"status": "evidence_unavailable", "next_action": "Nothing was sent. The lookup history could not be verified. Hand off with escalate_to_human without customer_update."}), nil
+	}
+	mcpEvidence, customerEmail, mcpErr := s.supportMCPReplyEvidence(ctx, audit, conv, source, contract)
+	var verifiedCheck repository.SupportReplyCheck
+	if errors.Is(mcpErr, errSupportTeamOnly) {
+		if progressOnly || req.ReplyKind != supportReplyKindAnswer || !shouldCreatePublicSupportAIReply(*settings) {
+			return supportTeamOnlyResult(), nil
+		}
+		projected, check := s.verifiedWidgetAnswer(ctx, run, audit, conv, source, contract)
+		if check == nil {
+			return supportTeamOnlyResult(), nil
+		}
+		verifiedCheck = check
+		content, req.SourceDocIDs, req.ResolvesConversation = contract.Content, contract.SourceDocIDs, false
+		mcpEvidence, customerEmail, mcpErr = []KnowledgeSearchResult{projected}, normalizedWidgetEmail(conv.CustomerEmail), nil
+		evidence = nil
+	}
 	if mcpErr != nil {
 		reason := "Private evidence is unavailable."
 		var inputErr *CommandError
@@ -485,6 +517,7 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 
 	reviewInput := newSupportReplyReview(source.Content, contract, evidence)
 	reviewInput.AccountVerified = mcpAssessment != nil
+	reviewInput.CompletedActions = supportActionReceipts(audit.calls, audit.runtimeID, conv.ID, source.CreatedAt)
 	if outcome, err := s.checkSupportReplyActions(ctx, meta, conv, source, turn, reviewInput, replyRunID); err != nil || outcome != nil {
 		return outcome, err
 	}
@@ -547,12 +580,18 @@ func (s *InternalCommandService) executeSupportReply(ctx context.Context, meta m
 		publicAllowed = publicAllowed && dispatch.ModeAtEnqueue == "ai_first"
 	}
 	if publicAllowed {
+		if verifiedCheck == nil && len(mcpEvidence) > 0 && !supportAI.privateAudienceCurrent(ctx, conv, source, customerEmail) {
+			return supportTeamOnlyResult(), nil
+		}
 		if conv.Channel == "portal" {
 			ctx = context.WithValue(ctx, portalAIReplyChannelKey{}, true)
 		}
-		message, err = supportAI.publishAIReply(ctx, meta.WorkspaceID, conversationID, agentID, content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, turn.ID, replyRunID)
+		message, err = supportAI.publishAIReply(ctx, meta.WorkspaceID, conversationID, agentID, content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, verifiedCheck, turn.ID, replyRunID)
 	} else {
 		message, err = supportAI.publishAIInternalNote(ctx, meta.WorkspaceID, conversationID, agentID, "Suggested reply:\n\n"+content, supportReplyModelLabel, 0, gate.Confidence, sources, kind, "", "", progressState, conv.CustomerEmail, conv.CustomerPhone, turn.ID, replyRunID)
+	}
+	if errors.Is(err, errSupportTeamOnly) {
+		return supportTeamOnlyResult(), nil
 	}
 	if errors.Is(err, errSupportTurnSettled) {
 		return mustJSON(map[string]any{"status": "suppressed", "next_action": "This customer turn already has an outcome. End your turn."}), nil

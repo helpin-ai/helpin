@@ -174,6 +174,9 @@ func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportCh
 	if err != nil || !route.AllowsTaskThreads() {
 		return err
 	}
+	if p.StoppedCard != "" || p.Mode == model.SlackLinked || p.Mode == model.SlackImport {
+		return s.deliverTaskLinkCard(ctx, a, route.CurrentChannelID, p)
+	}
 	d, err := s.repo.Discussion(ctx, a.ID, p.Channel, p.Root)
 	if err != nil || d.TaskID != p.Task || d.CommentID == "" || d.SyncMode != model.SlackTwoWay || (p.Link != "" && d.LinkID != p.Link) {
 		return err
@@ -227,35 +230,33 @@ func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportCh
 		})
 	}
 	href := slackTaskURL(s.appURL, task)
-	var text string
-	var blocks []any
+	key := model.FormatTaskKey(task.WorkspaceKey, task.DisplayID)
+	reply := slackThreadReply{jobID: jobID, channel: route.CurrentChannelID, root: p.Root, href: href}
 	if comment != nil {
 		if href != "" {
-			href += "#comment-" + d.CommentID
+			reply.href += "#comment-" + d.CommentID
 		}
-		text = tiptap.RichTextToMarkdown(comment.Body)
+		reply.commentKey = key
+		reply.text = tiptap.RichTextToMarkdown(comment.Body)
 		var clipped bool
-		blocks, clipped = feedReplyBody(text, !strings.ContainsAny(text, "<@"))
-		if len(blocks) == 0 {
+		reply.blocks, clipped = feedReplyBody(reply.text, !strings.ContainsAny(reply.text, "<@"))
+		if len(reply.blocks) == 0 {
 			return nil
 		}
 		if clipped && href != "" {
-			blocks = append(blocks, feedRichText("rich_text_section", map[string]string{"type": "link", "url": href, "text": "Open full reply"}))
+			reply.blocks = append(reply.blocks, feedRichText("rich_text_section", map[string]string{"type": "link", "url": reply.href, "text": "Open full reply"}))
 		}
 	} else {
 		// The summary stays current even for a rename or a legacy job without
 		// change details. Only real transitions produce a new thread reply.
-		if err := s.syncSlackTaskCard(ctx, token, a.ID, route.CurrentChannelID, p, d, task, href); err != nil {
+		text, blocks := slackTaskCard(task, href, p.IncludeTitle && d.CardTS == "")
+		if err := s.syncSlackTaskCard(ctx, token, a.ID, route.CurrentChannelID, p, d, text, blocks); err != nil {
 			return err
 		}
 		if len(changes) == 0 {
 			return nil
 		}
-		text, blocks = slackChangeBlocks(changes)
-	}
-	reply := slackThreadReply{
-		jobID: jobID, channel: route.CurrentChannelID, root: p.Root, href: href, text: text, blocks: blocks,
-		key: model.FormatTaskKey(task.WorkspaceKey, task.DisplayID),
+		reply.text, reply.blocks = slackChangeBlocks(key, href, changes)
 	}
 	if comment != nil && p.Grant != "" {
 		sent, err := s.postPersonalTaskReply(ctx, a, comment, p, reply)
@@ -275,8 +276,7 @@ func (s *SlackService) deliverTaskThread(ctx context.Context, a *model.SupportCh
 	return s.api.Call(ctx, token, "chat.postMessage", reply.message(author, s.channels.cfg.PublicAPIBaseURL), nil)
 }
 
-func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, channel string, p slackTaskDelivery, d repository.SlackDiscussion, task repository.SlackTaskSummary, href string) error {
-	text, blocks := slackTaskCard(task, href)
+func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, channel string, p slackTaskDelivery, d repository.SlackDiscussion, text string, blocks []any) error {
 	card := map[string]any{"channel": channel, "mrkdwn": false, "text": text, "blocks": blocks, "unfurl_links": false, "unfurl_media": false}
 	if d.CardTS != "" {
 		card["ts"] = d.CardTS
@@ -284,6 +284,9 @@ func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, ch
 		var apiErr *slack.APIError
 		if !errors.As(err, &apiErr) || apiErr.Code != "message_not_found" {
 			return err
+		}
+		if p.StoppedCard != "" {
+			return nil // Never recreate a message after stopping or disconnecting.
 		}
 		// A deleted summary must not block later updates. Use the missing
 		// timestamp to make retries of its replacement idempotent.
@@ -299,6 +302,49 @@ func (s *SlackService) syncSlackTaskCard(ctx context.Context, token, account, ch
 		return errors.New("Slack task card receipt missing timestamp")
 	}
 	return s.repo.RecordCard(ctx, account, p.Channel, p.Root, d.LinkID, response.TS)
+}
+
+func (s *SlackService) deliverTaskLinkCard(ctx context.Context, a *model.SupportChannelAccount, channel string, p slackTaskDelivery) error {
+	if p.Link == "" || (p.StoppedCard != "" && (p.StoppedCard == p.Root || !slackThreadTimestamp.MatchString(p.StoppedCard))) {
+		return nil
+	}
+	task, err := s.repo.TaskReference(ctx, a.WorkspaceID, p.Task)
+	if err != nil || task.ID == "" {
+		return err
+	}
+	token, err := s.channels.decryptToken(a)
+	if err != nil {
+		return err
+	}
+	ok, err := s.taskChannelAvailable(ctx, token, channel)
+	if err != nil || !ok {
+		return err
+	}
+	// The channel may have become a Support destination during the Slack lookup.
+	route, err := s.repo.EffectiveRoute(ctx, a.ID, p.Channel)
+	if err != nil || !route.AllowsTaskThreads() || route.CurrentChannelID != channel {
+		return err
+	}
+	// An older job must never replace a newer sharing mode or edit a replacement link's card.
+	d, err := s.repo.Discussion(ctx, a.ID, p.Channel, p.Root)
+	if err != nil {
+		return err
+	}
+	disconnected := d.LinkID == "" && p.StoppedCard != ""
+	if disconnected {
+		d.CardTS = p.StoppedCard
+	} else if d.LinkID != p.Link || d.TaskID != p.Task {
+		return nil
+	} else if p.StoppedCard != "" {
+		if d.CardTS != p.StoppedCard || d.SyncMode != model.SlackLinked {
+			return nil
+		}
+	} else if d.SyncMode != p.Mode || (p.Mode == model.SlackLinked && d.CommentID != "") {
+		return nil
+	}
+	key := model.FormatTaskKey(task.WorkspaceKey, task.DisplayID)
+	text, blocks := slackTaskLinkCard(key, slackTaskURL(s.appURL, task), p, disconnected)
+	return s.syncSlackTaskCard(ctx, token, a.ID, channel, p, d, text, blocks)
 }
 
 func (s *SlackService) notifySupportOwner(ctx context.Context, a *model.SupportChannelAccount, conversationID, taskID string) error {

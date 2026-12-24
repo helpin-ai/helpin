@@ -1,3 +1,4 @@
+import { SettingsGroup } from './SettingsSection';
 import { useEffect, useState } from 'react';
 import { ShortcutImportWizard } from '@/components/pm/ShortcutImportWizard';
 import { HelpCenterImportSection } from '@/components/settings/HelpCenterImportSection';
@@ -161,11 +162,10 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {/* Support */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-semibold">Support</h3>
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <SettingsGroup title="Support" bodyClassName="p-0">
+        <div className="divide-y divide-quiet-divider-light">
           <button
             type="button"
             disabled={!editable}
@@ -182,14 +182,13 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
             <ArrowRight01Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
           </button>
         </div>
-      </div>
+      </SettingsGroup>
 
       {/* Help Center */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-semibold">Help Center</h3>
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">By address, no key needed</p>
-          <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <SettingsGroup title="Help Center" bodyClassName="p-0">
+        <div className="border-b border-quiet-divider-strong last:border-b-0">
+          <p className="px-4 pt-3 text-xs font-medium text-quiet-text-secondary">By address, no key needed</p>
+          <div className="divide-y divide-quiet-divider-light">
             <button
               type="button"
               disabled={!editable}
@@ -216,9 +215,9 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
             </button>
           </div>
         </div>
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">With an API key</p>
-          <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="border-b border-quiet-divider-strong last:border-b-0">
+          <p className="px-4 pt-3 text-xs font-medium text-quiet-text-secondary">With an API key</p>
+          <div className="divide-y divide-quiet-divider-light">
             <button
               type="button"
               disabled={!editable}
@@ -247,7 +246,7 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
               type="button"
               disabled={!editable}
               onClick={() => setSelected('helpscout')}
-              className="flex w-full items-center gap-4 border-t border-border px-4 py-4 text-left transition-colors hover:bg-muted/40"
+              className="flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-muted/40"
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
                 <img src={helpscoutIcon} alt="HelpScout" className="h-5 w-5" />
@@ -269,9 +268,9 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
             </button>
           </div>
         </div>
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">From a file</p>
-          <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="border-b border-quiet-divider-strong last:border-b-0">
+          <p className="px-4 pt-3 text-xs font-medium text-quiet-text-secondary">From a file</p>
+          <div className="divide-y divide-quiet-divider-light">
             <button
               type="button"
               disabled={!editable}
@@ -298,13 +297,12 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
             </button>
           </div>
         </div>
-      </div>
+      </SettingsGroup>
 
       {/* Project Management */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-semibold">Project Management</h3>
-        <div className="overflow-hidden rounded-lg border border-border bg-background">
-          {IMPORT_SOURCES.map((source, idx) => (
+      <SettingsGroup title="Project Management" bodyClassName="p-0">
+        <div className="divide-y divide-quiet-divider-light">
+          {IMPORT_SOURCES.map((source) => (
             <button
               key={source.key}
               type="button"
@@ -313,7 +311,6 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
               className={cn(
                 'flex w-full items-center gap-4 px-4 py-4 text-left transition-colors',
                 source.comingSoon ? 'cursor-not-allowed opacity-60' : 'hover:bg-muted/40',
-                idx > 0 && 'border-t border-border',
               )}
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -336,7 +333,7 @@ export function ImportTab({ workspaceId, editable = true }: { workspaceId: strin
             </button>
           ))}
         </div>
-      </div>
+      </SettingsGroup>
     </div>
   );
 }

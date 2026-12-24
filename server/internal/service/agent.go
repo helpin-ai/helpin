@@ -286,7 +286,7 @@ func runtimeAgentFromHelpinAgent(agent *model.Agent, appID string) AgentRuntimeA
 	}
 	// Managed support capabilities must also reach existing preset copies.
 	if normalizePresetKey(agent.EffectivePresetKey()) == model.AgentPresetSupportAgent {
-		out.AllowedTools = appendPresetTools(out.AllowedTools, []string{"skip_support_reply", "send_support_progress", "add_support_conversation_note"})
+		out.AllowedTools = appendPresetTools(out.AllowedTools, []string{"skip_support_reply", "send_support_progress", "add_support_conversation_note", "request_support_email_verification"})
 	}
 	// The help assistant's surface is fixed: stale rows get the current tools
 	// and never more.
@@ -6804,8 +6804,9 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	}
 
 	runtimeAgent = runtimeAgentForDockExecution(run, runtimeAgent)
+	liveSupport := run.TargetType == "support_conversation" && runInputTriggerType(run) == supportChatTriggerType
 	if params.targetType != supportPreviewTarget && !isSupportInvestigationRun(run) && !isSlackDockRun(run) {
-		runtimeAgent, err = s.projectEnabledExternalMCPTools(ctx, params.workspaceID, runtimeAgent)
+		runtimeAgent, err = s.projectEnabledExternalMCPTools(ctx, params.workspaceID, runtimeAgent, liveSupport)
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err
@@ -6850,7 +6851,7 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 	selectedExternalTools := make([]string, 0)
 	for _, tool := range registeredRuntimeAgent.AllowedTools {
 		tool = strings.TrimSpace(tool)
-		if strings.HasPrefix(tool, "mcp__") && !strings.HasPrefix(tool, "mcp__helpin__") {
+		if isExternalMCPAlias(tool) && (len(startReq.AllowedTools) == 0 || slices.Contains(startReq.AllowedTools, tool)) {
 			selectedExternalTools = append(selectedExternalTools, tool)
 		}
 	}
@@ -6865,6 +6866,10 @@ func (s *AgentService) createRun(ctx context.Context, params createRunParams) (*
 		}
 		optional := optionalAskConnections(run, params.agent)
 		resolvedMCP, err = s.externalMCPService.resolveRunAttachments(ctx, params.workspaceID, selectedExternalTools, optional)
+		if err == nil && liveSupport {
+			// A catalog refresh during registration may have changed a tool's access.
+			err = validateSupportMCPAttachments(resolvedMCP)
+		}
 		if err != nil {
 			s.failRunStart(ctx, run, params.agent, params.workspaceID, err)
 			return nil, err

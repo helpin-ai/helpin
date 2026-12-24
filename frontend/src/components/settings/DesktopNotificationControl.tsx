@@ -1,12 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDesktopNotificationSettings } from '@/hooks/useDesktopNotificationSettings'
-import { Switch } from '@/components/ui/switch'
+import { SettingsSwitch } from './SettingsFields'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { createDesktopNotification, DESKTOP_SETTINGS_EVENT, getDesktopPermission } from '@/lib/desktopNotifications'
 
 export function DesktopNotificationControl() {
   const { userId, permission, enabled, pending, error, setError, toggle } = useDesktopNotificationSettings()
+  const description = permission === 'unsupported'
+    ? 'Desktop notifications need a supported browser and a secure connection.'
+    : permission === 'denied'
+      ? 'Blocked in this browser. Allow notifications in site settings, then return here.'
+      : 'In this browser, while Helpin is open and you’re working elsewhere.'
+
+  return (
+    <div>
+      <SettingsSwitch label="Desktop notifications" aria-label="Desktop notifications" id="desktop-notifications"
+        description={description} checked={enabled && permission === 'granted'}
+        disabled={!userId || pending || permission === 'unsupported' || permission === 'denied'} onCheckedChange={toggle} />
+      <DesktopNotificationTest key={`${userId}-${permission}-${enabled}`}
+        enabled={enabled && permission === 'granted'} pending={pending} error={error} setError={setError} />
+    </div>
+  )
+}
+
+function DesktopNotificationTest({ enabled, pending, error, setError }: Pick<ReturnType<typeof useDesktopNotificationSettings>, 'enabled' | 'pending' | 'error' | 'setError'>) {
   const [testing, setTesting] = useState(false)
   const [feedback, setFeedback] = useState('')
   const testNotification = useRef<Notification | null>(null)
@@ -24,11 +42,7 @@ export function DesktopNotificationControl() {
     }
   }, [])
 
-  useEffect(() => {
-    setTesting(false)
-    setFeedback('')
-    return clearTest
-  }, [clearTest, userId, enabled, permission])
+  useEffect(() => clearTest, [clearTest])
 
   const test = () => {
     if (testing) return
@@ -69,28 +83,13 @@ export function DesktopNotificationControl() {
     }
   }
 
-  const description = permission === 'unsupported'
-    ? 'Desktop notifications need a supported browser and a secure connection.'
-    : permission === 'denied'
-      ? 'Blocked in this browser. Allow notifications in site settings, then return here.'
-      : 'In this browser, while Helpin is open and you’re working elsewhere.'
-
   return (
-    <div className="py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Desktop notifications</p>
-          <p id="desktop-notifications-description" className="mt-1 text-xs text-quiet-text-secondary">{description}</p>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-3">
-          {enabled && permission === 'granted' ? (
-            <Button type="button" variant="ghost" size="sm" aria-label="Send test notification" disabled={testing || pending} onClick={test}>
-              {testing ? 'Sending…' : 'Send test notification'}
-            </Button>
-          ) : null}
-          <Switch aria-label="Desktop notifications" aria-describedby="desktop-notifications-description" checked={enabled && permission === 'granted'} disabled={!userId || pending || permission === 'unsupported' || permission === 'denied'} onCheckedChange={toggle} />
-        </div>
-      </div>
+    <>
+      {enabled ? (
+        <Button type="button" className="-ml-2 mb-1" variant="ghost" size="sm" aria-label="Send test notification" disabled={testing || pending} onClick={test}>
+          {testing ? 'Sending…' : 'Send test notification'}
+        </Button>
+      ) : null}
       {error || feedback ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {error ? <p role="alert" className="text-destructive">{error}</p> : <p role="status" className="text-quiet-text-secondary">{feedback}</p>}
@@ -104,6 +103,6 @@ export function DesktopNotificationControl() {
           </Tooltip>
         </div>
       ) : null}
-    </div>
+    </>
   )
 }

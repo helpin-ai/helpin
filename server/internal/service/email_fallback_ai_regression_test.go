@@ -202,6 +202,9 @@ func TestWidgetPostMessageAutomationRespectsHumanOwnership(t *testing.T) {
 			}
 			recorder := &emailAIRequestRecorder{}
 			env.service.supportInboxService.supportAIService = &SupportAIService{js: recorder}
+			if err := env.messageRepo.Create(t.Context(), &model.SupportMessage{ID: "source-message", WorkspaceID: conv.WorkspaceID, ConversationID: conv.ID, SenderType: "customer", MessageType: "reply", ViaChannel: strPtr("widget"), Content: "Still need help"}); err != nil {
+				t.Fatal(err)
+			}
 			env.service.supportInboxService.runWidgetPostMessageAutomation(context.Background(), conv.WorkspaceID, conv.ID, "source-message", "Still need help")
 			if len(recorder.events) != tt.want {
 				t.Fatalf("published = %d, want %d", len(recorder.events), tt.want)

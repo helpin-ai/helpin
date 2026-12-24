@@ -10,6 +10,8 @@ type TableProps = React.ComponentProps<"table"> & {
   scrollColumns?: readonly number[]
   /** Zero-based. A selection checkbox may precede the pinned field. */
   stickyColumn?: 0 | 1
+  /** Reserve the last scrollColumns width for actions. Only data columns grow. */
+  fixedActionColumn?: boolean
 }
 
 // Keep long paths and DNS values readable in the space beside the sticky cell.
@@ -22,9 +24,14 @@ function getColumnWidths(columns: readonly number[], stickyColumn: number) {
   })
 }
 
-function Table({ className, scrollColumns, stickyColumn = 0, children, style, ...props }: TableProps) {
+function Table({ className, scrollColumns, stickyColumn = 0, fixedActionColumn, children, style, ...props }: TableProps) {
   const surface = useTableSurface()
   const widths = scrollColumns && getColumnWidths(scrollColumns, stickyColumn)
+  const minWidth = widths && `calc(${widths.join(" + ")})`
+  // Keep the leading checkbox (if present) and trailing menu out of the flexible area.
+  const dataWidth = fixedActionColumn && scrollColumns
+    ? scrollColumns.slice(stickyColumn, -1).reduce((sum, width) => sum + width, 0)
+    : 0
   return (
     <div
       data-slot="table-container"
@@ -41,12 +48,17 @@ function Table({ className, scrollColumns, stickyColumn = 0, children, style, ..
       <table
         data-slot="table"
         className={cn("w-full caption-bottom text-table tabular-nums", className)}
-        style={widths ? { minWidth: `calc(${widths.join(" + ")})`, ...style } : style}
+        style={widths ? { minWidth, ...style } : style}
         {...props}
       >
-        {widths && (
+        {widths && scrollColumns && (
           <colgroup>
-            {widths.map((width, index) => <col key={index} style={{ width }} />)}
+            {widths.map((minimum, index) => {
+              const width = dataWidth && index >= stickyColumn && index < widths.length - 1
+                ? `calc(${minimum} + max(0px, var(--table-width) - ${minWidth}) * ${scrollColumns[index] / dataWidth})`
+                : minimum
+              return <col key={index} style={{ width }} />
+            })}
           </colgroup>
         )}
         {children}

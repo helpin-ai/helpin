@@ -20,6 +20,7 @@ vi.mock('@/components/ui/badge', () => ({
   Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }))
 
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { TranslationsPanel } from '../TranslationsPanel'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -32,22 +33,24 @@ describe('TranslationsPanel', () => {
 
     act(() => {
       root.render(
-        <TranslationsPanel
-          title="Article translations"
-          description="Manage published language variants"
-          locales={['en', 'fr', 'de', 'es']}
-          rows={[
-            { locale: 'en', state: 'missing' },
-            { locale: 'fr', state: 'draft', updatedAtLabel: 'Updated 2h ago' },
-            { locale: 'de', state: 'published', updatedAtLabel: 'Updated yesterday' },
-            { locale: 'es', state: 'needs_review', updatedAtLabel: 'Source changed today', publishBlockedReason: 'Publish the parent translation first' },
-          ]}
-          onAdd={vi.fn()}
-          onEdit={vi.fn()}
-          onPublish={vi.fn()}
-          onUnpublish={vi.fn()}
-          onMarkReviewed={vi.fn()}
-        />,
+        <TooltipProvider>
+          <TranslationsPanel
+            title="Article translations"
+            description="Manage published language variants"
+            locales={['en', 'fr', 'de', 'es']}
+            rows={[
+              { locale: 'en', state: 'missing' },
+              { locale: 'fr', state: 'draft', updatedAtLabel: 'Updated 2h ago' },
+              { locale: 'de', state: 'published', updatedAtLabel: 'Updated yesterday' },
+              { locale: 'es', state: 'needs_review', updatedAtLabel: 'Source changed today', publishBlockedReason: 'Publish the parent translation first' },
+            ]}
+            onAdd={vi.fn()}
+            onEdit={vi.fn()}
+            onPublish={vi.fn()}
+            onUnpublish={vi.fn()}
+            onMarkReviewed={vi.fn()}
+          />
+        </TooltipProvider>,
       )
     })
 
@@ -55,6 +58,8 @@ describe('TranslationsPanel', () => {
     expect(container.textContent).toContain('Draft')
     expect(container.textContent).toContain('Published')
     expect(container.textContent).toContain('Needs review')
+    expect(container.querySelector('[aria-label="About Mark reviewed"]')).toBeTruthy()
+    expect(container.textContent).not.toContain('Clears the review flag')
     expect(container.textContent).toContain('Publish the parent translation first')
 
     const buttons = Array.from(container.querySelectorAll('button'))

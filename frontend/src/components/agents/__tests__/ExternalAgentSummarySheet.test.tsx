@@ -3,6 +3,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import type { Agent } from '@/lib/pmTypes';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -60,7 +61,9 @@ describe('ExternalAgentSummarySheet', () => {
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () => root?.render(
-      <ExternalAgentSummarySheet agent={hermes} workspaceId="ws-1" workspaceSlug="acme" onOpenChange={vi.fn()} />,
+      <TooltipProvider>
+        <ExternalAgentSummarySheet agent={hermes} workspaceId="ws-1" workspaceSlug="acme" onOpenChange={vi.fn()} />
+      </TooltipProvider>,
     ));
 
     const sheet = document.querySelector<HTMLElement>('[data-external-agent-summary]')!;
@@ -72,6 +75,8 @@ describe('ExternalAgentSummarySheet', () => {
     expect(sheet.textContent).toContain('Nous Research');
     expect(sheet.querySelector('a[href="/w/acme/settings/external-agents"]')?.textContent).toContain('External agents');
     expect(sheet.querySelector('input, textarea, [role="combobox"]')).toBeNull();
+    expect(sheet.textContent).not.toContain('Workspace settings control');
+    expect(sheet.querySelector('[aria-label="About External agent settings"]')).toBeTruthy();
   });
 
   it('renders nothing without an agent', async () => {

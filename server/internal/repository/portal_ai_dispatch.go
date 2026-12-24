@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/gorm"
 )
 
@@ -62,10 +63,17 @@ func (r *PortalAIDispatchRepository) Retry(ctx context.Context, messageID string
 		WHERE source_message_id = ? AND status = 'publishing'`, status, next, messageID).Error
 }
 
-func (r *PortalAIDispatchRepository) MessageContent(ctx context.Context, row PortalAIDispatch) (string, error) {
-	var message struct{ Content string }
-	err := r.db.WithContext(ctx).Table("support_messages").Select("content").
+// MessageForDispatch drops stale queued turns without retrying or escalating them.
+func (r *PortalAIDispatchRepository) MessageForDispatch(ctx context.Context, row PortalAIDispatch) (*model.SupportMessage, error) {
+	var message model.SupportMessage
+	err := r.db.WithContext(ctx).Select("id", "workspace_id", "conversation_id", "content", "metadata", "created_at").
 		Where("id = ? AND workspace_id = ? AND conversation_id = ? AND sender_type = ? AND is_internal = false",
 			row.SourceMessageID, row.WorkspaceID, row.ConversationID, "customer").Take(&message).Error
-	return message.Content, err
+	if err != nil {
+		return nil, err
+	}
+	if stopped, err := NewSupportMessageRepository(r.db).ScreeningInterrupted(ctx, &message); err != nil || stopped {
+		return nil, err
+	}
+	return &message, nil
 }

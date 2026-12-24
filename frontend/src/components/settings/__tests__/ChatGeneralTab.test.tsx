@@ -106,10 +106,33 @@ describe('ChatGeneralTab', () => {
     await renderTab()
     expect(container.innerHTML).toContain('Hi there, how can we help?')
     // A widget with no allowed websites opens that section.
-    const origins = [...container.querySelectorAll('button[aria-expanded]')].find((button) => button.textContent?.includes('Allowed websites'))
-    expect(origins?.getAttribute('aria-expanded')).toBe('true')
+    const origins = [...container.querySelectorAll('details')].find(section => section.querySelector('summary')?.textContent?.includes('Allowed websites'))
+    expect(origins?.open).toBe(true)
     await act(async () => { vi.advanceTimersByTime(2000) })
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('reveals an invalid privacy notice and resumes autosave when the URL is fixed', async () => {
+    chatSettings.data = {
+      settings: { ...savedSettings(), privacy_notice_enabled: true, privacy_policy_url: '' },
+      allowed_origins: ['*'], widget_key: 'key',
+    }
+    await renderTab()
+    const input = container.querySelector<HTMLInputElement>('#privacy-policy-url')!
+    expect(input.closest('details')?.open).toBe(true)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(container.querySelector('#widget-display-name')?.closest('details')?.open).toBe(true)
+    expect(container.querySelector('summary')?.textContent).toContain('All websites allowed')
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    expect(save).not.toHaveBeenCalled()
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'https://example.com/privacy')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelector('#privacy-notice-error')).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    expect(save.mock.lastCall?.[0]).toMatchObject({ privacy_notice_enabled: true, privacy_policy_url: 'https://example.com/privacy' })
   })
 
   it('saves once after an edit', async () => {
@@ -175,8 +198,9 @@ describe('ChatGeneralTab', () => {
       widget_key: 'key',
     }
     await renderTab()
-    const availability = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Set when your team appears online'))!
-    await act(async () => { availability.click() })
+    const availability = [...container.querySelectorAll('summary')].find(node => node.textContent?.includes('Availability'))!
+    if (!availability.closest('details')?.open) await act(async () => { availability.click() })
+    expect(availability.closest('details')?.open).toBe(true)
     const timezone = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.startsWith('UTC'))!
     expect(timezone).toBeDefined()
     await act(async () => {

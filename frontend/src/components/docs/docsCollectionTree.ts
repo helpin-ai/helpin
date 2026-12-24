@@ -1,5 +1,8 @@
 import type { DocsCollection, DocsDocument } from '@/lib/docsTypes'
 
+// Matches maxCollectionDepth in server/internal/service/docs_collection.go. Roots start at zero.
+export const MAX_COLLECTION_DEPTH = 1
+
 /**
  * CollectionTreeNode is one collection plus its direct child collections
  * and its direct articles (documents whose collection_id points at this
@@ -47,7 +50,7 @@ export function sortTreeItems<T extends { sort_key?: string; position: number; c
  * in the active space — they are silently ignored. Ordering within
  * each sibling bucket is by sort_key (fractional ordering) when
  * available, falling back to (position, created_at) for pre-backfill
- * data. The backend enforces a depth cap of 2, but this function
+ * data. The backend caps nesting, but this function
  * handles arbitrary depth gracefully so a data anomaly does not
  * produce an infinite loop.
  */
@@ -100,6 +103,50 @@ export function buildCollectionTree(
     topLevel,
     uncategorizedDocuments: sortTreeItems(uncategorized),
   }
+}
+
+/**
+ * A flat representation of one selectable collection row, with the
+ * depth-derived indentation level and a breadcrumb path ("Parent / Self")
+ * used for search and display.
+ */
+export interface CollectionTreeOption {
+  id: string
+  name: string
+  depth: number
+  ancestors: string[]
+  path: string // "Parent / Child / Self"
+}
+
+/**
+ * Share depth-first ordering and searchable paths across Docs, Settings and Support.
+ */
+export function buildCollectionTreeOptions(
+  spaceId: string,
+  collections: DocsCollection[],
+  excludeSubtreeId?: string,
+): CollectionTreeOption[] {
+  const tree = buildCollectionTree(spaceId, collections, [])
+  const out: CollectionTreeOption[] = []
+  const walk = (nodes: CollectionTreeNode[], ancestors: string[]) => {
+    for (const node of nodes) {
+      // A collection cannot be moved into itself or any of its descendants.
+      if (node.collection.id === excludeSubtreeId) continue
+      const path = [...ancestors, node.collection.name].join(' / ')
+      out.push({
+        id: node.collection.id,
+        name: node.collection.name,
+        depth: ancestors.length,
+        ancestors,
+        path,
+      })
+      if (node.children.length > 0) {
+        walk(node.children, [...ancestors, node.collection.name])
+      }
+    }
+  }
+  walk(tree.topLevel, [])
+  return out
 }
 
 /**

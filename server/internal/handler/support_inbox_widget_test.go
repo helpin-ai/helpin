@@ -30,6 +30,33 @@ func TestWidgetSafeSupportMessagesRemovesLinkSecurity(t *testing.T) {
 	}
 }
 
+func TestWidgetSendResultKeepsReviewPrivate(t *testing.T) {
+	message := &model.SupportMessage{ID: "request", ConversationID: "chat", WorkspaceID: "team", MessageType: "reply", SenderType: "customer", Content: "Question"}
+	standard, err := json.Marshal(widgetSafeSupportMessage(message))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := json.Marshal(widgetSendResult(message))
+	if err != nil || !bytes.Equal(standard, before) {
+		t.Fatal("ordinary widget response changed")
+	}
+	reply := &model.SupportMessage{ID: "answer", ConversationID: "chat", WorkspaceID: "team", MessageType: "reply", SenderType: "ai", Content: "I can’t help with that request.", Metadata: `{"delivery_mode":"chat_only","support_screening":{"action":"suppress","reason":"widget_decline","version":1}}`}
+	message.ImmediateWidgetReply = reply
+	result, err := json.Marshal(widgetSendResult(message))
+	if err != nil || !bytes.Contains(result, []byte(`"immediate_reply"`)) || !bytes.Contains(result, []byte(reply.Content)) || bytes.Contains(result, []byte("support_screening")) {
+		t.Fatalf("invalid public response %s, error %v", result, err)
+	}
+	reply.IsInternal = true
+	if widgetSendResult(message).ImmediateReply != nil {
+		t.Fatal("internal reply disclosed")
+	}
+	reply.IsInternal = false
+	reply.ConversationID = "another"
+	if widgetSendResult(message).ImmediateReply != nil {
+		t.Fatal("wrong conversation")
+	}
+}
+
 func TestSupportInboxWidgetHandlerValidation(t *testing.T) {
 	h := NewSupportInboxWidgetHandler(nil)
 

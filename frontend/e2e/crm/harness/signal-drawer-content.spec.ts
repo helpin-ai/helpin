@@ -11,7 +11,8 @@ test('source drawer shows the summary once while preserving the quote and source
   await expect(drawer.getByText(mock.evidenceGroup.signals![0].summary, { exact: true })).toHaveCount(1);
   await expect(drawer.getByText(mock.evidenceGroup.signals![0].evidence_excerpt!, { exact: true })).toBeVisible();
   await expect(drawer.getByRole('link', { name: 'Open email' })).toBeVisible();
-  await expect(drawer.getByRole('button', { name: 'Mark evidence reviewed' })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Mark evidence reviewed', exact: true }).hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Records your review of this evidence. Nothing is sent.');
   await page.screenshot({ path: '/tmp/helpin-signal-drawer-source.png', fullPage: true });
   expect(mock.writes).toHaveLength(0);
 });
@@ -79,9 +80,11 @@ test('long source quotes expand explicitly and keep the close control available 
   await page.keyboard.press('Enter');
   await expect(drawer.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
   await expect(drawer.getByText(mock.evidenceGroup.signals![0].evidence_excerpt, { exact: true })).toBeVisible();
-  await drawer.getByRole('button', { name: 'Mark evidence reviewed' }).scrollIntoViewIfNeeded();
+  await drawer.getByRole('button', { name: 'Mark evidence reviewed', exact: true }).scrollIntoViewIfNeeded();
   await expect(drawer.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
   expect(await drawer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBeTruthy();
+  await drawer.getByRole('button', { name: 'About Mark evidence reviewed' }).click();
+  await expect(page.getByRole('dialog', { name: 'About Mark evidence reviewed' })).toHaveText('Records your review of this evidence. Nothing is sent.');
   expect(mock.writes).toHaveLength(0);
 });
 

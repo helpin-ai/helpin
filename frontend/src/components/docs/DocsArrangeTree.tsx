@@ -30,12 +30,8 @@ import {
 import { toast } from 'sonner'
 import { COLLECTION_ROW_CLASS, COLLECTION_ICON_CLASS, COUNT_BADGE_CLASS } from '@/pages/docs/docsTreeStyles'
 import type { DocsSpace, DocsDocument, SpaceType } from '@/lib/docsTypes'
-import { buildCollectionTree, type CollectionTreeNode } from './docsCollectionTree'
+import { buildCollectionTree, MAX_COLLECTION_DEPTH, type CollectionTreeNode } from './docsCollectionTree'
 import { CreateCollectionDialog } from './CreateCollectionDialog'
-
-// Must match maxCollectionDepth in server/internal/service/docs_collection.go.
-// Collections at this depth cannot host any more children.
-const MAX_COLLECTION_DEPTH = 1
 
 // ── Sortable item wrapper ───────────────────────────────────────────────────
 

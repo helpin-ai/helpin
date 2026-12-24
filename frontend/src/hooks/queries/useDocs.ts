@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { docsService } from '@/lib/services/docsService'
+import { docsCommentService } from '@/lib/services/docsCommentService'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryUtils'
 import type {
@@ -298,6 +299,34 @@ export function useDocsDocument(wsId: string, docId: string) {
     queryKey: queryKeys.docs.document(wsId, docId),
     queryFn: async () => unwrap(await docsService.getDocument(wsId, docId)),
     enabled: !!wsId && !!docId,
+  })
+}
+
+// Preserve the editor's load-on-open behavior. The two comment surfaces write
+// their changes directly, so a background refresh must not replace those edits.
+const editorPanelOptions = {
+  gcTime: 0,
+  staleTime: 0,
+  retry: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+}
+
+export function useDocsDocumentComments(wsId: string, docId: string) {
+  return useQuery({
+    ...editorPanelOptions,
+    queryKey: queryKeys.docs.comments(wsId, docId),
+    queryFn: async () => unwrap(await docsCommentService.list(wsId, 'doc', docId)) ?? [],
+    enabled: !!wsId && !!docId,
+  })
+}
+
+export function useDocsReferences(wsId: string, docId: string, open: boolean) {
+  return useQuery({
+    ...editorPanelOptions,
+    queryKey: queryKeys.docs.references(wsId, docId),
+    queryFn: async () => unwrap(await docsService.listReferences(wsId, docId))?.items ?? [],
+    enabled: !!wsId && !!docId && open,
   })
 }
 

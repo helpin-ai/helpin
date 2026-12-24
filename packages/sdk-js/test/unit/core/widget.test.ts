@@ -150,6 +150,36 @@ describe('WidgetManager', () => {
     vi.unstubAllGlobals();
   });
 
+  it('only submits codes through the current conversation’s private verification request', async () => {
+    const manager = widget as any;
+    manager.sessionToken = 'test-session';
+    manager.activeConversationId = 'conv-1';
+    manager.render = vi.fn();
+    const revision = manager.verificationRevision;
+    manager.handleWSMessage({ type: 'email_verification:changed', data: {} });
+    expect(manager.verificationRevision).toBe(revision + 1);
+    expect(manager.render).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(manager.verifyEmail('conv-2', 'send', 'request')).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ state: 'verified' }) });
+    await expect(manager.verifyEmail('conv-1', 'verify', 'request', '012345')).resolves.toEqual({ state: 'verified' });
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/widget\/conversations\/conv-1\/email-verification$/);
+    expect(options).toMatchObject({ method: 'POST', redirect: 'error', cache: 'no-store' });
+    expect(JSON.parse(options.body)).toEqual({
+      session_token: 'test-session', action: 'verify', request_id: 'request', code: '012345',
+    });
+    expect(manager.pendingOutgoingMessages).toHaveLength(0);
+    expect(manager.messages).toHaveLength(0);
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+
+    const lateStatus = manager.verifyEmail('conv-1', 'status');
+    manager.activeConversationId = 'conv-2';
+    await expect(lateStatus).rejects.toThrow('Verification unavailable');
+  });
+
   describe('boot', () => {
     it('should initialize with widget key', async () => {
       widget.boot({ key: 'test-key' });
@@ -1893,6 +1923,24 @@ describe('WidgetManager', () => {
       expect(emailSpy).toHaveBeenCalledWith('visitor@example.com');
       expect((widget as any).preChatDone).toBe(true);
     });
+    it('does not request contact details after a refusal but still asks after a real answer', () => {
+      const manager = widget as any;
+      manager.widgetConfig = { features: { emailCaptureTiming: 'after_ai_reply', forceIdentify: true } };
+      manager.activeConversationId = 'conv-1';
+      manager.conversations = [{ id: 'conv-1', status: 'open' }];
+      manager.messages = [manager.mapSupportMessage({
+        id: 'decline', sender_type: 'ai', content: 'I can’t help with that request.',
+        metadata: JSON.stringify({ ai_reply_kind: 'decline' }),
+      })];
+      expect(manager.messages[0].aiReplyKind).toBe('decline');
+      expect(manager.requiresEmailForChat()).toBe(false);
+      manager.messages.push(manager.mapSupportMessage({
+        id: 'answer', sender_type: 'ai', content: 'Open settings.',
+        metadata: JSON.stringify({ ai_reply_kind: 'answer' }),
+      }));
+      expect(manager.requiresEmailForChat()).toBe(true);
+    });
+
     it.each(['after_ai_reply', 'before_handoff'])('holds queued messages for %s and sends after confirmed capture', async timing => {
       const manager = widget as any;
       manager.widgetKey = 'test-key';

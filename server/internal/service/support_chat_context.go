@@ -17,9 +17,10 @@ const (
 // Only a fresh runtime needs the preceding transcript. The current visitor
 // input (or a child result) is always separate from the history budget.
 type supportChatTurn struct {
-	previous    []model.SupportMessage
-	content     string
-	attachments supportChatAttachmentHints
+	previous           []model.SupportMessage
+	content            string
+	attachments        supportChatAttachmentHints
+	verifiedEmailCheck string
 }
 
 type supportChatAttachmentHints struct {
@@ -37,10 +38,11 @@ type supportChatHistoryEntry struct {
 }
 
 type supportChatContext struct {
-	RecentMessages    []supportChatHistoryEntry  `json:"recent_messages"`
-	HasOlderMessages  bool                       `json:"has_older_messages"`
-	Current           supportChatAttachmentHints `json:"current"`
-	PreviousRunStatus string                     `json:"previous_run_status,omitempty"`
+	RecentMessages     []supportChatHistoryEntry  `json:"recent_messages"`
+	HasOlderMessages   bool                       `json:"has_older_messages"`
+	Current            supportChatAttachmentHints `json:"current"`
+	PreviousRunStatus  string                     `json:"previous_run_status,omitempty"`
+	VerifiedEmailCheck string                     `json:"verified_email_check,omitempty"`
 }
 
 func supportChatAttachments(message *model.SupportMessage) supportChatAttachmentHints {
@@ -94,8 +96,9 @@ func (turn supportChatTurn) resumeContent() string {
 // admission. Never serialize the model itself, raw email, notes or file URLs.
 func (s *SupportChatService) supportChatLaunchContent(ctx context.Context, turn supportChatTurn, previousRun *model.AgentRun) (string, error) {
 	header := supportChatContext{
-		RecentMessages: make([]supportChatHistoryEntry, 0, supportChatHistoryLimit),
-		Current:        turn.attachments,
+		RecentMessages:     make([]supportChatHistoryEntry, 0, supportChatHistoryLimit),
+		Current:            turn.attachments,
+		VerifiedEmailCheck: turn.verifiedEmailCheck,
 	}
 	if previousRun != nil {
 		header.PreviousRunStatus = previousRun.Status
@@ -107,7 +110,7 @@ func (s *SupportChatService) supportChatLaunchContent(ctx context.Context, turn 
 	nonempty := 0
 	for i := len(turn.previous) - 1; i >= 0; i-- {
 		m := turn.previous[i]
-		if m.IsInternal || m.DeletedAt.Valid || m.MessageType != "reply" {
+		if m.StopsAutomation() || m.IsInternal || m.DeletedAt.Valid || m.MessageType != "reply" {
 			continue
 		}
 		m.Content = strings.TrimSpace(m.Content)

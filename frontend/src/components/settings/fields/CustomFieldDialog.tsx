@@ -1,7 +1,10 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action'
 import { useState } from 'react'
-import { QuietIconAction, QuietPrimaryAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
+import { FormDialogBody, FormDialogContent, FormFieldGroup } from '@/components/design-system/overlay-layout'
+import { FormActions } from '@/components/design-system/form-actions'
+import { QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import {
   CUSTOM_FIELD_KEY_PATTERN,
@@ -13,7 +16,7 @@ import {
   type CustomFieldOption,
   type CustomFieldType,
 } from '@/lib/customFields'
-import { Delete01Icon, PlusSignIcon } from '@/lib/icons'
+import { PlusSignIcon } from '@/lib/icons'
 
 /** What the dialog edits: an existing field, or a new one with optional presets. */
 export type CustomFieldDraft =
@@ -36,7 +39,7 @@ export function CustomFieldDialog({
   const editing = draft?.mode === 'edit'
   return (
     <Dialog open={Boolean(draft)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <FormDialogContent size="wide">
         <DialogHeader>
           <DialogTitle creation={!editing}>{editing ? 'Edit field' : 'New field'}</DialogTitle>
           <DialogDescription>
@@ -52,7 +55,7 @@ export function CustomFieldDialog({
             onSave={onSave}
           />
         ) : null}
-      </DialogContent>
+      </FormDialogContent>
     </Dialog>
   )
 }
@@ -108,83 +111,101 @@ function CustomFieldForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); submit() }}>
-      <div className="space-y-1">
-        <Label htmlFor="custom-field-label" className="text-sm font-medium text-quiet-text-secondary">Label</Label>
-        <QuietUnderlineInput id="custom-field-label" value={label} maxLength={80} placeholder="For example: Billing plan" onChange={(event) => changeLabel(event.target.value)} autoFocus />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="custom-field-key" className="text-sm font-medium text-quiet-text-secondary">Key</Label>
-        <QuietUnderlineInput
-          id="custom-field-key"
-          value={key}
-          maxLength={64}
-          disabled={keyLocked}
-          className="font-mono text-xs"
-          placeholder="billing_plan"
-          aria-invalid={Boolean(key) && !keyValid}
-          onChange={(event) => { setKeyEdited(true); setKey(event.target.value.trim()) }}
-        />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="custom-field-type" className="text-sm font-medium text-quiet-text-secondary">Type</Label>
-        <Select value={fieldType} onValueChange={(value) => setFieldType(value as CustomFieldType)}>
-          <SelectTrigger id="custom-field-type" aria-label="Type" variant="underline" className="w-full px-0.5"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {CUSTOM_FIELD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        {originalType && originalType !== fieldType ? (
-          <p className="text-xs text-muted-foreground">Stored values stay as they are. Values that don&apos;t fit the new type show as empty until someone edits them.</p>
+    <form onSubmit={(event) => { event.preventDefault(); submit() }}>
+      <FormDialogBody>
+        <FormFieldGroup>
+          <Label htmlFor="custom-field-label">Label</Label>
+          <QuietUnderlineInput id="custom-field-label" value={label} maxLength={80} placeholder="For example: Billing plan" onChange={(event) => changeLabel(event.target.value)} autoFocus />
+        </FormFieldGroup>
+        <FormFieldGroup>
+          <Label htmlFor="custom-field-key">Key</Label>
+          <QuietUnderlineInput
+            id="custom-field-key"
+            value={key}
+            maxLength={64}
+            disabled={keyLocked}
+            className="font-mono text-xs"
+            placeholder="billing_plan"
+            aria-invalid={Boolean(key) && !keyValid}
+            aria-describedby={!keyValid && key ? 'custom-field-validation' : undefined}
+            onChange={(event) => { setKeyEdited(true); setKey(event.target.value.trim()) }}
+          />
+        </FormFieldGroup>
+        <FormFieldGroup>
+          <Label htmlFor="custom-field-type">Type</Label>
+          <Select value={fieldType} onValueChange={(value) => setFieldType(value as CustomFieldType)}>
+            <SelectTrigger id="custom-field-type" aria-label="Type" variant="underline" className="w-full px-0.5"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {CUSTOM_FIELD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {originalType && originalType !== fieldType ? (
+            <p className="text-xs text-muted-foreground">Stored values stay as they are. Values that don&apos;t fit the new type show as empty until someone edits them.</p>
+          ) : null}
+        </FormFieldGroup>
+        {choice ? (
+          <fieldset className="min-w-0 space-y-2" aria-describedby={keyValid && error ? 'custom-field-validation' : undefined}>
+            <legend>Options</legend>
+            {options.length === 0 ? <p className="text-xs text-muted-foreground">No options yet.</p> : null}
+            {options.length > 0 && (
+              <div aria-hidden="true" className="grid grid-cols-[1fr_1fr_28px] gap-3.5 text-xs text-quiet-text-secondary pointer-coarse:grid-cols-[1fr_1fr_32px]">
+                <span>Value</span>
+                <span>Label</span>
+              </div>
+            )}
+            <ol className="space-y-1.5">
+              {options.map((option, index) => {
+                const locked = savedOptions.has(option.value)
+                const optionName = option.label.trim() || option.value.trim()
+                return (
+                  <li key={index} data-removable-row="" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3.5">
+                    <QuietUnderlineInput
+                      aria-label={`Option ${index + 1} value`}
+                      value={option.value}
+                      maxLength={100}
+                      disabled={locked}
+                      title={locked ? 'Saved values keep their option value; change the label instead.' : undefined}
+                      placeholder="Value"
+                      onChange={(event) => setOptions(options.map((entry, i) => i === index ? { ...entry, value: event.target.value } : entry))}
+                    />
+                    <QuietUnderlineInput
+                      aria-label={`Option ${index + 1} label`}
+                      value={option.label}
+                      maxLength={80}
+                      placeholder="Label (optional)"
+                      onChange={(event) => setOptions(options.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))}
+                    />
+                    <RowRemoveAction
+                      label={`Remove option ${index + 1}`}
+                      disabled={saving}
+                      question={optionName ? `Remove “${optionName}” from this field?` : null}
+                      onRemove={() => setOptions(options.filter((_, i) => i !== index))}
+                    />
+                  </li>
+                )
+              })}
+            </ol>
+            <QuietTextAction type="button" data-add-row="" disabled={saving || options.length >= MAX_OPTIONS} onClick={() => setOptions([...options, { value: '', label: '' }])}>
+              <PlusSignIcon className="h-4 w-4" />
+              Add option
+            </QuietTextAction>
+          </fieldset>
         ) : null}
-      </div>
-      {choice ? (
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium text-quiet-text-secondary">Options</legend>
-          {options.length === 0 ? <p className="text-xs text-muted-foreground">No options yet.</p> : null}
-          <ol className="space-y-1.5">
-            {options.map((option, index) => {
-              const locked = savedOptions.has(option.value)
-              return (
-                <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-                  <QuietUnderlineInput
-                    aria-label={`Option ${index + 1} value`}
-                    value={option.value}
-                    maxLength={100}
-                    disabled={locked}
-                    title={locked ? 'Saved values keep their option value; change the label instead.' : undefined}
-                    placeholder="Value"
-                    onChange={(event) => setOptions(options.map((entry, i) => i === index ? { ...entry, value: event.target.value } : entry))}
-                  />
-                  <QuietUnderlineInput
-                    aria-label={`Option ${index + 1} label`}
-                    value={option.label}
-                    maxLength={80}
-                    placeholder="Label (optional)"
-                    onChange={(event) => setOptions(options.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))}
-                  />
-                  <QuietIconAction type="button" aria-label={`Remove option ${index + 1}`} onClick={() => setOptions(options.filter((_, i) => i !== index))}>
-                    <Delete01Icon className="h-4 w-4" />
-                  </QuietIconAction>
-                </li>
-              )
-            })}
-          </ol>
-          <QuietTextAction type="button" disabled={options.length >= MAX_OPTIONS} onClick={() => setOptions([...options, { value: '', label: '' }])}>
-            <PlusSignIcon className="h-4 w-4" />
-            Add option
-          </QuietTextAction>
-        </fieldset>
-      ) : null}
-      <div className="space-y-1">
-        <Label htmlFor="custom-field-description" className="text-sm font-medium text-quiet-text-secondary">Description</Label>
-        <QuietUnderlineInput id="custom-field-description" value={description} maxLength={300} placeholder="Optional, shown to teammates" onChange={(event) => setDescription(event.target.value)} />
-      </div>
-      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-      <DialogFooter className="border-t border-quiet-divider-strong pt-3">
-        <QuietTextAction type="button" disabled={saving} onClick={onCancel}>Cancel</QuietTextAction>
-        <QuietPrimaryAction type="submit" disabled={!canSave}>{saving ? 'Saving…' : draft.mode === 'edit' ? 'Save field' : 'Create field'}</QuietPrimaryAction>
-      </DialogFooter>
+        <FormFieldGroup>
+          <Label htmlFor="custom-field-description">Description</Label>
+          <QuietUnderlineInput id="custom-field-description" value={description} maxLength={300} placeholder="Optional, shown to teammates" onChange={(event) => setDescription(event.target.value)} />
+        </FormFieldGroup>
+      </FormDialogBody>
+      <FormActions
+        type="submit"
+        disabled={!canSave}
+        onCancel={onCancel}
+        pending={saving}
+        pendingLabel="Saving…"
+        feedback={error && <p id="custom-field-validation" role="alert" className="text-xs leading-[18px] text-quiet-danger-action">{error}</p>}
+      >
+        {draft.mode === 'edit' ? 'Save field' : 'Create field'}
+      </FormActions>
     </form>
   )
 }

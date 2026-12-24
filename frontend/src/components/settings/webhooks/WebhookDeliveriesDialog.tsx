@@ -1,3 +1,4 @@
+import { SettingsChevron } from '../SettingsSection'
 import { useState } from 'react'
 import { formatDistanceToNowStrict } from 'date-fns'
 import { Button } from '@/components/ui/button'
@@ -60,8 +61,8 @@ export function WebhookDeliveriesDialog({ workspaceId, webhook, editable, onClos
                     <p className="mt-1 text-xs text-muted-foreground">Next attempt {formatDistanceToNowStrict(new Date(delivery.next_attempt_at), { addSuffix: true })}.</p>
                   ) : null}
                   <div className="mt-1 flex gap-1">
-                    <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" aria-expanded={open} onClick={() => setExpanded(open ? null : delivery.id)}>
-                      {open ? 'Hide payload' : 'Show payload'}
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs aria-expanded:bg-quiet-row-selected" aria-expanded={open} onClick={() => setExpanded(open ? null : delivery.id)}>
+                      {open ? 'Hide payload' : 'Show payload'} <SettingsChevron open={open} />
                     </Button>
                     {editable && delivery.event_type !== 'ping' && delivery.status !== 'pending' && webhook?.enabled ? (
                       <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={redeliver.isPending}

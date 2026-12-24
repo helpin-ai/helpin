@@ -66,6 +66,20 @@ function button(text: string): HTMLButtonElement | undefined {
   return Array.from(document.querySelectorAll('button')).find((element) => element.textContent?.trim() === text || element.getAttribute('aria-label') === text) as HTMLButtonElement | undefined
 }
 
+function toggleSection(title: string) {
+  const section = Array.from(document.querySelectorAll('[role="heading"]')).find(el => el.textContent === title)
+  act(() => section!.closest('button')!.click())
+}
+
+function selectScope(label: string, ...choices: string[]) {
+  act(() => button(label)!.click())
+  for (const choice of choices) {
+    const item = Array.from(document.querySelectorAll<HTMLElement>('[cmdk-item]')).find(el => el.textContent === choice)
+    act(() => item!.click())
+  }
+  act(() => button(label)!.click())
+}
+
 describe('SupportSLAPolicies', () => {
   let container: HTMLDivElement
   let root: Root
@@ -117,10 +131,12 @@ describe('SupportSLAPolicies', () => {
       render()
       act(() => button('New policy')?.click())
       act(() => setInput(document.getElementById('sla-policy-name') as HTMLInputElement, 'Gold'))
-      act(() => button('Gold')?.click())
-      act(() => button('No tier')?.click())
+      toggleSection('Applies to')
+      selectScope('Company tier', 'Gold', 'No tier')
+      // Let the tier menu restore focus before opening the company search.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
       act(() => button('Add company')?.click())
-      const search = document.querySelector('[data-dropdown-content] input') as HTMLInputElement
+      const search = document.querySelector('input[placeholder="Search companies"]') as HTMLInputElement
       act(() => setInput(search, 'acm'))
       await act(async () => { await vi.advanceTimersByTimeAsync(300) })
       const option = Array.from(document.querySelectorAll('[cmdk-item]')).find((item) => item.textContent?.includes('Acme')) as HTMLElement
@@ -139,11 +155,14 @@ describe('SupportSLAPolicies', () => {
     render()
     act(() => button('New policy')?.click())
     act(() => setInput(document.getElementById('sla-policy-name') as HTMLInputElement, 'Warned'))
+    toggleSection('Warnings and notifications')
     expect(button('Assign at the warning')).toBeUndefined()
     act(() => (document.getElementById('sla-warn-enabled') as HTMLButtonElement).click())
     act(() => setInput(document.getElementById('sla-warn-amount') as HTMLInputElement, '90'))
+    toggleSection('Warnings and notifications')
     await act(async () => { button('Create policy')!.click() })
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Warn earlier than the shortest target (1h).')
+    expect(document.querySelector('[data-slot="dialog-footer"] [role="alert"]')?.textContent).toContain('Warn earlier than the shortest target (1h).')
+    expect(document.getElementById('sla-warn-amount')?.closest('[hidden]')).toBeNull()
 
     act(() => setInput(document.getElementById('sla-warn-amount') as HTMLInputElement, '15'))
     act(() => button('Teammates to notify')?.click())
@@ -168,7 +187,9 @@ describe('SupportSLAPolicies', () => {
     expect(createPolicy).not.toHaveBeenCalled()
 
     act(() => setInput(document.getElementById('sla-policy-name') as HTMLInputElement, 'Urgent customers'))
-    act(() => button('Urgent')?.click())
+    toggleSection('Applies to')
+    selectScope('Priority', 'Urgent')
+    toggleSection('Applies to')
     act(() => setInput(document.getElementById('sla-first-amount') as HTMLInputElement, '30'))
     await act(async () => { button('Create policy')!.click() })
     expect(createPolicy).toHaveBeenCalledWith(expect.objectContaining({

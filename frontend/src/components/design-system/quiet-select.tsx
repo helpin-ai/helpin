@@ -18,6 +18,8 @@ export interface QuietSelectOption {
 
 export interface QuietSelectProps {
   label: string;
+  /** Underlined settings choices fit the current value and keep the menu wide enough for all options. */
+  variant?: 'ghost' | 'underline';
   placeholder?: string;
   value: string;
   options: QuietSelectOption[];
@@ -27,13 +29,20 @@ export interface QuietSelectProps {
 }
 
 /** Compact single-value form control. Use QuietFilterDropdown for searchable list filters. */
-export function QuietSelect({ label, placeholder, value, options, onChange, disabled, id }: QuietSelectProps) {
+export function QuietSelect({ label, placeholder, value, options, onChange, disabled, id, variant = 'ghost' }: QuietSelectProps) {
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled} size="ui">
-      <SelectTrigger id={id} aria-label={label} variant="ghost" className={quietSelectTriggerClassName}>
+      <SelectTrigger
+        id={id}
+        aria-label={label}
+        variant={variant}
+        className={variant === 'underline'
+          ? 'w-fit max-w-full gap-3 border-quiet-field px-0.5 text-quiet-text-primary focus-visible:border-b-2 data-[state=open]:border-quiet-text-primary'
+          : quietSelectTriggerClassName}
+      >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={variant === 'underline' ? 'w-max' : undefined}>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value} disabled={option.disabled} title={option.tooltip}>
             {option.leading}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { PaintBoardIcon } from '@/lib/icons';
+import { useCallback, useRef, useState } from 'react';
+import { ArrowDown01Icon, PaintBoardIcon, Tick01Icon } from '@/lib/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -204,26 +204,19 @@ function HueSlider({
   );
 }
 
-// ── Brand Color Picker (swatch + hex, no presets) ───────────────────
-
-export function BrandColorPicker({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (color: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [hsv, setHsv] = useState<HSV>(() => hexToHsv(value || '#6366f1'));
+function useColorPopover(value: string, onChange: (color: string) => void, fallback: string) {
+  const [open, setExpanded] = useState(false);
+  const [hsv, setHsv] = useState<HSV>(() => hexToHsv(value || fallback));
   const [hexInput, setHexInput] = useState(value);
 
-  useEffect(() => {
-    if (open) {
-      const valid = HEX_REGEX.test(normalizeHex(value)) ? normalizeHex(value) : '#6366f1';
+  const setOpen = (next: boolean) => {
+    if (next) {
+      const valid = HEX_REGEX.test(normalizeHex(value)) ? normalizeHex(value) : fallback;
       setHsv(hexToHsv(valid));
       setHexInput(valid);
     }
-  }, [open, value]);
+    setExpanded(next);
+  };
 
   const handleHsvChange = useCallback(
     (next: HSV) => {
@@ -244,18 +237,45 @@ export function BrandColorPicker({
     }
   };
 
+  return { open, setOpen, hsv, hexInput, setHexInput, handleHsvChange, applyHex };
+}
+
+// ── Brand color field ──────────────────────────────────────────────
+
+export function BrandColorPicker({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (color: string) => void;
+}) {
+  const { open, setOpen, hsv, hexInput, setHexInput, handleHsvChange, applyHex } = useColorPopover(value, onChange, '#6366f1');
+  const [draft, setDraft] = useState<string | null>(null);
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-h-8 items-center gap-2.5 border-b border-quiet-field pb-1 hover:border-quiet-text-primary focus-within:border-quiet-text-primary focus-within:shadow-[0_1px_currentColor]">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="h-9 w-9 shrink-0 rounded-md border shadow-sm cursor-pointer transition-all hover:ring-2 hover:ring-ring hover:ring-offset-1"
+          <button type="button" aria-label={`Choose ${label.toLowerCase()}`}
+            className="size-[22px] shrink-0 rounded-md border border-black/10 focus-visible:outline-2 focus-visible:outline-ring dark:border-white/15"
             style={{ backgroundColor: value }}
           />
         </PopoverTrigger>
-        <PopoverContent className="w-[260px] p-3" align="start" side="top">
+        <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] p-3" align="start">
           <div className="space-y-3">
+            <div className="grid grid-cols-8 gap-1">
+              {PRESET_COLORS.map(color => (
+                <button key={color} type="button" aria-label={color} aria-pressed={color === value.toLowerCase()}
+                  className="grid aspect-square place-items-center rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+                  style={{ backgroundColor: color }} onClick={() => { onChange(color); setOpen(false); }}>
+                  {color === value.toLowerCase() && <Tick01Icon className="size-4 text-white" />}
+                </button>
+              ))}
+            </div>
             <SaturationArea
               hsv={hsv}
               onChange={(s, v) => handleHsvChange({ ...hsv, s, v })}
@@ -265,11 +285,11 @@ export function BrandColorPicker({
               onChange={(h) => handleHsvChange({ ...hsv, h })}
             />
             <div className="flex items-center gap-2">
-              <div
-                className="h-8 w-8 shrink-0 rounded-md border border-border"
-                style={{ backgroundColor: hsvToHex(hsv) }}
-              />
+              <input type="color" aria-label={`System ${label.toLowerCase()} picker`}
+                className="size-8 shrink-0 cursor-pointer rounded-md border border-border"
+                value={hsvToHex(hsv)} onChange={event => applyHex(event.target.value)} />
               <Input
+                aria-label={`Custom ${label.toLowerCase()}`}
                 value={hexInput}
                 onChange={(e) => setHexInput(e.target.value)}
                 onBlur={() => applyHex(hexInput)}
@@ -286,18 +306,35 @@ export function BrandColorPicker({
           </div>
         </PopoverContent>
       </Popover>
-      <Input
-        value={value}
-        onChange={(e) => {
-          const v = e.target.value;
-          setHexInput(v);
-          if (HEX_REGEX.test(normalizeHex(v))) {
-            onChange(normalizeHex(v));
+      <input
+        id={id}
+        value={draft ?? value.toUpperCase()}
+        aria-label={label}
+        onChange={event => {
+          const raw = event.target.value;
+          setDraft(raw);
+          if (/^#?[a-f\d]{6}$/i.test(raw)) onChange(normalizeHex(raw));
+        }}
+        onBlur={() => {
+          if (draft !== null && HEX_REGEX.test(normalizeHex(draft))) applyHex(draft);
+          setDraft(null);
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            setDraft(null);
           }
         }}
         placeholder="#6366F1"
-        className="w-28 font-mono text-sm"
+        maxLength={7}
+        className="min-w-0 flex-1 bg-transparent font-mono text-sm uppercase outline-none"
       />
+      <button type="button" aria-label={`Open ${label.toLowerCase()} palette`} onClick={() => setOpen(true)}
+        className="rounded-sm p-1 text-quiet-text-secondary focus-visible:outline-2 focus-visible:outline-ring">
+        <ArrowDown01Icon className="size-3.5" />
+      </button>
     </div>
   );
 }
@@ -309,47 +346,19 @@ export function ColorPicker({
   onChange,
   shape = 'circle',
   presets = PRESET_COLORS,
+  className,
 }: {
   value: string;
   onChange: (color: string) => void;
   shape?: 'circle' | 'square';
   presets?: readonly string[];
+  className?: string;
 }) {
   const isCustom = Boolean(value) && !presets.includes(value);
-  const [customOpen, setCustomOpen] = useState(false);
-  const [hsv, setHsv] = useState<HSV>(() => hexToHsv(value || '#3b82f6'));
-  const [hexInput, setHexInput] = useState(value);
-
-  // Sync HSV when popover opens or value changes externally
-  useEffect(() => {
-    if (customOpen) {
-      const valid = HEX_REGEX.test(normalizeHex(value)) ? normalizeHex(value) : '#3b82f6';
-      setHsv(hexToHsv(valid));
-      setHexInput(valid);
-    }
-  }, [customOpen, value]);
-
-  const handleHsvChange = useCallback(
-    (next: HSV) => {
-      setHsv(next);
-      const hex = hsvToHex(next);
-      setHexInput(hex);
-      onChange(hex);
-    },
-    [onChange],
-  );
-
-  const applyHex = (hex: string) => {
-    const normalized = normalizeHex(hex);
-    if (HEX_REGEX.test(normalized)) {
-      onChange(normalized);
-      setHsv(hexToHsv(normalized));
-      setHexInput(normalized);
-    }
-  };
+  const { open: customOpen, setOpen: setCustomOpen, hsv, hexInput, setHexInput, handleHsvChange, applyHex } = useColorPopover(value, onChange, '#3b82f6');
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {presets.map((c) => (
         <button
           key={c}

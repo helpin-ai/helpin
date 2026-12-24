@@ -2,7 +2,7 @@ import { createWidgetTelemetry } from '../transport/widget-telemetry';
 import { compareMessageOrder, widgetEmailCollectionState } from '@helpin-ai/shared';
 import { widgetOrigin, widgetURL, widgetSocketURL } from './urls';
 import { mountWidget, unmountWidget, SYSTEM_EVENT_TYPES } from '@helpin-ai/widget-core';
-import type { WidgetConfig, WidgetQuickOption, Message, Conversation, WidgetView } from '@helpin-ai/widget-core';
+import type { VerifyWidgetEmail, WidgetConfig, WidgetQuickOption, Message, Conversation, WidgetView } from '@helpin-ai/widget-core';
 // @ts-ignore — Vite ?inline import returns CSS as a string
 import widgetStyles from '@helpin-ai/widget-core/styles?inline';
 import type { IdentityVerification } from './types';
@@ -140,6 +140,23 @@ export class WidgetManager {
   private unreadCount = 0;
   private titleUnreadByConversation = new Map<string, number>();
   private sessionToken: string | null = null;
+  private verificationRevision = 0;
+
+  private verifyEmail: VerifyWidgetEmail = async (id, action, requestId, code) => {
+    const token = this.sessionToken;
+    if (!token || id !== this.activeConversationId) throw new Error('Chat session changed');
+    const response = await fetch(widgetURL(this.host, `/widget/conversations/${encodeURIComponent(id)}/email-verification`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_token: token, action, request_id: requestId, code }),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!response.ok || token !== this.sessionToken || this.activeConversationId !== id) {
+      throw new Error('Verification unavailable');
+    }
+    return response.json();
+  };
   private reportTelemetry = createWidgetTelemetry(() => this.host, () => this.widgetKey);
   private wsConnection: WebSocket | null = null;
   private wsRetryCount = 0;
@@ -672,6 +689,8 @@ export class WidgetManager {
       isConversationExpanded: this.isConversationExpanded,
       onToggleConversationExpanded: () => this.toggleConversationExpanded(),
       transcriptEmail: this.currentEmail || this.config?.user?.email || undefined,
+      onVerifyEmail: this.sessionToken && this.activeConversationId ? this.verifyEmail : undefined,
+      verificationRevision: this.verificationRevision,
       onRequestTranscript: (email?: string) => this.requestConversationTranscript(email),
       widgetKey: this.widgetKey || undefined,
       anonymousId: this.anonymousId || undefined,
@@ -1077,7 +1096,7 @@ export class WidgetManager {
       if (typeof parsedMeta.visitor_feedback?.helpful === 'boolean') message.answerFeedback = parsedMeta.visitor_feedback.helpful;
       if (parsedMeta.ai_sources) message.sources = parsedMeta.ai_sources;
       if (parsedMeta.ai_confidence !== undefined) message.aiConfidence = parsedMeta.ai_confidence;
-      if (['answer', 'clarify', 'conversational', 'confirmation', 'greeting'].includes(parsedMeta.ai_reply_kind)) {
+      if (['answer', 'clarify', 'conversational', 'confirmation', 'greeting', 'decline'].includes(parsedMeta.ai_reply_kind)) {
         message.aiReplyKind = parsedMeta.ai_reply_kind;
       }
       if (Array.isArray(parsedMeta.link_previews)) message.linkPreviews = parsedMeta.link_previews;
@@ -2058,7 +2077,12 @@ export class WidgetManager {
 
   private handleWSMessage(data: { type: string; data?: any }): void {
     switch (data.type) {
+      case 'email_verification:changed':
+        this.verificationRevision++;
+        this.render();
+        break;
       case 'session:joined': {
+        this.verificationRevision++;
         this.clearAIResponseStreams();
         const payload = data.data;
         this.sessionToken = payload.session_token;

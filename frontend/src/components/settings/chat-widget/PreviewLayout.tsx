@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 export function PreviewLayout({ children, preview }: { children: ReactNode; preview: ReactNode }) {
   return (
     <div className="grid h-full grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px]">
-      <div className="flex min-w-0 flex-col overflow-hidden">
+      <div className="min-w-0">
         {children}
       </div>
 

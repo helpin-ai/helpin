@@ -1,3 +1,4 @@
+import { settingsHeading, settingsToolbar, settingsPanel } from '@/components/settings/settingsStyles';
 import { AIModelsPricingContext, sharedAIModelsPricing } from "@/components/agents/AIModelsPricingContext";
 import { aiUsagePricingText } from "@edition/ai";
 import { useState } from "react";
@@ -108,13 +109,13 @@ function AISettingsContent({
   return (
     <AIModelsPricingContext.Provider value={commonPricing && usageGroups.has(commonPricing) ? commonPricing : null}>
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-sm font-medium">
+      <div className={`${settingsToolbar} justify-between`}>
+        <h2 className={settingsHeading}>
           Models
           {!profiles.isPending && !profiles.isError
             ? ` · ${models.length}`
             : ""}
-        </span>
+        </h2>
         <Button size="sm" onClick={openAddModels}>
           <PlusSignIcon className="size-4" />
           Add models
@@ -156,7 +157,7 @@ function AISettingsContent({
           description="Add models from a connected provider, or connect a new one."
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border">
+        <div className={settingsPanel}>
           <Table aria-label="AI models" scrollColumns={[200, 164, 145, 105, 130, 82]}>
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -204,8 +205,8 @@ function AISettingsContent({
         </div>
       )}
       {usageGroups.size > 0 && (
-        <section aria-label="Model usage" className="space-y-1 text-xs text-muted-foreground">
-          <h3 className="font-medium text-foreground">Usage</h3>
+        <section aria-label="Model usage" className="space-y-1 border-t border-quiet-divider-strong pt-3 text-xs text-quiet-text-secondary">
+          <h3 className={settingsHeading}>Usage</h3>
           {Array.from(usageGroups, ([pricing, names]) => (
             <p key={pricing}>
               {names.length < models.length && <strong className="font-medium">{names.join(", ")} — </strong>}

@@ -40,9 +40,9 @@ func (s *PortalAIDispatchService) tick(ctx context.Context) error {
 		return err
 	}
 	for _, row := range rows {
-		content, loadErr := s.repo.MessageContent(ctx, row)
-		if loadErr == nil {
-			loadErr = s.ai.PublishAIRequest(ctx, row.WorkspaceID, row.ConversationID, row.SourceMessageID, content)
+		message, loadErr := s.repo.MessageForDispatch(ctx, row)
+		if loadErr == nil && message != nil {
+			loadErr = s.ai.PublishAIRequest(ctx, row.WorkspaceID, row.ConversationID, row.SourceMessageID, message.Content)
 		}
 		if loadErr == nil {
 			if err := s.repo.MarkPublished(ctx, row.SourceMessageID); err != nil {
