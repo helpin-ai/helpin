@@ -274,7 +274,7 @@ export interface DocsChangeProposalApplyResponse {
   content: DocsContent;
 }
 
-export interface DocsReferenceItem {
+interface DocsReferenceItem {
   id: string;
   kind: 'doc_link' | 'entity_embed' | 'citation' | 'comment' | 'agent_run' | string;
   title: string;
