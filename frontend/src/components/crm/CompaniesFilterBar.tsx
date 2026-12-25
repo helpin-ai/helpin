@@ -1,73 +1,43 @@
-import {
-  PMFilterBar,
-  PMFilterTrigger,
-  type PMFilterCondition,
-  type PMFilterDefinition,
-  type PMFilterOptionMode,
-} from '@/components/pm/PMFilterControls';
-import type { CompanyFilterConditions, CompanyFilterModes, CompanyFilterValues } from '@/lib/crmCompanyFilters';
+import { useMemo, type ReactNode } from 'react';
+import { QuietFilterDropdown, QuietSearchInput } from '@/components/design-system/quiet';
+import { QueryFilterBar } from '@/components/ui/query-builder/QueryFilterBar';
+import { companyFilterForAPI, companyFilterForDisplay } from '@/lib/crmCompanyFilters';
+import type { QueryBuilderFieldDefinition, QueryFilterGroup } from '@/lib/queryBuilder';
+import type { AssignableMember } from '@/lib/types';
+import type { CompanyGroupByOption } from './CompaniesTable';
+import { crmFilterFields } from './crmFilterFields';
 
-interface CompaniesFilterControlsProps {
-  definitions: PMFilterDefinition<string>[];
-  values: CompanyFilterValues;
-  visibleKeys: Set<string>;
-  onAdd: (key: string) => void;
-  onToggle: (key: string, value: string) => void;
-}
+const groups = [
+  { value: 'none', label: 'None' },
+  { value: 'industry', label: 'Industry' },
+  { value: 'owner', label: 'Owner' },
+];
 
-/** Toolbar trigger that adds a filter field, then chooses its values. */
-export function CompaniesFilterTrigger({
-  definitions,
-  values,
-  activeCount,
-  visibleKeys,
-  onAdd,
-  onToggle,
-}: CompaniesFilterControlsProps & { activeCount: number }) {
-  return (
-    <PMFilterTrigger
-      definitions={definitions}
-      values={values}
-      visibleKeys={visibleKeys}
-      activeCount={activeCount}
-      onAdd={onAdd}
-      onToggle={onToggle}
-    />
-  );
-}
-
-/** Applied-filter row below the toolbar: field, is, editable values, remove. */
-export function CompaniesAppliedFilters({
-  definitions,
-  values,
-  conditions,
-  onConditionChange,
-  optionModes,
-  onOptionModeChange,
-  visibleKeys,
-  onToggle,
-  onRemove,
-  onClearAll,
-}: Omit<CompaniesFilterControlsProps, 'onAdd'> & {
-  conditions: CompanyFilterConditions;
-  onConditionChange: (key: string, condition: PMFilterCondition) => void;
-  optionModes: CompanyFilterModes;
-  onOptionModeChange: (key: string, mode: PMFilterOptionMode) => void;
-  onRemove: (key: string) => void;
-  onClearAll: () => void;
+export function CompaniesFilterBar({
+  definitions, members, loadingOwners, value, onChange, search, onSearch, groupBy, onGroupBy, children,
+}: {
+  definitions: QueryBuilderFieldDefinition[];
+  members: AssignableMember[];
+  loadingOwners: boolean;
+  value?: QueryFilterGroup;
+  onChange: (group?: QueryFilterGroup) => void;
+  search: string;
+  onSearch: (search: string) => void;
+  groupBy: CompanyGroupByOption;
+  onGroupBy: (group: CompanyGroupByOption) => void;
+  children: ReactNode;
 }) {
+  const fields = useMemo(() => crmFilterFields(definitions, members, { loadingOwners }), [definitions, members, loadingOwners]);
   return (
-    <PMFilterBar
-      definitions={definitions}
-      values={values}
-      conditions={conditions}
-      onConditionChange={onConditionChange}
-      optionModes={optionModes}
-      onOptionModeChange={onOptionModeChange}
-      visibleKeys={visibleKeys}
-      onToggle={onToggle}
-      onRemove={onRemove}
-      onClearAll={onClearAll}
-    />
+    <QueryFilterBar padded label="Company view controls" fields={fields} uniqueFields value={companyFilterForDisplay(value, fields)}
+      onChange={next => onChange(companyFilterForAPI(next, fields))}
+      search={<QuietSearchInput toolbar placeholder="Search companies"
+        value={search} onValueChange={onSearch} />}>
+      <div className="ml-auto flex max-w-full items-center justify-end gap-1 max-sm:min-w-0 max-sm:flex-1">
+        <QuietFilterDropdown label="Group by" showLabel="inline" value={groupBy} options={groups}
+          onChange={next => onGroupBy(next as CompanyGroupByOption)} popoverClassName="w-48" />
+        {children}
+      </div>
+    </QueryFilterBar>
   );
 }

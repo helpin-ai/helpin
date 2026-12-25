@@ -2,7 +2,7 @@ import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
 import { useQuietDropdownFocusReturn } from '@/components/design-system/use-quiet-dropdown-focus-return';
 import { PMFilterPill, PMFilterTrigger } from './PMFilterControls';
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { InlineEpicCell } from './InlineEpicCell';
@@ -140,7 +140,12 @@ import {
   type TableSummaryColumnSpec,
 } from '@/components/ui/data-table-primitives';
 import type { BoardFilters } from '@/stores/pmBoardStore';
-import { buildAssignableMemberNameMap, isDeactivatedMember } from '@/lib/assignableMembers';
+import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
+import {
+  applyTaskListInlinePatch, filterTaskListLocalTasks, mergeTaskListInlineUpdate,
+  TASK_LIST_FILTER_ALL, TASK_LIST_FILTER_UNASSIGNED,
+  type LocalTaskFilterKey, type LocalTaskFilterValues,
+} from './taskListFilters';
 import { taskMemberFilterOptions, taskOwnerFilterOptions } from './task-detail/taskFilterMembers';
 import {
   getVisibleTaskListGroupOptions,
@@ -297,26 +302,10 @@ const LIST_PAGE_SIZE = 50;
 const GROUP_LOAD_SENTINEL_HEIGHT = 28;
 const GROUPED_OVERSCAN = 4;
 const FLAT_OVERSCAN = 6;
-export const TASK_LIST_FILTER_ALL = '__all__';
-export const TASK_LIST_FILTER_UNASSIGNED = '__unassigned__';
-
 export type TaskListTasksUpdater = Task[] | ((tasks: Task[]) => Task[]);
 
-export type LocalTaskFilterKey =
-  | 'owner'
-  | 'requester'
-  | 'state'
-  | 'task_type'
-  | 'priority'
-  | 'severity'
-  | 'label'
-  | 'sprint'
-  | 'blocked'
-  | 'blocking';
-
-export type LocalTaskFilterValues = Record<LocalTaskFilterKey, string>;
-
 interface LocalTaskFilterOption {
+  icon?: ReactNode;
   deactivated?: boolean;
   value: string;
   label: string;
@@ -328,74 +317,6 @@ interface LocalTaskFilterDefinition {
   label: string;
   options: LocalTaskFilterOption[];
   searchableValues?: boolean;
-}
-
-export function applyTaskListInlinePatch(tasks: Task[], taskId: string, patch: Partial<Task>): Task[] {
-  return tasks.map((task) => (task.id === taskId ? { ...task, ...patch } : task));
-}
-
-export function mergeTaskListInlineUpdate(tasks: Task[], updatedTask: Task): Task[] {
-  return tasks.map((task) => (task.id === updatedTask.id ? { ...task, ...updatedTask } : task));
-}
-
-export function filterTaskListLocalTasks(
-  tasks: Task[],
-  {
-    filters,
-    query,
-    ownerNameMap,
-    members = [],
-    sprintNameMap,
-    stateNameMap,
-  }: {
-    filters: LocalTaskFilterValues;
-    query: string;
-    members?: AssignableMember[];
-    ownerNameMap: Map<string, string>;
-    sprintNameMap: Map<string, string>;
-    stateNameMap: Map<string, string>;
-  },
-): Task[] {
-  const normalizedQuery = query.trim().toLowerCase();
-  const former = new Set(members.filter(isDeactivatedMember).map(member => member.id));
-  const matchesOwner = (owners: string[]) => {
-    switch (filters.owner) {
-      case TASK_LIST_FILTER_ALL: return true;
-      case TASK_LIST_FILTER_UNASSIGNED: return owners.length === 0;
-      case 'no_active_owner': return owners.every(id => former.has(id));
-      case 'has_deactivated_owner': return owners.some(id => former.has(id));
-      default: return owners.includes(filters.owner);
-    }
-  };
-  return tasks.filter((task) => {
-    if (!matchesOwner(task.owner_member_ids ?? [])) return false;
-    if (filters.requester !== TASK_LIST_FILTER_ALL && task.requester_member_id !== filters.requester) return false;
-    if (filters.state !== TASK_LIST_FILTER_ALL && task.workflow_state_id !== filters.state) return false;
-    if (filters.task_type !== TASK_LIST_FILTER_ALL && task.task_type !== filters.task_type) return false;
-    if (filters.priority !== TASK_LIST_FILTER_ALL && task.priority !== filters.priority) return false;
-    if (filters.severity !== TASK_LIST_FILTER_ALL && task.severity !== filters.severity) return false;
-    if (filters.label !== TASK_LIST_FILTER_ALL && !(task.labels ?? []).some((label) => label.id === filters.label)) return false;
-    if (filters.sprint !== TASK_LIST_FILTER_ALL && task.sprint_id !== filters.sprint) return false;
-    if (filters.blocked !== TASK_LIST_FILTER_ALL && String(task.blocked || task.is_blocked_by_task) !== filters.blocked) return false;
-    if (filters.blocking !== TASK_LIST_FILTER_ALL && String(task.is_blocking_other_task) !== filters.blocking) return false;
-
-    if (!normalizedQuery) return true;
-
-    const ownerNames = (task.owner_member_ids ?? []).map((id) => ownerNameMap.get(id) ?? '');
-    const labels = task.labels?.map((label) => label.name) ?? [];
-    const searchableText = [
-      task.display_id,
-      task.task_key,
-      task.name,
-      TASK_TYPE_CONFIG[task.task_type]?.label,
-      stateNameMap.get(task.workflow_state_id),
-      task.sprint_id ? sprintNameMap.get(task.sprint_id) : '',
-      ...ownerNames,
-      ...labels,
-    ].filter(Boolean).join(' ').toLowerCase();
-
-    return searchableText.includes(normalizedQuery);
-  });
 }
 
 function selectedLocalFilterCount(values: LocalTaskFilterValues) {
@@ -413,14 +334,15 @@ function LocalTaskFilterControls({
   onChange: (key: LocalTaskFilterKey, value: string) => void;
   onClear: () => void;
 }) {
-  const activeKeys = new Set(definitions.filter(definition => values[definition.key] !== TASK_LIST_FILTER_ALL).map(definition => definition.key));
+  const singleChoices = definitions.map(definition => ({ ...definition, singleSelect: true }));
+  const activeKeys = new Set(singleChoices.filter(definition => values[definition.key] !== TASK_LIST_FILTER_ALL).map(definition => definition.key));
   const sharedValues = Object.fromEntries(definitions.map(definition => [definition.key, activeKeys.has(definition.key) ? [values[definition.key]] : []]));
   return <div className="contents">
-    <PMFilterTrigger definitions={definitions.map(definition => ({ ...definition, singleSelect: true }))}
+    <PMFilterTrigger definitions={singleChoices}
       values={sharedValues} visibleKeys={activeKeys} activeCount={activeKeys.size}
       onAdd={() => {}} onToggle={onChange} />
     {activeKeys.size > 0 && <div className="flex basis-full flex-wrap items-center gap-1.5 pt-0.5">
-      {definitions.filter(definition => activeKeys.has(definition.key)).map(definition => (
+      {singleChoices.filter(definition => activeKeys.has(definition.key)).map(definition => (
         <PMFilterPill key={definition.key} definition={definition} selected={[values[definition.key]]}
           onToggle={value => onChange(definition.key, value)} onRemove={() => onChange(definition.key, TASK_LIST_FILTER_ALL)} />
       ))}
@@ -473,6 +395,7 @@ export function TaskListView({
   onBulkOperationComplete,
   bulkTriggerContainer,
 }: TaskListViewProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const queryClient = useQueryClient();
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.slug ?? null);
   const currentWorkspaceId = useWorkspaceStore((state) => state.currentWorkspace?.id ?? '');
@@ -519,7 +442,7 @@ export function TaskListView({
   const setGroupBy = onGroupByChange ?? setUncontrolledGroupBy;
   const [expanded, setExpanded] = useState<ExpandedState>(true);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -1514,7 +1437,7 @@ export function TaskListView({
           ),
         }),
     ],
-    [nameColumnSize, stateMap, statesByWorkflowId, ownerNameMap, teamMap, epicMap, sprintMap, estimateSettingsByTeamId, handleOpenTask, workflow.states, assignableMembers, teams, epics, sprints, updateTaskField, allLabels, workspaceId, workspaceSlug, fieldVis.task_type, displayProps.task_type, agentById, handleRowCheckboxToggle]
+    [nameColumnSize, automatedStateIds, teamId, stateMap, statesByWorkflowId, ownerNameMap, teamMap, epicMap, sprintMap, estimateSettingsByTeamId, handleOpenTask, workflow.states, assignableMembers, teams, sprints, updateTaskField, allLabels, workspaceId, workspaceSlug, fieldVis.task_type, displayProps.task_type, agentById, handleRowCheckboxToggle]
   );
 
   // Team-level disabled keys (for hiding toggles in display menu)
@@ -1608,6 +1531,7 @@ export function TaskListView({
   const visibilityVersion = useMemo(() => JSON.stringify([grouping, columnVisibility]), [grouping, columnVisibility]);
   const hasGroupedRows = grouping.length > 0;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: filteredTasks,
     columns: tableColumns,
@@ -1668,6 +1592,7 @@ export function TaskListView({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
@@ -2002,7 +1927,7 @@ export function TaskListView({
                   key={row.id}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={virtualRowStyle(virtualRow.start)}
+                  style={virtualRowStyle(virtualRow.start - scrollMargin)}
                 >
                   {isGrouped ? (
                     renderGroupHeader(row)

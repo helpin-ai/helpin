@@ -1,3 +1,4 @@
+import { useRecordAutosave } from '@/hooks/useRecordAutosave';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { SequenceEnrollmentDialog } from '@/components/crm/outreach/SequenceEnrollmentDialog';
 import { memo, useRef, useEffect, useMemo, useState, type JSX, type SVGProps } from 'react';
@@ -28,10 +29,12 @@ import {
   UserIcon,
   ZapIcon,
 } from '@/lib/icons';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { QuietBreadcrumbs, QuietDetailAction, QuietDetailHeader, QuietEmptyState, QuietIconAction, QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchInput, QuietTextAction, quietRelationshipResultRowClassName } from '@/components/design-system/quiet';
+import { QuietBreadcrumbs, QuietDetailAction, QuietRecordMenu, QuietDetailHeader, QuietEmptyState, QuietIconAction, QuietRelationshipDialogContent, QuietRelationshipResults, QuietSearchInput, QuietTextAction, quietRelationshipResultRowClassName } from '@/components/design-system/quiet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { QuietScrollableTabsList } from '@/components/design-system/quiet-scrollable-tabs';
+import { Tabs, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent,
@@ -73,6 +76,10 @@ import { CreateDealDialog } from '@/components/crm/CreateDealDialog';
 import { LinkedTasksPanel } from '@/components/crm/LinkedTasksPanel';
 import { EmailTimeline } from '@/components/crm/EmailTimeline';
 import { ContactDealsView, ContactMeetingsView, ContactSupportView } from '@/components/crm/CompanyDetailCollections';
+import {
+  deriveCRMContactInteractionSummary, editableRailFieldClassName, externalHref,
+  formatCRMContactLocation, isHttpUrl, nonEmptyString, normalizeCRMContactLabels,
+} from '@/components/crm/contact-detail/contactDetailFields';
 import { ContactHeader } from '@/components/crm/contact-detail/ContactHeader';
 import { RailSection } from '@/components/crm/contact-detail/RailSection';
 import { CompanyRailCard } from '@/components/crm/contact-detail/CompanyRailCard';
@@ -132,35 +139,6 @@ export const contactDetailOverviewGridClassName = 'grid-cols-1 lg:grid-cols-[1fr
 export const contactDetailCollapsedGridClassName = 'grid-cols-1 lg:grid-cols-[minmax(0,1fr)_40px]';
 export const contactDetailOverviewContentClassName = 'mt-0';
 export const signalsSectionClassName = '';
-export const contactDetailOverviewSectionOrder = ['summary_signals', 'activity'] as const;
-export const contactDetailSidebarSectionTitles = ['Details', 'Enrichment', 'Company', 'Deals', 'Open tasks', 'Support'] as const;
-export const contactDetailDefaultFieldKeys = [
-  'email',
-  'phone',
-  'job_title',
-  'linkedin_url',
-  'primary_location',
-  'labels',
-  'description',
-  'last_interaction',
-  'lifecycle_stage',
-  'lead_status',
-] as const;
-export const contactDetailExpandedFieldKeys = [
-  'source',
-  'facebook_url',
-  'instagram_url',
-  'x_url',
-  'angellist_url',
-  'first_email',
-  'last_email',
-  'first_calendar',
-  'last_calendar',
-  'next_calendar',
-  'first_interaction',
-  'created_at',
-  'updated_at',
-] as const;
 type EnrichedDetailRow = {
   key: string;
   label: string;
@@ -197,22 +175,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
-}
-
-function nonEmptyString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function isHttpUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value);
-}
-
-function externalHref(value: string): string | undefined {
-  if (isHttpUrl(value)) return value;
-  if (/^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(value)) return `https://${value}`;
-  return undefined;
 }
 
 function shortUrlLabel(value: string): string {
@@ -256,82 +218,6 @@ const ContactCountryFlag = memo(function ContactCountryFlag({
   );
 });
 
-export function formatCRMContactLocation(contact: Pick<CRMContact, 'primary_location' | 'country_name'>): string {
-  const primaryLocation = nonEmptyString(contact.primary_location);
-  const countryName = nonEmptyString(contact.country_name);
-  if (!primaryLocation) return countryName ?? '';
-  if (!countryName) return primaryLocation;
-  if (primaryLocation.toLowerCase().includes(countryName.toLowerCase())) return primaryLocation;
-  return `${primaryLocation}, ${countryName}`;
-}
-
-export function normalizeCRMContactLabels(value: string | string[] | null | undefined): string[] {
-  const rawLabels = Array.isArray(value) ? value : (value ?? '').split(',');
-  const seen = new Set<string>();
-  const labels: string[] = [];
-
-  for (const rawLabel of rawLabels) {
-    const label = rawLabel.trim();
-    const key = label.toLowerCase();
-    if (!label || seen.has(key)) continue;
-    seen.add(key);
-    labels.push(label);
-  }
-
-  return labels;
-}
-
-type ContactInteractionKind = 'email' | 'calendar' | 'activity' | 'support';
-type ContactInteractionPoint = {
-  kind: ContactInteractionKind;
-  timestamp: string;
-};
-
-export function deriveCRMContactInteractionSummary({
-  emails = [],
-  meetings = [],
-  activities = [],
-  supportConversations = [],
-}: {
-  emails?: Array<{ sent_at?: string | null }>;
-  meetings?: Array<{ start_time?: string | null }>;
-  activities?: Array<{ occurred_at?: string | null }>;
-  supportConversations?: Array<{ updated_at?: string | null; created_at?: string | null }>;
-}) {
-  const makePoint = (kind: ContactInteractionKind, value?: string | null): ContactInteractionPoint[] => {
-    const timestamp = nonEmptyString(value);
-    return timestamp ? [{ kind, timestamp }] : [];
-  };
-  const emailPoints = emails.flatMap((email) => makePoint('email', email.sent_at));
-  const calendarPoints = meetings.flatMap((meeting) => makePoint('calendar', meeting.start_time));
-  const activityPoints = activities.flatMap((activity) => makePoint('activity', activity.occurred_at));
-  const supportPoints = supportConversations.flatMap((conversation) => {
-    const timestamp = nonEmptyString(conversation.updated_at) ?? nonEmptyString(conversation.created_at);
-    return makePoint('support', timestamp);
-  });
-
-  const validDate = (point: ContactInteractionPoint) => !Number.isNaN(new Date(point.timestamp).getTime());
-  const sortAsc = (left: ContactInteractionPoint, right: ContactInteractionPoint) =>
-    new Date(left.timestamp).getTime() - new Date(right.timestamp).getTime();
-  const allPoints = [...emailPoints, ...calendarPoints, ...activityPoints, ...supportPoints]
-    .filter(validDate)
-    .sort(sortAsc);
-  const sortedEmails = emailPoints.filter(validDate).sort(sortAsc);
-  const sortedCalendar = calendarPoints.filter(validDate).sort(sortAsc);
-  const now = Date.now();
-  const futureCalendar = sortedCalendar.filter((point) => new Date(point.timestamp).getTime() >= now);
-
-  return {
-    firstInteraction: allPoints[0],
-    lastInteraction: allPoints.at(-1),
-    firstEmail: sortedEmails[0],
-    lastEmail: sortedEmails.at(-1),
-    firstCalendar: sortedCalendar[0],
-    lastCalendar: sortedCalendar.at(-1),
-    nextCalendar: futureCalendar[0],
-  };
-}
-
 function formatRailTimestamp(timestamp?: string | null): string {
   if (!timestamp) return '—';
   const date = new Date(timestamp);
@@ -344,25 +230,6 @@ function formatRailTimestampTitle(timestamp?: string | null): string | undefined
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return undefined;
   return format(date, 'MMM d, yyyy h:mm a');
-}
-
-function isBlankEditableValue(value: string | null | undefined): boolean {
-  return !value || value.trim().length === 0;
-}
-
-export function editableRailFieldClassName(
-  value: string | null | undefined,
-  options: { mono?: boolean; link?: boolean } = {},
-): string {
-  const empty = isBlankEditableValue(value);
-  return cn(
-    'w-full rounded-sm border px-1.5 py-0.5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/40 focus:bg-background',
-    options.mono ? 'font-mono text-[11.5px]' : 'text-xs',
-    empty
-      ? 'border-border/60 bg-transparent text-muted-foreground hover:border-border'
-      : 'border-transparent bg-transparent text-foreground hover:border-border/50 hover:bg-background/60',
-    options.link && !empty && externalHref(value ?? '') && 'text-primary',
-  );
 }
 
 export const sidebarPopoverSelectTriggerClassName =
@@ -559,6 +426,40 @@ function humanizeStatusLabel(value: string) {
 
 // ── Main component ──
 
+function useAssociationPicker(workspaceId: string, type: 'company' | 'deal') {
+  const [open, setVisible] = useState(false);
+  const [query, setSearch] = useState('');
+  const [results, setResults] = useState<CRMSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const setQuery = (value: string) => {
+    setSearch(value);
+    setResults([]);
+    setSearching(value.trim().length >= 2);
+  };
+  const setOpen = (value: boolean) => {
+    setVisible(value);
+    if (!value) setQuery('');
+  };
+
+  useEffect(() => {
+    if (!open || query.trim().length < 2) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      const response = await crmSearchService.search(workspaceId, query.trim());
+      if (!active) return;
+      setResults((response.data ?? []).filter(result => result.type === type));
+      setSearching(false);
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, query, type, workspaceId]);
+
+  return { open, setOpen, query, setQuery, results, searching };
+}
+
 export function ContactDetailPage({
   contactId,
   activeTab = 'overview',
@@ -621,27 +522,48 @@ export function ContactDetailPage({
   const deleteAssociation = useDeleteAssociation(wsId);
 
   // ── Form state ──
-  const [form, setForm] = useState<FormState | null>(null);
-  const [pendingPatch, setPendingPatch] = useState<UpdateCRMContactRequest>({});
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  useUnsavedChangesGuard(saving || Object.keys(pendingPatch).length > 0, 'Wait for your contact changes to save before refreshing.');
+  const [draft, setDraft] = useState<FormState | null>(null);
+  const form = useMemo(() => draft ?? (contact ? {
+    first_name: contact.first_name,
+    last_name: contact.last_name ?? '',
+    email: contact.email ?? '',
+    phone: contact.phone ?? '',
+    job_title: contact.job_title ?? '',
+    description: contact.description ?? '',
+    labels: normalizeCRMContactLabels(contact.labels).join(', '),
+    primary_location: contact.primary_location ?? '',
+    country_code: contact.country_code ?? '',
+    country_name: contact.country_name ?? '',
+    linkedin_url: contact.linkedin_url ?? '',
+    facebook_url: contact.facebook_url ?? '',
+    instagram_url: contact.instagram_url ?? '',
+    angellist_url: contact.angellist_url ?? '',
+    x_url: contact.x_url ?? '',
+    lifecycle_stage: contact.lifecycle_stage,
+    lead_status: contact.lead_status,
+    source: contact.source ?? '',
+  } : null), [contact, draft]);
+  const { queuePatch, saving, saved, saveError, retry, isDirty, discard } = useRecordAutosave<UpdateCRMContactRequest>(
+    (patch) => updateContact.mutateAsync({ id: contactId, ...patch }),
+  );
+  useUnsavedChangesGuard(isDirty, 'Wait for your contact changes to save before refreshing.');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [sequenceOpen, setSequenceOpen] = useState(false);
   const [createDealOpen, setCreateDealOpen] = useState(false);
   const [timelinePreview, setTimelinePreview] = useState<CRMTimelineItem | null>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
   const [desktopDetailsCollapsed, setDesktopDetailsCollapsed] = useState(activeTab !== 'overview');
 
-  // ── Deal picker state ──
-  const [dealPickerOpen, setDealPickerOpen] = useState(false);
-  const [dealQuery, setDealQuery] = useState('');
-  const [dealSearching, setDealSearching] = useState(false);
-  const [dealResults, setDealResults] = useState<CRMSearchResult[]>([]);
-  const [companyPickerOpen, setCompanyPickerOpen] = useState(false);
-  const [companyQuery, setCompanyQuery] = useState('');
-  const [companySearching, setCompanySearching] = useState(false);
-  const [companyResults, setCompanyResults] = useState<CRMSearchResult[]>([]);
+  // ── Association pickers ──
+  const {
+    open: dealPickerOpen, setOpen: setDealPickerOpen, query: dealQuery, setQuery: setDealQuery,
+    searching: dealSearching, results: dealResults,
+  } = useAssociationPicker(wsId, 'deal');
+  const {
+    open: companyPickerOpen, setOpen: setCompanyPickerOpen, query: companyQuery, setQuery: setCompanyQuery,
+    searching: companySearching, results: companies,
+  } = useAssociationPicker(wsId, 'company');
   const [companyPickerMode, setCompanyPickerMode] = useState<'primary' | 'secondary'>('primary');
   const [removeAssocId, setRemoveAssocId] = useState<string | null>(null);
   const [expandedSections, setExpandedSections] = useState<Record<ContactSidebarSection, boolean>>({
@@ -692,6 +614,7 @@ export function ContactDetailPage({
     () => new Set(companyAssociations.map((assoc) => assoc.linkedId)),
     [companyAssociations],
   );
+  const companyResults = companies.filter((result) => !linkedCompanyIds.has(result.id));
   const dealCount = dealAssociations.length;
   const enrichedDetailRows = useMemo(
     () => contact ? buildEnrichedDetailRows(contact) : [],
@@ -731,110 +654,25 @@ export function ContactDetailPage({
     return () => window.clearTimeout(timer);
   }, [activeTab]);
 
-  // ── Effects ──
-  useEffect(() => {
-    if (contact && !form) {
-      setForm({
-        first_name: contact.first_name,
-        last_name: contact.last_name ?? '',
-        email: contact.email ?? '',
-        phone: contact.phone ?? '',
-        job_title: contact.job_title ?? '',
-        description: contact.description ?? '',
-        labels: normalizeCRMContactLabels(contact.labels).join(', '),
-        primary_location: contact.primary_location ?? '',
-        country_code: contact.country_code ?? '',
-        country_name: contact.country_name ?? '',
-        linkedin_url: contact.linkedin_url ?? '',
-        facebook_url: contact.facebook_url ?? '',
-        instagram_url: contact.instagram_url ?? '',
-        angellist_url: contact.angellist_url ?? '',
-        x_url: contact.x_url ?? '',
-        lifecycle_stage: contact.lifecycle_stage,
-        lead_status: contact.lead_status,
-        source: contact.source ?? '',
-      });
-    }
-  }, [contact, form]);
-
-  useEffect(() => {
-    if (saving || Object.keys(pendingPatch).length === 0 || !wsId || !contactId) {
-      return;
-    }
-
-    const timer = window.setTimeout(async () => {
-      const patch = pendingPatch;
-      setPendingPatch({});
-      setSaving(true);
-
-      try {
-        await updateContact.mutateAsync({ id: contactId, ...patch });
-        setSaveError(null);
-      } catch {
-        setSaveError('Failed to save');
-        setPendingPatch((current) => ({ ...patch, ...current }));
-      }
-
-      setSaving(false);
-    }, 650);
-
-    return () => window.clearTimeout(timer);
-  }, [contactId, pendingPatch, saving, updateContact, wsId]);
-
-  // Deal search effect
-  useEffect(() => {
-    if (!companyPickerOpen) {
-      setCompanyQuery('');
-      setCompanyResults([]);
-      setCompanySearching(false);
-      return;
-    }
-    if (companyQuery.trim().length < 2) {
-      setCompanyResults([]);
-      return;
-    }
-    const handle = window.setTimeout(async () => {
-      setCompanySearching(true);
-      const response = await crmSearchService.search(wsId, companyQuery.trim());
-      setCompanyResults((response.data ?? []).filter((r) => r.type === 'company' && !linkedCompanyIds.has(r.id)));
-      setCompanySearching(false);
-    }, 250);
-    return () => window.clearTimeout(handle);
-  }, [companyPickerOpen, companyQuery, wsId, linkedCompanyIds]);
-
-  useEffect(() => {
-    if (!dealPickerOpen) {
-      setDealQuery('');
-      setDealResults([]);
-      setDealSearching(false);
-      return;
-    }
-    if (dealQuery.trim().length < 2) {
-      setDealResults([]);
-      return;
-    }
-    const handle = window.setTimeout(async () => {
-      setDealSearching(true);
-      const response = await crmSearchService.search(wsId, dealQuery.trim());
-      setDealResults((response.data ?? []).filter((r) => r.type === 'deal'));
-      setDealSearching(false);
-    }, 250);
-    return () => window.clearTimeout(handle);
-  }, [dealPickerOpen, dealQuery, wsId]);
-
   // ── Handlers ──
-  const queuePatch = (patch: UpdateCRMContactRequest) => {
-    setPendingPatch((current) => ({ ...current, ...patch }));
+  const updateField = <K extends keyof FormState>(key: K, value: FormState[K], patch: UpdateCRMContactRequest) => {
+    if (form) setDraft((current) => ({ ...(current ?? form), [key]: value }));
+    queuePatch(patch);
   };
 
-  const updateField = <K extends keyof FormState>(key: K, value: FormState[K], patch: UpdateCRMContactRequest) => {
-    setForm((current) => (current ? { ...current, [key]: value } : current));
-    queuePatch(patch);
+  const showDetails = () => {
+    if (window.matchMedia('(min-width: 64rem)').matches) setDesktopDetailsCollapsed(false);
+    else setMobileDetailsOpen(true);
+    requestAnimationFrame(() => {
+      detailsRef.current?.focus({ preventScroll: true });
+      detailsRef.current?.scrollTo({ top: 0 });
+    });
   };
 
   const handleDelete = async () => {
     try {
       await deleteContact.mutateAsync(contactId);
+      discard();
       toast.success('Contact deleted');
       navigate({ to: '/w/$slug/crm/contacts', params: { slug: wsSlug } });
     } catch {
@@ -1040,30 +878,19 @@ export function ContactDetailPage({
         }
         displayId={contact.display_id}
         avatarColorSeed={form.email}
-        state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" />}
+        state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" saved={saved} onRetry={retry} />}
+        onDetails={showDetails}
         actions={(
           <>
-            <QuietDetailAction
-              icon={<PlusSignIcon className="h-3.5 w-3.5" />} label="Add to sequence" onClick={() => setSequenceOpen(true)} />
-            <QuietDetailAction
-              tone="danger"
-              icon={<Delete01Icon className="h-3.5 w-3.5" />}
-              label="Delete contact"
-              onClick={() => setDeleteConfirmOpen(true)}
-            />
-            <QuietDetailAction
-              tone="primary"
-              icon={<PlusSignIcon className="h-3.5 w-3.5" />}
-              label="New deal"
-              onClick={() => setCreateDealOpen(true)}
-            />
+            <QuietDetailAction showLabel tone="primary" icon={<PlusSignIcon className="size-4" />} label="New deal" onClick={() => setCreateDealOpen(true)} />
+            <QuietRecordMenu onDetails={showDetails} remove={{ label: 'Delete contact', onSelect: () => setDeleteConfirmOpen(true) }}>
+              <DropdownMenuItem onSelect={() => setSequenceOpen(true)}><Mail01Icon />Add to sequence</DropdownMenuItem>
+            </QuietRecordMenu>
           </>
         )}
         onBack={goBack}
         onNameChange={(first, last) => {
-          setForm((current) =>
-            current ? { ...current, first_name: first, last_name: last } : current,
-          );
+          setDraft((current) => ({ ...(current ?? form), first_name: first, last_name: last }));
           queuePatch({ first_name: first, last_name: last });
         }}
       />
@@ -1082,20 +909,13 @@ export function ContactDetailPage({
       )}>
         <div className="flex min-h-0 flex-col overflow-hidden">
           <div className="flex items-end border-b border-quiet-divider-strong px-3 sm:px-5 lg:px-8">
-            <div className="min-w-0 flex-1 overflow-x-auto px-1 pt-1">
-              <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as ContactDetailTab)} className="min-w-max gap-0">
-                <TabsList variant="quiet" aria-label="Contact detail views" className="border-b-0">
+            <Tabs value={activeTab} onValueChange={(value) => onTabChange?.(value as ContactDetailTab)} className="min-w-0 flex-1 gap-0 pt-1">
+              <QuietScrollableTabsList value={activeTab} aria-label="Contact detail views" className="px-1">
                 {contactDetailTabLabels.map((tab) => (
-                  <TabsTrigger
-                    key={tab.value}
-                    value={tab.value}
-                  >
-                    {tab.label}
-                  </TabsTrigger>
+                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
                 ))}
-                </TabsList>
-              </Tabs>
-            </div>
+              </QuietScrollableTabsList>
+            </Tabs>
             <QuietIconAction
               className="mb-1 ml-2 shrink-0 lg:hidden"
               onClick={() => setMobileDetailsOpen(true)}
@@ -1291,7 +1111,7 @@ export function ContactDetailPage({
                   </span>
                 </button>
               ) : null}
-              <div className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto pb-10', desktopDetailsCollapsed && 'lg:hidden')}>
+              <div ref={detailsRef} tabIndex={-1} aria-label="Contact details" className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto pb-10', desktopDetailsCollapsed && 'lg:hidden')}>
               <div className="sticky top-0 z-10 hidden h-9 items-center justify-between border-b border-border/50 bg-background px-3 lg:flex">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contact details</span>
                 <button

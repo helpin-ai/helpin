@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { Cancel01Icon, FilterHorizontalIcon, PlusSignIcon } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,10 +31,20 @@ import {
   type QueryFilterOperator,
   type QueryFilterRule,
 } from '@/lib/queryBuilder';
+import { groupFields, missingField, rangeReversed } from './queryFilterValues';
 import { cn } from '@/lib/utils';
+import { AddFilterMenu, AdvancedRule, type QueryMenuField } from './QueryFilterControls';
 
 interface QueryBuilderPopoverProps {
-  fields: QueryBuilderFieldDefinition[];
+  fields: QueryMenuField[];
+  /** A field-first toolbar with a separate, staged editor for multiple conditions. */
+  quick?: {
+    onAdd: (field: QueryMenuField) => void;
+    triggerRef: Ref<HTMLButtonElement>;
+    onClearAll?: () => void;
+    count: number;
+    uniqueFields?: boolean;
+  };
   value?: QueryFilterGroup;
   onApply: (group?: QueryFilterGroup) => void;
   triggerLabel?: string;
@@ -51,16 +61,6 @@ interface DraftRule extends QueryFilterRule {
   id: string;
 }
 
-/** Fields by group in first-seen order; ungrouped fields come first. */
-function groupFields(fields: QueryBuilderFieldDefinition[]): Array<[string, QueryBuilderFieldDefinition[]]> {
-  const groups = new Map<string, QueryBuilderFieldDefinition[]>([['', []]]);
-  for (const field of fields) {
-    const group = field.group ?? '';
-    groups.set(group, [...(groups.get(group) ?? []), field]);
-  }
-  return [...groups].filter(([, entries]) => entries.length > 0);
-}
-
 const QueryBuilderRuleRow = memo(function QueryBuilderRuleRow({
   index,
   rule,
@@ -74,11 +74,13 @@ const QueryBuilderRuleRow = memo(function QueryBuilderRuleRow({
   onRemove,
   logic,
   renderValue,
+  onRuleChange,
 }: {
+  onRuleChange?: (rule: QueryFilterRule) => void;
   index: number;
   rule: DraftRule;
-  field?: QueryBuilderFieldDefinition;
-  fields: QueryBuilderFieldDefinition[];
+  field?: QueryMenuField;
+  fields: QueryMenuField[];
   canRemove: boolean;
   onFieldChange: (fieldKey: string) => void;
   onOperatorChange: (operator: QueryFilterOperator) => void;
@@ -88,6 +90,10 @@ const QueryBuilderRuleRow = memo(function QueryBuilderRuleRow({
   logic: 'and' | 'or';
   renderValue?: QueryBuilderPopoverProps['renderValue'];
 }) {
+  if (onRuleChange) {
+    return <AdvancedRule field={field ?? missingField(rule)} onChange={onRuleChange}
+      {...{ index, rule, fields, canRemove, onFieldChange, onOperatorChange, onRemove, logic }} />;
+  }
   const operators = field ? getOperatorsForField(field) : [];
   const showValue = operatorUsesValue(rule.operator);
   const showRange = operatorUsesRange(rule.operator);
@@ -204,6 +210,7 @@ const QueryBuilderRuleRow = memo(function QueryBuilderRuleRow({
 
 export function QueryBuilderPopover({
   fields,
+  quick,
   value,
   onApply,
   triggerLabel = 'Filter',
@@ -216,19 +223,25 @@ export function QueryBuilderPopover({
   renderValue,
 }: QueryBuilderPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const transferringFocus = useRef(false);
+  const firstField = quick ? fields.find(field => field.type === 'text') ?? fields[0] : fields[0];
   const [logic, setLogic] = useState<'and' | 'or'>(allowOr ? value?.logic ?? 'and' : 'and');
-  const [draftRules, setDraftRules] = useState<DraftRule[]>(() => toDraftRules(value?.rules, fields));
+  const [draftRules, setDraftRules] = useState<DraftRule[]>(() => []);
 
   const changeOpen = (next: boolean) => {
     if (next) {
-      const saved = toDraftRules(value?.rules, fields);
-      setDraftRules(saved.length ? saved : fields[0] ? [createDraftRule(fields[0])] : []);
+      transferringFocus.current = false;
+      setPicking(!!quick);
+      const saved = toDraftRules(value?.rules, quick ? undefined : fields);
+      setDraftRules(saved.length ? saved : firstField ? [createDraftRule(firstField)] : []);
       setLogic(allowOr ? value?.logic ?? 'and' : 'and');
     }
     setOpen(next);
   };
 
   const activeCount = value?.rules.length ?? 0;
+  const count = quick?.count ?? activeCount;
   const fieldMap = useMemo(
     () => new Map(fields.map((field) => [field.field, field])),
     [fields],
@@ -242,18 +255,25 @@ export function QueryBuilderPopover({
     return JSON.stringify(normalizedDraft ?? null) !== JSON.stringify(normalizedValue ?? null);
   }, [draftRules, logic, value]);
   const hasIncompleteRules = useMemo(
-    () => draftRules.some((rule) => !isQueryFilterRuleComplete(stripDraftRule(rule))),
-    [draftRules],
+    () => draftRules.some(rule => {
+      const field = fieldMap.get(rule.field);
+      return !isQueryFilterRuleComplete(rule) || (quick && field &&
+        (rangeReversed(field, rule) || !normalizeQueryFilterGroup({ logic, rules: [rule] })));
+    }),
+    [draftRules, fieldMap, logic, quick],
   );
 
+  const nextField = quick?.uniqueFields
+    ? fields.find(field => !draftRules.some(rule => rule.field === field.field))
+    : firstField;
   const addRule = () => {
-    const nextField = fields[0];
     if (!nextField) return;
     setDraftRules((current) => [...current, createDraftRule(nextField)]);
   };
 
   const clearRules = () => {
     setDraftRules([]);
+    if (quick) return;
     onApply(undefined);
     setOpen(false);
   };
@@ -264,13 +284,15 @@ export function QueryBuilderPopover({
         <PopoverTrigger asChild>
           <Button
             type="button"
+            ref={quick?.triggerRef}
+            aria-label={quick ? 'Filters' : undefined}
             variant={triggerVariant}
             size="sm"
             className={cn('h-6 gap-1.5 px-2 text-[11px]', triggerClassName)}
           >
-            <FilterHorizontalIcon className="h-3 w-3" />
+            <FilterHorizontalIcon className={quick ? 'size-4' : 'size-3'} />
             {triggerLabel}
-            {activeCount > 0 && presentation === 'quiet' && <span className="text-quiet-text-tertiary">{activeCount}</span>}
+            {count > 0 && presentation === 'quiet' && <span className="text-quiet-text-tertiary">{count}</span>}
             {activeCount > 0 && presentation !== 'quiet' && (
               <Badge variant="secondary" className="h-4 min-w-4 rounded-full px-1 text-[10px]">
                 {activeCount}
@@ -278,27 +300,48 @@ export function QueryBuilderPopover({
             )}
           </Button>
         </PopoverTrigger>
-        <PopoverContent
+        {quick && picking ? <AddFilterMenu
+          fields={quick.uniqueFields ? fields.filter(field => !value?.rules.some(rule => rule.field === field.field)) : fields}
+          onAdd={field => {
+            transferringFocus.current = true;
+            setOpen(false);
+            quick.onAdd(field);
+          }}
+          onAdvanced={() => {
+            transferringFocus.current = true;
+            setPicking(false);
+          }}
+          onCloseAutoFocus={event => {
+            if (transferringFocus.current) event.preventDefault();
+          }}
+        /> : <PopoverContent
           align="start"
-          className={cn('w-[min(680px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] gap-0 p-0', presentation === 'quiet' && '[&_input]:rounded-none [&_input]:border-0 [&_input]:border-b [&_input]:border-quiet-field [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0 [&_input]:focus-visible:border-b-2 [&_[data-slot=select-trigger]]:rounded-none [&_[data-slot=select-trigger]]:border-0 [&_[data-slot=select-trigger]]:border-b [&_[data-slot=select-trigger]]:border-quiet-field [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none')}
+          collisionPadding={quick ? 10 : undefined}
+          onOpenAutoFocus={quick ? event => {
+            event.preventDefault();
+            (event.target as HTMLElement).focus({ preventScroll: true });
+          } : undefined}
+          aria-label={quick ? 'Advanced filters' : undefined}
+          className={cn('w-[min(680px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] gap-0 p-0', quick && 'max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain outline-none', !quick && presentation === 'quiet' && '[&_input]:rounded-none [&_input]:border-0 [&_input]:border-b [&_input]:border-quiet-field [&_input]:bg-transparent [&_input]:shadow-none [&_input]:focus-visible:ring-0 [&_input]:focus-visible:border-b-2 [&_[data-slot=select-trigger]]:rounded-none [&_[data-slot=select-trigger]]:border-0 [&_[data-slot=select-trigger]]:border-b [&_[data-slot=select-trigger]]:border-quiet-field [&_[data-slot=select-trigger]]:bg-transparent [&_[data-slot=select-trigger]]:shadow-none')}
         >
           <div className="border-b border-border/70 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium">Filters</span>
-                {activeCount > 0 && presentation === 'quiet' && <span className="text-xs text-quiet-text-tertiary">{activeCount} conditions</span>}
+                <span className={quick ? 'text-sm font-semibold' : 'text-xs font-medium'}>{quick ? 'Advanced filters' : 'Filters'}</span>
+                {quick && <span className="hidden text-xs text-quiet-text-tertiary sm:inline">{draftRules.length} {draftRules.length === 1 ? 'condition' : 'conditions'}</span>}
+                {!quick && activeCount > 0 && presentation === 'quiet' && <span className="text-xs text-quiet-text-tertiary">{activeCount} conditions</span>}
                 {activeCount > 0 && presentation !== 'quiet' && (
                   <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
                     {activeCount} active
                   </Badge>
                 )}
               </div>
-              {activeCount > 0 && (
+              {activeCount > 0 && (!quick || draftRules.length > 0) && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-2 text-[11px] text-muted-foreground"
+                  className={cn('h-6 px-2 text-muted-foreground', quick ? 'text-ui' : 'text-[11px]')}
                   onClick={clearRules}
                 >
                   Clear all filters
@@ -320,10 +363,15 @@ export function QueryBuilderPopover({
                   index={index}
                   rule={rule}
                   field={fieldMap.get(rule.field)}
-                  fields={fields}
+                  fields={quick?.uniqueFields
+                    ? fields.filter(field => !draftRules.some(other => other.id !== rule.id && other.field === field.field))
+                    : fields}
                   canRemove={draftRules.length > 1}
                   logic={logic}
                   renderValue={renderValue}
+                  onRuleChange={quick ? next => setDraftRules(current => current.map(entry =>
+                    entry.id === rule.id ? { ...next, id: rule.id } : entry,
+                  )) : undefined}
                   onFieldChange={(fieldKey) => {
                     const nextField = fieldMap.get(fieldKey);
                     if (!nextField) return;
@@ -369,8 +417,10 @@ export function QueryBuilderPopover({
               ))
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3">
-              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={addRule} disabled={draftRules.length >= maxRules}>
+            <div className={cn('flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-3',
+              quick && 'sticky -bottom-2.5 -mb-2 gap-1 bg-popover pb-2 [&_button]:h-7 [&_button]:px-2 [&_button]:text-ui',
+            )}>
+              <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={addRule} disabled={!nextField || draftRules.length >= maxRules}>
                 <PlusSignIcon className="mr-1.5 h-3 w-3" />
                 Add filter
               </Button>
@@ -381,10 +431,7 @@ export function QueryBuilderPopover({
                   variant="ghost"
                   size="sm"
                   className="h-6 px-2 text-[11px]"
-                  onClick={() => {
-                    setDraftRules(toDraftRules(value?.rules, fields));
-                    setOpen(false);
-                  }}
+                  onClick={() => setOpen(false)}
                 >
                   Cancel
                 </Button>
@@ -394,7 +441,8 @@ export function QueryBuilderPopover({
                   className="h-6 px-2 text-[11px]"
                   disabled={!hasDraftChanges || hasIncompleteRules}
                   onClick={() => {
-                    onApply(normalizeQueryFilterGroup({
+                    if (!draftRules.length && quick?.onClearAll) quick.onClearAll();
+                    else onApply(normalizeQueryFilterGroup({
                       logic,
                       rules: draftRules.map(stripDraftRule),
                     }));
@@ -406,7 +454,7 @@ export function QueryBuilderPopover({
               </div>
             </div>
           </div>
-        </PopoverContent>
+        </PopoverContent>}
       </Popover>
     </div>
   );
@@ -423,27 +471,11 @@ function createDraftRule(field: QueryBuilderFieldDefinition, id = createRuleId()
   };
 }
 
-function toDraftRules(rules: QueryFilterRule[] | undefined, fields: QueryBuilderFieldDefinition[]): DraftRule[] {
-  if (!rules?.length) {
-    return [];
-  }
-
-  const fieldMap = new Map(fields.map((field) => [field.field, field]));
-  const draftRules: Array<DraftRule | null> = rules.map((rule) => {
-      const field = fieldMap.get(rule.field);
-      if (!field) {
-        return null;
-      }
-      return {
-        id: createRuleId(),
-        field: rule.field,
-        operator: rule.operator,
-        value: rule.value,
-        values: rule.values ? [...rule.values] : undefined,
-      } satisfies DraftRule;
-    });
-
-  return draftRules.filter((rule): rule is DraftRule => rule !== null);
+function toDraftRules(rules: QueryFilterRule[] = [], fields?: QueryBuilderFieldDefinition[]): DraftRule[] {
+  const available = fields && new Set(fields.map(field => field.field));
+  return rules
+    .filter(rule => !available || available.has(rule.field))
+    .map(rule => ({ ...rule, id: createRuleId() }));
 }
 
 function stripDraftRule(rule: DraftRule): QueryFilterRule {

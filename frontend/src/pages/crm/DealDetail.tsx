@@ -1,16 +1,17 @@
+import { useRecordAutosave } from '@/hooks/useRecordAutosave';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { SequenceEnrollmentDialog } from '@/components/crm/outreach/SequenceEnrollmentDialog';
 import { CRMEmailComposerDialog } from '@/components/crm/CRMEmailComposerDialog';
 import { useEmailAccounts, useContact } from '@/hooks/queries/useCRM';
 import { recurringRevenue, revenueSuffix, type RevenueType } from '@/components/crm/dealCreationDefaults';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
 	Cancel01Icon,
   Calendar01Icon,
   DashboardSpeed01Icon,
-  Delete01Icon,
   DollarCircleIcon,
   Loading01Icon,
   Mail01Icon,
@@ -20,6 +21,7 @@ import {
 import {
 	QuietBreadcrumbs,
 	QuietDetailAction,
+	QuietRecordMenu,
 	QuietDetailHeader,
 	QuietDetailLayout,
 	QuietEmptyState,
@@ -106,16 +108,14 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
   const { members: assignableMembers } = useCRMOwnerMembers(wsId);
 
   const [form, setForm] = useState<FormState | null>(null);
-  const [pendingVersion, setPendingVersion] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const detailsRef = useRef<HTMLElement>(null);
+  const { queuePatch, saving, saved, saveError, flush: flushPendingPatch, retry, isDirty, discard } = useRecordAutosave<UpdateCRMDealRequest>(
+    (patch) => updateDeal.mutateAsync({ id: dealId, ...patch }),
+  );
+  useUnsavedChangesGuard(isDirty, 'Wait for your deal changes to save before refreshing.');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [timelineFilter, setTimelineFilter] = useState<CRMTimelineFilter>('all');
   const [emailThreadId, setEmailThreadId] = useState<string | undefined>();
-  const pendingPatchRef = useRef<UpdateCRMDealRequest>({});
-  useUnsavedChangesGuard(() => saving || Object.keys(pendingPatchRef.current).length > 0, 'Wait for your deal changes to save before refreshing.');
-  const saveTimerRef = useRef<number | null>(null);
-
   const timeline = useDealTimeline(wsId, dealId, timelineFilter);
   const timelineItems = useMemo(
     () => timeline.data?.pages.flatMap((page) => page.data ?? []) ?? [],
@@ -143,12 +143,7 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
     if (!deal) return;
     let cancelled = false;
     queueMicrotask(() => {
-      if (cancelled) return;
-      pendingPatchRef.current = {};
-      setPendingVersion(0);
-      setSaveError(null);
-      setTimelineFilter('all');
-      setEmailThreadId(undefined);
+      if (cancelled || isDirty()) return;
       setForm({
         name: deal.name,
         pipeline_id: deal.pipeline_id,
@@ -163,59 +158,22 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
       });
     });
     return () => { cancelled = true; };
-  }, [deal]);
-
-  const flushPendingPatch = useCallback(async () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const patch = pendingPatchRef.current;
-    if (!wsId || !dealId || Object.keys(patch).length === 0) return;
-    pendingPatchRef.current = {};
-    setSaving(true);
-    try {
-      await updateDeal.mutateAsync({ id: dealId, ...patch });
-      setSaveError(null);
-    } catch {
-      pendingPatchRef.current = { ...patch, ...pendingPatchRef.current };
-      setPendingVersion((version) => version + 1);
-      setSaveError('Failed to save');
-      throw new Error('Failed to save deal');
-    } finally {
-      setSaving(false);
-    }
-  }, [dealId, updateDeal, wsId]);
+  }, [deal, isDirty]);
 
   useEffect(() => {
     registerBeforeClose?.(flushPendingPatch);
     return () => registerBeforeClose?.(null);
   }, [flushPendingPatch, registerBeforeClose]);
 
-  useEffect(() => {
-    if (pendingVersion === 0 || saving || Object.keys(pendingPatchRef.current).length === 0) return;
-    saveTimerRef.current = window.setTimeout(() => {
-      void flushPendingPatch().catch(() => undefined);
-    }, 650);
-    return () => {
-      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
-    };
-  }, [flushPendingPatch, pendingVersion, saving]);
-
-  const queuePatch = (patch: UpdateCRMDealRequest) => {
-    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
-    setPendingVersion((version) => version + 1);
-  };
-
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K], patch: UpdateCRMDealRequest) => {
     setForm((current) => (current ? { ...current, [key]: value } : current));
     queuePatch(patch);
   };
 
-  const closeThen = async (action: () => void) => {
+  const closeThen = async (action?: () => void) => {
     try {
       await onRequestClose?.();
-      action();
+      action?.();
     } catch {
       toast.error('Save the deal before leaving');
     }
@@ -243,8 +201,8 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
 
   const handleDelete = async () => {
     try {
-      pendingPatchRef.current = {};
       await deleteDeal.mutateAsync(dealId);
+      discard();
       toast.success('Deal deleted');
       await onRequestClose?.();
     } catch {
@@ -288,7 +246,7 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
 	const customerId = customerAssociation
 		? (customerAssociation.from_object_type === 'deal' ? customerAssociation.to_object_id : customerAssociation.from_object_id)
 		: null;
-	const customerName = customerAssociation?.linked_object_name || 'Customer needed';
+	const customerName = customerAssociation?.linked_object_name;
 	const openCustomer = () => {
 		if (!customerId || (customerType !== 'contact' && customerType !== 'company')) return;
 		void closeThen(() => navigate(customerType === 'company'
@@ -296,25 +254,38 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
 			: { to: '/w/$slug/crm/contacts/$contactId', params: { slug: wsSlug, contactId: customerId } } as never));
 	};
 
+  const showDetails = () => requestAnimationFrame(() => {
+    detailsRef.current?.focus({ preventScroll: true });
+    detailsRef.current?.scrollIntoView({ block: 'start' });
+  });
+
   return (
-		<div className="flex h-full min-h-0 flex-col bg-background">
-			<QuietDetailHeader
-				breadcrumbs={<QuietBreadcrumbs items={[
-					{ id: 'deals', label: 'Deals', onClick: goToDeals },
-					{ id: 'customer', label: customerName, onClick: customerId ? openCustomer : undefined },
-				]} onBack={goToDeals} backLabel="Back to deals" />}
-				title={<QuietTitleInput aria-label="Deal name" presentation="header" className="max-w-[42rem] border-b-transparent hover:border-quiet-field focus-visible:border-quiet-text-primary" value={form.name} onChange={(event) => updateField('name', event.target.value, { name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} placeholder="Deal name" />}
-				meta={<QuietMetaLine items={[<span className="font-mono" key="id">{deal.display_id}</span>, currentPipeline?.name, form.amount ? new Intl.NumberFormat('en-US', { style: 'currency', currency: form.currency || 'USD', maximumFractionDigits: 0 }).format(amountValue || 0) + revenueSuffix(form.revenue_type) : null, form.probability ? `${form.probability}% probability` : null]} />}
-				state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" />}
-				actions={<>
-          <QuietDetailAction icon={<Mail01Icon className="h-4 w-4" />} label="Add to sequence" onClick={() => setSequenceOpen(true)} />
-          <QuietDetailAction icon={<Mail01Icon className="h-4 w-4" />} label="Send email" onClick={() => setEmailOpen(true)} />
-					<QuietDetailAction tone="danger" icon={<Delete01Icon className="h-4 w-4" />} label="Delete deal" onClick={() => setDeleteConfirmOpen(true)} />
-					{onRequestClose ? <QuietDetailAction iconOnly icon={<Cancel01Icon className="h-4 w-4" />} label="Close deal" onClick={() => void onRequestClose()} /> : null}
-				</>}
-			/>
-
-
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      <QuietDetailHeader
+        recordTitle={form.name || 'Deal name'}
+        onDetails={showDetails}
+        breadcrumbs={<QuietBreadcrumbs items={[
+          { id: 'deals', label: 'Deals', onClick: goToDeals },
+          ...(customerName ? [{ id: 'customer', label: customerName, onClick: customerId ? openCustomer : undefined }] : []),
+        ]} onBack={goToDeals} backLabel="Back to deals" />}
+        title={<QuietTitleInput aria-label="Deal name" title={form.name} presentation="header" className="max-w-[42rem] border-b-transparent hover:border-quiet-field focus-visible:border-quiet-text-primary" value={form.name} onChange={(event) => updateField('name', event.target.value, { name: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} placeholder="Deal name" />}
+        meta={<QuietMetaLine
+          items={[
+            form.amount ? <strong className="font-semibold text-quiet-text-primary tabular-nums" key="amount">{new Intl.NumberFormat('en-US', { style: 'currency', currency: form.currency || 'USD', maximumFractionDigits: 0 }).format(amountValue || 0)}{revenueSuffix(form.revenue_type)}</strong> : null,
+            form.probability ? form.probability + '% probability' : null,
+            currentPipeline?.name,
+          ]}
+          secondary={[<span className="font-mono" key="id">{deal.display_id}</span>]}
+        />}
+        state={<SaveIndicator saving={saving} error={saveError} presentation="quiet" saved={saved} onRetry={retry} />}
+        actions={<>
+          <QuietDetailAction showLabel icon={<Mail01Icon className="size-4" />} label="Send email" onClick={() => setEmailOpen(true)} />
+          <QuietRecordMenu onDetails={showDetails} remove={{ label: 'Delete deal', onSelect: () => setDeleteConfirmOpen(true) }}>
+            <DropdownMenuItem onSelect={() => setSequenceOpen(true)}><Mail01Icon />Add to sequence</DropdownMenuItem>
+          </QuietRecordMenu>
+          {onRequestClose ? <QuietDetailAction iconOnly icon={<Cancel01Icon className="size-4" />} label="Close deal" onClick={() => void closeThen()} /> : null}
+        </>}
+      />
 
 			<QuietDetailLayout
 				className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden"
@@ -333,8 +304,8 @@ export function DealDetailPage({ dealId, onRequestClose, registerBeforeClose }: 
 				railClassName="px-4 py-5 pb-16 sm:px-6 lg:px-5 lg:pb-40"
 				rail={<>
 					<DealRelationships workspaceId={wsId} dealId={dealId} associations={associations ?? []} onChanged={() => void refetchAssociations()} onNavigate={(type, id) => void closeThen(() => navigate(type === 'company' ? { to: '/w/$slug/crm/companies/$companyId', params: { slug: wsSlug, companyId: id } } : { to: '/w/$slug/crm/contacts/$contactId', params: { slug: wsSlug, contactId: id } } as never))} />
-					<section className="-mx-4 mt-4 border-t border-border/60 px-4 pt-4">
-						<h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-foreground/70">Details</h2>
+					<section ref={detailsRef} tabIndex={-1} aria-label="Deal details" className="-mx-4 mt-4 border-t border-border/60 px-4 pt-4">
+						<h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-foreground/70">Details <span className="ml-1 font-mono font-normal text-quiet-muted md:hidden">{deal.display_id}</span></h2>
 						<div className="grid grid-cols-[16px_72px_1fr] items-center gap-x-2 gap-y-2.5">
 							<DealMetadataRow icon={Tag01Icon} label="Stage"><DealStageSelect stages={sortedStages} value={form.stage_id} disabled={saving} onChange={(stageId) => updateField('stage_id', stageId, { stage_id: stageId })} /></DealMetadataRow>
                             <DealMetadataRow icon={Tag01Icon} label="Pipeline"><SidebarPopoverSelect value={form.pipeline_id} options={(pipelines ?? []).map((pipeline) => ({ value: pipeline.id, label: pipeline.name }))} onChange={(pipelineId) => { const pipeline = pipelines?.find((item) => item.id === pipelineId); const firstStageId = [...(pipeline?.stages ?? [])].sort((a, b) => a.position - b.position)[0]?.id ?? ''; setForm((current) => current ? { ...current, pipeline_id: pipelineId, stage_id: firstStageId } : current); queuePatch({ pipeline_id: pipelineId, ...(firstStageId ? { stage_id: firstStageId } : {}) }); }} renderTrigger={() => <span className="truncate">{currentPipeline?.name ?? 'Select pipeline'}</span>} /></DealMetadataRow>

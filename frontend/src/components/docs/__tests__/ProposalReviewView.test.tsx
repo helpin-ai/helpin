@@ -592,13 +592,16 @@ describe('Document review banner', () => {
     const item = proposal({ flow: { id: 'rule-1', name: 'Sync docs & FAQs' }, agent_run_id: 'run' })
     const { view, review } = banner([item])
     const link = view.querySelector('a')!
+    expect(view.querySelector('p')?.textContent).toBe(item.summary)
+    expect(view.textContent?.startsWith(item.summary)).toBe(true)
     expect(link.textContent).toBe('Sync docs & FAQs')
+    expect(view.textContent).toContain('Proposed by flow Sync docs & FAQs')
+    expect(view.querySelector('time')?.dateTime).toBe(item.created_at)
     expect(link.pathname).toBe('/w/docs-test/automation/flows')
     expect(new URL(link.href).searchParams.get('show_rule')).toBe('rule-1')
     expect(link.target).toBe('_blank')
     expect(renderView(item).querySelector('aside a')?.getAttribute('href')).toBe(link.getAttribute('href'))
     expect(view.textContent).not.toContain('Docs assistant')
-    expect(view.textContent).toContain(item.summary)
     expect(review).not.toHaveBeenCalled()
     view.querySelector('button')!.click()
     expect(review).toHaveBeenCalledTimes(1)
@@ -609,7 +612,9 @@ describe('Document review banner', () => {
       [proposal({}), proposal({ id: 'b', flow: { id: 'flow', name: 'Help Center sync' } })],
       true,
     )
-    expect(view.textContent).toContain('Help Center sync flow and other sources')
+    expect(view.querySelector('p')?.textContent).toBe('Suggested edits')
+    expect(view.textContent).toContain('Proposed by flow Help Center sync and other sources')
+    expect(view.querySelector('time')).toBeNull()
     expect(view.querySelector('button')!.disabled).toBe(true)
     view.querySelector('button')!.click()
     expect(review).not.toHaveBeenCalled()
@@ -628,12 +633,19 @@ describe('Document review banner', () => {
 
   it('identifies direct agent suggestions in the notice and sidebar', () => {
     const item = proposal({ agent_id: 'agent-1', agent_run_id: 'run' })
-    expect(banner([item]).view.textContent).toContain('from agent Docs assistant')
-    expect(banner([item], false, true).view.textContent).toContain('by agent Docs assistant')
+    expect(banner([item]).view.textContent).toContain('Proposed by agent Docs assistant')
+    expect(banner([item], false, true).view.textContent).toContain('Proposed by agent Docs assistant')
     const view = renderView(item, undefined, undefined, vi.fn(), {
       authorNames: new Map([['agent-1', 'Docs assistant']]),
     })
     expect(view.querySelector('aside')?.textContent).toContain('Agent Docs assistant')
+  })
+
+  it('uses a compact fallback for an empty summary and omits the notice when there are no edits', () => {
+    const { view } = banner([proposal({ summary: '   ', flow: { id: 'sync', name: 'Docs sync' } })])
+    expect(view.querySelector('p')?.textContent).toBe('Suggested edits')
+    expect(view.textContent).toContain('Proposed by flow Docs sync')
+    expect(banner([]).view.childElementCount).toBe(0)
   })
 
   it('only links runs for reviewers with access to activity', () => {

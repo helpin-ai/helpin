@@ -1,0 +1,121 @@
+.quiet-record-header {
+  container: record / inline-size;
+}
+
+.quiet-record-header .record-header-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "trail actions" "identity identity";
+  align-items: center;
+  gap: 10px 8px;
+  padding-block: 10px 14px;
+}
+
+.quiet-record-header .record-actions {
+  grid-area: actions;
+  justify-self: end;
+}
+
+.quiet-record-header .record-identity {
+  grid-area: identity;
+}
+
+.quiet-record-header .record-feedback {
+  grid-area: identity;
+  align-self: start;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  min-height: 25px;
+  position: relative;
+}
+
+@container record (width < 44rem) {
+  .quiet-record-header .record-title {
+    padding-inline-end: var(--feedback-gap, 0);
+  }
+
+  .quiet-record-header .record-feedback[data-below] {
+    grid-area: auto / 1 / auto / -1;
+    margin-top: -5px;
+  }
+}
+
+@container record (width >= 44rem) {
+  .quiet-record-header .record-header-grid {
+    grid-template-areas: "trail actions" "identity actions";
+    gap: 4px 24px;
+    padding-block: 8px 12px;
+  }
+
+  .quiet-record-header .record-actions {
+    gap: 10px;
+  }
+
+  .quiet-record-header .record-feedback {
+    grid-area: actions;
+    align-self: center;
+    top: 28px;
+    margin-inline-end: 3px;
+  }
+}
+
+.quiet-record-header .record-feedback:empty {
+  display: none;
+}
+
+.quiet-record-header .record-meta a {
+  position: relative;
+}
+
+.quiet-record-header .record-data {
+  container: identity / inline-size;
+}
+
+.quiet-record-header .quiet-meta-line {
+  display: flex;
+  flex-wrap: nowrap;
+  font-size: inherit;
+  color: var(--quiet-text-secondary);
+}
+
+.quiet-record-header .quiet-meta-line > span > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quiet-record-header .quiet-meta-line > span:has(.font-mono, strong),
+.quiet-record-header nav > span:first-of-type {
+  flex-shrink: 0;
+}
+
+@container identity (width < 28rem) {
+  .quiet-record-header .record-secondary {
+    display: none;
+  }
+}
+
+@container identity (width < 18rem) {
+  .quiet-record-header .quiet-meta-line > span:has(.record-duration) {
+    display: none;
+  }
+}
+
+@container record (width < 21rem) {
+  .quiet-record-header nav > span + span {
+    display: none;
+  }
+
+  .quiet-record-header .record-actions {
+    gap: 2px;
+  }
+
+  .quiet-record-header .record-actions > [data-slot="button"]:not([data-size="icon-sm"]) {
+    padding-inline: 8px;
+    font-size: 0.75rem;
+  }
+
+  .quiet-record-header nav {
+    gap: 0;
+  }
+}

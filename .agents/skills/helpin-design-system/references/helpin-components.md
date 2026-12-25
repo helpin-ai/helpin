@@ -19,6 +19,7 @@ Import from `@/components/design-system/quiet`.
 | Breadcrumb-led editable entity/document header | `QuietDetailHeader`, `QuietBreadcrumbs`, `QuietDetailAction` |
 | Main + rail detail shell | `QuietDetailLayout`, `QuietDetailRail` |
 | Primary line tabs | `Tabs`, `TabsList variant="quiet"`, `TabsTrigger` from `@/components/ui/tabs` |
+| Primary tabs that can overflow | Use `QuietScrollableTabsList` from `@/components/design-system/quiet-scrollable-tabs` inside `Tabs`. Pass the same controlled `value` to both. Keep `TabsTrigger` for each option and use `QuietTabCount` for inline counts. |
 | Divider-led section | `QuietSection`, `QuietSectionHeader` |
 | Hairline metric overview | `QuietMetricGrid`, `QuietMetricBlock` |
 | Default secondary action | `QuietTextAction` |
@@ -35,13 +36,16 @@ Import from `@/components/design-system/quiet`.
 | Stacked scan row | `QuietListRow` |
 | Inline facts/provenance | `QuietMetaLine` |
 | Dot plus status word | `QuietStatusText` |
-| Working empty state | `QuietEmptyState` |
+| Setup, inline empty state, or blocker | `QuietEmptyState` |
+| Filtered full-page list with no matches | `QuietFilteredEmptyState` |
 | Conversation authoring shell | `QuietConversationComposer`, `QuietComposerEditorSurface` |
 | Conversation formatting/actions | `QuietComposerToolbar`, `QuietComposerAITools`, `QuietComposerFormatButton` |
 
 These components own visual invariants. Pages own data, navigation, permissions, and domain actions.
 
-Use `QuietPageHeader` for normal authenticated index and settings routes. Use `QuietDetailHeader` when a detail page needs ancestor breadcrumbs, a single editable identity/document title, metadata, status, save state, and page-specific actions. Its left side renders one compact line beneath the title with metadata first and semantic `status` last. Its right side renders actions with transient save/operation `state` directly underneath. At desktop widths, that action column spans the breadcrumb and content rows so taller controls do not inflate the status row; mobile retains the compact inline arrangement. Use `QuietDetailAction` for those actions so phones receive round icon controls and larger screens receive labels without page-owned responsive class strings; use its `iconOnly` option for controls such as the Docs details toggle that should remain icon-only at every breakpoint. The header owns layout and sidebar clearance; pages retain navigation, permissions, validation, and persistence. Keep purpose-built editor or workflow toolbars only when their controls cannot fit this composition, and apply `workspaceSidebarSafeInsetClassName` to every top/loading toolbar state instead of recreating the collapsed-sidebar spacing class.
+For Contact, Company, Deal, and Meeting, pass the current name as `recordTitle` on `QuietDetailHeader`. Use `QuietDetailAction showLabel` for the main action and `QuietRecordMenu` for secondary actions. Supply the same details handler to the header and menu. Keep the editor keyed by record, use `useRecordAutosave` for queued changes, and pass its `saved` and retry callback to `SaveIndicator`. For Support Reports, pass the period and inbox selectors as `filters` on a shell `QuietPageHeader` inside a query container. Keep Export CSV in `actions`.
+
+Use `QuietPageHeader` for normal authenticated index and settings routes. Use `QuietDetailHeader` when a detail page needs ancestor breadcrumbs, a single editable identity/document title, metadata, status, save state, and page-specific actions. Its left side renders one compact line beneath the title with metadata first and semantic `status` last. Its right side renders actions with transient save/operation `state` directly underneath. At desktop widths, that action column spans the breadcrumb and content rows so taller controls do not inflate the status row. Standard detail headers keep the compact inline arrangement on phones. Use `QuietDetailAction` for those actions. Its `iconOnly` option keeps controls such as the Docs details toggle compact at every breakpoint. The header owns layout and sidebar clearance. Pages retain navigation, permissions, validation, and persistence. Keep purpose-built editor or workflow toolbars only when their controls cannot fit this composition, and apply `workspaceSidebarSafeInsetClassName` to every top/loading toolbar state instead of recreating the collapsed-sidebar spacing class.
 
 Docs documents are an exception to header-owned titles: both internal and external-space documents show their editable name in `DocsEditor`, above the content. Keep the shared header's breadcrumbs, metadata, status, save indicator, and actions, passing no document title. Both use the established pinned desktop header and responsive editor scrolling. External-space document canvases use `contentWidth="external"` (4xl); internal documents retain `contentWidth="standard"` (7xl). This width rule does not apply to space or collection pages.
 
@@ -97,6 +101,22 @@ Keep shareable tabs and filters in the URL so refresh, browser navigation, and s
 For collection pages such as Tasks, Epics, and Objectives, use a full-height flex shell with a non-scrolling `QuietPageHeader variant="shell"` and its divider. Place the full-width search/filter toolbar and applied-filter row below it, outside the content scroller. Only the table, board, or cards scroll. Do not wrap the header and toolbar in `QuietPageViewport` or a centered content-width container.
 
 Use `PMFilterBar` and `PMFilterPill` from `@/components/pm/PMFilterControls` for the established Tasks/Epics presentation. Despite the module path, these components accept generic filter definitions and values. Reuse their presentation when adding comparable filters elsewhere; retain any existing query-builder operators and domain semantics.
+
+For Contacts, Companies, and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. On phones, give search a full row. Align Filters on the left of the next row and view controls on the right. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+
+The mobile tables for Companies, Contacts, Deals, Tasks and Epics use [TablePage and TableToolbar](../../../../frontend/src/components/design-system/table-toolbar.tsx). Enable `tableToolbar` on `QuietPageHeader` and connect the viewport with [useToolbarTable](../../../../frontend/src/hooks/useToolbarTable.ts). Pass the measured `scrollMargin` to the virtualizer and subtract it from each virtual row’s start position.
+
+- Below 40rem, move the controls, applied filters and column headings together with vertical scroll distance. Reverse immediately and finish partial movement only after release. Keep the title, primary action and a shortcut with the active filter count available.
+- Preserve horizontal scrolling and sticky columns. Keep controls open during search or menu interaction and on short or empty lists. Desktop, boards and embedded tables keep their existing controls.
+
+Use [FilterSelection, SelectionDetails, and FilterSelectionFooter](../../../../frontend/src/components/design-system/filter-selection.tsx) for multi-select filters in toolbars, applied filters, and Advanced filters.
+
+- Show a checkbox on every option, including unchecked options. Keep the menu open as choices change. Show “Select one or more” until the first selection, then the total, **Clear**, and **Done**. Clear affects only this field. Done closes the menu. In Advanced filters, **Apply filters** commits the draft.
+- Put selected choices first on open. Keep the order stable while the user checks or unchecks options. Keep single-choice menus on a single checkmark and close them after selection.
+- Show a single person’s avatar and name. For multiple people, stack up to three avatars and show the total, such as “4 people”. Treat a mix of people and special options such as Unassigned as ordinary values.
+- Keep both labels and their indicators when two ordinary values fit. Otherwise show the first label and “+N more”. Fall back to “N selected” when space is tight. Show the selected names on hover and keyboard focus, with up to six entries and an overflow count. Make every selection available in the reopened menu.
+
+Use the same field icons, owner avatars, and status or stage colors in both menus and their selected values. Supply these through the field definitions, as in `frontend/src/components/crm/crmFilterFields.tsx`. Place submenu arrows in the `QuietDropdownOption.indicator` slot so they align with selection checkmarks.
 
 - Render applied filters below the toolbar as **field → is → editable value → remove**, followed by **Clear all**. The compact pill is an explicit functional exception to the rule against decorative chips.
 - Feed `definitions`, `values`, and `visibleKeys` from the page's filter state; route `onToggle`, `onRemove`, and `onClearAll` back to that same state so dropdowns, owner avatars, pills, results, and persisted views stay synchronized. Do not keep a second selection state for the pills.

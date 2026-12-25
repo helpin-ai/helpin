@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { FilterSelection, FilterSelectionFooter, SelectionDetails } from '@/components/design-system/filter-selection';
+import { selectedChoices, selectionDescription, useSelectedFirst } from '@/components/design-system/filterChoices';
 import {
   PM_FILTER_NUMBER_OPERATORS,
   PM_FILTER_OPTION_MODES,
@@ -22,9 +24,10 @@ export type {
 
 import {
   ArrowLeft02Icon,
+  ArrowRight01Icon,
+  Tick01Icon,
   Cancel01Icon,
   FilterHorizontalIcon,
-  Tick01Icon,
 } from '@/lib/icons';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -54,6 +57,7 @@ export interface PMFilterDefinition<K extends string> {
   label: string;
   options: PMFilterOption[];
   singleSelect?: boolean;
+  people?: boolean;
   searchableValues?: boolean;
   contentClassName?: string;
   missingLabel?: string;
@@ -133,8 +137,10 @@ function FilterOptions<K extends string>({ definition, selected, onToggle, heade
   header?: ReactNode;
 }) {
   const [showDeactivated, setShowDeactivated] = useState(false);
+  const options = useSelectedFirst(definition.options, definition.singleSelect ? [] : selected);
   return (
     <QuietDropdownOptions
+      multiple={!definition.singleSelect}
       header={header}
       footer={definition.options.some(option => option.deactivated) && (
         <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-border/60 px-3 py-2.5 text-ui text-muted-foreground">
@@ -146,7 +152,7 @@ function FilterOptions<K extends string>({ definition, selected, onToggle, heade
     >
       <QuietDropdownEmpty>No results.</QuietDropdownEmpty>
       <QuietDropdownGroup>
-        {definition.options.map((option) => {
+        {options.map((option) => {
           const isSelected = selected.includes(option.value);
           if (option.deactivated && !showDeactivated && !isSelected) return null;
           return (
@@ -155,14 +161,11 @@ function FilterOptions<K extends string>({ definition, selected, onToggle, heade
               value={option.value}
               keywords={[option.label]}
               onSelect={() => onToggle(option.value)}
+              data-checked={isSelected}
+              checkbox={definition.singleSelect ? undefined : isSelected}
             >
-              <div
-                className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'}`}
-              >
-                {isSelected ? <Tick01Icon className="h-3 w-3" /> : null}
-              </div>
               {option.icon ? (
-                <span className="mr-1.5 shrink-0">{option.icon}</span>
+                <span aria-hidden="true" className="flex shrink-0">{option.icon}</span>
               ) : null}
               <span className={cn("min-w-0 flex-1 truncate", option.deactivated && 'text-muted-foreground', option.labelClassName)}>
                 {option.label}
@@ -177,39 +180,42 @@ function FilterOptions<K extends string>({ definition, selected, onToggle, heade
 
 function PMFilterValueSelect<K extends string>({
   definition,
-  selected,
-  onToggle,
+  selected, onToggle, onRemove,
 }: {
   definition: PMFilterDefinition<K>;
   selected: string[];
   onToggle: (value: string) => void;
+  onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selectedLabels = selected.map(
-    (value) =>
-      definition.options.find((option) => option.value === value)?.label ??
-      definition.missingLabel ?? value,
+  const items = selectedChoices(definition.options.map(option => ({ ...option, leading: option.icon })), selected, definition.missingLabel);
+  const multiple = !definition.singleSelect;
+  const trigger = (
+    <PopoverTrigger asChild>
+      <button type="button" aria-label={'Edit ' + definition.label + ' value'} aria-description={selectionDescription(items)}
+        title={items.length === 1 ? items[0].label : undefined}
+        className="inline-flex min-w-0 max-w-56 items-center gap-1.5 rounded border border-border bg-background px-1.5 py-0.5 text-xs hover:bg-accent">
+        <FilterSelection items={items} people={definition.people && items.every(item => !!item.leading)} />
+      </button>
+    </PopoverTrigger>
   );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-xs transition-colors hover:bg-accent"
-        >
-          {selectedLabels.length === 0
-            ? 'Choose value'
-            : selectedLabels.length === 1
-              ? selectedLabels[0]
-              : `${selectedLabels.length} selected`}
-        </button>
-      </PopoverTrigger>
+      {multiple ? <SelectionDetails items={items} open={open}>{trigger}</SelectionDetails> : trigger}
       <PopoverContent
-        className={cn(definition.searchableValues ? 'w-80' : 'w-52', 'p-0', definition.contentClassName)}
+        className={cn(definition.searchableValues ? 'w-80' : 'w-52', 'gap-0 p-0', definition.contentClassName)}
         align="start"
       >
-        <FilterOptions definition={definition} selected={selected} onToggle={onToggle} />
+        <FilterOptions key={String(open)} definition={definition} selected={selected} onToggle={value => {
+          onToggle(value);
+          if (!multiple) setOpen(false);
+        }} />
+        {multiple && (
+          <div className="shrink-0 border-t border-border/60 p-1">
+            <FilterSelectionFooter label={definition.label} count={items.length} onClear={onRemove} onDone={() => setOpen(false)} />
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -231,7 +237,7 @@ export function PMFilterPill<K extends string>({
   onModeChange?: (mode: PMFilterOptionMode) => void;
 }) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs">
+    <div className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs">
       <span className="font-medium text-muted-foreground">
         {definition.label}
       </span>
@@ -249,6 +255,7 @@ export function PMFilterPill<K extends string>({
         <PMFilterValueSelect
           definition={definition}
           selected={selected}
+          onRemove={onRemove}
           onToggle={onToggle}
         />
       ) : null}
@@ -271,6 +278,7 @@ export function PMFilterTrigger<K extends string>({
   activeCount,
   onOpenChange,
   loadingOptions,
+  onClearField,
   onAdd,
   onToggle,
 }: {
@@ -280,6 +288,7 @@ export function PMFilterTrigger<K extends string>({
   activeCount: number;
   onOpenChange?: (open: boolean) => void;
   loadingOptions?: boolean;
+  onClearField?: (key: K) => void;
   onAdd: (key: K) => void;
   onToggle: (key: K, value: string) => void;
 }) {
@@ -343,36 +352,45 @@ export function PMFilterTrigger<K extends string>({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className={cn(selectedDefinition ? (selectedDefinition.searchableValues ? 'w-80' : 'w-52') : 'w-48', 'p-0', selectedDefinition?.contentClassName)}
+        className={cn(selectedDefinition ? (selectedDefinition.searchableValues ? 'w-80' : 'w-52') : 'w-48', 'gap-0 p-0', selectedDefinition?.contentClassName)}
         align="start"
       >
         {selectedDefinition ? (
-          <FilterOptions
-            key={selectedDefinition.key}
-            definition={selectedDefinition}
-            selected={values[selectedDefinition.key] ?? []}
-            onToggle={value => {
-              onToggle(selectedDefinition.key, value);
-              if (selectedDefinition.singleSelect) handleOpenChange(false);
-            }}
-            header={
-              <div className="flex items-center gap-1 border-b border-border/70 px-1.5 py-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
-                  aria-label="Back to filter fields"
-                  onClick={() => setSelectedKey(null)}
-                >
-                  <ArrowLeft02Icon className="h-3.5 w-3.5" />
-                </Button>
-                <span className="truncate text-xs font-medium">
-                  {selectedDefinition.label}
-                </span>
+          <>
+            <FilterOptions
+              key={selectedDefinition.key}
+              definition={selectedDefinition}
+              selected={values[selectedDefinition.key] ?? []}
+              onToggle={value => {
+                onToggle(selectedDefinition.key, value);
+                if (selectedDefinition.singleSelect) handleOpenChange(false);
+              }}
+              header={
+                <div className="flex items-center gap-1 border-b border-border/70 px-1.5 py-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6"
+                    aria-label="Back to filter fields"
+                    onClick={() => setSelectedKey(null)}
+                  >
+                    <ArrowLeft02Icon className="h-3.5 w-3.5" />
+                  </Button>
+                  <span className="truncate text-xs font-medium">
+                    {selectedDefinition.label}
+                  </span>
+                </div>
+              }
+            />
+            {!selectedDefinition.singleSelect && (
+              <div className="shrink-0 border-t border-border/60 p-1">
+                <FilterSelectionFooter label={selectedDefinition.label} count={values[selectedDefinition.key]?.length ?? 0}
+                  onClear={onClearField && (() => onClearField(selectedDefinition.key))}
+                  onDone={() => handleOpenChange(false)} />
               </div>
-            }
-          />
+            )}
+          </>
         ) : (
           <QuietDropdownOptions key="fields" searchPlaceholder="Filter by...">
             {loadingOptions
@@ -385,6 +403,7 @@ export function PMFilterTrigger<K extends string>({
                     key={definition.key}
                     value={definition.key}
                     keywords={[definition.label]}
+                    indicator={!isConditionFilter(definition) ? <ArrowRight01Icon className="ml-auto size-3 text-quiet-muted" /> : undefined}
                     onSelect={() => {
                       onAdd(definition.key);
                       // Number and date filters are completed in their pill, not a value list.
@@ -437,7 +456,7 @@ export function PMFilterBar<K extends string>({
   if (visibleKeys.size === 0) return null;
 
   return (
-    <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-1.5 px-3 py-1.5">
+    <div data-filter-row className="ui-divider-bottom-fade flex flex-wrap items-center gap-1.5 px-3 py-1.5">
       {definitions
         .filter((definition) => visibleKeys.has(definition.key))
         .map((definition) => isConditionFilter(definition) ? (

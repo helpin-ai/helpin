@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { QuietScrollableTabsList, QuietTabCount } from '@/components/design-system/quiet-scrollable-tabs';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -1648,7 +1649,7 @@ export function FlowRow({
         event.preventDefault();
         openRow();
       }}
-      className="group relative grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_28px] items-center gap-x-3 gap-y-2 border-b border-border/60 px-[14px] py-[13px] outline-none transition-colors duration-100 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid-cols-[minmax(0,1fr)_96px_116px_120px_28px] md:gap-4"
+      className="group relative grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_28px] items-center gap-x-3 gap-y-2 border-b border-border/60 px-[14px] py-[13px] outline-none transition-colors duration-100 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @3xl/flows:grid-cols-[minmax(0,1fr)_96px_116px_120px_28px] @3xl/flows:gap-4"
       style={stateStyle.edge ? { boxShadow: `inset 2px 0 0 ${stateStyle.edge}` } : undefined}
     >
       <div className="min-w-0" data-testid="flow-row-title-area">
@@ -1677,7 +1678,7 @@ export function FlowRow({
             {agentName ? <span className="sr-only" data-testid="flow-row-action-agent-avatar">Agent avatar</span> : null}
           </span>
         </div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 pl-[15px] text-xs text-muted-foreground md:hidden">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 pl-[15px] text-xs text-muted-foreground @3xl/flows:hidden">
           <span>{totalRuns ?? 0} runs</span>
           <span>{currentRunLabel ?? (hasRunActivity ? lastRunLabel : 'Never run')}</span>
           <span>{desktopNextLabel}</span>
@@ -1687,9 +1688,9 @@ export function FlowRow({
         ) : null}
       </div>
 
-      <div className="hidden text-right text-sm tabular-nums text-foreground md:block">{totalRuns ?? 0}</div>
-      <div className="hidden text-xs text-muted-foreground md:block">{currentRunLabel ?? (hasRunActivity ? lastRunLabel : 'Never')}</div>
-      <div className={cn('hidden text-xs md:block', rule.enabled && nextRunLabel ? 'text-foreground' : 'text-muted-foreground')}>{desktopNextLabel}</div>
+      <div className="hidden text-right text-sm tabular-nums text-foreground @3xl/flows:block">{totalRuns ?? 0}</div>
+      <div className="hidden text-xs text-muted-foreground @3xl/flows:block">{currentRunLabel ?? (hasRunActivity ? lastRunLabel : 'Never')}</div>
+      <div className={cn('hidden text-xs @3xl/flows:block', rule.enabled && nextRunLabel ? 'text-foreground' : 'text-muted-foreground')}>{desktopNextLabel}</div>
 
       <div onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
         <DropdownMenu onOpenChange={(open) => {
@@ -3306,6 +3307,7 @@ export function AutomationFlowsPage({
       </Dialog>
       <AutomationShell
         title="Flows"
+        className="@container/flows"
         description="When something happens, do something. Flows keep agents working without anyone prompting them."
         actions={permissions.canAdminAutomations ? (
           <QuietPrimaryAction className="shrink-0 gap-1.5" onClick={openCreateComposer}>
@@ -3347,27 +3349,24 @@ export function AutomationFlowsPage({
             />
           )}
 
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)} className="gap-0">
-              <TabsList variant="quiet" aria-label="Flow status" className="max-w-full flex-wrap justify-start border-b-0">
-              {([
-                ['all', 'All'],
-                ['active', 'Active'],
-                ['paused', 'Paused'],
-                ['attention', 'Needs attention'],
-              ] as const).map(([value, label]) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                >
-                  {label}
-                  <span className="text-[12px] font-normal tabular-nums text-quiet-muted">{statusCounts[value]}</span>
-                </TabsTrigger>
-              ))}
-              </TabsList>
+          <div className="mb-5 flex flex-col gap-3 @2xl/flows:flex-row @2xl/flows:items-center @2xl/flows:justify-between">
+            <Tabs value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)} className="min-w-0 gap-0">
+              <QuietScrollableTabsList value={statusFilter} aria-label="Flow status">
+                {([
+                  ['all', 'All'],
+                  ['active', 'Active'],
+                  ['paused', 'Paused'],
+                  ['attention', 'Needs attention'],
+                ] as const).map(([value, label]) => (
+                  <TabsTrigger key={value} value={value}>
+                    {label}
+                    <QuietTabCount>{statusCounts[value]}</QuietTabCount>
+                  </TabsTrigger>
+                ))}
+              </QuietScrollableTabsList>
             </Tabs>
-            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:justify-end">
-              <QuietSearchInput toolbar placeholder="Search flows" value={flowQuery} onValueChange={setFlowQuery} />
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row @2xl/flows:max-w-1/2">
+              <QuietSearchInput toolbar containerClassName="sm:grow" placeholder="Search flows" value={flowQuery} onValueChange={setFlowQuery} />
               <Select value={scopeFilter} onValueChange={(value) => setScopeFilter(value as typeof scopeFilter)}>
                 <SelectTrigger aria-label="Flow scope" className={cn(quietUnderlineControlClassName, 'w-full justify-between sm:w-36')}><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="workspace">Workspace-wide</SelectItem><SelectItem value="team">My team</SelectItem><SelectItem value="mine">Created by me</SelectItem></SelectContent>
@@ -3375,7 +3374,7 @@ export function AutomationFlowsPage({
             </div>
           </div>
 
-          <div className="hidden grid-cols-[minmax(0,1fr)_96px_116px_120px_28px] gap-4 border-b border-border px-[14px] pb-[9px] text-xs font-medium uppercase tracking-wide text-muted-foreground md:grid">
+          <div className="hidden grid-cols-[minmax(0,1fr)_96px_116px_120px_28px] gap-4 border-b border-border px-[14px] pb-[9px] text-xs font-medium uppercase tracking-wide text-muted-foreground @3xl/flows:grid">
             <span>Flow</span><span className="text-right">Runs</span><span>Last run</span><span>Next run</span><span />
           </div>
           <div>

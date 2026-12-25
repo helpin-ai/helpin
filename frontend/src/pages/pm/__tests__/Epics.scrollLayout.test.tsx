@@ -154,14 +154,26 @@ describe('EpicsPage scroll layout', () => {
       await act(async () => ninthOwner.click())
       expect(container.textContent).toContain('Initiative 1')
       expect(container.textContent).toContain('Initiative 9')
-      expect(ownerButton().textContent).toContain('Owner: 2 selected')
-      expect(container.querySelector('[aria-label="Remove Owner filter"]')?.parentElement?.textContent).toContain('2 selected')
+      expect(ownerButton().textContent).toContain('2 people')
+      expect(ownerButton().getAttribute('aria-description')).toBe('2 selected. Member 1, Member 9')
+      expect(container.querySelector('[aria-label="Remove Owner filter"]')?.parentElement?.textContent).toContain('2 people')
       await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Clear Owner filter"]')!.click())
       expect(ownerButton().textContent).toContain('All owners')
       expect(container.querySelector('[aria-label="Remove Owner filter"]')).toBeNull()
       expect(container.textContent).toContain('Initiative 1')
       expect(container.textContent).toContain('Initiative 9')
       expect(JSON.parse(localStorage.getItem('pm_epics_view_ws-1_all')!).filters.owner).toBeUndefined()
+
+      const input = container.querySelector<HTMLInputElement>('[placeholder="Search epics"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'no such initiative')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      const recovery = container.querySelector<HTMLButtonElement>('[data-slot="filtered-empty"] button')!
+      expect(recovery.textContent).toBe('Clear search')
+      await act(async () => recovery.click())
+      expect(container.textContent).toContain('Initiative 9')
+      expect(input.value).toBe('')
     } finally {
       act(() => root.unmount())
       vi.unstubAllGlobals()

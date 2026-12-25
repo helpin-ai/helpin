@@ -1,4 +1,4 @@
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTableSettings } from '@/hooks/useTableSettings';
@@ -29,6 +29,7 @@ import {
   CheckmarkCircle02Icon,
   Delete01Icon,
   DragDropVerticalIcon,
+  Tick01Icon,
   HashtagIcon,
   Link01Icon,
   LinkSquare01Icon,
@@ -36,7 +37,6 @@ import {
   Mail01Icon,
   MoreHorizontalIcon,
   PlusSignIcon,
-  Search01Icon,
   Tag01Icon,
   TelephoneIcon,
   UserAdd01Icon,
@@ -45,7 +45,7 @@ import {
   UserIcon,
 } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { QuietFilterDropdown } from '@/components/design-system/quiet';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
@@ -101,8 +101,8 @@ type GroupByOption = 'none' | 'lifecycle_stage' | 'lead_status' | 'owner';
 
 const GROUP_BY_OPTIONS: { value: GroupByOption; label: string }[] = [
   { value: 'none', label: 'None' },
-  { value: 'lifecycle_stage', label: 'Lifecycle Stage' },
-  { value: 'lead_status', label: 'Lead Status' },
+  { value: 'lifecycle_stage', label: 'Lifecycle stage' },
+  { value: 'lead_status', label: 'Lead status' },
   { value: 'owner', label: 'Owner' },
 ];
 
@@ -132,6 +132,9 @@ const EDITABLE_CONTACT_COLUMNS = new Set(['lifecycleStageName', 'leadStatusName'
 
 const columnHelper = createColumnHelper<CRMContact>();
 
+const editableContactFields = ['lifecycle_stage', 'lead_status', 'owner_member_id'] as const;
+type ContactCellPatch = Partial<Pick<CRMContact, typeof editableContactFields[number]>>;
+
 interface ContactsTableProps {
   contacts: CRMContact[];
   workspaceId: string;
@@ -139,13 +142,12 @@ interface ContactsTableProps {
   ownerNameMap: Map<string, string>;
   toolbarContainer?: HTMLElement | null;
   isLoading: boolean;
-  hasActiveFilters?: boolean;
+  filteredEmptyState?: ReactNode;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
   onFetchNextPage?: () => void;
   onRowClick: (id: string) => void;
   onCreateClick?: () => void;
-  onClearFilters?: () => void;
   onContactUpdated?: () => void;
   onContactDeleted?: () => void;
 }
@@ -157,17 +159,17 @@ export function ContactsTable({
   ownerNameMap,
   toolbarContainer,
   isLoading,
-  hasActiveFilters,
+  filteredEmptyState,
   hasNextPage,
   isFetchingNextPage,
   onFetchNextPage,
   onRowClick,
   onCreateClick,
-  onClearFilters,
   onContactUpdated,
   onContactDeleted,
 }: ContactsTableProps) {
-  const [optimisticPatches, setOptimisticPatches] = useState<Record<string, Partial<CRMContact>>>({});
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
+  const [optimisticPatches, setOptimisticPatches] = useState<Record<string, ContactCellPatch>>({});
   const [optimisticRemovals, setOptimisticRemovals] = useState<Record<string, true>>({});
   const [groupBy, setGroupBy] = useState<GroupByOption>('none');
   const [expanded, setExpanded] = useState<ExpandedState>(true);
@@ -206,7 +208,7 @@ export function ContactsTable({
   const columnOrderVersion = useMemo(() => JSON.stringify(columnOrder), [columnOrder]);
   const columnVisibilityVersion = useMemo(() => JSON.stringify([groupBy, columnVisibility]), [groupBy, columnVisibility]);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   // Escape clears selection
   useEffect(() => {
@@ -266,14 +268,14 @@ export function ContactsTable({
   );
 
   const updateContactField = useCallback(
-    async (contactId: string, patch: Partial<CRMContact>) => {
+    async (contactId: string, patch: ContactCellPatch) => {
       const previousPatch = optimisticPatches[contactId];
       setOptimisticPatches((current) => {
         return { ...current, [contactId]: { ...current[contactId], ...patch } };
       });
 
-      const { display_id: _did, workspace_id: _wid, custom_properties: _cp, created_at: _ca, updated_at: _ua, id: _id, ...apiSafe } = patch as Record<string, unknown>;
-      const { error } = await crmContactService.update(workspaceId, contactId, apiSafe);
+      const editable = Object.fromEntries(editableContactFields.filter(field => field in patch).map(field => [field, patch[field]]));
+      const { error } = await crmContactService.update(workspaceId, contactId, editable);
       setOptimisticPatches((current) => {
         const next = { ...current };
         if (error && previousPatch) {
@@ -568,6 +570,7 @@ export function ContactsTable({
   const hasGrouping = grouping.length > 0;
   const hasSorting = sorting.length > 0;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: deferredContacts,
     columns: tableColumns,
@@ -625,6 +628,7 @@ export function ContactsTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
@@ -728,25 +732,15 @@ export function ContactsTable({
         type="button"
         size="sm"
         variant={isReorderMode ? 'default' : 'outline'}
-        className="h-7 text-xs"
+        className="h-7 text-xs max-sm:size-8 max-sm:px-0"
+        title={isReorderMode ? 'Finish reordering columns' : 'Reorder columns'}
         onClick={() => setIsReorderMode((current) => !current)}
       >
-        <DragDropVerticalIcon className="mr-1 h-3.5 w-3.5" />
-        {isReorderMode ? 'Done' : 'Reorder'}
+        {isReorderMode ? <Tick01Icon className="size-3.5 sm:mr-1" /> : <DragDropVerticalIcon className="size-3.5 sm:mr-1" />}
+        <span className="max-sm:sr-only">{isReorderMode ? 'Done' : 'Reorder'}</span>
       </Button>
-      <Select value={groupBy} onValueChange={(value) => startTransition(() => setGroupBy(value as GroupByOption))}>
-        <SelectTrigger className="h-7 w-auto min-w-[150px] max-w-[190px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:ring-0 focus-visible:border-transparent">
-          <span className="shrink-0 text-muted-foreground">Group by:</span>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {GROUP_BY_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <QuietFilterDropdown label="Group by" showLabel="inline" value={groupBy} options={GROUP_BY_OPTIONS}
+        popoverClassName="w-48" onChange={value => startTransition(() => setGroupBy(value as GroupByOption))} />
       <ColumnVisibilityPopover
         table={table}
         visibilityState={columnVisibility}
@@ -760,26 +754,8 @@ export function ContactsTable({
     return <>{toolbarPortal}<ContactsTableSkeleton /></>;
   }
 
-  if (deferredContacts.length === 0 && hasActiveFilters) {
-    return (
-      <>
-        {toolbarPortal}
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <Search01Icon className="h-8 w-8 text-muted-foreground/50" />
-          </div>
-          <h3 className="mt-4 text-base font-medium">No results found</h3>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Try adjusting your search or filters
-          </p>
-          {onClearFilters && (
-            <Button variant="outline" size="sm" className="mt-4" onClick={onClearFilters}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      </>
-    );
+  if (deferredContacts.length === 0 && filteredEmptyState) {
+    return <>{toolbarPortal}{filteredEmptyState}</>;
   }
 
   if (deferredContacts.length === 0) {
@@ -877,7 +853,7 @@ export function ContactsTable({
                   key={row.id}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={virtualRowStyle(virtualRow.start)}
+                  style={virtualRowStyle(virtualRow.start - scrollMargin)}
                 >
                   {isGrouped ? (
                     renderGroupHeader(row)
@@ -1104,7 +1080,7 @@ const InlineLifecycleCell = memo(function InlineLifecycleCell({
   onUpdate,
 }: {
   contact: CRMContact;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
 
@@ -1158,7 +1134,7 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
   onUpdate,
 }: {
   contact: CRMContact;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
 
@@ -1212,7 +1188,7 @@ const InlineOwnerCell = memo(function InlineOwnerCell({
   contact: CRMContact;
   assignableMembers: AssignableMember[];
   ownerNameMap: Map<string, string>;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const ownerName = contact.owner_member_id ? ownerNameMap.get(contact.owner_member_id) ?? 'Unknown' : null;
 

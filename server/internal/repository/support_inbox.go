@@ -2204,7 +2204,7 @@ func (r *SupportConversationRepository) listCoverageAnalysisCandidatesPage(ctx c
 		failures := r.db.Model(&model.CoverageAnalysisAttempt{}).Select("1").
 			Where("workspace_id = support_conversations.workspace_id AND source_kind = ? AND source_id = CAST(support_conversations.id AS TEXT)", "conversation").
 			Where("status IN ?", []string{model.CoverageAttemptRetryable, model.CoverageAttemptDeadLetter, model.CoverageAttemptPausedConfiguration}).
-			Where(currentCoverageAttemptSQL)
+			Where(currentCoverageAttemptSQL(r.db))
 		windowQuery = windowQuery.Or("EXISTS (?)", failures)
 	}
 	query = query.Where(windowQuery)

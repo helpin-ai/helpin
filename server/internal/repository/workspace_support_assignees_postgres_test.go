@@ -68,7 +68,7 @@ func TestSupportAssignableMembersPostgres(t *testing.T) {
 	}
 	workspace, otherWorkspace := uuid.NewString(), uuid.NewString()
 	mailbox, team, secondTeam := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	exec(`INSERT INTO support_mailboxes VALUES (?, ?)`, mailbox, team)
+	exec(`INSERT INTO support_mailboxes (id, linked_team_id) VALUES (?, ?)`, mailbox, team)
 	memberIDs := make(map[string]string)
 	for _, row := range []struct{ key, name, role, status, workspace string }{
 		{"admin", "Alpha", "admin", "active", workspace},

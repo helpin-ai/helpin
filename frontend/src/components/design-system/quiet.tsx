@@ -5,9 +5,13 @@ import { Badge } from '@/components/ui/badge';
 import { DialogContent } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { RecordHeader } from './record-header';
+import { TableToolbarSlot } from './table-toolbar';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ArrowLeft02Icon, ArrowRight01Icon, Cancel01Icon, Search01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
+
+export { QuietRecordMenu } from './record-header';
 
 export const workspaceSidebarSafeInsetClassName =
   'group-data-[sidebar-toggle-visible=true]/workspace-main:pl-14';
@@ -53,26 +57,55 @@ export function QuietPageHeader({
   navigation,
   description,
   actions,
+  tableToolbar,
+  filters,
   variant = 'content',
   className,
 }: {
   title: ReactNode;
   context?: ReactNode;
   navigation?: ReactNode;
+  tableToolbar?: boolean;
+  filters?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   variant?: 'content' | 'shell';
   className?: string;
 }) {
+  if (filters) {
+    return (
+      <header className={cn('grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 pt-3 pb-1 @min-[40rem]:grid-cols-[minmax(10rem,1fr)_minmax(0,auto)_auto] sm:px-6 lg:px-8', className)}>
+        <div className={cn('col-start-1 row-start-1 -ml-4 min-w-0 pl-4 sm:-ml-6 sm:pl-6 lg:-ml-8 lg:pl-8', workspaceSidebarSafeInsetClassName)}>
+          <QuietPageTitle context={context}>{title}</QuietPageTitle>
+        </div>
+        <div className="col-span-full row-start-2 -ml-2 flex min-w-0 items-center gap-1 [&>div:first-child]:shrink-0 [&_button]:max-w-full @min-[40rem]:col-start-2 @min-[40rem]:col-end-3 @min-[40rem]:row-start-1 @min-[40rem]:ml-0 @min-[40rem]:justify-end">{filters}</div>
+        <div className="col-start-2 row-start-1 @min-[40rem]:col-start-3">{actions}</div>
+      </header>
+    );
+  }
+  const fullDescription = tableToolbar && !!description;
   return (
     <header className={cn(workspaceSidebarSafeInsetClassName, variant === 'shell' ? 'border-b border-quiet-divider-strong px-4 py-4 sm:px-6 lg:px-8' : '', className)}>
       {navigation ? <div className="mb-2 min-w-0">{navigation}</div> : null}
-      <div className={cn('flex justify-between gap-3 sm:gap-6', variant === 'shell' ? 'items-center' : 'items-start')}>
-        <div className="min-w-0">
+      <div className={cn(
+        'flex justify-between gap-3 sm:gap-6', variant === 'shell' ? 'items-center' : 'items-start',
+        tableToolbar && 'max-sm:gap-1',
+        fullDescription && 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-0',
+      )}>
+        <div className={cn('min-w-0', fullDescription && 'max-sm:contents')}>
           <QuietPageTitle context={context}>{title}</QuietPageTitle>
-          {description ? <p className="mt-1.5 max-w-[760px] text-sm leading-[1.6] text-quiet-text-tertiary [text-wrap:pretty]">{description}</p> : null}
+          {description ? (
+            <p className={cn('mt-1.5 max-w-[760px] text-sm leading-[1.6] text-quiet-text-tertiary [text-wrap:pretty]', fullDescription && 'max-sm:col-span-2 max-sm:row-start-2')}>
+              {description}
+            </p>
+          ) : null}
         </div>
-        {actions ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">{actions}</div> : null}
+        {actions || tableToolbar ? (
+          <div className={cn('flex shrink-0 flex-wrap items-center justify-end gap-3', tableToolbar && 'max-sm:gap-1')}>
+            {tableToolbar && <TableToolbarSlot />}
+            {actions}
+          </div>
+        ) : null}
       </div>
     </header>
   );
@@ -174,6 +207,8 @@ export function QuietDetailHeader({
   actions,
   allowTitleWrap = false,
   alignActionsWithBreadcrumbs = false,
+  recordTitle,
+  onDetails,
   className,
 }: {
   breadcrumbs?: ReactNode;
@@ -185,8 +220,22 @@ export function QuietDetailHeader({
   actions?: ReactNode;
   allowTitleWrap?: boolean;
   alignActionsWithBreadcrumbs?: boolean;
+  /** Opt in to the responsive record layout with the current editable name. */
+  recordTitle?: string;
+  onDetails?: () => void;
   className?: string;
 }) {
+  if (recordTitle !== undefined) {
+    return (
+      <RecordHeader
+        className={className}
+        name={recordTitle}
+        onDetails={onDetails}
+        breadcrumbs={<div className={cn('-ml-4 pl-4 sm:-ml-6 sm:pl-6 lg:-ml-8 lg:pl-8', workspaceSidebarSafeInsetClassName)}>{breadcrumbs}</div>}
+        avatar={avatar} title={title} meta={meta} status={status} state={state} actions={actions}
+      />
+    );
+  }
   const avatarSlot = avatar ? (
     <div className="h-8 w-8 shrink-0 sm:h-9 sm:w-9 [&>*]:h-full [&>*]:w-full">{avatar}</div>
   ) : null;
@@ -418,6 +467,7 @@ export function QuietDetailAction({
   label,
   tone = 'secondary',
   iconOnly = false,
+  showLabel = false,
   href,
   target,
   rel,
@@ -428,11 +478,17 @@ export function QuietDetailAction({
   label: string;
   tone?: QuietDetailActionTone;
   iconOnly?: boolean;
+  showLabel?: boolean;
   href?: string;
   target?: string;
   rel?: string;
 }) {
-  const actionClassName = cn(
+  const variant = tone === 'primary' ? 'default' : showLabel ? 'outline' : 'ghost';
+  const actionClassName = showLabel ? cn(
+    'max-w-full gap-1.5 px-3 max-[356px]:px-2 [&>span]:truncate',
+    tone === 'primary' && 'bg-quiet-action text-quiet-action-ink hover:bg-quiet-action-hover',
+    className,
+  ) : cn(
     'size-8 rounded-full border-0 p-0 focus-visible:border-quiet-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quiet-text-primary/20',
     tone === 'primary'
       ? cn('bg-quiet-action text-quiet-action-ink hover:bg-quiet-action-hover', !iconOnly && 'sm:w-auto sm:rounded-4xl sm:px-3')
@@ -446,14 +502,14 @@ export function QuietDetailAction({
   const content = (
     <>
       {icon}
-      <span className={iconOnly ? 'sr-only' : 'max-sm:sr-only'}>{label}</span>
+      <span className={iconOnly ? 'sr-only' : showLabel ? undefined : 'max-sm:sr-only'}>{label}</span>
     </>
   );
   const action = href ? (
     <Button
       asChild
       size="sm"
-      variant={tone === 'primary' ? 'default' : 'ghost'}
+      variant={variant}
       className={actionClassName}
       aria-label={label}
       {...props}
@@ -464,7 +520,7 @@ export function QuietDetailAction({
     <Button
       type="button"
       size="sm"
-      variant={tone === 'primary' ? 'default' : 'ghost'}
+      variant={variant}
       className={actionClassName}
       aria-label={label}
       {...props}
@@ -637,12 +693,18 @@ export function QuietTitleTextarea({
   );
 }
 
-export function QuietMetaLine({ items, className }: { items: ReactNode[]; className?: string }) {
-  const visible = items.filter((item) => item !== null && item !== undefined && item !== false);
+export function QuietMetaLine({ items, className, secondary = [] }: {
+  items: ReactNode[];
+  className?: string;
+  secondary?: ReactNode[];
+}) {
+  const visible = [...items, ...secondary]
+    .map((item, index) => ({ item, optional: index >= items.length }))
+    .filter(({ item }) => item != null && item !== false);
   return (
-    <span className={cn('inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-quiet-muted', className)}>
-      {visible.map((item, index) => (
-        <span key={index} className="inline-flex min-w-0 items-center gap-2">
+    <span className={cn('quiet-meta-line inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-quiet-muted', className)}>
+      {visible.map(({ item, optional }, index) => (
+        <span key={index} className={cn('inline-flex min-w-0 items-center gap-2', optional && index > 0 && 'record-secondary')}>
           {index > 0 ? <span aria-hidden="true" className="h-[10px] w-px shrink-0 bg-quiet-meta-separator" /> : null}
           <span className="min-w-0">{item}</span>
         </span>
@@ -774,6 +836,23 @@ export function QuietListRow({
       </span>
       {trailing ? <span className="self-center text-quiet-text-tertiary">{trailing}</span> : null}
     </Comp>
+  );
+}
+
+/** Full-list searches use the space below the controls. Inline empty states stay left aligned. */
+export function QuietFilteredEmptyState({ title, description, onClear, clearLabel = 'Clear filters' }: {
+  title: string;
+  description: string;
+  onClear: () => void;
+  clearLabel?: string;
+}) {
+  return (
+    <div data-slot="filtered-empty" className="h-full min-h-0 flex-1 overflow-auto [container-type:size]">
+      {/* Lift the content by 7% of the results height, up to 56px. Keep short panes centered. */}
+      <QuietEmptyState className="flex min-h-full flex-col items-center justify-center border-0 pb-[calc(2rem+clamp(0px,min(14cqh,50cqh-140px),112px))] text-center"
+        title={title} description={description}
+        action={<Button type="button" variant="outline" size="sm" onClick={onClear}>{clearLabel}</Button>} />
+    </div>
   );
 }
 

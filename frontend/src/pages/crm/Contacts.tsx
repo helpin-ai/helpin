@@ -1,3 +1,4 @@
+import { TablePage } from '@/components/design-system/table-toolbar';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,8 +16,9 @@ import { ContactLimitNotice, isContactLimitError } from '@edition';
 import { queryKeys } from '@/lib/queryKeys';
 import { crmContactService } from '@/lib/services/crmService';
 import { ContactsTable } from '@/components/crm/ContactsTable';
-import { ContactsActiveFilterBar, ContactsFilterBar } from '@/components/crm/ContactsFilterBar';
-import { CRMDataEmptyState } from '@/components/crm/CRMDataEmptyState';
+import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
+import { ContactsFilterBar } from '@/components/crm/ContactsFilterBar';
+import { CRMDataEmptyState, CRMListError } from '@/components/crm/CRMDataEmptyState';
 import { useTitle } from '@/hooks/useTitle';
 import { toast } from 'sonner';
 
@@ -59,7 +61,7 @@ export function ContactsPage() {
   const deferredContacts = useDeferredValue(contacts);
   const totalCount = data?.pages[0]?.total ?? 0;
 
-  const { members: assignableMembers } = useAssignableWorkspaceMembers(wsId);
+  const { members: assignableMembers, loading: loadingOwners } = useAssignableWorkspaceMembers(wsId);
   const ownerNameMap = useMemo(
     () => buildAssignableMemberNameMap(assignableMembers),
     [assignableMembers],
@@ -90,31 +92,32 @@ export function ContactsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <TablePage className="flex h-full flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Contacts"
         context={!isLoading ? totalCount : undefined}
         actions={(
           <QuietPrimaryAction
-            className="gap-1.5"
+            className="gap-1.5 max-[410px]:size-9 max-[410px]:p-0"
+            title="Add contact"
             onClick={() => openGlobalCreate('crm_contact')}
           >
             <PlusSignIcon className="h-4 w-4" />
-            Add contact
+            <span className="max-[410px]:sr-only">Add contact</span>
           </QuietPrimaryAction>
         )}
       />
 
-      <header className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
-        <QuietSearchInput
-          toolbar
+      <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} loadingOwners={loadingOwners} searchInput={(
+        <QuietSearchInput toolbar
           placeholder="Search contacts"
           value={searchParams.search ?? ''}
           onValueChange={value => setParam('search', value)}
         />
-        <ContactsFilterBar workspaceId={wsId} assignableMembers={assignableMembers} />
-        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+      )}>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 max-sm:min-w-0 max-sm:flex-1 max-sm:flex-nowrap">
           {showSeedButton && (
             <Button
               size="sm"
@@ -133,14 +136,14 @@ export function ContactsPage() {
           )}
           <span ref={setTableToolbarContainer} className="contents" />
         </div>
-      </header>
-
-      <ContactsActiveFilterBar workspaceId={wsId} assignableMembers={assignableMembers} />
+      </ContactsFilterBar>
 
       {/* Content */}
       <div className="min-h-0 flex-1 overflow-hidden p-3">
         {isContactLimitError(error) ? (
           <ContactLimitNotice workspaceSlug={wsSlug} />
+        ) : error && !data ? (
+          <CRMListError entity="contacts" retry={() => void refetch()} />
         ) : showContactsEmptyState ? (
           <CRMDataEmptyState
             kind="contacts"
@@ -154,13 +157,15 @@ export function ContactsPage() {
             ownerNameMap={ownerNameMap}
             toolbarContainer={tableToolbarContainer}
             isLoading={isLoading}
-            hasActiveFilters={hasActiveFilters}
+            filteredEmptyState={hasActiveFilters && (
+              <QueryFilterEmptyState entity="contacts" search={searchParams.search} onClear={clearFilters}
+                hasFilters={!!(searchParams.filters || searchParams.stage || searchParams.status || searchParams.owner)} />
+            )}
             hasNextPage={!!hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             onFetchNextPage={fetchNextPage}
             onRowClick={(id) => navigate({ to: '/w/$slug/crm/contacts/$contactId', params: { slug: wsSlug, contactId: id } })}
             onCreateClick={() => openGlobalCreate('crm_contact')}
-            onClearFilters={clearFilters}
             onContactUpdated={() => refetch()}
             onContactDeleted={() => refetch()}
           />
@@ -176,6 +181,6 @@ export function ContactsPage() {
         variant="default"
         onConfirm={handleSeedContacts}
       />
-    </div>
+    </TablePage>
   );
 }

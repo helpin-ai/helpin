@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { TableToolbar } from '@/components/design-system/table-toolbar';
 import { QuietFilterDropdown, QuietSearchInput } from '@/components/design-system/quiet';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -74,6 +75,7 @@ export function EpicFilterBar({
   const definitions = categories.map((category) => ({
     key: category.key,
     label: category.label,
+    people: category.key === 'owner',
     options: category.options.map((option) => ({
       value: option.value,
       label: option.label,
@@ -85,13 +87,14 @@ export function EpicFilterBar({
   const showToolbarClear = visibleKeys.size === 0 && (showArchived || search.trim().length > 0);
 
   return (
-    <div className="flex flex-col">
+    <TableToolbar count={visibleKeys.size + Number(showArchived)}>
       <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-4 pb-2 pt-2 md:px-6">
         <QuietSearchInput toolbar placeholder="Search epics" value={search} onValueChange={onSearchChange} />
 
         {categories.map((category) => (
           <QuietFilterDropdown
             multiple
+            people={category.key === 'owner'}
             key={category.key}
             label={category.label}
             emptyLabel={category.emptyLabel}
@@ -146,6 +149,6 @@ export function EpicFilterBar({
         onRemove={(key) => onCategoryChange(key, [])}
         onClearAll={onClearAll}
       />
-    </div>
+    </TableToolbar>
   );
 }

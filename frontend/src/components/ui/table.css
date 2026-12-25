@@ -19,6 +19,41 @@
   background: var(--table-surface);
 }
 
+/* A mobile page can reserve space in the sheet for its controls. The scroll
+   container stays the same size while the controls and sticky rows translate. */
+[data-table-shortcut]:not([data-tracking]) { display: none; }
+[data-table-toolbar][data-tracking] {
+  position: relative;
+  z-index: 20;
+  pointer-events: none;
+  overflow: clip;
+  padding-bottom: var(--toolbar-gutter, 0px);
+  margin-bottom: calc(-1 * (var(--toolbar-height) + var(--toolbar-gutter, 0px)));
+}
+[data-table-toolbar][data-tracking] > div {
+  pointer-events: auto;
+  max-height: 55dvh;
+  overflow-y: auto;
+  background: var(--background);
+  box-shadow: 0 var(--toolbar-gutter, 0px) var(--background);
+  will-change: transform;
+}
+[data-table-toolbar="padded"][data-tracking] {
+  --toolbar-gutter: 0.75rem;
+}
+[data-table-surface][data-quick-return] {
+  overflow-anchor: none;
+  scroll-padding-top: calc(var(--table-header-height, 38px) + var(--toolbar-height));
+}
+[data-quick-return] .shared-table-header {
+  margin-bottom: var(--toolbar-height);
+  transform: translate3d(0, var(--toolbar-visible), 0);
+  will-change: transform;
+}
+[data-quick-return] [data-pinned-group] {
+  transform: translate3d(0, calc(var(--toolbar-visible) - var(--toolbar-height)), 0);
+}
+
 .dark [data-table-surface] { --table-shadow: rgb(0 0 0 / 28%); }
 
 [data-table-surface]:focus-visible {
