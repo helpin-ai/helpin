@@ -119,7 +119,7 @@ func TestEmailFallbackRetriesPlainSenderWhenTaggedSenderRejected(t *testing.T) {
 	env := setupEmailFallbackInboundTestEnv(t, settings)
 	conv := &model.SupportConversation{
 		ID: "33333333-3333-3333-3333-333333333333", WorkspaceID: "11111111-1111-1111-1111-111111111111",
-		Status: "open", CustomerEmail: strPtr("customer@example.com"),
+		Status: "open", CustomerEmail: strPtr("customer@recipient.test"),
 	}
 	if err := env.convRepo.Create(ctx, conv); err != nil {
 		t.Fatal(err)

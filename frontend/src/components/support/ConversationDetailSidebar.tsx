@@ -1,4 +1,5 @@
 import { EmailWarning } from './emailDeliveryHistory';
+import { VerificationIndicator } from './SupportEmailVerification';
 import { useEmailDelivery, lookupAddress, type DeliveryView } from './emailDeliveryState';
 import { memo, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type SVGProps } from 'react';
 import { ConversationPriorityPicker } from './ConversationPriorityPicker';
@@ -563,7 +564,10 @@ export function ConversationDetailSidebar({
                 >
                   {displayName}
                 </button>
-                {!conversation.customer_name && <EmailWarning state={primaryDelivery}/>}</span>
+                {!conversation.customer_name && <EmailWarning state={primaryDelivery}/>}
+                {!conversation.customer_name && conversation.customer_email && conversation.channel === 'widget' && (
+                  <VerificationIndicator key={conversation.id} conversation={conversation} />
+                )}</span>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -586,7 +590,11 @@ export function ConversationDetailSidebar({
             {conversation.customer_email && conversation.customer_name && (
               <div className={customerEmailDisplayRowClassName}>
                 <Mail01Icon className="col-start-1 h-3 w-3 justify-self-center" />
-                <span className="col-start-2 inline-flex min-w-0 items-center gap-1"><span className="truncate">{conversation.customer_email}</span><EmailWarning state={primaryDelivery}/></span>
+                <span className="col-start-2 inline-flex min-w-0 items-center gap-1">
+                  <span className="truncate">{conversation.customer_email}</span>
+                  <EmailWarning state={primaryDelivery}/>
+                  {conversation.channel === 'widget' && <VerificationIndicator key={conversation.id} conversation={conversation} />}
+                </span>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button

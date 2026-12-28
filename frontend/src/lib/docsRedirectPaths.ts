@@ -18,3 +18,10 @@ export function normalizeRedirectSourcePathForDisplay(path: string) {
   if (segments.length === 0) return '/'
   return `/${segments.join('/')}`
 }
+
+/** Links and copy actions must resolve the same public path, including any base prefix. */
+export function redirectPageURL(base: string, path: string) {
+  const local = base && path.startsWith(base + '/') ? path.slice(base.length) : path
+  if (!/^https:\/\/[^/]/i.test(base) || !/^\/[^/\\]/.test(local) || /[\\?#\s]/.test(local) || /\/\.{1,2}(\/|$)/.test(local)) return null
+  return base + local
+}

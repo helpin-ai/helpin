@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { QuietDropdown } from '@/components/design-system/quiet-dropdown';
@@ -518,7 +519,7 @@ function GlobalCreateEpic({ workspaceId, onClose }: { workspaceId: string; onClo
                     </div>
                     <div className="space-y-1 px-6 py-3">
                       {epicExternalLinks.map((link, idx) => (
-                        <div key={idx} className="group flex items-center gap-2">
+                        <div key={idx} data-removable-row="" className="flex items-center gap-2">
                           <ExternalLinkIcon className="h-3 w-3 text-muted-foreground/40 shrink-0" />
                           <input
                             type="url"
@@ -532,13 +533,11 @@ function GlobalCreateEpic({ workspaceId, onClose }: { workspaceId: string; onClo
                             placeholder="https://..."
                             className="flex-1 bg-transparent text-sm py-1 outline-none placeholder:text-muted-foreground/50"
                           />
-                          <button
-                            type="button"
-                            className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer"
-                            onClick={() => setEpicExternalLinks(epicExternalLinks.filter((_, i) => i !== idx))}
-                          >
-                            <Delete01Icon className="h-3 w-3" />
-                          </button>
+                          <RowRemoveAction
+                            label={`Remove link ${idx + 1}`}
+                            question={link.url.trim() ? `Remove link ${idx + 1}?` : null}
+                            onRemove={() => setEpicExternalLinks(epicExternalLinks.filter((_, i) => i !== idx))}
+                          />
                         </div>
                       ))}
                       <button

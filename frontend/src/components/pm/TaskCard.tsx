@@ -1,13 +1,12 @@
-import { TeamLabel } from '@/components/workspace/TeamLabel';
 import type React from 'react';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
-import {
-  Alert01Icon,
-} from '@/lib/icons';
-import { Calendar03Icon, UserAdd01Icon } from '@/lib/pmIcons';
+import { BoardCard, BoardCardDate, BoardCardFooter, BoardCardHeading } from '@/components/design-system/board-card';
+import { TeamLabel } from '@/components/workspace/TeamLabel';
+import { Alert01Icon } from '@/lib/icons';
+import { UserAdd01Icon } from '@/lib/pmIcons';
 import { AgentAvatar, resolveAgentPersonaKey } from '@/components/agents/AgentAvatar';
-import { differenceInDays, format, formatDistanceToNow, isBefore, parseISO, startOfDay } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PMDropdownContent } from './PMDropdownContent';
 import { QuietDropdownRoot, QuietDropdownTrigger, QuietDropdownOptions, QuietDropdownEmpty, QuietDropdownGroup, QuietDropdownItem } from "@/components/design-system/quiet-dropdown";
@@ -19,7 +18,7 @@ import { OwnerAvatarStack } from '@/components/pm/OwnerAvatarStack';
 import { RecurringTemplateBadge } from '@/components/pm/RecurringTemplateBadge';
 import { UserAvatar } from './UserAvatar';
 import { getSortableTaskCardStyle, animateCardLayoutChanges, shouldIgnoreTaskCardDrag } from './TaskCard.sortable';
-import type { Agent, Priority, Severity, Task } from '@/lib/pmTypes';
+import type { Agent, Priority, Severity, StateType, Task } from '@/lib/pmTypes';
 import type { AssignableMember } from '@/lib/types';
 import { EstimatePicker, formatEstimateDisplay } from '@/components/pm/EstimatePicker';
 import { LabelBadge } from '@/components/pm/LabelPicker';
@@ -34,9 +33,12 @@ import { useQuietDropdownFocusReturn } from '@/components/design-system/use-quie
 
 // ── Shared constants ────────────────────────────────────────────────
 
-const pillBase = 'flex h-5 items-center gap-1 rounded-sm border-[0.5px] px-2 text-[11px] font-medium';
-
-
+const cardField = 'inline-flex h-[22px] min-w-0 max-w-full items-center gap-[5px] rounded-[5px] text-xs font-medium leading-4 whitespace-nowrap text-quiet-text-secondary pointer-coarse:min-h-[26px]';
+const estimateField = cn(
+  cardField,
+  'border border-quiet-divider-strong bg-[color-mix(in_srgb,var(--quiet-hover)_75%,var(--quiet-surface))] px-1 tabular-nums dark:bg-quiet-row-hover',
+);
+const EMPTY_OWNER_IDS: string[] = [];
 const ALL_PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 const ALL_SEVERITIES: Severity[] = ['critical', 'major', 'minor', 'none'];
 
@@ -167,8 +169,9 @@ function TaskCardAgentBadge({
  * while a card is dragged, so this shell stays small and the memoized TaskCardContent skips those renders.
  */
 function TaskCardComponent(props: TaskCardProps) {
-  const { task, isOverlay = false, showStateBadge = false, dragId, onOpen: onOpenProp } = props;
+  const { task, isOverlay = false, dragId, onOpen: onOpenProp } = props;
   const callbacksRef = useContext(BoardCallbacksContext);
+  const showTaskKey = useBoardDisplayStore((s) => s.properties.task_id);
   const [hovered, setHovered] = useState(false);
   const hoverTimer = useRef<number | undefined>(undefined);
   // Arm hover tooltips only after the pointer rests on the card, so cards passing under a still pointer
@@ -227,9 +230,11 @@ function TaskCardComponent(props: TaskCardProps) {
   const openTask = () => (callbacksRef?.current.onOpen ?? onOpenProp)?.(task);
 
   return (
-    <article
+    <BoardCard
+      dragActive={isOverlay || isDragging}
       ref={setCardNodeRef}
       style={style}
+      aria-label={showTaskKey && task.task_key ? `${task.task_key} ${task.name}` : task.name}
       data-pm-task-card="true"
       data-pm-task-card-id={task.id}
       {...(!isOverlay ? attributes : {})}
@@ -251,16 +256,14 @@ function TaskCardComponent(props: TaskCardProps) {
       }}
       className={cn(
         // isolate: without it, each column scroll step caused 85-330 ms paint long tasks in Chrome on large boards.
-        'group/card relative isolate shrink-0 rounded-lg border border-border/60 bg-card shadow-sm transition-all overflow-hidden',
+        'group/card relative isolate shrink-0 overflow-hidden',
         !isOverlay && 'cursor-grab touch-none select-none active:cursor-grabbing',
-        'hover:border-border hover:shadow-md',
         isDragging && 'opacity-50',
         isOverlay && 'opacity-80 ring-1 ring-primary/30 shadow-2xl',
-        showStateBadge && task.state_color && 'flex flex-row',
       )}
     >
       <TaskCardContent {...props} hovered={hovered} />
-    </article>
+    </BoardCard>
   );
 }
 
@@ -300,9 +303,6 @@ function TaskCardContentComponent({
   const agentById = boardData?.agentById;
   const linkedEpic = task.epic_id ? boardData?.epicById.get(task.epic_id) : undefined;
   const latestRunAgent = agentById && task.latest_run_agent_id ? agentById.get(task.latest_run_agent_id) ?? null : null;
-  const onOpen = callbacksRef?.current.onOpen ?? onOpenProp;
-  const onOpenAgentRun = callbacksRef?.current.onOpenAgentRun ?? onOpenAgentRunProp ?? onOpen;
-  const onTaskPatched = callbacksRef?.current.onTaskPatched;
 
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [severityOpen, setSeverityOpen] = useState(false);
@@ -325,23 +325,10 @@ function TaskCardContentComponent({
     assignee: displayProps.assignee,
   }), [fieldVis, displayProps]);
 
-  const due = useMemo(() => {
-    if (!task.deadline) return null;
-    const date = parseISO(task.deadline);
-    const today = startOfDay(new Date());
-    const overdue = isBefore(date, today) && !task.completed;
-    const daysAway = differenceInDays(date, today);
-    const approaching = !task.completed && !overdue && daysAway <= 3;
-    return {
-      label: format(date, 'MMM d'),
-      overdue,
-      approaching,
-    };
-  }, [task.deadline, task.completed]);
-
   const severityCfg = task.severity !== 'none' && task.severity in SEVERITY_CONFIG
     ? SEVERITY_CONFIG[task.severity]
     : null;
+  const severityField = cn(cardField, 'mr-1', task.severity === 'critical' && 'text-quiet-accent');
   const blockedLabel = useMemo(() => {
     if (!task.blocked) return null;
     if (task.blocked_by_count && task.blocked_by_count > 0) {
@@ -358,7 +345,7 @@ function TaskCardContentComponent({
 
   const priorityCfg = PRIORITY_CONFIG[task.priority];
   const taskTypeCfg = TASK_TYPE_CONFIG[task.task_type];
-  const ownerMemberIds = task.owner_member_ids ?? [];
+  const ownerMemberIds = task.owner_member_ids ?? EMPTY_OWNER_IDS;
   const currentOwnerName = useMemo(() => {
     if (ownerMemberIds.length === 0) return null;
     return ownerMemberIds
@@ -399,9 +386,10 @@ function TaskCardContentComponent({
     (e: React.MouseEvent | React.KeyboardEvent) => {
       e.stopPropagation();
       e.preventDefault();
-      onOpenAgentRun?.(task);
+      const callbacks = callbacksRef?.current;
+      (callbacks?.onOpenAgentRun ?? onOpenAgentRunProp ?? callbacks?.onOpen ?? onOpenProp)?.(task);
     },
-    [onOpenAgentRun, task],
+    [callbacksRef, onOpenAgentRunProp, onOpenProp, task],
   );
   const handleAssignOwner = useCallback(
     async (ownerIds: string[]) => {
@@ -409,7 +397,7 @@ function TaskCardContentComponent({
       try {
         const result = await pmTaskService.update(workspaceId, task.id, { owner_member_ids: ownerIds });
         if (result.data?.task) {
-          (onTaskPatched ?? onOwnerChanged)?.(result.data.task);
+          (callbacksRef?.current.onTaskPatched ?? onOwnerChanged)?.(result.data.task);
         } else {
           toast.error(result.error || 'Failed to update owners');
         }
@@ -417,7 +405,7 @@ function TaskCardContentComponent({
         toast.error('Failed to update owners');
       }
     },
-    [workspaceId, task.id, onTaskPatched, onOwnerChanged],
+    [workspaceId, task.id, callbacksRef, onOwnerChanged],
   );
 
   const handleChangePriority = useCallback(
@@ -429,14 +417,14 @@ function TaskCardContentComponent({
       try {
         const result = await pmTaskService.update(workspaceId, task.id, { priority });
         if (result.data?.task) {
-          (onTaskPatched ?? onPriorityChanged)?.(result.data.task);
+          (callbacksRef?.current.onTaskPatched ?? onPriorityChanged)?.(result.data.task);
         }
       } catch {
         // Board will show stale data until next refresh
       }
       setPriorityOpen(false);
     },
-    [workspaceId, task.id, task.priority, onTaskPatched, onPriorityChanged],
+    [workspaceId, task.id, task.priority, callbacksRef, onPriorityChanged],
   );
 
   const handleChangeSeverity = useCallback(
@@ -448,19 +436,19 @@ function TaskCardContentComponent({
       try {
         const result = await pmTaskService.update(workspaceId, task.id, { severity });
         if (result.data?.task) {
-          (onTaskPatched ?? onSeverityChanged)?.(result.data.task);
+          (callbacksRef?.current.onTaskPatched ?? onSeverityChanged)?.(result.data.task);
         }
       } catch {
         // Board will show stale data until next refresh
       }
       setSeverityOpen(false);
     },
-    [workspaceId, task.id, task.severity, onTaskPatched, onSeverityChanged],
+    [workspaceId, task.id, task.severity, callbacksRef, onSeverityChanged],
   );
 
   const handleChangeEpic = useCallback(
     async (_taskId: string, patch: Partial<Task>) => {
-      if (!workspaceId || !onTaskPatched) return;
+      if (!workspaceId || !callbacksRef) return;
       try {
         const { data, error } = await pmTaskService.update(workspaceId, task.id, {
           epic_id: patch.epic_id ?? '',
@@ -470,7 +458,7 @@ function TaskCardContentComponent({
           return;
         }
         // Cleared fields may be omitted by the API; explicitly clear them in the board merge.
-        onTaskPatched({
+        callbacksRef.current.onTaskPatched({
           ...data.task,
           epic_id: data.task.epic_id ?? undefined,
           epic_name: data.task.epic_name ?? undefined,
@@ -479,7 +467,7 @@ function TaskCardContentComponent({
         toast.error('Failed to update epic');
       }
     },
-    [workspaceId, task.id, onTaskPatched],
+    [workspaceId, task.id, callbacksRef],
   );
 
   const handleChangeEstimate = useCallback(
@@ -488,39 +476,30 @@ function TaskCardContentComponent({
       try {
         const result = await pmTaskService.update(workspaceId, task.id, { estimate: apiValue ?? 0 });
         if (result.data?.task) {
-          (onTaskPatched ?? onEstimateChanged)?.(result.data.task);
+          (callbacksRef?.current.onTaskPatched ?? onEstimateChanged)?.(result.data.task);
         }
       } catch {
         // Board will show stale data until next refresh
       }
     },
-    [workspaceId, task.id, task.estimate, onTaskPatched, onEstimateChanged],
+    [workspaceId, task.id, task.estimate, callbacksRef, onEstimateChanged],
   );
 
-  const canEditEpic = !!(boardData && workspaceId && onTaskPatched && !isOverlay);
-  const shouldShowTaskKey = vis.task_id && !!task.task_key;
-  const taskTitleText = shouldShowTaskKey ? `${task.task_key}: ${task.name}` : task.name;
-  const titleIsLong = taskTitleText.length > 60;
-  const taskTitleContent = (
-    <>
-      {shouldShowTaskKey ? (
-        <>
-          <span className="font-mono text-[13px] text-muted-foreground">{task.task_key}:</span>{' '}
-        </>
-      ) : null}
-      {task.name}
-    </>
-  );
+  const canEditEpic = !!(boardData && workspaceId && callbacksRef && !isOverlay);
+  const taskKey = vis.task_id && task.task_key ? task.task_key : undefined;
+  const showPriority = vis.priority && task.priority !== 'none';
+  const deadline = vis.due_date ? task.deadline : undefined;
+  const showEstimate = vis.estimate && task.estimate != null;
 
   // Menu roots mount only while open, like InlineEpicCell, so closed cards stay light.
   const severityTrigger = severityCfg ? (
     <button
       ref={severityTriggerRef}
       type="button"
-      className={cn(pillBase, 'border-border bg-muted/50 transition-colors hover:bg-muted', severityCfg.color)}
+      className={cn(severityField, 'transition-colors hover:bg-quiet-hover')}
       onClick={(e) => { e.stopPropagation(); setSeverityOpen(true); }}
     >
-      <SeverityIcon severity={task.severity} className="h-3 w-3" />
+      <SeverityIcon severity={task.severity} className="size-3.5" />
       {severityCfg.label}
     </button>
   ) : null;
@@ -528,11 +507,11 @@ function TaskCardContentComponent({
     <button
       ref={priorityTriggerRef}
       type="button"
-      aria-label={`Priority: ${priorityCfg.label}`}
       className={cn(
         'flex h-6 shrink-0 items-center rounded-sm border-[0.5px] bg-muted/50 px-1 transition-colors hover:bg-muted',
         PRIORITY_BORDER_COLOR[task.priority],
       )}
+      aria-label={`Priority: ${priorityCfg.label}`}
       onClick={(e) => { e.stopPropagation(); setPriorityOpen(true); }}
     >
       <PriorityIcon priority={task.priority} className="h-4 w-4" />
@@ -541,93 +520,68 @@ function TaskCardContentComponent({
 
   return (
     <>
-      {/* State color accent bar (member board only) */}
       {showStateBadge && task.state_color && (
-        <div className="w-0.5 shrink-0 self-stretch rounded-l-lg" style={{ backgroundColor: task.state_color }} />
+        <div className="absolute inset-y-0 left-0 w-0.5" style={{ backgroundColor: task.state_color }} />
       )}
-      <div className="p-3 flex-1 min-w-0">
-      {/* Row 1: State badge + Team */}
       {((showStateBadge && task.state_name) || teamName) && (
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {showStateBadge && task.state_name && (
-          <span className={cn(pillBase, 'shrink-0 border-border bg-muted/50 text-muted-foreground')}>
-            <StateTypeIcon stateType={(task.state_type as import('@/lib/pmTypes').StateType) ?? 'unstarted'} className="h-3 w-3" />
-            {task.state_name}
-          </span>
-        )}
-
-        <span className="flex-1" />
-
-        {teamName && (
-              <span className={cn(pillBase, 'shrink-0 border-border bg-muted/50 text-muted-foreground')}>
-                <TeamLabel team={{ name: teamName, color: teamColor }} />
-              </span>
-        )}
-      </div>
-      )}
-
-      {/* Row 2: Title + Task-type icon (right) */}
-      {task.recurring_template_id ? (
-        <div className="mt-3">
-          <RecurringTemplateBadge compact occurrenceNumber={task.recurring_occurrence_number} />
-        </div>
-      ) : null}
-      <div className="mb-3.5 mt-2 flex items-start gap-2">
-        {titleIsLong && hovered ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <h4 className="m-0 flex-1 line-clamp-2 text-[0.84375rem] tracking-(--text-body--letter-spacing) font-medium leading-snug text-foreground">
-                {taskTitleContent}
-              </h4>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="max-w-[300px]">{taskTitleText}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <h4 className="m-0 flex-1 line-clamp-2 text-[0.84375rem] tracking-(--text-body--letter-spacing) font-medium leading-snug text-foreground">
-            {taskTitleContent}
-          </h4>
-        )}
-        {vis.task_type && (
-          <HoverTooltip enabled={hovered} label={taskTypeCfg.label}>
-            <span className="shrink-0">
-              <TaskTypeIcon taskType={task.task_type} className="h-[18px] w-[18px]" />
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {showStateBadge && task.state_name && (
+            <span className={cardField}>
+              <StateTypeIcon stateType={(task.state_type as StateType) ?? 'unstarted'} className="size-3.5 shrink-0" />
+              <span className="truncate">{task.state_name}</span>
             </span>
-          </HoverTooltip>
-        )}
-      </div>
-
-      {/* Epic row */}
-      {vis.epic && (task.epic_id || canEditEpic) && (
-        <div className="mt-1.5 flex min-w-0">
-          {canEditEpic && boardData ? (
-            <div data-no-task-card-drag="true" className="min-w-0" onKeyDown={(event) => event.stopPropagation()}>
-              <InlineEpicCell
-                task={task}
-                epicMap={boardData.epicById}
-                onUpdate={handleChangeEpic}
-                triggerClassName="p-0"
-              />
-            </div>
-          ) : (
-            <EpicBadge name={linkedEpic?.name ?? task.epic_name ?? 'Unknown'} color={linkedEpic?.color} />
+          )}
+          {teamName && (
+            <span className={cn(cardField, 'ml-auto')}>
+              <TeamLabel team={{ name: teamName, color: teamColor }} />
+            </span>
           )}
         </div>
       )}
 
-      {/* Sprint row */}
-      {vis.sprint && task.sprint_name && (
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <SprintIcon className="h-3 w-3 shrink-0 text-muted-foreground" />
-          <span className="truncate">{task.sprint_name}</span>
-        </div>
-      )}
+      <BoardCardHeading
+        title={task.name}
+        showTooltip={hovered}
+        identifier={taskKey}
+        icon={vis.task_type && (
+          <HoverTooltip enabled={hovered} label={taskTypeCfg.label}>
+            <span className="shrink-0" aria-label={taskTypeCfg.label}>
+              <TaskTypeIcon taskType={task.task_type} className="size-4" />
+            </span>
+          </HoverTooltip>
+        )}
+        badge={task.recurring_template_id && (
+          <RecurringTemplateBadge compact occurrenceNumber={task.recurring_occurrence_number} />
+        )}
+      />
 
-      {/* Row 3: Property pills */}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {/* Severity pill — clickable dropdown */}
-        {vis.severity && (severityCfg && workspaceId ? (!severityOpen ? severityTrigger : (
+      <div className="flex min-w-0 flex-col gap-1 text-xs text-quiet-text-secondary empty:hidden">
+        {vis.epic && (task.epic_id || canEditEpic) && (
+          canEditEpic && boardData ? (
+            <div data-no-task-card-drag="true" className="flex min-w-0" onKeyDown={(event) => event.stopPropagation()}>
+              <InlineEpicCell
+                task={task}
+                epicMap={boardData.epicById}
+                onUpdate={handleChangeEpic}
+                variant="board"
+              />
+            </div>
+          ) : (
+            <EpicBadge variant="board" name={linkedEpic?.name ?? task.epic_name ?? 'Unknown'} color={linkedEpic?.color} />
+          )
+        )}
+        {vis.sprint && task.sprint_name && (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <SprintIcon className="size-[13px] shrink-0 text-quiet-text-tertiary" />
+            <span className="truncate">{task.sprint_name}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-[5px] gap-y-1 empty:hidden">
+        {vis.severity && severityCfg && (workspaceId ? (!severityOpen ? severityTrigger : (
           <QuietDropdownRoot open={severityOpen} onOpenChange={setSeverityOpen}>
-                <QuietDropdownTrigger asChild>{severityTrigger}</QuietDropdownTrigger>
+            <QuietDropdownTrigger asChild>{severityTrigger}</QuietDropdownTrigger>
             {severityOpen && (
               <PMDropdownContent
                 className="w-[180px] p-0"
@@ -637,72 +591,69 @@ function TaskCardContentComponent({
                 onKeyDown={(e) => e.stopPropagation()}
               >
                 <QuietDropdownOptions searchPlaceholder="Search...">
-                    <QuietDropdownEmpty className="py-3 text-center text-xs text-muted-foreground">No match</QuietDropdownEmpty>
-                    <QuietDropdownGroup>
-                      {ALL_SEVERITIES.map((sev) => {
-                        const cfg = SEVERITY_CONFIG[sev];
-                        return (
-                          <QuietDropdownItem data-checked={task.severity === sev}
-                            key={sev}
-                            value={sev} keywords={[cfg.label]}
-                            onSelect={() => handleChangeSeverity(sev)}
-                            className="flex items-center gap-2 text-xs"
-                          >
-                            <SeverityIcon severity={sev} className="h-3.5 w-3.5" />
-                            <span>{cfg.label}</span>
-
-                          </QuietDropdownItem>
-                        );
-                      })}
-                    </QuietDropdownGroup>
-                  </QuietDropdownOptions>
+                  <QuietDropdownEmpty className="py-3 text-center text-xs text-muted-foreground">No match</QuietDropdownEmpty>
+                  <QuietDropdownGroup>
+                    {ALL_SEVERITIES.map((sev) => {
+                      const cfg = SEVERITY_CONFIG[sev];
+                      return (
+                        <QuietDropdownItem data-checked={task.severity === sev}
+                          key={sev}
+                          value={sev} keywords={[cfg.label]}
+                          onSelect={() => handleChangeSeverity(sev)}
+                          className="flex items-center gap-2 text-xs"
+                        >
+                          <SeverityIcon severity={sev} className="h-3.5 w-3.5" />
+                          <span>{cfg.label}</span>
+                        </QuietDropdownItem>
+                      );
+                    })}
+                  </QuietDropdownGroup>
+                </QuietDropdownOptions>
               </PMDropdownContent>
             )}
           </QuietDropdownRoot>
-        )) : severityCfg ? (
-              <span className={cn(pillBase, 'border-border bg-muted/50', severityCfg.color)}>
-                <SeverityIcon severity={task.severity} className="h-3 w-3" />
-                {severityCfg.label}
-              </span>
-        ) : null)}
+        )) : (
+          <span className={severityField}>
+            <SeverityIcon severity={task.severity} className="size-3.5" />
+            {severityCfg.label}
+          </span>
+        ))}
 
         {vis.blocked && task.blocked && blockedLabel && (
           <HoverTooltip enabled={hovered} label={blockedLabel}>
-            <span className={cn(pillBase, 'border-red-300 bg-red-50 text-red-600 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400')}>
-              <Alert01Icon className="h-3 w-3" />
-              {blockedLabel}
+            <span className={cn(cardField, 'mr-1 text-quiet-accent')}>
+              <Alert01Icon className="size-3.5 shrink-0" />
+              <span className="truncate">{blockedLabel}</span>
             </span>
           </HoverTooltip>
         )}
 
-        {/* Labels */}
-        {vis.labels && task.labels && task.labels.length > 0 && task.labels.map((label) => (
+        {vis.labels && task.labels?.map((label) => (
           <LabelBadge key={label.id} label={label} />
         ))}
       </div>
 
-      {/* Row 4: Footer - priority, due date, estimate + assignee */}
-      <div data-task-card-footer="true" className="mt-2 flex items-center gap-1.5">
-        <div data-task-card-footer-metadata="true" className="flex min-w-0 items-center gap-1.5">
-          {/* Priority pill — clickable dropdown (hidden when 'none') */}
-          {vis.priority && task.priority !== 'none' && (workspaceId ? (!priorityOpen ? (
-            // The tooltip stays mounted because the button can hold keyboard focus.
-            <Tooltip>
-              <TooltipTrigger asChild>{priorityTrigger}</TooltipTrigger>
-              <TooltipContent side="top">Priority: {priorityCfg.label}</TooltipContent>
-            </Tooltip>
-          ) : (
-            <QuietDropdownRoot open={priorityOpen} onOpenChange={setPriorityOpen}>
-              <QuietDropdownTrigger asChild>{priorityTrigger}</QuietDropdownTrigger>
-              {priorityOpen && (
-                <PMDropdownContent
-                  className="w-[180px] p-0"
-                  align="start"
-                  side="bottom"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.stopPropagation()}
-                >
-                  <QuietDropdownOptions searchPlaceholder="Search...">
+      <BoardCardFooter data-task-card-footer="true">
+        {(showPriority || deadline || showEstimate) && (
+          <div data-task-card-footer-metadata="true" className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            {showPriority && (workspaceId ? (!priorityOpen ? (
+              // The tooltip stays mounted because the button can hold keyboard focus.
+              <Tooltip>
+                <TooltipTrigger asChild>{priorityTrigger}</TooltipTrigger>
+                <TooltipContent side="top">Priority: {priorityCfg.label}</TooltipContent>
+              </Tooltip>
+            ) : (
+              <QuietDropdownRoot open={priorityOpen} onOpenChange={setPriorityOpen}>
+                <QuietDropdownTrigger asChild>{priorityTrigger}</QuietDropdownTrigger>
+                {priorityOpen && (
+                  <PMDropdownContent
+                    className="w-[180px] p-0"
+                    align="start"
+                    side="bottom"
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    <QuietDropdownOptions searchPlaceholder="Search...">
                       <QuietDropdownEmpty className="py-3 text-center text-xs text-muted-foreground">No match</QuietDropdownEmpty>
                       <QuietDropdownGroup>
                         {ALL_PRIORITIES.map((p) => {
@@ -716,108 +667,94 @@ function TaskCardContentComponent({
                             >
                               <PriorityIcon priority={p} className="h-3.5 w-3.5" />
                               <span>{cfg.label}</span>
-
                             </QuietDropdownItem>
                           );
                         })}
                       </QuietDropdownGroup>
                     </QuietDropdownOptions>
-                </PMDropdownContent>
-              )}
-            </QuietDropdownRoot>
-          )) : (
-            <HoverTooltip enabled={hovered} label={`Priority: ${priorityCfg.label}`}>
-              <span className={cn(
-                'flex h-6 shrink-0 items-center rounded-sm border-[0.5px] bg-muted/50 px-1',
-                PRIORITY_BORDER_COLOR[task.priority],
-              )}>
-                <PriorityIcon priority={task.priority} className="h-4 w-4" />
-              </span>
-            </HoverTooltip>
-          ))}
-          {vis.due_date && due && (
-            <HoverTooltip enabled={hovered} label={`${due.overdue ? 'Overdue' : due.approaching ? 'Due soon' : 'Due date'}: ${due.label}`}>
-              <span className={cn(
-                pillBase,
-                due.overdue
-                  ? 'border-red-300 bg-red-50 text-red-600 dark:border-red-800 dark:bg-red-950/50 dark:text-red-400'
-                  : due.approaching
-                    ? 'border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-400'
-                    : 'border-border bg-muted/50 text-muted-foreground',
-              )}>
-                <Calendar03Icon className="h-3 w-3 shrink-0" />
-                {due.label}
-              </span>
-            </HoverTooltip>
-          )}
-          {vis.estimate && task.estimate != null && (workspaceId ? (
-            <span data-no-task-card-drag="true" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-              <EstimatePicker
-                lazyMount
-                value={task.estimate != null ? String(task.estimate) : ''}
-                teamId={task.team_id}
-                onChange={handleChangeEstimate}
-                className={cn(pillBase, 'border-border bg-muted/50 text-muted-foreground hover:bg-muted cursor-pointer')}
-              />
-            </span>
-          ) : task.estimate != null ? (
-            <span className={cn(pillBase, 'border-border bg-muted/50 text-muted-foreground')}>
-              {formatEstimateDisplay(task.estimate, task.team_id)}
-            </span>
-          ) : null)}
-        </div>
-        <span className="flex-1" />
-        <div data-task-card-footer-owners="true" data-no-task-card-drag="true" className="flex min-w-0 items-center gap-1.5">
-          {/* Assignee avatar / assign button */}
-          {vis.assignee && (assignableMembers && workspaceId ? (
-            <MultiMemberPickerPopover allowRemoveUnavailable lazyMount
-              values={ownerMemberIds}
-              members={assignableMembers}
-              onChange={(nextOwnerIds) => {
-                void handleAssignOwner(nextOwnerIds);
-              }}
-              align="end"
-              triggerClassName="group shrink-0 overflow-visible rounded-full px-0 py-0 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-primary/40"
-              triggerLabel={ownerMemberIds.length > 0 ? undefined : 'Assign owner'}
-              contentClassName="w-[220px]"
-              renderTrigger={() => {
-                return ownerMemberIds.length > 0 ? (
-                  <OwnerAvatarStack
-                    memberIds={ownerMemberIds}
-                    nameMap={ownerNameMap}
-                    members={assignableMembers}
-                    size="sm"
-                    max={3}
-                    showSingleName={false}
-                    showHoverList={hovered}
-                  />
-                ) : (
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground transition-colors group-hover:border-solid group-hover:bg-accent group-hover:text-foreground">
-                    <UserAdd01Icon className="h-3.5 w-3.5" />
-                  </span>
-                );
-              }}
-            />
-          ) : (
-            <HoverTooltip enabled={hovered} label={currentOwnerName || 'Unassigned'}>
-              <span className="shrink-0">
-                {currentOwnerName ? (
-                  <UserAvatar name={currentOwnerName} className="h-7 w-7" />
-                ) : (
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground">
-                    <UserAdd01Icon className="h-3.5 w-3.5" />
-                  </span>
+                  </PMDropdownContent>
                 )}
+              </QuietDropdownRoot>
+            )) : (
+              <HoverTooltip enabled={hovered} label={`Priority: ${priorityCfg.label}`}>
+                <span className={cn(
+                  'flex h-6 shrink-0 items-center rounded-sm border-[0.5px] bg-muted/50 px-1',
+                  PRIORITY_BORDER_COLOR[task.priority],
+                )}>
+                  <PriorityIcon priority={task.priority} className="h-4 w-4" />
+                </span>
+              </HoverTooltip>
+            ))}
+            {deadline && <BoardCardDate kind="due" value={deadline} active={!task.completed} showTooltip={hovered} />}
+            {showEstimate && (workspaceId ? (
+              <span data-no-task-card-drag="true" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <EstimatePicker
+                  lazyMount
+                  value={String(task.estimate)}
+                  teamId={task.team_id}
+                  onChange={handleChangeEstimate}
+                  className={cn(estimateField, 'hover:bg-quiet-hover dark:hover:bg-quiet-hover')}
+                />
               </span>
-            </HoverTooltip>
-          ))}
-        </div>
-      </div>
-      {/* Agent row: fixed placement for latest/relevant agent run state */}
+            ) : (
+              <span className={estimateField}>
+                {formatEstimateDisplay(task.estimate, task.team_id)}
+              </span>
+            ))}
+          </div>
+        )}
+        {vis.assignee && (
+          <div data-task-card-footer-owners="true" data-no-task-card-drag="true" className="ml-auto flex min-w-0 items-center">
+            {assignableMembers && workspaceId ? (
+              <MultiMemberPickerPopover allowRemoveUnavailable lazyMount
+                values={ownerMemberIds}
+                members={assignableMembers}
+                onChange={(nextOwnerIds) => {
+                  void handleAssignOwner(nextOwnerIds);
+                }}
+                align="end"
+                triggerClassName="group shrink-0 overflow-visible rounded-full px-0 py-0 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-primary/40"
+                triggerLabel={ownerMemberIds.length > 0 ? undefined : 'Assign owner'}
+                contentClassName="w-[220px]"
+                renderTrigger={() => {
+                  return ownerMemberIds.length > 0 ? (
+                    <OwnerAvatarStack
+                      memberIds={ownerMemberIds}
+                      nameMap={ownerNameMap}
+                      members={assignableMembers}
+                      size="sm"
+                      max={3}
+                      showSingleName={false}
+                      showHoverList={hovered}
+                    />
+                  ) : (
+                    <span className="flex size-[26px] items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground transition-colors group-hover:border-solid group-hover:bg-accent group-hover:text-foreground">
+                      <UserAdd01Icon className="h-3.5 w-3.5" />
+                    </span>
+                  );
+                }}
+              />
+            ) : (
+              <HoverTooltip enabled={hovered} label={currentOwnerName || 'Unassigned'}>
+                <span className="shrink-0">
+                  {currentOwnerName ? (
+                    <UserAvatar name={currentOwnerName} className="size-[26px]" />
+                  ) : (
+                    <span className="flex size-[26px] items-center justify-center rounded-full border border-dashed border-border bg-muted/40 text-muted-foreground">
+                      <UserAdd01Icon className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </span>
+              </HoverTooltip>
+            )}
+          </div>
+        )}
+      </BoardCardFooter>
+
       {shouldShowAgentRow && (
         <div
           data-task-card-agent-row="true"
-          className="mt-2 flex min-w-0 items-center"
+          className="flex min-w-0 items-center"
         >
           <Tooltip>
             <TooltipTrigger asChild>
@@ -884,7 +821,6 @@ function TaskCardContentComponent({
           </Tooltip>
         </div>
       )}
-      </div>
     </>
   );
 }

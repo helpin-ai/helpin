@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/helpin-ai/helpin/server/internal/authorization"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/tiptap"
@@ -26,6 +27,7 @@ type proposalVersionSnapshotter interface {
 }
 
 type DocsChangeProposalService struct {
+	authz        *authorization.AuthzService
 	proposalRepo *repository.DocsChangeProposalRepository
 	docRepo      *repository.DocsDocumentRepository
 	contentSvc   *DocsContentService
@@ -107,7 +109,12 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 		}
 		sources = normalizedSources
 	}
+	base, markdown, err := s.proposalBase(ctx, workspaceID, documentID, scope, blockID)
+	if err != nil {
+		return nil, err
+	}
 	proposal := &model.DocsChangeProposal{
+		BaseContent:     base,
 		MCPClientName:   model.MCPClientName(ctx),
 		WorkspaceID:     workspaceID,
 		DocumentID:      documentID,
@@ -119,7 +126,7 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 		Revision:        req.Revision,
 		Summary:         summary,
 		ContentMarkdown: contentMarkdown,
-		BaseMarkdown:    s.baseMarkdownForProposal(ctx, workspaceID, documentID, scope, blockID),
+		BaseMarkdown:    markdown,
 		Content:         append(json.RawMessage(nil), req.Content...),
 		Sources:         append(json.RawMessage(nil), sources...),
 		CreatedBy:       createdBy,
@@ -138,37 +145,30 @@ func (s *DocsChangeProposalService) Create(ctx context.Context, workspaceID stri
 	return created, nil
 }
 
-// baseMarkdownForProposal captures the content the proposal replaces, rendered
-// as markdown, so reviewers get a like-for-like diff against the proposed
-// markdown. For insert_after it is the anchor block. Failures are non-fatal —
-// the proposal is valid without a base.
-func (s *DocsChangeProposalService) baseMarkdownForProposal(ctx context.Context, workspaceID, documentID, scope string, blockID *string) string {
-	switch scope {
-	case "block", "insert_after", "delete_block":
-		if s.blockSvc == nil || blockID == nil {
-			return ""
+// Capture both representations from one read. Markdown alone loses table
+// structure and cannot safely identify a document revision.
+func (s *DocsChangeProposalService) proposalBase(ctx context.Context, workspaceID, documentID, scope string, blockID *string) (json.RawMessage, string, error) {
+	if scope == "document" && s.contentSvc != nil {
+		c, err := s.contentSvc.Get(ctx, documentID)
+		if err != nil {
+			return nil, "", err
 		}
+		if c != nil {
+			return c.Content, docsMarkdownFromTiptap(c.Content, c.ContentText), nil
+		}
+	}
+	if scope != "document" && blockID != nil && s.blockSvc != nil {
 		blocks, err := s.blockSvc.List(ctx, workspaceID, documentID)
 		if err != nil {
-			return ""
+			return nil, "", err
 		}
-		for i := range blocks {
-			if blocks[i].ID != *blockID {
-				continue
+		for _, b := range blocks {
+			if b.ID == *blockID {
+				return b.Content, docsMarkdownFromTiptap(json.RawMessage(`{"type":"doc","content":[`+string(b.Content)+`]}`), b.ContentText), nil
 			}
-			return docsMarkdownFromTiptap(json.RawMessage(`{"type":"doc","content":[`+string(blocks[i].Content)+`]}`), blocks[i].ContentText)
 		}
-	case "document":
-		if s.contentSvc == nil {
-			return ""
-		}
-		content, err := s.contentSvc.Get(ctx, documentID)
-		if err != nil || content == nil {
-			return ""
-		}
-		return docsMarkdownFromTiptap(content.Content, content.ContentText)
 	}
-	return ""
+	return nil, "", nil
 }
 
 // docsMarkdownFromTiptap converts a TipTap document to markdown, falling back
@@ -183,6 +183,48 @@ func docsMarkdownFromTiptap(content json.RawMessage, fallbackText string) string
 		return strings.TrimSpace(fallbackText)
 	}
 	return markdown
+}
+
+func (s *DocsChangeProposalService) SetFlowAccess(authz *authorization.AuthzService) {
+	s.authz = authz
+}
+
+// Resolve at read time so renamed flows stay current and the caller must have
+// the same access as GET /automation/flows. A missing flow never blocks review.
+func (s *DocsChangeProposalService) attachFlows(ctx context.Context, ws string, proposals []model.DocsChangeProposal) {
+	actor := authorization.GetActor(ctx)
+	if s.authz == nil || actor == nil || actor.WorkspaceID != ws || !s.authz.Can(actor, authorization.PermPMRead) {
+		return
+	}
+	var ids []string
+	seen := make(map[string]bool)
+	for i := range proposals {
+		if id := proposals[i].AgentRunID; id != nil && *id != "" && !seen[*id] {
+			ids = append(ids, *id)
+			seen[*id] = true
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	allowed, err := s.authz.CanAccessModule(ctx, actor, model.ModuleAutomation)
+	if err != nil {
+		slog.WarnContext(ctx, "check proposal flow access", "workspace_id", ws, "error", err)
+		return
+	}
+	if !allowed {
+		return
+	}
+	flows, err := s.proposalRepo.FlowsByRun(ctx, ws, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "load proposal flows", "workspace_id", ws, "error", err)
+		return
+	}
+	for i := range proposals {
+		if id := proposals[i].AgentRunID; id != nil {
+			proposals[i].Flow = flows[*id]
+		}
+	}
 }
 
 func (s *DocsChangeProposalService) ListPending(ctx context.Context, workspaceID, documentID string) ([]model.DocsChangeProposal, error) {
@@ -200,6 +242,7 @@ func (s *DocsChangeProposalService) ListPending(ctx context.Context, workspaceID
 	if err != nil {
 		return nil, err
 	}
+	s.attachFlows(ctx, workspaceID, proposals)
 	return proposals, nil
 }
 
@@ -214,7 +257,9 @@ func (s *DocsChangeProposalService) Get(ctx context.Context, workspaceID, docume
 	if proposal == nil {
 		return nil, ErrDocsChangeProposalNotFound
 	}
-	return proposal, nil
+	proposals := []model.DocsChangeProposal{*proposal}
+	s.attachFlows(ctx, proposal.WorkspaceID, proposals)
+	return &proposals[0], nil
 }
 
 func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, documentID, proposalID, actorID string) (*model.DocsChangeProposal, *model.DocsContent, error) {
@@ -225,38 +270,47 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 	if strings.TrimSpace(proposal.DocumentID) != strings.TrimSpace(documentID) {
 		return nil, nil, ErrDocsChangeProposalNotFound
 	}
-	// Inserts and deletes commit only if this reviewer wins the pending status
+	// All edits commit only if this reviewer wins the pending status
 	// update. A concurrent discard or a failed update rolls back the content too.
 	resolveApplied := func(tx *gorm.DB) error {
 		return s.proposalRepo.ResolveTx(ctx, tx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID)
 	}
+	content, err := s.applyPending(ctx, proposal, actorID, resolveApplied)
+	if err != nil {
+		return nil, nil, err
+	}
+	return proposal, content, nil
+}
+
+func (s *DocsChangeProposalService) applyPending(ctx context.Context, proposal *model.DocsChangeProposal, actorID string, resolveApplied func(*gorm.DB) error) (*model.DocsContent, error) {
+	var err error
 	var content *model.DocsContent
 	switch proposal.Scope {
 	case "document":
-		content, err = s.contentSvc.Save(ctx, proposal.DocumentID, proposal.Content, actorID)
+		// A missing snapshot (including legacy proposals) matches only a
+		// document with no content row. Never overwrite an unverifiable draft.
+		if len(proposal.BaseContent) == 0 && proposal.BaseMarkdown != "" {
+			return nil, ErrDocsContentConflict
+		}
+		content, err = s.contentSvc.SaveVersionedThen(ctx, proposal.DocumentID, proposal.Content, actorID, tiptap.DocumentVersion(proposal.BaseContent), resolveApplied)
 	case "block":
 		if proposal.BlockID == nil || strings.TrimSpace(*proposal.BlockID) == "" {
-			return nil, nil, fmt.Errorf("block_id is required")
+			return nil, fmt.Errorf("block_id is required")
 		}
-		content, err = s.blockSvc.Patch(ctx, proposal.DocumentID, strings.TrimSpace(*proposal.BlockID), proposal.Revision, proposal.Content, actorID)
+		content, err = s.blockSvc.patchThen(ctx, proposal.DocumentID, strings.TrimSpace(*proposal.BlockID), proposal.Revision, proposal.Content, actorID, resolveApplied)
 	case "insert_after":
 		content, err = s.applyInsertAfterProposal(ctx, proposal, actorID, resolveApplied)
 	case "delete_block":
 		blockID := strings.TrimSpace(derefString(proposal.BlockID))
 		if blockID == "" {
-			return nil, nil, fmt.Errorf("block_id is required")
+			return nil, fmt.Errorf("block_id is required")
 		}
 		content, err = s.blockSvc.DeleteAtRevision(ctx, proposal.DocumentID, blockID, proposal.Revision, actorID, resolveApplied)
 	default:
 		err = fmt.Errorf("unsupported proposal scope %q", proposal.Scope)
 	}
 	if err != nil {
-		return nil, nil, err
-	}
-	if proposal.Scope == "document" || proposal.Scope == "block" {
-		if err := s.proposalRepo.Resolve(ctx, workspaceID, proposal.ID, model.DocsChangeProposalStatusApplied, actorID); err != nil {
-			return nil, nil, err
-		}
+		return nil, err
 	}
 	proposal.Status = model.DocsChangeProposalStatusApplied
 	proposal.ResolvedBy = &actorID
@@ -276,7 +330,7 @@ func (s *DocsChangeProposalService) Apply(ctx context.Context, workspaceID, docu
 		}
 	}
 	s.publishProposalEvent("updated", proposal, actorID)
-	return proposal, content, nil
+	return content, nil
 }
 
 // applyInsertAfterProposal adds the proposal's blocks right after its anchor
@@ -320,20 +374,20 @@ func (s *DocsChangeProposalService) Discard(ctx context.Context, workspaceID, do
 	return proposal, nil
 }
 
-// BaseChanged reports whether the content a proposal replaces has changed
-// since the proposal was created. It compares the markdown captured at
-// proposal time with the current rendering of the same document or block.
-// A proposal without a captured base is never reported as changed.
-func (s *DocsChangeProposalService) BaseChanged(ctx context.Context, proposal *model.DocsChangeProposal) bool {
-	if s == nil || proposal == nil || strings.TrimSpace(proposal.BaseMarkdown) == "" {
+// BaseChanged compares structured content where available. Inserts depend
+// on anchor existence only. Apply checks again under the document lock.
+func (s *DocsChangeProposalService) BaseChanged(ctx context.Context, p *model.DocsChangeProposal) bool {
+	if s == nil || p == nil || p.Scope == "insert_after" {
 		return false
 	}
-	// An insert replaces nothing; its anchor block only marks the position.
-	if proposal.Scope == "insert_after" {
-		return false
+	base, md, err := s.proposalBase(ctx, p.WorkspaceID, p.DocumentID, p.Scope, p.BlockID)
+	if err != nil {
+		return true
 	}
-	current := s.baseMarkdownForProposal(ctx, proposal.WorkspaceID, proposal.DocumentID, proposal.Scope, proposal.BlockID)
-	return strings.TrimSpace(current) != strings.TrimSpace(proposal.BaseMarkdown)
+	if len(p.BaseContent) > 0 || p.Scope == "document" {
+		return tiptap.DocumentVersion(base) != tiptap.DocumentVersion(p.BaseContent) || len(p.BaseContent) == 0 && p.BaseMarkdown != ""
+	}
+	return p.BaseMarkdown != "" && strings.TrimSpace(md) != strings.TrimSpace(p.BaseMarkdown)
 }
 
 func (s *DocsChangeProposalService) loadPending(ctx context.Context, workspaceID, proposalID string) (*model.DocsChangeProposal, error) {

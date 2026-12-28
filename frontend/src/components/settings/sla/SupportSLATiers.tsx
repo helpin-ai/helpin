@@ -1,3 +1,6 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action'
+import { SettingsGroupHeader } from '../SettingsSection'
+import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useState } from 'react'
 import { QuietIconAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet'
 import { FormActions } from '@/components/design-system/form-actions'
@@ -12,7 +15,7 @@ import {
   useSLATiers,
   useUpdateSLATier,
 } from '@/hooks/queries/useSupportSLATiers'
-import { ArrowDown01Icon, ArrowUp01Icon, Delete01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
+import { ArrowDown01Icon, ArrowUp01Icon, PencilEdit01Icon, PlusSignIcon } from '@/lib/icons'
 import type { SupportSLATier } from '@/lib/pmTypes'
 
 function plural(count: number, singular: string, pluralForm: string) {
@@ -136,38 +139,32 @@ export function SupportSLATiers({ workspaceId, editable }: { workspaceId: string
   }
 
   return (
-    <section className="space-y-3" aria-labelledby="sla-tiers-title">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 max-w-2xl">
-          <h2 id="sla-tiers-title" className="text-sm font-semibold text-quiet-text-primary">Tiers</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Give companies a tier on their page, then add policies that match it. A company or tier change counts new targets from the change.
-          </p>
-        </div>
-        {editable ? (
+    <section className={settingsPanel} aria-labelledby="sla-tiers-title">
+      <SettingsGroupHeader headingId="sla-tiers-title" title="Tiers"
+        description="Give companies a tier on their page, then add policies that match it. A company or tier change counts new targets from the change."
+        action={editable && (
           <QuietTextAction onClick={() => openEditor(null)}>
             <PlusSignIcon className="h-4 w-4" />
             New tier
           </QuietTextAction>
-        ) : null}
-      </div>
+        )} />
 
       {!tiers || tiers.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+        <p className="px-4 py-4 text-sm text-muted-foreground">
           No tiers yet. Without tiers, policies apply to every company alike.
         </p>
       ) : (
-        <ol className="divide-y divide-border rounded-lg border border-border" aria-label="SLA tiers">
+        <ol className="divide-y divide-quiet-divider-light" aria-label="SLA tiers">
           {tiers.map((tier, index) => (
-            <li key={tier.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="sla-tier">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{tier.name}</div>
-                <div className="truncate text-xs text-muted-foreground">
+            <li data-removable-row="" key={tier.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="sla-tier">
+              <div className={settingsListText}>
+                <div className="wrap-anywhere text-sm font-medium text-quiet-text-primary">{tier.name}</div>
+                <div className="mt-0.5 wrap-anywhere text-xs leading-relaxed text-quiet-text-secondary">
                   {[tier.description || null, plural(tier.company_count, 'company', 'companies'), plural(tier.policy_count, 'policy', 'policies')].filter(Boolean).join(' · ')}
                 </div>
               </div>
               {editable ? (
-                <div className="flex items-center gap-0.5">
+                <div className={settingsListActions}>
                   <QuietIconAction aria-label={`Move ${tier.name} up`} disabled={index === 0 || reorder.isPending} onClick={() => move(index, -1)}>
                     <ArrowUp01Icon className="h-4 w-4" />
                   </QuietIconAction>
@@ -177,9 +174,7 @@ export function SupportSLATiers({ workspaceId, editable }: { workspaceId: string
                   <QuietIconAction aria-label={`Edit ${tier.name}`} onClick={() => openEditor(tier)}>
                     <PencilEdit01Icon className="h-4 w-4" />
                   </QuietIconAction>
-                  <QuietIconAction aria-label={`Delete ${tier.name}`} className="hover:text-destructive" onClick={() => void remove(tier)}>
-                    <Delete01Icon className="h-4 w-4" />
-                  </QuietIconAction>
+                  <RowRemoveButton aria-label={`Delete ${tier.name}`} onClick={() => void remove(tier)} />
                 </div>
               ) : null}
             </li>

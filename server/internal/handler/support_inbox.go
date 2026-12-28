@@ -111,7 +111,15 @@ func (h *SupportInboxHandler) ListConversations(w http.ResponseWriter, r *http.R
 	}
 	pagination := queryPagination(r)
 
+	screening := r.URL.Query().Get("screening")
+	switch screening {
+	case "", model.ScreeningReview, model.ScreeningSuppress, "reviewed":
+	default:
+		writeError(w, http.StatusBadRequest, "Invalid screening filter")
+		return
+	}
 	resp, err := h.supportService.ListConversationsWithMeta(r.Context(), service.SupportConversationListParams{
+		Screening:   screening,
 		WorkspaceID: workspaceID,
 		UserID:      userID,
 		Status:      status,

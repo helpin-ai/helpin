@@ -1,5 +1,6 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckmarkSquare02Icon, DragDropVerticalIcon, PlusSignIcon, Delete01Icon, Cancel01Icon } from '@/lib/icons';
+import { CheckmarkSquare02Icon, DragDropVerticalIcon, PlusSignIcon, Cancel01Icon } from '@/lib/icons';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Button } from '@/components/ui/button';
 import {
@@ -86,6 +87,7 @@ function SortableItem({
     <div
       ref={setNodeRef}
       style={style}
+      data-removable-row=""
       data-testid="checklist-table-row"
       className={`group grid ${CHECKLIST_TABLE_GRID_CLASS} items-center gap-x-2 border-b border-border/50 px-1 py-1.5 transition-colors last:border-b-0 hover:bg-muted/40 ${isDragging ? 'opacity-50' : ''}`}
     >
@@ -142,15 +144,11 @@ function SortableItem({
       </div>
 
       <div className="flex items-center justify-end gap-1">
-        <QuickTooltip label="Delete">
-          <button
-            type="button"
-            className="h-7 w-7 shrink-0 flex items-center justify-center rounded-md opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:bg-accent hover:text-destructive cursor-pointer"
-            onClick={() => onDelete(item.id)}
-          >
-            <Delete01Icon className="h-3.5 w-3.5" />
-          </button>
-        </QuickTooltip>
+        <RowRemoveAction
+          label="Remove checklist item"
+          question="Remove this checklist item?"
+          onRemove={() => onDelete(item.id)}
+        />
 
         <QuickTooltip label="Move item">
           <button

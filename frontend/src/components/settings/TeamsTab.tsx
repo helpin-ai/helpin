@@ -1,3 +1,4 @@
+import { settingsHeader, settingsHeading, settingsPanel } from './settingsStyles';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { settingsService } from '@/lib/services/settingsService';
@@ -8,6 +9,7 @@ import { pmWorkflowService } from '@/lib/services/pmWorkflowService';
 import { automationRuleService } from '@/lib/services/automationRuleService';
 import { agentService } from '@/lib/services/agentService';
 import { PipelineBuilder, type PipelineBuilderHandle } from './PipelineBuilder';
+import { WorkflowSequence } from './WorkflowSequence';
 import { SCALE_LABELS } from '@/lib/estimateScales';
 import type { WorkspaceTeam, MemberWithUser, Invitation, TeamUserMembership, InvitationTeamPreassignment, TeamEstimateSettings, TeamFieldVisibility, TeamRepoDefault } from '@/lib/types';
 import type { Agent, AutomationRule, GitRepository, WorkflowWithStates } from '@/lib/pmTypes';
@@ -426,15 +428,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
     const activeTeamWorkflow = teamOwnWorkflow ?? workflows.find((w) => !w.workflow.team_id);
     const workflowMeta = activeTeamWorkflow
       ? (
-        <span className="flex flex-wrap items-center gap-1">
-          {activeTeamWorkflow.states.slice().sort((a, b) => a.position - b.position).map((s, i) => (
-            <span key={s.id} className="inline-flex items-center gap-1">
-              {i > 0 && <span className="text-muted-foreground/50">→</span>}
-              <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: s.color ?? '#9ca3af' }} />
-              <span>{s.name}</span>
-            </span>
-          ))}
-        </span>
+        <WorkflowSequence steps={activeTeamWorkflow.states.slice().sort((a, b) => a.position - b.position)} />
       )
       : 'Not configured';
     const settingsGroups: {
@@ -611,7 +605,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
 
     return (
       <>
-        <div className={cn('space-y-8', workspaceSidebarSafeInsetClassName)}>
+        <div className={cn('space-y-4', workspaceSidebarSafeInsetClassName)}>
           <button
             type="button"
             onClick={() => {
@@ -652,11 +646,11 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
           </div>
 
           {settingsGroups.map((group) => (
-            <div key={group.label ?? '_default'} className="space-y-3">
+            <div key={group.label ?? '_default'} className={settingsPanel}>
               {group.label && (
-                <h3 className="text-sm font-medium text-muted-foreground">{group.label}</h3>
+                <h3 className={cn(settingsHeader, settingsHeading)}>{group.label}</h3>
               )}
-              <div className="overflow-hidden rounded-lg border border-border bg-card">
+              <div>
                 {group.rows.map((row, idx) => (
                   <button
                     key={row.key}
@@ -666,7 +660,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     className={cn(
                       'flex w-full items-center gap-4 px-4 py-4 text-left transition-colors',
                       row.disabled ? 'cursor-not-allowed opacity-60' : 'hover:bg-muted/40',
-                      idx > 0 && 'border-t border-border',
+                      idx > 0 && 'border-t border-quiet-divider-light',
                     )}
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
@@ -674,7 +668,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{row.title}</p>
-                      <p className="text-sm text-muted-foreground">{row.description}</p>
+                      <p className="mt-0.5 text-xs text-quiet-text-secondary">{row.description}</p>
                     </div>
                     {row.meta && (
                       <span className="hidden text-sm text-muted-foreground md:block">{row.meta}</span>
@@ -1262,7 +1256,7 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
   // ── List view (no team selected) ──
   return (
     <>
-      <div className="space-y-6">
+      <div className="space-y-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-sm text-muted-foreground">
@@ -1296,15 +1290,15 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
             )}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
-            <Table>
+          <div className={settingsPanel}>
+            <Table aria-label="Teams" scrollColumns={[210, 182, 132, 165, 94, 115]}>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-[280px]">Name</TableHead>
-                  <TableHead className="w-[140px]">Handle</TableHead>
-                  <TableHead className="w-[120px]">Members</TableHead>
-                  <TableHead className="w-[180px]">Team Manager</TableHead>
-                  <TableHead className="w-[100px]">Workflow</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Handle</TableHead>
+                  <TableHead>Members</TableHead>
+                  <TableHead>Team Manager</TableHead>
+                  <TableHead>Workflow</TableHead>
                   <TableHead>Docs Spaces</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1316,6 +1310,12 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                     <TableRow
                       key={team.id}
                       className="cursor-pointer"
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                        event.preventDefault();
+                        event.currentTarget.click();
+                      }}
                       onClick={() => {
                         setSelectedTeamId(team.id);
                         if (currentWorkspace?.slug) {
@@ -1328,14 +1328,14 @@ export function TeamsTab({ workspaceId, teams, userMemberships, invitationPreass
                       }}
                     >
                       <TableCell>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 [&>span:first-child]:shrink-0">
                           <TeamBadge name={team.name} color={team.color} />
                           <span className="font-medium">{team.name}</span>
                         </div>
                       </TableCell>
                       <TableCell>
                         {team.handle ? (
-                          <span className="font-mono text-xs text-muted-foreground">@{team.handle}</span>
+                          <span className="font-mono text-xs whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">@{team.handle}</span>
                         ) : (
                           <span className="text-xs text-muted-foreground/50">&mdash;</span>
                         )}

@@ -319,7 +319,7 @@ func sanitizeConversationHistory(history []model.SupportMessage, currentMessageI
 
 	sanitized := make([]model.SupportMessage, 0, len(history))
 	for _, msg := range history {
-		if currentMessageID != "" && msg.ID == currentMessageID {
+		if msg.StopsAutomation() || (currentMessageID != "" && msg.ID == currentMessageID) {
 			continue
 		}
 		if msg.MessageType == "system" {

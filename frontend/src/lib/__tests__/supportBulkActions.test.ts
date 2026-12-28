@@ -87,6 +87,23 @@ describe('support bulk actions', () => {
     expect(supportService.updateConversationStatus).not.toHaveBeenCalled();
   });
 
+  it('counts unique resolutions and keeps the retry deadline for every throttled batch', async () => {
+    const retryAt = Date.now() + 60_000;
+    const items = Array.from({ length: 4_003 }, (_, index) => conversation(String(index)));
+    vi.mocked(supportService.bulkConversationActions).mockImplementation(async (_ws, ids) => {
+      if (Number(ids[0]) >= 3_200) return { data: null, status: 429, error: 'Too many requests.', retryAt };
+      return {
+        data: { results: ids.map((id) => ({ conversation_id: id, applied: ['status'] })), succeeded: ids.length, failed: 0 },
+        error: null,
+      };
+    });
+    const result = await runConversationBulkAction('ws', [...items, items[0]], { type: 'status', status: 'resolved' });
+    expect(result.succeeded).toHaveLength(3_200);
+    expect(result.failed).toHaveLength(803);
+    expect(result.failed.every((failure) => failure.retryAt === retryAt)).toBe(true);
+    expect(result.failed.map(({ id }) => id)).toEqual(items.slice(3_200).map(({ id }) => id));
+  });
+
   it('treats a failed delete API response as a failure', async () => {
     vi.mocked(supportService.deleteConversation).mockResolvedValue({ data: null, error: 'Forbidden' } as never);
     const result = await runConversationBulkAction('ws', [conversation('1')], { type: 'delete' });

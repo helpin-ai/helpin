@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupportConversation } from '@/lib/pmTypes';
@@ -12,8 +12,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const conversation = (id: string) => ({ id }) as SupportConversation;
 let selection: ReturnType<typeof useConversationSelection>;
 function Harness({ scope }: { scope: string }) {
-  selection = useConversationSelection(scope);
-  return <span>{selection.items.size}</span>;
+  const current = useConversationSelection(scope);
+  useLayoutEffect(() => { selection = current; }, [current]);
+  return <span>{current.items.size}</span>;
 }
 
 describe('conversation selection', () => {
@@ -42,8 +43,12 @@ describe('conversation selection', () => {
 
   it('keeps failed items selected and allows retry without the successful items', () => {
     act(() => selection.selectLoaded([conversation('1'), conversation('2')]));
-    act(() => selection.removeCompleted(['1']));
+    const retryAt = Date.now() + 60_000;
+    act(() => selection.removeCompleted(['1'], retryAt));
     expect([...selection.items.keys()]).toEqual(['2']);
+    expect(selection.rateLimit).toEqual({ resolved: 1, retryAt });
+    act(() => selection.toggle(conversation('3')));
+    expect(selection.rateLimit).toBeUndefined();
   });
 
   it('applies the same client-side filters when selecting unloaded matches', async () => {

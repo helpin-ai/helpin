@@ -4,27 +4,24 @@ import {
   CodeIcon,
   DatabaseIcon,
   PlusSignIcon,
-  Search01Icon,
   Upload01Icon,
   UserCheck01Icon,
   UserGroupIcon,
 } from '@/lib/icons';
+import { QuietEmptyState, QuietTextAction } from '@/components/design-system/quiet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 type CRMDataEmptyKind = 'contacts' | 'companies';
 
+export function CRMListError({ entity, retry }: { entity: CRMDataEmptyKind | 'deals'; retry: () => void }) {
+  return <QuietEmptyState title={'Couldn’t load ' + entity} description="Your search and filters are still in place."
+    action={<QuietTextAction onClick={retry}>Retry</QuietTextAction>} />;
+}
+
 interface CRMDataEmptyStateProps {
   kind: CRMDataEmptyKind;
   onCreateClick: () => void;
-}
-
-interface CRMNoResultsStateProps {
-  kind: CRMDataEmptyKind;
-  query: string;
-  /** Applied filters also narrow the list; clearing resets them with the search. */
-  hasFilters?: boolean;
-  onClear: () => void;
 }
 
 const SDK_SNIPPET = `npm install @helpin-ai/sdk-js
@@ -197,28 +194,6 @@ export function CRMDataEmptyState({ kind, onCreateClick }: CRMDataEmptyStateProp
             </pre>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function CRMNoResultsState({ kind, query, hasFilters = false, onClear }: CRMNoResultsStateProps) {
-  const description = hasFilters
-    ? query
-      ? `No ${kind} match "${query}" with the applied filters.`
-      : `No ${kind} match the applied filters.`
-    : `No ${kind} match "${query}". Clear the search to return to the full list.`;
-  return (
-    <div className="flex h-full items-center justify-center p-6">
-      <div className="max-w-md text-center">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border bg-muted/40">
-          <Search01Icon className="h-5 w-5 text-muted-foreground" />
-        </div>
-        <h2 className="mt-4 text-base font-semibold">No matching {kind}</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
-        <Button size="sm" variant="outline" className="mt-4" onClick={onClear}>
-          {hasFilters ? (query ? 'Clear search and filters' : 'Clear filters') : 'Clear search'}
-        </Button>
       </div>
     </div>
   );

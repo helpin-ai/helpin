@@ -89,6 +89,10 @@ type slackTaskDelivery struct {
 	Channel, Root, Task, Comment, Support, Inbox, Link, Actor, Grant string
 	State, Priority, Severity, Kind, Deadline                        [2]string
 	Blocked                                                          *bool
+	Mode                                                             string `json:"mode,omitempty"`
+	Created                                                          bool   `json:"created,omitempty"`
+	IncludeTitle                                                     bool   `json:"include_title,omitempty"`
+	StoppedCard                                                      string `json:"stopped_card,omitempty"`
 }
 
 type slackTaskChange struct{ icon, field, previous, current string }
@@ -183,13 +187,41 @@ func slackTaskURL(base string, t repository.SlackTaskSummary) string {
 	return strings.TrimRight(base, "/") + "/w/" + url.PathEscape(t.Slug) + "/pm/tasks/" + url.PathEscape(t.ID)
 }
 
-func slackTaskCard(t repository.SlackTaskSummary, href string) (string, []any) {
-	key := model.FormatTaskKey(t.WorkspaceKey, t.DisplayID)
-	title := truncate(feedOneLine(t.Name), 350)
-	var keyBlock any = feedBold(key)
-	if href != "" {
-		keyBlock = map[string]any{"type": "link", "url": href, "text": key, "style": map[string]bool{"bold": true}}
+func slackTaskKeyElement(key, href string) map[string]any {
+	if href == "" {
+		return feedBold(key)
 	}
+	return map[string]any{"type": "link", "url": href, "text": key, "style": map[string]bool{"bold": true}}
+}
+
+// Outside two-way sync the task key is the only task information shared.
+func slackTaskLinkCard(key, href string, p slackTaskDelivery, disconnected bool) (string, []any) {
+	prefix, suffix := "🔗 Thread linked to ", ". Reply sync is off."
+	switch {
+	case disconnected:
+		prefix, suffix = "🔗 Thread disconnected from ", "."
+	case p.StoppedCard != "":
+		prefix, suffix = "⏸️ Sync stopped for ", ". This thread is still linked."
+	case p.Mode == model.SlackImport:
+		prefix, suffix = "➡️ New replies from linked task editors will sync to ", "."
+	case p.Created:
+		prefix, suffix = "✨ Created ", " from this thread. Reply sync is off."
+	}
+	return prefix + key + suffix, []any{feedRichText("rich_text_section",
+		map[string]string{"type": "text", "text": prefix}, slackTaskKeyElement(key, href),
+		map[string]string{"type": "text", "text": suffix})}
+}
+
+func slackTaskCard(t repository.SlackTaskSummary, href string, includeTitle bool) (string, []any) {
+	const prefix = "🔄 Two-way sync enabled for "
+	key := model.FormatTaskKey(t.WorkspaceKey, t.DisplayID)
+	text := prefix + key
+	header := []any{map[string]string{"type": "text", "text": prefix}, slackTaskKeyElement(key, href)}
+	if title := truncate(feedOneLine(t.Name), 350); includeTitle && title != "" {
+		text += "\n" + title
+		header = append(header, map[string]string{"type": "text", "text": "\n" + title})
+	}
+	blocks := []any{feedRichText("rich_text_section", header...)}
 	var values []string
 	if name := feedOneLine(t.StateName); name != "" {
 		values = append(values, slackStateIcon(t.StateColor, t.StateType)+" "+name)
@@ -203,33 +235,46 @@ func slackTaskCard(t repository.SlackTaskSummary, href string) (string, []any) {
 	if t.Deadline != "" {
 		values = append(values, "📅 Due "+slackTaskValue(t.Deadline))
 	}
-	text := key + " · " + title
-	blocks := []any{feedRichText("rich_text_section", keyBlock, map[string]string{"type": "text", "text": "  " + title})}
 	if len(values) > 0 {
 		line := strings.Join(values, " · ")
-		text += " · " + line
+		text += "\n" + line
 		blocks = append(blocks, map[string]any{"type": "context", "elements": []any{slackText(line)}})
 	}
 	return text, blocks
 }
 
-func slackChangeBlocks(rows []slackTaskChange) (string, []any) {
-	var lines []string
-	var elements []any
+func slackChangeBlocks(key, href string, rows []slackTaskChange) (string, []any) {
+	if len(rows) == 0 {
+		return "", nil
+	}
+	link := slackTaskKeyElement(key, href)
+	text := key + " updated"
+	elements := []any{link, map[string]string{"type": "text", "text": " updated"}}
+	if len(rows) == 1 {
+		row := rows[0]
+		if row.field == "" {
+			prefix, suffix := row.icon+" ", " is now "+strings.ToLower(row.current)
+			return prefix + key + suffix, []any{feedRichText("rich_text_section",
+				map[string]string{"type": "text", "text": prefix}, link, map[string]string{"type": "text", "text": suffix})}
+		}
+		prefix := row.icon + " " + row.field + " changed on "
+		text = prefix + key
+		elements = []any{map[string]string{"type": "text", "text": prefix}, link}
+	}
 	for _, row := range rows {
-		prefix := row.icon + " "
-		if row.field != "" {
-			prefix += row.field + "  "
+		prefix := "\n"
+		if len(rows) > 1 {
+			prefix += row.icon + " "
+			if row.field != "" {
+				prefix += row.field + "  "
+			}
 		}
 		if row.previous != "" {
 			prefix += feedOneLine(row.previous) + " → "
 		}
 		value := feedOneLine(row.current)
-		lines = append(lines, prefix+value)
-		if len(elements) > 0 {
-			prefix = "\n" + prefix
-		}
+		text += prefix + value
 		elements = append(elements, map[string]string{"type": "text", "text": prefix}, feedBold(value))
 	}
-	return strings.Join(lines, "\n"), []any{feedRichText("rich_text_section", elements...)}
+	return text, []any{feedRichText("rich_text_section", elements...)}
 }

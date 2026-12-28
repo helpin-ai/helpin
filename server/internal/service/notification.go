@@ -1835,7 +1835,7 @@ func buildEntityURL(baseURL, slug, entityType, entityID string, metadata model.J
 	base := baseURL + "/w/" + url.PathEscape(slug)
 	switch entityType {
 	case emailHealthEntity:
-		return base + "/settings/inboxes-routing?tab=delivery"
+		return base + "/settings/email-delivery?type=support"
 	case "task":
 		return base + "/pm/tasks/" + entityID
 	case "epic":

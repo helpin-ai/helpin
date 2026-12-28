@@ -1,4 +1,4 @@
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from './SettingsFields';
 import type { DocsSpace } from '@/lib/docsTypes';
 
 /**
@@ -26,20 +26,19 @@ export function HelpSpacesPicker({ spaces, loading, selectedIds, onToggle, disab
       ) : external.length === 0 ? (
         <p className="text-sm text-muted-foreground">Create an external space in Docs to offer articles to customers.</p>
       ) : (
-        external.map((space) => (
-          <div key={space.id} className="flex items-center justify-between gap-4 rounded-lg border p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">{space.name}</p>
-              <p className="text-xs text-muted-foreground">/{space.slug}</p>
-            </div>
-            <Switch
+        <div className="divide-y divide-quiet-divider-light">
+          {external.map((space) => (
+            <SettingsSwitch
+              key={space.id}
+              label={space.name}
+              description={`/${space.slug}`}
               checked={selectedIds.includes(space.id)}
               disabled={disabled}
               onCheckedChange={(checked) => onToggle(space.id, checked)}
               aria-label={`Offer ${space.name} to customers`}
             />
-          </div>
-        ))
+          ))}
+        </div>
       )}
       {privateCount > 0 && (
         <p className="text-xs text-muted-foreground">

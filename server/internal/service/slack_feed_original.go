@@ -153,7 +153,7 @@ func feedOriginalBlocks(body, threadID, messageURL string, expanded bool) []any 
 
 func (s *SlackService) feedOriginalMessage(ctx context.Context, f *feedContext) ([]any, string, error) {
 	message, attachment, err := s.repo.FeedPreview(ctx, f.conv.WorkspaceID, f.conv.ID)
-	if err != nil || message == nil {
+	if err != nil || message == nil || message.StopsAutomation() {
 		return nil, "", err
 	}
 	f.originalMessageID = message.ID

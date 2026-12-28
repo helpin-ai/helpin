@@ -143,7 +143,6 @@ import {
   MoreHorizontalIcon as _MoreHorizontalIcon,
   MoreVerticalIcon as _MoreVerticalIcon,
   Notification02Icon as _Notification02Icon,
-  NotificationBubbleIcon as _NotificationBubbleIcon,
   NotificationOff02Icon as _NotificationOff02Icon,
   OctagonIcon as _OctagonIcon,
   OctagonXIcon as _OctagonXIcon,
@@ -436,7 +435,6 @@ export const Moon02Icon = /* @__PURE__ */ hi(_Moon02Icon);
 export const MoreHorizontalIcon = /* @__PURE__ */ hi(_MoreHorizontalIcon);
 export const MoreVerticalIcon = /* @__PURE__ */ hi(_MoreVerticalIcon);
 export const Notification02Icon = /* @__PURE__ */ hi(_Notification02Icon);
-export const NotificationBubbleIcon = /* @__PURE__ */ hi(_NotificationBubbleIcon);
 export const NotificationOff02Icon = /* @__PURE__ */ hi(_NotificationOff02Icon);
 export const PaintBoardIcon = /* @__PURE__ */ hi(_PaintBoardIcon);
 export const PauseIcon = /* @__PURE__ */ hi(_PauseIcon);

@@ -1,4 +1,4 @@
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTableSettings } from '@/hooks/useTableSettings';
@@ -29,6 +29,7 @@ import {
   CheckmarkCircle02Icon,
   Delete01Icon,
   DragDropVerticalIcon,
+  Tick01Icon,
   HashtagIcon,
   Link01Icon,
   LinkSquare01Icon,
@@ -36,7 +37,6 @@ import {
   Mail01Icon,
   MoreHorizontalIcon,
   PlusSignIcon,
-  Search01Icon,
   Tag01Icon,
   TelephoneIcon,
   UserAdd01Icon,
@@ -45,7 +45,7 @@ import {
   UserIcon,
 } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { QuietFilterDropdown } from '@/components/design-system/quiet';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
@@ -57,7 +57,6 @@ import { findAssignableMember } from '@/lib/assignableMembers';
 import {
   TABLE_CONTAINER,
   TABLE_HEADER,
-  TABLE_GROUP_HEADER_REPEAT,
   TABLE_HEADER_CELL,
   TABLE_HEADER_CELL_SELECT,
   TABLE_HEADER_CELL_SORTABLE,
@@ -66,24 +65,16 @@ import {
   TABLE_CELL_SELECT,
   TABLE_NAME_TEXT,
   TABLE_GROUP_ROW,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
-  TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_LEFT_NAME,
   TABLE_CHECKBOX_HOVER,
   TABLE_ROW_ACTION_HOVER,
   TABLE_EDITABLE_CELL,
   ROW_HEIGHT,
   GROUP_ROW_HEIGHT,
-  HEADER_HEIGHT,
   CHECKBOX_COL_SIZE,
   computeAutoFitColumnWidth,
   dynamicCellStyle,
-  pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle,
-  TABLE_HEADER_CELL_ACTIONS,
   TABLE_GROUP_ROW_INNER,
   getGroupSelectionState as resolveGroupSelectionState,
   toggleGroupSelection as computeGroupSelectionToggle,
@@ -110,8 +101,8 @@ type GroupByOption = 'none' | 'lifecycle_stage' | 'lead_status' | 'owner';
 
 const GROUP_BY_OPTIONS: { value: GroupByOption; label: string }[] = [
   { value: 'none', label: 'None' },
-  { value: 'lifecycle_stage', label: 'Lifecycle Stage' },
-  { value: 'lead_status', label: 'Lead Status' },
+  { value: 'lifecycle_stage', label: 'Lifecycle stage' },
+  { value: 'lead_status', label: 'Lead status' },
   { value: 'owner', label: 'Owner' },
 ];
 
@@ -141,6 +132,9 @@ const EDITABLE_CONTACT_COLUMNS = new Set(['lifecycleStageName', 'leadStatusName'
 
 const columnHelper = createColumnHelper<CRMContact>();
 
+const editableContactFields = ['lifecycle_stage', 'lead_status', 'owner_member_id'] as const;
+type ContactCellPatch = Partial<Pick<CRMContact, typeof editableContactFields[number]>>;
+
 interface ContactsTableProps {
   contacts: CRMContact[];
   workspaceId: string;
@@ -148,13 +142,12 @@ interface ContactsTableProps {
   ownerNameMap: Map<string, string>;
   toolbarContainer?: HTMLElement | null;
   isLoading: boolean;
-  hasActiveFilters?: boolean;
+  filteredEmptyState?: ReactNode;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
   onFetchNextPage?: () => void;
   onRowClick: (id: string) => void;
   onCreateClick?: () => void;
-  onClearFilters?: () => void;
   onContactUpdated?: () => void;
   onContactDeleted?: () => void;
 }
@@ -166,17 +159,17 @@ export function ContactsTable({
   ownerNameMap,
   toolbarContainer,
   isLoading,
-  hasActiveFilters,
+  filteredEmptyState,
   hasNextPage,
   isFetchingNextPage,
   onFetchNextPage,
   onRowClick,
   onCreateClick,
-  onClearFilters,
   onContactUpdated,
   onContactDeleted,
 }: ContactsTableProps) {
-  const [optimisticPatches, setOptimisticPatches] = useState<Record<string, Partial<CRMContact>>>({});
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
+  const [optimisticPatches, setOptimisticPatches] = useState<Record<string, ContactCellPatch>>({});
   const [optimisticRemovals, setOptimisticRemovals] = useState<Record<string, true>>({});
   const [groupBy, setGroupBy] = useState<GroupByOption>('none');
   const [expanded, setExpanded] = useState<ExpandedState>(true);
@@ -213,9 +206,9 @@ export function ContactsTable({
 
   const columnSizingVersion = useMemo(() => JSON.stringify(columnSizing), [columnSizing]);
   const columnOrderVersion = useMemo(() => JSON.stringify(columnOrder), [columnOrder]);
-  const columnVisibilityVersion = useMemo(() => JSON.stringify(columnVisibility), [columnVisibility]);
+  const columnVisibilityVersion = useMemo(() => JSON.stringify([groupBy, columnVisibility]), [groupBy, columnVisibility]);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   // Escape clears selection
   useEffect(() => {
@@ -275,14 +268,14 @@ export function ContactsTable({
   );
 
   const updateContactField = useCallback(
-    async (contactId: string, patch: Partial<CRMContact>) => {
+    async (contactId: string, patch: ContactCellPatch) => {
       const previousPatch = optimisticPatches[contactId];
       setOptimisticPatches((current) => {
         return { ...current, [contactId]: { ...current[contactId], ...patch } };
       });
 
-      const { display_id: _did, workspace_id: _wid, custom_properties: _cp, created_at: _ca, updated_at: _ua, id: _id, ...apiSafe } = patch as Record<string, unknown>;
-      const { error } = await crmContactService.update(workspaceId, contactId, apiSafe);
+      const editable = Object.fromEntries(editableContactFields.filter(field => field in patch).map(field => [field, patch[field]]));
+      const { error } = await crmContactService.update(workspaceId, contactId, editable);
       setOptimisticPatches((current) => {
         const next = { ...current };
         if (error && previousPatch) {
@@ -367,12 +360,13 @@ export function ContactsTable({
           size: personColumnSize,
           enableGrouping: false,
           cell: (info) => {
-            const fullName = info.getValue();
+            const fullName = info.getValue() || info.row.original.email;
             if (!fullName) return null;
             return (
               <>
                 <button
                   type="button"
+                  aria-label={fullName}
                   className={`flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left ${TABLE_NAME_TEXT} transition-colors hover:bg-muted/80`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -385,7 +379,7 @@ export function ContactsTable({
                     avatarUrl={info.row.original.avatar_url}
                     className="size-5 shrink-0"
                   />
-                  <span className="min-w-0 truncate">{fullName}</span>
+                  <span title={fullName} className="min-w-0 truncate">{fullName}</span>
                 </button>
                 <TableCellCopyAction value={fullName} label="Copy name" />
               </>
@@ -413,14 +407,16 @@ export function ContactsTable({
                   onRowClick(info.row.original.id);
                 }}
               >
-                <UserAvatar
-                  name={fullName || email || '?'}
-                  email={email}
-                  avatarUrl={info.row.original.avatar_url}
-                  className="size-5 shrink-0"
-                />
+                {!info.table.getColumn('name')?.getIsVisible() && (
+                  <UserAvatar
+                    name={fullName || email || '?'}
+                    email={email}
+                    avatarUrl={info.row.original.avatar_url}
+                    className="size-5 shrink-0"
+                  />
+                )}
                 {email ? (
-                  <TablePill>{email}</TablePill>
+                  <span title={email} className="min-w-0 truncate">{email}</span>
                 ) : (
                   <span className={`min-w-0 truncate ${TABLE_NAME_TEXT}`}>{fullName}</span>
                 )}
@@ -574,6 +570,7 @@ export function ContactsTable({
   const hasGrouping = grouping.length > 0;
   const hasSorting = sorting.length > 0;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: deferredContacts,
     columns: tableColumns,
@@ -623,7 +620,7 @@ export function ContactsTable({
       const row = rows[index];
       if (!row) return ROW_HEIGHT;
       if (row.getIsGrouped()) {
-        return GROUP_ROW_HEIGHT + (row.getIsExpanded() ? HEADER_HEIGHT : 0);
+        return GROUP_ROW_HEIGHT;
       }
       return ROW_HEIGHT;
     },
@@ -631,6 +628,9 @@ export function ContactsTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize,
@@ -677,9 +677,9 @@ export function ContactsTable({
       .filter((contact): contact is CRMContact => !!contact);
   }, [contacts, selectedIds]);
 
+  const visibleHeaders = table.getHeaderGroups()[0]?.headers;
   const summaryColumns = useMemo<TableSummaryColumnSpec<CRMContact>[]>(() => {
-    const visibleHeaders = table.getHeaderGroups()[0]?.headers ?? [];
-    return visibleHeaders
+    return (visibleHeaders ?? [])
       .filter((h) => !h.column.getIsGrouped())
       .map((header) => {
         const colId = header.column.id;
@@ -706,17 +706,13 @@ export function ContactsTable({
           runtimeSize,
           isResized,
           minFlexWidth: 200,
-          pinnedLeftOffset:
-            colId === 'select' ? 0 : colId === 'email' ? CHECKBOX_COL_SIZE : undefined,
-          isPinnedLeftEdge: colId === 'email',
-          isPinnedRight: colId === 'actions',
           isSelect: colId === 'select',
           isActions: colId === 'actions',
           valueType: 'text',
           getValue,
         };
       });
-  }, [table, columnSizing, columnOrderVersion, columnVisibilityVersion]);
+  }, [visibleHeaders, columnSizing]);
 
   const selectionBar = selectedContacts.length > 0 ? (
     <div className="pointer-events-none absolute inset-x-0 bottom-[68px] z-30 flex justify-center px-3">
@@ -736,25 +732,15 @@ export function ContactsTable({
         type="button"
         size="sm"
         variant={isReorderMode ? 'default' : 'outline'}
-        className="h-7 text-xs"
+        className="h-7 text-xs max-sm:size-8 max-sm:px-0"
+        title={isReorderMode ? 'Finish reordering columns' : 'Reorder columns'}
         onClick={() => setIsReorderMode((current) => !current)}
       >
-        <DragDropVerticalIcon className="mr-1 h-3.5 w-3.5" />
-        {isReorderMode ? 'Done' : 'Reorder'}
+        {isReorderMode ? <Tick01Icon className="size-3.5 sm:mr-1" /> : <DragDropVerticalIcon className="size-3.5 sm:mr-1" />}
+        <span className="max-sm:sr-only">{isReorderMode ? 'Done' : 'Reorder'}</span>
       </Button>
-      <Select value={groupBy} onValueChange={(value) => startTransition(() => setGroupBy(value as GroupByOption))}>
-        <SelectTrigger className="h-7 w-auto min-w-[150px] max-w-[190px] gap-1 border-0 bg-transparent px-1.5 text-xs shadow-none hover:bg-accent focus-visible:ring-0 focus-visible:border-transparent">
-          <span className="shrink-0 text-muted-foreground">Group by:</span>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {GROUP_BY_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <QuietFilterDropdown label="Group by" showLabel="inline" value={groupBy} options={GROUP_BY_OPTIONS}
+        popoverClassName="w-48" onChange={value => startTransition(() => setGroupBy(value as GroupByOption))} />
       <ColumnVisibilityPopover
         table={table}
         visibilityState={columnVisibility}
@@ -768,26 +754,8 @@ export function ContactsTable({
     return <>{toolbarPortal}<ContactsTableSkeleton /></>;
   }
 
-  if (deferredContacts.length === 0 && hasActiveFilters) {
-    return (
-      <>
-        {toolbarPortal}
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-            <Search01Icon className="h-8 w-8 text-muted-foreground/50" />
-          </div>
-          <h3 className="mt-4 text-base font-medium">No results found</h3>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Try adjusting your search or filters
-          </p>
-          {onClearFilters && (
-            <Button variant="outline" size="sm" className="mt-4" onClick={onClearFilters}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      </>
-    );
+  if (deferredContacts.length === 0 && filteredEmptyState) {
+    return <>{toolbarPortal}{filteredEmptyState}</>;
   }
 
   if (deferredContacts.length === 0) {
@@ -813,6 +781,21 @@ export function ContactsTable({
     );
   }
 
+  const renderGroupHeader = (row: Row<CRMContact>) => (
+    <div className="shared-table-group">
+      {row.getIsExpanded() && (
+        <div className="grid w-9 shrink-0 place-items-center border-b border-[var(--table-border-subtle)]">
+          <Checkbox
+            checked={getGroupSelectionState(row)}
+            onCheckedChange={(checked) => toggleGroupSelection(row, checked === true)}
+            aria-label="Select all in group"
+          />
+        </div>
+      )}
+      <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} />
+    </div>
+  );
+
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-2">
       {toolbarPortal ?? (
@@ -820,8 +803,15 @@ export function ContactsTable({
       )}
 
       {/* Table */}
-      <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="flex min-h-full min-w-fit flex-col">
+      <div
+        ref={tableSurfaceRef}
+        data-table-surface="contacts"
+        role="region"
+        aria-label="Contacts table"
+        tabIndex={0}
+        className={TABLE_CONTAINER}
+      >
+        <div className="shared-table-sheet flex min-h-full flex-col">
           {/* Header */}
           {isReorderMode ? (
             <DndContext id="contacts-table-dnd" sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -861,28 +851,12 @@ export function ContactsTable({
               return (
                 <div
                   key={row.id}
+                  ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={virtualRowStyle(virtualRow.start)}
+                  style={virtualRowStyle(virtualRow.start - scrollMargin)}
                 >
                   {isGrouped ? (
-                    <>
-                      <MemoGroupHeaderRow row={row} />
-                      {row.getIsExpanded() ? (
-                        <div className={TABLE_GROUP_HEADER_REPEAT}>
-                          {table.getHeaderGroups().map((headerGroup) => (
-                            <div key={`${headerGroup.id}-${row.id}`} className="flex items-center">
-                              {headerGroup.headers.map((header) =>
-                                renderHeaderCell(header, table, columnSizing, resetColumnSize, false, {
-                                  groupRow: row,
-                                  groupSelectionState: getGroupSelectionState(row),
-                                  onToggleGroupSelection: toggleGroupSelection,
-                                }),
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </>
+                    renderGroupHeader(row)
                   ) : (
                     <MemoDataRow
                       key={`${row.id}:${columnVisibilityVersion}`}
@@ -922,59 +896,28 @@ export function ContactsTable({
   );
 }
 
-interface GroupContext {
-  groupRow: Row<CRMContact>;
-  groupSelectionState: boolean | 'indeterminate';
-  onToggleGroupSelection: (groupRow: Row<CRMContact>, checked: boolean) => void;
-}
-
 function renderHeaderCell(
   header: Header<CRMContact, unknown>,
   table: TanStackTable<CRMContact>,
   columnSizing: Record<string, number>,
   resetColumnSize: (columnId: string) => void,
   isReorderMode: boolean,
-  groupContext?: GroupContext,
 ) {
   if (header.column.getIsGrouped()) return null;
 
   const defSize = header.column.columnDef.size ?? 150;
   const runtimeSize = header.getSize();
   const isResized = !!columnSizing[header.column.id];
-  const canSort = !groupContext && header.column.getCanSort();
+  const canSort = header.column.getCanSort();
   const colId = header.column.id;
-  const pinnedClass =
-    colId === 'select'
-      ? TABLE_PINNED_HEADER_LEFT
-      : colId === 'email'
-        ? TABLE_PINNED_HEADER_LEFT_NAME
-        : '';
-  const pinnedSt =
-    colId === 'select'
-      ? pinnedStyle('left', 0)
-      : colId === 'email'
-        ? pinnedStyle('left', CHECKBOX_COL_SIZE)
-        : colId === 'actions'
-          ? pinnedStyle('right', 0)
-          : {};
 
   if (colId === 'actions') {
-    if (groupContext) {
-      return (
-        <div
-          key={header.id}
-          className={TABLE_HEADER_CELL_ACTIONS}
-          style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
-          aria-hidden="true"
-        />
-      );
-    }
     return (
       <TableAddFieldHeaderCell
         key={header.id}
         table={table}
         lockedColumnIds={LOCKED_CONTACT_COLUMNS}
-        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+        style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
       />
     );
   }
@@ -983,22 +926,11 @@ function renderHeaderCell(
     return (
       <div
         key={header.id}
-        className={`${TABLE_HEADER_CELL_SELECT} ${pinnedClass}`}
-        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+        data-column={header.column.id}
+        className={TABLE_HEADER_CELL_SELECT}
+        style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
       >
-        {groupContext ? (
-          <div className="flex items-center" onClick={(event) => event.stopPropagation()}>
-            <Checkbox
-              checked={groupContext.groupSelectionState}
-              onCheckedChange={(value) =>
-                groupContext.onToggleGroupSelection(groupContext.groupRow, value === true)
-              }
-              aria-label="Select all in group"
-            />
-          </div>
-        ) : (
-          header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())
-        )}
+        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
       </div>
     );
   }
@@ -1009,8 +941,9 @@ function renderHeaderCell(
   return (
     <div
       key={header.id}
-      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+      data-column={header.column.id}
+      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+      style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
     >
       {isReorderMode ? (
         <SortableTableHeader headerId={header.id} columnId={colId}>
@@ -1028,7 +961,6 @@ function renderHeaderCell(
           icon={icon}
           label={label}
           canHide={!LOCKED_CONTACT_COLUMNS.has(colId)}
-          disableMenu={Boolean(groupContext)}
           onResetWidth={resetColumnSize}
         />
       )}
@@ -1039,29 +971,32 @@ function renderHeaderCell(
 // ── Group Header Row ──────────────────────────────────────────────
 
 interface GroupHeaderRowProps {
+  expanded: boolean;
   row: Row<CRMContact>;
 }
 
 function areGroupHeaderRowPropsEqual(prev: GroupHeaderRowProps, next: GroupHeaderRowProps): boolean {
   return (
     prev.row.id === next.row.id &&
-    prev.row.getIsExpanded() === next.row.getIsExpanded() &&
+    prev.expanded === next.expanded &&
     prev.row.subRows.length === next.row.subRows.length
   );
 }
 
-const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: GroupHeaderRowProps) {
+const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row, expanded }: GroupHeaderRowProps) {
   const subRows = row.subRows;
   const count = subRows.length;
   const groupValue = row.groupingValue as string;
 
   return (
-    <div
-      className={TABLE_GROUP_ROW}
+    <button
+      type="button"
+      aria-expanded={expanded}
+      className={`${TABLE_GROUP_ROW} w-full text-left`}
       onClick={() => row.toggleExpanded()}
     >
       <span className={TABLE_GROUP_ROW_INNER}>
-        {row.getIsExpanded() ? (
+        {expanded ? (
           <ArrowDown01Icon className="h-3.5 w-3.5 text-muted-foreground" />
         ) : (
           <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" />
@@ -1071,7 +1006,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: GroupHeaderRowP
           {count} {count === 1 ? 'contact' : 'contacts'}
         </span>
       </span>
-    </div>
+    </button>
   );
 }, areGroupHeaderRowPropsEqual);
 
@@ -1112,28 +1047,13 @@ const MemoDataRow = memo(function DataRow({
         if (cell.column.getIsGrouped()) return null;
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         const colId = cell.column.id;
-        const pinnedClass =
-          colId === 'select'
-            ? TABLE_PINNED_LEFT
-            : colId === 'email'
-              ? TABLE_PINNED_LEFT_NAME
-              : colId === 'actions'
-                ? TABLE_PINNED_RIGHT
-                : '';
-        const pinnedSt =
-          colId === 'select'
-            ? pinnedStyle('left', 0)
-            : colId === 'email'
-              ? pinnedStyle('left', CHECKBOX_COL_SIZE)
-              : colId === 'actions'
-                ? pinnedStyle('right', 0)
-                : {};
         const isEditableCol = EDITABLE_CONTACT_COLUMNS.has(colId);
         return (
           <div
             key={cell.id}
-            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''} ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+            data-column={cell.column.id}
+            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''}`}
+            style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
           >
             {colId === 'select' ? (
               <Checkbox
@@ -1160,7 +1080,7 @@ const InlineLifecycleCell = memo(function InlineLifecycleCell({
   onUpdate,
 }: {
   contact: CRMContact;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
 
@@ -1200,9 +1120,11 @@ const InlineLifecycleCell = memo(function InlineLifecycleCell({
         setIsEditing(true);
       }}
     >
-      <Badge variant="outline" className={`h-5 rounded-full px-2 text-xs font-medium capitalize ${LIFECYCLE_BADGE_CLASSNAMES[contact.lifecycle_stage] ?? ''}`}>
-        {contact.lifecycle_stage.replace(/_/g, ' ')}
-      </Badge>
+      {contact.lifecycle_stage ? (
+        <Badge variant="outline" className={`h-5 rounded-full px-2 text-xs font-medium capitalize ${LIFECYCLE_BADGE_CLASSNAMES[contact.lifecycle_stage] ?? ''}`}>
+          {contact.lifecycle_stage.replace(/_/g, ' ')}
+        </Badge>
+      ) : <span className="text-muted-foreground" aria-label="Set lifecycle stage">—</span>}
     </button>
   );
 });
@@ -1212,7 +1134,7 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
   onUpdate,
 }: {
   contact: CRMContact;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
 
@@ -1252,7 +1174,7 @@ const InlineLeadStatusCell = memo(function InlineLeadStatusCell({
         setIsEditing(true);
       }}
     >
-      <span className="truncate capitalize">{contact.lead_status.replace(/_/g, ' ')}</span>
+      <span className="truncate capitalize">{contact.lead_status?.replace(/_/g, ' ') || '—'}</span>
     </button>
   );
 });
@@ -1266,7 +1188,7 @@ const InlineOwnerCell = memo(function InlineOwnerCell({
   contact: CRMContact;
   assignableMembers: AssignableMember[];
   ownerNameMap: Map<string, string>;
-  onUpdate: (id: string, patch: Partial<CRMContact>) => void;
+  onUpdate: (id: string, patch: ContactCellPatch) => void;
 }) {
   const ownerName = contact.owner_member_id ? ownerNameMap.get(contact.owner_member_id) ?? 'Unknown' : null;
 

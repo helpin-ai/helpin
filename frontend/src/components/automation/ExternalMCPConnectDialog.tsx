@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,6 @@ import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
-  Delete01Icon,
   Globe02Icon,
   Key01Icon,
   LinkSquare01Icon,
@@ -582,12 +582,15 @@ function ConfigureConnection({
           </div>
           <div className="space-y-2">
             {headers.map((header, index) => (
-              <div key={header.id} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto] gap-2">
+              <div key={header.id} data-removable-row="" className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto] gap-2">
                 <Input aria-label={`Header ${index + 1} name`} autoCapitalize="off" spellCheck={false} value={header.name} onChange={(event) => onHeadersChange(headers.map((item) => item.id === header.id ? { ...item, name: event.target.value } : item))} placeholder="X-API-Key" className="font-mono" />
                 <Input aria-label={`Header ${index + 1} value`} type="password" autoComplete="off" value={header.value} onChange={(event) => onHeadersChange(headers.map((item) => item.id === header.id ? { ...item, value: event.target.value } : item))} placeholder="Secret value" />
-                <Button type="button" size="icon" variant="ghost" disabled={headers.length === 1} onClick={() => onHeadersChange(headers.filter((item) => item.id !== header.id))}>
-                  <Delete01Icon className="h-4 w-4" /><span className="sr-only">Remove header {index + 1}</span>
-                </Button>
+                <RowRemoveAction
+                  label={`Remove header ${index + 1}`}
+                  disabled={headers.length === 1}
+                  question={header.name.trim() || header.value ? `Remove header ${index + 1}?` : null}
+                  onRemove={() => onHeadersChange(headers.filter((item) => item.id !== header.id))}
+                />
               </div>
             ))}
           </div>

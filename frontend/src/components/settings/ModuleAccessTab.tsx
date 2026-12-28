@@ -1,3 +1,4 @@
+import { SettingsSection } from './SettingsSection'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -10,12 +11,10 @@ import {
   Shield01Icon,
   UserGroupIcon,
 } from '@/lib/icons'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -49,7 +48,6 @@ import type {
   WorkspacePerson,
   WorkspaceTeam,
 } from '@/lib/types'
-import { cn } from '@/lib/utils'
 
 type ModuleKey = ManagedWorkspaceModule
 
@@ -143,7 +141,7 @@ export function ModuleAccessTab({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
 
       {MODULES.map((module) => (
         <ModuleCard
@@ -347,43 +345,16 @@ const ModuleCard = memo(function ModuleCard({
   const totalGrants = teamGrants.length + memberGrants.length
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div
-              className={cn(
-                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
-                meta.bgColor,
-              )}
-            >
-              <Icon className={cn('h-4 w-4', meta.color)} />
-            </div>
-            <div className="space-y-0.5">
-              <CardTitle className="text-sm">{meta.title}</CardTitle>
-              <CardDescription className="text-[13px] leading-snug">
-                {meta.description}
-              </CardDescription>
-            </div>
-          </div>
-          {totalGrants > 0 && (
-            <Badge
-              variant="secondary"
-              className="shrink-0 tabular-nums text-[11px]"
-            >
-              {totalGrants} {totalGrants === 1 ? 'grant' : 'grants'}
-            </Badge>
-          )}
-        </div>
-      </CardHeader>
-
-      <CardContent className="pt-0 space-y-4">
+    <SettingsSection title={meta.title} icon={Icon} defaultOpen
+      description={totalGrants ? `${meta.description} · ${totalGrants} ${totalGrants === 1 ? 'grant' : 'grants'}` : meta.description}
+      summary={`${totalGrants} ${totalGrants === 1 ? 'grant' : 'grants'}`}
+      bodyClassName="space-y-4 pt-4">
         {/* Teams */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <UserGroupIcon className="h-3.5 w-3.5 text-muted-foreground" />
-              <h3 className="text-[13px] font-medium">Teams</h3>
+              <h3 className="text-sm font-medium">Teams</h3>
               {teamGrants.length > 0 && (
                 <span className="text-[11px] text-muted-foreground/50 tabular-nums">({teamGrants.length})</span>
               )}
@@ -426,7 +397,7 @@ const ModuleCard = memo(function ModuleCard({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Shield01Icon className="h-3.5 w-3.5 text-muted-foreground" />
-              <h3 className="text-[13px] font-medium">Members</h3>
+              <h3 className="text-sm font-medium">Members</h3>
               {memberGrants.length > 0 && (
                 <span className="text-[11px] text-muted-foreground/50 tabular-nums">({memberGrants.length})</span>
               )}
@@ -496,8 +467,7 @@ const ModuleCard = memo(function ModuleCard({
           </div>
           <p className="text-[11px] text-muted-foreground/50">Owners and admins always have access</p>
         </div>
-      </CardContent>
-    </Card>
+    </SettingsSection>
   )
 })
 

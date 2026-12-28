@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./components/ui/table.css";
 @import "@fontsource-variable/plus-jakarta-sans";
 @import "../../packages/shared/src/docs-blocks.css";
 @import "../../packages/shared/src/attachment-filename.css";
@@ -265,6 +266,20 @@
     box-shadow: none;
   }
 
+  /* Keep the button's column and tab stop. Touch and hybrid devices have no hover requirement. */
+  @media (min-width: 40rem) and (hover: hover) and (pointer: fine) {
+    @media not (any-pointer: coarse) {
+      [data-removable-row]:not(:hover, :focus-within) [data-row-remove]:not([aria-expanded="true"]) {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      [data-touch-hint] {
+        display: none;
+      }
+    }
+  }
+
   /* Add touch space around the 32px controls without moving the labels. */
   @media (pointer: coarse) {
     [data-form-action]::after {
@@ -446,10 +461,6 @@
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.03); }
 }
-@keyframes agent-dock-chat-running-pulse {
-  0% { opacity: .7; transform: scale(.75); }
-  70%, 100% { opacity: 0; transform: scale(1.9); }
-}
 @keyframes agent-dock-title-word {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
@@ -477,73 +488,34 @@
 .agent-dock-attention-nudge {
   animation: agent-dock-nudge 300ms var(--ease-out-quart) both;
 }
-.agent-dock-chat-running-pulse {
-  animation: agent-dock-chat-running-pulse 1.65s ease-out infinite;
-}
 .agent-dock-title-word {
   animation: agent-dock-title-word 150ms var(--ease-out-quart) both;
 }
 
-@media (max-width: 999px) {
-  .agent-dock-panel {
-    width: min(760px, 94vw);
-  }
-  .agent-dock-roster {
-    width: 68px;
-  }
-  .agent-dock-roster-controls {
-    padding-inline: 8px;
-  }
-  .agent-dock-tab-list {
-    flex-direction: column;
-    gap: 4px;
-    padding: 0;
-    background: transparent;
-  }
-  .agent-dock-tab {
-    min-height: 44px;
-    flex: none;
-    padding: 0;
-  }
-  .agent-dock-tab-icon,
-  .agent-dock-new-chat-icon {
-    display: inline-flex !important;
-  }
-  .agent-dock-chat-marker {
-    display: grid !important;
-  }
-  .agent-dock-chat-row-dot {
-    display: none;
-  }
-  .agent-dock-tab-copy {
-    display: none;
-  }
-  .agent-dock-new-chat {
-    min-height: 44px;
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-roster-copy,
-  .agent-dock-chat-menu {
-    display: none !important;
-  }
-  .agent-dock-group-header,
-  .agent-dock-roster-row {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .agent-dock-group-header {
-    min-height: 28px;
-  }
-  .agent-dock-roster-row {
-    min-height: 48px;
-  }
-  .agent-dock-roster-row > button {
-    flex: 0 0 auto;
-  }
+.agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-700); }
+.agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-700) 60%, var(--color-slate-500)); }
+.agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-700); }
+.agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-600); }
+.dark .agent-dock-roster [data-session-group="needs_you"] { --session-color: var(--color-amber-400); }
+.dark .agent-dock-roster [data-session-group="working"] { --session-color: color-mix(in srgb, var(--color-sky-300) 60%, var(--color-slate-400)); }
+.dark .agent-dock-roster [data-session-group="done"] { --session-color: var(--color-green-400); }
+.dark .agent-dock-roster [data-session-group="idle"] { --session-color: var(--color-slate-400); }
+.agent-dock-show-sessions { display: none; }
+
+@media (min-width: 720px) and (max-width: 999px) {
+  .agent-dock-panel:not([data-maximized]) { width: 96vw; }
+  .agent-dock-roster { width: 280px; }
 }
 
 @media (max-width: 719px) {
+  .agent-dock-show-sessions { display: grid; }
+  .agent-dock-panel:not([data-sessions]) > .agent-dock-roster,
+  .agent-dock-panel[data-sessions] > .agent-dock-detail {
+    display: none;
+  }
+  .agent-dock-roster { width: 100%; }
+  .agent-dock-roster-row > button:first-child, .agent-dock-group-header { min-height: 44px; }
+  .agent-dock-chat-menu { height: 36px; width: 36px; }
   .helpin-query-devtools {
     display: none;
   }
@@ -644,7 +616,6 @@
   .agent-dock-panel,
   .agent-dock-attention-dot,
   .agent-dock-attention-nudge,
-  .agent-dock-chat-running-pulse,
   .agent-dock-title-word {
     animation: none;
   }
@@ -653,7 +624,7 @@
 @media (forced-colors: active) {
   .agent-dock-panel,
   .agent-dock-trigger,
-  .agent-dock-roster-row[aria-current="true"] {
+  .agent-dock-roster-row:has([aria-current="true"]) {
     border: 1px solid CanvasText;
   }
 }
@@ -1859,38 +1830,6 @@
   [aria-disabled="true"] {
     cursor: not-allowed;
   }
-}
-
-/* ── Table column pinning ──────────────────────────────────────────────────
-   Pinned columns only make sense when the viewport is wider than the pinned
-   group. On phones the left group (checkbox + id + name) and the right actions
-   column together span most of the screen, so the remaining columns have
-   nowhere to scroll into and the name column appears to eat the row. Drop the
-   pinning below `md` and let the row scroll as one unit. `pinnedStyle()` writes
-   `position: sticky` inline, so these overrides need `!important` to win. */
-@media (max-width: 767px) {
-  .shared-table-pinned-left,
-  .shared-table-pinned-right,
-  .shared-table-group-inner {
-    position: static !important;
-  }
-}
-
-/* Uniform row hover & selection propagation across pinned cells */
-.shared-table-row[data-state="selected"] {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row[data-state="selected"] > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"] > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
-}
-.shared-table-row:hover > .shared-table-pinned-left,
-.shared-table-row:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-hover);
-}
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-left,
-.shared-table-row[data-state="selected"]:hover > .shared-table-pinned-right {
-  background-color: var(--table-row-selected);
 }
 
 /* ── Support widget vs. the agent dock ─────────────────────────────────────

@@ -47,7 +47,7 @@ describe('workspace route header contract', () => {
 
   it('keeps the Automation shell header above its scrolling page viewport', () => {
     const shellSource = source('../../automation/AutomationShell.tsx');
-    expect(shellSource).toContain('<QuietPageHeader variant="shell"');
+    expect(shellSource).toMatch(/<QuietPageHeader\b[^>]*\svariant="shell"/);
     expect(shellSource).toContain('<QuietPageViewport className="min-h-0 flex-1">');
     expect(shellSource.indexOf('<QuietPageHeader')).toBeLessThan(shellSource.indexOf('<QuietPageViewport'));
   });

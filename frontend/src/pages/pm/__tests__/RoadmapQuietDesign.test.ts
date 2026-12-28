@@ -11,7 +11,7 @@ describe('Roadmap Quiet Hairline composition', () => {
   it('uses the shared page shell, search, sections, and empty states', () => {
     expect(roadmapSource).toContain('<QuietPageHeader');
     expect(roadmapSource).toContain('variant="shell"');
-    expect(roadmapSource).toContain('<QuietPageViewport className="min-h-0 flex-1 p-0 md:p-0" contentClassName="max-w-none">');
+    expect(roadmapSource).toContain('<QuietPageViewport className="min-h-0 flex-1 p-0 md:p-0" contentClassName="h-full max-w-none">');
     expect(roadmapSource).toContain('<QuietSearchInput');
     expect(roadmapSource).toContain('<QuietSectionHeader');
     expect(roadmapSource).toContain('<QuietEmptyState');

@@ -25,12 +25,13 @@ function timezoneOption(id: string) {
 // Intl's list omits UTC and can omit aliases used by saved settings.
 const TIMEZONE_LIST = ['UTC', ...Intl.supportedValuesOf('timeZone')].map(timezoneOption);
 
-export function TimezoneSelector({ id, value, onChange, disabled = false, className }: {
+export function TimezoneSelector({ id, value, onChange, disabled = false, className, variant = 'outline' }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   className?: string;
+  variant?: 'outline' | 'underline';
 }) {
   const options = useMemo(() => TIMEZONE_LIST.some((timezone) => timezone.value === value)
     ? TIMEZONE_LIST
@@ -48,7 +49,11 @@ export function TimezoneSelector({ id, value, onChange, disabled = false, classN
       empty="No timezones found"
       contentClassName="w-80"
       trigger={
-        <Button id={id} type="button" variant="outline" disabled={disabled} className={cn('w-full justify-between font-normal', className)}>
+        <Button id={id} type="button" variant={variant === 'underline' ? 'ghost' : 'outline'} disabled={disabled} className={cn(
+          'w-full justify-between font-normal',
+          variant === 'underline' && 'rounded-none border-0 border-b border-quiet-field bg-transparent px-0.5 shadow-none hover:border-quiet-text-primary hover:bg-transparent focus-visible:border-quiet-text-primary focus-visible:ring-0',
+          className,
+        )}>
           <span className="flex min-w-0 items-center gap-2">
             <GlobeIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="truncate">{value}</span>

@@ -460,6 +460,18 @@ describe('SupportReportsPage', () => {
     expect(refetch).toHaveBeenCalled()
   })
 
+  it('keeps the failed export actionable in the header', async () => {
+    mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
+    mockExport.mockRejectedValueOnce(new Error('Export unavailable')).mockRejectedValueOnce(new Error('Still unavailable'))
+    act(() => root.render(<TooltipProvider><Reports /></TooltipProvider>))
+    const button = container.querySelector<HTMLButtonElement>('[aria-label="Export conversations as CSV"]')!
+    expect(button.textContent).toContain('Export CSV')
+    await act(async () => button.click())
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('Export unavailable')
+    await act(async () => container.querySelector<HTMLButtonElement>('[role=alert] button')!.click())
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('Still unavailable')
+  })
+
   it('exports the current period as CSV', async () => {
     mockOverview.mockReturnValue({ data: report, isLoading: false, isFetching: false, error: null, refetch: vi.fn() })
     mockExport.mockResolvedValue({ blob: new Blob(['a,b']), filename: 'support.csv' })

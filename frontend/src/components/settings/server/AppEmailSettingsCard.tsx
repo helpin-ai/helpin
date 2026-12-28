@@ -1,3 +1,4 @@
+import { SettingsGroup } from '../SettingsSection';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Card, CardContent } from '@/components/ui/card';
@@ -92,17 +93,11 @@ function AppEmailSettingsForm({ current }: { current: AppEmailSettings }) {
   };
 
   return (
-    <Card className="rounded-lg border-border/70 py-0" aria-labelledby="app-email-title">
-      <CardContent className="space-y-4 p-4">
-        <div>
-          <h2 id="app-email-title" className="text-sm font-semibold text-quiet-text-primary">Application email</h2>
-          <p className="mt-0.5 text-[12.5px] text-quiet-text-tertiary">
-            {readOnly
+    <SettingsGroup headingId="app-email-title" title="Application email" bodyClassName="space-y-4 py-4"
+      description={readOnly
               ? 'Set by the server’s configuration. Change the SMTP_* or POSTMARK_* variables to update it.'
-              : 'Sends invitations, password resets and notifications. Without it, invitations are shared as links.'}
-          </p>
-        </div>
-        {current.problem && <p className="text-[12.5px] text-quiet-accent" role="alert">{current.problem}</p>}
+              : 'Sends invitations, password resets and notifications. Without it, invitations are shared as links.'}>
+        {current.problem && <p className="text-xs text-quiet-accent" role="alert">{current.problem}</p>}
         {readOnly && current.provider === 'postmark' ? (
           <dl className="grid max-w-md grid-cols-[7rem_1fr] gap-y-1.5 text-sm">
             <dt className="text-quiet-text-tertiary">Provider</dt><dd className="text-quiet-text-primary">Postmark</dd>
@@ -162,8 +157,7 @@ function AppEmailSettingsForm({ current }: { current: AppEmailSettings }) {
           </div>
         )}
         <SetupResultMessage result={testResult} />
-      </CardContent>
-    </Card>
+    </SettingsGroup>
   );
 }
 

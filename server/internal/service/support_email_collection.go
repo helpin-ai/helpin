@@ -52,7 +52,7 @@ func (s *SupportInboxService) checkWidgetEmailRequirement(ctx context.Context, w
 		return err
 	}
 	for _, message := range messages {
-		if message.SenderType != "ai" || message.MessageType == "system" {
+		if message.StopsAutomation() || message.SenderType != "ai" || message.MessageType == "system" {
 			continue
 		}
 		var metadata AIMessageMetadata

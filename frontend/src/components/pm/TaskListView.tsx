@@ -2,7 +2,7 @@ import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
 import { useQuietDropdownFocusReturn } from '@/components/design-system/use-quiet-dropdown-focus-return';
 import { PMFilterPill, PMFilterTrigger } from './PMFilterControls';
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { InlineEpicCell } from './InlineEpicCell';
@@ -110,7 +110,6 @@ import {
   TABLE_CONTAINER,
   TABLE_SURFACE,
   TABLE_HEADER,
-  TABLE_GROUP_HEADER_REPEAT,
   TABLE_HEADER_CELL,
   TABLE_HEADER_CELL_SELECT,
   TABLE_HEADER_CELL_SORTABLE,
@@ -119,20 +118,13 @@ import {
   TABLE_CELL_SELECT,
   TABLE_NAME_TEXT,
   TABLE_GROUP_ROW,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
-  TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_LEFT_NAME,
   TABLE_CHECKBOX_HOVER,
   TABLE_ROW_ACTION_HOVER,
-  HEADER_HEIGHT,
   ROW_HEIGHT,
   GROUP_ROW_HEIGHT,
   CHECKBOX_COL_SIZE,
   computeAutoFitColumnWidth,
   dynamicCellStyle,
-  pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle,
   TABLE_HEADER_CELL_ACTIONS,
@@ -148,9 +140,13 @@ import {
   type TableSummaryColumnSpec,
 } from '@/components/ui/data-table-primitives';
 import type { BoardFilters } from '@/stores/pmBoardStore';
-import { buildAssignableMemberNameMap, isDeactivatedMember } from '@/lib/assignableMembers';
+import { buildAssignableMemberNameMap } from '@/lib/assignableMembers';
+import {
+  applyTaskListInlinePatch, filterTaskListLocalTasks, mergeTaskListInlineUpdate,
+  TASK_LIST_FILTER_ALL, TASK_LIST_FILTER_UNASSIGNED,
+  type LocalTaskFilterKey, type LocalTaskFilterValues,
+} from './taskListFilters';
 import { taskMemberFilterOptions, taskOwnerFilterOptions } from './task-detail/taskFilterMembers';
-import { getTaskListPinnedOffsets, type TaskListPinnedOffsets } from '@/components/pm/task-detail/taskListPinnedOffsets';
 import {
   getVisibleTaskListGroupOptions,
   type TaskListGroupByOption,
@@ -233,7 +229,6 @@ function TaskListLatestRunAgentBadge({
   );
 }
 
-const GROUP_HEADER_REPEAT_HEIGHT = HEADER_HEIGHT;
 
 const TASK_COLUMN_ICONS: Record<string, ReactNode> = {
   displayId: <HashtagIcon />,
@@ -307,26 +302,10 @@ const LIST_PAGE_SIZE = 50;
 const GROUP_LOAD_SENTINEL_HEIGHT = 28;
 const GROUPED_OVERSCAN = 4;
 const FLAT_OVERSCAN = 6;
-export const TASK_LIST_FILTER_ALL = '__all__';
-export const TASK_LIST_FILTER_UNASSIGNED = '__unassigned__';
-
 export type TaskListTasksUpdater = Task[] | ((tasks: Task[]) => Task[]);
 
-export type LocalTaskFilterKey =
-  | 'owner'
-  | 'requester'
-  | 'state'
-  | 'task_type'
-  | 'priority'
-  | 'severity'
-  | 'label'
-  | 'sprint'
-  | 'blocked'
-  | 'blocking';
-
-export type LocalTaskFilterValues = Record<LocalTaskFilterKey, string>;
-
 interface LocalTaskFilterOption {
+  icon?: ReactNode;
   deactivated?: boolean;
   value: string;
   label: string;
@@ -338,74 +317,6 @@ interface LocalTaskFilterDefinition {
   label: string;
   options: LocalTaskFilterOption[];
   searchableValues?: boolean;
-}
-
-export function applyTaskListInlinePatch(tasks: Task[], taskId: string, patch: Partial<Task>): Task[] {
-  return tasks.map((task) => (task.id === taskId ? { ...task, ...patch } : task));
-}
-
-export function mergeTaskListInlineUpdate(tasks: Task[], updatedTask: Task): Task[] {
-  return tasks.map((task) => (task.id === updatedTask.id ? { ...task, ...updatedTask } : task));
-}
-
-export function filterTaskListLocalTasks(
-  tasks: Task[],
-  {
-    filters,
-    query,
-    ownerNameMap,
-    members = [],
-    sprintNameMap,
-    stateNameMap,
-  }: {
-    filters: LocalTaskFilterValues;
-    query: string;
-    members?: AssignableMember[];
-    ownerNameMap: Map<string, string>;
-    sprintNameMap: Map<string, string>;
-    stateNameMap: Map<string, string>;
-  },
-): Task[] {
-  const normalizedQuery = query.trim().toLowerCase();
-  const former = new Set(members.filter(isDeactivatedMember).map(member => member.id));
-  const matchesOwner = (owners: string[]) => {
-    switch (filters.owner) {
-      case TASK_LIST_FILTER_ALL: return true;
-      case TASK_LIST_FILTER_UNASSIGNED: return owners.length === 0;
-      case 'no_active_owner': return owners.every(id => former.has(id));
-      case 'has_deactivated_owner': return owners.some(id => former.has(id));
-      default: return owners.includes(filters.owner);
-    }
-  };
-  return tasks.filter((task) => {
-    if (!matchesOwner(task.owner_member_ids ?? [])) return false;
-    if (filters.requester !== TASK_LIST_FILTER_ALL && task.requester_member_id !== filters.requester) return false;
-    if (filters.state !== TASK_LIST_FILTER_ALL && task.workflow_state_id !== filters.state) return false;
-    if (filters.task_type !== TASK_LIST_FILTER_ALL && task.task_type !== filters.task_type) return false;
-    if (filters.priority !== TASK_LIST_FILTER_ALL && task.priority !== filters.priority) return false;
-    if (filters.severity !== TASK_LIST_FILTER_ALL && task.severity !== filters.severity) return false;
-    if (filters.label !== TASK_LIST_FILTER_ALL && !(task.labels ?? []).some((label) => label.id === filters.label)) return false;
-    if (filters.sprint !== TASK_LIST_FILTER_ALL && task.sprint_id !== filters.sprint) return false;
-    if (filters.blocked !== TASK_LIST_FILTER_ALL && String(task.blocked || task.is_blocked_by_task) !== filters.blocked) return false;
-    if (filters.blocking !== TASK_LIST_FILTER_ALL && String(task.is_blocking_other_task) !== filters.blocking) return false;
-
-    if (!normalizedQuery) return true;
-
-    const ownerNames = (task.owner_member_ids ?? []).map((id) => ownerNameMap.get(id) ?? '');
-    const labels = task.labels?.map((label) => label.name) ?? [];
-    const searchableText = [
-      task.display_id,
-      task.task_key,
-      task.name,
-      TASK_TYPE_CONFIG[task.task_type]?.label,
-      stateNameMap.get(task.workflow_state_id),
-      task.sprint_id ? sprintNameMap.get(task.sprint_id) : '',
-      ...ownerNames,
-      ...labels,
-    ].filter(Boolean).join(' ').toLowerCase();
-
-    return searchableText.includes(normalizedQuery);
-  });
 }
 
 function selectedLocalFilterCount(values: LocalTaskFilterValues) {
@@ -423,14 +334,15 @@ function LocalTaskFilterControls({
   onChange: (key: LocalTaskFilterKey, value: string) => void;
   onClear: () => void;
 }) {
-  const activeKeys = new Set(definitions.filter(definition => values[definition.key] !== TASK_LIST_FILTER_ALL).map(definition => definition.key));
+  const singleChoices = definitions.map(definition => ({ ...definition, singleSelect: true }));
+  const activeKeys = new Set(singleChoices.filter(definition => values[definition.key] !== TASK_LIST_FILTER_ALL).map(definition => definition.key));
   const sharedValues = Object.fromEntries(definitions.map(definition => [definition.key, activeKeys.has(definition.key) ? [values[definition.key]] : []]));
   return <div className="contents">
-    <PMFilterTrigger definitions={definitions.map(definition => ({ ...definition, singleSelect: true }))}
+    <PMFilterTrigger definitions={singleChoices}
       values={sharedValues} visibleKeys={activeKeys} activeCount={activeKeys.size}
       onAdd={() => {}} onToggle={onChange} />
     {activeKeys.size > 0 && <div className="flex basis-full flex-wrap items-center gap-1.5 pt-0.5">
-      {definitions.filter(definition => activeKeys.has(definition.key)).map(definition => (
+      {singleChoices.filter(definition => activeKeys.has(definition.key)).map(definition => (
         <PMFilterPill key={definition.key} definition={definition} selected={[values[definition.key]]}
           onToggle={value => onChange(definition.key, value)} onRemove={() => onChange(definition.key, TASK_LIST_FILTER_ALL)} />
       ))}
@@ -483,6 +395,7 @@ export function TaskListView({
   onBulkOperationComplete,
   bulkTriggerContainer,
 }: TaskListViewProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const queryClient = useQueryClient();
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.slug ?? null);
   const currentWorkspaceId = useWorkspaceStore((state) => state.currentWorkspace?.id ?? '');
@@ -529,8 +442,7 @@ export function TaskListView({
   const setGroupBy = onGroupByChange ?? setUncontrolledGroupBy;
   const [expanded, setExpanded] = useState<ExpandedState>(true);
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
-  const headerRef = useRef<HTMLDivElement>(null);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -1225,7 +1137,7 @@ export function TaskListView({
           const val = info.getValue();
           return (
             <>
-              <span className="truncate font-mono text-table text-muted-foreground">{val}</span>
+              <span className="truncate font-mono text-table text-muted-foreground tracking-tight">{val}</span>
               <TableCellCopyAction value={val} label="Copy task ID" />
             </>
           );
@@ -1257,7 +1169,7 @@ export function TaskListView({
                   </span>
                 </span>
               ) : null}
-              <span className="min-w-0 truncate">{info.getValue()}</span>
+              <span title={info.getValue()} className="min-w-0 truncate">{info.getValue()}</span>
               {info.row.original.latest_run_agent_id && (
                 <TaskListLatestRunAgentBadge
                   agent={agentById.get(info.row.original.latest_run_agent_id) ?? null}
@@ -1494,7 +1406,7 @@ export function TaskListView({
       columnHelper.accessor('updated_at', {
         id: 'updatedAt',
         header: 'Last Updated',
-        size: 120,
+        size: 139,
         enableGrouping: false,
         cell: (info) => {
           const val = info.getValue();
@@ -1525,7 +1437,7 @@ export function TaskListView({
           ),
         }),
     ],
-    [nameColumnSize, stateMap, statesByWorkflowId, ownerNameMap, teamMap, epicMap, sprintMap, estimateSettingsByTeamId, handleOpenTask, workflow.states, assignableMembers, teams, epics, sprints, updateTaskField, allLabels, workspaceId, workspaceSlug, fieldVis.task_type, displayProps.task_type, agentById, handleRowCheckboxToggle]
+    [nameColumnSize, automatedStateIds, teamId, stateMap, statesByWorkflowId, ownerNameMap, teamMap, epicMap, sprintMap, estimateSettingsByTeamId, handleOpenTask, workflow.states, assignableMembers, teams, sprints, updateTaskField, allLabels, workspaceId, workspaceSlug, fieldVis.task_type, displayProps.task_type, agentById, handleRowCheckboxToggle]
   );
 
   // Team-level disabled keys (for hiding toggles in display menu)
@@ -1616,8 +1528,10 @@ export function TaskListView({
     const colId = GROUP_COLUMN_MAP[groupBy];
     return colId ? [colId] : [];
   }, [groupBy]);
+  const visibilityVersion = useMemo(() => JSON.stringify([grouping, columnVisibility]), [grouping, columnVisibility]);
   const hasGroupedRows = grouping.length > 0;
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: filteredTasks,
     columns: tableColumns,
@@ -1645,24 +1559,6 @@ export function TaskListView({
   });
 
   const { rows } = table.getRowModel();
-  const selectWidth = table.getColumn('select')?.getSize() ?? CHECKBOX_COL_SIZE;
-  const displayIdWidth = table.getColumn('displayId')?.getSize() ?? 90;
-  const typeIconColumn = table.getAllLeafColumns().find((column) => column.id === 'typeIcon');
-  const typeIconWidth = typeIconColumn?.getSize() ?? 40;
-  const showTypeIcon = typeIconColumn?.getIsVisible() ?? false;
-  const pinnedOffsets = useMemo(() => {
-    const offsets = getTaskListPinnedOffsets({
-        displayIdWidth,
-        typeIconWidth,
-        showTypeIcon,
-      });
-    return {
-      displayId: offsets.displayId + selectWidth,
-      typeIcon: offsets.typeIcon + selectWidth,
-      name: offsets.name + selectWidth,
-    };
-  }, [displayIdWidth, selectWidth, typeIconWidth, showTypeIcon]);
-
   const getTrailingGroupStateId = useCallback(
     (index: number): string | null => {
       if (!isPerGroupMode) return null;
@@ -1684,7 +1580,7 @@ export function TaskListView({
       const row = rows[index];
       if (!row) return ROW_HEIGHT;
       if (row.getIsGrouped()) {
-        return GROUP_ROW_HEIGHT + (row.getIsExpanded() ? GROUP_HEADER_REPEAT_HEIGHT : 0);
+        return GROUP_ROW_HEIGHT;
       }
 
       const trailingGroupStateId = getTrailingGroupStateId(index);
@@ -1696,6 +1592,9 @@ export function TaskListView({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize,
@@ -1743,27 +1642,6 @@ export function TaskListView({
 
     return summaries;
   }, [groupBy, groupHasMore, isPerGroupMode, rows, stateMap]);
-
-  useEffect(() => {
-    const headerEl = headerRef.current;
-    const scrollEl = parentRef.current;
-    if (!headerEl || !scrollEl) return;
-
-    const updateHeight = () => {
-      scrollEl.style.setProperty('--task-list-header-height', `${headerEl.offsetHeight}px`);
-    };
-
-    updateHeight();
-
-    if (typeof ResizeObserver === 'undefined') return;
-
-    const observer = new ResizeObserver(() => {
-      updateHeight();
-    });
-    observer.observe(headerEl);
-
-    return () => observer.disconnect();
-  }, []);
 
   // Compute total task count (including unloaded) for per-group mode
   const totalTaskCount = isPerGroupMode && groupHasMore.size > 0
@@ -1824,14 +1702,24 @@ export function TaskListView({
     [rowSelection],
   );
 
-  const renderColumnHeaderRow = (opts?: {
-    groupRow?: Row<Task>;
-    groupSelectionState?: boolean | 'indeterminate';
-  }) => {
-    const groupRow = opts?.groupRow;
-    const isGroupRepeat = !!groupRow;
+  const renderGroupHeader = (row: Row<Task>) => (
+    <div className="shared-table-group">
+      {row.getIsExpanded() && (
+        <div className="grid w-9 shrink-0 place-items-center border-b border-[var(--table-border-subtle)]">
+          <Checkbox
+            checked={getGroupSelectionState(row)}
+            onCheckedChange={(checked) => toggleGroupSelection(row, checked === true)}
+            aria-label="Select all in group"
+          />
+        </div>
+      )}
+      <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} summary={groupSummaries.get(row.id)} />
+    </div>
+  );
+
+  const renderColumnHeaderRow = () => {
     return table.getHeaderGroups().map((headerGroup) => (
-      <div key={`${headerGroup.id}-${groupRow ? groupRow.id : 'main'}`} className="flex items-center">
+      <div key={headerGroup.id} className="flex items-center">
         {headerGroup.headers.map((header) => {
           if (header.column.getIsGrouped()) return null;
           const defSize = header.column.columnDef.size ?? 150;
@@ -1840,23 +1728,13 @@ export function TaskListView({
           const isResized = !!columnSizing[header.column.id];
           const canSort = header.column.getCanSort();
           const colId = header.column.id;
-          const pinnedClass = colId === 'name'
-            ? TABLE_PINNED_HEADER_LEFT_NAME
-            : colId === 'select' || colId === 'displayId' || colId === 'typeIcon'
-            ? TABLE_PINNED_HEADER_LEFT
-            : '';
-          const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-            : colId === 'displayId' ? pinnedStyle('left', pinnedOffsets.displayId)
-            : colId === 'typeIcon' ? pinnedStyle('left', pinnedOffsets.typeIcon)
-            : colId === 'name' ? pinnedStyle('left', pinnedOffsets.name)
-            : colId === 'actions' ? pinnedStyle('right', 0) : {};
-          const isGroupSelectCell = isGroupRepeat && colId === 'select';
           if (colId === 'actions') {
             return (
               <div
                 key={header.id}
+                data-column={header.column.id}
                 className={TABLE_HEADER_CELL_ACTIONS}
-                style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 400), ...pinnedSt }}
+                style={dynamicCellStyle(defSize, runtimeSize, isResized, 400)}
                 aria-hidden="true"
               />
             );
@@ -1865,39 +1743,25 @@ export function TaskListView({
             return (
               <div
                 key={header.id}
-                className={`${TABLE_HEADER_CELL_SELECT} ${pinnedClass}`}
-                style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 400), ...pinnedSt }}
+                data-column={header.column.id}
+                className={TABLE_HEADER_CELL_SELECT}
+                style={dynamicCellStyle(defSize, runtimeSize, isResized, 400)}
               >
-                {isGroupSelectCell ? (
-                  <div
-                    className="flex items-center"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <Checkbox
-                      checked={opts?.groupSelectionState ?? false}
-                      onCheckedChange={(value) => {
-                        if (groupRow) toggleGroupSelection(groupRow, value === true);
-                      }}
-                      aria-label="Select all in group"
-                    />
-                  </div>
-                ) : (
-                  header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())
-                )}
+                {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
               </div>
             );
           }
           return (
             <div
               key={header.id}
-              className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-              style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 400), ...pinnedSt }}
+              data-column={header.column.id}
+              className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+              style={dynamicCellStyle(defSize, runtimeSize, isResized, 400)}
             >
               <TableColumnHeader
                 header={header}
                 icon={TASK_COLUMN_ICONS[colId]}
                 canHide={false}
-                disableMenu={isGroupRepeat}
                 onResetWidth={(id) => {
                   setColumnSizing((prev) => {
                     const next = { ...prev };
@@ -2007,6 +1871,10 @@ export function TaskListView({
       {/* Table */}
       <div
         ref={tableSurfaceRef}
+        data-table-surface="tasks"
+        role="region"
+        aria-label="Tasks table"
+        tabIndex={0}
         className={cn(TABLE_CONTAINER, fitContent && 'max-h-[370px] flex-none')}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -2020,13 +1888,10 @@ export function TaskListView({
           }
         }}
       >
-        <div className="flex min-h-full min-w-fit flex-col">
-        {/* Header */}
-        <div ref={headerRef} className={TABLE_HEADER}>
-          {hasGroupedRows ? null : renderColumnHeaderRow()}
-        </div>
+        <div className="shared-table-sheet flex min-h-full flex-col">
+          <div className={TABLE_HEADER}>{renderColumnHeaderRow()}</div>
 
-        {/* Virtualized body */}
+          {/* Virtualized body */}
           <div className="flex-1" style={{ height: `${virtualizer.getTotalSize()}px`, minHeight: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
             {hasGroupedRows ? (
               <StickyPinnedGroupOverlay
@@ -2034,10 +1899,8 @@ export function TaskListView({
                 items={rows}
                 virtualizer={virtualizer}
                 isPinnedItem={(row) => row.getIsGrouped()}
-                renderHeader={(row) => (
-                  <MemoGroupHeaderRow row={row} summary={groupSummaries.get(row.id)} />
-                )}
-                top="var(--task-list-header-height, 0px)"
+                renderHeader={renderGroupHeader}
+                top="var(--table-header-height, 38px)"
               />
             ) : null}
             {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -2062,24 +1925,12 @@ export function TaskListView({
               return (
                 <div
                   key={row.id}
+                  ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={virtualRowStyle(virtualRow.start)}
+                  style={virtualRowStyle(virtualRow.start - scrollMargin)}
                 >
                   {isGrouped ? (
-                    <>
-                      <MemoGroupHeaderRow
-                        row={row}
-                        summary={groupSummaries.get(row.id)}
-                      />
-                      {row.getIsExpanded() ? (
-                        <div className={TABLE_GROUP_HEADER_REPEAT}>
-                          {renderColumnHeaderRow({
-                            groupRow: row,
-                            groupSelectionState: getGroupSelectionState(row),
-                          })}
-                        </div>
-                      ) : null}
-                    </>
+                    renderGroupHeader(row)
                   ) : (
                     <>
                       <MemoDataRow
@@ -2088,8 +1939,7 @@ export function TaskListView({
                         onOpenTask={handleOpenTask}
                         onToggleSelection={handleRowCheckboxToggle}
                         columnSizing={columnSizing}
-                        columnSizingVersion={`${nameColumnSize}:${columnSizingVersion}`}
-                        pinnedOffsets={pinnedOffsets}
+                        columnSizingVersion={`${nameColumnSize}:${columnSizingVersion}:${visibilityVersion}`}
                       />
                       {showGroupLoadMore && (
                         <GroupLoadSentinel
@@ -2129,14 +1979,6 @@ export function TaskListView({
                       runtimeSize,
                       isResized,
                       minFlexWidth: 400,
-                      pinnedLeftOffset:
-                        colId === 'select' ? 0
-                        : colId === 'displayId' ? pinnedOffsets.displayId
-                        : colId === 'typeIcon' ? pinnedOffsets.typeIcon
-                        : colId === 'name' ? pinnedOffsets.name
-                        : undefined,
-                      isPinnedLeftEdge: colId === 'name',
-                      isPinnedRight: colId === 'actions',
                       isSelect: colId === 'select',
                       isActions: colId === 'actions',
                       valueType: colId === 'estimate' ? 'number' : 'text',
@@ -2179,6 +2021,7 @@ export function TaskListView({
 }
 
 interface PMGroupRowProps {
+  expanded: boolean;
   row: Row<Task>;
   summary?: PMGroupSummary;
 }
@@ -2186,7 +2029,7 @@ interface PMGroupRowProps {
 function arePMGroupRowPropsEqual(prev: PMGroupRowProps, next: PMGroupRowProps): boolean {
   return (
     prev.row.id === next.row.id &&
-    prev.row.getIsExpanded() === next.row.getIsExpanded() &&
+    prev.expanded === next.expanded &&
     prev.row.subRows.length === next.row.subRows.length &&
     prev.summary?.groupLabel === next.summary?.groupLabel &&
     prev.summary?.taskCount === next.summary?.taskCount &&
@@ -2198,6 +2041,7 @@ function arePMGroupRowPropsEqual(prev: PMGroupRowProps, next: PMGroupRowProps): 
 
 const MemoGroupHeaderRow = memo(function GroupHeaderRow({
   row,
+  expanded,
   summary,
 }: PMGroupRowProps) {
   const taskCount = summary?.taskCount ?? row.subRows.length;
@@ -2208,11 +2052,13 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({
 
   return (
     <button
+      type="button"
+      aria-expanded={expanded}
       className={`${TABLE_GROUP_ROW} w-full text-left`}
       onClick={row.getToggleExpandedHandler()}
     >
       <span className={TABLE_GROUP_ROW_INNER}>
-        {row.getIsExpanded() ? (
+        {expanded ? (
           <TaskListChevronDownIcon className="h-3.5 w-3.5 text-muted-foreground" />
         ) : (
           <TaskListChevronRightIcon className="h-3.5 w-3.5 text-muted-foreground" />
@@ -2285,7 +2131,6 @@ interface PMDataRowProps {
   onToggleSelection: (taskId: string, checked: boolean, shiftKey: boolean) => void;
   columnSizing: ColumnSizingState;
   columnSizingVersion: string;
-  pinnedOffsets: TaskListPinnedOffsets;
 }
 
 function arePMDataRowPropsEqual(prev: PMDataRowProps, next: PMDataRowProps): boolean {
@@ -2294,7 +2139,6 @@ function arePMDataRowPropsEqual(prev: PMDataRowProps, next: PMDataRowProps): boo
     prev.row.original === next.row.original &&
     prev.isSelected === next.isSelected &&
     prev.columnSizingVersion === next.columnSizingVersion &&
-    prev.pinnedOffsets === next.pinnedOffsets &&
     prev.onOpenTask === next.onOpenTask &&
     prev.onToggleSelection === next.onToggleSelection
   );
@@ -2307,7 +2151,6 @@ const MemoDataRow = memo(function DataRow({
   onToggleSelection,
   columnSizing,
   columnSizingVersion,
-  pinnedOffsets,
 }: PMDataRowProps) {
   void columnSizingVersion; // used by arePMDataRowPropsEqual for memo comparison
   return (
@@ -2322,21 +2165,12 @@ const MemoDataRow = memo(function DataRow({
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         if (defSize === 0 && runtimeSize === 0) return null;
         const colId = cell.column.id;
-        const pinnedClass = colId === 'name'
-          ? TABLE_PINNED_LEFT_NAME
-          : colId === 'select' || colId === 'displayId' || colId === 'typeIcon'
-          ? TABLE_PINNED_LEFT
-          : colId === 'actions' ? TABLE_PINNED_RIGHT : '';
-        const pinnedSt = colId === 'select' ? pinnedStyle('left', 0)
-          : colId === 'displayId' ? pinnedStyle('left', pinnedOffsets.displayId)
-          : colId === 'typeIcon' ? pinnedStyle('left', pinnedOffsets.typeIcon)
-          : colId === 'name' ? pinnedStyle('left', pinnedOffsets.name)
-          : colId === 'actions' ? pinnedStyle('right', 0) : {};
         return (
           <div
             key={cell.id}
-            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} overflow-hidden ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 400), ...pinnedSt }}
+            data-column={cell.column.id}
+            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} overflow-hidden`}
+            style={dynamicCellStyle(defSize, runtimeSize, isResized, 400)}
           >
             {colId === 'select' ? (
               <DataRowSelectCheckbox

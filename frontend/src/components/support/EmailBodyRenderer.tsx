@@ -90,8 +90,14 @@ export const EMAIL_BODY_IFRAME_STYLES = `
   img { max-width: 100% !important; height: auto; }
 `;
 
-// Preserve layout and imagery; only presentation colors change in reading mode.
+// Preserve the sender's imagery and layout in reading mode.
 const EMAIL_READING_STYLES = `
+  /* Size table columns to whole words, including text inside nested buttons.
+     Both "anywhere" and the legacy word-break rule allow single-letter widths. */
+  [data-helpin-wrap-words], [data-helpin-wrap-words] * {
+    overflow-wrap: break-word !important;
+    word-break: normal;
+  }
   html[data-helpin-reading], html[data-helpin-reading] body {
     background: transparent !important;
     color: var(--email-text, #242424) !important;
@@ -121,6 +127,12 @@ const EMAIL_READING_STYLES = `
 
 function readingHtml(safeHtml: string): string {
   const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
+  // Size each column independently, including labels beside 1%-wide counts.
+  // Skip wrapper cells and keep long URLs and identifiers wrappable on phones.
+  doc.querySelectorAll('td, th').forEach(cell => {
+    if (cell.querySelector('table') || /\S{25}/u.test(cell.textContent ?? '')) return;
+    cell.setAttribute('data-helpin-wrap-words', '');
+  });
   // Outlook can give a signature table zero width despite sized cells. With
   // overflow-wrap: anywhere that leaves room for just one letter per line.
   doc.querySelectorAll<HTMLTableElement>('[id="Signature" i] table, .gmail_signature table').forEach(table => {

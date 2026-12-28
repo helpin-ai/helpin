@@ -1,12 +1,15 @@
 package middleware
 
 import (
-	"github.com/alicebob/miniredis/v2"
-	"github.com/helpin-ai/helpin/server/internal/ratelimit"
-	"github.com/redis/go-redis/v9"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/helpin-ai/helpin/server/internal/model"
+	"github.com/helpin-ai/helpin/server/internal/ratelimit"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestAuthenticatedRateLimit(t *testing.T) {
@@ -43,6 +46,10 @@ func TestAuthenticatedRateLimit(t *testing.T) {
 	denied := request("alice", "POST", "/api/pm/agent-runs", "forged-workspace")
 	if denied.Code != 429 || denied.Header().Get("Retry-After") != "60" || denied.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("denial: %d %v", denied.Code, denied.Header())
+	}
+	var body model.APIError
+	if err := json.Unmarshal(denied.Body.Bytes(), &body); err != nil || body.Code != "rate_limited" || body.Error != "Too many requests. Try again in 60 seconds." {
+		t.Fatalf("unexpected rate limit response: %s", denied.Body)
 	}
 	if got := request("bob", "POST", "/api/pm/agent-runs", "ws1").Code; got != 204 {
 		t.Fatalf("another user blocked: %d", got)

@@ -161,6 +161,7 @@ function renderTaskCard(task: Task, props: { isOverlay?: boolean } = {}, epics: 
     agentById: new Map([['agent-1', agent]]),
     assignableMembers: [owner],
     automatedStateIds: new Set<string>(),
+    findTeamColor: () => undefined,
     findTeamName: () => undefined,
   }
   const render = (nextTask: Task, nextProps: { isOverlay?: boolean } = props, nextEpics?: Epic[]) => {
@@ -262,7 +263,7 @@ describe('TaskCard', () => {
     const { container, root } = renderTaskCard(buildTask({ deadline: '2026-05-08' }))
     try {
       const article = container.querySelector('article')!
-      const dueDate = () => Array.from(container.querySelectorAll('span')).find((span) => span.textContent?.includes('May'))!
+      const dueDate = () => container.querySelector('time')!
       expect(dueDate().hasAttribute('data-state')).toBe(false)
 
       act(() => { article.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, buttons: 1 })) })
@@ -374,13 +375,15 @@ describe('TaskCard', () => {
     container.remove()
   })
 
-  it('renders the task key before the title when ID display is enabled', () => {
+  it('renders the task key separately above the full task title', () => {
     const { container, root } = renderTaskCard(buildTask())
-    const title = container.querySelector('h4')
+    const title = container.querySelector('h4')!
+    const key = container.querySelector('.font-mono')
 
-    expect(title?.textContent).toBe('HLP-42: Ship fixed agent card row')
-    expect(title?.querySelector('span')?.className).toContain('font-mono')
-    expect(title?.querySelector('span')?.className).toContain('text-muted-foreground')
+    expect(key?.textContent).toBe('HLP-42')
+    expect(key?.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(title.textContent).toBe('Ship fixed agent card row')
+    expect(container.querySelector('article')?.getAttribute('aria-label')).toBe('HLP-42 Ship fixed agent card row')
 
     act(() => {
       root.unmount()
@@ -388,17 +391,34 @@ describe('TaskCard', () => {
     container.remove()
   })
 
-  it('hides the task key before the title when ID display is disabled', () => {
+  it('omits the task key from the card and its accessible name when ID display is disabled', () => {
     displayStoreMock.properties = { ...displayStoreMock.defaultProperties, task_id: false }
     const { container, root } = renderTaskCard(buildTask())
     const title = container.querySelector('h4')
 
     expect(title?.textContent).toBe('Ship fixed agent card row')
-    expect(title?.textContent).not.toContain('HLP-42:')
+    expect(container.textContent).not.toContain('HLP-42')
+    expect(container.querySelector('article')?.getAttribute('aria-label')).toBe(title?.textContent)
 
     act(() => {
       root.unmount()
     })
+    container.remove()
+  })
+
+  it('uses the latest board callback for clicks and keyboard activation without a card rerender', () => {
+    const task = buildTask()
+    const { container, root, callbacks } = renderTaskCard(task)
+    const article = container.querySelector('article')!
+    callbacks.onOpen = vi.fn()
+    act(() => {
+      article.click()
+      article.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(callbacks.onOpen).toHaveBeenCalledTimes(2)
+    expect(callbacks.onOpen).toHaveBeenCalledWith(task)
+
+    act(() => root.unmount())
     container.remove()
   })
 
@@ -474,11 +494,12 @@ describe('TaskCard', () => {
   it('rerenders when the task key changes without an updated_at change', () => {
     const { container, root, rerender } = renderTaskCard(buildTask())
 
-    expect(container.querySelector('h4')?.textContent).toBe('HLP-42: Ship fixed agent card row')
+    expect(container.querySelector('.font-mono')?.textContent).toBe('HLP-42')
 
     rerender(buildTask({ task_key: 'HLP-43', display_id: 43 }))
 
-    expect(container.querySelector('h4')?.textContent).toBe('HLP-43: Ship fixed agent card row')
+    expect(container.querySelector('.font-mono')?.textContent).toBe('HLP-43')
+    expect(container.querySelector('h4')?.textContent).toBe('Ship fixed agent card row')
 
     act(() => {
       root.unmount()

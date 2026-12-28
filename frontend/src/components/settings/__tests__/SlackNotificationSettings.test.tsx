@@ -120,4 +120,5 @@ it('shows flow failures on all four channels and keeps routine flow activity qui
   ] as const) {
     expect(container.querySelector(`[aria-label="${label}"]`)?.getAttribute('aria-checked')).toBe(String(checked))
   }
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Flow activity: desktop"]')?.disabled).toBe(true)
 })

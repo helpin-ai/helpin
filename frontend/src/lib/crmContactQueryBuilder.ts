@@ -5,17 +5,10 @@ import {
   isNumericCustomProperty,
   isSystemCRMCustomProperty,
 } from '@/lib/crmCustomProperties';
-import type { CRMContactFilterOptions, LeadStatus } from '@/lib/crmTypes';
+import type { CRMContactFilterOptions } from '@/lib/crmTypes';
 import { DEFINED_FIELDS_GROUP, UNDEFINED_FIELDS_GROUP, customFieldQueryField, type CustomFieldDefinition } from '@/lib/customFields';
 import type { AssignableMember } from '@/lib/types';
-import { LIFECYCLE_STAGE_OPTIONS } from '@/lib/crmLifecycle';
-
-const LEAD_STATUSES: Array<{ value: LeadStatus; label: string }> = [
-  { value: 'new', label: 'New' },
-  { value: 'open', label: 'Open' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'unqualified', label: 'Unqualified' },
-];
+import { LEAD_STATUS_OPTIONS, LIFECYCLE_STAGE_OPTIONS } from '@/lib/crmLifecycle';
 
 // "Is empty" matches contacts without a portal decision.
 const PORTAL_ACCESS_OPTIONS: Array<{ value: 'allowed' | 'blocked'; label: string }> = [
@@ -97,7 +90,7 @@ export function buildCRMContactQueryFields(
       label: 'Lead status',
       type: 'enum',
       placeholder: 'Select lead status',
-      options: LEAD_STATUSES,
+      options: LEAD_STATUS_OPTIONS,
     },
     {
       field: 'owner_member_id',

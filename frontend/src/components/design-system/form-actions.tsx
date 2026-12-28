@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Loading01Icon } from '@/lib/icons';
 import { cn } from '@/lib/utils';
@@ -70,10 +70,12 @@ export function FormSecondaryAction({ children, onClick, disabled }: Pick<Compon
 export function FormActions({
   onCancel,
   className,
+  feedback,
   ...action
-}: PrimaryActionProps & { onCancel?: () => void; className?: string }) {
+}: PrimaryActionProps & { onCancel?: () => void; className?: string; feedback?: ReactNode }) {
   return (
     <DialogFooter data-form-footer="" className={cn('gap-3', className)}>
+      {feedback && <div className="min-w-0 flex-[1_1_10rem] max-[460px]:basis-full">{feedback}</div>}
       {onCancel && <FormSecondaryAction onClick={onCancel} disabled={action.pending}>Cancel</FormSecondaryAction>}
       <FormPrimaryAction {...action} />
     </DialogFooter>

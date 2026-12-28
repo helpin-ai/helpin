@@ -352,6 +352,7 @@ func (r *SupportSLARepository) LoadInputs(ctx context.Context, workspaceID, conv
 		}
 	}
 	if err := db.Model(&model.SupportMessage{}).Select("sender_type, created_at").
+		Where("COALESCE("+screeningField(db, "support_messages", "action")+", 'allow') = 'allow'").
 		Where("workspace_id = ? AND conversation_id = ? AND message_type = 'reply' AND is_internal = ? AND system_event_type IS NULL",
 			workspaceID, conversationID, false).
 		Order("created_at, id").Scan(&inputs.Replies).Error; err != nil {

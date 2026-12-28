@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   contactHeaderAvatarClassName,
   contactHeaderNameClassName,
-  getContactHeaderSubtitleParts,
 } from '../ContactHeader';
+import { getContactHeaderSubtitleParts } from '../contactDetailFields';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(__dirname, '../ContactHeader.tsx'), 'utf8');

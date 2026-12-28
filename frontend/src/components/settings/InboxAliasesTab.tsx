@@ -21,7 +21,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { SupportInboxAlias } from '@/lib/pmTypes';
-import { Card, CardContent } from '@/components/ui/card';
+import { SettingsGroup } from './SettingsSection';
+import { SettingsEmailAddress } from './SettingsFields';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,39 +71,30 @@ export function InboxAliasesTab({
 
   return (
     <>
-      <Card className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-0">
-          <div className="flex flex-wrap items-center justify-between gap-4 p-6">
-            <div>
-              <h2 className="text-sm font-semibold text-quiet-text-primary">Inbox aliases</h2>
-              <p className="mt-1.5 text-sm text-quiet-text-tertiary">
-                Add other addresses customers use to reach your inboxes. Helpin leaves these addresses out of
-                customer replies.
-              </p>
-            </div>
-            {aliases.canManage && (
-              <QuietPrimaryAction onClick={() => openForm()}>
-                <PlusSignIcon className="size-4" />
-                Add alias
-              </QuietPrimaryAction>
-            )}
-          </div>
+      <SettingsGroup title="Inbox aliases" bodyClassName="p-0"
+        description="Add other addresses customers use to reach your inboxes. Helpin leaves these addresses out of customer replies."
+        action={aliases.canManage && (
+          <QuietPrimaryAction onClick={() => openForm()}>
+            <PlusSignIcon className="size-4" />
+            Add alias
+          </QuietPrimaryAction>
+        )}>
           {filter !== 'all' && (
-            <div className="flex items-center gap-3 px-6 pb-4 text-sm">
+            <div className="flex items-center gap-3 p-4 text-sm">
               <span>{name(filter === 'shared' ? null : filter)}</span>
               <QuietTextAction onClick={() => setFilter('all')}>Show all inboxes</QuietTextAction>
             </div>
           )}
           {!aliases.canManage ? (
-            <p className="px-6 pb-6 text-sm text-muted-foreground">
+            <p className="p-4 text-sm text-muted-foreground">
               Inbox aliases are managed by support admins.
             </p>
           ) : aliases.isPending ? (
-            <p role="status" className="px-6 pb-6 text-sm text-muted-foreground">
+            <p role="status" className="p-4 text-sm text-muted-foreground">
               Loading aliases…
             </p>
           ) : aliases.isError ? (
-            <p role="alert" className="px-6 pb-6 text-sm text-destructive">
+            <p role="alert" className="p-4 text-sm text-destructive">
               Could not load inbox aliases.
             </p>
           ) : visible.length === 0 ? (
@@ -110,31 +102,31 @@ export function InboxAliasesTab({
               No aliases added.
             </p>
           ) : (
-            <Table aria-label="Inbox aliases" className="table-fixed">
+            <Table aria-label="Inbox aliases" scrollColumns={[176, 135, 76]} fixedActionColumn>
               <TableHeader>
                 <TableRow className="border-y border-quiet-divider-strong hover:bg-transparent">
-                  <TableHead className="w-1/2 pl-6">Aliases</TableHead>
+                  <TableHead>Aliases</TableHead>
                   <TableHead>Inbox</TableHead>
-                  <TableHead className="w-20 pr-6 text-right">Actions</TableHead>
+                  <TableHead className="text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visible.map((alias) => (
                   <TableRow key={alias.id} className="border-quiet-divider-light hover:bg-quiet-row-hover">
-                    <TableCell className="py-4 pl-6">
+                    <TableCell>
                       <button
                         type="button"
                         className="block max-w-full truncate text-left font-medium hover:underline focus-visible:underline"
                         title={alias.email}
                         onClick={() => openForm(alias)}
                       >
-                        {alias.email}
+                        <SettingsEmailAddress email={alias.email} />
                       </button>
                     </TableCell>
                     <TableCell className="whitespace-normal break-words text-[12.5px]">
                       {name(alias.mailbox_id)}
                     </TableCell>
-                    <TableCell className="pr-6 text-right">
+                    <TableCell className="text-center">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <QuietIconAction
@@ -162,12 +154,11 @@ export function InboxAliasesTab({
             </Table>
           )}
           {!dialog && mutation.isError && (
-            <p role="alert" className="px-6 pb-6 text-sm text-destructive">
+            <p role="alert" className="p-4 text-sm text-destructive">
               {mutation.error.message}
             </p>
           )}
-        </CardContent>
-      </Card>
+      </SettingsGroup>
       <Dialog open={dialog && aliases.canManage} onOpenChange={setDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

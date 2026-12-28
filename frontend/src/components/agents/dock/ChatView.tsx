@@ -22,7 +22,8 @@ import { dockChatService } from '@/lib/services/dockChatService';
 import { pmAttachmentService } from '@/lib/services/pmAttachmentService';
 import { uploadEditorFile } from '@/hooks/useEditorImageUpload';
 import { parseDockPlanConfirm } from '@/lib/dockTypes';
-import type { DockChatDetail, DockChatMediaAttachment, DockEntityReference } from '@/lib/dockTypes';
+import type { DockChatDetail, DockChatMediaAttachment, DockEntityReference, DockResult } from '@/lib/dockTypes';
+import { useDockResultSeen, type MarkResultSeen } from './useDockResultSeen';
 import type { AgentRun, AgentRunMessage, CodingSessionInteraction, CommandBarPageContext, CommandBarPlanSummary } from '@/lib/pmTypes';
 import { DockInput } from './DockInput';
 import { DockExecutionPicker } from './DockExecutionPicker';
@@ -77,6 +78,8 @@ export interface ChatTaskSurface {
 }
 
 interface ChatViewProps {
+  result?: DockResult;
+  onResultSeen?: MarkResultSeen;
   taskSurface?: ChatTaskSurface;
   workspaceId: string;
   chatId?: string;
@@ -93,7 +96,7 @@ interface ChatViewProps {
   draftValue?: string;
   onDraftChange?: (value: string) => void;
   onChatChanged?: () => void;
-  onRunStatusChange?: (runId: string | null, status: AgentRun['status'] | null) => void;
+  onRunStatusChange?: (runId: string | null, status: AgentRun['status'] | null, reason?: AgentRun['pause_reason']) => void;
   streamController: AgentRunStreamState;
   onPresenceChange?: (state: AskAgentAvatarState | null) => void;
   onRunIdChange?: (runId: string | null) => void;
@@ -123,6 +126,8 @@ function newClientMessageID() {
  * without PM permissions can use their own dock.
  */
 export function ChatView({
+  result,
+  onResultSeen,
   taskSurface,
   workspaceId,
   chatId,
@@ -264,8 +269,8 @@ export function ChatView({
     if (detailRefreshed.current) onRunIdChange?.(run?.id ?? null);
   }, [detail, onRunIdChange, run?.id]);
   useEffect(() => {
-    onRunStatusChange?.(run?.id ?? null, run?.status ?? null);
-  }, [onRunStatusChange, run?.id, run?.status]);
+    onRunStatusChange?.(run?.id ?? null, run?.status ?? null, run?.pause_reason);
+  }, [onRunStatusChange, run?.id, run?.status, run?.pause_reason]);
 
   const { currentPlan, streamState, pendingInteraction, refetch, clearPendingInteraction } =
     streamController;
@@ -500,6 +505,13 @@ export function ChatView({
     [mergedStream, initialTaskMessage],
   );
   const visibleTurn = resolveVisibleTurn(transformed?.stream ?? null, launchStartedAt);
+  const displayedResult = result ?? detail?.chat.result;
+  useDockResultSeen('chat', chatId, displayedResult,
+    networkAvailable && atBottom && !detailLoading && detail?.chat.id === chatId && !!displayedResult?.unseen
+    && !!transformed?.stream.transcript_messages.some(message =>
+      (message.event_id === 'msg:' + displayedResult.id || message.message_id === displayedResult.id)
+      && message.role === 'assistant' && message.message_type === 'assistant_final'),
+    onResultSeen);
   const canRetry = run?.status === 'failed' && !visibleTurn.answered && !readOnly && !taskSurface && !slackChat && !coverageContext;
   const retry = useMemo(() => canRetry && run ? dockChatRetry(run, persistedMessages, currentUserId) : null,
     [canRetry, run, persistedMessages, currentUserId]);

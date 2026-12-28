@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { ForwardingRelativeTime } from './ForwardingRelativeTime';
 import { EmailForwardingSetup } from './EmailForwardingSetup';
@@ -5,13 +6,13 @@ import { emailForwardingInboxHref } from './emailForwardingLinks';
 import { ForwardingSetupTransition } from './ForwardingSetupTransition';
 import { type ReactNode, useCallback } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Copy01Icon, InboxIcon, MailAdd01Icon, Delete01Icon } from '@/lib/icons';
+import { Copy01Icon, InboxIcon, MailAdd01Icon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { SettingsGroup } from './SettingsSection';
+import { SettingsRow } from './SettingsFields';
+import { QuietUnderlineInput } from '@/components/design-system/quiet';
 import { Switch } from '@/components/ui/switch';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -89,13 +90,8 @@ export function SupportEmailForwardingTab({ workspaceId }: { workspaceId: string
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <p className="text-sm font-medium text-foreground">Forward customer emails to Helpin</p>
-          <p className="text-sm text-muted-foreground">Choose an inbox below, then follow its setup steps to connect your existing email address.</p>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
+      <SettingsGroup title="Forward customer emails to Helpin" bodyClassName="space-y-4 py-4"
+        description="Choose an inbox below, then follow its setup steps to connect your existing email address.">
           {isLoading && <p className="text-sm text-muted-foreground">Loading forwarding routes...</p>}
 
           {!isLoading && (
@@ -158,8 +154,7 @@ export function SupportEmailForwardingTab({ workspaceId }: { workspaceId: string
               </div>
             </>
           )}
-        </CardContent>
-      </Card>
+      </SettingsGroup>
 
       <ManualForwardedEmailSettings workspaceId={workspaceId} />
     </div>
@@ -186,29 +181,21 @@ function ManualForwardedEmailSettings({ workspaceId }: { workspaceId: string }) 
   };
 
   return (
-    <Card>
-      <CardContent className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1">
-            <h3 className="text-sm font-medium">Manual forwarded email detection</h3>
-            <p className="max-w-2xl text-sm text-muted-foreground">
-              When a teammate forwards a customer email to a Helpin inbox, use the original customer as the sender so support can reply directly.
-            </p>
-          </div>
-          <Switch
-            checked={enabled}
-            onCheckedChange={(checked) => patchSettings({
-              forwarded_email_detection_enabled: checked,
-              forwarded_email_detection_mode: 'high_confidence_any_sender',
-            })}
-            disabled={busy}
-            aria-label="Toggle manual forwarded email detection"
-          />
-        </div>
-
-        <div className="max-w-40 space-y-2">
-          <Label htmlFor="manual-forwarded-email-confidence">Minimum confidence</Label>
-          <Input
+    <SettingsGroup title="Manual forwarded email detection"
+      description="When a teammate forwards a customer email to a Helpin inbox, use the original customer as the sender so support can reply directly."
+      action={(
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => patchSettings({
+            forwarded_email_detection_enabled: checked,
+            forwarded_email_detection_mode: 'high_confidence_any_sender',
+          })}
+          disabled={busy}
+          aria-label="Toggle manual forwarded email detection"
+        />
+      )}>
+      <SettingsRow label="Minimum confidence" htmlFor="manual-forwarded-email-confidence">
+          <QuietUnderlineInput className="max-w-32"
             id="manual-forwarded-email-confidence"
             type="number"
             min={50}
@@ -222,9 +209,8 @@ function ManualForwardedEmailSettings({ workspaceId }: { workspaceId: string }) 
               patchSettings({ forwarded_email_min_confidence: Math.max(50, Math.min(100, next)) });
             }}
           />
-        </div>
-      </CardContent>
-    </Card>
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
@@ -304,7 +290,7 @@ function EmailRouteRow({
   const inboxHref = emailForwardingInboxHref(workspaceSlug, route?.mailbox_id);
 
   return (
-    <div className="py-3 px-1">
+    <div data-removable-row="" className="py-3 px-1">
       <div className="flex items-center gap-3">
         {/* Status dot */}
         <Tooltip>
@@ -352,9 +338,7 @@ function EmailRouteRow({
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => onDisable()} disabled={busy}>
-                    <Delete01Icon className="h-3.5 w-3.5" />
-                  </Button>
+                  <RowRemoveButton className="size-8" aria-label="Disable forwarding" onClick={onDisable} disabled={busy} />
                 </TooltipTrigger>
                 <TooltipContent>Disable forwarding</TooltipContent>
               </Tooltip>

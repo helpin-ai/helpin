@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { PlusSignIcon, Settings02Icon } from '@/lib/icons';
 import {
   QuietEmptyState,
+  QuietFilteredEmptyState,
   QuietIconAction,
   QuietListRow,
   QuietPageHeader,
@@ -164,7 +165,8 @@ export function MeetingsPage() {
           )}
         />
 
-        <QuietPageViewport className="min-h-0 flex-1">
+        <QuietPageViewport className={noSearchResults ? 'min-h-0 flex-1 pb-0 md:pb-0' : 'min-h-0 flex-1'}
+          contentClassName={noSearchResults ? 'flex h-full flex-col' : undefined}>
         <div className="mb-6 flex items-center justify-between gap-4 border-b border-quiet-divider-strong pb-4">
           <QuietSearchInput toolbar placeholder="Search meetings" value={search} onValueChange={setSearch} />
         </div>
@@ -196,15 +198,8 @@ export function MeetingsPage() {
         ) : null}
 
         {noSearchResults ? (
-          <QuietEmptyState
-            title="No meetings match this search"
-            description="Try a shorter meeting title or clear the search to see upcoming and recorded meetings."
-            action={(
-              <QuietTextAction className="border-b border-quiet-field pb-0.5" onClick={() => setSearch('')}>
-                Clear search
-              </QuietTextAction>
-            )}
-          />
+          <QuietFilteredEmptyState title="No meetings match this search" description="Try a shorter meeting title."
+            onClear={() => setSearch('')} clearLabel="Clear search" />
         ) : (
           <>
             {upcomingUnavailable ? (

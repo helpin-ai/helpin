@@ -108,6 +108,11 @@ func (s *SupportChannelService) dispatch(ctx context.Context, row *model.Support
 	if msg == nil || msg.DeletedAt.Valid {
 		return dispatchOutcome{status: "cancelled", code: "deleted", detail: "the reply was deleted"}
 	}
+	if stopped, err := s.inbox.messageRepo.ScreeningInterrupted(ctx, msg); err != nil {
+		return dispatchOutcome{status: "retry", code: "database", detail: err.Error()}
+	} else if stopped {
+		return dispatchOutcome{status: "cancelled", code: "screening", detail: "A newer message needs review. Check the conversation before sending a fresh reply."}
+	}
 	conv, err := s.inbox.conversationRepo.GetByID(ctx, row.WorkspaceID, row.ConversationID, "", model.RoleOwner)
 	if err != nil {
 		return dispatchOutcome{status: "retry", code: "database", detail: err.Error()}

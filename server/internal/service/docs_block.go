@@ -72,6 +72,10 @@ func (s *DocsBlockService) Get(ctx context.Context, documentID, blockID string) 
 }
 
 func (s *DocsBlockService) Patch(ctx context.Context, documentID, blockID string, expectedRevision int, content json.RawMessage, actorID string) (*model.DocsContent, error) {
+	return s.patchThen(ctx, documentID, blockID, expectedRevision, content, actorID, nil)
+}
+
+func (s *DocsBlockService) patchThen(ctx context.Context, documentID, blockID string, expectedRevision int, content json.RawMessage, actorID string, afterSave func(*gorm.DB) error) (*model.DocsContent, error) {
 	if expectedRevision <= 0 {
 		return nil, errCommandInput("revision is required")
 	}
@@ -117,7 +121,7 @@ func (s *DocsBlockService) Patch(ctx context.Context, documentID, blockID string
 		return nil, fmt.Errorf("block not found in document")
 	}
 	raw, _ := json.Marshal(aggregate)
-	saved, err := s.contentSvc.SaveVersioned(ctx, documentID, raw, actorID, aggregate.snapshotVersion)
+	saved, err := s.contentSvc.SaveVersionedThen(ctx, documentID, raw, actorID, aggregate.snapshotVersion, afterSave)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ Import from `@/components/design-system/quiet`.
 | Breadcrumb-led editable entity/document header | `QuietDetailHeader`, `QuietBreadcrumbs`, `QuietDetailAction` |
 | Main + rail detail shell | `QuietDetailLayout`, `QuietDetailRail` |
 | Primary line tabs | `Tabs`, `TabsList variant="quiet"`, `TabsTrigger` from `@/components/ui/tabs` |
+| Primary tabs that can overflow | Use `QuietScrollableTabsList` from `@/components/design-system/quiet-scrollable-tabs` inside `Tabs`. Pass the same controlled `value` to both. Keep `TabsTrigger` for each option and use `QuietTabCount` for inline counts. |
 | Divider-led section | `QuietSection`, `QuietSectionHeader` |
 | Hairline metric overview | `QuietMetricGrid`, `QuietMetricBlock` |
 | Default secondary action | `QuietTextAction` |
@@ -35,17 +36,30 @@ Import from `@/components/design-system/quiet`.
 | Stacked scan row | `QuietListRow` |
 | Inline facts/provenance | `QuietMetaLine` |
 | Dot plus status word | `QuietStatusText` |
-| Working empty state | `QuietEmptyState` |
+| Setup, inline empty state, or blocker | `QuietEmptyState` |
+| Filtered full-page list with no matches | `QuietFilteredEmptyState` |
 | Conversation authoring shell | `QuietConversationComposer`, `QuietComposerEditorSurface` |
 | Conversation formatting/actions | `QuietComposerToolbar`, `QuietComposerAITools`, `QuietComposerFormatButton` |
 
 These components own visual invariants. Pages own data, navigation, permissions, and domain actions.
 
-Use `QuietPageHeader` for normal authenticated index and settings routes. Use `QuietDetailHeader` when a detail page needs ancestor breadcrumbs, a single editable identity/document title, metadata, status, save state, and page-specific actions. Its left side renders one compact line beneath the title with metadata first and semantic `status` last. Its right side renders actions with transient save/operation `state` directly underneath. At desktop widths, that action column spans the breadcrumb and content rows so taller controls do not inflate the status row; mobile retains the compact inline arrangement. Use `QuietDetailAction` for those actions so phones receive round icon controls and larger screens receive labels without page-owned responsive class strings; use its `iconOnly` option for controls such as the Docs details toggle that should remain icon-only at every breakpoint. The header owns layout and sidebar clearance; pages retain navigation, permissions, validation, and persistence. Keep purpose-built editor or workflow toolbars only when their controls cannot fit this composition, and apply `workspaceSidebarSafeInsetClassName` to every top/loading toolbar state instead of recreating the collapsed-sidebar spacing class.
+For Contact, Company, Deal, and Meeting, pass the current name as `recordTitle` on `QuietDetailHeader`. Use `QuietDetailAction showLabel` for the main action and `QuietRecordMenu` for secondary actions. Supply the same details handler to the header and menu. Keep the editor keyed by record, use `useRecordAutosave` for queued changes, and pass its `saved` and retry callback to `SaveIndicator`. For Support Reports, pass the period and inbox selectors as `filters` on a shell `QuietPageHeader` inside a query container. Keep Export CSV in `actions`.
+
+Use `QuietPageHeader` for normal authenticated index and settings routes. Use `QuietDetailHeader` when a detail page needs ancestor breadcrumbs, a single editable identity/document title, metadata, status, save state, and page-specific actions. Its left side renders one compact line beneath the title with metadata first and semantic `status` last. Its right side renders actions with transient save/operation `state` directly underneath. At desktop widths, that action column spans the breadcrumb and content rows so taller controls do not inflate the status row. Standard detail headers keep the compact inline arrangement on phones. Use `QuietDetailAction` for those actions. Its `iconOnly` option keeps controls such as the Docs details toggle compact at every breakpoint. The header owns layout and sidebar clearance. Pages retain navigation, permissions, validation, and persistence. Keep purpose-built editor or workflow toolbars only when their controls cannot fit this composition, and apply `workspaceSidebarSafeInsetClassName` to every top/loading toolbar state instead of recreating the collapsed-sidebar spacing class.
 
 Docs documents are an exception to header-owned titles: both internal and external-space documents show their editable name in `DocsEditor`, above the content. Keep the shared header's breadcrumbs, metadata, status, save indicator, and actions, passing no document title. Both use the established pinned desktop header and responsive editor scrolling. External-space document canvases use `contentWidth="external"` (4xl); internal documents retain `contentWidth="standard"` (7xl). This width rule does not apply to space or collection pages.
 
 The Task detail sheet follows the same header contract. Its optional breadcrumb chain is Tasks → Objective → Epic → Sprint; its metadata line contains task key, team, recurrence, and workflow status; save feedback stays beneath the right-side utility actions. Agent runs are entered through the Delivery tab rather than duplicated as a header action.
+
+## Shared interactions
+
+- Put **secondary action explanations** on their control with `ActionHint`. Show the hint on hover or keyboard focus and provide a separate info button on touch screens. Keep warnings, permissions, validation, and consequences people need to decide visible.
+- For **row removal**, mark the row with `data-removable-row` and use `RowRemoveAction`. Confirm populated entries in place. Pass a null question only for empty drafts. Use `RowRemoveButton` if an existing confirmation handles the deletion. Reserve the button's space, reveal it on row hover or focus, and use red on the button's own hover or focus. Keep it visible on touch and narrow screens.
+- Reuse the same component across **sibling pages** that perform the same task. Apply changes consistently across all affected pages within the agreed rollout scope. Preserve intentional domain differences.
+- Make the **whole row clickable** when it has one action. Show a cue before hover, such as a visible link or chevron. Use a keyboard-accessible link for navigation or a button for an action. Keep selection, editing, dragging, and secondary controls independent. Never nest interactive controls inside a row button or link.
+- Summarize **long secondary lists** first, then show a few items and “Show more”. Preserve pagination, scrolling, and virtualization in primary tables, inboxes, and work queues.
+- Use **one loading skeleton** matching the final layout. Never chain skeletons or flash an empty state while loading. Keep existing results visible during a refresh of the same view. Show an empty state only after a successful empty result.
+- Avoid **nested modals**. Use an inline step, a disclosure, or a separate view. Preserve the [required upgrade dialog over a create form](../../../../AGENTS.md#agents-and-automation-model) and [mobile Support's nested Details sheet](quiet-hairline.md#application-shells). Keep drafts and return focus to the opener.
 
 ## Existing behavior primitives
 
@@ -82,9 +96,27 @@ Use the shared option-selection implementation across list and board views, tabl
 
 ### Show applied list filters
 
+Keep shareable tabs and filters in the URL so refresh, browser navigation, and shared links restore the view. Use the existing route's validated search parameters, saved view IDs, and [query builder conventions](../../../../AGENTS.md#query-builder-conventions). Avoid duplicating filters already represented by a saved view.
+
 For collection pages such as Tasks, Epics, and Objectives, use a full-height flex shell with a non-scrolling `QuietPageHeader variant="shell"` and its divider. Place the full-width search/filter toolbar and applied-filter row below it, outside the content scroller. Only the table, board, or cards scroll. Do not wrap the header and toolbar in `QuietPageViewport` or a centered content-width container.
 
 Use `PMFilterBar` and `PMFilterPill` from `@/components/pm/PMFilterControls` for the established Tasks/Epics presentation. Despite the module path, these components accept generic filter definitions and values. Reuse their presentation when adding comparable filters elsewhere; retain any existing query-builder operators and domain semantics.
+
+For Contacts, Companies, and Deals, use `QueryFilterBar` from `@/components/ui/query-builder/QueryFilterBar`. On phones, give search a full row. Align Filters on the left of the next row and view controls on the right. Let people edit the field, comparison, or value directly. Stage changes in **Advanced filters** until Apply, and preserve the search when **Clear all** removes the applied conditions.
+
+The mobile tables for Companies, Contacts, Deals, Tasks and Epics use [TablePage and TableToolbar](../../../../frontend/src/components/design-system/table-toolbar.tsx). Enable `tableToolbar` on `QuietPageHeader` and connect the viewport with [useToolbarTable](../../../../frontend/src/hooks/useToolbarTable.ts). Pass the measured `scrollMargin` to the virtualizer and subtract it from each virtual row’s start position.
+
+- Below 40rem, move the controls, applied filters and column headings together with vertical scroll distance. Reverse immediately and finish partial movement only after release. Keep the title, primary action and a shortcut with the active filter count available.
+- Preserve horizontal scrolling and sticky columns. Keep controls open during search or menu interaction and on short or empty lists. Desktop, boards and embedded tables keep their existing controls.
+
+Use [FilterSelection, SelectionDetails, and FilterSelectionFooter](../../../../frontend/src/components/design-system/filter-selection.tsx) for multi-select filters in toolbars, applied filters, and Advanced filters.
+
+- Show a checkbox on every option, including unchecked options. Keep the menu open as choices change. Show “Select one or more” until the first selection, then the total, **Clear**, and **Done**. Clear affects only this field. Done closes the menu. In Advanced filters, **Apply filters** commits the draft.
+- Put selected choices first on open. Keep the order stable while the user checks or unchecks options. Keep single-choice menus on a single checkmark and close them after selection.
+- Show a single person’s avatar and name. For multiple people, stack up to three avatars and show the total, such as “4 people”. Treat a mix of people and special options such as Unassigned as ordinary values.
+- Keep both labels and their indicators when two ordinary values fit. Otherwise show the first label and “+N more”. Fall back to “N selected” when space is tight. Show the selected names on hover and keyboard focus, with up to six entries and an overflow count. Make every selection available in the reopened menu.
+
+Use the same field icons, owner avatars, and status or stage colors in both menus and their selected values. Supply these through the field definitions, as in `frontend/src/components/crm/crmFilterFields.tsx`. Place submenu arrows in the `QuietDropdownOption.indicator` slot so they align with selection checkmarks.
 
 - Render applied filters below the toolbar as **field → is → editable value → remove**, followed by **Clear all**. The compact pill is an explicit functional exception to the rule against decorative chips.
 - Feed `definitions`, `values`, and `visibleKeys` from the page's filter state; route `onToggle`, `onRemove`, and `onClearAll` back to that same state so dropdowns, owner avatars, pills, results, and persisted views stay synchronized. Do not keep a second selection state for the pills.
@@ -112,13 +144,25 @@ Use `frontend/src/pages/pm/EpicDetail.tsx` as the visual reference for PM detail
 
 ## Settings section composition
 
-Use `frontend/src/pages/NotificationSettings.tsx` as the reference for a settings page with collapsible groups and `frontend/src/components/settings/ConversationRoutingTab.tsx` for persistent section containers.
+Use `frontend/src/pages/NotificationSettings.tsx` for collapsible groups and `frontend/src/components/settings/GeneralTab.tsx` for always-visible groups. Chat Widget and Help Center share branding controls.
 
 - Keep `QuietPageHeader` for the route header. Group related controls into full-width, vertically stacked sections with subtle borders, rounded corners, clear headings, and consistent padding. Avoid nested cards for individual rows.
-- Reuse `SettingsSection` from `@/components/settings/SettingsSection` for collapsible groups. It owns the container, header, chevron, focus treatment, and body divider; content remains mounted when collapsed. For always-visible groups, use the existing settings `Card`/`CardContent` composition rather than a disclosure that cannot collapse. These are explicit exceptions to the generic no-card rule.
+- Use `SettingsGroup` for always-visible forms and collections. Put actions in its header and keep a divider above the body. Use `SettingsGroupHeader` when a table or list already provides the container. Let row actions wrap before they crowd out names on narrow screens.
+- Use `QuietPrimaryAction` for the main creation action on a Settings list, as in Labels and Deal pipelines. Use a labeled three-dot menu for row actions such as Edit and Delete. Keep the menu independent of expansion and show the reason for a disabled deletion.
+- Use `WorkflowSequence` from `@/components/settings/WorkflowSequence` for the ordered summary of workflow states or deal stages. Show the saved colors and keep alternative outcomes distinct from sequential steps.
+- Match column widths to the content and the available container. Use one grid for the heading, data and inline creation rows. Give names and controls readable minimum widths, share extra room across data columns, and reserve only the space needed for actions. For scrollable record tables with a trailing menu, use `Table` with `scrollColumns` and `fixedActionColumn`. Verify header alignment and horizontal scrolling at narrow widths.
+- Use `SettingsSection` for collapsible forms. Its native disclosure keeps fields mounted and lets settings search open a group by `optionId`. For controlled panels with an independent header action, use `SettingsDisclosure`. Keep switches and other actions outside the toggle. Use `SettingsDetail` for short inline explanations.
+- A right-pointing chevron marks a closed section. Open sections use a downward chevron, tinted heading, stronger outline and 20 px of separation before the next group. Pin the title within its own section below any save bar or tabs. Use `settingsToolbarRef` on custom sticky toolbars so the offset responds when controls wrap. Keep the title in view after collapse.
+- Give a collapsed group a short `summary` of the current selection, schedule or enabled channels. Show a blocking validation message in its place when a field prevents saving. Keep the title stable when the group opens.
+- Use `SettingsRow`, `SettingsSwitch` and `SettingsSubheading` from `SettingsFields.tsx`. Pair labels with control IDs. Stack fields below labels in narrow containers, including forms beside a preview. Keep switches beside their labels. In a narrow notification grid, repeat the channel names above each row of switches.
+- Share `SettingsImage`, `ThemeSetting` and `BrandColorPicker` across branding forms. Keep file requirements visible and preserve the upload and removal permissions on each surface.
+- Preserve the page’s save behavior. With manual saves, distinguish pending edits from the last saved publication status. Identify individual settings that take effect immediately, especially those shared with another surface. A separate logo upload must preserve edits in progress.
 - Keep section titles readable with `text-sm font-semibold text-quiet-text-primary`. Use secondary text for useful supporting scope, never placeholder-level contrast for navigation or section headings. Preserve this hierarchy in dark mode.
 - On dense settings pages, open the general or most frequently needed group by default and collapse optional module/advanced groups. Short forms may stay open. Keep group titles visible, and reveal a section containing a validation error or a search/deep-link target so the relevant control can be reached.
 - Match the settings sidebar's grouping and order where the same categories appear on settings home or a settings page. Preserve personal/workspace/organization scope where it changes the effect of a control.
+- Use `QuietSelect variant="underline"` for short choices in settings rows, such as **Ask for email**. The trigger fits the selected value and chevron. The menu fits the longest option within the viewport. Keep full-width selectors for form grids and dialogs.
+- Use `QuietUnderlineTextarea` for short text that can wrap, such as **Notice text**. Start at one line and let the field grow with the text. Reserve extra rows or a minimum height for longer writing tasks.
+- Use **Email notifications** for personal notification preferences. Reserve **Email delivery** for the separate settings page with delivery records.
 - Use the [content rules](quiet-hairline.md#content-and-progressive-disclosure) to decide whether `description` is needed. The prop is optional; do not fill it with a paraphrase of the title.
 
 ## Canonical reference surfaces
@@ -135,7 +179,7 @@ Reference surfaces demonstrate composition and domain behavior; the Quiet primit
 
 - Use `QuietSection` or a hairline list for general page sections. Settings forms follow the explicit [settings section composition](#settings-section-composition), including its shared bordered containers.
 - Use `QuietMetricGrid` and `QuietMetricBlock` when a small set of earned operational numbers needs the shared Automation Activity hairline treatment; do not recreate separate metric cards.
-- Do not use `Badge` for ordinary status, counts, lifecycle, filters, or metadata. Use `QuietStatusText` or inline text. Editable applied filters use the shared `PMFilterPill` exception above, not a custom Badge.
+- Reserve new badges for exceptions the user must notice. Use `QuietStatusText` or inline text for ordinary status, counts, lifecycle, and metadata. Preserve established `QuietStatusBadge` placements in entity headers, editable `PMFilterPill` filters, and shared tag and label chips. Never replace these with a generic `Badge`.
 - Do not use default `Button` colors or boxed `Input`/`Tabs` styling for Quiet page chrome. Use the Quiet wrappers.
 - Search is the exception to underline-only form controls: use `QuietSearchInput` throughout product surfaces. It centralizes the Skill Catalog's compact bordered treatment and leading icon. Do not recreate it or use `QuietUnderlineInput` for search; set only `containerClassName` when page layout requires a narrower width and use its `trailing` slot for clear/close actions. Keep behavior-owned `CommandInput`, editor search/replace, and content-preview controls on their specialized primitives.
 - Relationship pickers use the centralized responsive dialog (576px at `sm`, 672px at `lg`, and 768px at `xl`) and contained results primitives. Result rows must shrink with `min-w-0`, hide horizontal overflow, and truncate their primary/secondary text; do not let unbounded names determine the overlay width.
@@ -147,6 +191,18 @@ Reference surfaces demonstrate composition and domain behavior; the Quiet primit
 
 ### Form dialogs
 
-Use `frontend/src/components/crm/CreateDealDialog.tsx` as the default field presentation for create/edit form dialogs, including Objective Add Key Result. Text, date, and numeric fields use `QuietUnderlineInput`; selectors use the shared dropdown adapter with `SelectTrigger variant="underline" className="w-full px-0.5"`. Keep labels above fields and associate them with control IDs. Use `QuietTextAction` for Cancel and `QuietPrimaryAction` for the submit action.
+Use [the shared overlay layout](../../../../frontend/src/components/design-system/overlay-layout.tsx) for form dialogs and right-side detail drawers. Choose `compact` (448px) for one decision, `standard` (512px) for a short form, or `wide` (576px) for multiple columns or long lists. The layout uses 24px side padding on desktop and 16–18px on phones.
+
+- Use `FormDialogContent` with `DialogHeader`, `FormDialogBody` and `FormActions`. A native form may wrap the body and actions. Keep the title, close control, and actions outside the scrolling body. The layout adds dividers only when the body overflows.
+- Use `FormField` for one labeled control and `FormFieldGroup` for compound controls. Both keep a 5px label gap. Use `FormDropdown` for searchable or multi-select fields. Put closely related fields in a `form-pair` to stack them on phones.
+- Keep primary fields visible. Use `SettingsDisclosure` with `form-disclosure` for optional groups and summarize their current values when collapsed. On validation failure, expand the affected group, focus the first invalid control and show the error in the footer’s `feedback` slot.
+- Docs creation and publishing use [DocsFormDialog](../../../../frontend/src/components/docs/DocsFormDialog.tsx). Keep audience and publishing consequences visible alongside the field that changes them. Treat **All teams** as an explicit choice. Clearing the last team must never widen access.
+- For space and collection choices, use [DocsLocationFields](../../../../frontend/src/components/docs/DocsLocationFields.tsx). Show the selected path, allow searching by ancestor, and clear the dependent selection when the space changes. Check nesting limits when choosing parents. Keep child collections available for documents. A custom `FormDropdown` value can show team identities or a breadcrumb while retaining the shared label, search and keyboard behavior.
+- Show a verified destination once. In Docs redirects, show the full URL with one Copy menu for the URL and path. If there is no public domain, show the verified path and one Copy path action. Keep warnings visible. For article publishing, preview the localized URL only when the domain and public ID are available. For portal-only articles, show the audience without a public URL.
+- Use `DetailSheetContent` with `SheetHeader`, `DetailSheetBody` and an optional `SheetFooter`. The drawer fills a phone screen. Keep the footer clear of the support launcher. Use the existing specialized layouts for relationship pickers and full-screen editors.
+
+Use `frontend/src/components/crm/CreateDealDialog.tsx` as the default field presentation for create/edit form dialogs, including Objective Add Key Result. Text, date, and numeric fields use `QuietUnderlineInput`. Selectors use the shared dropdown adapter with `SelectTrigger variant="underline" className="w-full px-0.5"`. Keep labels above fields and associate them with control IDs.
+
+Reuse [`FormActions`](../../../../frontend/src/components/design-system/form-actions.tsx) for the standard footer. It pairs a quiet Cancel action with one named primary action and reserves space for the pending state. For custom layouts, use its `FormSecondaryAction` and `FormPrimaryAction` parts.
 
 Focused form fields emphasize their bottom border while retaining a transparent background. Reuse the component’s focus styling; do not add rectangular `outline-2`, box rings, or compact filled/ghost field triggers. Dropdown option selection and search retain their own shared behavior and styling. Verify the actual focused text field and open selector in light and dark mode.

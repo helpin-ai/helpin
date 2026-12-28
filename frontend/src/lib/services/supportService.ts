@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { AssignableMember } from '../types';
 import type {
   SupportConversation,
+  SupportEmailVerification,
   SupportConversationUserState,
   SupportMessage,
   SupportMessagePage,
@@ -250,6 +251,10 @@ export const supportService = {
     api.get<SupportSharedItem[]>(`/support/inbox/conversations/${conversationId}/shared-items${qs(workspaceId)}`),
   sendConversationTranscript: (workspaceId: string, conversationId: string, payload: { email?: string }) =>
     api.post<SendSupportConversationTranscriptResponse>(`/support/inbox/conversations/${conversationId}/transcript${qs(workspaceId)}`, payload),
+  emailVerification: (workspaceId: string, id: string) =>
+    api.get<SupportEmailVerification>(`/support/inbox/conversations/${id}/email-verification${qs(workspaceId)}`),
+  requestEmailVerification: (workspaceId: string, id: string, email: string) =>
+    api.post<SupportEmailVerification>(`/support/inbox/conversations/${id}/email-verification${qs(workspaceId)}`, { expected_email: email }),
   createConversationMessage: (workspaceId: string, conversationId: string, payload: CreateMessageRequest) =>
     api.post<SupportMessage>(`/support/inbox/conversations/${conversationId}/messages${qs(workspaceId)}`, payload),
   sendConversationReply: async (workspaceId: string, conversationId: string, payload: CreateMessageRequest) => {

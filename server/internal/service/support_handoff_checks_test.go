@@ -145,8 +145,7 @@ func TestSupportReplyCheckFailureHoldsOnlySafeReplies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			commands, db, meta := setupSupportHandoffCheckTest(t, AgentRuntimeToolCall{ID: "logs", ToolName: "mcp__logs__lookup", Input: json.RawMessage(`{"email":"customer@example.com"}`), Output: json.RawMessage(`{"email":"customer@example.com","status":"failed"}`)})
-			mustExec(t, db, `UPDATE support_conversations SET customer_email='customer@example.com' WHERE id='conv'`)
-			mustExec(t, db, `INSERT INTO support_widget_sessions(id,workspace_id,conversation_id,session_token,customer_email,identity_method,identity_trust,expires_at,created_at) VALUES ('session','ws','conv','token','customer@example.com','signed_widget',?,?,?)`, model.IdentityTrustVerified, time.Now().Add(time.Hour), time.Now())
+			seedSupportMCPVisitor(t, db, model.IdentityTrustVerified)
 			commands.supportAIService.llmProvider = &scriptedSupportRewriteLLM{response: llm.ChatResponse{Content: tt.review}}
 			input := json.RawMessage(`{"content":"Hi,\nYour import failed because of duplicate headers.","reply_kind":"answer","confidence":0.95,"source_doc_ids":["mcp__logs__lookup"],"claims":[{"text":"Your import failed because of duplicate headers.","evidence_ids":["mcp__logs__lookup"]}]}`)
 			output, err := commands.executeSupportSendReply(context.Background(), meta, input)

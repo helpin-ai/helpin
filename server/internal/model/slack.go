@@ -30,6 +30,8 @@ func (r *SlackRoute) AllowsTaskThreads() bool {
 type SlackThread struct {
 	ChannelLabel        string `json:"channel_label,omitempty"`
 	InboxConversationID string `json:"-"`
+	IncludeTaskTitle    bool   `json:"-"`
+	TaskCreated         bool   `json:"-"`
 	AccountID           string `json:"account"`
 	Channel             string `json:"channel"`
 	Root                string `json:"root"`

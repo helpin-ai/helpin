@@ -116,6 +116,7 @@ func (s *SupportTagJobService) process(ctx context.Context, job model.SupportTag
 	if !supportTagJobEligible(job, conversation, message, history) {
 		return complete("ineligible")
 	}
+	history = model.WithoutScreenedMessages(history)
 	askPriority, err := s.priorityWanted(ctx, conversation, history)
 	if err != nil {
 		return err
@@ -147,7 +148,11 @@ func (s *SupportTagJobService) process(ctx context.Context, job model.SupportTag
 		if err != nil {
 			return "", err
 		}
-		if !supportTagJobEligible(job, &current, &source, latest) || source.Content != message.Content || !source.CreatedAt.Equal(message.CreatedAt) || s.jev.tagState(&source, latest) != state {
+		if !supportTagJobEligible(job, &current, &source, latest) {
+			return "stale", nil
+		}
+		latest = model.WithoutScreenedMessages(latest)
+		if source.Content != message.Content || !source.CreatedAt.Equal(message.CreatedAt) || s.jev.tagState(&source, latest) != state {
 			return "stale", nil
 		}
 		// Stable lock ordering also serializes tag renames/deletions during commit.
@@ -212,7 +217,7 @@ func (s *SupportTagJobService) applyPriority(ctx context.Context, tx *gorm.DB, c
 
 func supportTagJobEligible(job model.SupportTagJob, conversation *model.SupportConversation, message *model.SupportMessage, history []model.SupportMessage) bool {
 	if conversation == nil || conversation.AnonymizedAt != nil || conversation.WorkspaceID != job.WorkspaceID || conversation.ID != job.ConversationID ||
-		message == nil || message.DeletedAt.Valid || message.ID != job.MessageID || message.WorkspaceID != job.WorkspaceID || message.ConversationID != job.ConversationID ||
+		message == nil || message.StopsAutomation() || message.DeletedAt.Valid || message.ID != job.MessageID || message.WorkspaceID != job.WorkspaceID || message.ConversationID != job.ConversationID ||
 		message.IsInternal || message.SenderType != "customer" || message.MessageType != "reply" || strings.TrimSpace(message.Content) == "" ||
 		message.IsImported() {
 		return false

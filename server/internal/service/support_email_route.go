@@ -141,6 +141,9 @@ func (s *SupportInboxService) SendEmailRouteTest(ctx context.Context, workspaceI
 		return nil, fmt.Errorf("enter a valid source email address")
 	}
 	sourceAddress = strings.ToLower(strings.TrimSpace(parsed.Address))
+	if sampleEmailAddress(sourceAddress) {
+		return nil, fmt.Errorf("enter a real source email address to test forwarding")
+	}
 	if strings.EqualFold(sourceAddress, route.InboundAddress) {
 		return nil, fmt.Errorf("source address must be different from the Helpin forwarding address")
 	}

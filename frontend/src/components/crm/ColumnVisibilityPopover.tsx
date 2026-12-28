@@ -40,8 +40,8 @@ export function ColumnVisibilityPopover<T>({
             aria-label="Display settings"
           >
             <ColumnsThreeCogIcon className="size-3.5" />
-            <span>Fields</span>
-            <span className="text-xs tabular-nums text-muted-foreground/75">{visibleCount}</span>
+            <span className="max-[365px]:hidden">Fields</span>
+            <span className="text-xs tabular-nums text-muted-foreground/75 max-[365px]:hidden">{visibleCount}</span>
           </Button>
         </PopoverTrigger>
       </QuickTooltip>

@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { QuickTooltip } from "@/components/ui/quick-tooltip";
 import { ChevronRightIcon } from "@/lib/pmIcons";
@@ -235,6 +236,7 @@ export function SequenceEditor({
             <main className="min-w-0 space-y-3">
               {steps.map((step, index) => (
                 <section
+                  data-removable-row=""
                   key={index}
                   className={`min-w-0 rounded-lg border ${active === index ? "border-border" : "border-border/50"}`}
                 >
@@ -295,21 +297,17 @@ export function SequenceEditor({
                             {direction < 0 ? "↑" : "↓"}
                           </Button>
                         ))}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Remove step ${index + 1}`}
-                          className="h-6 w-6 p-0"
+                        <RowRemoveAction
+                          label={`Remove step ${index + 1}`}
+                          question={`Remove step ${index + 1} from this sequence?`}
                           disabled={saving}
-                          onClick={() => {
+                          onRemove={() => {
                             patch({
                               steps: steps.filter((_, i) => i !== index),
                             });
                             setActive(Math.max(0, index - 1));
                           }}
-                        >
-                          ×
-                        </Button>
+                        />
                       </div>
                     )}
                   </div>

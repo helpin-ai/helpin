@@ -27,7 +27,7 @@ function notification(entityType: string): Notification {
 describe('settings notification navigation', () => {
   it('opens the delivery review for the selected workspace', () => {
     expect(getSettingsNotificationTarget(notification('support_email_health'), 'acme'))
-      .toBe('/w/acme/settings/inboxes-routing?tab=delivery');
+      .toBe('/w/acme/settings/email-delivery?type=support');
   });
 
   it('opens External MCP workspace settings', () => {

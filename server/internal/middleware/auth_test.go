@@ -295,6 +295,10 @@ func TestRequireAuth_ViewAsUserTokenIsReadOnly(t *testing.T) {
 		code         string
 	}{
 		{http.MethodGet, "/api/support/inbox/conversations/c1", http.StatusOK, ""},
+		{http.MethodGet, "/api/docs/redirects/targets", http.StatusOK, ""},
+		{http.MethodGet, "/api/docs/redirects/imports", http.StatusOK, ""},
+		{http.MethodGet, "/api/docs/redirects/imports/batch-1", http.StatusForbidden, "impersonation_forbidden"},
+		{http.MethodGet, "/api/docs/redirects/imports/batch-1/", http.StatusForbidden, "impersonation_forbidden"},
 		{http.MethodPost, "/api/pm/tasks", http.StatusForbidden, "impersonation_read_only"},
 		{http.MethodDelete, "/api/pm/tasks/t1", http.StatusForbidden, "impersonation_read_only"},
 		{http.MethodGet, "/api/invitations", http.StatusForbidden, "impersonation_forbidden"},

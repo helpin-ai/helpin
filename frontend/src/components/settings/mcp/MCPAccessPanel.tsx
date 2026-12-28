@@ -1,11 +1,12 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
+import { SettingsGroup, SettingsDisclosure } from '../SettingsSection';
+import { useId, useRef, useState } from 'react';
 import { formatDistance } from 'date-fns';
 import { toast } from 'sonner';
 import { QuietFilterDropdown, QuietIconAction, QuietSearchInput } from '@/components/design-system/quiet';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -25,7 +26,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon, Delete01Icon,
+  ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Copy01Icon,
   FloppyDiskIcon, InformationCircleIcon, Key01Icon, Loading01Icon, LockIcon, PencilEdit01Icon, Shield01Icon,
 } from '@/lib/icons';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -48,7 +49,6 @@ import type {
 } from '@/lib/mcpTypes';
 import { ensureMCPWriteScopes, hasMCPWriteGrant, hasMCPWriteScope, MCP_SUPPORT_REPLY_SCOPE } from '@/lib/mcpPolicy';
 import { useNow } from '@/hooks/useNow';
-import { cn } from '@/lib/utils';
 import { ServiceAccountPermissionRows } from './ServiceAccountPermissionRows';
 import { accessGrant, changePermission, permissionGroups, savedPermissions, sensitiveActions } from './serviceAccountPermissions';
 import { CreateServiceAccountButton } from './CreateServiceAccountButton';
@@ -56,7 +56,6 @@ import { CreateServiceAccountDialog } from './CreateServiceAccountDialog';
 import { ServiceAccountStatusBadge } from './ServiceAccountStatusBadge';
 import { serviceAccountRestriction, serviceAccountStatus } from './serviceAccountStatus';
 import { ServiceAccountTokensDialog } from './ServiceAccountTokensDialog';
-import { LINEAR_CARD_CLASS } from '@/components/settings/settingsConstants';
 
 type MCPAccessPanelProps = {
   workspaceId: string;
@@ -205,12 +204,8 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
         <p className="text-sm text-muted-foreground">No connected apps yet.</p>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
-        <Card className={LINEAR_CARD_CLASS}>
-          <CardHeader>
-            <CardTitle className="text-base">Connect an app</CardTitle>
-            <CardDescription>Use an app that supports remote MCP over HTTP and OAuth sign-in, such as Claude or ChatGPT.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
+        <SettingsGroup title="Connect an app"
+          description="Use an app that supports remote MCP over HTTP and OAuth sign-in, such as Claude or ChatGPT." bodyClassName="py-4 space-y-5">
             <div className="space-y-2">
               <Label htmlFor="mcp-url">Connection URL <span className="font-normal text-muted-foreground">(MCP)</span></Label>
               <div className="flex gap-2">
@@ -283,18 +278,11 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 )}
               </div>
             )}
-          </CardContent>
-        </Card>
 
-        <Card className={cn(LINEAR_CARD_CLASS, 'self-start')}>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-1.5 text-base">
-              <LockIcon className="h-4 w-4 text-muted-foreground" />
-              Workspace permissions
-            </CardTitle>
-            <CardDescription>Each connection can use only the workspace permissions granted to it. Helpin roles still apply.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
+        </SettingsGroup>
+
+        <SettingsGroup title="Workspace permissions" icon={LockIcon}
+          description="Each connection can use only the workspace permissions granted to it. Helpin roles still apply." bodyClassName="py-4 space-y-2.5" className="self-start">
             <WorkspacePermissionRow label="API and MCP connections" value={dashboard.can_use_mcp ? 'Enabled' : 'Off'}
               hint={dashboard.can_use_mcp ? undefined : !dashboard.platform_enabled ? connectionHint : 'Turn on API and MCP connections under Permissions.'} />
             <WorkspacePermissionRow label="Service accounts" value={accountRestriction ? 'Off' : 'Enabled'} hint={accountRestriction} />
@@ -322,15 +310,15 @@ function MCPSetup({ dashboard, workspaceName, onManagePermissions }: { dashboard
                 return <WorkspacePermissionRow key={scope} label={label} value={unavailable ? 'Unavailable' : hint ? 'Off' : 'Allowed'} hint={hint} />;
               })}
             </div>
-          </CardContent>
+
           {onManagePermissions ? (
-            <CardFooter className="justify-center">
+            <div className="flex justify-center border-t border-quiet-divider-light pt-3">
               <Button type="button" variant="secondary" size="sm" onClick={onManagePermissions}>
                 Manage permissions
               </Button>
-            </CardFooter>
+            </div>
           ) : null}
-        </Card>
+        </SettingsGroup>
       </div>
     </div>
   );
@@ -350,12 +338,7 @@ function WorkspacePermissionRow({ label, value, hint }: { label: string; value: 
 function RevokeRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (
     <QuickTooltip label={label}>
-      <Button
-        type="button" variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}
-        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive dark:hover:bg-destructive/20"
-      >
-        <Delete01Icon aria-hidden="true" className="size-4" />
-      </Button>
+      <RowRemoveButton aria-label={label} disabled={disabled} onClick={onClick} />
     </QuickTooltip>
   );
 }
@@ -443,21 +426,17 @@ function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onR
   };
 
   return (
-    <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader>
-        <div className="flex items-start justify-between gap-4">
-          <div><CardTitle className="text-base">{dashboard.can_manage ? 'Workspace connections' : 'My connections'}</CardTitle><CardDescription>Connections are bound to this workspace. Revocation is immediate.</CardDescription></div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRefresh}>
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </Button>
-            {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
-              <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
-            ) : null}
-          </div>
+    <SettingsGroup title={dashboard.can_manage ? 'Workspace connections' : 'My connections'}
+      description="Connections are bound to this workspace. Revocation is immediate." bodyClassName="py-4" action={(
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={refreshing} onClick={onRefresh}>
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </Button>
+          {dashboard.can_manage && (dashboard.connections.some((item) => item.status === 'active') || dashboard.service_principals.some((item) => item.status === 'active')) ? (
+            <Button type="button" variant="secondary" size="sm" className="bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30" disabled={revokeWorkspace.isPending} onClick={() => void handleRevokeWorkspace()}>Revoke all</Button>
+          ) : null}
         </div>
-      </CardHeader>
-      <CardContent>
+      )}>
         {policyAllowsWrites && activeConnectionNeedsReconnect && (
           <div role="note" className="mb-3 flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
             <InformationCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -489,7 +468,7 @@ function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onR
                       ? 'Reconnect to request write access.'
                       : 'Writes are currently restricted by role, module access, or a platform setting.';
                 return (
-                  <TableRow key={connection.id}>
+                  <TableRow key={connection.id} data-removable-row="">
                     <TableCell className="font-medium">{connection.client_name}</TableCell>
                     <TableCell>
                       {connection.connected_by_name || 'Unknown member'}
@@ -526,8 +505,8 @@ function MCPConnections({ workspaceId, workspaceName, dashboard, refreshing, onR
             </TableBody>
           </Table>
         )}
-      </CardContent>
-    </Card>
+
+    </SettingsGroup>
   );
 }
 
@@ -555,14 +534,8 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
 
   return (
     <>
-      <Card className={LINEAR_CARD_CLASS}>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-4">
-            <div><CardTitle className="text-base">Service accounts</CardTitle><CardDescription>Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once.</CardDescription></div>
-            <CreateServiceAccountButton size="sm" onClick={() => setCreateOpen(true)} disabledReason={disabledReason} />
-          </div>
-        </CardHeader>
-        <CardContent>
+      <SettingsGroup title="Service accounts"
+        description="Restricted tokens for the Helpin REST API, MCP, and workflows that run without a person signing in. Secrets are shown once." bodyClassName="py-4" action={<CreateServiceAccountButton size="sm" onClick={() => setCreateOpen(true)} disabledReason={disabledReason} />}>
           {!dashboard.policy.service_accounts_enabled && dashboard.service_principals.length === 0 ? (
             <EmptyState title="Service accounts are disabled" description="Allow them in the Permissions tab before creating a credential." />
           ) : dashboard.service_principals.length === 0 ? (
@@ -572,7 +545,7 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
               <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Created by</TableHead><TableHead>Access</TableHead><TableHead title="Most recent successful authentication with any token for this account">Last used</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
               <TableBody>
                 {dashboard.service_principals.map((principal) => (
-                  <TableRow key={principal.id}>
+                  <TableRow key={principal.id} data-removable-row="">
                     <TableCell><div className="font-medium">{principal.name}</div><div className="max-w-64 truncate text-xs text-muted-foreground">{principal.description || 'No description'}</div></TableCell>
                     <TableCell>{principal.created_by_name || principal.created_by || 'Unknown'}</TableCell>
                     <TableCell>
@@ -597,9 +570,9 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
                         </QuickTooltip>
                         {principal.status === 'active' && (
                           <QuickTooltip label="Revoke account">
-                            <QuietIconAction aria-label={`Revoke account ${principal.name}`} disabled={revoke.isPending} className="text-destructive hover:text-destructive focus-visible:text-destructive" onClick={() => void handleRevoke(principal)}>
-                              <CancelCircleIcon />
-                            </QuietIconAction>
+                            <RowRemoveButton aria-label={`Revoke account ${principal.name}`} disabled={revoke.isPending} onClick={() => void handleRevoke(principal)}>
+                              <CancelCircleIcon aria-hidden="true" />
+                            </RowRemoveButton>
                           </QuickTooltip>
                         )}
                       </div>
@@ -609,8 +582,8 @@ function MCPServiceAccounts({ workspaceId, dashboard }: { workspaceId: string; d
               </TableBody>
             </Table>
           )}
-        </CardContent>
-      </Card>
+
+      </SettingsGroup>
       {createOpen && accountsEnabled && <CreateServiceAccountDialog key={workspaceId} onOpenChange={setCreateOpen} workspaceId={workspaceId} dashboard={dashboard} onSecret={(issued, principal) => {
         setTokenAccount(principal);
         setSecret(issued);
@@ -684,9 +657,8 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
     setActors([]);
   }
   return (
-    <Card className={LINEAR_CARD_CLASS}>
-      <CardHeader><CardTitle className="text-base">API and MCP activity</CardTitle><CardDescription>Showing the latest 100 events, including activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored.</CardDescription></CardHeader>
-      <CardContent>
+    <SettingsGroup title="API and MCP activity"
+      description="Showing the latest 100 events, including activity from revoked accounts. Successful events are retained for 90 days and denied or failed events for 365 days. Raw tool inputs and outputs are never stored." bodyClassName="py-4">
         {rows.length > 0 && (
           <div className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 pb-2">
             <QuietSearchInput containerClassName="w-[220px] max-w-full" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search activity" placeholder="Search activity…" />
@@ -726,8 +698,8 @@ function MCPActivity({ dashboard, events, loading }: { dashboard: MCPDashboard; 
             ))}</TableBody>
           </Table>
         )}
-      </CardContent>
-    </Card>
+
+    </SettingsGroup>
   );
 }
 
@@ -822,8 +794,9 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
 
   return (
     <div className="space-y-3">
-      <MCPPolicySection
+      <SettingsDisclosure
         title="Connection access"
+        summary={policy.enabled ? policy.enforce_read_only ? 'Read-only connections' : 'Connections enabled' : 'Connections paused'}
         description="Choose how apps and workflows can access this workspace."
         expanded={expandedSections.has('access-controls')}
         onToggle={() => toggleSection('access-controls')}
@@ -835,23 +808,23 @@ function MCPPolicyEditor({ workspaceId, dashboard }: { workspaceId: string; dash
             <PolicySwitch label="Allow writes" description="Let connections request write access in the allowed product areas. Existing apps must reconnect and approve the new permissions." checked={!policy.enforce_read_only} disabledReason={connectionRestriction} onCheckedChange={setWritesAllowed} />
           </div>
         </div>
-      </MCPPolicySection>
-      <MCPPolicySection
+      </SettingsDisclosure>
+      <SettingsDisclosure
         title="Allowed product areas"
         description={`${policy.allowed_toolsets.length} of ${dashboard.available_toolsets.length} selected. Connected tools can request a subset of these areas.`}
         expanded={expandedSections.has('product-areas')}
         onToggle={() => toggleSection('product-areas')}
       >
         <PolicyChecklist values={dashboard.available_toolsets} selected={policy.allowed_toolsets} labels={TOOLSET_LABELS} onToggle={toggleToolset} />
-      </MCPPolicySection>
-      <MCPPolicySection
+      </SettingsDisclosure>
+      <SettingsDisclosure
         title="Allowed OAuth scopes"
         description={`${policy.allowed_scopes.length} of ${dashboard.available_scopes.length} selected. Users may narrow these during consent, never expand them.`}
         expanded={expandedSections.has('oauth-scopes')}
         onToggle={() => toggleSection('oauth-scopes')}
       >
         <PolicyChecklist values={dashboard.available_scopes} selected={policy.allowed_scopes} labels={SCOPE_LABELS} onToggle={toggleScope} />
-      </MCPPolicySection>
+      </SettingsDisclosure>
       {!policy.enforce_read_only && !hasMCPWriteScope(policy.allowed_scopes) ? (
         <Alert>
           <AlertTitle>Writes are still unavailable</AlertTitle>
@@ -934,23 +907,6 @@ function PolicySwitch({ label, description, checked, onCheckedChange, disabledRe
       <Switch aria-label={label} aria-describedby={descriptionId} checked={checked && !disabledReason}
         disabled={Boolean(disabledReason)} onCheckedChange={onCheckedChange} />
     </div>
-  );
-}
-
-function MCPPolicySection({ title, description, expanded, onToggle, children }: { title: string; description: string; expanded: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-lg border border-border/70 bg-card">
-      <button type="button" className="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-muted/40" aria-expanded={expanded} onClick={onToggle}>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">{title}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-        </div>
-        <ArrowDown01Icon className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')} />
-      </button>
-      <div className="accordion-animate" data-open={expanded} inert={!expanded}>
-        <div><div className="border-t px-5 py-4">{children}</div></div>
-      </div>
-    </section>
   );
 }
 

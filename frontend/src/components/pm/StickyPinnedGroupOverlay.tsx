@@ -48,11 +48,12 @@ export function StickyPinnedGroupOverlay<TItem>({
     if (!scrollEl) return;
 
     const sync = () => {
-      const scrollTop = scrollEl.scrollTop;
+      const toolbar = parseFloat(scrollEl.style.getPropertyValue('--toolbar-visible')) || 0;
+      const scrollTop = scrollEl.scrollTop + toolbar;
       const virtualItems = virtualizer.getVirtualItems();
       let nextIdx: number | null = null;
 
-      if (scrollTop > 10) {
+      if (scrollTop > (parseFloat(scrollEl.style.getPropertyValue('--toolbar-height')) || 0) + 10) {
         for (const vItem of virtualItems) {
           if (vItem.start > scrollTop) break;
           const candidate = items[vItem.index];
@@ -89,9 +90,11 @@ export function StickyPinnedGroupOverlay<TItem>({
 
     sync();
     scrollEl.addEventListener('scroll', onScroll, { passive: true });
+    scrollEl.addEventListener('tabletoolbarsettled', onScroll);
 
     return () => {
       scrollEl.removeEventListener('scroll', onScroll);
+      scrollEl.removeEventListener('tabletoolbarsettled', onScroll);
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -103,7 +106,7 @@ export function StickyPinnedGroupOverlay<TItem>({
   if (pinnedItem === undefined || pinnedIdx === null) return null;
 
   return (
-    <div className="sticky" style={{ top, height: 0, overflow: 'visible', zIndex }}>
+    <div data-pinned-group="" className="sticky" style={{ top: `calc(${top} + var(--toolbar-height, 0px))`, height: 0, overflow: 'visible', zIndex }}>
       <div data-table-overlay="" className="border-b border-border/60 bg-background">
         {renderHeader(pinnedItem, pinnedIdx)}
       </div>

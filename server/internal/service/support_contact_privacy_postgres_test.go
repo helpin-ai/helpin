@@ -254,8 +254,10 @@ func TestContactAnonymizationEmailSendRacePostgres(t *testing.T) {
 			defer cancel()
 			ws, contact, conv := uuid.NewString(), uuid.NewString(), uuid.NewString()
 			seedContactPrivacyWorkspace(t, db, ws)
-			privacyExec(t, db, `INSERT INTO crm_contacts(id,workspace_id,display_id,first_name,email) VALUES (?,?,1,'Alice','alice@example.com')`, contact, ws)
-			privacyExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,customer_email,crm_contact_id,status) VALUES (?,?,1,'Keep subject','alice@example.com',?,'open')`, conv, ws, contact)
+			// Sample addresses are blocked before the mock transport can start deletion.
+			const recipient = "alice@recipient.test"
+			privacyExec(t, db, `INSERT INTO crm_contacts(id,workspace_id,display_id,first_name,email) VALUES (?,?,1,'Alice',?)`, contact, ws, recipient)
+			privacyExec(t, db, `INSERT INTO support_conversations(id,workspace_id,display_id,subject,customer_email,crm_contact_id,status) VALUES (?,?,1,'Keep subject',?,?,'open')`, conv, ws, recipient, contact)
 			svc := privacyEmail(t, db, ws)
 			msg := &model.SupportMessage{WorkspaceID: ws, ConversationID: conv, SenderType: "user", Content: "Retain reply", MessageType: "reply", Metadata: "{}"}
 			if err := svc.messageRepo.Create(ctx, msg); err != nil {
@@ -304,6 +306,9 @@ func TestContactAnonymizationEmailSendRacePostgres(t *testing.T) {
 					t.Fatalf("sent %d emails after deletion", sent)
 				}
 			} else {
+				if sent != 1 {
+					t.Fatalf("sent %d emails, want 1", sent)
+				}
 				select {
 				case err := <-deleted:
 					if err != nil {
@@ -311,9 +316,6 @@ func TestContactAnonymizationEmailSendRacePostgres(t *testing.T) {
 					}
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
-				}
-				if sent != 1 {
-					t.Fatalf("sent %d emails, want 1", sent)
 				}
 				privacyCheck(t, db, `SELECT to_email='' AND postmark_message_id='test-sent-receipt' FROM support_email_logs WHERE conversation_id=?`, conv)
 			}

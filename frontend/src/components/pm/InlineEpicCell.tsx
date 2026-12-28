@@ -13,10 +13,12 @@ export function InlineEpicCell({
   epicMap,
   onUpdate,
   triggerClassName,
+  variant = 'default',
 }: {
   task: Task;
   epicMap: ReadonlyMap<string, Epic>;
   triggerClassName?: string;
+  variant?: 'default' | 'board';
   onUpdate: (taskId: string, patch: Partial<Task>) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -33,6 +35,7 @@ export function InlineEpicCell({
       type="button"
       className={cn(
         'flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-table transition-colors hover:bg-accent cursor-pointer',
+        variant === 'board' && '-my-px -ml-[3px] w-fit px-[3px] py-px text-xs whitespace-nowrap text-quiet-text-tertiary hover:bg-quiet-hover hover:text-quiet-text-primary focus-visible:text-quiet-text-primary data-[state=open]:text-quiet-text-primary pointer-coarse:min-h-[22px]',
         triggerClassName,
       )}
       onClick={(event) => {
@@ -41,7 +44,21 @@ export function InlineEpicCell({
       }}
     >
       {epicName ? (
-        <EpicBadge name={epicName} color={epicColor} />
+        <EpicBadge name={epicName} color={epicColor} variant={variant} />
+      ) : variant === 'board' ? (
+        <>
+          <svg aria-hidden="true" className="size-[13px] shrink-0" viewBox="0 0 13 13" fill="none">
+            <path
+              d="M6.5 1H9.5Q12 1 12 3.5V9.5Q12 12 9.5 12H3.5Q1 12 1 9.5V3.5Q1 1 3.5 1Z"
+              pathLength="16"
+              stroke="currentColor"
+              strokeWidth="1.85"
+              strokeLinecap="round"
+              strokeDasharray=".01 .99"
+            />
+          </svg>
+          No Epic
+        </>
       ) : (
         <span className="text-muted-foreground">No Epic</span>
       )}

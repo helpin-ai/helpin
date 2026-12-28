@@ -130,6 +130,19 @@ describe('DocumentsTable', () => {
     document.body.innerHTML = ''
   })
 
+  it('limits review to documents with pending proposals', () => {
+    const container = render(<Harness documents={[
+      makeDoc({id: 'Ready'}),
+      makeDoc({id: 'Review', pending_change_proposal_count: 2}),
+    ]} />)
+    const filter = container.querySelector('[aria-label="Show documents with proposed changes"]')
+    expect(filter?.textContent).toContain('Proposed changes (1)')
+    click(filter)
+    expect(rowTitles(container)).toEqual(['Review'])
+    click(filter)
+    expect(rowTitles(container)).toHaveLength(2)
+  })
+
   it('hides archived documents until the user asks for them', () => {
     const container = render(
       <Harness documents={[

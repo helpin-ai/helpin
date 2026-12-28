@@ -31,7 +31,7 @@ async function render(initial: Record<string, string[]> = {}) {
       categories={[
         { key: 'owner', label: 'Owner', emptyLabel: 'Any owner', selected: values.owner ?? [], options: [
           { value: 'alice', label: 'Alice', leading: <span data-testid="owner-avatar">A</span> },
-          { value: 'bob', label: 'Bob' },
+          { value: 'bob', label: 'Bob', leading: <span data-testid="owner-avatar">B</span> },
         ] },
         { key: 'state', label: 'State', emptyLabel: 'Any state', selected: values.state ?? [], options: [
           { value: 'active', label: 'Active' },
@@ -57,11 +57,12 @@ describe('epic applied filters', () => {
     const container = await render({ owner: ['alice'], state: ['active'] });
     expect(Array.from(container.querySelectorAll('[aria-label^="Remove "]')).map(node => node.getAttribute('aria-label')))
       .toEqual(['Remove Owner filter', 'Remove State filter']);
-    expect(pill(container, 'Owner')?.textContent).toContain('OwnerisAlice');
+    expect(pill(container, 'Owner')?.querySelector('button')?.getAttribute('aria-description')).toBe('Alice');
     await act(async () => pill(container, 'Owner')!.querySelector('button')!.click());
     expect(document.querySelector('[data-testid="owner-avatar"]')).not.toBeNull();
     await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="bob"]')!.click());
-    expect(pill(container, 'Owner')?.textContent).toContain('2 selected');
+    expect(pill(container, 'Owner')?.textContent).toContain('2 people');
+    expect(pill(container, 'Owner')?.querySelectorAll('[data-testid="owner-avatar"]')).toHaveLength(2);
     await act(async () => document.querySelector<HTMLElement>('[cmdk-item][data-value="alice"]')!.click());
     expect(pill(container, 'Owner')?.textContent).toContain('Bob');
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Remove Owner filter"]')!.click());

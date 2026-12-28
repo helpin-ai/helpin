@@ -2,7 +2,7 @@ import { ClientSourceLabel } from '@/components/ClientSourceLabel';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { SupportCSATEvent } from './SupportCSATEvent';
 import { parseSupportCSATEvent } from './supportCSAT';
-import { supportSystemEventDisplayContent } from './supportSystemEvent';
+import { firstDisplayNamePart, supportSystemEventDisplayContent } from './supportSystemEvent';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
@@ -726,6 +726,9 @@ export const MessageBubble = memo(function MessageBubble({
       'customer_requested_human',
       'reopened',
       'email_recipients_updated',
+      'email_verification_requested',
+      'email_verified',
+      'email_verification_skipped',
       'tag_added',
       'tag_removed',
       ...SUPPORT_TASK_EVENT_TYPES,
@@ -755,6 +758,10 @@ export const MessageBubble = memo(function MessageBubble({
     const aiStatusAvatar = <AskAgentAvatar plateStyle="solid" radius={50} className="h-5 w-5 shrink-0" decorative={false} label={isAIRoutingEvent ? 'AI routing' : HELPIN_AI_DISPLAY_NAME} />;
     const snoozedDisplay = eventType === 'snoozed' ? supportSnoozedEventText(message.metadata, resolvedSenderName) : null;
     const isSLABreachEvent = eventType === 'sla_breached';
+    const verificationEvent = eventType === 'email_verification_requested' || eventType === 'email_verified' || eventType === 'email_verification_skipped';
+    const verificationActor = eventType === 'email_verification_requested'
+      ? firstDisplayNamePart(message.sender_display_name || teammateDisplayName) || 'A teammate'
+      : firstDisplayNamePart(customerDisplayName) || 'The visitor';
     const systemDisplayContent = escalationLabel ?? snoozedDisplay ?? supportSystemEventDisplayContent(eventType, message.content, resolvedSenderName);
     const isTaskEvent = !!eventType && SUPPORT_TASK_EVENT_TYPES.has(eventType);
     const taskID = isTaskEvent
@@ -839,7 +846,11 @@ export const MessageBubble = memo(function MessageBubble({
           <Tooltip>
             <TooltipTrigger asChild>
               <div data-support-system-callout className={`flex min-w-0 items-center gap-2 ${isTaskEvent ? 'max-w-[70%]' : 'max-w-full'} ${isSLABreachEvent ? slaBreachPillClass : isEscalationEvent ? escalationPillClass : defaultPillClass}`}>
-                {isSLABreachEvent ? (
+                {eventType === 'email_verified' ? (
+                  <CheckmarkCircle02Icon className="size-4 shrink-0 text-quiet-positive" />
+                ) : eventType === 'email_verification_skipped' ? (
+                  <Mail01Icon className="size-4 shrink-0" />
+                ) : isSLABreachEvent ? (
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
                     <Timer01Icon className="h-3 w-3" />
                   </span>
@@ -858,7 +869,14 @@ export const MessageBubble = memo(function MessageBubble({
                     {getInitial(resolvedSenderName)}
                   </div>
                 )}
-                <span className="min-w-0 max-w-full">{systemDisplayNode}</span>
+                <span className="min-w-0 max-w-full">
+                  {verificationEvent ? <>
+                    <strong className="font-semibold text-quiet-text-secondary">{verificationActor}</strong>
+                    {eventType === 'email_verified' ? ' verified their email' : eventType === 'email_verification_skipped'
+                      ? ' chose to continue in chat' : ' requested email verification'}
+                  </> : systemDisplayNode}
+                </span>
+                {verificationEvent && <time dateTime={message.created_at} className="shrink-0 text-[11px] tabular-nums text-quiet-text-tertiary">{formatMessageTime(message.created_at)}</time>}
                 {viaAgent ? <span data-task-via-agent className="shrink-0 whitespace-nowrap">via {viaAgent}</span> : null}
               </div>
             </TooltipTrigger>

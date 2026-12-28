@@ -1,3 +1,4 @@
+import { settingsPanel } from '@/components/settings/settingsStyles';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
@@ -126,7 +127,7 @@ export function ExternalAgentsSettings({ workspaceId, canManageSettings, createO
           )}
         />
       ) : (
-        <div className="overflow-hidden rounded-lg border border-quiet-divider-strong" data-external-agents-list>
+        <div className={settingsPanel} data-external-agents-list>
           {agents.map((agent) => (
             <ExternalAgentRow key={agent.id} workspaceId={workspaceId} agent={agent} canManageSettings={canManageSettings} />
           ))}
@@ -213,7 +214,7 @@ function ExternalAgentRow({ workspaceId, agent, canManageSettings }: { workspace
     >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="min-w-0 truncate text-[13.5px] font-semibold tracking-[-0.008em] text-quiet-text-primary">{agent.name}</p>
+          <p className="min-w-0 truncate text-sm font-semibold text-quiet-text-primary">{agent.name}</p>
           <QuietStatusText tone={status.tone}>{status.label}</QuietStatusText>
         </div>
         {agent.description ? (

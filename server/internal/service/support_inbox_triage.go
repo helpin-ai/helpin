@@ -283,6 +283,9 @@ func (s *SupportInboxTriageService) EvaluateAndRoute(ctx context.Context, worksp
 	if message == nil || message.ConversationID != conversationID || message.WorkspaceID != workspaceID {
 		return nil, nil
 	}
+	if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, message); err != nil || stopped {
+		return nil, err
+	}
 	if message.IsInternal || message.SenderType != "customer" || strings.TrimSpace(message.MessageType) != "reply" {
 		return nil, nil
 	}
@@ -291,6 +294,7 @@ func (s *SupportInboxTriageService) EvaluateAndRoute(ctx context.Context, worksp
 	if err != nil {
 		return nil, err
 	}
+	messages = model.WithoutScreenedMessages(messages)
 	firstCustomerReply := firstCustomerReplyMessage(messages)
 	if firstCustomerReply == nil {
 		return nil, nil

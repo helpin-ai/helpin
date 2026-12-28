@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { ActionHint } from '@/components/design-system/action-hint';
 import { QuietTextAction } from '@/components/design-system/quiet';
 import { useCRMSituationHistory } from '@/hooks/queries/useCRMSituations';
 import { useAssignableMembers } from '@/hooks/queries/useWorkspaces';
@@ -44,7 +45,16 @@ function EvidenceReview({ ws, source, canEdit }: { ws: string; source: CRMSituat
   const review = useCRMSignalFeedback(ws, source.contact_id, undefined, source.company_id);
   if (source.reviewed_at) return <p className="mt-2 text-xs text-quiet-text-tertiary">Evidence reviewed</p>;
   if (!canEdit) return null;
-  return <div className="mt-2"><QuietTextAction disabled={review.isPending} onClick={() => review.mutate({ signalId: source.id, action: 'reviewed' })}>{review.isPending ? 'Marking…' : 'Mark evidence reviewed'}</QuietTextAction>{review.isError && <PlaybookError error={review.error} />}</div>;
+  return (
+    <div className="mt-2">
+      <ActionHint label="Mark evidence reviewed" hint="Records your review of this evidence. Nothing is sent.">
+        <QuietTextAction disabled={review.isPending} onClick={() => review.mutate({ signalId: source.id, action: 'reviewed' })}>
+          {review.isPending ? 'Marking…' : 'Mark evidence reviewed'}
+        </QuietTextAction>
+      </ActionHint>
+      {review.isError && <PlaybookError error={review.error} />}
+    </div>
+  );
 }
 
 function SourceLink({ slug, source }: { slug: string; source: CRMSituationEvidence }) {

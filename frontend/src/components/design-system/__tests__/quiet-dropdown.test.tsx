@@ -175,6 +175,9 @@ describe('shared PM dropdown contracts', () => {
     expect(document.querySelectorAll('[cmdk-group-heading]')).toHaveLength(1);
     expect(item('a').dataset.checked).toBe('true');
     expect(item('b').dataset.partial).toBe('true');
+    expect(item('a').getAttribute('aria-checked')).toBe('true');
+    expect(item('b').getAttribute('aria-checked')).toBe('mixed');
+    expect(item('c').getAttribute('aria-checked')).toBe('false');
     await click(item('c'));
     expect(change).not.toHaveBeenCalled();
     await click(item('b'));

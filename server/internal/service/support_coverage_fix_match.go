@@ -62,8 +62,17 @@ func coverageFixDescription(a model.SupportCoverageConversationAnalysis) string 
 	if len(additional) > 0 {
 		change = improvementExcerpt(fix.Change, 100) + " | Also: " + strings.Join(additional, ", ")
 	}
-	return improvementExcerpt(a.CanonicalTitle, 60) + " | " + improvementExcerpt(need, 74) +
-		" | Failure: " + improvementExcerpt(a.AIFailure, 74) + " | " + fix.Type + ": " + change
+	goal := ""
+	if outcome := coverageGoal(a); outcome != "" {
+		goal = " [" + outcome + "]"
+	}
+	target := ""
+	if fix.Target != "" {
+		target = " " + improvementExcerpt(fix.Target, 32)
+	}
+	return improvementExcerpt(a.CanonicalTitle, 36) + goal + " | " + improvementExcerpt(need, 65) +
+		" | Failure: " + improvementExcerpt(a.AIFailure, 56) +
+		" | Response: " + improvementExcerpt(a.HumanResolution, 40) + " | " + fix.Type + target + ": " + change
 }
 
 func sameCoverageTarget(x, y ignoredTarget) bool {
@@ -80,7 +89,10 @@ func sameCoverageTarget(x, y ignoredTarget) bool {
 // change. Never drop a second primary, a different operation or another
 // named target. Resolutions and ignores retain their stricter comparisons.
 func compatibleOpenCoverageFixes(a, b model.SupportCoverageConversationAnalysis) bool {
-	if compatibleCoverageFixes(a, b) {
+	if conflictingCoverageGoals(a, b) || conflictingCoverageCauses(a, b) {
+		return false
+	}
+	if compatibleCoverageTargets(a, b) {
 		return true
 	}
 	primary := func(a model.SupportCoverageConversationAnalysis) (ignoredTarget, bool) {
@@ -112,6 +124,10 @@ func compatibleOpenCoverageFixes(a, b model.SupportCoverageConversationAnalysis)
 // secondary fixes in another order. Distinct actions or named targets stay
 // separate. Ignore decisions continue to use their own stricter comparison.
 func compatibleCoverageFixes(a, b model.SupportCoverageConversationAnalysis) bool {
+	return !conflictingCoverageGoals(a, b) && !conflictingCoverageCauses(a, b) && compatibleCoverageTargets(a, b)
+}
+
+func compatibleCoverageTargets(a, b model.SupportCoverageConversationAnalysis) bool {
 	if a.PrimaryRecommendationType != b.PrimaryRecommendationType {
 		return false
 	}

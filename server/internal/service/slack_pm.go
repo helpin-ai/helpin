@@ -316,7 +316,7 @@ func (s *SlackService) processPM(ctx context.Context, a *model.SupportChannelAcc
 					return s.confirmThreadSync(ctx, a, token, m, task, d.LinkID)
 				}
 				if stop {
-					if d.TaskID == "" {
+					if d.SyncMode != model.SlackTwoWay && d.SyncMode != model.SlackImport {
 						return s.private(ctx, token, m, "This thread is not synced.")
 					}
 				} else if cmd == "link" {
@@ -796,6 +796,9 @@ func (s *SlackService) openTask(ctx context.Context, token string, v SlackAction
 	}
 	if draft.HistoryNotice != "" {
 		blocks = append([]any{map[string]any{"type": "context", "elements": []any{slackText(draft.HistoryNotice)}}}, blocks...)
+	}
+	if draft.Thread.ChannelLabel != "" && draft.ConversationID == "" {
+		blocks = append(blocks, map[string]any{"type": "context", "elements": []any{slackText("Helpin will post the task key in this Slack thread. Reply sync will stay off.")}})
 	}
 	view := map[string]any{"type": "modal", "callback_id": "helpin_task", "private_metadata": meta, "title": slackText("Review task"), "submit": slackText("Save"), "close": slackText("Cancel"), "blocks": blocks}
 	if v.View.ID != "" {

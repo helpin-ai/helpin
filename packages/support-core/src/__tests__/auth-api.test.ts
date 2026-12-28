@@ -11,6 +11,7 @@ import {
 const originalStorage = getSessionStorage()
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   configureSessionStorage(originalStorage)
 })
@@ -87,6 +88,37 @@ describe('API request headers', () => {
 })
 
 describe('API error responses', () => {
+  it.each([
+    ['12', 12],
+    ['1', 1],
+    ['Tue, 22 Dec 2026 10:00:08 GMT', 8],
+    ['invalid', 60],
+    [null, 60],
+  ] as const)('uses Retry-After %s for the general rate limit without replaying the request', async (header, seconds) => {
+    const now = Date.parse('2026-12-22T10:00:00Z')
+    vi.useFakeTimers({ now })
+    const fetch = vi.fn().mockResolvedValue(Response.json({ code: 'rate_limited', error: 'Too many requests.' }, {
+      status: 429, headers: header ? { 'Retry-After': header } : {},
+    }))
+    vi.stubGlobal('fetch', fetch)
+    const result = await createApiClient('/api').post('/support/inbox/conversations/bulk', {})
+    expect(result).toMatchObject({
+      status: 429, retryAt: now + seconds * 1000,
+      error: `Too many requests. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`,
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps endpoint-specific 429 guidance', async () => {
+    const error = 'Preview temporarily unavailable'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error }, {
+      status: 429, headers: { 'Retry-After': '5' },
+    })))
+    const result = await createApiClient('/api').get('/link-preview')
+    expect(result.error).toBe(error)
+    expect(result.retryAt).toBeUndefined()
+  })
+
   it.each([['404 page not found\n', 404], ['null', 503], ['{}', 500]] as const)(
     'rejects %s with status %i even without an HTTP status label',
     async (body, status) => {

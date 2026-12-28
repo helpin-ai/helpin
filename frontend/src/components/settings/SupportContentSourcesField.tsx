@@ -1,3 +1,4 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { useEffect, useState } from 'react';
 import {
   ArrowRight01Icon,
@@ -11,7 +12,6 @@ import {
   PencilEdit01Icon,
   PlusSignIcon,
   ArrowReloadHorizontalIcon,
-  Delete01Icon,
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import {
@@ -303,7 +303,7 @@ export function SupportContentSourcesField({
                 : (hasIndexedContent ? 'Refreshing website content. Existing indexed pages remain available.' : 'Syncing...');
 
               return (
-                <div key={source.id} className={cn(
+                <div data-removable-row="" key={source.id} className={cn(
                   'rounded-xl border px-4 py-3 transition-colors',
                   selected ? 'border-border bg-muted/25' : 'border-border/70 bg-background',
                 )}>
@@ -348,9 +348,7 @@ export function SupportContentSourcesField({
                           <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => void handleReindex(source.id)} disabled={isMutating} title="Re-sync">
                             <ArrowReloadHorizontalIcon className={cn('h-3.5 w-3.5', reindexSource.isPending && 'animate-spin')} />
                           </Button>
-                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => setDeleteTarget(source)} disabled={isMutating} title="Remove">
-                            <Delete01Icon className="h-3.5 w-3.5" />
-                          </Button>
+                          <RowRemoveButton aria-label={`Remove ${source.name}`} onClick={() => setDeleteTarget(source)} disabled={isMutating} title="Remove" />
                         </div>
                       </div>
 

@@ -191,7 +191,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		AllowedOrigins:   corsOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Workspace-ID", "Idempotency-Key"},
-		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset"},
+		ExposedHeaders:   []string{"Link", "Deprecation", "Sunset", "Retry-After"},
 		AllowCredentials: true,
 		MaxAge:           300,
 	})
@@ -286,6 +286,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 		r.With(h.SupportInboxWidget.RequireOrigin).Post("/messages/{messageId}/feedback", h.SupportInboxWidget.SubmitAnswerFeedback)
 		r.With(h.SupportInboxWidget.RequireOrigin).Post("/conversations/{conversationId}/csat", h.SupportInboxWidget.SubmitCSAT)
 		r.With(h.SupportInboxWidget.RequireOrigin).Post("/conversations/{conversationId}/transcript", h.SupportInboxWidget.SendTranscript)
+		r.With(h.SupportInboxWidget.RequireOrigin).Post("/conversations/{conversationId}/email-verification", h.SupportInboxWidget.WidgetEmailVerification)
 		r.With(h.SupportInboxWidget.RequireOrigin).Post("/support/conversations/{conversationId}/transcript", h.SupportInboxWidget.SendTranscript)
 		r.With(h.SupportInboxWidget.RequireOrigin).Post("/typing", h.SupportInboxWidget.TypingIndicator) // Deprecated: use WebSocket typing:start/typing:stop instead. Kept as HTTP fallback.
 		r.With(h.SupportInboxWidget.RequireOrigin).Get("/messages", h.SupportInboxWidget.GetMessages)
@@ -628,6 +629,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 			r.With(h.SupportInboxWidget.RequireOrigin).Post("/messages", h.SupportInboxWidget.SendMessage)
 			r.With(h.SupportInboxWidget.RequireOrigin).Post("/messages/{messageId}/feedback", h.SupportInboxWidget.SubmitAnswerFeedback)
 			r.With(h.SupportInboxWidget.RequireOrigin).Post("/conversations/{conversationId}/transcript", h.SupportInboxWidget.SendTranscript)
+			r.With(h.SupportInboxWidget.RequireOrigin).Post("/conversations/{conversationId}/email-verification", h.SupportInboxWidget.WidgetEmailVerification)
 			r.With(h.SupportInboxWidget.RequireOrigin).Post("/typing", h.SupportInboxWidget.TypingIndicator) // Deprecated: use WebSocket typing:start/typing:stop instead. Kept as HTTP fallback.
 			r.With(h.SupportInboxWidget.RequireOrigin).Get("/messages", h.SupportInboxWidget.GetMessages)
 			if h.SupportAI != nil {
@@ -670,6 +672,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 			r.With(sdkWrite...).Post("/session", h.SupportInboxWidget.CreateSession)
 			r.With(h.SupportInboxWidget.RequireOrigin).Post("/session/revoke", h.SupportInboxWidget.RevokeSession)
 			r.With(sdkWrite...).Post("/messages", h.SupportInboxWidget.SendMessage)
+			r.With(sdkWrite...).Post("/conversations/{conversationId}/email-verification", h.SupportInboxWidget.WidgetEmailVerification)
 			if h.WidgetRateLimit != nil {
 				r.With(h.WidgetRateLimit, h.SupportInboxWidget.RequireOrigin).Post("/messages/{messageId}/feedback", h.SupportInboxWidget.SubmitAnswerFeedback)
 			} else {
@@ -1016,6 +1019,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 
 				// Read
 				r.With(requirePerm(authorization.PermSettingsRead)).Get("/", h.Settings.GetAll)
+				r.With(authorization.RequireAnyPermission(authz, authorization.PermSupportAdmin, authorization.PermCRMAdmin)).Post("/email-delivery/search", h.SupportInbox.WorkspaceEmailDelivery)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations", h.Settings.GetAIAutomations)
 				r.With(requirePerm(authorization.PermSettingsManage)).Get("/ai-automations/executions", h.Settings.GetAIAutomationExecutions)
 				r.With(requirePerm(authorization.PermModuleAccessManage)).Get("/module-access", h.Settings.GetModuleAccess)
@@ -1232,6 +1236,7 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				}
 				r.With(requireCommandBarRead()).Get("/pins", h.DockChat.ListPins)
 				r.With(requireCommandBarRead()).Put("/pins/{kind}/{resourceID}", h.DockChat.SetPin)
+				r.With(requireCommandBarRead()).Put("/seen/{kind}/{resourceID}", h.DockChat.MarkSessionSeen)
 				r.With(requireCommandBarRead()).Get("/chats", h.DockChat.ListChats)
 				r.With(requireCommandBarRead()).Post("/chats", h.DockChat.CreateChat)
 				r.With(requireCommandBarRead()).Get("/chats/support-conversation", h.DockChat.FindSupportConversationChat)
@@ -1343,6 +1348,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportRead)).Put("/inbox/me/presence", h.SupportInbox.UpdateMyTeammatePresence)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/search", h.SupportInbox.SearchConversations)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations", h.SupportInbox.ListConversations)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/screening/counts", h.SupportInbox.SupportScreeningCounts)
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/screening/review", h.SupportInbox.ReviewSupportMessages)
 				r.With(requirePerm(authorization.PermSupportEdit)).Post("/inbox/conversations", h.SupportInbox.CreateConversation)
 				r.With(requirePerm(authorization.PermSupportEdit)).Post("/inbox/conversations/create-and-send", h.SupportInbox.CreateConversationWithMessage)
 				if h.SupportActions != nil {
@@ -1403,6 +1410,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Put("/inbox/conversations/{id}/customer-name", h.SupportInbox.UpdateConversationCustomerName)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Put("/inbox/conversations/{id}/email-recipients", h.SupportInbox.UpdateConversationEmailRecipients)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/transcript", h.SupportInbox.SendConversationTranscript)
+				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/email-verification", h.SupportInbox.EmailVerification)
+				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/email-verification", h.SupportInbox.EmailVerification)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/run-agent", h.SupportInbox.RunAgent)
 				r.With(requirePerm(authorization.PermSupportRead)).Get("/inbox/conversations/{id}/ai-run/interactions", h.SupportInbox.ListAIRunInteractions)
 				r.With(requirePerm(authorization.PermSupportEdit), h.SupportInbox.RequireWritableConversation).Post("/inbox/conversations/{id}/ai-run/interactions/{interactionID}/resolve", h.SupportInbox.ResolveAIRunInteraction)
@@ -2012,6 +2021,8 @@ func New(h Handlers, jwtManager *auth.JWTManager, authz *authorization.AuthzServ
 					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals", h.Docs.ListChangeProposals)
 					r.With(requirePerm(authorization.PermDocsRead)).Get("/documents/{docId}/change-proposals/{proposalId}", h.Docs.GetChangeProposal)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/apply", h.Docs.ApplyChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/decide", h.Docs.DecideChangeProposal)
+					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/resolve", h.Docs.ResolveChangeProposals)
 					r.With(requirePerm(authorization.PermDocsEdit)).Post("/documents/{docId}/change-proposals/{proposalId}/discard", h.Docs.DiscardChangeProposal)
 
 					// Comments — docs.read / docs.edit

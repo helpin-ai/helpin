@@ -1,0 +1,29 @@
+.sla-duration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 60px 93px 44px;
+  min-height: 49px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--quiet-divider-light);
+}
+.sla-duration [role="switch"] { justify-self: end; }
+.sla-duration input { text-align: center; font-variant-numeric: tabular-nums; }
+.sla-duration input::-webkit-inner-spin-button { appearance: none; }
+.sla-duration label svg { display: none; }
+/* On touch screens ActionHint already provides a separate info button. */
+@media (min-width: 40rem) and (hover: hover) and (pointer: fine) {
+  @media not (any-pointer: coarse) {
+    .sla-duration label svg { display: inline-block; }
+  }
+}
+@media (max-width: 525px) {
+  .sla-duration { gap: 8px; grid-template-columns: minmax(0, 1fr) 41px 78px 44px; }
+}
+@media (max-width: 404px) {
+  .sla-duration { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) 44px; gap: 4px 10px; }
+  .sla-duration > span:first-child { grid-column: 1 / 3; }
+  .sla-duration [role="switch"] { grid-row: 1; grid-column: 3; }
+  .sla-duration input { text-align: left; }
+  .sla-duration [data-slot="select-trigger"] { grid-column: 2 / 4; }
+}

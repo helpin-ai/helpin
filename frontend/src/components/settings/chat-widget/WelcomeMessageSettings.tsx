@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { isDefaultWelcomeMessage, resolveWelcomeMessage } from '@helpin-ai/widget-core';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { HelpCircleIcon } from '@/lib/icons';
+import { QuietUnderlineTextarea } from '@/components/design-system/quiet';
+import { SettingsRow } from '../SettingsFields';
 
 export function WelcomeMessageSettings({ value, aiFirst, onChange, onFocus }: {
   value: string;
@@ -18,32 +15,13 @@ export function WelcomeMessageSettings({ value, aiFirst, onChange, onFocus }: {
   const welcomeMessage = resolveWelcomeMessage(value, aiFirst);
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="welcome-msg" className="text-sm">Welcome message</Label>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button type="button" aria-label="About the welcome message" className="text-muted-foreground hover:text-foreground">
-                <HelpCircleIcon className="size-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>The default greeting adapts to whether AI or your team handles chat. Leave blank to use it.</TooltipContent>
-          </Tooltip>
-        </div>
-        {!isDefaultWelcomeMessage(value) && (
-          <Button type="button" variant="ghost" size="sm" className="h-auto px-1 py-0.5 text-xs text-muted-foreground" onClick={() => {
-            setEditingValue(null);
-            onChange('');
-          }}>
-            Reset to default
-          </Button>
-        )}
-      </div>
-      <Textarea
-        id="welcome-msg"
+    <SettingsRow label="Welcome message" htmlFor="welcome-msg"
+      description={isDefaultWelcomeMessage(value)
+        ? aiFirst ? 'The default greeting introduces your AI assistant.' : 'The default greeting welcomes visitors on behalf of your team.'
+        : 'Leave blank to use the default greeting.'}>
+      <QuietUnderlineTextarea
+        id="welcome-msg" aria-describedby="welcome-msg-description"
         value={editingValue ?? welcomeMessage}
-        rows={3}
         onFocus={() => { setEditingValue(welcomeMessage); onFocus?.(); }}
         onChange={(event) => {
           setEditingValue(event.target.value);
@@ -51,6 +29,14 @@ export function WelcomeMessageSettings({ value, aiFirst, onChange, onFocus }: {
         }}
         onBlur={() => setEditingValue(null)}
       />
-    </div>
+      {!isDefaultWelcomeMessage(value) && (
+        <button type="button" className="mt-1 text-xs font-medium text-quiet-positive hover:underline" onClick={() => {
+          setEditingValue(null);
+          onChange('');
+        }}>
+          Reset to default
+        </button>
+      )}
+    </SettingsRow>
   );
 }

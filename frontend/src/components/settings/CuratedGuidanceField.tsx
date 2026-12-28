@@ -1,5 +1,7 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
+import { SettingsDetail } from './SettingsSection';
 import { useState } from 'react';
-import { Delete01Icon, PencilEdit01Icon, PinIcon, PlusSignIcon } from '@/lib/icons';
+import { PencilEdit01Icon, PinIcon, PlusSignIcon } from '@/lib/icons';
 import type {
   CreateCuratedGuidanceRequest,
   CuratedGuidance,
@@ -126,8 +128,7 @@ function GuidanceEditor({
         />
       </div>
 
-      <details className="text-sm">
-        <summary className="w-fit cursor-pointer rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Additional options</summary>
+      <SettingsDetail title="Additional options" className="text-sm">
         <div className="mt-3 space-y-2">
           <Label htmlFor={`${idPrefix}-patterns`}>Example questions (optional)</Label>
           <Textarea
@@ -140,7 +141,7 @@ function GuidanceEditor({
           />
           <p className="text-xs text-muted-foreground">Add examples to help match unusual wording. One question per line.</p>
         </div>
-      </details>
+      </SettingsDetail>
 
       {editingExisting ? (
         <div className="max-w-xs space-y-2">
@@ -261,7 +262,7 @@ export function CuratedGuidanceField({ workspaceId, agentId }: { workspaceId: st
               {items.length > 0 ? (
                 <div className="divide-y rounded-lg border">
                   {items.map((item) => (
-                    <div key={item.id} className="flex items-start gap-3 p-3">
+                    <div data-removable-row="" key={item.id} className="flex items-start gap-3 p-3">
                       <PinIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -270,19 +271,16 @@ export function CuratedGuidanceField({ workspaceId, agentId }: { workspaceId: st
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{item.answer}</p>
                         {item.question_patterns.length > 0 && (
-                          <details className="mt-1 text-xs text-muted-foreground">
-                            <summary className="w-fit cursor-pointer">Example questions</summary>
+                          <SettingsDetail title="Example questions" className="mt-1">
                             <ul className="mt-1 space-y-1">{item.question_patterns.map((question, index) => <li key={index}>{question}</li>)}</ul>
-                          </details>
+                          </SettingsDetail>
                         )}
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={editorOpen} aria-label={`Edit ${item.title}`} onClick={() => openEditor(item)}>
                           <PencilEdit01Icon className="h-3.5 w-3.5" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-destructive" disabled={editorOpen} aria-label={`Delete ${item.title}`} onClick={() => setDeleting(item)}>
-                          <Delete01Icon className="h-3.5 w-3.5" />
-                        </Button>
+                        <RowRemoveButton className="size-8" disabled={editorOpen} aria-label={`Delete ${item.title}`} onClick={() => setDeleting(item)} />
                       </div>
                     </div>
                   ))}

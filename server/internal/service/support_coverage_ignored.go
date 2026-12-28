@@ -109,7 +109,7 @@ func (s *SupportCoverageDailyAnalyzer) confirmIgnoredRepeat(ctx context.Context,
 	for i := range near {
 		gap := &near[i].gap
 		origin, ok := byGap[gap.ID]
-		if !ok || !sameCoverageObservation(origin, *gap) || !compatibleIgnoredIssue(origin, *gap) {
+		if !ok || conflictingCoverageGoals(a, origin) || !sameCoverageObservation(origin, *gap) || !compatibleIgnoredIssue(origin, *gap) {
 			continue
 		}
 		issue, originalTargets := ignoredIssueDetails(origin)

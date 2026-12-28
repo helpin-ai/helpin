@@ -167,8 +167,10 @@ func (s *SupportCoverageDailyAnalyzer) rebuildExchange(ctx context.Context, run 
 	if len(input.AIReportedMissingData) > 0 {
 		input.ConnectedTools = s.coverageConnectedTools(ctx, run.WorkspaceID)
 	}
-	if _, skip := classifyCoverageConversationLocally(input); skip {
-		return repo.SaveRebuildSource(ctx, run, item, nil, "", false)
+	if class, skip := classifyCoverageConversationLocally(input); skip {
+		analysis := skippedCoverageAnalysis(item.ID, input, class)
+		analysis.ID, analysis.CreatedAt, analysis.UpdatedAt = item.ID, item.CustomerAt, run.CreatedAt
+		return repo.SaveRebuildSource(ctx, run, item, &repository.CoverageObservationWrite{Analysis: *analysis}, "", false)
 	}
 	ctx = withCoverageReanalysis(ctx, fmt.Sprintf("%s-%d", run.ID, run.Generation))
 	result, raw, err := s.analyzeConversation(ctx, input, nil)

@@ -1260,6 +1260,14 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 	shouldReopenCustomerReply := !isTeammateReply && !isNotice && (wasResolved || model.IsSupportWaitingStatus(normalizedStatus))
 	shouldReopenTeammateReply := isTeammateReply && !internalTeammateReply && !isNotice && wasResolved
 
+	var screening model.SupportScreeningDecision
+	if !isTeammateReply {
+		formTarget := ""
+		if !strings.EqualFold(fromEmail, derefString(conv.CustomerEmail)) && (forwardedAttribution.Applied || replyToEmail != "") {
+			formTarget = derefString(conv.CustomerEmail)
+		}
+		screening = s.screenInboundMail(ctx, conv.WorkspaceID, payload, content, messageMetadata, formTarget)
+	}
 	var createdMsg *model.SupportMessage
 	var recipientsUpdated *model.SupportMessage
 	txErr := s.convRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -1276,6 +1284,11 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 			}
 		}
 
+		if !isTeammateReply {
+			if err := saveScreening(ctx, tx, msg, screening); err != nil {
+				return err
+			}
+		}
 		if err := msgRepoTx.Create(ctx, msg); err != nil {
 			return err
 		}
@@ -1292,7 +1305,7 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 		}
 		// Add newly introduced visible recipients, but do not restore recipients
 		// already seen on the thread and explicitly removed by a teammate.
-		if !isNotice && !internalTeammateReply && !formerMergeSender && conv.MergeRevision == 0 {
+		if !msg.StopsAutomation() && !isNotice && !internalTeammateReply && !formerMergeSender && conv.MergeRevision == 0 {
 			var current model.SupportConversation
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND workspace_id = ?", conv.ID, conv.WorkspaceID).First(&current).Error; err != nil {
 				return err
@@ -1387,7 +1400,7 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 		}
 		// Email replies belong to the human inbox. Cancel AI ownership silently:
 		// sending a handoff email here can itself feed an autoresponder loop.
-		if !isTeammateReply && !isNotice && (!model.SupportAIReplyAllowed(settings, conv, msg) || !shouldAutomaticallyProcessSupportAI(settings)) && (derefString(conv.AssignedAgentID) != "" || derefString(conv.AIState) == "pending" || derefString(conv.AIActiveRunID) != "") {
+		if !isTeammateReply && !isNotice && !heldForReview(msg) && (!model.SupportAIReplyAllowed(settings, conv, msg) || !shouldAutomaticallyProcessSupportAI(settings)) && (derefString(conv.AssignedAgentID) != "" || derefString(conv.AIState) == "pending" || derefString(conv.AIActiveRunID) != "") {
 			flow := supportEmailReopenFlowState(conv)
 			if err := convRepoTx.UpdateFields(ctx, conv.WorkspaceID, conv.ID, map[string]any{
 				"assigned_agent_id": nil, "human_takeover": true, "ai_state": "escalated", "flow_state": flow,
@@ -1472,10 +1485,10 @@ func (s *EmailFallbackService) processInboundConversationReplyWithRecovery(ctx c
 		return txErr
 	}
 
-	if !isTeammateReply && !isNotice {
+	if !createdMsg.StopsAutomation() && !isTeammateReply && !isNotice {
 		ProcessSupportCustomerReplyNotification(ctx, s.notificationService, s.pushSenderService, conv, supportEmailNotificationPreview(payload, projection), senderName, createdMsg.ID)
 	}
-	if !isTeammateReply && !isNotice && !formerMergeSender && s.supportInboxService != nil {
+	if !createdMsg.StopsAutomation() && !isTeammateReply && !isNotice && !formerMergeSender && s.supportInboxService != nil {
 		s.supportInboxService.recordSupportEvent(SupportEventInput{
 			WorkspaceID: conv.WorkspaceID, EventType: model.SupportEventCustomerMessageCreated,
 			ConversationID: &conv.ID, MessageID: &createdMsg.ID,
@@ -1547,6 +1560,11 @@ func (s *EmailFallbackService) publishInboundCustomerAIRequest(ctx context.Conte
 		return nil
 	}
 	if s.supportInboxService == nil || s.supportInboxService.supportAIService == nil || s.installRepo == nil {
+		return nil
+	}
+	if stopped, err := s.messageRepo.ScreeningInterrupted(ctx, msg); err != nil {
+		return fmt.Errorf("%w: recheck inbound screening: %w", ErrInboundEmailAIDispatchRetry, err)
+	} else if stopped {
 		return nil
 	}
 	inst, err := s.installRepo.GetByWorkspace(ctx, workspaceID)
@@ -2092,6 +2110,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		}
 		validationAudience := conv
 		if op := opts.recovery; op != nil && op.Kind == "resend" {
+			if hasRequiredSample(conv) {
+				return ErrEmailRecipientBlocked
+			}
 			copy := *conv
 			copy.CustomerEmail = &op.Address
 			copy.MergeEmailRecipients = nil
@@ -2160,6 +2181,37 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			"contact_last_seen_at", conv.ContactLastSeenAt,
 		)
 		return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
+	}
+	// GetByIDs returns the batch in creation order. Keep any fresh reply a
+	// teammate sent after the hold, even when it shares a queue with older work.
+	const interruptedReason = "A newer request needs review. Check the conversation before sending a fresh reply."
+	cutoff, err := s.messageRepo.ScreeningCutoff(ctx, conv.WorkspaceID, conv.ID, pending[0].CreatedAt)
+	if err != nil {
+		return err
+	}
+	var blocked []string
+	ready := pending[:0]
+	for _, m := range pending {
+		if m.StopsAutomation() || (!cutoff.IsZero() && !m.CreatedAt.After(cutoff)) {
+			blocked = append(blocked, m.ID)
+		} else {
+			ready = append(ready, m)
+		}
+	}
+	pending = ready
+	if len(blocked) > 0 {
+		if opts.recovery != nil {
+			return ErrDeliveryUnavailable
+		}
+		if err := s.messageRepo.StopEmailBatch(ctx, blocked, "blocked", interruptedReason); err != nil {
+			return err
+		}
+		if err := s.finishEmailBatch(ctx, conversationID, blocked, opts.cleanupRedis); err != nil {
+			return err
+		}
+		if len(pending) == 0 {
+			return s.finishEmailBatch(ctx, conversationID, messageIDs, opts.cleanupRedis)
+		}
 	}
 	if s.attachmentService != nil {
 		if err := s.attachmentService.HydrateMessages(ctx, pending); err != nil {
@@ -2264,17 +2316,23 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if err != nil {
 		return err
 	}
-	emailRecipients := supportMessageEmailRecipientsFromMetadata(pending[len(pending)-1].Metadata)
+	last := pending[len(pending)-1]
+	emailRecipients := supportMessageEmailRecipientsFromMetadata(last.Metadata)
 	var mergeAudience struct {
 		Emails []string `json:"merge_email_recipients"`
 		Shared bool     `json:"merge_shared"`
 	}
-	if err := json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &mergeAudience); err == nil && mergeAudience.Shared {
-		emailRecipients.CC = normalizeSupportEmailListExcluding(append(emailRecipients.CC, mergeAudience.Emails...), derefString(conv.CustomerEmail))
+	var requiredCC []string
+	if err := json.Unmarshal([]byte(last.Metadata), &mergeAudience); err == nil && mergeAudience.Shared {
+		requiredCC = normalizeSupportEmailListExcluding(mergeAudience.Emails, derefString(conv.CustomerEmail))
 	}
-	if explicitDeliveryMetadata(pending[len(pending)-1]).Audience == "" && !opts.explicitEmail && len(emailRecipients.CC) == 0 && len(conv.EmailCC) > 0 {
-		emailRecipients.CC = normalizeSupportEmailListExcluding([]string(conv.EmailCC), strings.TrimSpace(derefString(conv.CustomerEmail)))
+	if !opts.explicitEmail && explicitDeliveryMetadata(last).Audience == "" && len(emailRecipients.CC) == 0 && len(requiredCC) == 0 {
+		emailRecipients.CC = normalizeSupportEmailListExcluding(conv.EmailCC, derefString(conv.CustomerEmail))
 	}
+	// Legacy batches may contain unfiltered defaults or frozen copies. Merged
+	// recipients are required even though the provider carries them as Cc.
+	emailRecipients = emailRecipients.withoutSamples()
+	emailRecipients.CC = append(emailRecipients.CC, requiredCC...)
 	chatLink, _ := s.buildChatLink(ctx, conv)
 	if !pending[len(pending)-1].CustomerChatVisible() {
 		chatLink = ""
@@ -2380,6 +2438,15 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		if err != nil {
 			return err
 		}
+		if stopped, err := s.messageRepo.WithTx(tx).ScreeningInterrupted(ctx, &pending[0]); err != nil {
+			return err
+		} else if stopped {
+			if opts.recovery != nil {
+				return ErrDeliveryUnavailable
+			}
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", interruptedReason)
+		}
 		for _, message := range pending {
 			if current.MergedIntoID != nil || message.MergeRevision != current.MergeRevision {
 				routingChanged = true
@@ -2444,6 +2511,13 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return fmt.Errorf("email recipient count exceeds the Postmark limit")
 		}
 		all := append([]string{deliveryTo}, emailRecipients.CC...)
+		if err := checkWidgetDisclosure(ctx, tx, &current, pending, append(all, emailRecipients.BCC...)); err != nil {
+			if opts.recovery != nil {
+				return ErrDeliveryUnavailable
+			}
+			routingChanged = true
+			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", "Check the recipient and verify their email before sharing private information.")
+		}
 		queuedAt := pending[0].CreatedAt
 		for i := range pending {
 			if pending[i].CreatedAt.Before(queuedAt) {
@@ -2453,7 +2527,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		if opts.recovery != nil {
 			queuedAt = opts.recovery.CreatedAt
 		}
-		if err := checkSendEnvelope(tx, conv.WorkspaceID, append(all, emailRecipients.BCC...), &queuedAt); err != nil {
+		if err := checkConversationEnvelope(ctx, tx, conv.WorkspaceID, conv.ID, append(all, emailRecipients.BCC...), &queuedAt); err != nil {
 			if emailBudgetHold(err) {
 				if opts.recovery != nil {
 					return err
@@ -3836,16 +3910,30 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 	ccEmails := inboundCCEmails(payload)
 	bccEmails := inboundBCCEmails(payload)
 
+	formTarget := ""
+	if (forwardedAttribution.Applied || replyToEmail != "") && !strings.EqualFold(customerEmail, fromEmail) {
+		formTarget = customerEmail
+	}
+	screening := s.screenInboundMail(ctx, route.WorkspaceID, payload, content, messageMetadata, formTarget)
 	txErr := s.convRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		convRepoTx := s.convRepo.WithTx(tx)
 		msgRepoTx := s.messageRepo.WithTx(tx)
 		emailLogRepoTx := s.emailLogRepo.WithTx(tx)
 
+		if err := saveScreening(ctx, tx, message, screening); err != nil {
+			return err
+		}
+		if heldForReview(message) {
+			conversation.AssignedUserID = nil
+			conversation.FlowState = strPtr(model.SupportConversationFlowStateWaitingForHuman)
+			conversation.EmailCC = nil
+			conversation.EmailThreadParticipants = nil
+		}
 		if err := convRepoTx.Create(ctx, conversation); err != nil {
 			return err
 		}
 
-		if s.supportInboxService != nil && s.supportInboxService.contactRepo != nil {
+		if !message.StopsAutomation() && s.supportInboxService != nil && s.supportInboxService.contactRepo != nil {
 			if contactID := s.supportInboxService.matchOrCreateCRMContactTx(ctx, s.supportInboxService.contactRepo.WithTx(tx), conversation.WorkspaceID, conversation.CustomerEmail, conversation.CustomerName, "email_forward"); contactID != nil {
 				conversation.CRMContactID = contactID
 				// Snapshot an unambiguous CRM membership for this new email
@@ -3959,11 +4047,11 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 		}
 	}
 
-	if !isNotice {
+	if !isNotice && !message.StopsAutomation() {
 		s.notificationService.notifySupportAssignment(ctx, conversation, derefString(conversation.AssignedUserID), "")
 		ProcessSupportCustomerReplyNotification(ctx, s.notificationService, s.pushSenderService, conversation, supportEmailNotificationPreview(payload, projection), customerName, message.ID)
 	}
-	if !isNotice && s.supportInboxService != nil {
+	if !isNotice && !message.StopsAutomation() && s.supportInboxService != nil {
 		s.supportInboxService.recordSupportEvent(SupportEventInput{
 			WorkspaceID: conversation.WorkspaceID, EventType: model.SupportEventCustomerMessageCreated,
 			ConversationID: &conversation.ID, MessageID: &message.ID,
@@ -3988,7 +4076,7 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 		"conversation_id", conversation.ID,
 		"route_key", route.RouteKey,
 	)
-	if !isNotice && s.supportInboxService != nil && s.supportInboxService.triageService != nil {
+	if !isNotice && !message.StopsAutomation() && s.supportInboxService != nil && s.supportInboxService.triageService != nil {
 		// Routing can assign a human. Complete it before reloading ownership for AI.
 		if _, err := s.supportInboxService.triageService.EvaluateAndRoute(ctx, conversation.WorkspaceID, conversation.ID, message.ID); err != nil {
 			s.logger.ErrorContext(ctx, "support triage failed for inbound email conversation", "error", err, "conversation_id", conversation.ID)

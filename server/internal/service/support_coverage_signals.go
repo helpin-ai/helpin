@@ -1,6 +1,7 @@
 package service
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -136,6 +137,9 @@ func unsolicitedPlacementThread(subject string, input CoverageConversationAnalys
 			containsCoveragePhrase(" "+subject+" "+body, "my site", "my website", "my blog", " our site", " our website",
 				"your platform", "your tool", "your app", "your service", "your software", "your plan", "my order",
 				"invoice", "refund", "payment", "paid for", "subscription", "integration", "support request",
+				"as agreed", "our agreement", "as discussed", "previous order", "our contract", "our partnership", "we agreed",
+				"sent the draft", "the attached draft", "already published", "our last", "you quoted", "your quote", "accepted offer",
+				"your marketplace", "your agency", "your package", "our campaign", "your listing", "my campaign", "client portal", "my dashboard", "wrote:",
 				"can't ", "cannot ", "failed", "error", "trouble", "schedule", "how do i", "how can i", "isn't working") {
 			return false
 		}
@@ -153,6 +157,10 @@ func unsolicitedPlacementThread(subject string, input CoverageConversationAnalys
 	return found
 }
 
+// A domain in a signature is insufficient. Require an explicit proposal for
+// placement on the named property and an additional commercial signal.
+var coveragePlacementDomain = regexp.MustCompile(`(?i)\b(?:guest post(?:ing)?|guest article|link insertion|backlink|sponsored post|sponsored article)\s+(?:on|at|for)\s+(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}\b`)
+
 func isUnsolicitedPitch(body string) bool {
 	if !containsCoveragePhrase(body,
 		"guest post", "guest article", "link insertion", "backlink", "sponsored post", "sponsored article", "link exchange") {
@@ -160,6 +168,10 @@ func isUnsolicitedPitch(body string) bool {
 	}
 	// Require both a sales proposal and a reference to the recipient's
 	// publication. A question about a publishing feature is still support.
+	if coveragePlacementDomain.MatchString(body) &&
+		containsCoveragePhrase(body, "your rates", "your price", "your pricing", "best price", "rate card", "your fee", "your charges", "how much do you charge", "dofollow", "do-follow", "paid placement") {
+		return true
+	}
 	return containsCoveragePhrase(body, "your blog", "your website", "your site", "your publication") &&
 		containsCoveragePhrase(body, "i'd like to contribute", "i would like to contribute",
 			"i'm reaching out to offer", "we offer guest post", "we offer link insertion",

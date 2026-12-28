@@ -186,22 +186,33 @@ func (r *AIMessageProcessingRepository) IncrementAttempts(ctx context.Context, i
 // CreateReply atomically saves the one reply belonging to an in-flight customer
 // turn. Concurrent tool calls and retries cannot publish a second reply.
 func (r *AIMessageProcessingRepository) CreateReply(ctx context.Context, processingID string, message *model.SupportMessage, runID ...string) (bool, error) {
-	return r.createReply(ctx, processingID, message, nil, false, runID...)
+	return r.createReply(ctx, processingID, message, nil, false, nil, runID...)
+}
+
+// SupportReplyCheck runs inside the final ownership transaction, after
+// refreshing the conversation and source and before settling the turn.
+type SupportReplyCheck func(*gorm.DB, *model.SupportConversation, *model.SupportMessage) error
+
+func (r *AIMessageProcessingRepository) CreateCheckedReply(ctx context.Context, processingID string, message *model.SupportMessage, check SupportReplyCheck, runID string) (bool, error) {
+	if check == nil || runID == "" || message.IsInternal {
+		return false, gorm.ErrInvalidData
+	}
+	return r.createReply(ctx, processingID, message, nil, false, check, runID)
 }
 
 // CreateInitialGreetingReply fences a first greeting against conversation changes
 // under the same lock used to publish and settle the reply.
 func (r *AIMessageProcessingRepository) CreateInitialGreetingReply(ctx context.Context, processingID string, message *model.SupportMessage, source model.SupportMessage) (bool, error) {
-	return r.createReply(ctx, processingID, message, &source, false)
+	return r.createReply(ctx, processingID, message, &source, false, nil)
 }
 
 // CreateProgressReply publishes one acknowledgment without settling the customer
 // turn. The same ownership and channel guards apply as for the final reply.
 func (r *AIMessageProcessingRepository) CreateProgressReply(ctx context.Context, processingID string, message *model.SupportMessage, runID ...string) (bool, error) {
-	return r.createReply(ctx, processingID, message, nil, true, runID...)
+	return r.createReply(ctx, processingID, message, nil, true, nil, runID...)
 }
 
-func (r *AIMessageProcessingRepository) createReply(ctx context.Context, processingID string, message *model.SupportMessage, greetingSource *model.SupportMessage, progress bool, runID ...string) (bool, error) {
+func (r *AIMessageProcessingRepository) createReply(ctx context.Context, processingID string, message *model.SupportMessage, greetingSource *model.SupportMessage, progress bool, check SupportReplyCheck, runID ...string) (bool, error) {
 	created := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := LockSupportRouting(tx, message.WorkspaceID); err != nil {
@@ -253,7 +264,12 @@ func (r *AIMessageProcessingRepository) createReply(ctx context.Context, process
 		if err != nil {
 			return err
 		}
-		if !model.SupportAIReplyAllowed(settings, &conversation, source) {
+		if source == nil || source.WorkspaceID != message.WorkspaceID || source.ConversationID != message.ConversationID || !model.SupportAIReplyAllowed(settings, &conversation, source) {
+			return nil
+		}
+		if stopped, err := NewSupportMessageRepository(tx).ScreeningInterrupted(ctx, source); err != nil {
+			return err
+		} else if stopped {
 			return nil
 		}
 		if greetingSource != nil {
@@ -273,6 +289,11 @@ func (r *AIMessageProcessingRepository) createReply(ctx context.Context, process
 			}
 			if replies != 1 {
 				return nil
+			}
+		}
+		if check != nil {
+			if err := check(tx, &conversation, source); err != nil {
+				return err
 			}
 		}
 		statuses, nextStatus := []string{"processing", "waiting_for_result"}, "completed"

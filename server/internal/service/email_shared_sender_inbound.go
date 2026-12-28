@@ -289,6 +289,8 @@ func (s *EmailFallbackService) sendSharedSenderNotice(ctx context.Context, share
 		return "No notice was sent: notices need Redis."
 	case sender == "" || s.isHelpinAddress(sender):
 		return "No notice was sent: the sender is a Helpin address."
+	case sampleEmailAddress(sender):
+		return "No notice was sent to the sample address."
 	case !inboundSenderAuthenticated(payload):
 		return "No notice was sent: the sender's domain didn't confirm the address."
 	}

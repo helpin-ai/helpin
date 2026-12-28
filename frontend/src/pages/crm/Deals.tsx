@@ -1,5 +1,7 @@
-import { DealsFilterBar, DealsActiveFilterBar } from '@/components/crm/DealsFilterBar';
-import { buildCRMDealQueryFields } from '@/lib/crmDealQueryBuilder';
+import { TablePage } from '@/components/design-system/table-toolbar';
+import { QueryFilterEmptyState } from '@/components/ui/query-builder/QueryFilterBar';
+import { CRMListError } from '@/components/crm/CRMDataEmptyState';
+import { DealsFilterBar } from '@/components/crm/DealsFilterBar';
 import { parseQueryFilterGroup, serializeQueryFilterGroup, type QueryFilterGroup } from '@/lib/queryBuilder';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -9,13 +11,11 @@ import {
   ChartIncreaseIcon,
   DollarCircleIcon,
   PlusSignIcon,
-  Search01Icon,
   Settings02Icon,
   SparklesIcon,
 } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { QuietPageHeader, QuietPrimaryAction, QuietSearchInput } from '@/components/design-system/quiet';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useDealDisplayStore } from '@/stores/dealDisplayStore';
 import { useDeals, usePipelines } from '@/hooks/queries';
@@ -46,22 +46,7 @@ function DealsEmptyState({
   onPipelineSettingsClick: () => void;
 }) {
   if (search.trim() || hasFilters) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="max-w-md text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border bg-muted/40">
-            <Search01Icon className="h-5 w-5 text-muted-foreground" />
-          </div>
-          <h2 className="mt-4 text-base font-semibold">No matching deals</h2>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            {hasFilters ? 'No deals match your search and filters.' : `No deals match “${search}”.`}
-          </p>
-          <Button size="sm" variant="outline" className="mt-4" onClick={onClearSearch}>
-            {hasFilters ? 'Clear filters' : 'Clear search'}
-          </Button>
-        </div>
-      </div>
-    );
+    return <QueryFilterEmptyState entity="deals" search={search} hasFilters={!!hasFilters} onClear={onClearSearch} />;
   }
 
   return (
@@ -138,6 +123,7 @@ export function DealsPage() {
   const filterGroup = parseQueryFilterGroup(routeSearch.filters);
   const setFilterGroup = (group?:QueryFilterGroup) => void navigate({search:(previous:Record<string,unknown>)=>({...previous,filters:serializeQueryFilterGroup(group)}),replace:true} as never);
 
+  const [groupingSlot, setGroupingSlot] = useState<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [createStageId, setCreateStageId] = useState<string | undefined>();
@@ -162,13 +148,13 @@ export function DealsPage() {
   }, [VIEW_MODE_KEY]);
 
   // Pipeline selector
-  const { data: pipelines } = usePipelines(wsId);
+  const { data: pipelines, isLoading: loadingStages } = usePipelines(wsId);
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | undefined>();
   const activePipelineId = selectedPipelineId ?? pipelines?.find(p => p.is_default)?.id ?? pipelines?.[0]?.id;
   const activePipeline = pipelines?.find((p) => p.id === activePipelineId);
 
   // Deals
-  const { data, isLoading, refetch } = useDeals(wsId, {
+  const { data, isLoading, isError, refetch } = useDeals(wsId, {
     search: search || undefined,
     filters: routeSearch.filters || undefined,
     pipeline_id: activePipelineId,
@@ -179,7 +165,7 @@ export function DealsPage() {
   const hasWorkspaceDeals = (workspaceDeals?.total ?? workspaceDeals?.data.length ?? 0) > 0;
 
   // Assignable members
-  const { members: assignableMembers } = useCRMOwnerMembers(wsId);
+  const { members: assignableMembers, loading: loadingOwners } = useCRMOwnerMembers(wsId);
   const ownerNameMap = useMemo(
     () => buildAssignableMemberNameMap(assignableMembers),
     [assignableMembers],
@@ -198,14 +184,14 @@ export function DealsPage() {
     void navigate({ to: '/w/$slug/settings/crm-pipelines', params: { slug: wsSlug } });
   }, [navigate, wsSlug]);
 
-  const filterFields = useMemo(() => buildCRMDealQueryFields(assignableMembers, activePipeline?.stages ?? []), [assignableMembers,activePipeline]);
   const deals = data?.data ?? [];
   const showEmptyState = !isLoading && deals.length === 0;
 
   return (
-    <div className="flex h-full flex-col">
+    <TablePage className="flex h-full flex-col">
       <QuietPageHeader
         variant="shell"
+        tableToolbar
         title="Deals"
         actions={(
           <QuietPrimaryAction className="gap-1.5" onClick={() => openCreate()}>
@@ -215,41 +201,24 @@ export function DealsPage() {
         )}
       />
 
-      {/* View controls */}
-      {hasWorkspaceDeals && <header aria-label="Deal view controls" className="ui-divider-bottom-fade flex flex-wrap items-center gap-2 px-3 py-2">
-        {/* Pipeline selector */}
-        {pipelines && pipelines.length > 1 && (
-          <Select
-            value={activePipelineId}
-            onValueChange={setSelectedPipelineId}
-          >
-            <SelectTrigger className="h-7 w-auto gap-1.5 text-xs px-2.5">
-              <span className="text-muted-foreground">Pipeline:</span>
-              <SelectValue placeholder="Select pipeline" />
-            </SelectTrigger>
-            <SelectContent>
-              {pipelines.map((p) => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-
-        {/* Search */}
-        <QuietSearchInput toolbar placeholder="Search deals" value={search} onValueChange={setSearch} />
-
-        <DealsFilterBar fields={filterFields} value={filterGroup} onChange={setFilterGroup} />
-        <div className="ml-auto flex items-center gap-1">
-          <BoardListViewToggle value={view} onChange={setView} />
-          <DealDisplayMenu mode={view} />
-        </div>
-      </header>}
-
-      <DealsActiveFilterBar fields={filterFields} value={filterGroup} onChange={setFilterGroup} />
+      {(hasWorkspaceDeals || !!filterGroup) && (
+        <DealsFilterBar pipelines={pipelines} pipeline={activePipeline} onPipelineChange={setSelectedPipelineId}
+          members={assignableMembers} loadingOwners={loadingOwners} loadingStages={loadingStages}
+          value={filterGroup} onChange={setFilterGroup}
+          footer={view === 'list' && <div ref={setGroupingSlot} className="contents" />}
+          searchInput={<QuietSearchInput toolbar placeholder="Search deals" value={search} onValueChange={setSearch} />}>
+          <div className="ml-auto flex items-center gap-1 max-sm:order-2">
+            <BoardListViewToggle value={view} onChange={setView} />
+            <DealDisplayMenu mode={view} />
+          </div>
+        </DealsFilterBar>
+      )}
 
       {/* Content */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {showEmptyState ? (
+        {isError && !data ? (
+          <CRMListError entity="deals" retry={() => void refetch()} />
+        ) : showEmptyState ? (
           <div className="min-h-0 flex-1 overflow-auto">
             <DealsEmptyState
               hasPipeline={!!activePipeline?.stages?.length}
@@ -275,6 +244,7 @@ export function DealsPage() {
           />
         ) : (
           <DealsTable
+            groupingSlot={groupingSlot}
             deals={deals}
             pipeline={activePipeline}
             workspaceId={wsId}
@@ -290,6 +260,6 @@ export function DealsPage() {
       </div>
 
       <CreateDealDialog open={showCreate} onOpenChange={setShowCreate} initialPipelineId={activePipelineId} initialStageId={createStageId} />
-    </div>
+    </TablePage>
   );
 }

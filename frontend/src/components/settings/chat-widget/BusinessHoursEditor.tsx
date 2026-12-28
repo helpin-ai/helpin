@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useState } from 'react';
 
 import { QuietIconAction, QuietPrimaryAction } from '@/components/design-system/quiet';
@@ -5,7 +6,7 @@ import { QuietDropdown } from '@/components/design-system/quiet-dropdown';
 import { QuietTimeSelect } from '@/components/design-system/quiet-time-select';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Switch } from '@/components/ui/switch';
-import { Cancel01Icon, Copy01Icon, PlusSignIcon } from '@/lib/icons';
+import { Copy01Icon, PlusSignIcon } from '@/lib/icons';
 import type { BusinessHoursDay, BusinessHoursSlot } from '@/lib/pmTypes';
 import { MINUTES_PER_DAY, clockToMinutes, formatClockLabel, minutesToClock } from '@/lib/timeOfDay';
 import {
@@ -84,7 +85,7 @@ function BusinessHoursDayRow({ dayKey, label, day, onDayChange, onCopy }: Busine
       <div className="order-3 min-w-0 basis-full space-y-1 @md:order-2 @md:basis-auto @md:flex-1">
         {day.enabled ? (
           slots.map((slot, index) => (
-            <div key={index} className="flex items-center gap-2">
+            <div key={index} data-removable-row="" className="flex items-center gap-2">
               <QuietTimeSelect
                 label={`${label} start time`}
                 value={slot.start}
@@ -100,12 +101,11 @@ function BusinessHoursDayRow({ dayKey, label, day, onDayChange, onCopy }: Busine
                 invalid={issue !== null}
                 onChange={(end) => setSlots(slots.map((s, i) => (i === index ? { ...s, end } : s)))}
               />
-              <QuietIconAction
-                aria-label={`Remove ${label} ${formatClockLabel(slot.start)} to ${formatClockLabel(slot.end)}`}
-                onClick={() => setSlots(slots.filter((_, i) => i !== index))}
-              >
-                <Cancel01Icon className="size-3.5" />
-              </QuietIconAction>
+              <RowRemoveAction
+                label={`Remove ${label} ${formatClockLabel(slot.start)} to ${formatClockLabel(slot.end)}`}
+                question={slots.length === 1 ? `Remove this range and close on ${label}?` : `Remove this ${label} time range?`}
+                onRemove={() => setSlots(slots.filter((_, i) => i !== index))}
+              />
             </div>
           ))
         ) : (
@@ -119,6 +119,7 @@ function BusinessHoursDayRow({ dayKey, label, day, onDayChange, onCopy }: Busine
           <span>
             <QuietIconAction
               aria-label={`Add a time range on ${label}`}
+              data-add-row=""
               disabled={!withAddedSlot}
               onClick={() => withAddedSlot && onDayChange(withAddedSlot)}
             >
