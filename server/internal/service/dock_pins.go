@@ -64,11 +64,11 @@ func (s *DockChatService) ListPins(ctx context.Context, workspaceID, userID stri
 			runs = append(runs, *run)
 		}
 	}
-	if err := s.hydrateActiveRunStatuses(ctx, workspaceID, response.Chats); err != nil {
+	if err := s.hydrateDockRoster(ctx, workspaceID, userID, response.Chats); err != nil {
 		return nil, err
 	}
 	if len(runs) > 0 {
-		summaries, err := s.agentService.summarizeDockRuns(ctx, workspaceID, runs)
+		summaries, err := s.agentService.summarizeDockRuns(ctx, workspaceID, userID, runs)
 		if err != nil {
 			return nil, err
 		}

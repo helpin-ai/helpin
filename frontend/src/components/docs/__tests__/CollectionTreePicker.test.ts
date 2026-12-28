@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildCollectionTreeOptions } from '../CollectionTreePicker'
+import { buildCollectionTreeOptions } from '../docsCollectionTree'
 import type { DocsCollection } from '@/lib/docsTypes'
 
 function makeCollection(
@@ -47,6 +47,17 @@ describe('buildCollectionTreeOptions', () => {
     const options = buildCollectionTreeOptions('space-1', collections)
     const leaf = options.find((o) => o.id === 'leaf')
     expect(leaf?.path).toBe('Root / Middle / Leaf')
+  })
+
+  it('excludes the branch being moved without dropping unrelated nested choices', () => {
+    const options = buildCollectionTreeOptions('space-1', [
+      makeCollection('a', null, 0, 0),
+      makeCollection('b', 'a', 1, 0),
+      makeCollection('c', null, 0, 1, 'Guides / tutorials'),
+      makeCollection('d', 'c', 1, 0, 'Setup'),
+    ], 'a')
+    expect(options.map((row) => row.id)).toEqual(['c', 'd'])
+    expect(options[1].ancestors).toEqual(['Guides / tutorials'])
   })
 
   it('ignores collections from other spaces', () => {

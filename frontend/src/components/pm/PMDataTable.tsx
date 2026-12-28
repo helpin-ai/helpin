@@ -33,6 +33,8 @@ import {
 
 interface PMDataTableProps<T> {
   data: T[];
+  label: string;
+  getRowId?: (row: T) => string;
   columns: ColumnDef<T, any>[];
   columnIcons?: Record<string, ReactNode>;
   columnVisibility?: VisibilityState;
@@ -53,6 +55,8 @@ interface PMDataTableProps<T> {
 
 export function PMDataTable<T>({
   data,
+  label,
+  getRowId,
   columns,
   columnIcons,
   columnVisibility,
@@ -89,6 +93,7 @@ export function PMDataTable<T>({
 
   const table = useReactTable({
     data,
+    getRowId,
     columns,
     state: {
       columnVisibility,
@@ -108,6 +113,8 @@ export function PMDataTable<T>({
   const tableSurfaceRef = useTableSurface(scrollRef);
   const estimateSize = useCallback(() => ROW_HEIGHT, []);
   const virtualizer = useVirtualizer({
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize,
@@ -134,10 +141,14 @@ export function PMDataTable<T>({
   return (
     <div
       ref={tableSurfaceRef}
+      data-table-surface="pm"
+      role="region"
+      aria-label={label}
+      tabIndex={0}
       className={containerClassName ?? bodyClassName ?? TABLE_CONTAINER}
-      style={bodyStyle ?? { maxHeight: 'calc(100vh - 220px)' }}
+      style={bodyStyle}
     >
-      <div className="flex min-h-full min-w-fit flex-col">
+      <div className="shared-table-sheet flex min-h-full flex-col">
         {/* Header */}
         {!hideHeader ? (
           <div className={TABLE_HEADER}>
@@ -151,6 +162,7 @@ export function PMDataTable<T>({
                   return (
                     <div
                       key={header.id}
+                      data-column={header.column.id}
                       className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
                       style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                     >
@@ -184,8 +196,9 @@ export function PMDataTable<T>({
             return (
               <div
                 key={row.id}
+                ref={virtualizer.measureElement}
                 data-index={virtualRow.index}
-                className={`${TABLE_ROW}${onRowClick ? ' cursor-pointer' : ''}`}
+                className={`${TABLE_ROW}${onRowClick ? '' : ' cursor-default!'}`}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                 style={virtualRowStyle(virtualRow.start)}
               >
@@ -194,6 +207,7 @@ export function PMDataTable<T>({
                   return (
                     <div
                       key={cell.id}
+                      data-column={cell.column.id}
                       className={`${TABLE_CELL} overflow-hidden`}
                       style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                     >

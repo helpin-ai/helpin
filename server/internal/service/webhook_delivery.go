@@ -188,7 +188,7 @@ func (s *WebhookService) buildEnvelope(ctx context.Context, batch *webhookBatch,
 		if message, err = s.inbox.messageRepo.GetByID(ctx, *event.MessageID); err != nil {
 			return nil, nil, nil, err
 		}
-		if message == nil || message.ConversationID != conversation.ID {
+		if message == nil || message.StopsAutomation() || message.ConversationID != conversation.ID || message.WorkspaceID != event.WorkspaceID {
 			return nil, nil, nil, nil // Deleted inside its undo window.
 		}
 		if message.CancellableUntil != nil && message.CancellableUntil.After(now) {

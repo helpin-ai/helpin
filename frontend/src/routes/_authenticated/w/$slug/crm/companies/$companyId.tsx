@@ -18,7 +18,7 @@ function CompanyDetailRoute() {
   return (
     <div className="h-full overflow-hidden">
       <CompanyDetailPage
-        companyId={companyId}
+        key={companyId} companyId={companyId}
         activeTab={normalizeCompanyDetailTab(tab)}
         emailThreadId={thread}
         onTabChange={(nextTab) => void navigate({ search: { tab: normalizeCompanyDetailTab(nextTab), thread: nextTab === 'emails' ? thread : undefined } })}

@@ -2,6 +2,50 @@ import { expect, test } from '@playwright/test';
 import { CONVERSATION_ID, installSupportAppMocks, SUPPORT_MESSAGES, WORKSPACE_SLUG } from '../fixtures/supportE2E';
 
 for (const width of [390, 1440]) {
+  test(`email tables keep short values together while wrapping long links (${width}px)`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 760 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await installSupportAppMocks(page);
+    const url = `https://example.com/${'x'.repeat(160)}`;
+    const message = {
+      ...SUPPORT_MESSAGES[0], via_channel: 'email', content: 'Report',
+      html_body: `<table style="width: 100%"><tr><td>
+        <table style="width: 100%"><tr>
+          <td><a href="${url}">${url}</a></td>
+          <td style="width: 1%; padding-left: 12px">123</td>
+          <td style="width: 1%; padding-left: 12px"><span>+8</span></td>
+          <td style="width: 1%; padding-left: 12px">
+            <div><a href="https://example.com" style="display: inline-block; padding: 2px 8px">View</a></div>
+          </td>
+        </tr></table>
+        <table style="width: 1%"><tr><th>Pending</th><td>Invoices</td></tr></table>
+      </td></tr></table>`,
+    };
+    await page.route(`**/api/support/inbox/conversations/${CONVERSATION_ID}/message-pages?**`, route =>
+      route.fulfill({ json: { data: [message], has_more: false } }));
+    await page.goto(`/w/${WORKSPACE_SLUG}/support/${CONVERSATION_ID}`);
+    const body = page.locator(`[data-support-message-id="${message.id}"]:visible iframe`).contentFrame().locator('body');
+    await expect(body.getByText('View')).toBeVisible({ timeout: 90_000 });
+
+    // Measure the text itself since an inline-block link has one box even when its label wraps.
+    const lineCount = (text: string) => body.getByText(text, { exact: true }).evaluate(el => {
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(await lineCount('123')).toBe(1);
+    expect(await lineCount('+8')).toBe(1);
+    expect(await lineCount('View')).toBe(1);
+    expect(await lineCount('Pending')).toBe(1);
+    expect(await lineCount('Invoices')).toBe(1);
+    expect(await lineCount(url)).toBeGreaterThan(1);
+    expect(await body.evaluate(el => {
+      const root = el.ownerDocument.documentElement;
+      return root.scrollWidth <= root.clientWidth;
+    })).toBe(true);
+  });
+
   test(`wide emails scroll inside their bubble (${width}px)`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 950 });

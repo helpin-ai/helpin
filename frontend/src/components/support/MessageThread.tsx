@@ -53,6 +53,7 @@ import { CREATE_SUPPORT_TASK_EVENT } from './supportAICardActions';
 import { useJoinedMessagePosition } from './useJoinedMessagePosition';
 import { EmptyState } from './EmptyState';
 import { SupportFollowUpStatus } from './SupportFollowUpStatus';
+import { VerificationNotice } from './SupportEmailVerification';
 import { getSupportFollowUpStage } from './supportFollowUpState';
 import { AgentRunsCard } from './AgentRunsCard';
 import { AIRunApprovalCard } from './AIRunApprovalCard';
@@ -1152,6 +1153,9 @@ export function MessageThread({
               latestPublicMessage={latestPublicMessage}
               stoppedByName={conversation.ai_follow_up?.cancelled_by_user_id ? memberNameByUserId.get(conversation.ai_follow_up.cancelled_by_user_id) : undefined}
             />
+          )}
+          {!isThreadLoading && conversation?.id === conversationId && conversation?.channel === 'widget' && (
+            <VerificationNotice key={conversation.id} conversation={conversation} />
           )}
           <TypingIndicatorBar conversationId={conversationId} />
           <AgentTypingBubble conversationId={conversationId} workspaceId={workspaceId} />

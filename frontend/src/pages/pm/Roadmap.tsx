@@ -15,6 +15,7 @@ import {
 import { useTitle } from '@/hooks/useTitle';
 import {
   QuietEmptyState,
+  QuietFilteredEmptyState,
   QuietPageHeader,
   QuietPageViewport,
   QuietPrimaryAction,
@@ -338,8 +339,8 @@ export function RoadmapPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {pageHeader}
-      <QuietPageViewport className="min-h-0 flex-1 p-0 md:p-0" contentClassName="max-w-none">
-        <div aria-busy={loading}>
+      <QuietPageViewport className="min-h-0 flex-1 p-0 md:p-0" contentClassName="h-full max-w-none">
+        <div aria-busy={loading} className={visibleEpics.length === 0 ? 'flex h-full flex-col' : undefined}>
           <RoadmapToolbar
             search={search}
             onSearchChange={setSearch}
@@ -367,12 +368,9 @@ export function RoadmapPage() {
           ) : null}
 
           {visibleEpics.length === 0 ? (
-            <QuietEmptyState
-              className="border-t-0"
-              title="No epics match this view"
-              description="Adjust the search or filters to bring initiatives back into the roadmap."
-              action={<QuietTextAction onClick={clearFilters}>Clear filters</QuietTextAction>}
-            />
+            <QuietFilteredEmptyState title="No epics match this view"
+              description="Try another search or remove a filter." onClear={clearFilters}
+              clearLabel={search.trim() ? 'Clear search and filters' : 'Clear filters'} />
           ) : (
             <>
               <section>

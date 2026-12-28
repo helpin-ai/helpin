@@ -169,8 +169,8 @@ func TestCustomerPortalAnonymousIntakeIsSingleUse(t *testing.T) {
 func TestCustomerPortalAnonymousIntakeHiddenUntilAddressConfirmsIt(t *testing.T) {
 	svc, db, sender, ws := setupCustomerPortalService(t)
 	ctx := context.Background()
-	setPortalContact(t, db, ws.ID, "victim@example.com", portalAccess(model.PortalAccessAllowed))
-	token, err := svc.StartAnonymousIntake(ctx, ws, "victim@example.com")
+	setPortalContact(t, db, ws.ID, "victim@recipient.test", portalAccess(model.PortalAccessAllowed))
+	token, err := svc.StartAnonymousIntake(ctx, ws, "victim@recipient.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,12 +188,12 @@ func TestCustomerPortalAnonymousIntakeHiddenUntilAddressConfirmsIt(t *testing.T)
 	if err := db.Model(&model.SupportPortalRequestReference{}).Count(&references).Error; err != nil || references != 0 {
 		t.Fatalf("anonymous request referenced before confirmation: count=%d err=%v", references, err)
 	}
-	if len(sender.sent) != 1 || sender.sent[0].to != "victim@example.com" || sender.sent[0].subject != "Confirm your support request" {
+	if len(sender.sent) != 1 || sender.sent[0].to != "victim@recipient.test" || sender.sent[0].subject != "Confirm your support request" {
 		t.Fatalf("confirmation email: %+v", sender.sent)
 	}
 
 	// Signing in with an ordinary link does not publish the unconfirmed request.
-	access := signInPortal(t, svc, ws, issuePortalLink(t, db, ws.ID, "victim@example.com", time.Now().Add(-time.Hour)))
+	access := signInPortal(t, svc, ws, issuePortalLink(t, db, ws.ID, "victim@recipient.test", time.Now().Add(-time.Hour)))
 	requests, err := svc.Requests(ctx, access, "")
 	if err != nil || len(requests) != 0 {
 		t.Fatalf("unconfirmed request listed: %v %v", requests, err)
@@ -214,15 +214,15 @@ func TestCustomerPortalAnonymousIntakeHiddenUntilAddressConfirmsIt(t *testing.T)
 func TestCustomerPortalSignInLinkCooldown(t *testing.T) {
 	svc, db, sender, ws := setupCustomerPortalService(t)
 	ctx := context.Background()
-	setPortalContact(t, db, ws.ID, "customer@example.com", portalAccess(model.PortalAccessAllowed))
-	svc.RequestLink(ctx, ws, "customer@example.com")
-	svc.RequestLink(ctx, ws, "customer@example.com")
+	setPortalContact(t, db, ws.ID, "customer@recipient.test", portalAccess(model.PortalAccessAllowed))
+	svc.RequestLink(ctx, ws, "customer@recipient.test")
+	svc.RequestLink(ctx, ws, "customer@recipient.test")
 	if len(sender.sent) != 1 {
 		t.Fatalf("sent %d links within the cooldown", len(sender.sent))
 	}
 	// A request confirmation is not dropped because a sign-in link was just sent.
 	conversationID := uuid.NewString()
-	svc.sendLink(ctx, ws, "customer@example.com", &conversationID)
+	svc.sendLink(ctx, ws, "customer@recipient.test", &conversationID)
 	if len(sender.sent) != 2 {
 		t.Fatalf("confirmation link suppressed by cooldown: %d sent", len(sender.sent))
 	}

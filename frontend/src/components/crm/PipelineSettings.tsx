@@ -1,7 +1,12 @@
+import { WorkflowSequence } from "@/components/settings/WorkflowSequence";
+import { SettingsChevron } from "@/components/settings/SettingsSection";
+import { settingsDisclosureHeader, settingsDisclosurePanel, restoreSettingsTitle } from "@/components/settings/settingsStyles";
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
   QuietEmptyState,
+  QuietPrimaryAction,
   QuietTextAction,
   QuietStatusText,
 } from "@/components/design-system/quiet";
@@ -16,11 +21,6 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
   useCreatePipeline,
   useDeletePipeline,
   usePermissions,
@@ -28,12 +28,8 @@ import {
   useUpdatePipeline,
   useWorkspaceAccess,
 } from "@/hooks/queries";
-import {
-  ArrowDown01Icon,
-  Delete01Icon,
-  PencilEdit01Icon,
-  PlusSignIcon,
-} from "@/lib/icons";
+import { PlusSignIcon } from "@/lib/icons";
+import { defaultStageColor } from "@/lib/crmStageColors";
 import type {
   CRMPipeline,
   CRMPipelineStage,
@@ -41,13 +37,14 @@ import type {
   UpdateCRMPipelineRequest,
 } from "@/lib/crmTypes";
 import { useWorkspaceStore } from "@/stores/workspaceStore";
+import { PipelineActions } from "./pipelines/PipelineActions";
 import { PipelineStageTable } from "./pipelines/PipelineStageTable";
 import {
   DeletePipelineStageDialog,
   PipelineDetailsDialog,
   PipelineStageDialog,
 } from "./pipelines/PipelineSettingsDialogs";
-import { MOTION_LABELS, stagePayload } from "./pipelines/pipelineSettingsUtils";
+import { MOTION_LABELS, sortStages, stagePayload } from "./pipelines/pipelineSettingsUtils";
 
 type Editor =
   | { kind: "pipeline"; pipeline?: CRMPipeline }
@@ -204,17 +201,17 @@ export function PipelineSettings() {
           </QuietTextAction>
         </div>
       )}
-      <div className="flex justify-end">
-        {editable && (
-          <QuietTextAction
+      {editable && (
+        <div className="flex justify-end">
+          <QuietPrimaryAction
             disabled={pending}
             onClick={() => openEditor({ kind: "pipeline" })}
           >
             <PlusSignIcon className="size-4" />
             Create pipeline
-          </QuietTextAction>
-        )}
-      </div>
+          </QuietPrimaryAction>
+        </div>
+      )}
 
       {pipelines.length === 0 ? (
         <QuietEmptyState
@@ -224,6 +221,7 @@ export function PipelineSettings() {
       ) : (
         pipelines.map((pipeline) => {
           const expanded = pipeline.id === expandedId;
+          const stages = pipeline.stages ?? [];
           const deleteBlock = pipeline.is_default
             ? "Choose another default pipeline before deleting this one."
             : (pipeline.deal_count ?? 0) > 0
@@ -232,101 +230,87 @@ export function PipelineSettings() {
           return (
             <section
               key={pipeline.id}
-              className="group/pipeline overflow-hidden rounded-lg border border-border/70 bg-card"
+              className={settingsDisclosurePanel(expanded)}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+              <div
+                className={cn(
+                  settingsDisclosureHeader(expanded),
+                  "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2",
+                  !expanded && "relative",
+                )}
+              >
                 <h2
                   id={`pipeline-${pipeline.id}`}
-                  className="min-w-0 basis-full sm:flex-1 sm:basis-0"
+                  className="min-w-0"
                 >
-                  <span className="min-w-0 space-y-2">
+                  <span className="block min-w-0 space-y-1">
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className="break-words text-sm font-semibold text-quiet-text-primary">
+                      <span className="min-w-0 wrap-anywhere text-sm font-semibold text-quiet-text-primary">
                         {pipeline.name}
                       </span>
                       {pipeline.is_default && (
                         <QuietStatusText>Default</QuietStatusText>
                       )}
                     </span>
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {
-                        MOTION_LABELS[
-                          pipeline.default_commercial_motion ?? "new_business"
-                        ]
-                      }
-                      <span className="mx-2">·</span>
-                      {pipeline.stages?.length ?? 0} stages
-                      <span className="mx-2">·</span>
-                      {pipeline.deal_count ?? 0}{" "}
-                      {pipeline.deal_count === 1 ? "deal" : "deals"}
+                    <span className="flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
+                      <span>{MOTION_LABELS[pipeline.default_commercial_motion ?? "new_business"]}</span>
+                      <span className="whitespace-nowrap">· {stages.length} {stages.length === 1 ? "stage" : "stages"}</span>
+                      <span className="whitespace-nowrap">· {pipeline.deal_count ?? 0} {pipeline.deal_count === 1 ? "deal" : "deals"}</span>
                     </span>
                   </span>
                 </h2>
-                {editable && (
-                  <div
-                    className={`ml-auto flex items-center gap-1 transition-opacity ${expanded ? "" : "pointer-events-none opacity-0 group-hover/pipeline:pointer-events-auto group-hover/pipeline:opacity-100 group-focus-within/pipeline:pointer-events-auto group-focus-within/pipeline:opacity-100"}`}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    id={`pipeline-toggle-${pipeline.id}`}
+                    aria-label={`${expanded ? "Hide" : "Show"} stages for ${pipeline.name}`}
+                    aria-expanded={expanded}
+                    aria-controls={`pipeline-stages-${pipeline.id}`}
+                    disabled={pending}
+                    onClick={(event) => {
+                      const header = event.currentTarget.parentElement?.parentElement;
+                      if (expanded && header?.parentElement) restoreSettingsTitle(header, header.parentElement);
+                      setExpandedId(expanded ? null : pipeline.id);
+                    }}
+                    className="flex size-8 cursor-pointer items-center justify-center gap-1 text-[12.5px] text-quiet-text-secondary after:absolute after:inset-0 hover:text-quiet-text-primary focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring disabled:cursor-default disabled:opacity-50 sm:w-auto"
                   >
-                    <Button
-                      size="sm"
-                      variant="ghost"
+                    <span className="hidden sm:inline">{expanded ? "Hide stages" : "Show stages"}</span>
+                    <SettingsChevron open={expanded} />
+                  </button>
+                  {editable && (
+                    <PipelineActions
+                      kind="pipeline"
+                      name={pipeline.name}
                       disabled={pending}
-                      onClick={() => openEditor({ kind: "pipeline", pipeline })}
-                    >
-                      <PencilEdit01Icon className="size-3.5" />
-                      Edit pipeline
-                    </Button>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span
-                          tabIndex={deleteBlock ? 0 : undefined}
-                          aria-label={deleteBlock ?? undefined}
-                        >
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-8 text-muted-foreground hover:text-destructive"
-                            aria-label="Delete pipeline"
-                            disabled={pending || !!deleteBlock}
-                            onClick={() =>
-                              openEditor({ kind: "delete-pipeline", pipeline })
-                            }
-                          >
-                            <Delete01Icon className="size-4" />
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {deleteBlock ?? "Delete pipeline"}
-                      </TooltipContent>
-                    </Tooltip>
+                      deleteBlock={deleteBlock}
+                      onEdit={() => openEditor({ kind: "pipeline", pipeline })}
+                      onDelete={() => openEditor({ kind: "delete-pipeline", pipeline })}
+                    />
+                  )}
+                </div>
+                {!expanded && stages.length > 0 && (
+                  <div className="col-span-full min-w-0 text-xs leading-relaxed text-quiet-text-secondary">
+                    <WorkflowSequence
+                      steps={sortStages(stages).map((stage, index, ordered) => ({
+                        id: stage.id,
+                        name: stage.name,
+                        color: stage.color || defaultStageColor(stage.stage_type, stage.position),
+                        alternative: index > 0 && ordered[index - 1].stage_type !== "open",
+                      }))}
+                    />
                   </div>
                 )}
-                <QuietTextAction
-                  id={`pipeline-toggle-${pipeline.id}`}
-                  aria-label={`${expanded ? "Hide" : "Show"} stages for ${pipeline.name}`}
-                  aria-expanded={expanded}
-                  aria-controls={`pipeline-stages-${pipeline.id}`}
-                  disabled={pending}
-                  onClick={() => setExpandedId(expanded ? null : pipeline.id)}
-                  className="ml-auto shrink-0 sm:ml-0"
-                >
-                  {expanded ? "Hide stages" : "Show stages"}
-                  <ArrowDown01Icon
-                    className={`size-4 transition-transform ${expanded ? "rotate-180" : ""}`}
-                  />
-                </QuietTextAction>
               </div>
               <div
                 id={`pipeline-stages-${pipeline.id}`}
                 role="region"
                 aria-labelledby={`pipeline-${pipeline.id}`}
                 hidden={!expanded}
-                className="border-t border-quiet-divider-strong px-4 pb-4 pt-2"
               >
                 {expanded && (
                   <PipelineStageTable
                     key={pipeline.id}
-                    stages={pipeline.stages ?? []}
+                    stages={stages}
                     editable={editable}
                     pending={pending}
                     editVersions={stageEditVersions}
@@ -342,7 +326,7 @@ export function PipelineSettings() {
                         pipeline,
                         {
                           stages: stagePayload(
-                            (pipeline.stages ?? []).map((item) =>
+                            stages.map((item) =>
                               item.id === stage.id
                                 ? { ...item, ...changes }
                                 : item,

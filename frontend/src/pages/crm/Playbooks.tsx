@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { QuietFilterDropdown, QuietEmptyState, QuietPageHeader, QuietPageViewport, QuietPrimaryAction, QuietSearchInput, QuietStatusText, QuietTextAction } from '@/components/design-system/quiet';
+import { QuietFilterDropdown, QuietEmptyState, QuietFilteredEmptyState, QuietPageHeader, QuietPageViewport, QuietPrimaryAction, QuietSearchInput, QuietStatusText, QuietTextAction } from '@/components/design-system/quiet';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PMFilterBar } from '@/components/pm/PMFilterControls';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -37,6 +37,7 @@ function PlaybooksList({ ws, slug, canAdmin }: { ws: string; slug: string; canAd
   const changeState = (value: string) => { setState(value as PlaybookListFilters['state']); setPage(1); };
   const filterValues = { state: state && state !== 'all' ? [state] : [] };
   const visibleKeys = new Set(filterValues.state.length ? ['state' as const] : []);
+  const noMatches = filtered && list.isSuccess && !list.data.data.length;
   return <div className="flex h-full min-h-0 flex-col overflow-hidden">
     <QuietPageHeader variant="shell" title="Playbooks" description="Repeatable sales and success processes, with clear ownership and outcomes." actions={canAdmin && <QuietPrimaryAction onClick={() => setCreating(true)}>Create playbook</QuietPrimaryAction>} />
     <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-quiet-divider-strong px-4 py-2 md:px-6">
@@ -54,7 +55,8 @@ function PlaybooksList({ ws, slug, canAdmin }: { ws: string; slug: string; canAd
         onToggle={(_, value) => changeState(value === state ? 'all' : value)}
         onRemove={() => changeState('all')} onClearAll={clear} />
     </div>
-    <QuietPageViewport className="min-h-0 flex-1">
+    <QuietPageViewport className={noMatches ? 'min-h-0 flex-1 py-0 md:py-0' : 'min-h-0 flex-1'}
+      contentClassName={noMatches ? 'flex h-full flex-col' : undefined}>
     {list.isPending ? <PlaybookLoading /> : list.isError ? <PlaybookError error={list.error} retry={() => void list.refetch()} /> : <>
       {list.data.data.length ? <Table aria-label="Playbooks" aria-busy={list.isFetching || search.trim() !== query}>
         <TableHeader><TableRow><TableHead>Playbook</TableHead><TableHead>Status</TableHead><TableHead><span className="inline-flex items-center">Open signals<PlaybookHelp label="About signal counts">Counts are customer objectives, not unique customers. One customer can have more than one objective.</PlaybookHelp></span></TableHead><TableHead>Paused</TableHead><TableHead>Closed</TableHead></TableRow></TableHeader>
@@ -63,7 +65,11 @@ function PlaybooksList({ ws, slug, canAdmin }: { ws: string; slug: string; canAd
           <TableCell><QuietStatusText tone={item.playbook.accepting_customers ? 'positive' : 'neutral'}>{playbookStatus(item)}</QuietStatusText></TableCell>
           <TableCell className="tabular-nums">{item.open_count}</TableCell><TableCell className="tabular-nums text-quiet-text-secondary">{item.paused_count}</TableCell><TableCell className="tabular-nums text-quiet-text-secondary">{item.closed_count}</TableCell>
         </TableRow>)}</TableBody>
-      </Table> : <QuietEmptyState title={filtered ? 'No matching playbooks' : page > 1 ? 'No playbooks on this page' : 'Give your team a repeatable way forward'} description={filtered ? 'Try another name or status.' : 'Define the customer outcome, milestones, and who steps in when help is needed.'} action={filtered ? <QuietTextAction onClick={clear}>Clear filters</QuietTextAction> : undefined} />}
+      </Table> : filtered ? (
+        <QuietFilteredEmptyState title="No matching playbooks" description="Try another name or status." onClear={clear}
+          clearLabel={search.trim() ? (state === 'all' ? 'Clear search' : 'Clear search and filters') : 'Clear filters'} />
+      ) : <QuietEmptyState title={page > 1 ? 'No playbooks on this page' : 'Give your team a repeatable way forward'}
+        description="Define the customer outcome, milestones, and who steps in when help is needed." />}
       <PlaybookPagination page={page} total={list.data.total} pageSize={list.data.page_size} onChange={setPage} busy={list.isFetching} />
     </>}
     </QuietPageViewport>

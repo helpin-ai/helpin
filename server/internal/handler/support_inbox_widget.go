@@ -166,7 +166,7 @@ func (h *SupportInboxWidgetHandler) SendMessage(w http.ResponseWriter, r *http.R
 		writeWidgetError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, widgetSafeSupportMessage(msg))
+	writeJSON(w, http.StatusCreated, widgetSendResult(msg))
 }
 
 // TypingIndicator handles POST /widget/typing as an HTTP fallback when widget WS is unavailable.
@@ -220,6 +220,25 @@ func (h *SupportInboxWidgetHandler) GetMessages(w http.ResponseWriter, r *http.R
 		messages = []model.SupportMessage{}
 	}
 	writeJSON(w, http.StatusOK, widgetSafeSupportMessages(messages))
+}
+
+// Keep the existing message shape for HTTP clients. Only the sending client
+// needs the optional response. History returns the two saved rows separately.
+type widgetSendResponse struct {
+	*model.WidgetMessage
+	ImmediateReply *model.WidgetMessage `json:"immediate_reply,omitempty"`
+}
+
+func widgetSendResult(message *model.SupportMessage) *widgetSendResponse {
+	public := widgetSafeSupportMessage(message)
+	if public == nil {
+		return nil
+	}
+	out := &widgetSendResponse{WidgetMessage: public}
+	if reply := message.ImmediateWidgetReply; reply != nil && reply.WorkspaceID == message.WorkspaceID && reply.ConversationID == message.ConversationID {
+		out.ImmediateReply = widgetSafeSupportMessage(reply)
+	}
+	return out
 }
 
 func widgetSafeSupportMessage(message *model.SupportMessage) *model.WidgetMessage {

@@ -36,6 +36,8 @@ func setupReplyPreviewFixture(t *testing.T, verified bool) *replyPreviewFixture 
 	settings.EmailFallbackFromName = "Acme Support"
 	env := setupEmailFallbackTestEnv(t, settings)
 	db := env.convRepo.DB()
+	// Delivery policy blocks the shared fixture's example.com address as a sample.
+	mustExec(t, db, "UPDATE users SET email='owner@recipient.test' WHERE id=?", _replyPreviewOwner)
 	if verified {
 		mustExec(t, db, "UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?", _replyPreviewOwner)
 	}
@@ -44,7 +46,7 @@ func setupReplyPreviewFixture(t *testing.T, verified bool) *replyPreviewFixture 
 	svc.SetEmailFallbackService(env.service)
 	conv := &model.SupportConversation{
 		ID: _replyPreviewConv, WorkspaceID: _replyPreviewWorkspace, DisplayID: 42,
-		Subject: "Billing", Status: "open", CustomerEmail: strPtr("customer@example.com"),
+		Subject: "Billing", Status: "open", CustomerEmail: strPtr("customer@recipient.test"),
 	}
 	if err := env.convRepo.Create(context.Background(), conv); err != nil {
 		t.Fatalf("create conversation: %v", err)
@@ -61,7 +63,7 @@ func setupReplyPreviewFixture(t *testing.T, verified bool) *replyPreviewFixture 
 		}
 		fixture.sends = append(fixture.sends, captured)
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
-			`{"ErrorCode":0,"Message":"OK","MessageID":"pm-test","To":"owner@example.com"}`))}, nil
+			`{"ErrorCode":0,"Message":"OK","MessageID":"pm-test","To":"owner@recipient.test"}`))}, nil
 	})})
 	return fixture
 }
@@ -142,7 +144,7 @@ func TestReplyEmailDraft_FollowsInboxAccess(t *testing.T) {
 func TestReplyEmailDraft_RejectsOversizedInput(t *testing.T) {
 	f := setupReplyPreviewFixture(t, true)
 	ctx := context.Background()
-	brokenSubject := "Hi\r\nBcc: other@example.com"
+	brokenSubject := "Hi\r\nBcc: other@recipient.test"
 	for name, req := range map[string]model.SupportReplyEmailPreviewRequest{
 		"long content":       {Content: strings.Repeat("a", _replyEmailDraftMaxBytes+1)},
 		"too many files":     {Content: "Hi", AttachmentIDs: make([]string, _replyEmailDraftMaxFiles+1)},
@@ -165,14 +167,14 @@ func TestSendReplyTestEmail_GoesOnlyToTeammate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SendReplyTestEmail() error = %v", err)
 	}
-	if result.SentTo != "owner@example.com" || result.RemainingToday != _replyTestEmailDailyLimit-1 {
-		t.Errorf("result = %+v, want owner@example.com with one slot used", result)
+	if result.SentTo != "owner@recipient.test" || result.RemainingToday != _replyTestEmailDailyLimit-1 {
+		t.Errorf("result = %+v, want owner@recipient.test with one slot used", result)
 	}
 	if len(f.sends) != 1 {
 		t.Fatalf("sent %d emails, want 1", len(f.sends))
 	}
 	sent := f.sends[0]
-	if sent.To != "owner@example.com" || sent.CC != "" || sent.BCC != "" || sent.ReplyTo != "owner@example.com" {
+	if sent.To != "owner@recipient.test" || sent.CC != "" || sent.BCC != "" || sent.ReplyTo != "owner@recipient.test" {
 		t.Errorf("recipients = to %q cc %q bcc %q reply-to %q, want only the teammate", sent.To, sent.CC, sent.BCC, sent.ReplyTo)
 	}
 	if sent.Subject != "[Test] Billing" {
@@ -220,7 +222,7 @@ func TestSendReplyTestEmail_RespectsOrganizationPause(t *testing.T) {
 
 func TestSendReplyTestEmail_RespectsRecipientBlock(t *testing.T) {
 	f := setupReplyPreviewFixture(t, true)
-	recordDirectEmailBlock(t, f.env.convRepo.DB(), _replyPreviewWorkspace, "owner@example.com", "spam_complaint", "complaint")
+	recordDirectEmailBlock(t, f.env.convRepo.DB(), _replyPreviewWorkspace, "owner@recipient.test", "spam_complaint", "complaint")
 	_, err := f.svc.SendReplyTestEmail(context.Background(), _replyPreviewWorkspace, _replyPreviewConv, _replyPreviewOwner, model.SupportReplyEmailPreviewRequest{Content: "Hi"})
 	if !errors.Is(err, ErrEmailRecipientBlocked) {
 		t.Errorf("error = %v, want ErrEmailRecipientBlocked", err)

@@ -393,6 +393,7 @@ execution_enabled boolean NOT NULL DEFAULT false,
 	)`).Error; err != nil {
 		t.Fatalf("create agent runs: %v", err)
 	}
+	createSessionReadTables(t, db)
 	now := time.Date(2026, 8, 10, 7, 0, 0, 0, time.UTC)
 	if err := db.Exec(`INSERT INTO agent_runs (id, workspace_id, status, pause_reason, approval_state, created_at)
 		VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,

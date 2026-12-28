@@ -143,9 +143,12 @@ describe('Objectives redesign', () => {
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Previous year"]')!.click());
     const selected = container.querySelector('[aria-label^="Year:"]')?.textContent;
     await change(container.querySelector<HTMLInputElement>('[aria-label="Search objectives"]')!, 'missing objective');
-    expect(container.textContent).toContain('No objectives match these filters');
+    const empty = container.querySelector('[data-slot="filtered-empty"]');
+    expect(empty?.textContent).toContain('No objectives match these filters');
+    expect(empty?.querySelector('button')?.textContent).toBe('Clear search');
     expect(container.querySelector('[aria-label^="Year:"]')?.textContent).toBe(selected);
-    await change(container.querySelector<HTMLInputElement>('[aria-label="Search objectives"]')!, '');
+    await act(async () => empty!.querySelector('button')!.click());
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Search objectives"]')?.value).toBe('');
     expect(container.querySelector('[aria-label^="Year:"]')?.textContent).toBe(selected);
   });
 

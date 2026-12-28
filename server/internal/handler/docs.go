@@ -2645,3 +2645,67 @@ func (h *DocsHandler) SetPublicWidgetURLs(widget, sdk string) {
 	h.publicWidgetURL = widget
 	h.publicSDKURL = sdk
 }
+
+func (h *DocsHandler) DecideChangeProposal(w http.ResponseWriter, r *http.Request) {
+	if h.changeProposalSvc == nil {
+		writeError(w, http.StatusInternalServerError, "docs change proposal service not configured")
+		return
+	}
+	var input service.ProposalDecision
+	if decodeJSON(r, &input) != nil {
+		writeError(w, http.StatusBadRequest, "invalid proposal selection")
+		return
+	}
+	doc := chi.URLParam(r, "docId")
+	result, err := h.changeProposalSvc.Decide(r.Context(), getWorkspaceID(r), doc, chi.URLParam(r, "proposalId"), middleware.GetUserID(r.Context()), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrDocsChangeProposalNotFound):
+			writeError(w, http.StatusNotFound, "proposal not found")
+		case errors.Is(err, service.ErrProposalSelection):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, service.ErrDocsStaleBlockRevision), errors.Is(err, service.ErrDocsChangeProposalResolved), errors.Is(err, service.ErrDocsProposalAnchorRemoved):
+			writeError(w, http.StatusConflict, "Proposal changed. Refresh the review.")
+		default:
+			writeDocsError(w, err)
+		}
+		return
+	}
+	if result.Content != nil {
+		go h.versionSvc.MaybeAutoSnapshot(r.Context(), doc, middleware.GetUserID(r.Context()))
+		h.queueEmbeddingSync(r.Context(), doc)
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *DocsHandler) ResolveChangeProposals(w http.ResponseWriter, r *http.Request) {
+	if h.changeProposalSvc == nil {
+		writeError(w, http.StatusInternalServerError, "docs change proposal service not configured")
+		return
+	}
+	var input service.ProposalBatch
+	if decodeJSON(r, &input) != nil {
+		writeError(w, http.StatusBadRequest, "invalid review")
+		return
+	}
+	doc := chi.URLParam(r, "docId")
+	result, err := h.changeProposalSvc.ResolveBatch(r.Context(), getWorkspaceID(r), doc, middleware.GetUserID(r.Context()), input)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrProposalSelection):
+			writeError(w, http.StatusBadRequest, "These changes cannot be applied together.")
+		case errors.Is(err, service.ErrDocsContentConflict), errors.Is(err, service.ErrDocsStaleBlockRevision), errors.Is(err, service.ErrDocsChangeProposalResolved):
+			writeError(w, http.StatusConflict, "The article or review changed. No changes were applied. Refresh and review again.")
+		default:
+			writeDocsError(w, err)
+		}
+		return
+	}
+	if result.Content != nil {
+		if h.versionSvc != nil {
+			go h.versionSvc.MaybeAutoSnapshot(r.Context(), doc, middleware.GetUserID(r.Context()))
+		}
+		h.queueEmbeddingSync(r.Context(), doc)
+	}
+	writeJSON(w, http.StatusOK, result)
+}

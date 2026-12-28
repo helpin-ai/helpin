@@ -10,6 +10,12 @@ package model
 type SupportSystemEventType = string
 
 const (
+	// SystemEventVerificationRequested records an internal request to verify an email.
+	SystemEventVerificationRequested SupportSystemEventType = "email_verification_requested"
+	// SystemEventEmailVerified marks proof of mailbox access for this chat.
+	SystemEventEmailVerified SupportSystemEventType = "email_verified"
+	// SystemEventVerificationSkipped records the visitor's choice to keep chatting.
+	SystemEventVerificationSkipped SupportSystemEventType = "email_verification_skipped"
 	// SystemEventVisitorEmailRequested marks a chat waiting for required contact details.
 	SystemEventVisitorEmailRequested SupportSystemEventType = "visitor_email_requested"
 	// SystemEventVisitorEmailProvided marks successful visitor email capture.
@@ -127,6 +133,9 @@ const (
 // allSupportSystemEventTypes is the authoritative set of valid event types.
 // Kept private so callers go through IsValidSupportSystemEventType.
 var allSupportSystemEventTypes = map[SupportSystemEventType]struct{}{
+	SystemEventVerificationRequested:  {},
+	SystemEventEmailVerified:          {},
+	SystemEventVerificationSkipped:    {},
 	SystemEventVisitorEmailRequested:  {},
 	SystemEventVisitorEmailProvided:   {},
 	SystemEventAIPaused:               {},

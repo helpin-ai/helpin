@@ -8,5 +8,5 @@ const MeetingDetailPage = lazyRouteComponent(() => import('@/pages/crm/MeetingDe
 
 function MeetingDetailRoute() {
   const { meetingId } = Route.useParams();
-  return <div className="h-full overflow-hidden"><MeetingDetailPage meetingId={meetingId} /></div>;
+  return <div className="h-full overflow-hidden"><MeetingDetailPage key={meetingId} meetingId={meetingId} /></div>;
 }

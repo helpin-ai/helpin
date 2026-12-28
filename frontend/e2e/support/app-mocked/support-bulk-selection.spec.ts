@@ -85,6 +85,46 @@ test('selects unloaded matching conversations and keeps only failed actions sele
   await expect(page.getByRole('button', { name: 'More bulk actions' })).toHaveCount(0);
 });
 
+test('a rate-limited bulk resolve counts successful batches and only retries on request', async ({ page }) => {
+  test.setTimeout(90_000);
+  await installSupportAppMocks(page);
+  const rows = Array.from({ length: 7 }, (_, index) => ({ ...buildConversation(), id: `conv-${index + 1}` }));
+  const requests: string[][] = [];
+  await page.route((url) => url.pathname === '/api/support/inbox/conversations', (route) =>
+    route.fulfill({ json: { data: rows, page: 1, total_pages: 1, per_page: 50, total: rows.length } }));
+  await page.route((url) => url.pathname === '/api/support/inbox/conversations/bulk', (route) => {
+    const ids: string[] = route.request().postDataJSON().conversation_ids;
+    requests.push(ids);
+    if (ids.length === 2 && requests.length <= 2) {
+      return route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '4', 'Access-Control-Expose-Headers': 'Retry-After' },
+        json: { code: 'rate_limited', error: 'Too many requests. Try again in 4 seconds.' },
+      });
+    }
+    return route.fulfill({ json: {
+      results: ids.map((id) => ({ conversation_id: id, applied: ['status'] })),
+      succeeded: ids.length, failed: 0,
+    } });
+  });
+  await page.goto(`/w/${WORKSPACE_SLUG}/support/${CONVERSATION_ID}`);
+  const row = page.locator('[data-conversation-id="conv-2"]');
+  await row.hover({ timeout: 60_000 });
+  await row.getByRole('checkbox').click();
+  await page.getByRole('checkbox', { name: 'Select all 7 loaded conversations' }).click();
+  const resolve = page.getByRole('button', { name: 'Resolve conversations', exact: true });
+  await resolve.click();
+  const timer = page.getByRole('timer').filter({ hasText: '5 of 7 resolved.' });
+  await expect(timer).toHaveText(/5 of 7 resolved\. Retry the remaining 2 in [1-4] seconds?\./);
+  await expect(page.getByText('2 selected', { exact: true })).toBeVisible();
+  await expect(timer).toHaveText('5 of 7 resolved. Retry the remaining 2 now.', { timeout: 10_000 });
+  expect(requests).toHaveLength(2);
+  const remaining = requests.find((ids) => ids.length === 2);
+  await resolve.click();
+  await expect.poll(() => requests[2]).toEqual(remaining);
+  await expect(timer).toHaveCount(0);
+});
+
 test('a phone can select without opening the conversation sheet', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -135,9 +175,9 @@ test('viewers only get personal read actions and Escape closes the menu before c
   await page.locator('[data-conversation-id="conv-2"]').hover();
   await page.locator('[data-conversation-id="conv-2"]').getByRole('checkbox').click();
   await expect(page.getByRole('button', { name: 'Resolve conversations' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Move conversations to inbox' })).toHaveCount(0);
   await page.getByRole('button', { name: 'More bulk actions' }).click();
   await expect(page.getByRole('menuitem')).toHaveCount(2);
+  await expect(page.getByRole('menuitem', { name: 'Move to inbox' })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: 'Mark as read', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Mark as unread', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -159,7 +199,8 @@ test('moves selected conversations through the inbox selector', async ({ page })
   });
   await page.locator('[data-conversation-id="conv-2"]').hover();
   await page.locator('[data-conversation-id="conv-2"]').getByRole('checkbox').click();
-  await page.getByRole('button', { name: 'Move conversations to inbox' }).click();
+  await page.getByRole('button', { name: 'More bulk actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to inbox' }).click();
   await page.getByRole('option', { name: 'Billing', exact: true }).click();
   await expect.poll(() => moved).toEqual([{ id: 'conv-2', mailbox_id: 'team-inbox' }]);
   await expect(page.getByRole('button', { name: 'More bulk actions' })).toHaveCount(0);

@@ -1,4 +1,4 @@
-import { useTableSurface } from '@/hooks/useTableSurface';
+import { useToolbarTable } from '@/hooks/useToolbarTable';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -58,11 +58,6 @@ import {
   TABLE_GROUP_ROW,
   TABLE_GROUP_ROW_INNER,
   TABLE_HEADER_CELL_SORTABLE,
-  TABLE_PINNED_LEFT,
-  TABLE_PINNED_LEFT_NAME,
-  TABLE_PINNED_RIGHT,
-  TABLE_PINNED_HEADER_LEFT,
-  TABLE_PINNED_HEADER_LEFT_NAME,
   TABLE_CHECKBOX_HOVER,
   TABLE_ROW_ACTION_HOVER,
   TABLE_EDITABLE_CELL,
@@ -72,7 +67,6 @@ import {
   CHECKBOX_COL_SIZE,
   computeAutoFitColumnWidth,
   dynamicCellStyle,
-  pinnedStyle,
   resolveColumnRuntimeSize,
   virtualRowStyle,
 } from '@/lib/tableStyles';
@@ -162,6 +156,7 @@ export function CompaniesTable({
   customPropertyKeys = NO_CUSTOM_PROPERTY_KEYS,
   renderBulkActions,
 }: CompaniesTableProps) {
+  'use no memo'; // TanStack Table reads live state through stable instance methods.
   const selectable = Boolean(renderBulkActions);
   const [localCompanies, setLocalCompanies] = useState<CRMCompany[]>(companies);
   const [expanded, setExpanded] = useState<ExpandedState>(true);
@@ -225,11 +220,11 @@ export function CompaniesTable({
   );
   const columnSizingVersion = useMemo(() => `${nameColumnSize}:${JSON.stringify(columnSizing)}`, [nameColumnSize, columnSizing]);
   const columnVisibilityVersion = useMemo(
-    () => JSON.stringify(columnVisibility),
-    [columnVisibility],
+    () => JSON.stringify([groupBy, columnVisibility]),
+    [groupBy, columnVisibility],
   );
   const parentRef = useRef<HTMLDivElement>(null);
-  const tableSurfaceRef = useTableSurface(parentRef);
+  const { tableSurfaceRef, scrollMargin } = useToolbarTable(parentRef);
 
   useEffect(() => { setLocalCompanies(companies); }, [companies]);
 
@@ -251,7 +246,10 @@ export function CompaniesTable({
         return current.map((c) => (c.id === companyId ? { ...c, ...patch } : c));
       });
 
-      const { display_id: _did, workspace_id: _wid, custom_properties: _cp, created_at: _ca, updated_at: _ua, id: _id, ...apiSafe } = patch as Record<string, unknown>;
+      const apiSafe: Record<string, unknown> = { ...patch };
+      for (const key of ['display_id', 'workspace_id', 'custom_properties', 'created_at', 'updated_at', 'id']) {
+        delete apiSafe[key];
+      }
       const { error } = await crmCompanyService.update(workspaceId, companyId, apiSafe);
       if (error) setLocalCompanies(snapshot);
       else onCompanyUpdated?.();
@@ -299,6 +297,7 @@ export function CompaniesTable({
             <>
               <button
                 type="button"
+                aria-label={name}
                 className={`flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 -ml-1 text-left ${TABLE_NAME_TEXT} transition-colors hover:bg-muted/80`}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -313,7 +312,7 @@ export function CompaniesTable({
                   className="size-5 shrink-0 rounded-[4px]"
                   fallbackClassName="text-[10px] rounded-[4px]"
                 />
-                <span className="min-w-0 truncate">{name}</span>
+                <span title={name} className="min-w-0 truncate">{name}</span>
               </button>
               <TableCellCopyAction value={name} label="Copy company name" />
             </>
@@ -428,10 +427,12 @@ export function CompaniesTable({
         cell: (info) => {
           const val = info.getValue();
           if (!val) return null;
+          const created = parseISO(val);
           return (
-            <span className="truncate text-table tabular-nums text-muted-foreground whitespace-nowrap">
-              {format(parseISO(val), 'MMM d, yyyy, h:mm a')}
-            </span>
+            <time dateTime={val} className="min-w-0 text-table leading-[17px] tabular-nums text-muted-foreground">
+              <span className="whitespace-nowrap">{format(created, 'MMM d, yyyy')}<span className="@max-[355px]:hidden">,</span></span>{' '}
+              <span className="whitespace-nowrap @max-[355px]:block">{format(created, 'h:mm a')}</span>
+            </time>
           );
         },
       }),
@@ -460,6 +461,7 @@ export function CompaniesTable({
     return colId ? [colId] : [];
   }, [groupBy]);
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- This table explicitly opts out of memoization above.
   const table = useReactTable({
     data: localCompanies,
     columns: tableColumns,
@@ -505,6 +507,9 @@ export function CompaniesTable({
   );
 
   const virtualizer = useVirtualizer({
+    scrollMargin,
+    useAnimationFrameWithResizeObserver: true,
+    getItemKey: useCallback((index: number) => rows[index].id, [rows]),
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize,
@@ -525,11 +530,9 @@ export function CompaniesTable({
     }
   }, [hasNextPage, isFetchingNextPage, onFetchNextPage, rows.length, virtualItems]);
 
-  const namePinnedOffset = selectable ? CHECKBOX_COL_SIZE : 0;
-
+  const visibleHeaders = table.getHeaderGroups()[0]?.headers;
   const summaryColumns = useMemo<TableSummaryColumnSpec<CRMCompany>[]>(() => {
-    const visibleHeaders = table.getHeaderGroups()[0]?.headers ?? [];
-    return visibleHeaders
+    return (visibleHeaders ?? [])
       .filter((h) => !h.column.getIsGrouped())
       .map((header) => {
         const colId = header.column.id;
@@ -561,17 +564,13 @@ export function CompaniesTable({
           runtimeSize,
           isResized,
           minFlexWidth: 200,
-          pinnedLeftOffset:
-            colId === 'select' ? 0 : colId === 'name' ? namePinnedOffset : undefined,
-          isPinnedLeftEdge: colId === 'name',
-          isPinnedRight: colId === 'actions',
           isSelect: colId === 'select',
           isActions: colId === 'actions',
           valueType,
           getValue,
         };
       });
-  }, [table, columnSizing, columnVisibilityVersion, namePinnedOffset, customPropertyKeys]);
+  }, [visibleHeaders, columnSizing, customPropertyKeys]);
 
   if (isLoading) {
     return (
@@ -621,8 +620,15 @@ export function CompaniesTable({
       {toolbarPortal}
       {bulkActions}
       {/* Table */}
-      <div ref={tableSurfaceRef} className={TABLE_CONTAINER}>
-        <div className="flex min-h-full min-w-fit flex-col">
+      <div
+        ref={tableSurfaceRef}
+        data-table-surface="companies"
+        role="region"
+        aria-label="Companies table"
+        tabIndex={0}
+        className={TABLE_CONTAINER}
+      >
+        <div className="shared-table-sheet flex min-h-full flex-col">
           {/* Header */}
           <div className={TABLE_HEADER}>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -634,27 +640,13 @@ export function CompaniesTable({
                   const isResized = !!columnSizing[header.column.id];
                   const canSort = header.column.getCanSort();
                   const colId = header.column.id;
-                  const pinnedClass =
-                    colId === 'select'
-                      ? TABLE_PINNED_HEADER_LEFT
-                      : colId === 'name'
-                        ? TABLE_PINNED_HEADER_LEFT_NAME
-                        : '';
-                  const pinnedSt =
-                    colId === 'select'
-                      ? pinnedStyle('left', 0)
-                      : colId === 'name'
-                        ? pinnedStyle('left', namePinnedOffset)
-                        : colId === 'actions'
-                          ? pinnedStyle('right', 0)
-                          : {};
                   if (colId === 'actions') {
                     return (
                       <TableAddFieldHeaderCell
                         key={header.id}
                         table={table}
                         lockedColumnIds={LOCKED_COMPANY_COLUMNS}
-                        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+                        style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                       />
                     );
                   }
@@ -662,8 +654,9 @@ export function CompaniesTable({
                     return (
                       <div
                         key={header.id}
-                        className={`${TABLE_HEADER_CELL_SELECT} ${pinnedClass}`}
-                        style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+                        data-column={header.column.id}
+                        className={TABLE_HEADER_CELL_SELECT}
+                        style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                       >
                         {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                       </div>
@@ -673,8 +666,9 @@ export function CompaniesTable({
                   return (
                     <div
                       key={header.id}
-                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''} ${pinnedClass}`}
-                      style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+                      data-column={header.column.id}
+                      className={`${TABLE_HEADER_CELL} ${canSort ? TABLE_HEADER_CELL_SORTABLE : ''}`}
+                      style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
                     >
                       <TableColumnHeader
                         header={header}
@@ -706,17 +700,17 @@ export function CompaniesTable({
               return (
                 <div
                   key={row.id}
+                  ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
-                  style={{ ...virtualRowStyle(virtualRow.start), contain: 'paint', willChange: 'transform' }}
+                  style={{ ...virtualRowStyle(virtualRow.start - scrollMargin), contain: 'paint', willChange: 'transform' }}
                 >
                   {isGrouped ? (
-                    <MemoGroupHeaderRow row={row} />
+                    <MemoGroupHeaderRow expanded={row.getIsExpanded()} row={row} />
                   ) : (
                     <MemoDataRow
                       key={`${row.id}:${columnVisibilityVersion}`}
                       row={row}
                       isSelected={row.getIsSelected()}
-                      namePinnedOffset={namePinnedOffset}
                       columnSizing={columnSizing}
                       columnSizingVersion={columnSizingVersion}
                       columnVisibilityVersion={columnVisibilityVersion}
@@ -749,18 +743,20 @@ export function CompaniesTable({
 
 // ── Group Header Row ──────────────────────────────────────────────
 
-const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: { row: Row<CRMCompany> }) {
+const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row, expanded }: { row: Row<CRMCompany>; expanded: boolean }) {
   const subRows = row.subRows;
   const count = subRows.length;
   const groupValue = row.groupingValue as string;
 
   return (
-    <div
-      className={TABLE_GROUP_ROW}
+    <button
+      type="button"
+      aria-expanded={expanded}
+      className={`${TABLE_GROUP_ROW} w-full text-left`}
       onClick={() => row.toggleExpanded()}
     >
       <span className={TABLE_GROUP_ROW_INNER}>
-        {row.getIsExpanded() ? (
+        {expanded ? (
           <ArrowDown01Icon className="h-3.5 w-3.5 text-muted-foreground" />
         ) : (
           <ArrowRight01Icon className="h-3.5 w-3.5 text-muted-foreground" />
@@ -770,7 +766,7 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: { row: Row<CRMC
           {count} {count === 1 ? 'company' : 'companies'}
         </span>
       </span>
-    </div>
+    </button>
   );
 });
 
@@ -779,7 +775,6 @@ const MemoGroupHeaderRow = memo(function GroupHeaderRow({ row }: { row: Row<CRMC
 interface CompanyDataRowProps {
   row: Row<CRMCompany>;
   isSelected: boolean;
-  namePinnedOffset: number;
   columnSizing: Record<string, number>;
   columnSizingVersion: string;
   columnVisibilityVersion: string;
@@ -790,7 +785,6 @@ function areCompanyDataRowPropsEqual(prev: CompanyDataRowProps, next: CompanyDat
     prev.row.id === next.row.id &&
     prev.row.original === next.row.original &&
     prev.isSelected === next.isSelected &&
-    prev.namePinnedOffset === next.namePinnedOffset &&
     prev.columnSizingVersion === next.columnSizingVersion &&
     prev.columnVisibilityVersion === next.columnVisibilityVersion
   );
@@ -799,7 +793,6 @@ function areCompanyDataRowPropsEqual(prev: CompanyDataRowProps, next: CompanyDat
 const MemoDataRow = memo(function DataRow({
   row,
   isSelected,
-  namePinnedOffset,
   columnSizing,
   columnSizingVersion,
   columnVisibilityVersion,
@@ -816,28 +809,13 @@ const MemoDataRow = memo(function DataRow({
         if (cell.column.getIsGrouped()) return null;
         const { defSize, runtimeSize, isResized } = resolveColumnRuntimeSize(cell.column, columnSizing);
         const colId = cell.column.id;
-        const pinnedClass =
-          colId === 'select'
-            ? TABLE_PINNED_LEFT
-            : colId === 'name'
-              ? TABLE_PINNED_LEFT_NAME
-              : colId === 'actions'
-                ? TABLE_PINNED_RIGHT
-                : '';
-        const pinnedSt =
-          colId === 'select'
-            ? pinnedStyle('left', 0)
-            : colId === 'name'
-              ? pinnedStyle('left', namePinnedOffset)
-              : colId === 'actions'
-                ? pinnedStyle('right', 0)
-                : {};
         const isEditableCol = colId === 'ownerName';
         return (
           <div
             key={cell.id}
-            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''} ${pinnedClass}`}
-            style={{ ...dynamicCellStyle(defSize, runtimeSize, isResized, 200), ...pinnedSt }}
+            data-column={cell.column.id}
+            className={`${colId === 'select' ? TABLE_CELL_SELECT : TABLE_CELL} ${colId === 'actions' ? 'justify-center px-0' : ''} ${isEditableCol ? 'px-0' : ''}`}
+            style={dynamicCellStyle(defSize, runtimeSize, isResized, 200)}
           >
             {colId === 'select' ? (
               // The checkbox reads isSelected so a memoized row redraws it.

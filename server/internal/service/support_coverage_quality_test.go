@@ -37,6 +37,12 @@ func TestCoveragePlacementThreads(t *testing.T) {
 		{"different topic", "Placement", pitch, "Can I change my login?", false},
 		{"feature", "Pricing", "Does your platform support guest posts? What are your rates?", "", false},
 		{"keyword", "Guest posts", "Do you have a tutorial on guest posts on your site?", "", false},
+		{"named publication", "Outreach", "Please share your rates for a guest post on magazine.example.", "Any updates?", true},
+		{"named backlink", "Partnership", "I'd like a dofollow backlink on https://www.magazine.example.", "", true},
+		{"ongoing", "Sale", "As agreed, please confirm your rates for a guest post on magazine.example.", "", false},
+		{"paid service", "Order", "My dashboard shows your rates for a guest post on magazine.example. Can I change the date?", "", false},
+		{"ambiguous domain", "Pricing", "What are your rates for guest posts? Contact me at agency.example.", "", false},
+		{"handoff to deal", "Outreach", pitch, "We agreed to your rates. Here is the draft.", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := CoverageConversationAnalysisInput{Channel: "email", Subject: tc.subject, Messages: []CoverageConversationMessage{
@@ -170,6 +176,10 @@ func TestCoverageShippedRepairNeedsCorroboration(t *testing.T) {
 		extra, followup, exclude            bool
 	}{
 		{"shipped", shipped, "Handle EXP_904", "bug", "Repair EXP_904", false, false, true},
+		{"confirmed then offered follow-up", "This issue has been fixed. Please let us know if the issue persists.", "Handle EXP_904", "bug", "Repair EXP_904", false, false, true},
+		{"deployment contingent", "If we've deployed a fix please retry", "Handle EXP_904", "bug", "Repair EXP_904", false, false, false},
+		{"multiple task errors", shipped, "Handle EXP_904 and EXP_906", "bug", "Repair EXP_904", false, false, false},
+		{"new detection", shipped, "Handle EXP_904", "bug", "Detect EXP_904 automatically", false, false, false},
 		{"task alone", "We'll investigate", "Handle EXP_904", "bug", "Repair EXP_904", false, false, false},
 		{"no matching task", shipped, "Handle EXP_901", "bug", "Repair EXP_904", false, false, false},
 		{"new failure", shipped, "Handle EXP_904", "bug", "Repair EXP_905", false, false, false},
@@ -200,5 +210,41 @@ func TestCoverageShippedRepairNeedsCorroboration(t *testing.T) {
 				t.Fatalf("unexpected result %+v", result)
 			}
 		})
+	}
+}
+
+func TestCoverageIncidentBoundaries(t *testing.T) {
+	for _, report := range []string{"Error 500", "Ticket-41476 failed", "I have version 12345678", "Unsupported version 123", "version 12345678 and version 12345679 failed", "Cannot open order-32479", "Error 000000", "My account failed with HTTP 401"} {
+		if got := crossThreadIncidentCode(report); got != "" {
+			t.Errorf("weak identifier %q => %q", report, got)
+		}
+	}
+	if got := crossThreadIncidentCode("Publishing failed with unsupported version: 12345678"); got != "version12345678" {
+		t.Errorf("missed version %q", got)
+	}
+	at := time.Now().UTC()
+	incident := coverageIncidentFrom([]CoverageConversationMessage{
+		{SenderType: "customer", Content: "Export failed with EXP_904", CreatedAt: at},
+		{SenderType: "user", Content: "We deployed a fix for EXP_904.", CreatedAt: at.Add(time.Minute)},
+		{SenderType: "customer", Content: "Thanks, that worked!", CreatedAt: at.Add(2 * time.Minute)},
+		{SenderType: "user", Content: "You're welcome.", CreatedAt: at.Add(3 * time.Minute)},
+	})
+	incident.matchTasks([]string{"Fix export error EXP_904"})
+	for _, tc := range []struct {
+		change string
+		keep   bool
+	}{
+		{"Document the temporary workaround for EXP_904.", false},
+		{"Explain when to retry after deployment for EXP_904.", false},
+		{"Document the temporary workaround for EXP_905.", true},
+		{"Explain when to escalate EXP_904 and how to retry after deployment.", true},
+		{"Document the temporary workaround for EXP_904 and how to recover files.", true},
+		{"Document how to diagnose EXP_904.", true},
+	} {
+		out := CoverageConversationAnalysisResult{HasGap: true, GapCategory: "knowledge", RecommendedFixes: []CoverageRecommendedFix{{Type: "create_article", SuggestedChange: tc.change}}}
+		incident.excludeShippedRepair(&out)
+		if out.HasGap != tc.keep {
+			t.Errorf("incorrect disposition for %q", tc.change)
+		}
 	}
 }

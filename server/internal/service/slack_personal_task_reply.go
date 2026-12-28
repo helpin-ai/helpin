@@ -10,18 +10,22 @@ import (
 )
 
 type slackThreadReply struct {
-	jobID, channel, root, key, href, text string
-	blocks                                []any
+	jobID, channel, root, commentKey, href, text string
+	blocks                                       []any
 }
 
 func (r slackThreadReply) message(author feedSpeaker, apiBase string) map[string]any {
 	footer := slackTaskFooter(author, apiBase, r.href)
 	text := truncate(r.text, 3600)
-	if author.name == "" {
+	switch {
+	case r.commentKey == "":
+		// Task changes already name the task in their headline.
+		text += " — " + author.name + " · via Helpin"
+	case author.name == "":
 		footer["block_id"] = slack.TaskReplyEvent + "_" + r.jobID
-		text += " — " + r.key + " · via Helpin"
-	} else {
-		text = author.name + " · " + r.key + " — " + text + " — via Helpin"
+		text += " — " + r.commentKey + " · via Helpin"
+	default:
+		text = author.name + " · " + r.commentKey + " — " + text + " — via Helpin"
 	}
 	return map[string]any{
 		"channel": r.channel, "thread_ts": r.root, "client_msg_id": r.jobID,

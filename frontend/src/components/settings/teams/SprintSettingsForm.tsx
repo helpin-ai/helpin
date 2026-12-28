@@ -5,7 +5,7 @@ import { DialogFooter } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Switch } from '@/components/ui/switch';
+import { SettingsSwitch } from '../SettingsFields';
 import type { PMAutomation } from '@/lib/pmTypes';
 
 const DURATION_OPTIONS = [
@@ -74,47 +74,32 @@ export function SprintSettingsForm({
   }, [teamId, sprintsEnabled, autoCreateConfig, moveUnfinishedConfig]);
 
   return (
-    <div className="space-y-5 py-2">
+    <div className="space-y-3 py-2">
       <p className="text-sm text-muted-foreground">
         Sprints help create rhythm and focus for your team over short, time-boxed windows.
         Automations handle creating upcoming sprints, rolling over unfinished work, and tracking progress across cycles.
       </p>
 
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium">Enable sprints</p>
-          <p className="text-xs text-muted-foreground">Show sprints in sidebar and allow sprint planning</p>
-        </div>
-        <Switch checked={enabled} onCheckedChange={setEnabled} />
-      </div>
+      <SettingsSwitch label="Enable sprints" description="Show sprints in sidebar and allow sprint planning" className="py-2"
+        checked={enabled} onCheckedChange={setEnabled} />
 
       {enabled && (
         <>
-          <div className="space-y-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Automation</p>
+          <div className="space-y-1 border-t border-quiet-divider-strong pt-4">
+            <h3 className="text-sm font-semibold text-quiet-text-primary">Automation</h3>
 
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Roll over unfinished work</p>
-                <p className="text-xs text-muted-foreground">When a sprint ends, move incomplete tasks to the next sprint</p>
-              </div>
-              <Switch checked={moveUnfinished} onCheckedChange={setMoveUnfinished} />
-            </div>
+            <SettingsSwitch label="Roll over unfinished work" description="When a sprint ends, move incomplete tasks to the next sprint" className="py-2"
+              checked={moveUnfinished} onCheckedChange={setMoveUnfinished} />
 
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Auto-create sprints</p>
-                <p className="text-xs text-muted-foreground">Automatically create new sprints to maintain a pipeline of upcoming cycles</p>
-              </div>
-              <Switch checked={autoCreate} onCheckedChange={setAutoCreate} />
-            </div>
+            <SettingsSwitch label="Auto-create sprints" description="Automatically create new sprints to maintain a pipeline of upcoming cycles" className="py-2"
+              checked={autoCreate} onCheckedChange={setAutoCreate} />
 
             {autoCreate && (
               <div className="ml-1 space-y-3 border-l-2 border-border/60 pl-4">
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm">Each sprint lasts</Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="sprint-duration" className="text-sm">Each sprint lasts</Label>
                   <Select value={durationWeeks} onValueChange={setDurationWeeks}>
-                    <SelectTrigger className="w-[140px]">
+                    <SelectTrigger id="sprint-duration" variant="underline">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -125,10 +110,10 @@ export function SprintSettingsForm({
                   </Select>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm">Sprints start on</Label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="sprint-start" className="text-sm">Sprints start on</Label>
                   <Select value={startDay} onValueChange={setStartDay}>
-                    <SelectTrigger className="w-[140px]">
+                    <SelectTrigger id="sprint-start" variant="underline">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -139,8 +124,8 @@ export function SprintSettingsForm({
                   </Select>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <Label className="flex items-center gap-1.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="sprints-ahead" className="flex items-center gap-1.5 text-sm">
                     Upcoming sprints to create
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -152,7 +137,7 @@ export function SprintSettingsForm({
                     </Tooltip>
                   </Label>
                   <Select value={upcomingCount} onValueChange={setUpcomingCount}>
-                    <SelectTrigger className="w-[140px]">
+                    <SelectTrigger id="sprints-ahead" variant="underline">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

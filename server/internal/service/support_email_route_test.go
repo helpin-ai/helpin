@@ -142,14 +142,17 @@ func TestSupportInboxServiceSendEmailRouteTestStoresPendingTestAndSendsToSource(
 	if err != nil {
 		t.Fatalf("create shared route: %v", err)
 	}
-	updated, err := svc.SendEmailRouteTest(ctx, workspaceID, route.ID, "Help <support@example.com>")
+	if _, err := svc.SendEmailRouteTest(ctx, workspaceID, route.ID, "Help <support@example.com>"); err == nil || captured.To != "" {
+		t.Fatal("sent a forwarding test to a sample address")
+	}
+	updated, err := svc.SendEmailRouteTest(ctx, workspaceID, route.ID, "Help <support@recipient.test>")
 	if err != nil {
 		t.Fatalf("send forwarding test: %v", err)
 	}
-	if captured.To != "support@example.com" {
-		t.Fatalf("test recipient = %q, want support@example.com", captured.To)
+	if captured.To != "support@recipient.test" {
+		t.Fatalf("test recipient = %q, want support@recipient.test", captured.To)
 	}
-	if updated.SourceAddress == nil || *updated.SourceAddress != "support@example.com" {
+	if updated.SourceAddress == nil || *updated.SourceAddress != "support@recipient.test" {
 		t.Fatalf("source address = %#v", updated.SourceAddress)
 	}
 	if updated.VerificationSentAt == nil || updated.ForwardingVerificationToken == "" {

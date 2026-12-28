@@ -315,12 +315,13 @@ func bindSlackTask(ctx context.Context, tx *gorm.DB, thread model.SlackThread, i
 	if thread.ChannelLabel == "" || (route.Purpose != "" && route.Purpose != "pm") {
 		return nil
 	}
-	// Creating a task records the source. Only an explicit sync choice shares it.
+	// Announce the key only. Sharing task details requires explicit two-way sync.
 	return saveThreadMode(tx, thread, id, actor, thread.ChannelLabel, model.SlackLinked, SlackDiscussion{}, nil)
 }
 
 // BindSlackTask links the discussion inside the task creation transaction.
 func (r *PMTaskRepository) BindSlackTask(ctx context.Context, thread model.SlackThread, id, actor string) error {
+	thread.TaskCreated = true
 	return bindSlackTask(ctx, r.db, thread, id, actor)
 }
 

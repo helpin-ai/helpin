@@ -57,7 +57,7 @@ func (s *SupportChatService) sweepAcknowledgedSupportTurns(ctx context.Context, 
 			return err
 		}
 		*settings = effectiveSupportAISettings(*settings, conv)
-		source, err := s.messageRepo.GetByID(ctx, row.SourceMessageID)
+		source, err := s.supportAIService.supportReplySource(ctx, conv, row.SourceMessageID)
 		if err != nil {
 			return err
 		}

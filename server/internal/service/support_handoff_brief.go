@@ -18,16 +18,18 @@ type SupportHandoffBrief struct {
 	InvestigationKind     string `json:"investigation_kind,omitempty"`
 	InvestigationQuestion string `json:"investigation_question,omitempty"`
 	// InvestigationFocus says in plain words what the code check looks at.
-	InvestigationFocus     string   `json:"-"`
-	ExpectedMessageID      string   `json:"-"`
-	ExpectedControlVersion *int64   `json:"-"`
-	ExpectedNoRun          bool     `json:"-"`
-	ExpectedRunID          string   `json:"-"`
-	InvestigationRequested bool     `json:"-"`
-	CustomerUpdate         string   `json:"-"`
-	Issue                  string   `json:"issue_summary"`
-	AttemptedSteps         []string `json:"attempted_steps"`
-	UnresolvedQuestions    []string `json:"unresolved_questions"`
+	InvestigationFocus     string `json:"-"`
+	ExpectedMessageID      string `json:"-"`
+	ExpectedControlVersion *int64 `json:"-"`
+	ExpectedNoRun          bool   `json:"-"`
+	ExpectedRunID          string `json:"-"`
+	InvestigationRequested bool   `json:"-"`
+	CustomerUpdate         string `json:"-"`
+	// Keep widget verification outcomes in the chat even if the visitor disconnects.
+	ChatOnly            bool     `json:"-"`
+	Issue               string   `json:"issue_summary"`
+	AttemptedSteps      []string `json:"attempted_steps"`
+	UnresolvedQuestions []string `json:"unresolved_questions"`
 	// Checked holds findings already tied to the sources the run used.
 	Checked []SupportHandoffCheck `json:"-"`
 	// CheckedKnown is true when the run's tool calls were read, so an empty

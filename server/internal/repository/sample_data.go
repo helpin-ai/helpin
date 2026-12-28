@@ -39,6 +39,26 @@ func (r *SampleDataRepository) WithTx(tx *gorm.DB) *SampleDataRepository {
 	return &SampleDataRepository{db: tx}
 }
 
+// Follow tracked samples up to their merged roots. UNION stops at a cycle.
+const sampleSupportTree = `
+		WITH RECURSIVE samples(id) AS (
+			SELECT entity_id FROM sample_data_items WHERE workspace_id = ? AND entity_type = ?
+			UNION
+			SELECT c.merged_into_id FROM support_conversations c JOIN samples s ON s.id = c.id
+			WHERE c.workspace_id = ? AND c.merged_into_id IS NOT NULL
+		) `
+
+// IsSampleSupportConversation includes a real thread with a sample conversation merged into it.
+func (r *SampleDataRepository) IsSampleSupportConversation(ctx context.Context, workspaceID, id string) (bool, error) {
+	var sample bool
+	err := r.db.WithContext(ctx).Raw(sampleSupportTree+"SELECT EXISTS (SELECT 1 FROM samples WHERE id = ?)",
+		workspaceID, model.SampleEntitySupportConversation, workspaceID, id).Scan(&sample).Error
+	if err != nil {
+		return false, fmt.Errorf("check sample conversation: %w", err)
+	}
+	return sample, nil
+}
+
 // LockWorkspace serializes sample data loads and removals for one workspace
 // until the surrounding transaction ends. It is a no-op outside PostgreSQL.
 func (r *SampleDataRepository) LockWorkspace(ctx context.Context, workspaceID string) error {

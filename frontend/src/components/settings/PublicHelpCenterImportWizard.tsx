@@ -1,3 +1,4 @@
+import { SettingsChevron, SettingsDetail } from './SettingsSection';
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -312,8 +313,9 @@ function CollectionCounts({ collections }: { collections: PublicHelpCenterPrevie
         ))}
       </ul>
       {collections.length > limit ? (
-        <button type="button" className="mt-2 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
+        <button type="button" className="mt-2 inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-quiet-text-secondary aria-expanded:bg-quiet-row-selected hover:text-foreground" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
           {expanded ? 'Show fewer' : `Show all ${collections.length} top-level collections`}
+          <SettingsChevron open={expanded} />
         </button>
       ) : null}
     </div>
@@ -535,12 +537,11 @@ interface AttentionListProps {
 
 function AttentionList({ title, hint, shown, total, open, children }: AttentionListProps) {
   return (
-    <details className="text-sm text-muted-foreground" open={open}>
-      <summary className="cursor-pointer text-foreground">{title}</summary>
+    <SettingsDetail title={title} open={open} className="text-sm">
       {hint ? <p className="mt-1 text-xs">{hint}</p> : null}
       <ul className="mt-1.5 max-h-64 space-y-1 overflow-y-auto pr-1 text-xs">{children}</ul>
       {total > shown ? <p className="mt-1.5 text-xs">Showing the first {shown.toLocaleString()} of {total.toLocaleString()}.</p> : null}
-    </details>
+    </SettingsDetail>
   )
 }
 

@@ -102,7 +102,7 @@ func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceI
 	}
 	// Pauses and recipient blocks apply to test emails too. Check before using
 	// up a daily slot, and again right before the send.
-	if err := s.checkDirectSupportEmail(ctx, workspaceID, user.Email, nil); err != nil {
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conv.ID, user.Email, nil); err != nil {
 		return nil, err
 	}
 	remaining, err := fallback.takeReplyTestEmailSlot(ctx, userID)
@@ -115,7 +115,7 @@ func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkDirectSupportEmail(ctx, workspaceID, user.Email, &requestedAt); err != nil {
+	if err := s.checkDirectSupportEmail(ctx, workspaceID, conv.ID, user.Email, &requestedAt); err != nil {
 		return nil, err
 	}
 	if err := fallback.sendReplyTestEmail(ctx, conv, draft, attachments, user.Email); err != nil {

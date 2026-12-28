@@ -1,5 +1,6 @@
 import type { ConversationStatus, SupportConversation, SupportConversationActions } from '@/lib/pmTypes';
 import { supportService } from '@/lib/services/supportService';
+import { SupportConversationLoadError } from './supportConversationError';
 
 export type ConversationBulkAction =
   | { type: 'status'; status: ConversationStatus }
@@ -38,7 +39,7 @@ export function bulkActionRemovesFromList(action: ConversationBulkAction): boole
 
 export interface ConversationBulkResult {
   succeeded: string[];
-  failed: Array<{ id: string; error: string }>;
+  failed: Array<{ id: string; error: string; retryAt?: number }>;
 }
 
 // Build an explicit selection before enabling actions. New arrivals after this
@@ -55,7 +56,7 @@ export async function loadConversationSelection(
     signal.throwIfAborted();
     const response = await supportService.listConversations(workspaceId, { ...filters, page, per_page: 100 });
     signal.throwIfAborted();
-    if (response.error) throw new Error(response.error);
+    if (response.error) throw new SupportConversationLoadError(response.error, response.status, response.retryAt);
     if (!response.data || !Array.isArray(response.data.data)) throw new Error('Could not load conversations. Please try again.');
     if (page === 1) pageCount = response.data.total_pages;
     for (const conversation of response.data.data) selected.set(conversation.id, conversation);
@@ -87,7 +88,8 @@ async function runServerBatches(
     }
     if (response.error || !response.data) {
       const error = response.error ?? 'Unable to update conversations';
-      result.failed.push(...batch.map((id) => ({ id, error })));
+      const { retryAt } = response;
+      result.failed.push(...batch.map((id) => ({ id, error, ...(retryAt && { retryAt }) })));
     } else {
       const outcomes = new Map(response.data.results.map((outcome) => [outcome.conversation_id, outcome]));
       for (const id of batch) {

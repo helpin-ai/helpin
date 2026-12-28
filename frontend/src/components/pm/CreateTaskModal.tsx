@@ -1,3 +1,4 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { mergePreparedTaskDraft, type PreparedTaskDraft, type DraftEdits } from './preparedTaskDraft';
 import type { ReactNode } from 'react';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
@@ -1392,7 +1393,7 @@ export function CreateTaskModal({
                   </div>
                   <div className="space-y-1 px-6 py-3">
                     {form.checklist_items.map((item, idx) => (
-                      <div key={idx} className="group flex items-center gap-2">
+                      <div key={idx} data-removable-row="" className="flex items-center gap-2">
                         <DragDropVerticalIcon className="h-3 w-3 text-muted-foreground/40 shrink-0" />
                         <input
                           type="text"
@@ -1421,16 +1422,14 @@ export function CreateTaskModal({
                           placeholder="Item text"
                           className="flex-1 bg-transparent text-sm py-1 outline-none placeholder:text-muted-foreground/50"
                         />
-                        <button
-                          type="button"
-                          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer"
-                          onClick={() => {
+                        <RowRemoveAction
+                          label={`Remove checklist item ${idx + 1}`}
+                          question={item.text.trim() ? `Remove checklist item ${idx + 1}?` : null}
+                          onRemove={() => {
                             const next = form.checklist_items.filter((_, i) => i !== idx);
                             setForm((prev) => ({ ...prev, checklist_items: next }));
                           }}
-                        >
-                          <Delete01Icon className="h-3 w-3" />
-                        </button>
+                        />
                       </div>
                     ))}
                     <button
@@ -1464,7 +1463,7 @@ export function CreateTaskModal({
                   </div>
                   <div className="space-y-1 px-6 py-3">
                     {form.external_links.map((link, idx) => (
-                      <div key={idx} className="group flex items-center gap-2">
+                      <div key={idx} data-removable-row="" className="flex items-center gap-2">
                         <ExternalLinkIcon className="h-3 w-3 text-muted-foreground/40 shrink-0" />
                         <input
                           type="url"
@@ -1478,16 +1477,14 @@ export function CreateTaskModal({
                           placeholder="https://..."
                           className="flex-1 bg-transparent text-sm py-1 outline-none placeholder:text-muted-foreground/50"
                         />
-                        <button
-                          type="button"
-                          className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity cursor-pointer"
-                          onClick={() => {
+                        <RowRemoveAction
+                          label={`Remove link ${idx + 1}`}
+                          question={link.url.trim() ? `Remove link ${idx + 1}?` : null}
+                          onRemove={() => {
                             const next = form.external_links.filter((_, i) => i !== idx);
                             setForm((prev) => ({ ...prev, external_links: next }));
                           }}
-                        >
-                          <Delete01Icon className="h-3 w-3" />
-                        </button>
+                        />
                       </div>
                     ))}
                     <button

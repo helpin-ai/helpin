@@ -26,7 +26,7 @@ const stages = [
     color: '#45a557',
   },
 ].map((s) => ({ ...s, pipeline_id: 'sales' }));
-async function install(page: Page, holdFirst = false) {
+async function install(page: Page, holdFirst = false, secondPipeline = false) {
   const deals = [
     { id: 'a', name: 'Alpha', stage_id: 'lead', amount: 100 },
     { id: 'b', name: 'Beta', stage_id: 'lead', amount: 1200 },
@@ -59,7 +59,10 @@ async function install(page: Page, holdFirst = false) {
       });
     if (path.endsWith('/pipelines'))
       return route.fulfill({
-        json: [{ id: 'sales', name: 'Sales', is_default: true, stages }],
+        json: [
+          { id: 'sales', name: 'Sales', is_default: true, stages },
+          ...(secondPipeline ? [{ id: 'renewals', name: 'Renewals', stages: [] }] : []),
+        ],
       });
     if (path.includes('/deals/') && req.method() === 'PUT') {
       const id = path.split('/').at(-1),
@@ -177,7 +180,8 @@ test('deal filters use contact query controls and removable chips', async ({
 }) => {
   await install(page);
   await page.getByRole('button', { name: /Filters/ }).click();
-  const dialog = page.getByRole('dialog').last();
+  await page.getByRole('button', { name: 'Advanced filters', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Advanced filters' });
   await dialog.getByRole('combobox', { name: 'Filter 1 field' }).click();
   await page.getByRole('option', { name: 'Amount', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Filter 1 operator' }).click();
@@ -192,6 +196,89 @@ test('deal filters use contact query controls and removable chips', async ({
   await expect(page.locator('[data-deal-id="a"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove Amount filter' }).click();
   await expect(page.locator('[data-deal-id="a"]')).toBeVisible();
+});
+
+test('deal filters share stage colors, stage edits and pipeline scope', async ({ page }) => {
+  await install(page, false, true);
+  const control = (name: string) => page.getByRole('button', { name, exact: true });
+  const option = (name: string) => page.getByRole('option', { name, exact: true });
+  const stage = control('Edit Stage value');
+  const blue = 'rgb(78, 143, 234)';
+  await control('Filters').click();
+  await option('Stage').click();
+  await expect(option('In Discussion').locator('.rounded-full')).toHaveCSS('background-color', blue);
+  await option('In Discussion').click();
+  await control('Done').click();
+  await expect(stage.locator('.rounded-full')).toHaveCSS('background-color', blue);
+
+  await control('Filters').click();
+  await control('Advanced filters').click();
+  await expect(control('Stage value').locator('.rounded-full')).toHaveCSS('background-color', blue);
+  await control('Stage value').click();
+  await expect(option('In Discussion, selected').locator('.rounded-full')).toHaveCSS('background-color', blue);
+  await option('Lead').click();
+  await expect(option('Lead, selected')).toBeChecked();
+  await control('Done').click();
+  await control('Cancel').click();
+  await expect(stage).toHaveText('In Discussion');
+
+  await control('Filters').click();
+  await option('Outcome').click();
+  await option('Open').click();
+  await control('Done').click();
+  await control('Pipeline: Sales').click();
+  await option('Renewals').click();
+  await expect(stage).toHaveCount(0);
+  await expect(control('Edit Outcome value')).toHaveText('Open');
+  await control('Clear all').click();
+  await expect(page.getByRole('region', { name: 'Applied filters' })).toHaveCount(0);
+});
+
+test('deal filters validate ranges and discard unfinished edits at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await install(page, false, true);
+  const control = (name: string) => page.getByRole('button', { name, exact: true });
+  const option = (name: string) => page.getByRole('option', { name, exact: true });
+  const search = page.getByPlaceholder('Search deals');
+  expect((await search.boundingBox())!.width).toBeGreaterThan(150);
+  await control('Filters').click();
+  await option('Deal name').click();
+  const name = page.getByRole('textbox', { name: 'Deal name value' });
+  await name.fill('   ');
+  await expect(control('Apply')).toBeDisabled();
+  await name.press('Escape');
+  await expect(control('Filters')).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Applied filters' })).toHaveCount(0);
+
+  await control('Filters').click();
+  await option('Amount').click();
+  const amount = page.getByRole('spinbutton', { name: 'Amount value' });
+  await expect(amount).toBeFocused();
+  await amount.fill('0');
+  await amount.press('Enter');
+  await expect(control('Edit Amount value')).toHaveText('0');
+  await control('Change Amount comparison').click();
+  await option('is between').click();
+  const max = page.getByRole('spinbutton', { name: 'Amount maximum' });
+  await max.fill('-1');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(control('Apply')).toBeDisabled();
+  await max.fill('10');
+  await control('Apply').click();
+  await expect(control('Edit Amount value')).toHaveText('0 – 10');
+
+  await control('Change field Amount').click();
+  await option('Expected close date').click();
+  await page.getByLabel('Expected close date value', { exact: true }).fill('2026-03-20');
+  await page.keyboard.press('Escape');
+  await expect(control('Edit Amount value')).toHaveText('0 – 10');
+  await control('Filters').click();
+  await control('Advanced filters').click();
+  const dialog = page.getByRole('dialog', { name: 'Advanced filters' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await control('Cancel').click();
+  await expect(control('Filters')).toBeFocused();
 });
 
 test('failed owner edit reports the error and releases the deal for retry', async ({
@@ -212,18 +299,21 @@ test('failed owner edit reports the error and releases the deal for retry', asyn
 for (const dropKey of ['Space', 'Enter']) test(`keyboard stage moves and cancelled drags preserve deal state (${dropKey})`, async ({page}) => {
   const state = await install(page);
   const card = page.locator('section [data-deal-id="a"]');
-  await card.focus();
-  await page.keyboard.press('Space');
-  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  async function pickUpDeal() {
+    await card.focus();
+    await page.keyboard.press('Space');
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
+    // Wait for the initial collision announcement before moving to the next stage.
+    await expect(page.getByRole('status')).toContainText('over droppable area a.');
+  }
+  await pickUpDeal();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status')).toContainText('over droppable area discussion');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-stage-id="lead"] [data-deal-id="a"]')).toBeVisible();
   expect(state.writes).toHaveLength(0);
   await expect(page.locator('[data-deal-id="a"][inert]')).toHaveCount(0);
-  await card.focus();
-  await page.keyboard.press('Space');
-  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await pickUpDeal();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('status')).toContainText('over droppable area discussion');
   await page.keyboard.press(dropKey);

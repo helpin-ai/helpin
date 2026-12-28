@@ -1,5 +1,6 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight01Icon, LinkSquare01Icon, Link01Icon, PlusSignIcon, Delete01Icon, Cancel01Icon } from '@/lib/icons';
+import { ArrowUpRight01Icon, LinkSquare01Icon, Link01Icon, PlusSignIcon, Cancel01Icon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { RowActionArea, RowActionMenu } from '@/components/ui/row-actions';
 import { CopyLinkMenuItem, RemoveLinkMenuItem } from '@/components/ui/sidebar-linked-item';
@@ -123,6 +124,7 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
           {links.map((link) => (
             <RowActionArea
               key={link.id}
+              data-removable-row=""
               data-testid="external-link-row"
               className={taskSidebar ? 'group rounded-md transition-colors hover:bg-quiet-hover has-[:focus-visible]:bg-quiet-hover' : 'group transition-colors hover:bg-muted/30'}
               contentClassName={flat ? 'gap-2 px-1 py-1.5' : 'gap-2 px-3 py-2'}
@@ -161,16 +163,11 @@ export function ExternalLinks({ workspaceId, entityType, entityId, onContentChan
                 </ExternalLinkTooltip>
               </div>
               {!taskSidebar && (
-                <QuickTooltip label="Remove link">
-                  <button
-                    type="button"
-                    aria-label={`Remove ${link.title || getHostname(link.url)}`}
-                    className="h-6 w-6 shrink-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,color,background-color] hover:bg-muted hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 cursor-pointer"
-                    onClick={() => handleDelete(link.id)}
-                  >
-                    <Delete01Icon className="h-3.5 w-3.5" />
-                  </button>
-                </QuickTooltip>
+                <RowRemoveAction
+                  label={`Remove ${link.title || getHostname(link.url)}`}
+                  question="Remove this link?"
+                  onRemove={() => void handleDelete(link.id)}
+                />
               )}
             </RowActionArea>
           ))}

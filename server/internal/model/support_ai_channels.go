@@ -46,7 +46,7 @@ func SupportAIReplyAllowed(settings SupportInboxSettings, conversation *SupportC
 		if conversation != nil && conversation.AIResumedAt != nil && !message.CreatedAt.After(*conversation.AIResumedAt) {
 			return false
 		}
-		if message.SenderType != "customer" || message.IsInternal || IsSupportEmailNotice(message) {
+		if message.StopsAutomation() || message.SenderType != "customer" || message.IsInternal || IsSupportEmailNotice(message) {
 			return false
 		}
 

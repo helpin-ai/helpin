@@ -1,28 +1,12 @@
 import { SupportEmailForwardingTab, SupportEmailSendersTab, ConversationRoutingTab } from '@/components/settings';
-import { EmailDeliveryTab } from '@/components/settings/EmailDeliveryTab';
+import { QuietTextAction } from '@/components/design-system/quiet';
+import { ArrowRight01Icon } from '@/lib/icons';
 import { InboxAliasesTab } from '@/components/settings/InboxAliasesTab';
 import { ConversationMergeSetting } from '@/components/settings/ConversationMergeSetting';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SettingsPageFrame } from './SettingsPageFrame';
 
-export const INBOXES_ROUTING_TABS = [
-  { value: 'inboxes', label: 'Inboxes' },
-  { value: 'routing', label: 'Routing & Assignment' },
-  { value: 'merging', label: 'Merging' },
-  { value: 'email', label: 'Email Forwarding' },
-  { value: 'senders', label: 'Sender Addresses' },
-  { value: 'aliases', label: 'Inbox aliases' },
-  { value: 'delivery', label: 'Email delivery' },
-] as const;
-
-export type InboxesRoutingTab = (typeof INBOXES_ROUTING_TABS)[number]['value'];
-
-export function normalizeInboxesRoutingTab(value: unknown): InboxesRoutingTab {
-  if (value === 'routing-assignment') return 'routing';
-  return INBOXES_ROUTING_TABS.some((tab) => tab.value === value)
-    ? value as InboxesRoutingTab
-    : 'inboxes';
-}
+import { INBOXES_ROUTING_TABS, type InboxesRoutingTab } from './inboxesRoutingTabs';
 
 export function InboxesRoutingSettingsPage({
   tab,
@@ -40,11 +24,19 @@ export function InboxesRoutingSettingsPage({
   onTabChange: (tab: string) => void;
 }) {
   return (
-    <SettingsPageFrame section="inboxes-routing">
-      {({ workspaceId, currentWorkspaceName, currentWorkspaceSlug, currentWorkspaceWebsiteUrl, permissions }) => (
+    <SettingsPageFrame section="inboxes-routing" headerAction={({ currentWorkspaceSlug, permissions }) =>
+      permissions.has('support.admin') && (
+        <QuietTextAction asChild>
+          <a href={`/w/${encodeURIComponent(currentWorkspaceSlug)}/settings/email-delivery?type=support`}>
+            Email delivery <ArrowRight01Icon className="size-3.5" aria-hidden />
+          </a>
+        </QuietTextAction>
+      )
+    }>
+      {({ workspaceId, currentWorkspaceName, currentWorkspaceWebsiteUrl, permissions }) => (
         <Tabs value={tab} onValueChange={onTabChange}>
           <div className="min-w-0 overflow-x-auto"><TabsList variant="line">
-            {INBOXES_ROUTING_TABS.filter(tab => tab.value !== 'delivery' || permissions.has('support.admin')).map(({ value, label }) => (
+            {INBOXES_ROUTING_TABS.map(({ value, label }) => (
               <TabsTrigger key={value} value={value}>
                 {label}
               </TabsTrigger>
@@ -67,11 +59,6 @@ export function InboxesRoutingSettingsPage({
           </TabsContent>
           <TabsContent value="aliases" className="mt-4">
             <InboxAliasesTab key={JSON.stringify([workspaceId, aliasInbox, aliasEmail, addAlias])} workspaceId={workspaceId} initialInbox={aliasInbox} initialEmail={aliasEmail} add={addAlias} />
-          </TabsContent>
-          <TabsContent value="delivery" className="mt-4">
-            {permissions.has('support.admin') ? (
-              <EmailDeliveryTab key={workspaceId} workspaceId={workspaceId} slug={currentWorkspaceSlug} />
-            ) : <p className="py-6 text-sm text-muted-foreground">You need permission to manage support settings to review email delivery.</p>}
           </TabsContent>
           <TabsContent value="senders" className="mt-4">
             <SupportEmailSendersTab createSender={createSender} workspaceId={workspaceId} workspaceName={currentWorkspaceName} workspaceWebsiteUrl={currentWorkspaceWebsiteUrl} canManage={permissions.has('support.admin')} />

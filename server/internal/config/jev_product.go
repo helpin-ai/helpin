@@ -10,7 +10,7 @@ import (
 )
 
 func jevProductFeatures() []string {
-	return []string{"icon_selection", "meeting_routing", "coverage_classification", "coverage_topic_matching", "automation_condition", "answer_evidence"}
+	return []string{"icon_selection", "meeting_routing", "coverage_classification", "coverage_topic_matching", "automation_condition", "answer_evidence", "support_screening"}
 }
 
 func jevContextBudgets() (decision.ContextBudgets, error) {

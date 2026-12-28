@@ -104,7 +104,7 @@ type DocsRedirectImport struct {
 	Created     int        `json:"created" gorm:"type:integer;not null"`
 	Updated     int        `json:"updated" gorm:"type:integer;not null"`
 	Snapshot    string     `json:"-" gorm:"type:text;not null"`
-	CreatedAt   time.Time  `json:"created_at" gorm:"type:timestamptz;not null;default:now();autoCreateTime;index:idx_docs_redirect_imports_ws_created,priority:2,sort:desc"`
+	CreatedAt   time.Time  `json:"created_at" gorm:"autoCreateTime;not null;default:now();index:idx_docs_redirect_imports_ws_created,priority:2,sort:desc"`
 	RestoredAt  *time.Time `json:"restored_at"`
 }
 

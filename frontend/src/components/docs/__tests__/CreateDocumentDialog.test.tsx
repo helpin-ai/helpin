@@ -1,15 +1,17 @@
-import { billingEnabled } from '@edition/config';
 // @vitest-environment jsdom
-import { act } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { billingEnabled } from '@edition/config'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { button, choose, click, fill, setupDocsForm, submit } from './docsFormTestUtils'
 
 const testState = vi.hoisted(() => ({
   spaces: [
     { id: 'space-1', name: 'General', icon: '', type: 'internal' },
     { id: 'space-2', name: 'Support', icon: '', type: 'internal' },
   ],
-  collections: [],
+  collections: [
+    { id: 'a', name: 'Root', space_id: 'space-1', parent_collection_id: null, position: 0 },
+    { id: 'b', name: 'Child', space_id: 'space-1', parent_collection_id: 'a', position: 1 },
+  ],
   mutateAsync: vi.fn(),
 }))
 
@@ -21,82 +23,9 @@ vi.mock('@/hooks/queries', () => ({
   useDocsSpaces: () => ({
     data: testState.spaces,
   }),
-  useDocsCollections: () => ({
-    data: testState.collections,
+  useDocsCollections: (_ws: string, spaceId: string) => ({
+    data: testState.collections.filter((item) => item.space_id === spaceId),
   }),
-}))
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}))
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    type = 'button',
-    disabled,
-  }: {
-    children: React.ReactNode
-    onClick?: () => void
-    type?: 'button' | 'submit' | 'reset'
-    disabled?: boolean
-  }) => (
-    <button type={type} onClick={onClick} disabled={disabled}>
-      {children}
-    </button>
-  ),
-}))
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    value,
-    onChange,
-    id,
-    placeholder,
-    autoFocus,
-  }: {
-    value?: string
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void
-    id?: string
-    placeholder?: string
-    autoFocus?: boolean
-  }) => (
-    <input
-      id={id}
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      autoFocus={autoFocus}
-    />
-  ),
-}))
-
-vi.mock('@/components/ui/label', () => ({
-  Label: ({
-    children,
-    htmlFor,
-  }: {
-    children: React.ReactNode
-    htmlFor?: string
-  }) => <label htmlFor={htmlFor}>{children}</label>,
-}))
-
-vi.mock('@/components/ui/select', () => ({
-  Select: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SelectItem: ({ children }: { children: React.ReactNode; value: string }) => <div>{children}</div>,
-  SelectTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SelectValue: ({ placeholder }: { placeholder?: string }) => <span>{placeholder}</span>,
-}))
-
-vi.mock('@/components/ui/icon-picker', () => ({
-  StoredIcon: () => null,
 }))
 
 vi.mock('@edition', () => ({
@@ -109,13 +38,6 @@ vi.mock('@edition', () => ({
   }) => open ? <button type="button" onClick={onUpgrade}>Mock upgrade</button> : null,
 }))
 
-vi.mock('@/lib/icons', () => ({
-  FolderOpenIcon: () => null,
-  Folder01Icon: () => null,
-  ArrowDown01Icon: () => null,
-  Tick01Icon: () => null,
-}))
-
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -125,129 +47,79 @@ vi.mock('sonner', () => ({
 
 import { CreateDocumentDialog } from '../CreateDocumentDialog'
 
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-
 describe('CreateDocumentDialog', () => {
-  let container: HTMLDivElement
-  let root: Root
+  const render = setupDocsForm()
 
   beforeEach(() => {
-    testState.mutateAsync.mockReset()
     testState.mutateAsync.mockResolvedValue({ id: 'doc-1' })
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(() => {
-    act(() => {
-      root.unmount()
-    })
-    container.remove()
   })
 
   it('resets to the provided default space when reopened from a selected space context', async () => {
-    const onOpenChange = vi.fn()
-
-    await act(async () => {
-      root.render(
-        <CreateDocumentDialog
-          wsId="ws-1"
-          open
-          onOpenChange={onOpenChange}
-        />,
-      )
-    })
-
-    await act(async () => {
-      root.render(
-        <CreateDocumentDialog
-          wsId="ws-1"
-          open={false}
-          onOpenChange={onOpenChange}
-        />,
-      )
-    })
-
-    await act(async () => {
-      root.render(
-        <CreateDocumentDialog
-          wsId="ws-1"
-          open
-          onOpenChange={onOpenChange}
-          defaultSpaceId="space-2"
-        />,
-      )
-    })
-
-    const titleInput = container.querySelector('input')
-    const form = container.querySelector('form')
-
-    await act(async () => {
-      if (titleInput instanceof HTMLInputElement) {
-        const valueSetter = Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )?.set
-        valueSetter?.call(titleInput, 'Runbook')
-        titleInput.dispatchEvent(new Event('input', { bubbles: true }))
-        titleInput.dispatchEvent(new Event('change', { bubbles: true }))
-      }
-    })
-
-    await act(async () => {
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    })
-
+    const props = { wsId: 'ws-1', onOpenChange: vi.fn(), onCreated: vi.fn() }
+    await render(<CreateDocumentDialog {...props} open />)
+    expect(button('#doc-collection').textContent).toBe('Root')
+    fill('#doc-title', 'Discard this')
+    await render(<CreateDocumentDialog {...props} open={false} />)
+    await render(<CreateDocumentDialog {...props} open defaultSpaceId="space-2" />)
+    expect(submit().disabled).toBe(true)
+    fill('#doc-title', 'Runbook')
+    await click(submit())
     expect(testState.mutateAsync).toHaveBeenCalledWith({
-      title: 'Runbook',
-      space_id: 'space-2',
-      collection_id: undefined,
+      title: 'Runbook', space_id: 'space-2', collection_id: undefined,
     })
+    expect(props.onCreated).toHaveBeenCalledWith('doc-1')
+  })
+
+  it('shows a nested location, then clears that collection when changing spaces', async () => {
+    await render(<CreateDocumentDialog wsId="ws-1" open defaultSpaceId="space-1" defaultCollectionId="b" onOpenChange={vi.fn()} />)
+    expect(button('#doc-collection').title).toBe('Root / Child')
+    fill('#doc-title', 'Runbook')
+    await choose('#docs-space', 'Support')
+    expect(button('#doc-collection').textContent).toBe('Uncategorized')
+    await click(submit())
+    expect(testState.mutateAsync).toHaveBeenCalledWith({ title: 'Runbook', space_id: 'space-2', collection_id: undefined })
+  })
+
+  it('keeps the original destination on a reorder while the document is being drafted', async () => {
+    const props = { wsId: 'ws-1', onOpenChange: vi.fn() }
+    await render(<CreateDocumentDialog {...props} open />)
+    fill('#doc-title', 'Work in progress')
+    testState.spaces.reverse()
+    testState.collections.reverse()
+    try {
+      await render(<CreateDocumentDialog {...props} open />)
+      expect(button('#docs-space').textContent).toBe('General')
+      expect(button('#doc-collection').textContent).toBe('Root')
+      await click(submit())
+      expect(testState.mutateAsync).toHaveBeenCalledWith({
+        title: 'Work in progress', space_id: 'space-1', collection_id: 'a',
+      })
+    } finally {
+      testState.spaces.reverse()
+      testState.collections.reverse()
+    }
+  })
+
+  it('preserves explicit Uncategorized and the title as collections refresh', async () => {
+    const props = { wsId: 'ws-1', onOpenChange: vi.fn() }
+    await render(<CreateDocumentDialog {...props} open />)
+    fill('#doc-title', 'Draft')
+    await choose('#doc-collection', 'Uncategorized')
+    await render(<CreateDocumentDialog {...props} open />)
+    await click(submit())
+    expect(testState.mutateAsync).toHaveBeenCalledWith({ title: 'Draft', space_id: 'space-1', collection_id: undefined })
   })
 
   it.skipIf(!billingEnabled)('closes the document dialog before routing to upgrade billing', async () => {
     const onOpenChange = vi.fn()
     testState.mutateAsync.mockRejectedValueOnce(new Error('Starter includes up to 500 documents'))
-
-    await act(async () => {
-      root.render(
-        <CreateDocumentDialog
-          wsId="ws-1"
-          open
-          onOpenChange={onOpenChange}
-        />,
-      )
-    })
-
-    const titleInput = container.querySelector('input')
-    const form = container.querySelector('form')
-
-    await act(async () => {
-      if (titleInput instanceof HTMLInputElement) {
-        const valueSetter = Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          'value',
-        )?.set
-        valueSetter?.call(titleInput, 'Limit check')
-        titleInput.dispatchEvent(new Event('input', { bubbles: true }))
-        titleInput.dispatchEvent(new Event('change', { bubbles: true }))
-      }
-    })
-
-    await act(async () => {
-      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    })
-
-    const upgradeButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Mock upgrade',
-    )
+    await render(<CreateDocumentDialog wsId="ws-1" open onOpenChange={onOpenChange} />)
+    fill('#doc-title', 'Limit check')
+    await click(submit())
+    expect(document.querySelector<HTMLInputElement>('#doc-title')?.value).toBe('Limit check')
+    const upgradeButton = Array.from(document.querySelectorAll('button')).find((item) => item.textContent === 'Mock upgrade')
     expect(upgradeButton).toBeTruthy()
-
-    await act(async () => {
-      upgradeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-
+    await click(upgradeButton!)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

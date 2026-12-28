@@ -127,7 +127,7 @@ func (s *EmailFallbackService) validateExplicitEmail(ctx context.Context, worksp
 	if len(normalizeSupportEmailListExcluding([]string{*conv.CustomerEmail}, excluded...)) == 0 {
 		return 0, fmt.Errorf("choose a customer email address before sending")
 	}
-	if err := checkDeliveryAddresses(s.convRepo.DB().WithContext(ctx), workspaceID, append([]string{*conv.CustomerEmail}, conv.MergeEmailRecipients...)); err != nil {
+	if err := checkConversationEnvelope(ctx, s.convRepo.DB(), workspaceID, conv.ID, append([]string{*conv.CustomerEmail}, conv.MergeEmailRecipients...), nil); err != nil {
 		return 0, err
 	}
 	if err := s.redis.Ping(ctx).Err(); err != nil {
@@ -175,6 +175,7 @@ func (s *SupportInboxService) createExplicitEmailMessage(ctx context.Context, ms
 	if len(recipients.CC) == 0 && values["email_audience"] == nil {
 		recipients.CC = normalizeSupportEmailListExcluding(conv.EmailCC, derefString(conv.CustomerEmail))
 	}
+	recipients = recipients.withoutSamples()
 	values["email_cc"] = recipients.CC
 	values["email_bcc"] = recipients.BCC
 	encoded, err := json.Marshal(values)

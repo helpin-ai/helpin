@@ -23,7 +23,7 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
     ['email_only', 'chat_and_email'].includes(message.pending_request?.delivery_mode ?? '');
   const recipients = email
     ? Object.values(view?.addresses ?? {}).filter(
-        (st) => !message.pending_request?.excluded_emails?.includes(st.address),
+        (st) => !st.skipped && !message.pending_request?.excluded_emails?.includes(st.address),
       )
     : [];
   const blocked = recipients.filter((st) => st.blocked);
@@ -47,7 +47,7 @@ export function PendingSendStatus({ message }: { message: SupportMessage }) {
       } as Record<string, string>
     )[reason ?? ''] ?? 'This message could not be sent.';
   const retry =
-    !(paused && email) &&
+    !(email && (paused || view?.sample_conversation)) &&
     !blocked.length &&
     !['audience_changed', 'access'].includes(reason ?? '') &&
     (!!view || reason !== 'recipient_blocked');

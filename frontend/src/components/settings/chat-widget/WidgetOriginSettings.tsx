@@ -1,11 +1,12 @@
+import { RowRemoveAction } from '@/components/design-system/row-remove-action';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
-import { QuietIconAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
+import { QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/design-system/quiet-dropdown-select';
-import { Cancel01Icon, InformationCircleIcon, PlusSignIcon } from '@/lib/icons';
+import { InformationCircleIcon, PlusSignIcon } from '@/lib/icons';
 import { useUpdateChatSettings } from '@/hooks/queries/useSupport';
 import type { SupportInstallationResponse, WidgetOriginSettings as OriginSettings } from '@/lib/pmTypes';
 import { WidgetSigningSecret } from './WidgetSigningSecret';
@@ -115,7 +116,7 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
         </div>
         <div role="group" aria-labelledby="widget-origins-label" className="space-y-1">
           {rows.map((row, index) => (
-            <div key={row.id}>
+            <div key={row.id} data-removable-row="">
               <div className="flex items-center gap-1">
                 <QuietUnderlineInput
                   value={row.value}
@@ -139,19 +140,19 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
                   }}
                 />
                 {(rows.length > 1 || row.value) && (
-                  <QuickTooltip label="Remove">
-                    <QuietIconAction type="button" aria-label={`Remove website ${index + 1}`} disabled={rowsDisabled}
-                      onClick={() => edit(current => current.filter(candidate => candidate.id !== row.id))}>
-                      <Cancel01Icon className="h-4 w-4" />
-                    </QuietIconAction>
-                  </QuickTooltip>
+                  <RowRemoveAction
+                    label={`Remove website ${index + 1}`}
+                    question={row.value.trim() ? `Remove website ${index + 1} from this list?` : null}
+                    disabled={rowsDisabled}
+                    onRemove={() => edit(current => current.filter(candidate => candidate.id !== row.id))}
+                  />
                 )}
               </div>
               {rowErrors[row.id] && <p id={`widget-origin-error-${row.id}`} role="alert" className="pt-1 text-xs text-destructive">{rowErrors[row.id]}</p>}
             </div>
           ))}
         </div>
-        <QuietTextAction type="button" disabled={rowsDisabled} onClick={() => edit(current => [...current, ...toRows([''])])}>
+        <QuietTextAction type="button" data-add-row="" disabled={rowsDisabled} onClick={() => edit(current => [...current, ...toRows([''])])}>
           <PlusSignIcon className="h-3.5 w-3.5" />
           Add website
         </QuietTextAction>

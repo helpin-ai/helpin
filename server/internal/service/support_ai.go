@@ -66,6 +66,7 @@ type SupportQueryPlanContract struct {
 
 // AIMessageMetadata is stored in the SupportMessage.Metadata JSONB field.
 type AIMessageMetadata struct {
+	DeliveryMode        string              `json:"delivery_mode,omitempty"`
 	AIAutoReply         bool                `json:"ai_auto_reply"`
 	AISources           []AISource          `json:"ai_sources"`
 	AIConfidence        float64             `json:"ai_confidence"`
@@ -159,6 +160,7 @@ var (
 // handoff, and composer assistance. SupportChatService delegates autonomous
 // conversation execution to Agent Runtime.
 type SupportAIService struct {
+	verificationReady              func(context.Context, string, string, string)
 	runCloser                      supportChatRunCloser
 	llmProvider                    llm.Provider
 	embeddingProvider              llm.EmbeddingProvider

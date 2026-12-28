@@ -1,26 +1,11 @@
-import { useEffect, useState } from 'react'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { useCreateDocsDocument, useDocsSpaces, useDocsCollections } from '@/hooks/queries'
-import { StoredIcon } from '@/components/ui/icon-picker'
+import { useState } from 'react'
+import { FormField } from '@/components/design-system/overlay-layout'
+import { QuietUnderlineInput } from '@/components/design-system/quiet'
+import { useCreateDocsDocument } from '@/hooks/queries'
 import { toast } from 'sonner'
-import { CollectionTreePicker } from '@/components/docs/CollectionTreePicker'
+import { useDocsFormLocation } from './useDocsFormLocation'
+import { DocsFormDialog } from './DocsFormDialog'
+import { CollectionField, SpaceField } from './DocsLocationFields'
 import { UpgradeRequiredDialog } from '@edition'
 import { getUpgradeRequiredReason, type UpgradeRequiredReason } from '@edition/errors';
 
@@ -33,7 +18,11 @@ interface CreateDocumentDialogProps {
   onCreated?: (docId: string) => void
 }
 
-export function CreateDocumentDialog({
+export function CreateDocumentDialog(props: CreateDocumentDialogProps) {
+  return props.open ? <DocumentForm key={props.defaultCollectionId ?? props.defaultSpaceId ?? 'new'} {...props} /> : null
+}
+
+function DocumentForm({
   wsId,
   open,
   onOpenChange,
@@ -42,47 +31,17 @@ export function CreateDocumentDialog({
   onCreated,
 }: CreateDocumentDialogProps) {
   const [title, setTitle] = useState('')
-  const [spaceId, setSpaceId] = useState(defaultSpaceId ?? '')
-  const [collectionId, setCollectionId] = useState(defaultCollectionId ?? '')
+  // Undefined requests the original first-collection default. Null is an explicit choice.
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string | null | undefined>(defaultCollectionId)
   const [upgradeDialogReason, setUpgradeDialogReason] = useState<UpgradeRequiredReason | null>(null)
   const createDocument = useCreateDocsDocument(wsId)
-  const { data: spaces } = useDocsSpaces(wsId)
-  const { data: collections } = useDocsCollections(wsId, spaceId || '')
-  const currentSpace = spaces?.find((s) => s.id === spaceId)
+  const { spaceId, setSpaceId, currentSpace, spaceField, collectionField } = useDocsFormLocation(wsId, defaultSpaceId)
+  const external = currentSpace?.type === 'external_capable'
+  const firstCollectionId = collectionField.collections[0]?.id
+  if (selectedCollectionId === undefined && firstCollectionId) setSelectedCollectionId(firstCollectionId)
+  const collectionId = selectedCollectionId ?? null
 
-  useEffect(() => {
-    if (!open) return
-    setTitle('')
-    setSpaceId(defaultSpaceId ?? (spaces?.[0]?.id ?? ''))
-    setCollectionId(defaultCollectionId ?? '')
-  }, [defaultCollectionId, defaultSpaceId, open, spaces])
-
-  useEffect(() => {
-    if (!open || spaceId || !spaces?.length) return
-    setSpaceId(defaultSpaceId ?? spaces[0].id)
-  }, [defaultSpaceId, open, spaceId, spaces])
-
-  // Auto-select first collection when collections load for the current space
-  // Only if no default was provided and we're not already set
-  useEffect(() => {
-    if (defaultCollectionId) return
-    if (collections && collections.length > 0) {
-      setCollectionId(collections[0].id)
-    } else {
-      setCollectionId('')
-    }
-  }, [collections, defaultCollectionId])
-
-  const reset = () => {
-    setTitle('')
-    setSpaceId(defaultSpaceId ?? (spaces?.[0]?.id ?? ''))
-    setCollectionId(defaultCollectionId ?? '')
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!title.trim() || !spaceId) return
-
+  const handleSubmit = async () => {
     try {
       const doc = await createDocument.mutateAsync({
         title: title.trim(),
@@ -90,7 +49,6 @@ export function CreateDocumentDialog({
         collection_id: collectionId || undefined,
       })
       toast.success('Document created')
-      reset()
       onOpenChange(false)
       onCreated?.(doc.id)
     } catch (err) {
@@ -105,85 +63,47 @@ export function CreateDocumentDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent>
-          <form onSubmit={handleSubmit}>
-            <DialogHeader>
-              <DialogTitle creation>Create Document</DialogTitle>
-              <DialogDescription>
-                Add a new document to your documentation.
-              </DialogDescription>
-            </DialogHeader>
-
-          <div data-form-body="inline" className="grid gap-4 pb-4">
-            <div className="grid gap-2">
-              <Label htmlFor="doc-title">Title</Label>
-              <Input
-                id="doc-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Getting Started Guide"
-                autoFocus
-              />
-            </div>
-
-            <div className="grid gap-2">
-              <Label>Space</Label>
-              <Select value={spaceId} onValueChange={(v) => { setSpaceId(v); setCollectionId(''); }}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a space" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(spaces ?? []).map((s) => {
-                    return (
-                      <SelectItem key={s.id} value={s.id}>
-                        <span className="inline-flex items-center gap-1.5">
-                          {s.icon ? <StoredIcon name={s.icon} className="h-4 w-4 shrink-0" /> : null}
-                          <span>{s.name}</span>
-                        </span>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {spaceId && (
-              <div className="grid gap-2">
-                <Label>Collection</Label>
-                <CollectionTreePicker
-                  collections={collections ?? []}
-                  spaceId={spaceId}
-                  value={collectionId || null}
-                  onChange={(next) => setCollectionId(next ?? '')}
-                  allowNone={currentSpace?.type !== 'external_capable'}
-                  noneLabel="Uncategorized"
-                  placeholder="Select collection…"
-                />
-                {currentSpace?.type === 'external_capable' && !collectionId && (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                    A collection is required to publish to the help center.
-                  </p>
-                )}
-              </div>
-            )}
-
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={!title.trim() || !spaceId || createDocument.isPending}
-            >
-              {createDocument.isPending ? 'Creating...' : 'Create Document'}
-            </Button>
-          </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <DocsFormDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        creation
+        title="Create document"
+        action="Create document"
+        pending={createDocument.isPending}
+        pendingLabel="Creating…"
+        disabled={!title.trim() || !currentSpace}
+        onSubmit={handleSubmit}
+      >
+        <FormField id="doc-title" label="Title">
+          <QuietUnderlineInput
+            id="doc-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="e.g. Getting started"
+            autoFocus
+          />
+        </FormField>
+        <SpaceField
+          {...spaceField}
+          onChange={(next) => {
+            setSpaceId(next)
+            setSelectedCollectionId(defaultCollectionId ? null : undefined)
+          }}
+        />
+        {spaceId && (
+          <CollectionField
+            {...collectionField}
+            value={collectionId}
+            onChange={setSelectedCollectionId}
+            allowNone={!external}
+          />
+        )}
+        {external && !collectionId && !collectionField.loading && (
+          <p className="-mt-2.5 text-xs leading-[18px] text-pretty text-quiet-text-secondary">
+            Choose a collection before publishing to the help center.
+          </p>
+        )}
+      </DocsFormDialog>
       <UpgradeRequiredDialog
         open={upgradeDialogReason !== null}
         onOpenChange={(nextOpen) => {

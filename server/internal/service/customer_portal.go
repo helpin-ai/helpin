@@ -304,8 +304,8 @@ func (s *CustomerPortalService) RequestLink(ctx context.Context, ws *PortalWorks
 
 // Only request mail is subject to Support delivery policy. Never expose a
 // delivery restriction through the response to an anonymous submission.
-func (s *CustomerPortalService) allowRequestEmail(ctx context.Context, workspaceID, address string, requestedAt *time.Time) bool {
-	if err := s.inbox.checkDirectSupportEmail(ctx, workspaceID, address, requestedAt); err != nil {
+func (s *CustomerPortalService) allowRequestEmail(ctx context.Context, workspaceID, conversationID, address string, requestedAt *time.Time) bool {
+	if err := s.inbox.checkDirectSupportEmail(ctx, workspaceID, conversationID, address, requestedAt); err != nil {
 		slog.InfoContext(ctx, "portal request email withheld", "workspace_id", workspaceID, "reason", err)
 		return false
 	}
@@ -325,7 +325,7 @@ func (s *CustomerPortalService) sendLink(ctx context.Context, ws *PortalWorkspac
 	}
 	// A confirmation belongs to an anonymous support request. Plain sign-in
 	// links keep their independent authentication checks and cooldown.
-	if conversationID != nil && !s.allowRequestEmail(ctx, ws.ID, address, nil) {
+	if conversationID != nil && !s.allowRequestEmail(ctx, ws.ID, *conversationID, address, nil) {
 		return false
 	}
 	secret, err := portalSecret()
@@ -340,7 +340,7 @@ func (s *CustomerPortalService) sendLink(ctx context.Context, ws *PortalWorkspac
 	}
 	target := s.address(ctx, ws.ID, ws.Slug).callback(secret)
 	subject, htmlBody, textBody := portalLinkEmail(target, conversationID != nil)
-	if conversationID != nil && !s.allowRequestEmail(ctx, ws.ID, address, &now) {
+	if conversationID != nil && !s.allowRequestEmail(ctx, ws.ID, *conversationID, address, &now) {
 		return false
 	}
 	if err := s.sender.SendEmail(address, subject, htmlBody, textBody); err != nil {

@@ -7,10 +7,10 @@ import type { SupportConversationActions } from '@/lib/pmTypes'
 import { MACRO_SNOOZE_OPTIONS } from '@/lib/supportMacros'
 import { TagChip } from '@/components/design-system/tag-chip'
 
-export const NO_CHANGE = '__none__'
+const NO_CHANGE = '__none__'
 const UNASSIGN = '__unassign__'
 
-export function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="space-y-1">
       <Label htmlFor={id} className="text-[11px] font-medium text-muted-foreground">{label}</Label>
@@ -19,7 +19,7 @@ export function Field({ id, label, children }: { id: string; label: string; chil
   )
 }
 
-export function ActionSelect({
+function ActionSelect({
   id,
   value,
   onChange,

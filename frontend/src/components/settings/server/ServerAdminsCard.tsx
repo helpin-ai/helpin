@@ -1,14 +1,15 @@
+import { RowRemoveButton } from '@/components/design-system/row-remove-action';
+import { SettingsGroup } from '../SettingsSection';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
-import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog';
-import { QuietIconAction, QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
+import { QuietTextAction, QuietUnderlineInput } from '@/components/design-system/quiet';
 import { useGrantServerAdmin, useRevokeServerAdmin, useServerAdmins } from '@/hooks/queries/useInstance';
 import type { ServerAdmin } from '@/lib/instanceTypes';
-import { Delete01Icon, UserAdd01Icon } from '@/lib/icons';
+import { UserAdd01Icon } from '@/lib/icons';
 import { useAuthStore } from '@/stores/authStore';
 
 /** Settings → Signup & admins: the accounts that administer this server. */
@@ -37,12 +38,8 @@ export function ServerAdminsCard() {
   const lastAdmin = list.length <= 1;
 
   return (
-    <Card className="rounded-lg border-border/70 py-0">
-      <CardContent className="space-y-4 p-4">
-        <div>
-          <h2 className="text-sm font-semibold text-quiet-text-primary">Server admins</h2>
-          <p className="mt-0.5 text-[12.5px] text-quiet-text-tertiary">They manage signup, server admins and application email for every workspace on this server.</p>
-        </div>
+    <SettingsGroup title="Server admins" bodyClassName="space-y-4 py-4"
+      description="They manage signup, server admins and application email for every workspace on this server.">
         {admins.isLoading ? (
           <Skeleton className="h-10 w-80 max-w-full" />
         ) : admins.isError ? (
@@ -53,7 +50,7 @@ export function ServerAdminsCard() {
               const fromEnv = admin.source === 'env';
               const reason = fromEnv ? 'Set by HELPIN_ADMIN_EMAILS on the server' : lastAdmin ? 'Add another admin before removing this one' : null;
               return (
-                <li key={admin.user_id} className="flex items-center gap-3 py-2.5">
+                <li key={admin.user_id} data-removable-row="" className="flex items-center gap-3 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-quiet-text-primary">
                       {admin.full_name || admin.email}
@@ -65,13 +62,11 @@ export function ServerAdminsCard() {
                   </div>
                   <QuickTooltip label={reason ?? `Remove ${admin.email} as server admin`}>
                     <span>
-                      <QuietIconAction
+                      <RowRemoveButton
                         aria-label={`Remove ${admin.email} as server admin`}
                         disabled={Boolean(reason) || revoke.isPending}
                         onClick={() => setRemoving(admin)}
-                      >
-                        <Delete01Icon className="size-4" aria-hidden="true" />
-                      </QuietIconAction>
+                      />
                     </span>
                   </QuickTooltip>
                 </li>
@@ -96,7 +91,6 @@ export function ServerAdminsCard() {
             {grant.isPending ? 'Adding…' : 'Add admin'}
           </QuietTextAction>
         </form>
-      </CardContent>
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(open) => { if (!open) setRemoving(null); }}
@@ -114,6 +108,6 @@ export function ServerAdminsCard() {
             .catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Couldn’t remove the admin.'));
         }}
       />
-    </Card>
+    </SettingsGroup>
   );
 }

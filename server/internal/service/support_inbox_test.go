@@ -850,11 +850,11 @@ func TestSupportInboxServiceCreateConversationWithMessageAssignsCreatorAndStores
 		WorkspaceID:   workspaceID,
 		Subject:       "Renewal question",
 		CustomerName:  strPtr("Jane Customer"),
-		CustomerEmail: strPtr("jane@example.com"),
+		CustomerEmail: strPtr("jane@recipient.test"),
 		Channels:      []string{"chat", "email"},
 		Content:       "Hi Jane, following up here.",
-		CCEmails:      []string{"finance@example.com"},
-		BCCEmails:     []string{"audit@example.com"},
+		CCEmails:      []string{"finance@recipient.test", "training@example.com"},
+		BCCEmails:     []string{"audit@recipient.test", "demo@example.net"},
 		TagIDs:        []string{"tag-new-conversation"},
 	}, actorID)
 	if err != nil {
@@ -883,13 +883,13 @@ func TestSupportInboxServiceCreateConversationWithMessageAssignsCreatorAndStores
 	if !slices.Equal(metadata.DeliveryChannels, []string{"chat", "email"}) {
 		t.Fatalf("delivery_channels = %#v", metadata.DeliveryChannels)
 	}
-	if !slices.Equal(metadata.CCEmails, []string{"finance@example.com"}) {
+	if !slices.Equal(metadata.CCEmails, []string{"finance@recipient.test"}) {
 		t.Fatalf("cc metadata = %#v", metadata.CCEmails)
 	}
-	if !slices.Equal(metadata.BCCEmails, []string{"audit@example.com"}) {
+	if !slices.Equal(metadata.BCCEmails, []string{"audit@recipient.test"}) {
 		t.Fatalf("bcc metadata = %#v", metadata.BCCEmails)
 	}
-	if !slices.Equal([]string(result.Conversation.EmailCC), []string{"finance@example.com"}) {
+	if !slices.Equal([]string(result.Conversation.EmailCC), []string{"finance@recipient.test"}) {
 		t.Fatalf("conversation email_cc = %#v", result.Conversation.EmailCC)
 	}
 
@@ -3824,7 +3824,7 @@ func TestSupportInboxServiceCreateConversationWithMessageWithoutCustomerLanguage
 	body := "Hello, following up on your cancellation request."
 	result, err := env.service.supportInboxService.CreateConversationWithMessage(ctx, model.CreateConversationWithMessageRequest{
 		WorkspaceID: existing.WorkspaceID, Subject: "Following up", Content: body,
-		CustomerEmail: strPtr("recipient@example.com"), Channels: []string{"email"},
+		CustomerEmail: strPtr("recipient@recipient.test"), Channels: []string{"email"},
 	}, "22222222-2222-2222-2222-222222222222")
 	if err != nil {
 		t.Fatalf("first outbound send: %v", err)

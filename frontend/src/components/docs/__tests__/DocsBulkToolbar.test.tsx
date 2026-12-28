@@ -52,6 +52,7 @@ function render(docs: DocsDocument[], scope = 'all') {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLElement.prototype.scrollIntoView = vi.fn()
   for (const fn of [mocks.archive, mocks.restore, mocks.publish, mocks.delete, mocks.move]) fn.mockResolvedValue({ data: {}, error: null })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -59,7 +60,12 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
 })
-afterEach(() => { act(() => root.unmount()); client.clear(); document.body.innerHTML = '' })
+afterEach(() => {
+  act(() => root.unmount())
+  vi.unstubAllGlobals()
+  client.clear()
+  document.body.innerHTML = ''
+})
 
 describe('Docs bulk selection', () => {
   it('selects visible unlocked rows without opening documents and exposes mixed selection', async () => {

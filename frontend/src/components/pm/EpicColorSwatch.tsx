@@ -1,10 +1,11 @@
+import { cn } from '@/lib/utils';
 import { resolveEpicColor } from './epicColor';
 
-export function EpicColorSwatch({ color }: { color?: string | null }) {
+export function EpicColorSwatch({ color, className }: { color?: string | null; className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className="block h-4 w-4 shrink-0 rounded-[4px] border border-foreground/10"
+      className={cn('block size-4 shrink-0 rounded-[4px] border border-foreground/10', className)}
       style={{ backgroundColor: resolveEpicColor(color) }}
     />
   );

@@ -19,12 +19,12 @@ func TestSupportEmailAttachmentRenewalOnlyMailsOriginalTo(t *testing.T) {
 	db := env.convRepo.DB()
 	now := time.Now().UTC().Truncate(time.Second)
 	files.emailLinks.now = func() time.Time { return now }
-	metadata := `{"delivery_mode":"email_only","email_cc":["copy@example.com"],"email_bcc":["private@example.com"]}`
+	metadata := `{"delivery_mode":"email_only","email_cc":["copy@recipient.test"],"email_bcc":["private@recipient.test"]}`
 	if err := db.Model(msg).Update("metadata", metadata).Error; err != nil {
 		t.Fatal(err)
 	}
 	old := sendSupportAttachmentEmail(t, env, msg, sent)
-	if sent.CC != "copy@example.com" || sent.BCC != "private@example.com" {
+	if sent.CC != "copy@recipient.test" || sent.BCC != "private@recipient.test" {
 		t.Fatal("original reply did not include both copied recipients")
 	}
 	if err := inbox.RequestEmailAttachmentLink(ctx, old); !errors.Is(err, ErrSupportAttachmentNotFound) || sent.Count != 1 {
@@ -34,7 +34,7 @@ func TestSupportEmailAttachmentRenewalOnlyMailsOriginalTo(t *testing.T) {
 	if err := inbox.RequestEmailAttachmentLink(ctx, old); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Count != 2 || sent.To != "customer@example.com" || sent.CC != "" || sent.BCC != "" ||
+	if sent.Count != 2 || sent.To != "customer@recipient.test" || sent.CC != "" || sent.BCC != "" ||
 		len(sent.Attachments) != 0 || sent.ReplyTo == "" {
 		t.Fatal("renewal must go only to the original primary customer")
 	}
@@ -67,7 +67,7 @@ func TestSupportEmailAttachmentRenewalOnlyMailsOriginalTo(t *testing.T) {
 		t.Fatal("renewed link should expire after 30 days")
 	}
 	env.redisServer.FastForward(SupportEmailLinkCooldown)
-	if err := inbox.RequestEmailAttachmentLink(ctx, fresh); err != nil || sent.Count != 3 || sent.To != "customer@example.com" {
+	if err := inbox.RequestEmailAttachmentLink(ctx, fresh); err != nil || sent.Count != 3 || sent.To != "customer@recipient.test" {
 		t.Fatalf("second renewal should retain the same destination: %v", err)
 	}
 	if err := inbox.RequestEmailAttachmentLink(ctx, old); !errors.Is(err, ErrSupportEmailLinkLimited) || sent.Count != 3 {
@@ -81,8 +81,8 @@ func TestSupportEmailAttachmentRenewalRechecksAvailability(t *testing.T) {
 		{"missing original email", "DELETE FROM support_email_logs"},
 		{"unrelated delivery", "UPDATE support_email_logs SET id = 'different-log'"},
 		{"unrelated reply", "UPDATE support_email_logs SET message_ids = '{other}'"},
-		{"changed customer", "UPDATE support_conversations SET customer_email = 'other@example.com'"},
-		{"changed log", "UPDATE support_email_logs SET to_email = 'other@example.com'"},
+		{"changed customer", "UPDATE support_conversations SET customer_email = 'other@recipient.test'"},
+		{"changed log", "UPDATE support_email_logs SET to_email = 'other@recipient.test'"},
 		{"anonymized", "UPDATE support_conversations SET anonymized_at = CURRENT_TIMESTAMP"},
 		{"merged", "UPDATE support_conversations SET merge_revision = 1"},
 		{"unconfirmed", "UPDATE support_conversations SET primary_recipient_state = 'unconfirmed'"},

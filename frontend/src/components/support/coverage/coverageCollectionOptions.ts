@@ -1,4 +1,4 @@
-import { buildCollectionTreeOptions } from '@/components/docs/CollectionTreePicker'
+import { buildCollectionTreeOptions } from '@/components/docs/docsCollectionTree'
 import type { DocsCollection } from '@/lib/docsTypes'
 
 export interface CoverageCollectionOption {

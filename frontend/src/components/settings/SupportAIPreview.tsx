@@ -1,3 +1,4 @@
+import { SettingsDetail } from './SettingsSection';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -54,8 +55,8 @@ export function SupportAIPreview({ workspaceId, agentId }: { workspaceId: string
               {!response.answer.can_answer && <p className="text-sm text-destructive">This proposed reply failed validation and would not be sent.</p>}
               <p className="whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">{response.answer.content}</p>
             </>}
-            {(response.retrieval?.results?.length ?? 0) > 0 && <details className="text-sm"><summary>Knowledge used ({response.retrieval.results.length})</summary><ul className="mt-2 space-y-2">{response.retrieval.results.map((item, index) => <li key={`${item.reference_id}:${index}`}><strong>{item.title || 'Untitled source'}</strong><p className="text-muted-foreground">{item.snippet}</p></li>)}</ul></details>}
-            {(response.excluded_tools?.length ?? 0) > 0 && <details className="text-xs text-muted-foreground"><summary>Tools unavailable in preview</summary>{response.excluded_tools?.join(', ')}</details>}
+            {(response.retrieval?.results?.length ?? 0) > 0 && <SettingsDetail title={<>Knowledge used ({response.retrieval.results.length})</>} className="text-sm"><ul className="mt-2 space-y-2">{response.retrieval.results.map((item, index) => <li key={`${item.reference_id}:${index}`}><strong>{item.title || 'Untitled source'}</strong><p className="text-muted-foreground">{item.snippet}</p></li>)}</ul></SettingsDetail>}
+            {(response.excluded_tools?.length ?? 0) > 0 && <SettingsDetail title="Tools unavailable in preview">{response.excluded_tools?.join(', ')}</SettingsDetail>}
           </div>}
         </div>
       </DialogContent>

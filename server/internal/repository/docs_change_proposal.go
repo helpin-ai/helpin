@@ -55,6 +55,29 @@ func (r *DocsChangeProposalRepository) GetByDocumentIDAndID(ctx context.Context,
 	return &proposal, nil
 }
 
+// FlowsByRun resolves all of an article's originating flows in one query.
+// Execution references are text even when the target is a UUID.
+func (r *DocsChangeProposalRepository) FlowsByRun(ctx context.Context, workspaceID string, runIDs []string) (map[string]*model.DocsProposalFlow, error) {
+	var rows []struct {
+		RunID string
+		model.DocsProposalFlow
+	}
+	err := r.db.WithContext(ctx).Table("agent_trigger_executions e").
+		Select("e.run_id, MIN(e.reference_id) AS id, MIN(f.name) AS name").
+		Joins("JOIN automation_rules f ON f.workspace_id = e.workspace_id AND CAST(f.id AS TEXT) = e.reference_id").
+		Where("e.workspace_id = ? AND e.run_id IN ? AND e.reference_type = ?", workspaceID, runIDs, "automation_rule").
+		Group("e.run_id").Having("COUNT(DISTINCT e.reference_id) = 1").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("resolve proposal flows: %w", err)
+	}
+	flows := make(map[string]*model.DocsProposalFlow, len(rows))
+	for i := range rows {
+		flows[rows[i].RunID] = &rows[i].DocsProposalFlow
+	}
+	return flows, nil
+}
+
 func (r *DocsChangeProposalRepository) ListPendingByDocument(ctx context.Context, workspaceID, documentID string) ([]model.DocsChangeProposal, error) {
 	var proposals []model.DocsChangeProposal
 	if err := r.db.WithContext(ctx).
@@ -89,4 +112,8 @@ func (r *DocsChangeProposalRepository) ResolveTx(ctx context.Context, tx *gorm.D
 		return ErrDocsChangeProposalResolved
 	}
 	return nil
+}
+
+func (r *DocsChangeProposalRepository) Transaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return r.db.WithContext(ctx).Transaction(fn)
 }

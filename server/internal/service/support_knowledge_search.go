@@ -507,7 +507,7 @@ func (s *SupportAIService) SearchKnowledgeForConversation(ctx context.Context, w
 	agentID := strings.TrimSpace(*settings.AIAgentID)
 	var messages []model.SupportMessage
 	if s.messageRepo != nil {
-		messages, err = s.messageRepo.ListByConversation(ctx, workspaceID, conversationID, false)
+		messages, err = s.messageRepo.ListForSupportAI(ctx, workspaceID, conversationID, false)
 		if err != nil {
 			slog.WarnContext(ctx, "support knowledge tool: list messages for exact query failed", "error", err, "conversation_id", conversationID)
 		}
@@ -554,7 +554,7 @@ func (s *SupportAIService) recordToolRetrievalTrace(ctx context.Context, workspa
 	if s.traceRecorder == nil || s.messageRepo == nil {
 		return
 	}
-	messages, err := s.messageRepo.ListByConversation(ctx, workspaceID, conversationID, false)
+	messages, err := s.messageRepo.ListForSupportAI(ctx, workspaceID, conversationID, false)
 	if err != nil {
 		slog.WarnContext(ctx, "support knowledge tool: list messages for trace failed",
 			"error", err, "workspace_id", workspaceID, "conversation_id", conversationID)

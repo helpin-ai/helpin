@@ -423,7 +423,7 @@ func TestEmailFallbackFireEmailMarksMessagesAndLogs(t *testing.T) {
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666666"
 	anonymousID := "anon-123"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	customerName := "Taylor"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
@@ -514,7 +514,7 @@ func TestEmailFallbackFireEmailMarksMessagesAndLogs(t *testing.T) {
 					"Message": "OK",
 					"MessageID": "pm-out-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -622,7 +622,7 @@ func TestReplyByEmailWhenVisitorOffline(t *testing.T) {
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666672"
 	anonymousID := "anon-offline-visitor"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -677,7 +677,7 @@ func TestReplyByEmailWhenVisitorOffline(t *testing.T) {
 					"Message": "OK",
 					"MessageID": "pm-offline-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -793,7 +793,7 @@ func TestEmailFallbackFireEmailRetriesVerifiedSenderWhenBrandedSenderRejected(t 
 		t.Fatal(err)
 	}
 	conversationID := "66666666-6666-6666-6666-666666666667"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -850,7 +850,7 @@ func TestEmailFallbackFireEmailRetriesVerifiedSenderWhenBrandedSenderRejected(t 
 					"Message": "OK",
 					"MessageID": "pm-fallback-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -950,7 +950,7 @@ func TestEmailFallbackFireEmailUsesMailboxDefaultSenderAndLogsReplyContract(t *t
 		t.Fatalf("create route: %v", err)
 	}
 
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -996,7 +996,7 @@ func TestEmailFallbackFireEmailUsesMailboxDefaultSenderAndLogsReplyContract(t *t
 					"Message": "OK",
 					"MessageID": "pm-mailbox-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -1304,7 +1304,7 @@ func TestEmailFallbackReconcileMissedOutboundReplySendsOnce(t *testing.T) {
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666667"
 	anonymousID := "anon-reconcile"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -1346,7 +1346,7 @@ func TestEmailFallbackReconcileMissedOutboundReplySendsOnce(t *testing.T) {
 					"Message": "OK",
 					"MessageID": "pm-reconcile-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -1532,7 +1532,7 @@ func TestEmailFallbackBackfillSendsStaleMissedOutboundReplyInWindow(t *testing.T
 
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666678"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -1572,7 +1572,7 @@ func TestEmailFallbackBackfillSendsStaleMissedOutboundReplyInWindow(t *testing.T
 					"Message": "OK",
 					"MessageID": "pm-backfill-1",
 					"SubmittedAt": "2026-03-20T12:30:00Z",
-					"To": "customer@example.com"
+					"To": "customer@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -1617,7 +1617,7 @@ func TestEmailFallbackFireEmailSendsOnlyUnreadEligibleMessages(t *testing.T) {
 
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666668"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	seenAt := fixedNow.Add(-2 * time.Minute)
 	notifiedAt := fixedNow.Add(-30 * time.Second)
 	conv := &model.SupportConversation{
@@ -1726,7 +1726,7 @@ func TestEmailFallbackFireEmailSendsOnlyUnreadEligibleMessages(t *testing.T) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     make(http.Header),
-				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-mixed-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@example.com"}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-mixed-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@recipient.test"}`)),
 			}, nil
 		}),
 	})
@@ -2105,7 +2105,7 @@ func TestEmailFallbackFireEmailDropsStaleMessagesFromMixedBatch(t *testing.T) {
 
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666674"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -2156,7 +2156,7 @@ func TestEmailFallbackFireEmailDropsStaleMessagesFromMixedBatch(t *testing.T) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     make(http.Header),
-				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-mixed-stale-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@example.com"}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-mixed-stale-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@recipient.test"}`)),
 			}, nil
 		}),
 	})
@@ -2210,7 +2210,7 @@ func TestEmailFallbackFireEmailSendsAtFreshnessBoundary(t *testing.T) {
 
 	workspaceID := "11111111-1111-1111-1111-111111111111"
 	conversationID := "66666666-6666-6666-6666-666666666675"
-	customerEmail := "customer@example.com"
+	customerEmail := "customer@recipient.test"
 	conv := &model.SupportConversation{
 		ID:            conversationID,
 		WorkspaceID:   workspaceID,
@@ -2243,7 +2243,7 @@ func TestEmailFallbackFireEmailSendsAtFreshnessBoundary(t *testing.T) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     make(http.Header),
-				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-boundary-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@example.com"}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"ErrorCode":0,"Message":"OK","MessageID":"pm-boundary-1","SubmittedAt":"2026-03-20T12:30:00Z","To":"customer@recipient.test"}`)),
 			}, nil
 		}),
 	})

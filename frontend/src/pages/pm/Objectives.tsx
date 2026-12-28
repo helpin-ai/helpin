@@ -1,6 +1,6 @@
 import { TeamColorMark } from '@/components/workspace/TeamLabel';
 import { ObjectiveQuarterBoard } from './ObjectiveQuarterBoard';
-import { QuietEmptyState, QuietFilterDropdown, QuietPageHeader, QuietPrimaryAction, QuietSearchInput, QuietStatusText, QuietTextAction } from '@/components/design-system/quiet';
+import { QuietEmptyState, QuietFilteredEmptyState, QuietFilterDropdown, QuietPageHeader, QuietPrimaryAction, QuietSearchInput, QuietStatusText, QuietTextAction } from '@/components/design-system/quiet';
 import { PMFilterBar, type PMFilterDefinition, type PMFilterOption } from '@/components/pm/PMFilterControls';
 import { OwnerAvatarFilterRow } from '@/components/pm/OwnerAvatarFilterRow';
 import { UserAvatar } from '@/components/pm/UserAvatar';
@@ -122,7 +122,7 @@ export function ObjectivesPage() {
   });
   const deleteObjective = useDeleteObjective(workspaceId);
   const definitions: PMFilterDefinition<ObjectiveFilterKey>[] = useMemo(() => [
-    { key: 'owner', label: 'Owner', searchableValues: true, options: members.map(member => ({
+    { key: 'owner', label: 'Owner', people: true, searchableValues: true, options: members.map(member => ({
       value: member.id, label: member.display_name || member.email,
       icon: <UserAvatar name={member.display_name || member.email} avatarUrl={member.avatar_url}
         avatarStyle={member.avatar_style} avatarSeed={member.avatar_seed}
@@ -181,9 +181,10 @@ export function ObjectivesPage() {
         : isError ? <QuietEmptyState title="Couldn’t load objectives" description="Try loading your objectives again."
           action={<QuietTextAction onClick={() => void refetch()}>Retry</QuietTextAction>} />
         : <ObjectiveQuarterBoard key={workspaceId} objectives={filtered} allObjectives={objectives}
-          emptyState={hasFilters && filtered.length === 0 ? <QuietEmptyState title="No objectives match these filters"
-            description="Adjust your search or clear filters to see more objectives."
-            action={<QuietTextAction onClick={clearAll}>Clear filters</QuietTextAction>} /> : undefined}
+          emptyState={hasFilters && filtered.length === 0 ? <QuietFilteredEmptyState title="No objectives match these filters"
+            description={visibleKeys.size ? 'Try another value or remove a filter.' : 'Try a different search.'}
+            clearLabel={search.trim() ? (visibleKeys.size ? 'Clear search and filters' : 'Clear search') : 'Clear filters'}
+            onClear={clearAll} /> : undefined}
           canCreate={canCreateObjective}
           onCreate={objectiveDates => openCreate('objective', { objectiveDates, teamId: filterTeam || undefined })}
           renderCard={objective => <MemoObjectiveCard data={objective} slug={workspace?.slug ?? ''}

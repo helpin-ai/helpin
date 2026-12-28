@@ -1,3 +1,5 @@
+import { SettingsChevron, SettingsGroupHeader } from '../SettingsSection'
+import { settingsPanel, settingsListText, settingsListActions } from '../settingsStyles'
 import { useState } from 'react'
 import { QuietIconAction, QuietTextAction } from '@/components/design-system/quiet'
 import { useConfirm } from '@/components/ui/confirm-dialog'
@@ -102,33 +104,29 @@ export function CustomFieldsSettings({
   }
 
   return (
-    <section className="space-y-6" aria-labelledby={titleId}>
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 max-w-2xl">
-            <h2 id={titleId} className="text-sm font-semibold text-quiet-text-primary">{title}</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-          </div>
-          {editable ? (
+    <section className="space-y-4" aria-labelledby={titleId}>
+      <div className={settingsPanel}>
+        <SettingsGroupHeader headingId={titleId} title={title}
+          description={description}
+          action={editable && (
             <QuietTextAction onClick={() => setDraft({ mode: 'create' })}>
               <PlusSignIcon className="h-4 w-4" />
               New field
             </QuietTextAction>
-          ) : null}
-        </div>
+          )} />
 
         {active.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">No fields yet.</p>
+          <p className="px-4 py-4 text-sm text-muted-foreground">No fields yet.</p>
         ) : (
-          <ol className="divide-y divide-border rounded-lg border border-border" aria-label={title}>
+          <ol className="divide-y divide-quiet-divider-light" aria-label={title}>
             {active.map((field, index) => (
               <li key={field.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="custom-field">
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate text-sm font-medium">{field.display_label}</span>
-                    <code className="truncate text-[11px] text-muted-foreground">{field.key}</code>
+                <div className={settingsListText}>
+                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="wrap-anywhere text-sm font-medium text-quiet-text-primary">{field.display_label}</span>
+                    <code className="wrap-anywhere text-[11px] text-muted-foreground">{field.key}</code>
                   </div>
-                  <div className="truncate text-xs text-muted-foreground">
+                  <div className="mt-0.5 wrap-anywhere text-xs leading-relaxed text-quiet-text-secondary">
                     {[customFieldTypeLabel(field.field_type), usageText(field, recordNoun), field.description || null].filter(Boolean).join(' · ')}
                     {field.mismatch_count ? (
                       <span className="text-amber-700 dark:text-amber-300"> · {plural(field.mismatch_count, 'value doesn’t', 'values don’t')} fit</span>
@@ -136,7 +134,7 @@ export function CustomFieldsSettings({
                   </div>
                 </div>
                 {editable ? (
-                  <div className="flex items-center gap-0.5">
+                  <div className={settingsListActions}>
                     <QuietIconAction aria-label={`Move ${field.display_label} up`} disabled={index === 0 || reorder.isPending} onClick={() => move(index, -1)}>
                       <ArrowUp01Icon className="h-4 w-4" />
                     </QuietIconAction>
@@ -157,12 +155,13 @@ export function CustomFieldsSettings({
         )}
 
         {archived.length > 0 ? (
-          <div className="space-y-2">
-            <QuietTextAction aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
+          <div className="border-t border-quiet-divider-strong">
+            <QuietTextAction className={`w-full justify-between px-4 py-3 ${showArchived ? 'bg-quiet-row-selected dark:bg-quiet-hover' : ''}`} aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
               {showArchived ? 'Hide' : 'Show'} {plural(archived.length, 'archived field', 'archived fields')}
+              <SettingsChevron open={showArchived} />
             </QuietTextAction>
             {showArchived ? (
-              <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Archived fields">
+              <ul className="divide-y divide-quiet-divider-light" aria-label="Archived fields">
                 {archived.map((field) => (
                   <li key={field.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-muted-foreground">
                     <div className="min-w-0 flex-1">
@@ -184,17 +183,13 @@ export function CustomFieldsSettings({
       </div>
 
       {discovered ? (
-        <div className="space-y-3">
-          <div className="max-w-2xl">
-            <h3 className="text-sm font-semibold text-quiet-text-primary">Found in your data</h3>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Keys that integrations and the API store but nobody has defined. Define one to give it a label and type; its values stay as they are.
-            </p>
-          </div>
+        <div className={settingsPanel}>
+          <SettingsGroupHeader title="Found in your data"
+            description="Integrations and the API store these keys. Give them a label and type to define them. Existing values stay the same." />
           {undefinedKeys.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Every key in use is defined.</p>
+            <p className="p-4 text-sm text-muted-foreground">Every key in use is defined.</p>
           ) : (
-            <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Keys found in your data">
+            <ul className="divide-y divide-quiet-divider-light" aria-label="Keys found in your data">
               {undefinedKeys.map((summary) => (
                 <li key={summary.key} className="flex flex-wrap items-center gap-3 px-4 py-2.5" data-testid="discovered-key">
                   <div className="min-w-0 flex-1">

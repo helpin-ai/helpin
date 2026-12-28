@@ -1,68 +1,79 @@
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { sanitizeDocsSlugInput } from '@/lib/docsSlugs'
+import { FormField } from '@/components/design-system/overlay-layout'
+import { QuietUnderlineInput } from '@/components/design-system/quiet'
+import { Globe02Icon, LockKeyIcon } from '@/lib/icons'
+import { sanitizeDocsSlugInput, suggestDocsSlug } from '@/lib/docsSlugs'
+import { buildHelpcenterArticleUrl } from '@/lib/helpcenterArticleUrl'
+import type { DocsHelpcenterConfig } from '@/lib/docsTypes'
+import { DocsFormDialog } from '../DocsFormDialog'
 
 interface PublishSlugDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  title: string
-  description: string
+  articleTitle: string
+  locale: string
+  translationLabel?: string
+  config?: DocsHelpcenterConfig
+  publicId?: string
+  customersOnly: boolean
   slug: string
   onSlugChange: (slug: string) => void
-  onConfirm: () => void
-  isPublishing?: boolean
-  confirmLabel?: string
+  onConfirm: (slug: string) => void
+  isPublishing: boolean
 }
 
 export function PublishSlugDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  slug,
-  onSlugChange,
-  onConfirm,
-  isPublishing = false,
-  confirmLabel = 'Publish',
+  open, onOpenChange, articleTitle, locale, translationLabel, config, publicId,
+  customersOnly, slug, onSlugChange, onConfirm, isPublishing,
 }: PublishSlugDialogProps) {
+  // Leave the typed value editable. The server strips outer and repeated hyphens.
+  const normalized = suggestDocsSlug(slug, '')
+  const address = open && !customersOnly && normalized
+    ? buildHelpcenterArticleUrl(config, normalized, publicId, locale)
+    : null
+  const AudienceIcon = customersOnly ? LockKeyIcon : Globe02Icon
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-2">
-          <Label htmlFor="publish-slug">Slug</Label>
-          <div className="flex items-center">
-            <span className="inline-flex h-9 items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">/</span>
-            <Input
-              id="publish-slug"
-              value={slug}
-              onChange={(event) => onSlugChange(sanitizeDocsSlugInput(event.target.value))}
-              placeholder="article-slug"
-              className="rounded-l-none"
-            />
-          </div>
+    <DocsFormDialog
+      size="wide"
+      open={open}
+      onOpenChange={onOpenChange}
+      title={translationLabel ? `Publish ${translationLabel} translation` : 'Publish article'}
+      description={articleTitle}
+      action={translationLabel ? 'Publish translation' : 'Publish article'}
+      pending={isPublishing}
+      pendingLabel="Publishing…"
+      disabled={!normalized}
+      error={!normalized ? 'Enter a slug with a letter or number.' : undefined}
+      onSubmit={() => onConfirm(normalized)}
+    >
+      <FormField id="publish-slug" label="URL slug">
+        <QuietUnderlineInput
+          id="publish-slug"
+          value={slug}
+          autoFocus
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={!normalized}
+          aria-describedby={!normalized ? 'docs-form-error' : undefined}
+          onChange={(event) => onSlugChange(sanitizeDocsSlugInput(event.target.value))}
+          placeholder="article-slug"
+        />
+      </FormField>
+      <div aria-live="polite" className="grid min-w-0 grid-cols-1 gap-[5px]">
+        <div data-slot="label" className="flex items-center gap-2">
+          <AudienceIcon className="size-4 shrink-0 text-quiet-text-secondary" />
+          {customersOnly ? 'Customer portal' : 'Public help center'}
         </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={onConfirm} disabled={!slug || isPublishing}>
-            {confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        {customersOnly ? (
+          <p className="text-xs leading-[18px] text-quiet-text-secondary">Only signed-in customers can read this article.</p>
+        ) : address ? (
+          <span className="cursor-text text-[12.5px] leading-[19px] tracking-[-0.01em] text-pretty wrap-anywhere text-quiet-text-secondary select-all">
+            {address}
+          </span>
+        ) : normalized && (
+          <p className="text-xs leading-[18px] text-quiet-text-secondary">The full URL will be available after publishing.</p>
+        )}
+      </div>
+    </DocsFormDialog>
   )
 }

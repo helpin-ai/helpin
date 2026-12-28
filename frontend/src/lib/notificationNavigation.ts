@@ -45,7 +45,7 @@ export function getNotificationTaskRunTarget(notification: Notification): { task
 export function getSettingsNotificationTarget(notification: Notification, workspaceSlug: string): string | null {
   if (!workspaceSlug) return null
   if (notification.entity_type === 'external_mcp_server') return buildExternalMCPSettingsPath(workspaceSlug)
-  if (notification.entity_type === 'support_email_health') return `/w/${encodeURIComponent(workspaceSlug)}/settings/inboxes-routing?tab=delivery`
+  if (notification.entity_type === 'support_email_health') return `/w/${encodeURIComponent(workspaceSlug)}/settings/email-delivery?type=support`
   if (notification.entity_type === 'helpcenter_config') return buildSettingsRoutePath(workspaceSlug, 'helpcenter')
   return null
 }

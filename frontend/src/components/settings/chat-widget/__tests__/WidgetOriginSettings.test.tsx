@@ -19,6 +19,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -27,6 +28,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function render(installation: Partial<SupportInstallationResponse>) {
@@ -120,6 +122,8 @@ describe('widget origin settings', () => {
     expect(rows()[1].getAttribute('aria-invalid')).toBe('true');
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('must use https');
     await act(async () => button('Remove website 2').click());
+    expect(rows()).toHaveLength(2);
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-slot="popover-content"] button:last-child')!.click());
     expect(rows()).toHaveLength(1);
     expect(container.querySelector('[role="alert"]')).toBeNull();
     await act(async () => button('Save').click());

@@ -83,7 +83,7 @@ func TestSendWidgetConversationTranscriptPersistsCapturedEmail(t *testing.T) {
 					"Message": "OK",
 					"MessageID": "pm-transcript-1",
 					"SubmittedAt": "2026-07-02T12:30:00Z",
-					"To": "visitor@example.com"
+					"To": "visitor@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -92,7 +92,7 @@ func TestSendWidgetConversationTranscriptPersistsCapturedEmail(t *testing.T) {
 		nil, nil, nil, emailClient, nil, nil, nil, nil, nil, nil, nil, "", "", "",
 	))
 
-	resp, err := svc.SendWidgetConversationTranscript(ctx, session.SessionToken, conversation.ID, "visitor@example.com")
+	resp, err := svc.SendWidgetConversationTranscript(ctx, session.SessionToken, conversation.ID, "visitor@recipient.test")
 	if err != nil {
 		t.Fatalf("SendWidgetConversationTranscript: %v", err)
 	}
@@ -104,8 +104,8 @@ func TestSendWidgetConversationTranscriptPersistsCapturedEmail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if updated.CustomerEmail == nil || *updated.CustomerEmail != "visitor@example.com" {
-		t.Fatalf("customer_email = %v, want %q", updated.CustomerEmail, "visitor@example.com")
+	if updated.CustomerEmail == nil || *updated.CustomerEmail != "visitor@recipient.test" {
+		t.Fatalf("customer_email = %v, want %q", updated.CustomerEmail, "visitor@recipient.test")
 	}
 }
 
@@ -128,7 +128,7 @@ func TestSendWidgetConversationTranscriptDoesNotOverwriteExistingEmail(t *testin
 		Subject:       "Known visitor question",
 		Status:        "open",
 		AnonymousID:   strPtr("anon-transcript-2"),
-		CustomerEmail: strPtr("original@example.com"),
+		CustomerEmail: strPtr("original@recipient.test"),
 	}
 	if err := conversationRepo.Create(ctx, conversation); err != nil {
 		t.Fatalf("create conversation: %v", err)
@@ -174,7 +174,7 @@ func TestSendWidgetConversationTranscriptDoesNotOverwriteExistingEmail(t *testin
 					"Message": "OK",
 					"MessageID": "pm-transcript-2",
 					"SubmittedAt": "2026-07-02T12:30:00Z",
-					"To": "original@example.com"
+					"To": "original@recipient.test"
 				}`)),
 			}, nil
 		}),
@@ -191,7 +191,7 @@ func TestSendWidgetConversationTranscriptDoesNotOverwriteExistingEmail(t *testin
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
-	if updated.CustomerEmail == nil || *updated.CustomerEmail != "original@example.com" {
-		t.Fatalf("customer_email = %v, want unchanged %q", updated.CustomerEmail, "original@example.com")
+	if updated.CustomerEmail == nil || *updated.CustomerEmail != "original@recipient.test" {
+		t.Fatalf("customer_email = %v, want unchanged %q", updated.CustomerEmail, "original@recipient.test")
 	}
 }

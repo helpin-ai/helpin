@@ -94,7 +94,7 @@ export function ObjectiveQuarterBoard({
       </QuietTextAction>
     </div>
     <div ref={scroller} role="region" aria-label="Objectives by quarter" tabIndex={0}
-      className="min-h-0 flex-1 overflow-auto p-4 pb-20 focus-visible:outline-2 focus-visible:outline-quiet-field md:p-6 md:pb-24">
+      className={cn('min-h-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:outline-quiet-field', !emptyState && 'p-4 pb-20 md:p-6 md:pb-24')}>
       {emptyState ?? (visibleColumns.length === 0 ? <QuietEmptyState title={`No objectives for ${year}`} description="Choose another year to see objectives." /> : <div className="relative flex min-w-full items-start gap-4">
         {visibleColumns.map(column => {
           const isCurrent = column.key === `${currentYear}-${currentQuarter}`;

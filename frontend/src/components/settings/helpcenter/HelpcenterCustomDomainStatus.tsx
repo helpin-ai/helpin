@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
+import { Table } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import type { DocsHelpcenterConfig } from '@/lib/docsTypes';
 import { cn } from '@/lib/utils';
@@ -65,7 +66,7 @@ export function HelpcenterCustomDomainStatus({ verification, editedDomain, edita
   };
 
   return (
-    <div className="space-y-3 rounded-md border border-border/60 bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground" data-testid="hc-domain-status">
+    <div className="min-w-0 space-y-3 rounded-md border border-border/60 bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground" data-testid="hc-domain-status">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className={cn('text-xs font-medium', meta.className)}>{meta.label}</span>
         {checkedAt ? <span>Checked {formatDistanceToNow(new Date(checkedAt), { addSuffix: true })}</span> : null}
@@ -83,31 +84,29 @@ export function HelpcenterCustomDomainStatus({ verification, editedDomain, edita
       ) : null}
       <div>
         <p className="mb-1.5 font-medium text-foreground">{status === 'verified' ? 'DNS records' : 'Add these DNS records'}</p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] border-collapse text-left">
-            <thead>
-              <tr className="border-b border-border/60">
-                <th className="py-1 pr-3 font-medium">Type</th>
-                <th className="py-1 pr-3 font-medium">Name</th>
-                <th className="py-1 font-medium">Value</th>
+        <Table aria-label="DNS records" scrollColumns={[76, 195, 175]} className="text-left">
+          <thead>
+            <tr className="border-b border-border/60">
+              <th className="py-1 pr-3 font-medium">Type</th>
+              <th className="py-1 pr-3 font-medium">Name</th>
+              <th className="py-1 font-medium">Value</th>
+            </tr>
+          </thead>
+          <tbody className="font-mono text-foreground">
+            <tr className="border-b border-border/40">
+              <td className="py-1 pr-3">CNAME</td>
+              <td className="py-1 pr-3 [overflow-wrap:anywhere]">{saved}</td>
+              <td className="py-1 [overflow-wrap:anywhere]">{target}</td>
+            </tr>
+            {verification?.custom_domain_challenge_name ? (
+              <tr>
+                <td className="py-1 pr-3">TXT</td>
+                <td className="py-1 pr-3 [overflow-wrap:anywhere]">{verification.custom_domain_challenge_name}</td>
+                <td className="py-1 [overflow-wrap:anywhere]">{verification.custom_domain_challenge_value}</td>
               </tr>
-            </thead>
-            <tbody className="font-mono text-foreground">
-              <tr className="border-b border-border/40">
-                <td className="py-1 pr-3">CNAME</td>
-                <td className="py-1 pr-3 break-all">{saved}</td>
-                <td className="py-1 break-all">{target}</td>
-              </tr>
-              {verification?.custom_domain_challenge_name ? (
-                <tr>
-                  <td className="py-1 pr-3">TXT</td>
-                  <td className="py-1 pr-3 break-all">{verification.custom_domain_challenge_name}</td>
-                  <td className="py-1 break-all">{verification.custom_domain_challenge_value}</td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+            ) : null}
+          </tbody>
+        </Table>
         <p className="mt-1.5">
           The CNAME routes visitors to Helpin, and the TXT record proves the domain is yours. It goes live once both resolve, usually within a few minutes. SSL certificates are issued automatically.
         </p>

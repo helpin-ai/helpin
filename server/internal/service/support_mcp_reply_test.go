@@ -11,6 +11,7 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/llm"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
+	"gorm.io/gorm"
 )
 
 func TestSupportMCPReplyGateUsesReviewedConfidence(t *testing.T) {
@@ -50,6 +51,7 @@ func TestSupportMCPReadUsesLatestCurrentTurnResult(t *testing.T) {
 		{"old turn", func(c *AgentRuntimeToolCall) { c.CreatedAt = now.Add(-time.Minute) }},
 		{"other run", func(c *AgentRuntimeToolCall) { c.RunID = "other" }},
 		{"write", func(c *AgentRuntimeToolCall) { c.Mutating = true }},
+		{"pending", func(c *AgentRuntimeToolCall) { c.Status = "running" }},
 		{"failed", func(c *AgentRuntimeToolCall) { c.Error = "failed" }},
 		{"MCP error", func(c *AgentRuntimeToolCall) { c.Output = json.RawMessage(`{"isError":true}`) }},
 		{"empty", func(c *AgentRuntimeToolCall) { c.Output = json.RawMessage(`null`) }},
@@ -112,8 +114,9 @@ func TestSupportMCPCustomerEmailDoesNotDependOnInboxAssignment(t *testing.T) {
 }
 
 func TestSupportMCPCustomerRequiresVerifiedWidgetEmail(t *testing.T) {
-	conv := &model.SupportConversation{ID: "conv", WorkspaceID: "ws", Channel: "widget", CustomerEmail: strPtr("customer@example.com")}
-	session := &model.SupportWidgetSession{WorkspaceID: "ws", ConversationID: strPtr("conv"), CustomerEmail: conv.CustomerEmail, IdentityTrust: model.IdentityTrustVerified, IdentityMethod: model.IdentityMethodSignedWidget}
+	now := time.Now()
+	conv := &model.SupportConversation{ID: "conv", WorkspaceID: "ws", Channel: "widget", AnonymousID: strPtr("visitor"), CustomerEmail: strPtr("customer@example.com")}
+	session := &model.SupportWidgetSession{WorkspaceID: "ws", ConversationID: strPtr("conv"), AnonymousID: "visitor", CustomerEmail: conv.CustomerEmail, IdentityTrust: model.IdentityTrustVerified, IdentityMethod: model.IdentityMethodSignedWidget, IdentityVerifiedAt: &now, ExpiresAt: now.Add(time.Hour)}
 	if _, err := supportMCPVerifiedCustomerEmail(conv, session); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +127,11 @@ func TestSupportMCPCustomerRequiresVerifiedWidgetEmail(t *testing.T) {
 		{"unverified", func(s *model.SupportWidgetSession) { s.IdentityTrust = model.IdentityTrustUntrusted }},
 		{"different customer", func(s *model.SupportWidgetSession) { s.CustomerEmail = strPtr("other@example.com") }},
 		{"different workspace", func(s *model.SupportWidgetSession) { s.WorkspaceID = "other" }},
+		{"different visitor", func(s *model.SupportWidgetSession) { s.AnonymousID = "other" }},
+		{"different conversation", func(s *model.SupportWidgetSession) { s.ConversationID = strPtr("other") }},
+		{"no verification timestamp", func(s *model.SupportWidgetSession) { s.IdentityVerifiedAt = nil }},
+		{"email proof alone", func(s *model.SupportWidgetSession) { s.IdentityMethod = "email_otp" }},
+		{"expired", func(s *model.SupportWidgetSession) { s.ExpiresAt = now.Add(-time.Minute) }},
 		{"revoked", func(s *model.SupportWidgetSession) { now := time.Now(); s.RevokedAt = &now }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,17 +166,24 @@ func TestSupportMCPReviewReceivesActualResultAndFullReply(t *testing.T) {
 	}
 }
 
+func seedSupportMCPVisitor(t *testing.T, db *gorm.DB, trust string) {
+	t.Helper()
+	now := time.Now()
+	mustExec(t, db, `UPDATE support_conversations SET customer_email='customer@example.com', anonymous_id='visitor' WHERE id='conv'`)
+	mustExec(t, db, `INSERT INTO support_widget_sessions(id,workspace_id,conversation_id,session_token,anonymous_id,customer_email,identity_method,identity_trust,identity_verified_at,expires_at,created_at)
+		VALUES ('session','ws','conv','token','visitor','customer@example.com','signed_widget',?,?,?,?)`, trust, now, now.Add(time.Hour), now)
+}
+
 func TestSupportMCPReplyPublishesFromAuditedEvidence(t *testing.T) {
 	for _, verified := range []bool{true, false} {
 		t.Run(map[bool]string{true: "verified", false: "unverified"}[verified], func(t *testing.T) {
 			_, commands, db, _, _, meta := setupSupportProgressTest(t)
-			mustExec(t, db, `UPDATE support_conversations SET customer_email='customer@example.com' WHERE id='conv'`)
 			mustExec(t, db, `UPDATE support_messages SET content='Why did my import fail?' WHERE id='source'`)
 			trust := model.IdentityTrustUntrusted
 			if verified {
 				trust = model.IdentityTrustVerified
 			}
-			mustExec(t, db, `INSERT INTO support_widget_sessions(id,workspace_id,conversation_id,session_token,customer_email,identity_method,identity_trust,expires_at,created_at) VALUES ('session','ws','conv','token','customer@example.com','signed_widget',?,?,?)`, trust, time.Now().Add(time.Hour), time.Now())
+			seedSupportMCPVisitor(t, db, trust)
 			mustExec(t, db, `CREATE TABLE external_mcp_servers(id TEXT PRIMARY KEY, workspace_id TEXT, enabled BOOLEAN)`)
 			mustExec(t, db, `CREATE TABLE external_mcp_tools(id TEXT PRIMARY KEY, workspace_id TEXT, server_id TEXT, runtime_alias TEXT, access TEXT, enabled BOOLEAN)`)
 			mustExec(t, db, `INSERT INTO external_mcp_servers VALUES ('server','ws',true)`)
@@ -240,9 +255,9 @@ func TestSupportHandoffCustomerUpdateUsesReplyFactCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, commands, db, conv, _, meta := setupSupportProgressTest(t)
-			mustExec(t, db, `UPDATE support_conversations SET customer_email='customer@example.com' WHERE id='conv'`)
+			seedSupportMCPVisitor(t, db, model.IdentityTrustVerified)
 			conv.CustomerEmail = strPtr("customer@example.com")
-			mustExec(t, db, `INSERT INTO support_widget_sessions(id,workspace_id,conversation_id,session_token,customer_email,identity_method,identity_trust,expires_at,created_at) VALUES ('session','ws','conv','token','customer@example.com','signed_widget',?,?,?)`, model.IdentityTrustVerified, time.Now().Add(time.Hour), time.Now())
+			conv.AnonymousID = strPtr("visitor")
 			mustExec(t, db, `CREATE TABLE external_mcp_servers(id TEXT PRIMARY KEY, workspace_id TEXT, enabled BOOLEAN)`)
 			mustExec(t, db, `CREATE TABLE external_mcp_tools(id TEXT PRIMARY KEY, workspace_id TEXT, server_id TEXT, runtime_alias TEXT, access TEXT, enabled BOOLEAN)`)
 			mustExec(t, db, `INSERT INTO external_mcp_servers VALUES ('server','ws',true)`)

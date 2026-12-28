@@ -59,7 +59,7 @@ func TestEvaluatePortalEligibility(t *testing.T) {
 func TestCustomerPortalAutoCreatedContactIsNotEligible(t *testing.T) {
 	svc, db, sender, ws := setupCustomerPortalService(t)
 	ctx := context.Background()
-	token, err := svc.StartAnonymousIntake(ctx, ws, "new@example.com")
+	token, err := svc.StartAnonymousIntake(ctx, ws, "new@recipient.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +67,13 @@ func TestCustomerPortalAutoCreatedContactIsNotEligible(t *testing.T) {
 		t.Fatal(err)
 	}
 	var contacts int64
-	if err := db.Table("crm_contacts").Where("workspace_id = ? AND email = ?", ws.ID, "new@example.com").Count(&contacts).Error; err != nil || contacts != 1 {
+	if err := db.Table("crm_contacts").Where("workspace_id = ? AND email = ?", ws.ID, "new@recipient.test").Count(&contacts).Error; err != nil || contacts != 1 {
 		t.Fatalf("intake did not create a CRM contact: count=%d err=%v", contacts, err)
 	}
 	if len(sender.sent) != 1 || sender.sent[0].subject != "We received your support request" || strings.Contains(sender.sent[0].text, "token=") {
 		t.Fatalf("ineligible submitter should get a receipt without a link: %+v", sender.sent)
 	}
-	svc.RequestLink(ctx, ws, "new@example.com")
+	svc.RequestLink(ctx, ws, "new@recipient.test")
 	if len(sender.sent) != 1 {
 		t.Fatalf("sign-in link sent to an automatically created contact: %+v", sender.sent)
 	}
@@ -258,7 +258,7 @@ func TestCustomerPortalIntakeReceiptIsThrottled(t *testing.T) {
 	svc, _, sender, ws := setupCustomerPortalService(t)
 	ctx := context.Background()
 	for i := 0; i < portalLinksPerAddressPerHour+2; i++ {
-		token, err := svc.StartAnonymousIntake(ctx, ws, "flood@example.com")
+		token, err := svc.StartAnonymousIntake(ctx, ws, "flood@recipient.test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +278,7 @@ func TestCustomerPortalResendConfirmationPublishesOnlyThatRequest(t *testing.T) 
 	ctx := context.Background()
 	var conversationIDs []string
 	for _, subject := range []string{"First", "Second"} {
-		token, err := svc.StartAnonymousIntake(ctx, ws, "later@example.com")
+		token, err := svc.StartAnonymousIntake(ctx, ws, "later@recipient.test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -295,7 +295,7 @@ func TestCustomerPortalResendConfirmationPublishesOnlyThatRequest(t *testing.T) 
 		t.Fatalf("resend to ineligible submitter: %v", err)
 	}
 	var contactID string
-	if err := db.Table("crm_contacts").Where("workspace_id = ? AND email = ?", ws.ID, "later@example.com").Pluck("id", &contactID).Error; err != nil {
+	if err := db.Table("crm_contacts").Where("workspace_id = ? AND email = ?", ws.ID, "later@recipient.test").Pluck("id", &contactID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetContactAccess(ctx, ws.ID, contactID, "", portalAccess(model.PortalAccessAllowed)); err != nil {

@@ -19,10 +19,11 @@ import (
 )
 
 type EmailDeliveryView struct {
-	Audience  string                          `json:"audience,omitempty"`
-	Addresses map[string]*EmailEligibility    `json:"addresses"`
-	Unsent    map[string]UnsentDelivery       `json:"unsent,omitempty"`
-	Messages  map[string]*MessageDeliveryView `json:"messages,omitempty"`
+	SampleConversation bool                            `json:"sample_conversation,omitempty"`
+	Audience           string                          `json:"audience,omitempty"`
+	Addresses          map[string]*EmailEligibility    `json:"addresses"`
+	Unsent             map[string]UnsentDelivery       `json:"unsent,omitempty"`
+	Messages           map[string]*MessageDeliveryView `json:"messages,omitempty"`
 }
 type UnsentDelivery struct {
 	CanSend    bool     `json:"can_send"`
@@ -97,7 +98,7 @@ func (s *SupportInboxService) unblockRestriction(st *EmailEligibility, admin boo
 	switch {
 	case st == nil || !st.Blocked:
 		return "not_blocked"
-	case st.Reason == "manual" || st.Reason == "complaint":
+	case st.Reason == "manual" || st.Reason == "complaint" || st.Reason == sampleAddressReason:
 		return st.Reason
 	case st.Reason != "hard_bounce" && st.Reason != "inactive":
 		return "unverified"
@@ -135,6 +136,14 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 	visible := map[string]bool{}
 	conversationRestriction := conversationEmailRestriction(c)
 	if c != nil {
+		view.SampleConversation, err = repository.NewSampleDataRepository(db).IsSampleSupportConversation(ctx, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		required := normalizeSupportEmailList(append([]string{derefString(c.CustomerEmail)}, c.MergeEmailRecipients...))
+		for _, st := range states {
+			st.Skipped = st.Reason == sampleAddressReason && !slices.Contains(required, st.Address)
+		}
 		view.Audience = audienceVersion(c)
 		visible[id] = true
 	} else if s.authzService.Can(actor, authorization.PermSupportRead) {
@@ -210,7 +219,8 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 	if err != nil {
 		return nil, err
 	}
-	enabled := health.Status != "paused" && edit && conversationRestriction == "" && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
+	enabled := !view.SampleConversation && !hasRequiredSample(c) && health.Status != "paused" &&
+		edit && conversationRestriction == "" && os.Getenv("SUPPORT_EMAIL_RECOVERY_SENDS") != "off"
 	active := map[string]string{}
 	for _, op := range attempts {
 		if op.Kind == "send" {
@@ -228,7 +238,7 @@ func (s *SupportInboxService) DeliveryHistory(ctx context.Context, ws, id string
 		if !recoverableUnsent(meta, msg, c) {
 			continue
 		}
-		recipients := supportMessageEmailRecipientsFromMetadata(msg.Metadata)
+		recipients := supportMessageEmailRecipientsFromMetadata(msg.Metadata).withoutSamples()
 		targets := append([]string{derefString(c.CustomerEmail)}, c.MergeEmailRecipients...)
 		targets = normalizeSupportEmailList(append(append(targets, recipients.CC...), recipients.BCC...))
 		state := active[msg.ID]

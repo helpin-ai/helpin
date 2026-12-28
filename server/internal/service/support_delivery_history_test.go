@@ -20,17 +20,17 @@ func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
 	env, c := deliveryModeFixture(t)
 	ctx := context.Background()
 	db := env.messageRepo.DB()
-	cc := "billing@example.com"
+	cc := "billing@recipient.test"
 	to := *c.CustomerEmail
 	now := time.Now().UTC().Truncate(time.Second)
-	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: c.WorkspaceID, ConversationID: c.ID, Direction: "outbound", ToEmail: to, CCEmails: model.DocsStringArray{cc}, BCCEmails: model.DocsStringArray{"private@example.com"}, MessageIDs: model.DocsStringArray{uuid.NewString()}, PostmarkMessageID: strPtr("provider"), CreatedAt: now.Add(-time.Hour), Status: "sent"}
+	log := model.SupportEmailLog{ID: uuid.NewString(), WorkspaceID: c.WorkspaceID, ConversationID: c.ID, Direction: "outbound", ToEmail: to, CCEmails: model.DocsStringArray{cc}, BCCEmails: model.DocsStringArray{"private@recipient.test"}, MessageIDs: model.DocsStringArray{uuid.NewString()}, PostmarkMessageID: strPtr("provider"), CreatedAt: now.Add(-time.Hour), Status: "sent"}
 	if err := env.emailLogRepo.Create(ctx, &log); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.service.ProcessOpenEvent(ctx, model.PostmarkOpenPayload{MessageID: "provider", Recipient: to}, ""); err != nil {
 		t.Fatal(err)
 	}
-	raw := `{"ID":98765,"MessageID":"provider","ServerID":42,"MessageStream":"outbound","Email":"Billing@example.com","Type":"HardBounce","Inactive":true,"CanActivate":true}`
+	raw := `{"ID":98765,"MessageID":"provider","ServerID":42,"MessageStream":"outbound","Email":"Billing@recipient.test","Type":"HardBounce","Inactive":true,"CanActivate":true}`
 	var payload model.PostmarkBouncePayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, addr := range []string{"", "unknown@example.com", to} {
+	for _, addr := range []string{"", "unknown@recipient.test", to} {
 		bad := payload
 		bad.Email = addr
 		if addr == to {
@@ -111,7 +111,7 @@ func TestSupportDeliveryRecipientIsolationAndRecoveryHistory(t *testing.T) {
 func TestSupportDeliveryLastOptionalRecipientAndChat(t *testing.T) {
 	env, c := deliveryModeFixture(t)
 	ctx := context.Background()
-	cc := "billing@example.com"
+	cc := "billing@recipient.test"
 	c.EmailCC = model.DocsStringArray{cc}
 	if err := env.convRepo.Update(ctx, c); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	ctx = authorization.WithActor(ctx, actor)
-	cc := "billing@example.com"
+	cc := "billing@recipient.test"
 	contact := uuid.NewString()
 	if err := db.Exec("INSERT INTO crm_contacts(id,workspace_id,first_name,display_id,email) VALUES(?,?,?,?,?)", contact, ws, "Billing", "CON-10", cc).Error; err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 	}
 	puts, checks := 0, 0
 	env.service.emailClient.SetHTTPClient(&http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		response := `{"ID":91,"ServerID":42,"Email":"billing@example.com","MessageID":"explicit-1","MessageStream":"outbound","Type":"HardBounce","Inactive":true,"CanActivate":true}`
+		response := `{"ID":91,"ServerID":42,"Email":"billing@recipient.test","MessageID":"explicit-1","MessageStream":"outbound","Type":"HardBounce","Inactive":true,"CanActivate":true}`
 		if r.Method == "GET" && r.URL.Path == "/message-streams/outbound/suppressions/dump" {
 			checks++
 			if r.URL.Query().Get("EmailAddress") != cc {
@@ -269,7 +269,7 @@ func testSupportDeliveryRecovery(t *testing.T, scenario string) {
 			}
 			response = `{"Suppressions":[]}`
 			if puts == 0 {
-				response = `{"Suppressions":[{"EmailAddress":"billing@example.com","SuppressionReason":"HardBounce"}]}`
+				response = `{"Suppressions":[{"EmailAddress":"billing@recipient.test","SuppressionReason":"HardBounce"}]}`
 			}
 		} else if r.Method == "PUT" && r.URL.Path == "/bounces/91/activate" {
 			puts++
@@ -508,13 +508,13 @@ func TestSupportDeliveryUnblockDisabledReasons(t *testing.T) {
 	db, inbox := env.messageRepo.DB(), env.service.supportInboxService
 	ctx := context.Background()
 	addr := *c.CustomerEmail
-	c.EmailCC = model.DocsStringArray{"clear@example.com"}
+	c.EmailCC = model.DocsStringArray{"clear@recipient.test"}
 	recipients := []struct{ address, kind, reason, stream, want string }{
 		{addr, "bounce", "hard_bounce", "outbound", ""},
-		{"manual@example.com", "bounce", "manual", "", "manual"},
-		{"complaint@example.com", "spam_complaint", "complaint", "", "complaint"},
-		{"inactive@example.com", "bounce", "inactive", "", ""},
-		{"other@example.com", "bounce", "hard_bounce", "other", "unverified"},
+		{"manual@recipient.test", "bounce", "manual", "", "manual"},
+		{"complaint@recipient.test", "spam_complaint", "complaint", "", "complaint"},
+		{"inactive@recipient.test", "bounce", "inactive", "", ""},
+		{"other@recipient.test", "bounce", "hard_bounce", "other", "unverified"},
 	}
 	for _, r := range recipients {
 		if r.address != addr {
@@ -552,7 +552,7 @@ func TestSupportDeliveryUnblockDisabledReasons(t *testing.T) {
 			t.Errorf("%s: want disabled reason %q, got %+v", r.address, r.want, st)
 		}
 	}
-	if st := states["clear@example.com"]; st == nil || st.Blocked || st.CanUnblock || st.UnblockDisabledReason != "" {
+	if st := states["clear@recipient.test"]; st == nil || st.Blocked || st.CanUnblock || st.UnblockDisabledReason != "" {
 		t.Fatalf("unblocked address: %+v", st)
 	}
 	if st := read(model.RoleViewer)[addr]; st.CanUnblock || st.UnblockDisabledReason != "edit_required" {

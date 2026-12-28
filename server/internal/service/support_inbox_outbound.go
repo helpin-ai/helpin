@@ -29,6 +29,8 @@ func (s *SupportInboxService) CreateConversationWithMessage(ctx context.Context,
 	}
 
 	if supportChannelsIncludeEmail(channels) {
+		req.CCEmails = withoutSampleCopies(req.CCEmails)
+		req.BCCEmails = withoutSampleCopies(req.BCCEmails)
 		addresses := append([]string{derefString(req.CustomerEmail)}, req.CCEmails...)
 		if err := checkDeliveryAddresses(s.messageRepo.DB().WithContext(ctx), req.WorkspaceID, append(addresses, req.BCCEmails...)); err != nil {
 			return nil, err

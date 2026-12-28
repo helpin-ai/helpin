@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { QuietFilterDropdown } from '@/components/design-system/quiet';
+import { UserAvatar } from '@/components/pm/UserAvatar';
 import { Cancel01Icon } from '@/lib/icons';
 import {
   searchFilterOptions,
@@ -53,18 +54,30 @@ export function SearchFilterBar({
           ) : null;
         }
         const options = def.key === 'type' && typeOptions ? typeOptions : searchFilterOptions(def.key, sources);
+        const common = {
+          label: def.label, emptyLabel: def.label, showLabel: selected.length > 0 ? 'inline' : false,
+        } as const;
+        if (def.input === 'single') {
+          return <QuietFilterDropdown key={def.key} {...common} options={options} value={selected[0] ?? ''}
+            onChange={value => onChange(def.key, [value])}
+            onClear={selected.length ? () => onChange(def.key, []) : undefined} />;
+        }
+        const people = ['assignee', 'task_assignee', 'deal_owner', 'contact_owner'].includes(def.key);
+        const members = people && new Map(sources.members.map(member =>
+          [def.key === 'assignee' ? member.userId : member.id, member.name],
+        ));
         return (
           <QuietFilterDropdown
             key={def.key}
             multiple
-            label={def.label}
-            emptyLabel={def.label}
-            showLabel={selected.length > 0 ? 'inline' : false}
-            searchable={options.length > 7}
-            options={options.map(({ value, label }) => ({ value, label }))}
+            {...common}
+            people={people}
+            options={options.map(({ value, label }) => {
+              const name = members && members.get(value);
+              return { value, label, leading: name ? <UserAvatar name={name} className="size-5" /> : undefined };
+            })}
             selected={selected}
-            // Single-value filters reuse the multi-select menu for its clear button and keep the latest pick.
-            onChange={(values) => onChange(def.key, def.input === 'single' ? values.slice(-1) : values)}
+            onChange={values => onChange(def.key, values)}
           />
         );
       })}

@@ -3,8 +3,8 @@ import { Outlet, useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { isImpersonating } from '@helpin-ai/support-core'
 import { EmailVerificationBanner } from '@/components/auth/EmailVerificationBanner'
+import { SessionRetry } from '@/components/auth/SessionRetry'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
-import { Button } from '@/components/ui/button'
 import { getAuthenticatedLayoutStyle } from '@/lib/authenticatedLayout'
 import { shouldShowEmailVerificationBanner } from '@/lib/emailVerificationBanner'
 import { authService } from '@/lib/services/authService'
@@ -21,7 +21,6 @@ interface AuthenticatedLayoutProps {
 export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
   const user = useAuthStore((state) => state.user)
   const configuration = useAuthStore((state) => state.configuration)
-  const [retrying, setRetrying] = useState(false)
   const [topBannerHeight, setTopBannerHeight] = useState(0)
   const topBannerRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
@@ -56,12 +55,6 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
     if (signedIn && import.meta.env.PROD) return monitorAppUpdates()
   }, [signedIn])
 
-  const handleRetry = async () => {
-    setRetrying(true)
-    await useAuthStore.getState().initialize()
-    setRetrying(false)
-  }
-
   useEffect(() => {
     if (!showTopBanner) return
 
@@ -90,19 +83,7 @@ export function AuthenticatedLayout({ auth }: AuthenticatedLayoutProps) {
   }
 
   if (auth.serverUnreachable && !auth.user) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen gap-4">
-        <div className="text-center space-y-2">
-          <h2 className="text-xl font-semibold">Unable to reach the server</h2>
-          <p className="text-muted-foreground">
-            The server appears to be unavailable. Your session is preserved — please try again.
-          </p>
-        </div>
-        <Button onClick={handleRetry} disabled={retrying}>
-          {retrying ? 'Retrying...' : 'Retry'}
-        </Button>
-      </div>
-    )
+    return <SessionRetry />
   }
 
   return (

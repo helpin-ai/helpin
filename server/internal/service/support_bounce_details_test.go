@@ -91,7 +91,7 @@ func TestSupportDeliveryBounceDetailsRespectRecipientVisibility(t *testing.T) {
 	seedBounceAttempt(t, env, c, messageID, "multi", time.Now(), hidden)
 	for _, raw := range []string{
 		`{"MessageID":"multi","Email":"private+recipient@example.com","Type":"SoftBounce","Details":"private failure"}`,
-		`{"MessageID":"multi","Email":"customer@example.com","Type":"HardBounce","Details":"550 5.1.1 rejected\r\n<private+recipient@example.com> https://example.com/secret","Content":"private body","Metadata":{"token":"sensitive"}}`,
+		`{"MessageID":"multi","Email":"customer@recipient.test","Type":"HardBounce","Details":"550 5.1.1 rejected\r\n<private+recipient@example.com> https://example.com/secret","Content":"private body","Metadata":{"token":"sensitive"}}`,
 	} {
 		var payload model.PostmarkBouncePayload
 		if err := json.Unmarshal([]byte(raw), &payload); err != nil {

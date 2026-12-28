@@ -11,7 +11,7 @@ import (
 
 func TestDockPinsPersistPerUserAndRecheckRunAccess(t *testing.T) {
 	agent, db := setupAgentRunActivityTest(t)
-	if err := db.AutoMigrate(&model.DockPin{}); err != nil {
+	if err := db.AutoMigrate(&model.DockPin{}, &model.DockSessionRead{}); err != nil {
 		t.Fatal(err)
 	}
 	svc := &DockChatService{chatRepo: repository.NewDockChatRepository(db.DB), agentService: agent}
@@ -29,6 +29,13 @@ func TestDockPinsPersistPerUserAndRecheckRunAccess(t *testing.T) {
 	pins, err := svc.ListPins(ctx, "ws-1", owner)
 	if err != nil || len(pins.Runs) != 1 {
 		t.Fatalf("pins=%+v err=%v", pins, err)
+	}
+	if err := db.Model(run).Updates(map[string]any{"status": "paused", "pause_reason": "none"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pins, err = svc.ListPins(ctx, "ws-1", owner)
+	if err != nil || len(pins.Runs) != 1 || pins.Runs[0].AttentionKind != "" {
+		t.Fatalf("an unspecified pause on a pinned run must not request input: %+v %v", pins, err)
 	}
 	if err := svc.SetPin(ctx, "ws-1", "other", "run", run.ID, true); !errors.Is(err, ErrDockRunNotFound) {
 		t.Fatalf("unauthorized pin: %v", err)

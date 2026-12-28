@@ -7,9 +7,8 @@ import { useWorkspaces } from '@/hooks/queries';
 import { organizationsService } from '@/lib/services/organizationsService';
 import { authService } from '@/lib/services/authService';
 import type { MemberWithUser } from '@/lib/types';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsGroup, SettingsSection } from '@/components/settings/SettingsSection';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,7 +26,7 @@ import {
   organizationRoleLabel,
 } from '@/components/settings/roleScopePresentation';
 import { queryKeys } from '@/lib/queryKeys';
-import { QuietPageHeader } from '@/components/design-system/quiet';
+import { QuietPageHeader, QuietUnderlineInput } from '@/components/design-system/quiet';
 
 const ROLE_COLORS: Record<string, string> = {
   owner: 'bg-amber-100 text-amber-800',
@@ -192,190 +191,166 @@ export default function AccountSettings() {
       <QuietPageHeader title="Organization" />
 
       {/* Organization & Default Workspace */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building03Icon className="h-4 w-4" />
-            Organization & Default Workspace
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <form onSubmit={handleSave} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="org-name">Organization Name</Label>
-                <Input
-                  id="org-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  disabled={!isAdminOrOwner}
-                  required
-                />
-              </div>
-              {isAdminOrOwner && (
-                <Button type="submit" disabled={saving || name === currentOrganization.name}>
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </Button>
-              )}
-            </form>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Default Workspace</Label>
-                <Select value={defaultWsId || 'none'} onValueChange={handleDefaultWorkspaceChange} disabled={savingDefault}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a workspace" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None (first available)</SelectItem>
-                    {workspaces.map((ws) => (
-                      <SelectItem key={ws.id} value={ws.id}>
-                        {ws.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">Redirect to this workspace after login</p>
-              </div>
+      <SettingsGroup title="Organization &amp; Default Workspace" icon={Building03Icon} bodyClassName="py-4">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="org-name">Organization Name</Label>
+              <QuietUnderlineInput
+                id="org-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!isAdminOrOwner}
+                required
+              />
             </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {canTransferOwnership && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Transfer ownership</CardTitle>
-            <CardDescription>
-              The new owner will control organization billing and ownership. You will become an Organization admin.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="w-full space-y-2 sm:max-w-sm">
-              <Label htmlFor="new-organization-owner">New owner</Label>
-              <Select value={newOwnerId} onValueChange={setNewOwnerId} disabled={transferringOwnership}>
-                <SelectTrigger id="new-organization-owner" className="w-full">
-                  <SelectValue placeholder="Select an organization member" />
+            {isAdminOrOwner && (
+              <Button type="submit" disabled={saving || name === currentOrganization.name}>
+                {saving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            )}
+          </form>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="default-workspace">Default Workspace</Label>
+              <Select value={defaultWsId || 'none'} onValueChange={handleDefaultWorkspaceChange} disabled={savingDefault}>
+                <SelectTrigger id="default-workspace" variant="underline">
+                  <SelectValue placeholder="Select a workspace" />
                 </SelectTrigger>
                 <SelectContent>
-                  {members.filter((member) => member.user_id !== user?.id).map((member) => (
-                    <SelectItem key={member.user_id} value={member.user_id}>
-                      {member.full_name || member.email}
+                  <SelectItem value="none">None (first available)</SelectItem>
+                  {workspaces.map((ws) => (
+                    <SelectItem key={ws.id} value={ws.id}>
+                      {ws.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">Redirect to this workspace after login</p>
             </div>
-            <Button
-              variant="destructive"
-              disabled={!newOwnerId || transferringOwnership}
-              onClick={() => setTransferConfirmOpen(true)}
-            >
-              {transferringOwnership ? 'Transferring…' : 'Transfer ownership'}
-            </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
+      </SettingsGroup>
+
+      {canTransferOwnership && (
+        <SettingsSection title="Transfer ownership"
+          description="The new owner will control organization billing and ownership. You will become an Organization admin."
+          defaultOpen bodyClassName="py-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="w-full space-y-2 sm:max-w-sm">
+            <Label htmlFor="new-organization-owner">New owner</Label>
+            <Select value={newOwnerId} onValueChange={setNewOwnerId} disabled={transferringOwnership}>
+              <SelectTrigger id="new-organization-owner" className="w-full">
+                <SelectValue placeholder="Select an organization member" />
+              </SelectTrigger>
+              <SelectContent>
+                {members.filter((member) => member.user_id !== user?.id).map((member) => (
+                  <SelectItem key={member.user_id} value={member.user_id}>
+                    {member.full_name || member.email}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            variant="destructive"
+            disabled={!newOwnerId || transferringOwnership}
+            onClick={() => setTransferConfirmOpen(true)}
+          >
+            {transferringOwnership ? 'Transferring…' : 'Transfer ownership'}
+          </Button>
+        </SettingsSection>
       )}
 
       {/* Members */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UserGroupIcon className="h-4 w-4" />
-            Members
-          </CardTitle>
-          <CardDescription>
-            Organization roles control organization settings and integrations. Workspace access and billing permissions are managed separately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loadingMembers ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Member</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Organization role</TableHead>
-                  {isAdminOrOwner && <TableHead className="w-10" />}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {members.map((member) => {
-                  const isSelf = member.user_id === user?.id;
-                  const canEditRole = canEditOrganizationMemberRole(myRole, member.role, isSelf);
-                  const canRemove = canRemoveOrganizationMember(myRole, member.role, isSelf);
-                  const isUpdatingRole = updatingRoleUserIds.has(member.user_id);
+      <SettingsGroup title="Members" icon={UserGroupIcon}
+        description="Organization roles control organization settings and integrations. Workspace access and billing permissions are managed separately." bodyClassName="py-4">
+        {loadingMembers ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Member</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Organization role</TableHead>
+                {isAdminOrOwner && <TableHead className="w-10" />}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {members.map((member) => {
+                const isSelf = member.user_id === user?.id;
+                const canEditRole = canEditOrganizationMemberRole(myRole, member.role, isSelf);
+                const canRemove = canRemoveOrganizationMember(myRole, member.role, isSelf);
+                const isUpdatingRole = updatingRoleUserIds.has(member.user_id);
 
-                  return (
-                    <TableRow key={member.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <UserAvatar
-                            name={member.full_name || member.email}
-                            avatarUrl={member.avatar_url}
-                            avatarStyle={member.avatar_style}
-                            avatarSeed={member.avatar_seed}
-                            avatarBackgroundMode={member.avatar_background_mode}
-                            avatarBackgroundColor={member.avatar_background_color}
-                            className="h-7 w-7"
-                          />
-                          <span className="text-sm font-medium">{member.full_name}</span>
-                          {isSelf && <Badge variant="outline" className="text-[10px]">You</Badge>}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{member.email}</TableCell>
-                      <TableCell>
-                        {canEditRole ? (
-                          <Select
-                            value={member.role}
-                            onValueChange={(val) => handleRoleChange(member.user_id, val)}
-                            disabled={isUpdatingRole}
+                return (
+                  <TableRow key={member.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <UserAvatar
+                          name={member.full_name || member.email}
+                          avatarUrl={member.avatar_url}
+                          avatarStyle={member.avatar_style}
+                          avatarSeed={member.avatar_seed}
+                          avatarBackgroundMode={member.avatar_background_mode}
+                          avatarBackgroundColor={member.avatar_background_color}
+                          className="h-7 w-7"
+                        />
+                        <span className="text-sm font-medium">{member.full_name}</span>
+                        {isSelf && <Badge variant="outline" className="text-[10px]">You</Badge>}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{member.email}</TableCell>
+                    <TableCell>
+                      {canEditRole ? (
+                        <Select
+                          value={member.role}
+                          onValueChange={(val) => handleRoleChange(member.user_id, val)}
+                          disabled={isUpdatingRole}
+                        >
+                          <SelectTrigger
+                            className="h-7 w-40 text-xs"
+                            aria-label={`Change organization role for ${member.full_name || member.email}`}
                           >
-                            <SelectTrigger
-                              className="h-7 w-40 text-xs"
-                              aria-label={`Change organization role for ${member.full_name || member.email}`}
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {ASSIGNABLE_ORGANIZATION_ROLES.map((role) => (
-                                <SelectItem key={role} value={role}>{organizationRoleLabel(role)}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : (
-                          <Badge variant="secondary" className={cn('text-xs', ROLE_COLORS[member.role])}>
-                            {organizationRoleLabel(member.role)}
-                          </Badge>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {ASSIGNABLE_ORGANIZATION_ROLES.map((role) => (
+                              <SelectItem key={role} value={role}>{organizationRoleLabel(role)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge variant="secondary" className={cn('text-xs', ROLE_COLORS[member.role])}>
+                          {organizationRoleLabel(member.role)}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    {isAdminOrOwner && (
+                      <TableCell>
+                        {canRemove && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => setRemoveMemberConfirm({ userId: member.user_id, name: member.full_name })}
+                          >
+                            <Delete01Icon className="h-3.5 w-3.5" />
+                          </Button>
                         )}
                       </TableCell>
-                      {isAdminOrOwner && (
-                        <TableCell>
-                          {canRemove && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                              onClick={() => setRemoveMemberConfirm({ userId: member.user_id, name: member.full_name })}
-                            >
-                              <Delete01Icon className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+                    )}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </SettingsGroup>
 
       <ConfirmDialog
         open={transferConfirmOpen}

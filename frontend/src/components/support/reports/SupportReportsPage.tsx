@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
-import { toast } from 'sonner'
 import { QuietEmptyState, QuietFilterDropdown, QuietPageHeader } from '@/components/design-system/quiet'
+import { QuietScrollableTabsList } from '@/components/design-system/quiet-scrollable-tabs'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs'
 import { useInboxScopes } from '@/hooks/queries/useSupport'
 import { useSupportReportOverview } from '@/hooks/queries/useSupportReports'
 import { Download04Icon, Loading01Icon } from '@/lib/icons'
@@ -30,6 +30,7 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
   const workspaceSlug = workspace?.slug ?? ''
   const { tab = 'overview', period: preset = '30d', inbox = ALL_INBOXES } = search
   const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
   const { data: scopes } = useInboxScopes(workspaceId)
 
   // The period ends "now"; advance it every minute and when the tab regains
@@ -63,6 +64,7 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
   }, [scopes])
 
   const handleExport = async () => {
+    setExportError(null)
     setExporting(true)
     try {
       const { blob, filename } = await supportReportsService.exportConversations(workspaceId, params)
@@ -74,8 +76,8 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
       link.click()
       link.remove()
       URL.revokeObjectURL(url)
-    } catch (exportError) {
-      toast.error(exportError instanceof Error ? exportError.message : 'Could not export conversations.')
+    } catch (cause) {
+      setExportError(cause instanceof Error && cause.message ? cause.message : 'CSV export failed.')
     } finally {
       setExporting(false)
     }
@@ -87,24 +89,33 @@ export function SupportReportsPage({ search, onChange }: { search: SupportReport
     <Tabs value={tab} onValueChange={(value) => onChange({ tab: value as SupportReportSearch['tab'] })} className="@container h-full min-w-0 gap-0 bg-quiet-surface dark:bg-sidebar">
       <QuietPageHeader
         variant="shell"
-        title="Reports"
-        className="mx-auto w-full max-w-7xl shrink-0 border-b-0 pb-1 [&>div]:flex-wrap [&>div>div:last-child]:max-w-full [&>div>div:last-child]:justify-start [&>div>div:last-child]:gap-1"
-        actions={
+        title={<span className="flex items-center gap-1.5">Reports{isFetching && !isLoading && <Loading01Icon className="size-3.5 animate-spin text-quiet-muted" aria-label="Refreshing" />}</span>}
+        className="mx-auto w-full max-w-7xl"
+        filters={
           <>
-            {isFetching && !isLoading && <Loading01Icon className="size-3.5 animate-spin text-quiet-muted" aria-label="Refreshing" />}
             <QuietFilterDropdown label="Period" value={preset} options={SUPPORT_REPORT_RANGE_OPTIONS} onChange={(value) => onChange({ period: value as SupportReportRangePreset })} searchable={false} />
             <QuietFilterDropdown label="Inbox" value={inbox} options={inboxOptions} onChange={(value) => onChange({ inbox: value === ALL_INBOXES ? undefined : value })} />
-            <Button variant="ghost" size="sm" onClick={handleExport} disabled={exporting || !workspaceId} aria-label="Export conversations as CSV" title="Export conversations created in this period as CSV">
-              {exporting ? <Loading01Icon className="size-4 animate-spin" /> : <Download04Icon className="size-4" />}
-              <span className="hidden @lg:inline">Export CSV</span>
-            </Button>
           </>
         }
+        actions={
+          <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting || !workspaceId} aria-label="Export conversations as CSV" title="Export conversations created in this period as CSV">
+            {exporting ? <Loading01Icon className="size-4 animate-spin" /> : <Download04Icon className="size-4" />}
+            Export CSV
+          </Button>
+        }
       />
+      {exportError && (
+        <div role="alert" className="mx-auto flex w-full max-w-7xl items-center justify-end gap-2 px-4 text-xs text-destructive sm:px-6 lg:px-8">
+          <span className="break-words">{exportError}</span>
+          <button type="button" className="min-h-7 font-semibold underline underline-offset-2" onClick={handleExport} disabled={exporting || !workspaceId}>Retry</button>
+        </div>
+      )}
       <div className="shrink-0 border-b border-quiet-divider-strong">
-        <TabsList variant="quiet" aria-label="Support reports" className="mx-auto flex w-full max-w-7xl gap-5 overflow-x-auto px-4 sm:px-6 lg:px-8 data-[variant=quiet]:border-b-0">
-          {SUPPORT_REPORT_TABS.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
-        </TabsList>
+        <div className="mx-auto max-w-7xl">
+          <QuietScrollableTabsList value={tab} aria-label="Support reports" className="px-3.5 sm:px-6 lg:px-8">
+            {SUPPORT_REPORT_TABS.map(({ value, label }) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
+          </QuietScrollableTabsList>
+        </div>
       </div>
       <TabsContent key={tab} value={tab} className="min-h-0 min-w-0 overflow-y-auto">
         <div className="mx-auto w-full max-w-7xl space-y-10 px-4 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">

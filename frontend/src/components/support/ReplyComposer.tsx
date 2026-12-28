@@ -873,7 +873,12 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     saveReplyDelivery(workspaceId, conversationId, mode);
   }, [workspaceId, conversationId]);
   const primaryRecipientEmail = conversation?.customer_email?.trim() || conversation?.merge_email_recipients?.[0] || '';
+  const deliveryRecipientEmails = normalizeRecipientEmails([primaryRecipientEmail, ...(conversation?.merge_email_recipients ?? [])]);
+  const emailDelivery = useThreadDelivery();
+  const requiredSample = deliveryRecipientEmails.find((email) => lookupAddress(emailDelivery, email)?.reason === 'reserved_domain');
   const emailUnavailableReason = !primaryRecipientEmail ? 'No email address'
+    : emailDelivery?.sample_conversation ? 'Email is disabled for sample conversations.'
+    : requiredSample ? `Helpin can’t email ${requiredSample} because it’s a sample address.`
     : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(primaryRecipientEmail) ? 'Invalid email address'
     : conversation?.primary_recipient_state === 'unconfirmed' ? 'Confirm the primary recipient first'
     : conversation?.email_unsubscribed ? 'Customer unsubscribed from email'
@@ -925,8 +930,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     : destinationError || (deliveryMode === 'chat_and_email' ? emailUnavailableReason : undefined);
   const widgetTyping = hasChatSession && selectedTransport === 'widget' && deliveryMode !== 'email_only';
   const sendsEmail = deliveryMode !== 'chat_only';
-  const deliveryRecipientEmails = normalizeRecipientEmails([primaryRecipientEmail, ...(conversation?.merge_email_recipients ?? [])]);
-  const emailDelivery = useThreadDelivery();
   const recipientsKey = JSON.stringify([
     conversationId,
     emailDelivery?.audience,
@@ -936,14 +939,16 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   const [omitted, setOmitted] = useState<{ key: string; values: string[] }>({ key: '', values: [] });
   const excluded = omitted.key === recipientsKey ? omitted.values : [];
   const allCC = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
-  const ccRecipients = allCC.filter((address) => !excluded.includes(address));
-  const blockedAddresses = sendsEmail
+  const sampleCopies = allCC.filter((address) => lookupAddress(emailDelivery, address)?.skipped);
+  const ccRecipients = allCC.filter((address) => !excluded.includes(address) && !sampleCopies.includes(address));
+  const sampleEmailDisabled = !!(emailDelivery?.sample_conversation || requiredSample);
+  const blockedAddresses = sendsEmail && !sampleEmailDisabled
     ? [...deliveryRecipientEmails, ...ccRecipients].filter(
         (email) => lookupAddress(emailDelivery, email)?.blocked,
       )
     : [];
   const emailPaused = useEmailPaused();
-  const emailBlocked = blockedAddresses.length > 0 || (sendsEmail && emailPaused);
+  const emailBlocked = blockedAddresses.length > 0 || (sendsEmail && (emailPaused || sampleEmailDisabled));
 
 
   const { data: members = [] } = useAssignableMembers(workspaceId);
@@ -1258,6 +1263,8 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     }),
   ], []);
 
+  const initialNoteMarkdown = useRef<string | null>(null);
+  const [noteTextChanged, setNoteTextChanged] = useState(false);
   const editor = useEditor({
     content: editingNote?.content ?? useSupportInboxStore.getState().drafts[conversationId] ?? '',
     extensions,
@@ -1418,6 +1425,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       const text = ed.getText();
       setDraftHasContent(!!text.trim());
       const markdown = getEditorMarkdown(ed);
+      if (editingNote) setNoteTextChanged(markdown.trim() !== initialNoteMarkdown.current);
 
       // Debounce draft save (markdown so formatting persists across reloads)
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
@@ -1454,7 +1462,6 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     },
   });
 
-  const initialNoteMarkdown = useRef<string | null>(null);
   if (editingNote && editor && initialNoteMarkdown.current === null) initialNoteMarkdown.current = getEditorMarkdown(editor).trim();
   const editAttachmentsRef = useRef(pendingAttachments);
   editAttachmentsRef.current = pendingAttachments;
@@ -1713,11 +1720,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     const attachmentIds = doneAttachments.map((a) => a.attachmentId!);
     const isInternal = useSupportInboxStore.getState().replyMode === 'note';
 
-    const primaryEmail = conversation?.customer_email?.trim() || '';
     if (!isInternal && emailBlocked) return;
-    const normalizedCC = normalizeRecipientEmails(conversation?.email_cc ?? [], [primaryEmail]).filter(
-      (address) => !excluded.includes(address),
-    );
 
     // Freeze the submitted intent in the shared draft so a presence update in
     // either mounted composer cannot change the destination of a failed retry.
@@ -1737,7 +1740,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       deliveryMode,
       selectedTransport,
       origin?.id,
-      normalizedCC,
+      ccRecipients,
       excluded,
       emailDelivery?.audience,
     ]);
@@ -1757,7 +1760,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
         ...(!isInternal && aiAssistedRef.current ? { ai_assisted: true } : {}),
         ...(!isInternal ? { delivery_mode: deliveryMode, ...destination, channels: replyDeliveryChannels(deliveryMode) } : {}),
         ...(!isInternal && sendsEmail ? {expected_audience:emailDelivery?.audience,...(excluded.length?{excluded_emails:excluded}:{})} : {}),
-        ...(!isInternal && deliveryMode !== 'chat_only' && normalizedCC.length > 0 ? { cc_emails: normalizedCC } : {}),
+        ...(!isInternal && sendsEmail && ccRecipients.length > 0 ? { cc_emails: ccRecipients } : {}),
         ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
       });
     } catch (error) {
@@ -1789,7 +1792,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       setPendingMacro(null);
       if (macroTextPresent(sentText, macro.marker)) void runMacro(macro.shortcut);
     }
-  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, conversation?.customer_email, conversation?.email_cc, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
+  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, ccRecipients, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
 
   const handleSend = useCallback(async (sendOriginal = false) => {
     if (inactive || !editor || !editor.isEditable || attachmentsPending || updateNoteMutation.isPending) return;
@@ -1915,7 +1918,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
 
   if (!editor) return <ReplyComposerLoading />;
 
-  const noteChanged = !editingNote || getEditorMarkdown(editor).trim() !== initialNoteMarkdown.current
+  const noteChanged = !editingNote || noteTextChanged
     || JSON.stringify(pendingAttachments.map(a => a.attachmentId).sort()) !== JSON.stringify((editingNote.attachments ?? []).map(a => a.id).sort());
   const content = editor.getText();
   const hasContent = content.trim().length > 0;
@@ -2040,14 +2043,22 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
                   {recipient && <span className="truncate font-medium text-foreground" title={recipient}>{recipient}</span>}
                 </p>
               )}
-              {sendsEmail && (
-                <p className="flex min-w-0 items-center gap-1 whitespace-nowrap" aria-live="polite">
-                  <span className="shrink-0">{deliveryMode === 'email_only' ? 'Only' : 'Also'} emailed to</span>{' '}
-                  {deliveryRecipientEmails.length > 0
-                    ? <EmailRecipientList emails={deliveryRecipientEmails} label="recipients" />
-                    : <span className="font-medium text-foreground">the customer</span>}
-                  {ccRecipients.length > 0 && <>{' '}<span className="shrink-0">· Cc</span>{' '}<EmailRecipientList emails={ccRecipients} label="Cc" className="shrink-[3]" /></>}
-                </p>
+              {sendsEmail && !sampleEmailDisabled && (
+                <div className="@container flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <p className="flex min-w-0 items-center gap-1 whitespace-nowrap" aria-live="polite">
+                    <span className="shrink-0">{deliveryMode === 'email_only' ? 'Only' : 'Also'} emailed to</span>{' '}
+                    {deliveryRecipientEmails.length > 0
+                      ? <EmailRecipientList emails={deliveryRecipientEmails} label="recipients" />
+                      : <span className="font-medium text-foreground">the customer</span>}
+                    {ccRecipients.length > 0 && <>{' '}<span className="shrink-0">· Cc</span>{' '}<EmailRecipientList emails={ccRecipients} label="Cc" className="shrink-[3]" /></>}
+                  </p>
+                  {sampleCopies.map((address) => (
+                    <span key={address} role="status" className="min-w-0 wrap-anywhere text-quiet-text-secondary">
+                      <span aria-hidden="true" className="mr-2 hidden text-quiet-text-tertiary @min-[500px]:inline">·</span>
+                      Skipped {address} (sample address)
+                    </span>
+                  ))}
+                </div>
               )}
               {sendsEmail && emailPaused && <p role="status" className="text-destructive">Email sending is paused.</p>}
               {blockedAddresses.map(address=><div key={address} className="flex flex-wrap items-center gap-x-3 gap-y-1" role="status">

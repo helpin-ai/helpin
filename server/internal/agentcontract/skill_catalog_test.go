@@ -171,12 +171,30 @@ func TestEchoSystemPromptUsesScopedSupportResearch(t *testing.T) {
 }
 
 func TestEchoPromptsConstrainPrivateMCPResearch(t *testing.T) {
+	investigation, err := supportRulesHistory.ReadFile("support_rules_history/2026-12-23-private-investigation.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := supportRulesHistory.ReadFile("support_rules_history/2026-12-23-self-service.md")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, prompt := range map[string]string{
-		"default":            echoSystemPrompt,
-		"saved":              EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo."),
-		"old_private_policy": EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo.\n\n## Required private data policy\nUse MCP for internal triage, then hand off."),
+		"before_verification": EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo.\n\n"+string(investigation)),
+		"previous":            EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo.\n\n"+string(previous)),
+		"default":             echoSystemPrompt,
+		"saved":               EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo."),
+		"old_private_policy":  EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, "You are Echo.\n\n## Required private data policy\nUse MCP for internal triage, then hand off."),
 	} {
-		for _, required := range []string{"assigned read-only MCP tools", "current customer and workspace", "never cite raw logs", "verified customer", "exact MCP tool name", "reply when", "hand off"} {
+		if strings.Count(prompt, "## Required support rules") != 1 || strings.Contains(prompt, "MCP use alone never requires handoff") {
+			t.Errorf("%s Echo prompt kept stale investigation rules", name)
+		}
+		for _, required := range []string{"request_support_email_verification", "verification_offered stop immediately", "visitor controls sending", "fresh read of only that visitor's personal record"} {
+			if !strings.Contains(prompt, required) {
+				t.Errorf("%s missing verification guidance %q", name, required)
+			}
+		}
+		for _, required := range []string{"assigned read-only MCP tools", "current customer and workspace", "never cite raw logs", "verified customer", "exact MCP tool name", "reply when", "hand off", "keep findings team-only", "escalate_to_human without customer_update", "never search arbitrary accounts"} {
 			if !strings.Contains(strings.ToLower(prompt), strings.ToLower(required)) {
 				t.Errorf("%s Echo prompt missing %q", name, required)
 			}
@@ -218,7 +236,9 @@ func TestEnsureSupportRuntimeDeliveryContractProtectsWorkspacePromptCopies(t *te
 	for _, required := range []string{
 		staleSnapshot,
 		"## Required support rules",
-		"one successful call to send_support_reply",
+		"Each visitor turn ends with exactly one terminal action",
+		"Use send_support_reply, escalate_to_human, skip_support_reply",
+		"an accepted request_support_email_verification invitation",
 		"Plain assistant text is never delivered",
 		"status sent, escalated, or suppressed is terminal",
 		"Never mention a knowledge base",
@@ -979,6 +999,27 @@ func TestSupportSavedRulesGetNeutralGreetingAndIncidentChecks(t *testing.T) {
 	for _, rule := range []string{"neutral greeting", "customer_requested_human", "Omit customer_update", "Do not append a theory or fix to a clarification"} {
 		if !strings.Contains(got, rule) {
 			t.Errorf("missing rule %q", rule)
+		}
+	}
+}
+
+func TestSupportSelfServiceUpgradesSavedPolicyOnce(t *testing.T) {
+	old, err := supportRulesHistory.ReadFile("support_rules_history/2026-12-23.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range []string{echoSystemPrompt, "Workspace guidance", "Workspace guidance\n" + string(old)} {
+		got := EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, prompt)
+		for _, expected := range []string{"Prefer documented self-service", "General guidance needs no account lookup", "already tried those steps", "Never invent navigation", "email code proves access to that inbox only", "## Required support rules"} {
+			if strings.Count(got, expected) != 1 {
+				t.Fatalf("expected one instance of %q", expected)
+			}
+		}
+		if strings.HasPrefix(prompt, "Workspace guidance") && !strings.HasPrefix(got, "Workspace guidance") {
+			t.Fatal("lost workspace guidance")
+		}
+		if got != EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, got) {
+			t.Fatal("duplicate policy on relaunch")
 		}
 	}
 }

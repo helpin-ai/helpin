@@ -96,10 +96,10 @@ export interface DocsCollection {
   workspace_id: string;
   /**
    * Parent collection in the same space. null means top-level.
-   * The backend enforces a bounded tree with depth 0..2.
+   * A parent must be a top-level collection.
    */
   parent_collection_id: string | null;
-  /** Tree depth: 0 for top-level, 1 for child, 2 for grandchild. */
+  /** Tree depth starts at 0 for a top-level collection. */
   depth: number;
   name: string;
   slug: string;
@@ -238,6 +238,7 @@ export interface DocsChangeProposalSource {
 }
 
 export interface DocsChangeProposal {
+  flow?: { id: string; name: string };
   mcp_client_name?: string;
   id: string;
   workspace_id: string;
@@ -251,6 +252,7 @@ export interface DocsChangeProposal {
   summary: string;
   content_markdown: string;
   base_markdown?: string;
+  base_content?: unknown;
   content: unknown;
   sources?: DocsChangeProposalSource[];
   created_by: string;
@@ -260,12 +262,19 @@ export interface DocsChangeProposal {
   updated_at: string;
 }
 
+export interface DocsProposalDecision {
+  action: 'accept' | 'reject';
+  kind: 'add' | 'remove' | 'replace';
+  before: number[];
+  after: number[];
+}
+
 export interface DocsChangeProposalApplyResponse {
   proposal: DocsChangeProposal;
   content: DocsContent;
 }
 
-export interface DocsReferenceItem {
+interface DocsReferenceItem {
   id: string;
   kind: 'doc_link' | 'entity_embed' | 'citation' | 'comment' | 'agent_run' | string;
   title: string;

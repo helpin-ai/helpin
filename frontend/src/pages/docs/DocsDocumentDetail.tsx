@@ -1,8 +1,8 @@
 import { FollowButton } from '@/components/notifications/FollowButton'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { format, parseISO } from 'date-fns'
 import type { JSONContent } from '@tiptap/react'
 import type { Editor as TiptapEditor } from '@tiptap/core'
@@ -35,6 +35,8 @@ import {
 import { StoredIcon } from '@/components/ui/icon-picker'
 import { toast } from 'sonner'
 import { useTitle } from '@/hooks/useTitle'
+import { useDocumentNavigation } from './useDocumentNavigation'
+import { useDocumentSocialDraft } from './useDocumentSocialDraft'
 import { useWorkspaceTeams } from '@/hooks/useWorkspaceTeams'
 import { useAuthStore } from '@/stores/authStore'
 import { useDocsPresenceStore } from '@/stores/docsPresenceStore'
@@ -42,6 +44,8 @@ import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { useDocsPresence } from '@/hooks/useDocsPresence'
 import {
   useDocsDocument,
+  useDocsDocumentComments,
+  useDocsReferences,
   useDocsContent,
   useDocsSpace,
   useDocsCollections,
@@ -75,6 +79,8 @@ import {
   useDocsChangeProposal,
   useDocsChangeProposals,
   useApplyDocsChangeProposal,
+  useDecideDocsChangeProposal,
+  useResolveDocsChangeProposals,
   useDiscardDocsChangeProposal,
 } from '@/hooks/queries'
 import { cn, timeAgo } from '@/lib/utils'
@@ -119,12 +125,13 @@ import { BlockCommentTrigger } from '@/components/docs/BlockCommentTrigger'
 import { DocsRailHeader } from '@/components/docs/DocsRailHeader'
 import { MoveDocumentDialog } from '@/components/docs/MoveDocumentDialog'
 import { EditArticleTranslationDialog } from '@/components/docs/helpcenter/EditArticleTranslationDialog'
+import { TranslationReviewHint } from '@/components/docs/helpcenter/TranslationReviewHint'
 import type { TranslationRow } from '@/components/docs/helpcenter/TranslationsPanel'
 import { ArticleLocalePillRail } from '@/components/docs/helpcenter/ArticleLocalePillRail'
 import { MissingArticleTranslationDialog } from '@/components/docs/helpcenter/MissingArticleTranslationDialog'
 import { PublishSlugDialog } from '@/components/docs/helpcenter/PublishSlugDialog'
-import { PendingProposalBadge } from '@/components/docs/proposals/PendingProposalBadge'
-import { ProposalReviewView } from '@/components/docs/proposals/ProposalReviewView'
+import { inArticleOrder } from '@/components/docs/proposals/documentReview'
+import { ProposalReviewView, type ReviewPosition } from '@/components/docs/proposals/ProposalReviewView'
 import { InlineProposalReview } from '@/components/docs/InlineProposalReview'
 import { ConfirmDialog } from '@/components/pm/ConfirmDialog'
 import { CommentThread } from '@/components/pm/CommentThread'
@@ -137,7 +144,7 @@ import { docsService } from '@/lib/services/docsService'
 import { docsCommentService } from '@/lib/services/docsCommentService'
 import { supportCoverageService } from '@/lib/services/supportCoverageService'
 import { queryKeys } from '@/lib/queryKeys'
-import type { DocsBlock, DocsChangeProposal, DocsDocument, DocsReferenceItem, DocsVersion, DocsHelpcenterTranslationState } from '@/lib/docsTypes'
+import type { DocsBlock, DocsChangeProposal, DocsDocument, DocsVersion, DocsHelpcenterTranslationState } from '@/lib/docsTypes'
 import type { CommandBarPageContext, CommentWithAuthor } from '@/lib/pmTypes'
 import { prepareDocsContentForPublish } from '@/lib/docsPublishTransforms'
 import { QuickTooltip } from '@/components/ui/quick-tooltip'
@@ -147,6 +154,11 @@ import { collectMermaidSources } from '@/components/editor/mermaidContent'
 import { UserAvatar } from '@/components/pm/UserAvatar'
 import { loadCoverageHandoffContent } from '@/components/support/coverage/coverageHandoff'
 import { useRegisterPageContext, type PageContextScopeOption } from '@/components/command-bar/pageContext'
+
+function nextPending(proposals: DocsChangeProposal[], id: string) {
+  const index = proposals.findIndex(item => item.id === id)
+  return proposals[index + 1] ?? proposals.find(item => item.id !== id)
+}
 
 function docStatusColor(status: string): string {
   switch (status) {
@@ -170,7 +182,8 @@ function DocCollectionIcon({ name }: { name?: string | null }) {
 }
 
 import type { DocumentOutlineItem } from '@/components/docs/DocsOutlineMinimap'
-import { isBlockScopedProposal, proposalScopeLabel } from '@/components/docs/proposalPreview'
+import { DocsPendingProposalsBanner } from '@/components/docs/proposals/DocsPendingProposalsBanner'
+import { isBlockScopedProposal } from '@/components/docs/proposalPreview'
 
 // Document JSON reaches this page from several sources (saved content, version
 // snapshots, coverage handoff, translation drafts) and agents can author it
@@ -219,15 +232,8 @@ function getFocusedEditorBlockId(editor: TiptapEditor | null): string | null {
 }
 
 function useFocusedDocsBlockId(editor: TiptapEditor | null) {
-  const [blockId, setBlockId] = useState<string | null>(() => getFocusedEditorBlockId(editor))
-
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) {
-      setBlockId(null)
-      return
-    }
-    const update = () => setBlockId(getFocusedEditorBlockId(editor))
-    update()
+  const subscribe = useCallback((update: () => void) => {
+    if (!editor || editor.isDestroyed) return () => {}
     editor.on('selectionUpdate', update)
     editor.on('transaction', update)
     return () => {
@@ -236,7 +242,7 @@ function useFocusedDocsBlockId(editor: TiptapEditor | null) {
     }
   }, [editor])
 
-  return blockId
+  return useSyncExternalStore(subscribe, () => getFocusedEditorBlockId(editor), () => null)
 }
 
 function buildDocsDocumentCommandContext(doc: DocsDocument | undefined): CommandBarPageContext | null {
@@ -264,58 +270,12 @@ function buildDocsBlockCommandContext(doc: DocsDocument | undefined, block: Docs
   }
 }
 
-function DocsPendingProposalsBanner({
-  proposal,
-  count,
-  reviewLabel,
-  onReview,
-}: {
-  proposal: DocsChangeProposal
-  count: number
-  reviewLabel: string
-  onReview: () => void
-}) {
-  const scopeLabel = proposalScopeLabel(proposal.scope)
-  return (
-    <div className="border-b border-amber-500/25 bg-amber-50/80 px-4 py-3 text-amber-950 dark:border-amber-400/20 dark:bg-amber-950/20 dark:text-amber-100">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 gap-3">
-          <MagicWand01Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{scopeLabel} ready</span>
-              {count > 1 && <PendingProposalBadge count={count} />}
-              <span className="text-[11px] text-amber-800/70 dark:text-amber-200/70">
-                {timeAgo(proposal.created_at)}
-              </span>
-            </div>
-            <p className="mt-1 text-sm text-amber-900/85 dark:text-amber-100/85">{proposal.summary}</p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 lg:justify-end">
-          <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={onReview}>
-            <ViewIcon className="h-3 w-3" />
-            {reviewLabel}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 interface ArticleTranslationDraftState {
   locale: string
   title: string
   slug: string
   excerpt: string
   content: JSONContent | null
-}
-
-interface SourceSocialDraftState {
-  og_title: string
-  og_description: string
-  og_image_url: string
-  og_image_alt: string
 }
 
 function emptyTranslationDraft(locale: string): ArticleTranslationDraftState {
@@ -349,6 +309,15 @@ function translationDraftKey(docId: string, locale: string): string {
   return `${docId}:${locale}`
 }
 
+type DocsRailView = 'overview' | 'comments' | 'history' | 'linked' | 'references'
+function parseRailView(raw: string | null): DocsRailView | null {
+  if (raw === 'overview' || raw === 'comments' || raw === 'history' || raw === 'linked' || raw === 'references') {
+    return raw
+  }
+  return null
+}
+
+const EMPTY_DOC_COMMENTS: CommentWithAuthor[] = []
 const EMPTY_DOC_VIEWERS: Record<string, never> = {}
 const EMPTY_DOC_EDITORS: Record<string, never> = {}
 
@@ -382,7 +351,6 @@ export function DocsDocumentDetail({
   fromSuggestionId?: string
 } = {}) {
   const navigate = useNavigate()
-  const router = useRouter()
   const queryClient = useQueryClient()
   const { docId } = useParams({ strict: false }) as { docId: string }
   const routeSearch = useSearch({
@@ -392,18 +360,6 @@ export function DocsDocumentDetail({
   const wsId = workspace?.id ?? ''
   const wsSlug = workspace?.slug ?? ''
   const proposalSearchId = routeSearch.proposal ?? null
-  const setProposalSearchId = useCallback((next: string | null) => {
-    if (!wsSlug || !docId) return
-    navigate({
-      to: '/w/$slug/docs/documents/$docId',
-      params: { slug: wsSlug, docId },
-      search: (prev) => ({
-        ...prev,
-        proposal: next ?? undefined,
-      }),
-      replace: false,
-    })
-  }, [docId, navigate, wsSlug])
   const linkedCoverageDraft = useRef<string | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
   const [editorInstance, setEditorInstance] = useState<TiptapEditor | null>(null)
@@ -417,12 +373,14 @@ export function DocsDocumentDetail({
   )
 
   const { data: access } = useWorkspaceAccess(wsId)
-  const { canEditDocs, canPublishDocs, canAdminDocs, isAdmin } = usePermissions(access)
+  const { canEditDocs, canPublishDocs, canAdminDocs, isAdmin, canManageSettings, canAccessModule } = usePermissions(access)
+  const canViewActivity = canManageSettings && canAccessModule('automation')
   const currentUserId = useAuthStore((s) => s.user?.id)
 
   const { data: doc, isLoading: docLoading } = useDocsDocument(wsId, docId)
-  const { data: blocks = [] } = useDocsBlocks(wsId, docId)
-  const { data: content, isLoading: contentLoading } = useDocsContent(wsId, docId)
+  const { setProposalSearchId, leaveDocument } = useDocumentNavigation(wsSlug, docId, doc)
+  const { data: blocks = [], isLoading: blocksLoading, isError: blocksError } = useDocsBlocks(wsId, docId)
+  const { data: content, isLoading: contentLoading, isError: contentError } = useDocsContent(wsId, docId)
   const mermaidSources = useMemo(
     () => collectMermaidSources(content?.content as JSONContent | null | undefined),
     [content?.content],
@@ -446,22 +404,31 @@ export function DocsDocumentDetail({
       cancelled = true
     }
   }, [mermaidPreloadKey, mermaidSources])
-  const { data: changeProposals = [] } = useDocsChangeProposals(wsId, docId)
+  const { data: unsortedProposals, isSuccess: proposalsReady, isError: proposalsError, refetch: retryProposals } = useDocsChangeProposals(wsId, docId)
   const {
     data: searchedChangeProposal,
     isLoading: searchedChangeProposalLoading,
     isError: searchedChangeProposalError,
     error: searchedChangeProposalFetchError,
-  } = useDocsChangeProposal(wsId, docId, proposalSearchId)
+  } = useDocsChangeProposal(wsId, docId, proposalSearchId === 'first' ? null : proposalSearchId)
+  // Resolve the space filter shortcut once. Keep the actual ID in shared URLs.
+  const changeProposals = useMemo(() => inArticleOrder(unsortedProposals ?? [], blocks), [unsortedProposals, blocks])
+  const firstPending = changeProposals[0]?.id
+  useEffect(() => {
+    if (proposalSearchId === 'first' && !blocksLoading && (proposalsReady || proposalsError)) {
+      setProposalSearchId(firstPending ?? null)
+    }
+  }, [proposalSearchId, proposalsReady, proposalsError, firstPending, setProposalSearchId, blocksLoading])
   const { data: localesConfig } = useDocsHelpcenterLocales(wsId)
   const { data: articleTranslations = [] } = useDocsHelpcenterArticleTranslations(wsId, docId)
 
   const saveContent = useSaveDocsContent(wsId)
   const createRepairVersion = useCreateDocsVersion(wsId)
+  const batchReview = useResolveDocsChangeProposals(wsId, docId)
+  const decideChange = useDecideDocsChangeProposal(wsId, docId)
   const applyChangeProposal = useApplyDocsChangeProposal(wsId)
   const discardChangeProposal = useDiscardDocsChangeProposal(wsId)
-  const applyingProposalId = applyChangeProposal.isPending ? applyChangeProposal.variables?.proposalId ?? null : null
-  const discardingProposalId = discardChangeProposal.isPending ? discardChangeProposal.variables?.proposalId ?? null : null
+
   const updateDoc = useUpdateDocsDocument(wsId)
   const publishDoc = usePublishDocsDocument(wsId)
   const unpublishDoc = useUnpublishDocsDocument(wsId)
@@ -496,10 +463,8 @@ export function DocsDocumentDetail({
     () => blocks.find((block) => block.id === focusedBlockId) ?? null,
     [blocks, focusedBlockId],
   )
-  const visibleChangeProposal = useMemo(
-    () => changeProposals.find((proposal) => proposal.block_id === focusedBlockId) ?? changeProposals[0] ?? null,
-    [changeProposals, focusedBlockId],
-  )
+  const visibleChangeProposal = changeProposals[0]
+  const [resumeReview, setResumeReview] = useState<ReviewPosition | null>(null)
   const activeReviewProposal = proposalSearchId ? searchedChangeProposal : null
   const documentCommandContext = useMemo(
     () => buildDocsDocumentCommandContext(doc),
@@ -535,10 +500,12 @@ export function DocsDocumentDetail({
   const remoteViewers = useDocsPresenceStore((s) => s.viewingUsers[docId] ?? EMPTY_DOC_VIEWERS)
   const remoteEditors = useDocsPresenceStore((s) => s.editingUsers[docId] ?? EMPTY_DOC_EDITORS)
   const handleEditingPresenceChange = useDocsPresence(doc ? docId : '')
-  const { data: collections = [] } = useDocsCollections(wsId, doc?.space_id ?? '')
-  const { data: spaceTranslations = [] } = useDocsHelpcenterSpaceTranslations(wsId, doc?.space_id ?? '')
-  const { data: collectionTranslations = [] } = useDocsHelpcenterCollectionTranslations(wsId, doc?.collection_id ?? '')
-  const createCollection = useCreateDocsCollection(wsId, doc?.space_id ?? '')
+  const spaceId = doc?.space_id ?? ''
+  const collectionId = doc?.collection_id ?? ''
+  const { data: collections = [] } = useDocsCollections(wsId, spaceId)
+  const { data: spaceTranslations = [] } = useDocsHelpcenterSpaceTranslations(wsId, spaceId)
+  const { data: collectionTranslations = [] } = useDocsHelpcenterCollectionTranslations(wsId, collectionId)
+  const createCollection = useCreateDocsCollection(wsId, spaceId)
   const upsertArticleTranslation = useUpsertDocsHelpcenterArticleTranslation(wsId, docId)
   const generateArticleTranslation = useGenerateDocsHelpcenterArticleTranslation(wsId, docId)
   const publishArticleTranslation = usePublishDocsHelpcenterArticleTranslation(wsId, docId)
@@ -549,12 +516,12 @@ export function DocsDocumentDetail({
   const toggleLock = useToggleDocLock(wsId)
 
   const collectionBreadcrumbNodes = useMemo<CollectionTreeNode[]>(() => {
-    if (!doc?.space_id || !doc.collection_id || collections.length === 0) return []
-    const tree = buildCollectionTree(doc.space_id, collections, [])
-    const current = findCollectionNode(tree.topLevel, doc.collection_id)
+    if (!spaceId || !collectionId || collections.length === 0) return []
+    const tree = buildCollectionTree(spaceId, collections, [])
+    const current = findCollectionNode(tree.topLevel, collectionId)
     if (!current) return []
-    return [...collectionAncestorChain(tree.topLevel, doc.collection_id), current]
-  }, [collections, doc?.collection_id, doc?.space_id])
+    return [...collectionAncestorChain(tree.topLevel, collectionId), current]
+  }, [collections, collectionId, spaceId])
 
   const activeDocViewers = useMemo(() => {
     return Object.entries(remoteViewers).map(([userId, viewer]) => {
@@ -601,35 +568,10 @@ export function DocsDocumentDetail({
     return [...editors, ...viewers]
   }, [activeDocEditors, activeDocViewers])
 
-  useEffect(() => {
-    let cancelled = false
-    if (!wsId || !docId || !doc) {
-      setComments([])
-      return
-    }
-    setCommentsLoading(true)
-    docsCommentService.list(wsId, 'doc', docId).then(({ data }) => {
-      if (!cancelled) setComments(data ?? [])
-    }).finally(() => {
-      if (!cancelled) setCommentsLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [doc?.id, docId, wsId])
-
   // Lock-aware editing: locked docs are read-only for everyone — unlock to edit
   const effectiveReadOnly = !canEditDocs || doc?.status === 'archived' || !!doc?.is_locked
   const canUnlock = doc?.is_locked && (doc.locked_by === currentUserId || isAdmin)
 
-  // Right rail view: 'overview' | 'comments' | 'history' | 'linked' | 'references' | null (closed)
-  type DocsRailView = 'overview' | 'comments' | 'history' | 'linked' | 'references'
-  const parseRailView = (raw: string | null): DocsRailView | null => {
-    if (raw === 'overview' || raw === 'comments' || raw === 'history' || raw === 'linked' || raw === 'references') {
-      return raw
-    }
-    return null
-  }
   const [railView, setRailViewState] = useState<DocsRailView | null>(() => {
     if (typeof window === 'undefined') return null
     return parseRailView(new URLSearchParams(window.location.search).get('rail'))
@@ -642,7 +584,7 @@ export function DocsDocumentDetail({
     else params.delete('rail')
     const queryString = params.toString()
     const url = queryString ? `${window.location.pathname}?${queryString}` : window.location.pathname
-    window.history.replaceState(null, '', url)
+    window.history.replaceState(window.history.state, '', url)
   }, [])
   const goToRailOverview = useCallback(() => setRailView('overview'), [setRailView])
   const closeRail = useCallback(() => setRailView(null), [setRailView])
@@ -666,12 +608,16 @@ export function DocsDocumentDetail({
     setEditorSaveStatus(status)
     setEditorLastSavedAt(lastSavedAt)
   }, [])
-  const [comments, setComments] = useState<CommentWithAuthor[]>([])
-  const [commentsLoading, setCommentsLoading] = useState(false)
+  const loadedDocId = doc?.id === docId ? docId : ''
+  const { data: comments = EMPTY_DOC_COMMENTS, isLoading: commentsLoading } = useDocsDocumentComments(wsId, loadedDocId)
+  const setComments = useCallback((next: CommentWithAuthor[]) => {
+    const key = queryKeys.docs.comments(wsId, loadedDocId)
+    void queryClient.cancelQueries({ queryKey: key })
+    queryClient.setQueryData(key, next)
+  }, [queryClient, wsId, loadedDocId])
   const [commentAnchor, setCommentAnchor] = useState<DocsCommentAnchor | null>(null)
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
-  const [references, setReferences] = useState<DocsReferenceItem[]>([])
-  const [referencesLoading, setReferencesLoading] = useState(false)
+  const { data: references = [], isFetching: referencesLoading } = useDocsReferences(wsId, loadedDocId, railView === 'references')
   const [editingTranslationLocale, setEditingTranslationLocale] = useState<string | null>(null)
   const [pendingTranslationLocale, setPendingTranslationLocale] = useState<string | null>(null)
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false)
@@ -681,6 +627,7 @@ export function DocsDocumentDetail({
   const [revertConfirmOpen, setRevertConfirmOpen] = useState(false)
   const [slugDialogOpen, setSlugDialogOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [confirmingPublish, setConfirmingPublish] = useState(false)
   const [pendingSlug, setPendingSlug] = useState('')
   const [pendingPublishLocale, setPendingPublishLocale] = useState<string | null>(null)
   const [proposalStatusMessage, setProposalStatusMessage] = useState('')
@@ -688,20 +635,6 @@ export function DocsDocumentDetail({
   // Version preview state — when set, the editor shows version content read-only
   const [previewVersion, setPreviewVersion] = useState<DocsVersion | null>(null)
   const revertVersion = useRevertDocsVersion(wsId)
-
-  useEffect(() => {
-    let cancelled = false
-    if (railView !== 'references' || !wsId || !docId || !doc) return
-    setReferencesLoading(true)
-    docsService.listReferences(wsId, docId).then(({ data }) => {
-      if (!cancelled) setReferences(data?.items ?? [])
-    }).finally(() => {
-      if (!cancelled) setReferencesLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [doc?.id, docId, railView, wsId])
 
   const handlePreview = useCallback((version: DocsVersion) => {
     setPreviewVersion((prev) => prev?.id === version.id ? null : version)
@@ -717,85 +650,22 @@ export function DocsDocumentDetail({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to revert')
     }
-  }, [previewVersion, revertVersion, docId])
+  }, [previewVersion, revertVersion, docId, setRailView])
 
-  const handleApplyChangeProposal = useCallback(async (proposalId?: string) => {
-    if (applyChangeProposal.isPending) return
-    if (waitingForEditorSave) {
-      toast.error('Finish saving your edits before applying this proposal.')
-      return
-    }
-    const proposal = proposalId
-      ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
-      : activeReviewProposal ?? visibleChangeProposal
-    if (!proposal) return
+  const handleDiscardChangeProposal = async (ids: string[]) => {
+    if (!ids.length || batchReview.isPending || discardChangeProposal.isPending) return
     try {
-      await applyChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal applied')
-      setProposalStatusMessage('Proposal applied. The document has been updated.')
-      if (activeReviewProposal) setProposalSearchId(null)
+      if (ids.length > 1) await batchReview.mutateAsync({ ids, action: 'reject' })
+      else await discardChangeProposal.mutateAsync({ docId, proposalId: ids[0]! })
+      const message = ids.length > 1 ? 'Changes rejected' : 'Change rejected'
+      toast.success(message)
+      setProposalStatusMessage(message)
+      setResumeReview(null)
+      setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to apply proposal'
-      toast.error(
-        message.includes('stale')
-          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
-          : message.includes('inserts after was removed')
-            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
-            : message,
-      )
+      toast.error(err instanceof Error ? err.message : 'Failed to reject changes')
     }
-  }, [activeReviewProposal, applyChangeProposal, changeProposals, docId, setProposalSearchId, visibleChangeProposal, waitingForEditorSave])
-
-  const handleDiscardChangeProposal = useCallback(async (proposalId?: string) => {
-    const proposal = proposalId
-      ? changeProposals.find((item) => item.id === proposalId) ?? activeReviewProposal
-      : activeReviewProposal ?? visibleChangeProposal
-    if (!proposal) return
-    if (!window.confirm("Discard this proposal? You'll lose this draft.")) return
-    try {
-      await discardChangeProposal.mutateAsync({ docId, proposalId: proposal.id })
-      toast.success('Proposal discarded')
-      setProposalStatusMessage('Proposal discarded.')
-      if (activeReviewProposal) setProposalSearchId(null)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to discard proposal')
-    }
-  }, [activeReviewProposal, changeProposals, discardChangeProposal, docId, setProposalSearchId, visibleChangeProposal])
-
-  // A deep link to a pending block proposal (?proposal=<id>) resolves to the
-  // inline card rather than the standalone review screen, which is now only
-  // used for document-scope rewrites.
-  useEffect(() => {
-    if (!proposalSearchId || !activeReviewProposal) return
-    if (!isBlockScopedProposal(activeReviewProposal.scope) || activeReviewProposal.status !== 'pending') return
-    const blockId = activeReviewProposal.block_id?.trim()
-    if (!blockId || !editorInstance || editorInstance.isDestroyed) return
-    setProposalSearchId(null)
-    requestAnimationFrame(() => {
-      if (!editorInstance || editorInstance.isDestroyed) return
-      editorInstance.view.dom
-        .querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    })
-  }, [activeReviewProposal, editorInstance, proposalSearchId, setProposalSearchId])
-
-  // Block proposals are reviewed inline, so the banner jumps to the block
-  // rather than opening a separate review screen.
-  const handleRevealChangeProposal = useCallback((proposal: DocsChangeProposal) => {
-    const blockId = isBlockScopedProposal(proposal.scope) ? proposal.block_id?.trim() : ''
-    if (!blockId || !editorInstance || editorInstance.isDestroyed) {
-      setProposalSearchId(proposal.id)
-      return
-    }
-    const target = editorInstance.view.dom.querySelector<HTMLElement>(
-      `[data-block-id="${CSS.escape(blockId)}"]`,
-    )
-    if (!target) {
-      setProposalSearchId(proposal.id)
-      return
-    }
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [editorInstance, setProposalSearchId])
+  }
 
   // Title state — keep a local draft only for the active document.
   const [titleDraftState, setTitleDraftState] = useState<{ docId: string; value: string } | null>(null)
@@ -803,12 +673,7 @@ export function DocsDocumentDetail({
   const titleTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [selectedLocaleState, setSelectedLocaleState] = useState<{ docId: string; locale: string } | null>(null)
   const [translationDrafts, setTranslationDrafts] = useState<Record<string, ArticleTranslationDraftState>>({})
-  const [sourceSocialDraft, setSourceSocialDraft] = useState<SourceSocialDraftState>({
-    og_title: '',
-    og_description: '',
-    og_image_url: '',
-    og_image_alt: '',
-  })
+  const { draft: sourceSocialDraft, update: updateSourceSocial, dirty: sourceSocialDirty } = useDocumentSocialDraft(doc)
   const [savingSourceSocial, setSavingSourceSocial] = useState(false)
   const [uploadingSourceOGImage, setUploadingSourceOGImage] = useState(false)
   const sourceOGImageInputRef = useRef<HTMLInputElement>(null)
@@ -844,15 +709,6 @@ export function DocsDocumentDetail({
     if (titleTimerRef.current) clearTimeout(titleTimerRef.current)
   }, [])
 
-  useEffect(() => {
-    setSourceSocialDraft({
-      og_title: doc?.hc_og_title ?? '',
-      og_description: doc?.hc_og_description ?? '',
-      og_image_url: doc?.hc_og_image_url ?? '',
-      og_image_alt: doc?.hc_og_image_alt ?? '',
-    })
-  }, [doc?.id, doc?.hc_og_title, doc?.hc_og_description, doc?.hc_og_image_url, doc?.hc_og_image_alt])
-
   const handleSaveSourceSocial = useCallback(async () => {
     setSavingSourceSocial(true)
     try {
@@ -877,7 +733,7 @@ export function DocsDocumentDetail({
     try {
       const res = await docsService.uploadHelpcenterAsset(wsId, 'og_image', file)
       if (res.error || !res.data) throw new Error(res.error ?? 'Upload failed')
-      setSourceSocialDraft((prev) => ({ ...prev, og_image_url: res.data!.url }))
+      updateSourceSocial({ og_image_url: res.data.url })
       toast.success('Social image uploaded')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed')
@@ -885,7 +741,7 @@ export function DocsDocumentDetail({
       setUploadingSourceOGImage(false)
       if (sourceOGImageInputRef.current) sourceOGImageInputRef.current.value = ''
     }
-  }, [wsId])
+  }, [wsId, updateSourceSocial])
 
   const handleCreateCommentAnchor = useCallback((anchor: DocsCommentAnchor) => {
     setCommentAnchor(anchor)
@@ -1029,8 +885,7 @@ export function DocsDocumentDetail({
   useUnsavedChangesGuard(Boolean(doc) && (
     updateDoc.isPending || upsertArticleTranslation.isPending || savingSourceSocial || uploadingSourceOGImage ||
     (titleDraftState?.docId === docId && titleDraftState.value.trim() !== doc?.title) ||
-    sourceSocialDraft.og_title !== (doc?.hc_og_title ?? '') || sourceSocialDraft.og_description !== (doc?.hc_og_description ?? '') ||
-    sourceSocialDraft.og_image_url !== (doc?.hc_og_image_url ?? '') || sourceSocialDraft.og_image_alt !== (doc?.hc_og_image_alt ?? '') ||
+    sourceSocialDirty ||
     Object.entries(translationDrafts).some(([key, draft]) => {
       if (!key.startsWith(`${docId}:`)) return false
       const saved = articleTranslationsByLocale.get(draft.locale)
@@ -1093,6 +948,61 @@ export function DocsDocumentDetail({
 
   useTitle(displayedTitle || 'Document')
 
+  const [publishingProposal, setPublishingProposal] = useState(false)
+  const canPublishProposal = canPublishDocs && canEditDocs && !effectiveReadOnly && isSourceLocaleActive &&
+    !!space && !!doc && (!isExternalHelpCenter || !!doc.collection_id)
+  const handleApplyChangeProposal = async (ids: string[], publish = false, slug?: string) => {
+    if (waitingForEditorSave) {
+      toast.error('Finish saving your edits before accepting changes.')
+      return
+    }
+    if (!ids.length || batchReview.isPending || applyChangeProposal.isPending || publishingProposal || publishDoc.isPending) return
+    if (publish && !canPublishProposal) return
+    let accepted
+    try {
+      accepted = ids.length > 1
+        ? await batchReview.mutateAsync({ ids, action: 'accept' })
+        : await applyChangeProposal.mutateAsync({ docId, proposalId: ids[0]! })
+    } catch (err) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
+      const message = err instanceof Error ? err.message : 'Could not accept changes'
+      toast.error(
+        message.includes('stale')
+          ? 'This block was changed or removed after the proposal was created. Discard it and ask the agent to re-propose from the latest version.'
+          : message.includes('inserts after was removed')
+            ? 'The block this proposal adds after was removed. Discard it and ask the agent to re-propose from the latest version.'
+            : message,
+      )
+      return
+    }
+
+    let message = ids.length > 1 ? 'Changes accepted' : 'Change accepted'
+    if (publish) {
+      setPublishingProposal(true)
+      try {
+        // React Query may still be rendering the old draft. Publish the exact
+        // document returned by Apply, including edits outside the target block.
+        if (!accepted.content) throw new Error('Review the saved article before publishing.')
+        const publishedContent = await preparePublishedContent(accepted.content.content as JSONContent)
+        await publishDoc.mutateAsync({ id: docId, slug, published_content: publishedContent })
+        message = 'Changes accepted and article published'
+      } catch (error) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })
+        message = 'Changes accepted. Publishing did not complete.'
+        toast.error(message, { description: error instanceof Error ? error.message : 'Check the article and retry Publish.' })
+        setProposalStatusMessage(message)
+        setProposalSearchId(null)
+        return
+      } finally {
+        setPublishingProposal(false)
+      }
+    }
+    toast.success(message)
+    setProposalStatusMessage(message)
+    setResumeReview(null)
+    setProposalSearchId(ids.length > 1 ? null : nextPending(changeProposals, ids[0]!)?.id ?? null)
+  }
+
   const handlePublish = async () => {
     // For external help center articles, show slug confirmation first
     if (isExternalHelpCenter && doc?.status === 'draft') {
@@ -1110,27 +1020,33 @@ export function DocsDocumentDetail({
     }
   }
 
-  const handleConfirmPublish = async () => {
+  const pendingTranslation = pendingPublishLocale && pendingPublishLocale !== defaultLocale
+    ? translationDrafts[translationDraftKey(docId, pendingPublishLocale)]
+      ?? translationDraftFromTranslation(pendingPublishLocale, articleTranslationsByLocale.get(pendingPublishLocale) ?? null)
+    : null
+  const handleConfirmPublish = async (slug: string) => {
+    // Preparing article assets can take time before the publish mutation starts.
+    setConfirmingPublish(true)
     try {
-      if (pendingPublishLocale && pendingPublishLocale !== defaultLocale) {
-        const draft = translationDrafts[translationDraftKey(docId, pendingPublishLocale)]
-          ?? translationDraftFromTranslation(pendingPublishLocale, articleTranslationsByLocale.get(pendingPublishLocale) ?? null)
-        const publishedContent = await preparePublishedContent(draft.content as JSONContent | null | undefined)
+      if (pendingPublishLocale && pendingTranslation) {
+        const publishedContent = await preparePublishedContent(pendingTranslation.content as JSONContent | null | undefined)
         await publishArticleTranslation.mutateAsync({
           locale: pendingPublishLocale,
-          slug: pendingSlug,
+          slug,
           published_content: publishedContent,
         })
         toast.success(`${getHelpcenterLocaleLabel(pendingPublishLocale)} translation published`)
       } else {
         const publishedContent = await preparePublishedContent(content?.content as JSONContent | null | undefined)
-        await publishDoc.mutateAsync({ id: docId, slug: pendingSlug, published_content: publishedContent })
+        await publishDoc.mutateAsync({ id: docId, slug, published_content: publishedContent })
         toast.success('Document published')
       }
       setSlugDialogOpen(false)
       setPendingPublishLocale(null)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to publish')
+    } finally {
+      setConfirmingPublish(false)
     }
   }
 
@@ -1420,7 +1336,7 @@ export function DocsDocumentDetail({
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <QuietDetailHeader
-          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs' }]} onBack={() => router.history.back()} backLabel="Back" />}
+          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs' }]} onBack={leaveDocument} backLabel="Back" />}
           title={null}
           meta={<div className="h-3 w-40 animate-pulse bg-quiet-icon-well" />}
         />
@@ -1433,7 +1349,7 @@ export function DocsDocumentDetail({
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <QuietDetailHeader
-          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs', onClick: () => navigate({ to: '/w/$slug/docs', params: { slug: wsSlug } }) }]} onBack={() => router.history.back()} backLabel="Back" />}
+          breadcrumbs={<QuietBreadcrumbs items={[{ id: 'docs', label: 'Docs', onClick: () => navigate({ to: '/w/$slug/docs', params: { slug: wsSlug } }) }]} onBack={leaveDocument} backLabel="Back" />}
           title="Document"
         />
         <div className="flex-1 overflow-auto p-4 sm:p-6">
@@ -1456,7 +1372,7 @@ export function DocsDocumentDetail({
         className="relative z-30"
         breadcrumbs={(
           <QuietBreadcrumbs
-            onBack={() => router.history.back()}
+            onBack={leaveDocument}
             backLabel="Back"
             items={[
               ...(space ? [{
@@ -1554,7 +1470,7 @@ export function DocsDocumentDetail({
                   },
                 )}
               />}
-              {showContextualPublish && !(isPublished && !hasUnpublishedChanges) ? (
+              {showContextualPublish && !proposalSearchId && !(isPublished && !hasUnpublishedChanges) ? (
                 <QuietDetailAction
                   tone="primary"
                   icon={<SentIcon className="h-3.5 w-3.5" />}
@@ -1728,26 +1644,31 @@ export function DocsDocumentDetail({
         </div>
       )}
 
-      {!previewVersion && visibleChangeProposal && (
+      {!previewVersion && proposalsError && (
+        <div role="alert" className="border-b px-4 py-2 text-sm">Could not load pending proposals. <Button variant="ghost" size="sm" onClick={() => void retryProposals()}>Retry</Button></div>
+      )}
+      {!proposalSearchId && !previewVersion && visibleChangeProposal && (
         <DocsPendingProposalsBanner
-          proposal={visibleChangeProposal}
-          count={changeProposals.length}
-          reviewLabel={isBlockScopedProposal(visibleChangeProposal.scope) ? 'Jump to change' : 'Review'}
-          onReview={() => handleRevealChangeProposal(visibleChangeProposal)}
+          proposals={changeProposals}
+          authorNames={proposalAuthorNames}
+          workspaceSlug={wsSlug}
+          canViewActivity={canViewActivity}
+          saving={waitingForEditorSave}
+          onReview={() => setProposalSearchId(visibleChangeProposal.id)}
         />
       )}
 
       {/* Main content area */}
       {proposalSearchId ? (
-        searchedChangeProposalLoading ? (
+        proposalSearchId === 'first' || searchedChangeProposalLoading ? (
           <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
             <Loading01Icon className="mr-2 h-4 w-4 animate-spin" />
-            Loading proposal…
+            Loading changes…
           </div>
         ) : searchedChangeProposalError || !activeReviewProposal ? (
           <div className="flex min-h-0 flex-1 items-center justify-center px-6">
             <div className="max-w-md text-center">
-              <h2 className="text-lg font-semibold text-foreground">This proposal is no longer available</h2>
+              <h2 className="text-lg font-semibold text-foreground">This review is no longer available</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 {searchedChangeProposalFetchError instanceof Error
                   ? searchedChangeProposalFetchError.message
@@ -1760,22 +1681,47 @@ export function DocsDocumentDetail({
           </div>
         ) : (
           <ProposalReviewView
+            key={activeReviewProposal.id}
+            title={doc?.title}
+            blocks={blocksLoading ? undefined : blocks}
+            currentContent={content?.content}
+            checking={waitingForEditorSave || blocksLoading || contentLoading || (!proposalsReady && !proposalsError)}
+            loadFailed={proposalsError || blocksError || contentError}
+            onRetry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.docs.document(wsId, docId) })}
             proposal={activeReviewProposal}
             authorNames={proposalAuthorNames}
             pendingProposals={changeProposals}
+            canViewActivity={canViewActivity}
             currentText={
               isBlockScopedProposal(activeReviewProposal.scope)
                 ? (blocks.find((block) => block.id === activeReviewProposal.block_id)?.content_text ?? '')
                 : (content?.content_text ?? '')
             }
             canEdit={canEditDocs && !effectiveReadOnly}
-            applying={applyChangeProposal.isPending}
-            discarding={discardChangeProposal.isPending}
+            applying={applyChangeProposal.isPending || publishDoc.isPending || decideChange.isPending || (batchReview.isPending && batchReview.variables.action === 'accept')}
+            resume={resumeReview?.proposalId === activeReviewProposal.id ? resumeReview : undefined}
+            onDecision={async (decision, position) => {
+              if (waitingForEditorSave || decideChange.isPending) return
+              try {
+                const { remaining } = await decideChange.mutateAsync({ proposalId: position.proposalId, decision })
+                const next = remaining[0] ?? nextPending(changeProposals, position.proposalId)
+                setResumeReview(remaining[0] ? { ...position, proposalId: remaining[0].id } : null)
+                const message = decision.action === 'accept' ? 'Change accepted' : 'Change rejected'
+                toast.success(message)
+                setProposalStatusMessage(message)
+                setProposalSearchId(next?.id ?? null)
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Could not save this decision.')
+              }
+            }}
+            discarding={discardChangeProposal.isPending || (batchReview.isPending && batchReview.variables.action === 'reject')}
             workspaceSlug={wsSlug}
             onBack={() => setProposalSearchId(null)}
-            onApply={handleApplyChangeProposal}
+            onApply={(ids) => void handleApplyChangeProposal(ids)}
+            onAcceptPublish={canPublishProposal ? (ids, slug) => void handleApplyChangeProposal(ids, true, slug) : undefined}
+            initialSlug={isExternalHelpCenter && doc?.status === 'draft' ? doc.hc_slug || suggestDocsSlug(doc.title ?? 'untitled') : undefined}
+            publishing={publishingProposal}
             onDiscard={handleDiscardChangeProposal}
-            onSelectProposal={setProposalSearchId}
           />
         )
       ) : (
@@ -1810,17 +1756,10 @@ export function DocsDocumentDetail({
           />
           {!previewVersion && (
             <InlineProposalReview
-              authorNames={proposalAuthorNames}
               editor={editorInstance}
               proposals={changeProposals}
-              blocks={blocks}
-              canEdit={canEditDocs && !effectiveReadOnly}
               waitingForSave={waitingForEditorSave}
-              applyingProposalId={applyingProposalId}
-              discardingProposalId={discardingProposalId}
-              workspaceId={wsId}
-              onApply={handleApplyChangeProposal}
-              onDiscard={handleDiscardChangeProposal}
+              onReview={setProposalSearchId}
             />
           )}
           {previewVersion ? (
@@ -1987,7 +1926,7 @@ export function DocsDocumentDetail({
                     <Input
                       id="doc-og-title"
                       value={sourceSocialDraft.og_title}
-                      onChange={(event) => setSourceSocialDraft((prev) => ({ ...prev, og_title: event.target.value }))}
+                      onChange={(event) => updateSourceSocial({ og_title: event.target.value })}
                       placeholder={titleDraft || 'Article title'}
                       className="h-8 text-xs"
                     />
@@ -1997,7 +1936,7 @@ export function DocsDocumentDetail({
                     <Textarea
                       id="doc-og-description"
                       value={sourceSocialDraft.og_description}
-                      onChange={(event) => setSourceSocialDraft((prev) => ({ ...prev, og_description: event.target.value }))}
+                      onChange={(event) => updateSourceSocial({ og_description: event.target.value })}
                       placeholder={doc.excerpt || 'Article summary'}
                       rows={3}
                       className="min-h-20 text-xs"
@@ -2009,7 +1948,7 @@ export function DocsDocumentDetail({
                       <Input
                         id="doc-og-image"
                         value={sourceSocialDraft.og_image_url}
-                        onChange={(event) => setSourceSocialDraft((prev) => ({ ...prev, og_image_url: event.target.value }))}
+                        onChange={(event) => updateSourceSocial({ og_image_url: event.target.value })}
                         placeholder="https://..."
                         className="h-8 text-xs"
                       />
@@ -2030,7 +1969,7 @@ export function DocsDocumentDetail({
                     <Input
                       id="doc-og-image-alt"
                       value={sourceSocialDraft.og_image_alt}
-                      onChange={(event) => setSourceSocialDraft((prev) => ({ ...prev, og_image_alt: event.target.value }))}
+                      onChange={(event) => updateSourceSocial({ og_image_alt: event.target.value })}
                       placeholder={titleDraft || 'Article preview image'}
                       className="h-8 text-xs"
                     />
@@ -2255,20 +2194,22 @@ export function DocsDocumentDetail({
                 <Separator className="my-4" />
                 <div className="space-y-1">
                   {activeTranslationStatus === 'needs_review' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markArticleTranslationReviewed.mutate(activeLocale, {
-                          onSuccess: () => toast.success('Translation marked as reviewed'),
-                          onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to mark reviewed'),
-                        })
-                      }}
-                      disabled={markArticleTranslationReviewed.isPending}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-50 disabled:pointer-events-none"
-                    >
-                      <Tick01Icon className="h-4 w-4 text-muted-foreground" />
-                      Mark as reviewed
-                    </button>
+                    <TranslationReviewHint className="w-full">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markArticleTranslationReviewed.mutate(activeLocale, {
+                            onSuccess: () => toast.success('Translation marked as reviewed'),
+                            onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to mark reviewed'),
+                          })
+                        }}
+                        disabled={markArticleTranslationReviewed.isPending}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-50 disabled:pointer-events-none"
+                      >
+                        <Tick01Icon className="h-4 w-4 text-muted-foreground" />
+                        Mark reviewed
+                      </button>
+                    </TranslationReviewHint>
                   )}
                   {activeTranslationStatus === 'published' && (
                     <button
@@ -2586,20 +2527,16 @@ export function DocsDocumentDetail({
           setSlugDialogOpen(open)
           if (!open) setPendingPublishLocale(null)
         }}
-        title={
-          pendingPublishLocale && pendingPublishLocale !== defaultLocale
-            ? `Confirm ${getHelpcenterLocaleLabel(pendingPublishLocale)} URL slug`
-            : 'Confirm article URL slug'
-        }
-        description={
-          pendingPublishLocale && pendingPublishLocale !== defaultLocale
-            ? 'This slug will be used in the localized public help center URL for the active translation.'
-            : 'This slug will be used in the public help center URL.'
-        }
+        articleTitle={pendingTranslation?.title || doc.title}
+        translationLabel={pendingTranslation && pendingPublishLocale ? getHelpcenterLocaleLabel(pendingPublishLocale) : undefined}
+        locale={pendingPublishLocale ?? defaultLocale}
+        config={helpcenterConfig}
+        publicId={doc.hc_public_id}
+        customersOnly={isCustomersOnly}
         slug={pendingSlug}
         onSlugChange={setPendingSlug}
         onConfirm={handleConfirmPublish}
-        isPublishing={pendingPublishLocale && pendingPublishLocale !== defaultLocale ? publishArticleTranslation.isPending : publishDoc.isPending}
+        isPublishing={confirmingPublish}
       />
     </DocsDocumentLayout>
   )

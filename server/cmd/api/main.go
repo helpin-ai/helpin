@@ -902,6 +902,7 @@ func main() {
 		fatalWithSentry("configure product decisions", jevProductErr)
 	}
 	jevProductDecisions.SetMetrics(metrics)
+	supportInboxService.SetScreeningDecisions(jevProductDecisions)
 	translationRoute := service.AICompletionRoute{Provider: "openrouter", Model: "openai/gpt-oss-120b", OpenRouterProvider: "cerebras/fp16"}
 	supportInboxService.SetTranslations(repository.NewSupportTranslationRepository(db), supportLLMProvider, translationRoute, supportLLMRouter.HasChatProvider("openrouter")).
 		SetTranslationProviderConfigured(supportLLMRouter.HasChatProvider("openrouter"))
@@ -1131,6 +1132,7 @@ func main() {
 	docsAISectionService.SetActivityService(pmActivityService)
 	docsVersionService := service.NewDocsVersionService(docsVersionRepo, docsContentRepo, docsDocumentRepo, wsPublisher)
 	docsChangeProposalService := service.NewDocsChangeProposalService(docsChangeProposalRepo, docsDocumentRepo, docsContentService, docsBlockService, docsVersionService, wsPublisher)
+	docsChangeProposalService.SetFlowAccess(authzService)
 	docsReferencesService := service.NewDocsReferencesService(docsLinkRepo, docsBlockRepo, docsDocumentRepo, pmCommentService, agentService)
 	var docsEntityReferenceResolverService *service.DocsEntityReferenceResolverService
 	pmImportService.SetDocsImportDependencies(docsDocumentService, docsContentService)

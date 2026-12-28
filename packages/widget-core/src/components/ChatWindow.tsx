@@ -1,3 +1,4 @@
+import type { VerifyWidgetEmail } from '../types';
 import type { UploadAttachment } from '../hooks/useAttachmentUploads';
 import { useColorScheme } from '../hooks/useColorScheme';
 import { FunctionComponent } from 'preact';
@@ -53,6 +54,8 @@ interface ChatWindowProps {
   isConversationExpanded?: boolean;
   onToggleConversationExpanded?: () => void;
   transcriptEmail?: string;
+  onVerifyEmail?: VerifyWidgetEmail;
+  verificationRevision?: number;
   onRequestTranscript?: (email?: string) => Promise<{ success: boolean; message: string }>;
   widgetKey?: string;
   /** Visitor's durable browser id, forwarded for search attribution. */
@@ -103,6 +106,8 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
   isConversationExpanded = false,
   onToggleConversationExpanded,
   transcriptEmail,
+  onVerifyEmail,
+  verificationRevision,
   onRequestTranscript,
   widgetKey,
   anonymousId,
@@ -434,6 +439,8 @@ export const ChatWindow: FunctionComponent<ChatWindowProps> = ({
             isExpanded={isConversationExpanded}
             onToggleExpanded={onToggleConversationExpanded}
             transcriptEmail={transcriptEmail}
+            onVerifyEmail={onVerifyEmail}
+            verificationRevision={verificationRevision}
             onRequestTranscript={onRequestTranscript}
             showPreChatForm={showPreChatForm}
             contactCaptureCompleted={contactCaptureCompleted}

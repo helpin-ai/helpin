@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useActivateSignalRollout, useActivateSignalRule, useAutonomySettings, useSaveSignalRoutingPolicy, useSignalOperations, useUpdateAutonomySettings, useUpdateSignalRoutingSettings } from '@/hooks/queries/useCRM';
 import { useWorkspaceMembers } from '@/hooks/queries';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingsSection } from '@/components/settings/SettingsSection';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { SettingsRow, SettingsSwitch } from './SettingsFields';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
@@ -118,103 +118,69 @@ export function CRMAutonomySettingsTab({ workspaceId }: { workspaceId: string })
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Deal recommendations</CardTitle>
-          <CardDescription>
-            Configure LLM-assisted deal creation and stage recommendations. Signal extraction confidence and recommendation confidence are evaluated separately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <Label className="text-sm font-medium">Enable deal recommendations</Label>
-              <p className="text-xs text-muted-foreground">Allow CRM activity to produce deal suggestions</p>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
-          </div>
+      <SettingsSection title="Deal recommendations"
+        description="Configure LLM-assisted deal creation and stage recommendations. Signal extraction confidence and recommendation confidence are evaluated separately."
+        defaultOpen summary={enabled ? `Review at ${Math.round(reviewThreshold * 100)}% · Direct execution at ${Math.round(autoExecuteThreshold * 100)}%` : 'Off'} bodyClassName="divide-y divide-quiet-divider-light py-1">
+        <SettingsSwitch label="Enable deal recommendations" description="Allow CRM activity to produce deal suggestions."
+          checked={enabled} onCheckedChange={setEnabled} />
 
-          <Separator />
+        <SettingsSwitch label="Create-deal recommendations" description="Suggest a deal when corroborated activity shows buying intent."
+          checked={autoCreateDeals} onCheckedChange={setAutoCreateDeals} disabled={!enabled} />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <Label className="text-sm font-medium">Create-deal recommendations</Label>
-              <p className="text-xs text-muted-foreground">Suggest a deal when corroborated activity shows buying intent</p>
-            </div>
-            <Switch checked={autoCreateDeals} onCheckedChange={setAutoCreateDeals} disabled={!enabled} />
-          </div>
+        <SettingsSwitch label="Stage-change recommendations" description="Suggest the next stage when recent evidence shows real progress."
+          checked={autoProgressDeals} onCheckedChange={setAutoProgressDeals} disabled={!enabled} />
 
-          <div className="flex items-center justify-between">
-            <div>
-              <Label className="text-sm font-medium">Stage-change recommendations</Label>
-              <p className="text-xs text-muted-foreground">Suggest the next stage when recent evidence shows real progress</p>
-            </div>
-            <Switch checked={autoProgressDeals} onCheckedChange={setAutoProgressDeals} disabled={!enabled} />
-          </div>
+        <SettingsRow label="Direct execution threshold" htmlFor="crm-execute-threshold"
+          description="Recommendation confidence required after every supporting rule version passes activation policy.">
+          <Select
+            value={String(autoExecuteThreshold)}
+            onValueChange={(v) => {
+              const n = Number(v);
+              setAutoExecuteThreshold(n);
+              if (n < reviewThreshold) setReviewThreshold(n);
+            }}
+            disabled={!enabled}
+          >
+            <SelectTrigger id="crm-execute-threshold" variant="underline"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {[50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((p) => (
+                <SelectItem key={p} value={String(p / 100)}>{p}%</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <SettingsRow label="Review threshold" htmlFor="crm-review-threshold"
+          description="Recommendation confidence required to enter the human review queue.">
+          <Select
+            value={String(reviewThreshold)}
+            onValueChange={(v) => {
+              const n = Number(v);
+              setReviewThreshold(n);
+              if (n > autoExecuteThreshold) setAutoExecuteThreshold(n);
+            }}
+            disabled={!enabled}
+          >
+            <SelectTrigger id="crm-review-threshold" variant="underline"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {[30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((p) => (
+                <SelectItem key={p} value={String(p / 100)}>{p}%</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+        <div className="py-3 text-xs text-quiet-text-secondary">
+          <p className="font-medium text-foreground">How it works:</p>
+          <ul className="mt-1 list-inside list-disc space-y-0.5">
+            <li>Recommendation confidence &ge; {(autoExecuteThreshold * 100).toFixed(0)}%: direct execution only when every supporting signal is verified and its exact rule version is live</li>
+            <li>Recommendation confidence {(reviewThreshold * 100).toFixed(0)}%&ndash;{(autoExecuteThreshold * 100).toFixed(0)}%: pending review</li>
+            <li>Unversioned, shadow, or lower-trust evidence always requires review, regardless of confidence</li>
+          </ul>
+        </div>
+      </SettingsSection>
 
-          <Separator />
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Direct execution threshold</Label>
-              <p className="text-xs text-muted-foreground">Recommendation confidence required after every supporting rule version passes activation policy</p>
-              <Select
-                value={String(autoExecuteThreshold)}
-                onValueChange={(v) => {
-                  const n = Number(v);
-                  setAutoExecuteThreshold(n);
-                  if (n < reviewThreshold) setReviewThreshold(n);
-                }}
-                disabled={!enabled}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((p) => (
-                    <SelectItem key={p} value={String(p / 100)}>{p}%</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Review threshold</Label>
-              <p className="text-xs text-muted-foreground">Recommendation confidence required to enter the human review queue</p>
-              <Select
-                value={String(reviewThreshold)}
-                onValueChange={(v) => {
-                  const n = Number(v);
-                  setReviewThreshold(n);
-                  if (n > autoExecuteThreshold) setAutoExecuteThreshold(n);
-                }}
-                disabled={!enabled}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].map((p) => (
-                    <SelectItem key={p} value={String(p / 100)}>{p}%</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="rounded-md border p-3 text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">How it works:</p>
-            <ul className="mt-1 list-inside list-disc space-y-0.5">
-              <li>Recommendation confidence &ge; {(autoExecuteThreshold * 100).toFixed(0)}%: direct execution only when every supporting signal is verified and its exact rule version is live</li>
-              <li>Recommendation confidence {(reviewThreshold * 100).toFixed(0)}%&ndash;{(autoExecuteThreshold * 100).toFixed(0)}%: pending review</li>
-              <li>Unversioned, shadow, or lower-trust evidence always requires review, regardless of confidence</li>
-            </ul>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Signal activation and routing</CardTitle>
-          <CardDescription>Rules start in shadow mode. Promote an exact version only after reviewing its evidence, then control which eligible signals enter the inbox.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
+      <SettingsSection title="Signal activation and routing"
+        description="Rules start in shadow mode. Promote an exact version only after reviewing its evidence, then control which eligible signals enter the inbox."
+        defaultOpen bodyClassName="space-y-5 py-4">
 			<div className="rounded-md border bg-muted/20 p-3">
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<div>
@@ -271,81 +237,80 @@ export function CRMAutonomySettingsTab({ workspaceId }: { workspaceId: string })
 
 			<Separator />
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Minimum business priority</Label>
-              <Select value={String(minimumPriority)} onValueChange={(value) => setMinimumPriority(Number(value))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[10, 15, 20, 25, 30, 40, 50].map((value) => <SelectItem key={value} value={String(value)}>{value}+</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Required identity trust</Label>
-              <Select value={requiredTrust} onValueChange={setRequiredTrust}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="verified">Verified only</SelectItem>
-                  <SelectItem value="probabilistic">Probabilistic or verified</SelectItem>
-                  <SelectItem value="untrusted">All identity levels</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label>Minimum business priority</Label>
+            <Select value={String(minimumPriority)} onValueChange={(value) => setMinimumPriority(Number(value))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[10, 15, 20, 25, 30, 40, 50].map((value) => <SelectItem key={value} value={String(value)}>{value}+</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 p-3">
-            <div>
-              <p className="text-sm font-medium">Active routing policy</p>
-              <p className="text-xs text-muted-foreground">{signalOperations.data?.policy ? `Version ${signalOperations.data.policy.version} · owner feed routing` : 'No active policy. Signals remain context-only.'}</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => void handleSaveRouting()} disabled={saveRoutingPolicy.isPending}>{saveRoutingPolicy.isPending ? 'Activating…' : 'Save and activate policy'}</Button>
+          <div className="space-y-2">
+            <Label>Required identity trust</Label>
+            <Select value={requiredTrust} onValueChange={setRequiredTrust}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="verified">Verified only</SelectItem>
+                <SelectItem value="probabilistic">Probabilistic or verified</SelectItem>
+                <SelectItem value="untrusted">All identity levels</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
-
-          <Separator />
-
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 p-3">
           <div>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium">Rule versions</p>
-                <p className="text-xs text-muted-foreground">Precision is based on explicit review feedback, never extraction confidence.</p>
-              </div>
-              <Badge variant="outline">{signalOperations.data?.rules.length ?? 0} rules</Badge>
+            <p className="text-sm font-medium">Active routing policy</p>
+            <p className="text-xs text-muted-foreground">{signalOperations.data?.policy ? `Version ${signalOperations.data.policy.version} · owner feed routing` : 'No active policy. Signals remain context-only.'}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void handleSaveRouting()} disabled={saveRoutingPolicy.isPending}>{saveRoutingPolicy.isPending ? 'Activating…' : 'Save and activate policy'}</Button>
+        </div>
+
+        <Separator />
+
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">Rule versions</p>
+              <p className="text-xs text-muted-foreground">Precision is based on explicit review feedback, never extraction confidence.</p>
             </div>
-            {signalOperations.isLoading ? <Skeleton className="mt-3 h-24 w-full" /> : (
-              <div className="mt-3 divide-y rounded-md border">
-                {(signalOperations.data?.rules ?? []).map((rule) => {
-                  const samples = (signalOperations.data?.precision ?? []).filter((row) => row.rule_key === rule.rule_key && row.rule_version === rule.version);
-                  const reviewed = samples.reduce((sum, row) => sum + row.reviewed_count, 0);
-                  const valid = samples.reduce((sum, row) => sum + row.valid_count, 0);
-                  const precision = reviewed > 0 ? Math.round((valid / reviewed) * 100) : null;
-                  const live = rule.activation_eligible && !rule.shadow_mode;
-                  const status = !rule.enabled ? 'Disabled' : !rule.activation_eligible ? 'Context only' : live ? 'Live' : 'Shadow';
-                  return (
-                    <div key={`${rule.rule_key}:${rule.version}`} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-medium">{rule.rule_key.replace(/_/g, ' ')}</p>
-                          <Badge variant={live ? 'default' : 'secondary'}>{status}</Badge>
-                          <span className="text-xs text-muted-foreground">v{rule.version}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">{reviewed > 0 ? `${precision}% precision · ${reviewed} reviewed · ${samples.reduce((sum, row) => sum + row.acted_count, 0)} acted on` : 'No reviewed sample yet'}</p>
+            <Badge variant="outline">{signalOperations.data?.rules.length ?? 0} rules</Badge>
+          </div>
+          {signalOperations.isLoading ? <Skeleton className="mt-3 h-24 w-full" /> : (
+            <div className="mt-3 divide-y rounded-md border">
+              {(signalOperations.data?.rules ?? []).map((rule) => {
+                const samples = (signalOperations.data?.precision ?? []).filter((row) => row.rule_key === rule.rule_key && row.rule_version === rule.version);
+                const reviewed = samples.reduce((sum, row) => sum + row.reviewed_count, 0);
+                const valid = samples.reduce((sum, row) => sum + row.valid_count, 0);
+                const precision = reviewed > 0 ? Math.round((valid / reviewed) * 100) : null;
+                const live = rule.activation_eligible && !rule.shadow_mode;
+                const status = !rule.enabled ? 'Disabled' : !rule.activation_eligible ? 'Context only' : live ? 'Live' : 'Shadow';
+                return (
+                  <div key={`${rule.rule_key}:${rule.version}`} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium">{rule.rule_key.replace(/_/g, ' ')}</p>
+                        <Badge variant={live ? 'default' : 'secondary'}>{status}</Badge>
+                        <span className="text-xs text-muted-foreground">v{rule.version}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">{reviewed > 0 ? `${precision}% precision · ${reviewed} reviewed · ${samples.reduce((sum, row) => sum + row.acted_count, 0)} acted on` : 'No reviewed sample yet'}</p>
 						{(() => {
 							const outcomes = (signalOperations.data?.outcomes ?? []).filter((row) => row.rule_key === rule.rule_key && row.rule_version === rule.version);
 							const matured = outcomes.reduce((sum, row) => sum + row.matured_signals, 0);
 							const matched = outcomes.reduce((sum, row) => sum + row.outcome_matched, 0);
 							return matured > 0 ? <p className="mt-0.5 text-xs text-muted-foreground">{Math.round((matched / matured) * 100)}% subscription-outcome precision · {matured} matured signals</p> : null;
 						})()}
-                      </div>
-                      {rule.enabled && rule.activation_eligible && !live ? <Button variant="outline" size="sm" className="h-8" onClick={() => void handleActivateRule(rule.rule_key, rule.version)} disabled={activateRule.isPending}>Promote v{rule.version}</Button> : null}
                     </div>
-                  );
-                })}
-                {(signalOperations.data?.rules.length ?? 0) === 0 ? <p className="px-3 py-6 text-sm text-muted-foreground">No signal rule versions are available.</p> : null}
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+                    {rule.enabled && rule.activation_eligible && !live ? <Button variant="outline" size="sm" className="h-8" onClick={() => void handleActivateRule(rule.rule_key, rule.version)} disabled={activateRule.isPending}>Promote v{rule.version}</Button> : null}
+                  </div>
+                );
+              })}
+              {(signalOperations.data?.rules.length ?? 0) === 0 ? <p className="px-3 py-6 text-sm text-muted-foreground">No signal rule versions are available.</p> : null}
+            </div>
+          )}
+        </div>
+      </SettingsSection>
 
       <div className="flex justify-end">
         <Button onClick={handleSave} disabled={saving}>

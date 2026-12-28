@@ -536,6 +536,35 @@ func TestImprovementRebuildAutomatedReportPostgres(t *testing.T) {
 	if preview.Run.Processed != 2 || preview.Run.Groups != 0 || preview.Total != 0 || preview.Outdated || len(provider.models) != 0 {
 		t.Fatalf("report reached analysis %+v calls %d", preview.Run, len(provider.models))
 	}
+	// A no-change preview must not replace the previous undo point.
+	if err := a.coverageRepo.PublishImprovementRebuild(ctx, ws, run.ID, run.Generation, false); !errors.Is(err, repository.ErrRebuildChanged) {
+		t.Fatalf("published an empty preview: %v", err)
+	}
+	if err := a.coverageRepo.ChangeImprovementRebuild(ctx, *preview.Run, "discard"); err != nil {
+		t.Fatal(err)
+	}
+	seedCoverageRunConversation(t, db, ws, uuid.NewString(), 3, at.Add(time.Minute))
+	run, err = a.coverageRepo.StartImprovementRebuild(ctx, ws, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview = completeTestRebuild(t, a, run)
+	if preview.Run.Groups != 1 || len(provider.models) != 1 {
+		t.Fatalf("unexpected support groups or calls %+v", preview.Run)
+	}
+	if err := a.coverageRepo.PublishImprovementRebuild(ctx, ws, run.ID, run.Generation, false); err != nil {
+		t.Fatal(err)
+	}
+	var skipped int64
+	err = db.Table("support_coverage_conversation_analyses a").
+		Joins("JOIN support_coverage_analysis_runs r ON r.workspace_id=a.workspace_id AND r.id=a.run_id").
+		Where("a.workspace_id=? AND r.metadata->>'rebuild_id'=? AND a.status='skipped' AND NOT a.is_support_query AND NOT a.has_gap AND a.transcript_hash<>''", ws, run.ID).Count(&skipped).Error
+	if err != nil || skipped != 2 {
+		t.Fatalf("missing classified results after approval, got %d err=%v", skipped, err)
+	}
+	if err := a.coverageRepo.PublishImprovementRebuild(ctx, ws, run.ID, run.Generation, true); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestImprovementRebuildObservedHandoffPostgres(t *testing.T) {

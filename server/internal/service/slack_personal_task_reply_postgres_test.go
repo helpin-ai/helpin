@@ -267,7 +267,7 @@ func TestSlackPersonalTaskReplyDeliveryPostgres(t *testing.T) {
 	if copied != 0 {
 		t.Fatal("reimported the author's Slack post")
 	}
-	history, err := s.taskThreadHistory(ctx, a, "test", "C1", thread, &model.TaskDetail{Task: task})
+	history, err := s.taskThreadHistory(ctx, a, "test", "C1", &thread, &model.TaskDetail{Task: task})
 	check(err)
 	if len(history) != 0 {
 		t.Fatal("personal reply imported from history")

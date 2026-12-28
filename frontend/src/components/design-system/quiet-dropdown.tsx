@@ -20,6 +20,8 @@ import {
 } from '@/components/ui/popover';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { cn } from '@/lib/utils';
+import { MinusSignIcon, Tick01Icon } from '@/lib/icons';
+import { useSelectedFirst } from './filterChoices';
 
 export type QuietDropdownSearchMode = 'auto' | 'always' | 'off';
 export interface QuietDropdownOption {
@@ -30,6 +32,8 @@ export interface QuietDropdownOption {
   leading?: ReactNode;
   content?: ReactNode;
   trailing?: ReactNode;
+  /** Replaces the checkmark slot on unselected rows, e.g. with a submenu arrow. */
+  indicator?: ReactNode;
   disabled?: boolean;
   partial?: boolean;
   className?: string;
@@ -70,11 +74,14 @@ export function QuietDropdownItem({
   keywords,
   children,
   fullText,
+  checkbox,
   onPointerEnter,
   ...props
-}: ComponentProps<typeof CommandItem> & { value: string; fullText?: string }) {
+}: ComponentProps<typeof CommandItem> & { value: string; fullText?: string; checkbox?: boolean | 'mixed' }) {
   return (
     <CommandItem value={value} keywords={keywords} {...props}
+      aria-checked={checkbox} indicator={checkbox === undefined ? props.indicator : false}
+      className={cn(checkbox !== undefined && 'pointer-coarse:min-h-9', props.className)}
       onPointerEnter={(event) => {
         onPointerEnter?.(event);
         const item = event.currentTarget;
@@ -88,12 +95,21 @@ export function QuietDropdownItem({
         else item.removeAttribute('title');
       }}
     >
+      {checkbox !== undefined && (
+        <span aria-hidden="true" data-slot="selection-checkbox" className={cn(
+          'inline-flex size-[15px] shrink-0 items-center justify-center rounded-[4px] border border-quiet-text-primary/50 bg-quiet-surface',
+          checkbox && 'border-quiet-text-primary bg-quiet-text-primary text-quiet-surface',
+        )}>
+          {checkbox === 'mixed' ? <MinusSignIcon className="size-3" /> : checkbox && <Tick01Icon className="size-3" />}
+        </span>
+      )}
       {children}
     </CommandItem>
   );
 }
 
 type OptionsProps = ComponentProps<typeof Command> & {
+  multiple?: boolean;
   searchMode?: QuietDropdownSearchMode;
   searchPlaceholder?: string;
   searchLabel?: string;
@@ -108,6 +124,7 @@ type OptionsProps = ComponentProps<typeof Command> & {
 
 /** One search, scrolling and keyboard implementation for every option-selection surface. */
 export function QuietDropdownOptions({
+  multiple,
   searchMode = 'auto',
   searchPlaceholder = 'Search...',
   searchLabel,
@@ -124,7 +141,7 @@ export function QuietDropdownOptions({
 }: OptionsProps) {
   return (
     <Command
-      tabIndex={searchMode === 'off' ? 0 : undefined}
+      tabIndex={searchMode === 'off' && !multiple ? 0 : undefined}
       className={cn('min-h-0', className)}
       {...props}
     >
@@ -141,7 +158,16 @@ export function QuietDropdownOptions({
         />
       )}
       <CommandList
+        aria-multiselectable={multiple || undefined}
+        tabIndex={multiple && searchMode === 'off' ? 0 : undefined}
         {...listProps}
+        onKeyDown={event => {
+          listProps?.onKeyDown?.(event);
+          // Keep spaces available for text input when focus is in search.
+          if (!multiple || event.defaultPrevented || event.key !== ' ' || event.target !== event.currentTarget) return;
+          event.preventDefault();
+          if (!event.repeat) event.currentTarget.querySelector<HTMLElement>('[cmdk-item][data-selected=true]:not([data-disabled=true])')?.click();
+        }}
         className={cn('min-h-0', listProps?.className, listClassName)}
       >
         {children}
@@ -149,6 +175,16 @@ export function QuietDropdownOptions({
       {footer}
     </Command>
   );
+}
+
+/** Keep the opening order while checking and unchecking rows. */
+function DropdownGroup({ group, selected, children }: {
+  group: QuietDropdownOptionGroup;
+  selected: string[];
+  children: (option: QuietDropdownOption) => ReactNode;
+}) {
+  const options = useSelectedFirst(group.options, selected);
+  return <QuietDropdownGroup heading={group.label}>{options.map(children)}</QuietDropdownGroup>;
 }
 
 export interface QuietDropdownProps {
@@ -160,6 +196,7 @@ export interface QuietDropdownProps {
   selected?: string[];
   onSelect: (value: string) => void;
   multiple?: boolean;
+  selectedFirst?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
@@ -186,6 +223,7 @@ export function QuietDropdown({
   selected = [],
   onSelect,
   multiple = false,
+  selectedFirst = false,
   open: controlledOpen,
   onOpenChange,
   disabled = false,
@@ -226,6 +264,9 @@ export function QuietDropdown({
         {...contentProps}
       >
         <QuietDropdownOptions
+          // Reset search and ordering even if reopened before the exit animation finishes.
+          key={selectedFirst && multiple ? String(open) : undefined}
+          multiple={multiple}
           label={`${label} options`}
           defaultValue={selected[0] === '' ? '__quiet_empty__' : selected[0]}
           searchMode={searchMode}
@@ -259,8 +300,8 @@ export function QuietDropdown({
           {resolvedGroups
             .filter((group) => group.options.length > 0)
             .map((group) => (
-              <QuietDropdownGroup key={group.id} heading={group.label}>
-                {group.options.map((option) => {
+              <DropdownGroup key={group.id} group={group} selected={selectedFirst && multiple ? selected : []}>
+                {option => {
                   const checked = selected.includes(option.value);
                   return (
                     <QuietDropdownItem
@@ -277,6 +318,8 @@ export function QuietDropdown({
                       ]}
                       disabled={loading || Boolean(error) || option.disabled}
                       data-checked={checked}
+                      checkbox={multiple ? (option.partial ? 'mixed' : checked) : undefined}
+                      indicator={checked ? undefined : option.indicator}
                       data-partial={option.partial || undefined}
                       aria-label={`${option.label}${checked ? ', selected' : option.partial ? ', partially selected' : ''}`}
                       className={cn(
@@ -320,8 +363,8 @@ export function QuietDropdown({
                       {option.trailing}
                     </QuietDropdownItem>
                   );
-                })}
-              </QuietDropdownGroup>
+                }}
+              </DropdownGroup>
             ))}
         </QuietDropdownOptions>
         {footer && (

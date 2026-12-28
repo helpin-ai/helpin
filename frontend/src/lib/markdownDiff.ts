@@ -17,13 +17,13 @@ const MAX_LCS_CELLS = 4_000_000
 type LineOp = { kind: 'kept' | 'added' | 'deleted'; text: string }
 
 export function buildMarkdownDiff(beforeText: string, afterText: string): DiffRow[] {
-  const before = beforeText.split(/\r?\n/).map((line) => line.trimEnd())
-  const after = afterText.split(/\r?\n/).map((line) => line.trimEnd())
+  const before = beforeText.split(/\r?\n/)
+  const after = afterText.split(/\r?\n/)
   const ops = diffLines(before, after)
   return pairChangedLines(ops)
 }
 
-function diffLines(before: string[], after: string[]): LineOp[] {
+export function diffLines(before: string[], after: string[]): LineOp[] {
   // Trim the common prefix/suffix so the LCS table only covers the changed core.
   let start = 0
   while (start < before.length && start < after.length && before[start] === after[start]) start += 1
@@ -40,10 +40,29 @@ function diffLines(before: string[], after: string[]): LineOp[] {
   const midBefore = before.slice(start, endBefore)
   const midAfter = after.slice(start, endAfter)
   if ((midBefore.length + 1) * (midAfter.length + 1) > MAX_LCS_CELLS) {
-    for (const text of midBefore) ops.push({ kind: 'deleted', text })
-    for (const text of midAfter) ops.push({ kind: 'added', text })
+    // Bound memory while retaining monotonic anchors even in very long drafts.
+    const positions = new Map<string, number[]>()
+    for (let i = midAfter.length - 1; i >= 0; i--) {
+      const text = midAfter[i]!
+      if (!positions.has(text)) positions.set(text, [])
+      positions.get(text)!.push(i)
+    }
+    let j = 0
+    for (const text of midBefore) {
+      const matches = positions.get(text)
+      while (matches?.length && matches[matches.length - 1]! < j) matches.pop()
+      const next = matches?.pop()
+      if (next === undefined) {
+        ops.push({ kind: 'deleted', text })
+        continue
+      }
+      while (j < next) ops.push({ kind: 'added', text: midAfter[j++]! })
+      ops.push({ kind: 'kept', text })
+      j++
+    }
+    while (j < midAfter.length) ops.push({ kind: 'added', text: midAfter[j++]! })
   } else {
-    ops.push(...lcsOps(midBefore, midAfter))
+    for (const op of lcsOps(midBefore, midAfter)) ops.push(op)
   }
 
   for (let i = endBefore; i < before.length; i += 1) ops.push({ kind: 'kept', text: before[i]! })
@@ -56,9 +75,10 @@ function lcsOps(a: string[], b: string[]): LineOp[] {
   const table = new Uint32Array(rows * cols)
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      table[i * cols + j] = a[i] === b[j]
-        ? table[(i + 1) * cols + j + 1]! + 1
-        : Math.max(table[(i + 1) * cols + j]!, table[i * cols + j + 1]!)
+      table[i * cols + j] =
+        a[i] === b[j]
+          ? table[(i + 1) * cols + j + 1]! + 1
+          : Math.max(table[(i + 1) * cols + j]!, table[i * cols + j + 1]!)
     }
   }
   const ops: LineOp[] = []
@@ -100,16 +120,13 @@ function pairChangedLines(ops: LineOp[]): DiffRow[] {
     while (index < ops.length && ops[index]!.kind === 'deleted') deleted.push(ops[index++]!.text)
     while (index < ops.length && ops[index]!.kind === 'added') added.push(ops[index++]!.text)
     const paired = Math.min(deleted.length, added.length)
+    const pairs = deleted.slice(0, paired).map((text, k) => diffWords(text, added[k]!))
     for (let k = 0; k < deleted.length; k += 1) {
-      const segments = k < paired
-        ? diffWords(deleted[k]!, added[k]!).before
-        : [{ text: deleted[k]!, changed: true }]
+      const segments = k < paired ? pairs[k]!.before : [{ text: deleted[k]!, changed: true }]
       rows.push({ kind: 'deleted', text: deleted[k]!, segments })
     }
     for (let k = 0; k < added.length; k += 1) {
-      const segments = k < paired
-        ? diffWords(deleted[k]!, added[k]!).after
-        : [{ text: added[k]!, changed: true }]
+      const segments = k < paired ? pairs[k]!.after : [{ text: added[k]!, changed: true }]
       rows.push({ kind: 'added', text: added[k]!, segments })
     }
   }
@@ -119,7 +136,7 @@ function pairChangedLines(ops: LineOp[]): DiffRow[] {
 function diffWords(before: string, after: string): { before: DiffSegment[]; after: DiffSegment[] } {
   const beforeTokens = tokenize(before)
   const afterTokens = tokenize(after)
-  const ops = lcsOps(beforeTokens, afterTokens)
+  const ops = diffLines(beforeTokens, afterTokens)
   const beforeSegments: DiffSegment[] = []
   const afterSegments: DiffSegment[] = []
   for (const op of ops) {
@@ -136,6 +153,12 @@ function diffWords(before: string, after: string): { before: DiffSegment[]; afte
 }
 
 function tokenize(line: string): string[] {
+  if (
+    typeof Intl.Segmenter === 'function' &&
+    /[\p{Script=Han}\p{Script=Thai}\p{Script=Hiragana}]/u.test(line)
+  ) {
+    return Array.from(new Intl.Segmenter(undefined, { granularity: 'word' }).segment(line), (s) => s.segment)
+  }
   return line.split(/(\s+)/).filter((token) => token !== '')
 }
 

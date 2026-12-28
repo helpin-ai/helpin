@@ -41,6 +41,7 @@ vi.mock('@/components/ui/select', () => ({
   ),
 }))
 
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { SortableSocialLinkRow } from '../HelpcenterSortableRows'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -53,12 +54,14 @@ describe('SortableSocialLinkRow', () => {
 
     act(() => {
       root.render(
-        <SortableSocialLinkRow
-          id={0}
-          link={{ platform: 'github', url: 'https://github.com/helpin-ai' }}
-          onUpdate={vi.fn()}
-          onRemove={vi.fn()}
-        />,
+        <TooltipProvider>
+          <SortableSocialLinkRow
+            id={0}
+            link={{ platform: 'github', url: 'https://github.com/helpin-ai' }}
+            onUpdate={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </TooltipProvider>,
       )
     })
 

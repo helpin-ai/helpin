@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INBOXES_ROUTING_TABS, normalizeInboxesRoutingTab } from '../InboxesRoutingSettingsPage';
+import { INBOXES_ROUTING_TABS, normalizeInboxesRoutingTab } from '../inboxesRoutingTabs';
 
 describe('InboxesRoutingSettingsPage tabs', () => {
   it('splits inbox management from routing and assignment', () => {
@@ -10,7 +10,6 @@ describe('InboxesRoutingSettingsPage tabs', () => {
       'Email Forwarding',
       'Sender Addresses',
       'Inbox aliases',
-      'Email delivery',
     ]);
   });
 
@@ -22,7 +21,7 @@ describe('InboxesRoutingSettingsPage tabs', () => {
     expect(normalizeInboxesRoutingTab('email')).toBe('email');
     expect(normalizeInboxesRoutingTab('senders')).toBe('senders');
     expect(normalizeInboxesRoutingTab('aliases')).toBe('aliases');
-    expect(normalizeInboxesRoutingTab('delivery')).toBe('delivery');
+    expect(normalizeInboxesRoutingTab('delivery')).toBe('inboxes');
     expect(normalizeInboxesRoutingTab('unknown')).toBe('inboxes');
     expect(normalizeInboxesRoutingTab(undefined)).toBe('inboxes');
   });

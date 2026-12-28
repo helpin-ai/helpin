@@ -66,6 +66,7 @@ type CoverageObservationSearch struct {
 	ClosedSince                         *time.Time
 	NormalizedNeed                      string
 	NormalizedTitle                     string
+	CustomerGoal                        string
 	CorrectionKey                       string
 	FixHints                            []string
 	Embedding, Provider, Model, Version string
@@ -101,6 +102,9 @@ func (r *SupportCoverageRepository) ListObservationCandidatesPage(ctx context.Co
 			WHERE b.workspace_id=g.workspace_id AND b.rebuild_id=? AND b.gap_id=g.id AND NOT b.retire)`, search.RebuildID)
 	}
 	q = applyHideRawEventDetectionGaps(q, "g").Select(r.gapCandidateColumns())
+	if search.CustomerGoal != "" {
+		q = q.Where("COALESCE(g.metadata->>'customer_goal','') IN ('', ?)", search.CustomerGoal)
+	}
 	if !search.SameThread && r.db.Dialector.Name() == "postgres" {
 		q = filterPossibleObservationMatches(q, search)
 	}
@@ -180,7 +184,8 @@ func (r *SupportCoverageRepository) ObservationOrigins(ctx context.Context, ws s
 		Where(`g.workspace_id=? AND g.id IN ? AND a.has_gap AND EXISTS (
 			SELECT 1 FROM support_gap_evidence e WHERE e.workspace_id=a.workspace_id
 			AND e.gap_id=a.gap_id AND e.conversation_id=a.conversation_id)`, ws, ids).
-		Select(`a.gap_id,a.customer_need,a.canonical_title,a.ai_failure,a.primary_recommendation_type,a.raw_output`).
+		Select(`a.gap_id,a.conversation_id,a.transcript_hash,a.customer_need,a.canonical_title,a.ai_failure,
+			a.human_resolution,a.gap_kind,a.gap_category,a.primary_recommendation_type,a.raw_output`).
 		Scan(&origins).Error
 	return origins, err
 }
