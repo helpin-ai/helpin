@@ -253,3 +253,41 @@ test('collapsed swimlanes and the layout survive a reload', async ({ page }) => 
   await expect(page.locator('[data-swimlane="wm-2"] [data-swimlane-cell]')).toHaveCount(0);
   await expect(page.locator('[data-swimlane="wm-1"] [data-swimlane-cell]').first()).toBeVisible();
 });
+
+test('reopening a card removes it from the Done date group on drop', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pages: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/pm/tasks/board/column') pages.push(request.url());
+  });
+  await installBoardMocks(page);
+  const done = { ...STATES[0], id: 'st-done', name: 'Done', state_type: 'done' };
+  const completed = { ...TASK_1, workflow_state_id: done.id, state_name: done.name, state_type: 'done', completed: true, completed_at: TASK_1.updated_at };
+  await page.route('**/api/pm/tasks/board?**', route => route.fulfill({ json: [
+    { state: done, tasks: [completed], task_count: 1, point_total: 0, has_more: false, task_groups: [{ key: 'today', label: 'Today', tasks: [completed] }] },
+    { state: STATES[1], tasks: [TASK_2], task_count: 1, point_total: 0, has_more: false },
+  ] }));
+  await page.route('**/api/pm/tasks/task-1/move?**', route => route.fulfill({ json: { task: { ...TASK_1, workflow_state_id: 'st-doing', state_type: 'started', state_name: 'Doing', position: 0 } } }));
+  await page.goto('/w/workspace/pm/tasks', { waitUntil: 'domcontentloaded' });
+  const board = page.locator('[data-pm-board-columns]');
+  const card = board.locator('[data-pm-task-card-id="task-1"]');
+  const target = board.locator('[data-pm-task-card-id="task-2"]');
+  await expect(board.getByText('Today', { exact: true })).toBeVisible({ timeout: 45_000 });
+  const title = card.getByText('Task 1', { exact: true });
+  await title.hover();
+  const from = await center(title);
+  const to = await center(target);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 15, from.y, { steps: 4 });
+  await expect(board.locator('[data-pm-board-drop-placeholder]')).toBeVisible();
+  await page.mouse.move(to.x, to.y, { steps: 15 });
+  const doing = board.locator('section').filter({ hasText: 'Doing' });
+  await expect(doing.locator('[data-pm-board-drop-placeholder]')).toBeVisible();
+  const saved = page.waitForRequest('**/api/pm/tasks/task-1/move?**', { timeout: 10_000 });
+  await page.mouse.up();
+  expect((await saved).postDataJSON().state_id).toBe('st-doing');
+  await expect(board.getByText('Today', { exact: true })).toHaveCount(0);
+  await expect(card).toHaveCount(1);
+  await expect(doing.locator('[data-pm-task-card-id="task-1"]')).toBeVisible();
+  expect(pages).toEqual([]);
+});

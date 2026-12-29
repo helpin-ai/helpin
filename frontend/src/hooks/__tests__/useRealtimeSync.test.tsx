@@ -229,7 +229,7 @@ describe('useRealtimeSync task ordering events', () => {
     container.remove()
   })
 
-  it('skips the refresh for the echo of a drag made in this tab', async () => {
+  it('coalesces move events from this tab and other tabs into one server refresh', async () => {
     const refreshBoard = vi.fn()
     usePMBoardStore.setState({ refreshBoard, patchTask: vi.fn(() => true) })
     await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'task-1', fromStateId: 'state-a', toStateId: 'state-b', toIndex: 0, debugTraceID: 'trace-local' })
@@ -252,13 +252,7 @@ describe('useRealtimeSync task ordering events', () => {
     })
     await act(async () => {
       moved('trace-local')
-      vi.advanceTimersByTime(250)
-      await Promise.resolve()
-    })
-    expect(refreshBoard).not.toHaveBeenCalled()
-
-    // The same user moving the card from another tab still refreshes this board.
-    await act(async () => {
+      vi.advanceTimersByTime(100)
       moved('trace-other-tab')
       vi.advanceTimersByTime(250)
       await Promise.resolve()

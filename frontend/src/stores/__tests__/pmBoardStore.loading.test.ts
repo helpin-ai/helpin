@@ -33,7 +33,7 @@ import { getDefaultViews } from '@/lib/pmDefaultViews'
 import type { ColumnTasksResponse, TaskStateColumn, WorkflowWithStates } from '@/lib/pmTypes'
 import { pmTaskService } from '@/lib/services/pmTaskService'
 import { pmWorkflowService } from '@/lib/services/pmWorkflowService'
-import { getRefreshTopUp, isLocalBoardMove, resolveBoardTeamId, usePMBoardStore } from '../pmBoardStore'
+import { getRefreshTopUp, resolveBoardTeamId, usePMBoardStore } from '../pmBoardStore'
 
 const mockedTaskService = vi.mocked(pmTaskService)
 const mockedWorkflowService = vi.mocked(pmWorkflowService)
@@ -195,19 +195,83 @@ describe('board refresh after a drop', () => {
     expect(getRefreshTopUp({ tasks: tasks('a', 25), has_more: false }, 125)).toBe(0)
   })
 
-  it('remembers drags made in this tab so their websocket echo can be skipped', async () => {
+  it('removes a reopened card from its Done group without disturbing the other groups', async () => {
+    const done = boardColumn('done', 0, 3, 3)
+    done.state.state_type = 'done'
+    done.task_groups = [
+      { key: 'today', label: 'Today', tasks: done.tasks.slice(0, 1) },
+      { key: 'yesterday', label: 'Yesterday', tasks: done.tasks.slice(1) },
+    ]
+    usePMBoardStore.setState({ columns: [done, boardColumn('todo', 1, 0, 0)] })
     mockedTaskService.move.mockResolvedValue(ok({ task: undefined }) as never)
-    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'task-1', fromStateId: 'backlog', toStateId: 'todo', toIndex: 0, debugTraceID: 'trace-local' })
-    expect(isLocalBoardMove('trace-local')).toBe(true)
-    expect(isLocalBoardMove('trace-other')).toBe(false)
-    expect(isLocalBoardMove(undefined)).toBe(false)
+
+    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'done-0', fromStateId: 'done', toStateId: 'todo', toIndex: 0 })
+
+    const [remaining, todo] = usePMBoardStore.getState().columns
+    expect(remaining?.task_groups).toEqual([done.task_groups[1]])
+    expect(remaining?.tasks.map(task => task.id)).toEqual(['done-1', 'done-2'])
+    expect(todo?.tasks.map(task => task.id)).toEqual(['done-0'])
+    expect(todo?.has_more).toBe(false)
   })
 
-  it('keeps the echo refresh for drags in a filtered view, where the saved order can differ', async () => {
-    usePMBoardStore.setState({ filters: { owner_member_ids: 'member-1' } })
-    mockedTaskService.move.mockResolvedValue(ok({ task: undefined }) as never)
-    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'task-1', fromStateId: 'backlog', toStateId: 'todo', toIndex: 0, debugTraceID: 'trace-filtered' })
-    expect(isLocalBoardMove('trace-filtered')).toBe(false)
+  it('ignores a refresh started before an acknowledged reorder', async () => {
+    const original = boardColumn('todo', 0, 2, 2)
+    usePMBoardStore.setState({ columns: [original] })
+    const pending = pendingResponse<TaskStateColumn[]>()
+    mockedTaskService.listBoard.mockReturnValueOnce(pending.promise)
+    const earlier = usePMBoardStore.getState().refreshBoard()
+    mockedTaskService.reorder.mockResolvedValue(ok(null))
+
+    await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'todo-1', fromStateId: 'todo', toStateId: 'todo', toIndex: 0 })
+    pending.resolve(ok([original]))
+    await earlier
+
+    expect(usePMBoardStore.getState().columns[0]?.tasks.map(task => task.id)).toEqual(['todo-1', 'todo-0'])
+  })
+
+  it('waits for pending moves before refreshing the saved order in a filtered view', async () => {
+    const original = boardColumn('todo', 0, 2, 2)
+    usePMBoardStore.setState({ columns: [original], filters: { owner_member_ids: 'member-1' } })
+    const pending = pendingResponse<unknown>()
+    mockedTaskService.reorder.mockReturnValueOnce(pending.promise)
+    mockedTaskService.listBoard.mockClear().mockResolvedValue(ok([original]))
+    const move = usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'todo-1', fromStateId: 'todo', toStateId: 'todo', toIndex: 0 })
+    const refresh = usePMBoardStore.getState().refreshBoard()
+    expect(mockedTaskService.listBoard).not.toHaveBeenCalled()
+    pending.resolve(ok(null))
+    await Promise.all([move, refresh])
+
+    expect(mockedTaskService.listBoard).toHaveBeenCalledTimes(1)
+    expect(usePMBoardStore.getState().columns[0]?.tasks.map(task => task.id)).toEqual(['todo-0', 'todo-1'])
+  })
+
+  it('keeps pages loaded while a deep column is refreshing', async () => {
+    usePMBoardStore.setState({ columns: [boardColumn('todo', 0, 75, 200)] })
+    mockedTaskService.listBoard.mockResolvedValue(ok([boardColumn('todo', 0, 25, 200)]))
+    const pending = pendingResponse<ColumnTasksResponse>()
+    mockedTaskService.listBoardColumn.mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(ok({ tasks: tasks('todo', 125).slice(75), total: 200 }))
+
+    const refresh = usePMBoardStore.getState().refreshBoard()
+    await vi.waitFor(() => expect(mockedTaskService.listBoardColumn).toHaveBeenCalledTimes(1))
+    await usePMBoardStore.getState().loadMoreColumn('todo')
+    expect(usePMBoardStore.getState().columns[0]?.tasks).toHaveLength(125)
+    pending.resolve(ok({ tasks: tasks('todo', 75).slice(25), total: 200 }))
+    await refresh
+
+    expect(usePMBoardStore.getState().columns[0]?.tasks).toEqual(tasks('todo', 125))
+  })
+
+  it('retains the last good board if an extra page fails to load', async () => {
+    const original = boardColumn('todo', 0, 75, 200)
+    usePMBoardStore.setState({ columns: [original] })
+    mockedTaskService.listBoard.mockResolvedValue(ok([boardColumn('todo', 0, 25, 200)]))
+    mockedTaskService.listBoardColumn.mockResolvedValueOnce({ data: null, error: 'Unavailable', status: 503 })
+
+    await usePMBoardStore.getState().refreshBoard()
+
+    expect(usePMBoardStore.getState().columns).toEqual([original])
+    expect(usePMBoardStore.getState().error).toBe('Unavailable')
   })
 
   it('does not show a failed drag on another board the user opened meanwhile', async () => {
@@ -224,17 +288,18 @@ describe('board refresh after a drop', () => {
     expect(usePMBoardStore.getState().error).toBeNull()
   })
 
-  it('forgets a failed drag and reloads the board after rolling back', async () => {
+  it('reloads the board after rolling back a failed drag', async () => {
     const columns = [boardColumn('backlog', 0, 3, 3), boardColumn('todo', 1, 2, 2)]
     usePMBoardStore.setState({ columns })
     mockedTaskService.move.mockResolvedValue({ data: null, error: 'Gateway timeout', status: 504 } as never)
-    mockedTaskService.listBoard.mockClear()
+    const reload = pendingResponse<TaskStateColumn[]>()
+    mockedTaskService.listBoard.mockClear().mockReturnValueOnce(reload.promise)
 
     const moved = await usePMBoardStore.getState().moveTask({ workspaceId: 'ws-1', taskId: 'backlog-0', fromStateId: 'backlog', toStateId: 'todo', toIndex: 0, debugTraceID: 'trace-failed' })
 
     expect(moved).toBe(false)
-    expect(isLocalBoardMove('trace-failed')).toBe(false)
     expect(usePMBoardStore.getState().columns[0]?.tasks.map((task) => task.id)).toEqual(['backlog-0', 'backlog-1', 'backlog-2'])
+    reload.resolve(ok(columns))
     // The reload clears the error when it starts; the failure must still be shown once it finishes.
     await vi.waitFor(() => expect(usePMBoardStore.getState().error).toBe('Gateway timeout'))
     expect(mockedTaskService.listBoard).toHaveBeenCalledTimes(1)
