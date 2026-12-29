@@ -1010,12 +1010,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
   // with the toolbar itself, or when the link modal is open.
   const [editorFocused, setEditorFocused] = useState(false);
   // Expanded grows the same editor in place, so the draft and focus stay put.
-  const [expanded, setExpandedState] = useState(false);
-  const expandedRef = useRef(false);
-  const setExpanded = useCallback((next: boolean) => {
-    expandedRef.current = next;
-    setExpandedState(next);
-  }, []);
+  const [expanded, setExpanded] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   // Narrow reply boxes fold the divider and clear formatting into More, and
   // show Preview as an icon, so the formatting row does not scroll.
@@ -1669,7 +1664,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     };
     window.addEventListener(RESTORE_SUPPORT_DRAFT_EVENT, handleRestoreDraft);
     return () => window.removeEventListener(RESTORE_SUPPORT_DRAFT_EVENT, handleRestoreDraft);
-  }, [workspaceId, conversationId, editor, sendTyping, setDraft, setReplyMode, pendingAttachments.length, editingNote, inactive]);
+  }, [workspaceId, conversationId, editor, sendTyping, setDraft, setReplyMode, setPendingAttachments, pendingAttachments.length, editingNote, inactive]);
 
   // Deleting a macro's text from the reply drops its actions.
   useEffect(() => {
@@ -1792,7 +1787,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
       setPendingMacro(null);
       if (macroTextPresent(sentText, macro.marker)) void runMacro(macro.shortcut);
     }
-  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, ccRecipients, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, workspaceId, sendMutation, sendTyping]);
+  }, [excluded,emailBlocked,sendsEmail,emailDelivery?.audience,runMacro, setPendingMacro, editingNote, inactive, draftAudience.changed, draftAudience.revision, outgoingTranslation, attachmentsPending, clearDraft, ccRecipients, conversationId, editor, deliveryMode, selectedTransport, origin, pendingAttachments, setPendingAttachments, workspaceId, sendMutation, sendTyping]);
 
   const handleSend = useCallback(async (sendOriginal = false) => {
     if (inactive || !editor || !editor.isEditable || attachmentsPending || updateNoteMutation.isPending) return;
@@ -2401,7 +2396,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           <ReplyExpandButton
             expanded={expanded}
             onToggle={() => {
-              setExpanded(!expandedRef.current);
+              setExpanded(current => !current);
               requestAnimationFrame(() => editor.commands.focus());
             }}
           />
