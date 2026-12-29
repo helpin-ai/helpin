@@ -450,6 +450,9 @@ export async function installSupportAppMocks(page: Page, options: MockOptions = 
       return fulfillJSON(route, { data: SUPPORT_MESSAGES, has_more: false })
     }
 
+    if (method === 'POST' && path === `/api/support/inbox/conversations/${CONVERSATION_ID}/reply-email/preview`) {
+      return fulfillJSON(route, { from: 'Bob Agent <support@example.com>', subject: 'Billing', html: '<p>Draft update</p>', text: 'Draft update', attachments: [] })
+    }
     if (method === 'POST' && path === `/api/support/inbox/conversations/${CONVERSATION_ID}/task-triage`) {
       return fulfillJSON(route, { status: 'disabled', source_kind: 'support_conversation', source_id: CONVERSATION_ID, teams: [], labels: [], candidates: [] })
     }

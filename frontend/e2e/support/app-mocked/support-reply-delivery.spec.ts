@@ -494,3 +494,22 @@ test("Undo restores the attachment and delivery mode without a subject editor", 
   const typing = await page.evaluate(() => window.__supportE2E?.getSentMessages().filter((event) => event.type === 'support:typing:start' || event.type === 'support:typing:update'));
   expect(typing).toEqual([]);
 });
+
+test('email preview separates required copies and preserves the unsent draft', async ({ page }) => {
+  test.setTimeout(90000);
+  const { composer, writes } = await setup(page, 'visitor@example.com', {
+    source: 'email', anonymous_id: '', merge_email_recipients: ['visitor@example.com', 'other@example.com'],
+    email_cc: ['copy@example.com', 'OTHER@example.com'],
+  });
+  const editor = composer.locator('[contenteditable="true"]');
+  await editor.fill('Draft update');
+  const preview = page.waitForRequest('**/reply-email/preview?**');
+  await composer.getByRole('button', { name: 'Preview reply' }).click();
+  expect((await preview).postDataJSON()).toEqual({ content: 'Draft update', delivery_mode: 'email_only' });
+  const dialog = page.getByRole('dialog', { name: 'Preview reply' });
+  await expect(dialog.locator('dt:has-text("To") + dd')).toHaveText('visitor@example.com');
+  await expect(dialog.locator('dt:has-text("CC") + dd')).toHaveText('copy@example.com, other@example.com');
+  await dialog.getByRole('button', { name: 'Back to editing' }).click();
+  await expect(editor).toContainText('Draft update');
+  expect(writes).toEqual([]);
+});

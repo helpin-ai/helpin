@@ -7,12 +7,17 @@ import (
 	"strings"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 	markdownhtml "github.com/yuin/goldmark/renderer/html"
 	"golang.org/x/net/html"
 )
 
 // Raw HTML is only parsed for text here, never served or rendered in a browser.
-var snippetMarkdown = goldmark.New(goldmark.WithRendererOptions(markdownhtml.WithUnsafe()))
+// Strikethrough is on so ~~text~~ from the reply composer reads as text.
+var snippetMarkdown = goldmark.New(
+	goldmark.WithExtensions(extension.Strikethrough),
+	goldmark.WithRendererOptions(markdownhtml.WithUnsafe()),
+)
 var snippetUnfinishedTag = regexp.MustCompile(`(?is)<(?:img|a|div|span|table|tr|td|p|br|style|script|html|body|head|meta|link)\b[^>]*$`)
 var snippetUnfinishedLink = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^)]*$`)
 
