@@ -323,7 +323,12 @@ test("email options explain missing address and notes hide the channel control",
   await expect(page.getByRole("tooltip", { name: "No email address", exact: true })).toBeVisible();
   await unavailableEmail.locator('[tabindex="0"]').press("Enter");
   await expect(page.getByRole("option")).toHaveCount(3);
+  // The disabled option's tooltip gets the first Escape while it is open.
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip", { name: "No email address", exact: true })).toBeHidden();
+  const trigger = composer.getByRole("button", { name: /^Sending options:/ });
+  if (await trigger.getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
   await composer.getByRole("button", { name: "Note", exact: true }).click();
   await expect(
     composer.getByRole("button", { name: /^Sending options:/ }),
