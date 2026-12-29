@@ -87,6 +87,7 @@ func (s *EmailFallbackService) StartEmailHealthMonitor(ctx context.Context, mail
 		now := time.Now().UTC()
 		if now.After(nextCheck) {
 			s.refreshEmailHealth(ctx, now)
+			s.deliverForwardingAlerts(ctx, now, mailer, ops)
 			nextCheck = now.Add(5 * time.Minute)
 		}
 		s.deliverEmailAlerts(ctx, now, mailer, ops)

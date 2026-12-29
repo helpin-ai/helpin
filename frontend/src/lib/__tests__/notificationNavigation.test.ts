@@ -25,6 +25,11 @@ function notification(entityType: string): Notification {
 }
 
 describe('settings notification navigation', () => {
+  it('opens the archived inbox warning in the affected workspace', () => {
+    expect(getSettingsNotificationTarget(notification('support_archived_forwarding'), 'acme'))
+      .toBe('/w/acme/settings/inboxes-routing?tab=inboxes');
+  });
+
   it('opens the delivery review for the selected workspace', () => {
     expect(getSettingsNotificationTarget(notification('support_email_health'), 'acme'))
       .toBe('/w/acme/settings/email-delivery?type=support');

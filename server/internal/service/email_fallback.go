@@ -938,6 +938,24 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 		return s.retryInboundCustomerAIRequest(ctx, existing)
 	}
 
+	route, routeErr := s.inboundEmailRoute(ctx, payload)
+	if routeErr != nil {
+		return routeErr
+	}
+	if route != nil && route.ArchivedAt != nil {
+		conv, err := s.resolveInboundRouteConversation(ctx, route.WorkspaceID, payload)
+		if err != nil {
+			return err
+		}
+		if !archivedRouteReply(route, conv) {
+			return s.ignoreArchivedForward(ctx, route, payload)
+		}
+		if err := validateInboundSenderLength(payload); err != nil {
+			return err
+		}
+		return s.processInboundConversationReply(ctx, conv, route, payload, rawPayload)
+	}
+
 	if err := validateInboundSenderLength(payload); err != nil {
 		return err
 	}
@@ -950,6 +968,23 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 			return err
 		}
 		resolvedConversation = conv
+	}
+	if route != nil {
+		err := s.processInboundRoute(ctx, route, payload, rawPayload)
+		if errors.Is(err, repository.ErrInboxPaused) {
+			return s.ignoreArchivedForward(ctx, route, payload)
+		}
+		// Delaying the audit copy until after the archive check also means
+		// the receipt may already exist. Link it here, including returned mail.
+		if s.webhookRepo != nil {
+			id := strings.TrimSpace(payload.MessageID)
+			log, lookupErr := s.emailLogRepo.GetByPostmarkMessageID(ctx, id)
+			if lookupErr != nil {
+				return errors.Join(err, lookupErr)
+			}
+			s.recordWebhookEvent(ctx, "inbound", id, strings.TrimSpace(payload.MessageStream), rawPayload, nil, log, parseInboundWebhookReceivedAt(payload))
+		}
+		return err
 	}
 	s.recordWebhookEvent(ctx, "inbound", strings.TrimSpace(payload.MessageID), strings.TrimSpace(payload.MessageStream), rawPayload, resolvedConversation, nil, parseInboundWebhookReceivedAt(payload))
 
@@ -971,20 +1006,13 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 	}
 
 	if strings.HasPrefix(mailboxHash, "route-") {
-		return s.processInboundRouteEmail(ctx, mailboxHash, payload, rawPayload)
+		return fmt.Errorf("inbound route not found or inactive")
 	}
 	if strings.HasPrefix(mailboxHash, "verify-") {
 		return s.processInboundSenderForwardingVerification(ctx, mailboxHash, payload)
 	}
 
 	if mailboxHash == "" {
-		for _, recipientAddress := range inboundRecipientAddresses(payload) {
-			if route, err := s.findInboundRouteByRecipient(ctx, recipientAddress); err != nil {
-				return err
-			} else if route != nil {
-				return s.processInboundRoute(ctx, route, payload, rawPayload)
-			}
-		}
 		return s.processUnaddressedInbound(ctx, payload, rawPayload)
 	}
 
@@ -3534,26 +3562,6 @@ func (s *EmailFallbackService) findConversationByID(ctx context.Context, convers
 	return &conv, nil
 }
 
-func (s *EmailFallbackService) processInboundRouteEmail(ctx context.Context, mailboxHash string, payload model.PostmarkInboundPayload, rawPayload string) error {
-	if s == nil || s.supportInboxService == nil || s.supportInboxService.emailRouteRepo == nil {
-		return fmt.Errorf("support email routes are unavailable")
-	}
-
-	route, err := s.supportInboxService.emailRouteRepo.GetByRouteKey(ctx, mailboxHash)
-	if err != nil {
-		return err
-	}
-	if route == nil || !route.Active {
-		s.logger.InfoContext(ctx, "postmark inbound route not found",
-			"message_id", strings.TrimSpace(payload.MessageID),
-			"route_key", mailboxHash,
-		)
-		return fmt.Errorf("inbound route not found or inactive")
-	}
-
-	return s.processInboundRoute(ctx, route, payload, rawPayload)
-}
-
 func (s *EmailFallbackService) processInboundSenderForwardingVerification(ctx context.Context, mailboxHash string, payload model.PostmarkInboundPayload) error {
 	if s == nil || s.supportInboxService == nil {
 		return nil
@@ -3676,17 +3684,6 @@ func isProviderForwardingConfirmation(payload model.PostmarkInboundPayload) bool
 	}
 	return strings.Contains(sender, "zoho") && strings.Contains(subject, "forward") &&
 		(strings.Contains(subject, "confirm") || strings.Contains(subject, "verif"))
-}
-
-func (s *EmailFallbackService) findInboundRouteByRecipient(ctx context.Context, recipientAddress string) (*model.SupportEmailRoute, error) {
-	if s == nil || s.supportInboxService == nil || s.supportInboxService.emailRouteRepo == nil {
-		return nil, nil
-	}
-	recipientAddress = strings.TrimSpace(recipientAddress)
-	if recipientAddress == "" {
-		return nil, nil
-	}
-	return s.supportInboxService.emailRouteRepo.GetActiveByInboundAddress(ctx, recipientAddress)
 }
 
 func (s *EmailFallbackService) resolveInboundRouteConversation(ctx context.Context, workspaceID string, payload model.PostmarkInboundPayload) (*model.SupportConversation, error) {
@@ -3840,8 +3837,7 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 			return mailboxErr
 		}
 		if mailbox == nil || !mailbox.Active {
-			routeMailboxID = nil
-			mailbox = nil
+			return repository.ErrInboxPaused
 		}
 	}
 
@@ -3916,6 +3912,11 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 	}
 	screening := s.screenInboundMail(ctx, route.WorkspaceID, payload, content, messageMetadata, formTarget)
 	txErr := s.convRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if route.MailboxID != nil {
+			if err := repository.CheckInboundInbox(tx, route.WorkspaceID, *route.MailboxID, route.ID); err != nil {
+				return err
+			}
+		}
 		convRepoTx := s.convRepo.WithTx(tx)
 		msgRepoTx := s.messageRepo.WithTx(tx)
 		emailLogRepoTx := s.emailLogRepo.WithTx(tx)

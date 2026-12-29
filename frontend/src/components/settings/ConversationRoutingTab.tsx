@@ -29,7 +29,7 @@ import { toast } from 'sonner';
 import { useInboxSlackChannel } from '@/hooks/queries/useInboxSlackChannel';
 import { TeamInboxDialog } from '@/components/support/TeamInboxDialog';
 import { UserAvatar } from '@/components/pm/UserAvatar';
-import { useConfirm } from '@/components/ui/confirm-dialog';
+import { ArchiveInboxDialog, ArchivedForwardingNotices, ForwardingGuide } from './ArchiveInbox';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -372,8 +372,16 @@ function AIFallbackBadge({
 const ACTIVE_INBOX_STATUS = { active: true };
 const INBOX_MEMBER_PREVIEW_LIMIT = 4;
 
-function InboxEmailForwardingStatus({ mailbox, route }: { mailbox: Pick<SupportMailbox, 'active'>; route?: SupportEmailRoute | null }) {
-  if (!mailbox.active) return <span className="text-xs text-muted-foreground">Disabled</span>;
+function InboxEmailForwardingStatus({ mailbox, route }: { mailbox: Pick<SupportMailbox, 'active' | 'archived_forwarding'>; route?: SupportEmailRoute | null }) {
+  if (!mailbox.active) return mailbox.archived_forwarding
+    ? <ForwardingGuide route={mailbox.archived_forwarding} compact />
+    : <span className="text-xs text-muted-foreground">Disabled</span>;
+  if (mailbox.archived_forwarding && !route) return (
+    <div className="flex flex-col items-start text-xs text-muted-foreground">
+      <span>Forwarding paused</span>
+      <a href="./inboxes-routing?tab=email" className={INBOX_SETUP_LINK_CLASS}>Set up forwarding</a>
+    </div>
+  );
   const status = getEmailForwardingStatus(route);
   if (status) {
     const badge = (
@@ -599,7 +607,7 @@ function SortableInboxRoutingRow({
       </InboxTableCell>
       <InboxTableCell label="Email forwarding"><InboxEmailForwardingStatus mailbox={mailbox} route={emailRoute} /></InboxTableCell>
       <InboxTableCell label="Sender address"><InboxSenderCell workspaceId={mailbox.workspace_id} mailbox={mailbox} sender={emailSender} /></InboxTableCell>
-      <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} mailboxId={mailbox.id} canManage={canManageAliases} /></InboxTableCell>
+      <InboxTableCell label="Inbox aliases"><InboxAliasCell emails={aliases} mailboxId={mailbox.id} canManage={mailbox.active && canManageAliases} /></InboxTableCell>
       <InboxTableCell label="AI replies"><InboxAIRepliesCell workspaceId={mailbox.workspace_id} mailbox={mailbox} /></InboxTableCell>
       <InboxTableCell label="Routing"><div className="space-y-1 text-xs">
         {mailbox.active ? <>
@@ -683,11 +691,11 @@ export function ConversationRoutingTab({
   section?: 'all' | 'inboxes' | 'routing';
   createInbox?: boolean;
 }) {
-  const confirm = useConfirm();
+  const [archiveTarget, setArchiveTarget] = useState<Pick<SupportMailbox, 'id' | 'name'> | null>(null);
   const queryClient = useQueryClient();
   const { data: installation, isLoading } = useChatSettings(workspaceId);
   const { data: routingUsage } = useSupportRoutingUsage(workspaceId);
-  const { data: mailboxes = [] } = useSupportMailboxes(workspaceId);
+  const { data: mailboxes = [] } = useSupportMailboxes(workspaceId, section !== 'routing');
   const { data: rules = [] } = useSupportTriageRules(workspaceId);
   const { data: emailRoutes = [] } = useSupportEmailRoutes(workspaceId);
   const { data: emailSenders = [] } = useSupportEmailSenders(workspaceId);
@@ -830,22 +838,12 @@ export function ConversationRoutingTab({
     }
   };
 
-  const handleArchiveMailbox = async (mailbox: SupportMailbox) => {
-    const ok = await confirm({
-      title: `Archive ${mailbox.name}?`,
-      description: 'This hides the inbox from active lists and stops routing to it. Conversations stay where they are.',
-      confirmText: 'Archive',
-      variant: 'destructive',
-    });
-    if (!ok) return;
-    archiveMailbox.mutate(mailbox.id, {
-      onSuccess: () => toast.success('Team inbox archived'),
-    });
-  };
-
   const handleRestoreMailbox = (mailbox: SupportMailbox) => {
     updateMailbox.mutate({ mailboxId: mailbox.id, payload: { active: true } }, {
-      onSuccess: () => toast.success('Team inbox restored'),
+      onSuccess: () => toast.success('Team inbox restored', mailbox.archived_forwarding ? {
+        description: 'Forwarding and routing rules remain paused. Set up forwarding again to receive new email.',
+        action: { label: 'Set up forwarding', onClick: () => window.location.assign('./inboxes-routing?tab=email') },
+      } : undefined),
     });
   };
 
@@ -873,6 +871,14 @@ export function ConversationRoutingTab({
 
   return (
     <div className="space-y-3">
+      {archiveTarget && (
+        <ArchiveInboxDialog workspaceId={workspaceId} mailbox={archiveTarget}
+          pending={archiveMailbox.isPending} onClose={() => setArchiveTarget(null)}
+          onArchive={() => archiveMailbox.mutate(archiveTarget.id, {
+            onSuccess: () => { setArchiveTarget(null); toast.success('Team inbox archived'); },
+          })} />
+      )}
+      {showInboxes && <ArchivedForwardingNotices mailboxes={mailboxes} onRestore={handleRestoreMailbox} restoring={updateMailbox.isPending} />}
       {/* Keep save controls in the settings scroll viewport. */}
       {isDirty && (
         <SettingsSaveBar>
@@ -941,7 +947,7 @@ export function ConversationRoutingTab({
                       emailRoute={emailRouteByMailbox.get(mailbox.id) ?? null}
                       emailSender={emailSenderByMailbox.get(mailbox.id) ?? workspaceDefaultSender}
                       onEdit={openEditMailbox}
-                      onArchive={handleArchiveMailbox}
+                      onArchive={setArchiveTarget}
                       onRestore={handleRestoreMailbox}
                       isArchiving={archiveMailbox.isPending}
                       isRestoring={updateMailbox.isPending}
@@ -957,7 +963,7 @@ export function ConversationRoutingTab({
                       emailRoute={emailRouteByMailbox.get(mailbox.id) ?? null}
                       emailSender={emailSenderByMailbox.get(mailbox.id) ?? workspaceDefaultSender}
                       onEdit={openEditMailbox}
-                      onArchive={handleArchiveMailbox}
+                      onArchive={setArchiveTarget}
                       onRestore={handleRestoreMailbox}
                       isArchiving={archiveMailbox.isPending}
                       isRestoring={updateMailbox.isPending}

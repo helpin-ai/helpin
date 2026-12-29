@@ -19,7 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { useConfirm } from '@/components/ui/confirm-dialog';
+import { ArchiveInboxDialog, ArchivedForwardingNotices } from './ArchiveInbox';
 import { TeamInboxDialog } from '@/components/support/TeamInboxDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -162,24 +162,14 @@ export function TeamInboxesTab({ workspaceId }: { workspaceId: string }) {
     setDialogOpen(true);
   };
 
-  const confirm = useConfirm();
-
-  const handleArchive = async (mailbox: SupportMailbox) => {
-    const ok = await confirm({
-      title: `Archive ${mailbox.name}?`,
-      description: 'This hides the inbox from active lists. Conversations stay where they are.',
-      confirmText: 'Archive',
-      variant: 'destructive',
-    });
-    if (!ok) return;
-    archiveMailbox.mutate(mailbox.id, {
-      onSuccess: () => toast.success('Team inbox archived'),
-    });
-  };
+  const [archiveTarget, setArchiveTarget] = useState<Pick<SupportMailbox, 'id' | 'name'> | null>(null);
 
   const handleRestore = (mailbox: SupportMailbox) => {
     updateMailbox.mutate({ mailboxId: mailbox.id, payload: { active: true } }, {
-      onSuccess: () => toast.success('Team inbox restored'),
+      onSuccess: () => toast.success('Team inbox restored', mailbox.archived_forwarding ? {
+        description: 'Forwarding and routing rules remain paused. Set up forwarding again to receive new email.',
+        action: { label: 'Set up forwarding', onClick: () => window.location.assign('./inboxes-routing?tab=email') },
+      } : undefined),
     });
   };
 
@@ -205,6 +195,14 @@ export function TeamInboxesTab({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="space-y-4">
+      {archiveTarget && (
+        <ArchiveInboxDialog workspaceId={workspaceId} mailbox={archiveTarget}
+          pending={archiveMailbox.isPending} onClose={() => setArchiveTarget(null)}
+          onArchive={() => archiveMailbox.mutate(archiveTarget.id, {
+            onSuccess: () => { setArchiveTarget(null); toast.success('Team inbox archived'); },
+          })} />
+      )}
+      <ArchivedForwardingNotices mailboxes={mailboxes} onRestore={handleRestore} restoring={updateMailbox.isPending} />
       {mailboxes.length > 0 && (
         <div className="flex justify-end">
           <Button className="gap-2" onClick={openCreate}>
@@ -240,7 +238,7 @@ export function TeamInboxesTab({ workspaceId }: { workspaceId: string }) {
                       key={mailbox.id}
                       mailbox={mailbox}
                       onEdit={openEdit}
-                      onArchive={handleArchive}
+                      onArchive={setArchiveTarget}
                       onRestore={handleRestore}
                       isArchiving={archiveMailbox.isPending}
                       isRestoring={updateMailbox.isPending}
@@ -251,7 +249,7 @@ export function TeamInboxesTab({ workspaceId }: { workspaceId: string }) {
                       key={mailbox.id}
                       mailbox={mailbox}
                       onEdit={openEdit}
-                      onArchive={handleArchive}
+                      onArchive={setArchiveTarget}
                       onRestore={handleRestore}
                       isArchiving={archiveMailbox.isPending}
                       isRestoring={updateMailbox.isPending}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"strings"
@@ -222,7 +223,11 @@ func (s *EmailFallbackService) deliverSharedSenderEmailByHistory(ctx context.Con
 	// An unsaved route: the conversation lands where a route to this inbox
 	// would put it, without crediting any real route with the email.
 	route := &model.SupportEmailRoute{WorkspaceID: workspaceID, MailboxID: mailboxID, InboundAddress: shared}
-	return true, 1, s.createInboundConversationFromRoute(ctx, route, payload, rawPayload)
+	err = s.createInboundConversationFromRoute(ctx, route, payload, rawPayload)
+	if errors.Is(err, repository.ErrInboxPaused) {
+		return false, 1, &repository.InboundUndeliverableError{Reason: "The inbox associated with the shared sender is archived or unavailable."}
+	}
+	return true, 1, err
 }
 
 // addSharedSenderEmailToConversation adds the email unless the same message

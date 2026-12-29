@@ -269,7 +269,14 @@ func (s *SupportInboxService) ListMailboxesAdmin(ctx context.Context, workspaceI
 	if s.mailboxRepo == nil {
 		return nil, fmt.Errorf("support mailbox repository is unavailable")
 	}
-	return s.mailboxRepo.ListByWorkspace(ctx, workspaceID, true)
+	boxes, err := s.mailboxRepo.ListByWorkspace(ctx, workspaceID, true)
+	if err != nil || s.emailRouteRepo == nil {
+		return boxes, err
+	}
+	if err := s.emailRouteRepo.LoadArchivedForwarding(ctx, workspaceID, boxes); err != nil {
+		return nil, err
+	}
+	return boxes, nil
 }
 
 // ListUnreadByWorkspace returns the support unread conversation count for every
