@@ -3,10 +3,11 @@ package model
 // SupportReplyEmailPreviewRequest describes a draft reply to render as email.
 // Nothing is saved; the fields mirror CreateMessageRequest.
 type SupportReplyEmailPreviewRequest struct {
-	Content       string   `json:"content"`
-	DeliveryMode  string   `json:"delivery_mode,omitempty"`
-	EmailSubject  *string  `json:"email_subject,omitempty"`
-	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+	Content        string   `json:"content"`
+	ReplyTransport string   `json:"reply_transport,omitempty"`
+	DeliveryMode   string   `json:"delivery_mode,omitempty"`
+	EmailSubject   *string  `json:"email_subject,omitempty"`
+	AttachmentIDs  []string `json:"attachment_ids,omitempty"`
 }
 
 // SupportReplyEmailPreview is the email a draft reply would produce. The reply

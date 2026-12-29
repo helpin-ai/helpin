@@ -2599,7 +2599,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           conversationId={conversationId}
           markdown={getEditorMarkdown(editor).trim()}
           deliveryMode={deliveryMode}
-          showChat={!chatGoesToProvider}
+          replyTransport={selectedTransport}
           attachments={doneAttachments.map((attachment) => ({
             fileName: attachment.fileName,
             fileType: attachment.fileType,
@@ -2609,7 +2609,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
           attachmentIds={doneAttachments.map((attachment) => attachment.attachmentId!)}
           senderName={user?.full_name}
           senderAvatar={user?.avatar_url}
-          to={deliveryRecipientEmails}
+          recipients={deliveryRecipientEmails}
           cc={ccRecipients}
           translateTo={outgoingTranslation.enabled ? outgoingTranslation.options.data?.languages[outgoingTranslation.language] || 'the customer’s language' : undefined}
         />

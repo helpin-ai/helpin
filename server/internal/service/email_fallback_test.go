@@ -42,6 +42,7 @@ type capturedPostmarkRequest struct {
 		Name  string `json:"Name"`
 		Value string `json:"Value"`
 	} `json:"Headers"`
+	Attachments []email.Attachment `json:"Attachments"`
 }
 
 type emailFallbackTestEnv struct {

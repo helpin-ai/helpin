@@ -1,6 +1,14 @@
 package model
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+)
+
+var _composerParser = goldmark.DefaultParser()
 
 // _composerMarkup is the HTML the reply composer writes: <u> for underline
 // and <br> for a line break inside a table cell.
@@ -29,108 +37,38 @@ func CustomerChatContent(senderType, content string) string {
 // MapOutsideMarkdownCode applies fn to the parts of markdown that are not
 // inside a code span or a fenced code block, and keeps the code as it is.
 func MapOutsideMarkdownCode(markdown string, fn func(string) string) string {
+	if !strings.ContainsAny(markdown, "`~\t") && !strings.Contains(markdown, "    ") {
+		return fn(markdown)
+	}
+	// Keep the source verbatim, including list and quote prefixes. Goldmark
+	// supplies the ranges of code that must not undergo tag conversion.
+	doc := _composerParser.Parse(text.NewReader([]byte(markdown)))
 	var b strings.Builder
 	b.Grow(len(markdown))
-	start, i, lineStart := 0, 0, true
-	keepCode := func(from, to int) {
+	start := 0
+	keep := func(from, to int) {
 		b.WriteString(fn(markdown[start:from]))
 		b.WriteString(markdown[from:to])
-		start, i = to, to
+		start = to
 	}
-	for i < len(markdown) {
-		if lineStart {
-			if end, ok := fencedCodeEnd(markdown, i); ok {
-				keepCode(i, end)
-				continue
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := node.(type) {
+		case *ast.CodeBlock, *ast.FencedCodeBlock:
+			if lines := n.Lines(); lines.Len() > 0 {
+				keep(lines.At(0).Start, lines.At(lines.Len()-1).Stop)
+			}
+		case *ast.CodeSpan:
+			first, firstOK := n.FirstChild().(*ast.Text)
+			last, lastOK := n.LastChild().(*ast.Text)
+			if firstOK && lastOK {
+				keep(first.Segment.Start, last.Segment.Stop)
 			}
 		}
-		switch markdown[i] {
-		case '\\':
-			if i+1 < len(markdown) && markdown[i+1] == '`' {
-				i += 2
-				lineStart = false
-				continue
-			}
-		case '`':
-			run := backtickRunLength(markdown, i)
-			if end := codeSpanEnd(markdown, i+run, run); end >= 0 {
-				keepCode(i, end)
-			} else {
-				i += run
-			}
-			lineStart = false
-			continue
-		}
-		lineStart = markdown[i] == '\n'
-		i++
-	}
+		return ast.WalkContinue, nil
+	})
 	b.WriteString(fn(markdown[start:]))
 	return b.String()
-}
-
-func backtickRunLength(s string, at int) int {
-	n := 0
-	for at+n < len(s) && s[at+n] == '`' {
-		n++
-	}
-	return n
-}
-
-// codeSpanEnd finds the closing run of exactly run backticks before the end
-// of the paragraph and returns the index after it, or -1.
-func codeSpanEnd(s string, from, run int) int {
-	limit := len(s)
-	if blank := strings.Index(s[from:], "\n\n"); blank >= 0 {
-		limit = from + blank
-	}
-	for i := from; i < limit; {
-		if s[i] != '`' {
-			i++
-			continue
-		}
-		n := backtickRunLength(s, i)
-		if n == run {
-			return i + n
-		}
-		i += n
-	}
-	return -1
-}
-
-// fencedCodeEnd reports whether a ``` or ~~~ fence opens at the line starting
-// at lineStart, and returns the index after its closing fence line (or the
-// end of the text when the fence is never closed).
-func fencedCodeEnd(s string, lineStart int) (int, bool) {
-	line, next := markdownLine(s, lineStart)
-	trimmed := strings.TrimLeft(line, " \t")
-	if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
-		return 0, false
-	}
-	fence := trimmed[0]
-	width := 0
-	for width < len(trimmed) && trimmed[width] == fence {
-		width++
-	}
-	if width < 3 || (fence == '`' && strings.ContainsRune(trimmed[width:], '`')) {
-		return 0, false
-	}
-	for at := next; at < len(s); {
-		line, after := markdownLine(s, at)
-		closing := strings.TrimSpace(line)
-		if len(closing) >= width && strings.Trim(closing, string(fence)) == "" {
-			return after, true
-		}
-		at = after
-	}
-	return len(s), true
-}
-
-// markdownLine returns the line starting at start, without its newline, and
-// the index where the next line starts.
-func markdownLine(s string, start int) (string, int) {
-	end := strings.IndexByte(s[start:], '\n')
-	if end < 0 {
-		return s[start:], len(s)
-	}
-	return s[start : start+end], start + end + 1
 }

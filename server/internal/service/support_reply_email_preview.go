@@ -38,17 +38,6 @@ const (
 	_replyEmailDraftMaxFiles  = 100
 )
 
-// replyEmailDraft is one rendered reply email, before any recipients are added.
-type replyEmailDraft struct {
-	From        string
-	FromAddress string
-	FromName    string
-	Subject     string
-	HTML        string
-	Text        string
-	ConvTagged  bool
-}
-
 // PreviewReplyEmail renders a draft reply with the same code that sends it.
 // It writes nothing.
 func (s *SupportInboxService) PreviewReplyEmail(ctx context.Context, workspaceID, conversationID, userID string, req model.SupportReplyEmailPreviewRequest) (*model.SupportReplyEmailPreview, error) {
@@ -56,17 +45,20 @@ func (s *SupportInboxService) PreviewReplyEmail(ctx context.Context, workspaceID
 	if err != nil {
 		return nil, err
 	}
-	// Files small enough to attach are sent as attachments, not links.
-	msg.Attachments = previewEmailAttachments(msg.Attachments)
-	draft, err := s.emailFallbackService.composeReplyEmail(ctx, conv, msg)
+	// Predict the attached files without downloading anything for a preview.
+	names := make([]string, 0, len(msg.Attachments))
+	var total int64
+	for i := range msg.Attachments {
+		file := &msg.Attachments[i]
+		if isSupportEmailAttachmentCandidate(*file, total) {
+			total += file.FileSize
+			names = append(names, file.FileName)
+			file.URL = ""
+		}
+	}
+	draft, err := s.emailFallbackService.composeDraftReply(ctx, conv, msg)
 	if err != nil {
 		return nil, err
-	}
-	names := make([]string, 0, len(msg.Attachments))
-	for _, attachment := range msg.Attachments {
-		if strings.TrimSpace(attachment.URL) == "" {
-			names = append(names, attachment.FileName)
-		}
 	}
 	return &model.SupportReplyEmailPreview{
 		Subject: draft.Subject, From: draft.From,
@@ -111,7 +103,7 @@ func (s *SupportInboxService) SendReplyTestEmail(ctx context.Context, workspaceI
 	}
 	prepared, attachments := fallback.prepareEmailAttachments(ctx, []model.SupportMessage{msg})
 	msg = prepared[0]
-	draft, err := fallback.composeReplyEmail(ctx, conv, msg)
+	draft, err := fallback.composeDraftReply(ctx, conv, msg)
 	if err != nil {
 		return nil, err
 	}
@@ -163,41 +155,25 @@ func (s *SupportInboxService) replyEmailDraftMessage(ctx context.Context, worksp
 	return conv, msg, nil
 }
 
-// composeReplyEmail builds the From line, subject and bodies exactly as a
-// sent reply would have them.
-func (s *EmailFallbackService) composeReplyEmail(ctx context.Context, conv *model.SupportConversation, msg model.SupportMessage) (*replyEmailDraft, error) {
+func (s *EmailFallbackService) composeDraftReply(ctx context.Context, conv *model.SupportConversation, msg model.SupportMessage) (*replyEmailDraft, error) {
+	conv, err := mergedDeliveryConversation(ctx, s.convRepo, conv)
+	if err != nil {
+		return nil, err
+	}
 	settings, err := s.loadSettings(ctx, conv.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
-	workspace, err := s.workspaceRepo.GetByID(ctx, conv.WorkspaceID)
-	if err != nil {
-		return nil, err
-	}
-	workspaceName := replyEmailWorkspaceName(settings, workspace)
-	agentName := "Support"
-	if name := strings.TrimSpace(derefString(msg.SenderDisplayName)); name != "" {
-		agentName = name
-	}
-	draft := &replyEmailDraft{FromName: fmt.Sprintf("%s - %s", agentName, workspaceName)}
-	if s.emailClient != nil {
-		outbound := s.resolveOutboundFromAddress(ctx, conv)
-		draft.FromAddress = outbound.Email
-		draft.ConvTagged = outbound.Source == "verified_fallback_sender"
-	}
-	draft.From = fmt.Sprintf("%s <%s>", draft.FromName, draft.FromAddress)
-	if draft.Subject, err = s.buildSubject(ctx, conv, []model.SupportMessage{msg}); err != nil {
-		return nil, err
-	}
-	chatLink := ""
-	if msg.CustomerChatVisible() {
-		if chatLink, err = s.buildChatLink(ctx, conv); err != nil {
-			s.logger.WarnContext(ctx, "reply email preview chat link unavailable",
-				"error", err, "workspace_id", conv.WorkspaceID, "conversation_id", conv.ID)
+	// A grant requires a persisted message and delivery. Keep private storage
+	// URLs out of both draft paths, including files that failed to download.
+	for i := range msg.Attachments {
+		file := &msg.Attachments[i]
+		if file.FileKey != "" && file.URL != "" {
+			file.URL = ""
+			file.EmailDownloadPreview = true
 		}
 	}
-	draft.HTML, draft.Text = s.renderBodies([]model.SupportMessage{msg}, agentName, workspaceName, chatLink, "")
-	return draft, nil
+	return s.composeReplyEmail(ctx, conv, settings, []model.SupportMessage{msg}, false)
 }
 
 func (s *EmailFallbackService) takeReplyTestEmailSlot(ctx context.Context, userID string) (int, error) {
@@ -227,7 +203,7 @@ func (s *EmailFallbackService) takeReplyTestEmailSlot(ctx context.Context, userI
 // test never lands in the customer's conversation.
 func (s *EmailFallbackService) sendReplyTestEmail(ctx context.Context, conv *model.SupportConversation, draft *replyEmailDraft, attachments []email.Attachment, to string) error {
 	from, fromAddress := draft.From, draft.FromAddress
-	if draft.ConvTagged {
+	if draft.FromSource == "verified_fallback_sender" {
 		fromAddress = strings.TrimSpace(s.emailClient.FromEmail())
 		from = fmt.Sprintf("%s <%s>", draft.FromName, fromAddress)
 	}
@@ -251,6 +227,9 @@ func replyEmailDraftMetadata(conv *model.SupportConversation, req model.SupportR
 	if mode != "" {
 		values["delivery_mode"] = mode
 	}
+	if mode == model.SupportDeliveryChatAndEmail && req.ReplyTransport != "" {
+		values["reply_transport"] = req.ReplyTransport
+	}
 	if mode == model.SupportDeliveryEmailOnly || mode == model.SupportDeliveryChatAndEmail {
 		subject := strings.TrimSpace(conv.Subject)
 		if req.EmailSubject != nil {
@@ -268,21 +247,6 @@ func replyEmailDraftMetadata(conv *model.SupportConversation, req model.SupportR
 	return string(encoded)
 }
 
-// previewEmailAttachments marks the files a send would attach, without
-// downloading them.
-func previewEmailAttachments(attachments []model.SupportAttachmentPayload) []model.SupportAttachmentPayload {
-	result := make([]model.SupportAttachmentPayload, len(attachments))
-	copy(result, attachments)
-	var total int64
-	for i := range result {
-		if isSupportEmailAttachmentCandidate(result[i], total) {
-			total += result[i].FileSize
-			result[i].URL = ""
-		}
-	}
-	return result
-}
-
 // validReplyEmailDraftSize applies the sent-reply subject rules, except that
 // an empty subject is allowed while the teammate is still typing it.
 func validReplyEmailDraftSize(req model.SupportReplyEmailPreviewRequest) bool {
@@ -295,15 +259,4 @@ func validReplyEmailDraftSize(req model.SupportReplyEmailPreviewRequest) bool {
 	subject := *req.EmailSubject
 	return !strings.ContainsFunc(subject, unicode.IsControl) &&
 		utf8.RuneCountInString(strings.TrimSpace(subject)) <= 500
-}
-
-func replyEmailWorkspaceName(settings model.SupportInboxSettings, workspace *model.Workspace) string {
-	name := strings.TrimSpace(settings.EmailFallbackFromName)
-	if name == "" && workspace != nil {
-		name = strings.TrimSpace(workspace.Name)
-	}
-	if name == "" {
-		name = "Helpin Support"
-	}
-	return name
 }

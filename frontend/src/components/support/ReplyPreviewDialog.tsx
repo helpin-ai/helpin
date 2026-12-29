@@ -13,9 +13,9 @@ import { supportService } from '@/lib/services/supportService';
 import { unwrap } from '@/lib/queryUtils';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
-import type { SupportReplyDeliveryMode } from '@/lib/pmTypes';
+import type { SupportReplyDeliveryMode, SupportReplyEmailPreviewRequest, SupportReplyTransport } from '@/lib/pmTypes';
 import { EmailBodyRenderer } from './EmailBodyRenderer';
-import { customerChatContent } from './replyPreviewContent';
+import { stripComposerMarkup } from './replyPreviewContent';
 
 export interface ReplyPreviewAttachment {
   fileName: string;
@@ -38,12 +38,12 @@ export function ReplyPreviewDialog({
   conversationId,
   markdown,
   deliveryMode,
-  showChat,
+  replyTransport,
   attachments,
   attachmentIds,
   senderName,
   senderAvatar,
-  to,
+  recipients,
   cc,
   translateTo,
 }: {
@@ -53,30 +53,35 @@ export function ReplyPreviewDialog({
   conversationId: string;
   markdown: string;
   deliveryMode: SupportReplyDeliveryMode;
-  /** False when the chat part goes to Slack or Telegram, which use their own formatting. */
-  showChat: boolean;
+  replyTransport?: SupportReplyTransport;
   attachments: ReplyPreviewAttachment[];
   attachmentIds: string[];
   senderName?: string;
   senderAvatar?: string;
-  /** The composer's own recipient lists, including merged recipients and without exclusions. */
-  to: string[];
+  /** Primary address followed by required recipients from merged conversations. */
+  recipients: string[];
   cc: string[];
   /** Language name when the reply is translated on send. The preview shows the original text. */
   translateTo?: string;
 }) {
+  const [to, ...mergedCopies] = recipients;
   const tabs = useMemo<PreviewTab[]>(() => {
     const list: PreviewTab[] = [];
-    if (deliveryMode !== 'email_only' && showChat) list.push('chat');
+    if (deliveryMode !== 'email_only' && replyTransport !== 'slack' && replyTransport !== 'telegram') list.push('chat');
     if (deliveryMode !== 'chat_only') list.push('email');
     return list;
-  }, [deliveryMode, showChat]);
+  }, [deliveryMode, replyTransport]);
   const [tab, setTab] = useState<PreviewTab>(tabs[0] ?? 'email');
   const [width, setWidth] = useState<PreviewWidth>('desktop');
   const activeTab = tabs.includes(tab) ? tab : tabs[0];
   const user = useAuthStore((state) => state.user);
   const verified = !!user?.email_verified_at;
-  const request = { content: markdown, delivery_mode: deliveryMode, attachment_ids: attachmentIds.length ? attachmentIds : undefined };
+  const request: SupportReplyEmailPreviewRequest = {
+    content: markdown,
+    delivery_mode: deliveryMode,
+    reply_transport: deliveryMode === 'email_only' ? undefined : replyTransport,
+    attachment_ids: attachmentIds.length ? attachmentIds : undefined,
+  };
 
   const sendTest = useMutation({
     mutationFn: async () => unwrap(await supportService.sendReplyTestEmail(workspaceId, conversationId, request)),
@@ -101,7 +106,7 @@ export function ReplyPreviewDialog({
         <div className="border-b border-border px-5 pb-0 pt-4 sm:px-6">
           <DialogTitle className="text-base font-semibold">Preview reply</DialogTitle>
           <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
-            What the customer will see. Nothing is sent from here.
+            Previewing your reply won’t send it to the customer.
           </DialogDescription>
           <Tabs value={activeTab} onValueChange={(value) => setTab(value as PreviewTab)} className="mt-2">
             <div className="flex items-end justify-between gap-3">
@@ -145,7 +150,7 @@ export function ReplyPreviewDialog({
                 conversationId={conversationId}
                 request={request}
                 to={to}
-                cc={cc}
+                cc={[...cc, ...mergedCopies]}
                 width={width}
               />
             </div>
@@ -225,7 +230,7 @@ function ChatPreview({ workspaceId, markdown, attachments, senderName, senderAva
     id: 'reply-preview',
     conversationId: 'reply-preview',
     role: 'agent',
-    content: customerChatContent(markdown),
+    content: stripComposerMarkup(markdown),
     senderName,
     senderAvatar,
     isInternal: false,
@@ -271,8 +276,8 @@ function EmailPreview({ open, workspaceId, conversationId, request, to, cc, widt
   open: boolean;
   workspaceId: string;
   conversationId: string;
-  request: { content: string; delivery_mode: SupportReplyDeliveryMode; attachment_ids?: string[] };
-  to: string[];
+  request: SupportReplyEmailPreviewRequest;
+  to?: string;
   cc: string[];
   width: PreviewWidth;
 }) {
@@ -309,7 +314,7 @@ function EmailPreview({ open, workspaceId, conversationId, request, to, cc, widt
             <dt className="text-muted-foreground">From</dt>
             <dd className="truncate">{preview.data.from}</dd>
             <dt className="text-muted-foreground">To</dt>
-            <dd className="[overflow-wrap:anywhere]">{to.join(', ') || 'No email address yet'}</dd>
+            <dd className="[overflow-wrap:anywhere]">{to || 'No email address yet'}</dd>
             {cc.length > 0 && (
               <>
                 <dt className="text-muted-foreground">CC</dt>

@@ -271,3 +271,139 @@ func TestSendReplyTestEmail_DailyLimit(t *testing.T) {
 		}
 	}
 }
+
+// Compare both draft paths with a queued customer reply at the provider boundary.
+func (f *replyPreviewFixture) compareDelivery(t *testing.T, req model.SupportReplyEmailPreviewRequest) (*model.SupportReplyEmailPreview, capturedPostmarkRequest) {
+	t.Helper()
+	ctx := context.Background()
+	ws, conv, user := _replyPreviewWorkspace, _replyPreviewConv, _replyPreviewOwner
+	preview, err := f.svc.PreviewReplyEmail(ctx, ws, conv, user, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SendReplyTestEmail(ctx, ws, conv, user, req); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sends) != 1 || f.sends[0].To != "owner@recipient.test" || f.sends[0].CC != "" || f.sends[0].BCC != "" {
+		t.Fatal("expected one test message to the teammate only")
+	}
+	if f.sends[0].HtmlBody != preview.HTML || f.sends[0].TextBody != preview.Text {
+		t.Error("test email differs from the preview")
+	}
+
+	metadata, err := json.Marshal(map[string]string{
+		"delivery_mode": req.DeliveryMode, "reply_transport": req.ReplyTransport, "email_subject": "Billing",
+		"email_delivery_status": "queued", "delivery_to_email": "customer@recipient.test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := &model.SupportMessage{
+		ID: uuid.NewString(), WorkspaceID: ws, ConversationID: conv, SenderType: "user", SenderDisplayName: strPtr("Owner"),
+		Content: req.Content, MessageType: "reply", Metadata: string(metadata), CreatedAt: time.Now().Add(-time.Minute),
+	}
+	if err := f.env.messageRepo.Create(ctx, msg); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range req.AttachmentIDs {
+		mustExec(t, f.env.convRepo.DB(), "UPDATE support_attachments SET message_id=? WHERE id=?", msg.ID, id)
+	}
+	if err := f.env.service.fireEmailBatch(ctx, conv, []string{msg.ID}, emailFallbackFireOptions{explicitEmail: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sends) != 2 || f.sends[1].To != "customer@recipient.test" {
+		t.Fatal("expected a captured customer reply")
+	}
+	return preview, f.sends[1]
+}
+
+func TestPreviewReplyEmail_DeliveryLinks(t *testing.T) {
+	for _, transport := range []string{"widget", "slack", "telegram", ""} {
+		t.Run("transport="+transport, func(t *testing.T) {
+			f := setupReplyPreviewFixture(t, true)
+			ctx := context.Background()
+			ws, conv := _replyPreviewWorkspace, _replyPreviewConv
+			if err := f.env.sessionRepo.Create(ctx, &model.SupportWidgetSession{
+				WorkspaceID: ws, ConversationID: &conv, SessionToken: "session-1", AnonymousID: "anon",
+				LastPageURL: strPtr("https://example.com/help"), ExpiresAt: time.Now().Add(time.Hour),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			req := model.SupportReplyEmailPreviewRequest{Content: "Here is the update.", DeliveryMode: model.SupportDeliveryChatAndEmail, ReplyTransport: transport}
+			if transport == "" {
+				req.DeliveryMode = model.SupportDeliveryEmailOnly
+				db := f.env.convRepo.DB()
+				createPortalTables(t, db)
+				settings, err := f.env.service.loadSettings(ctx, ws)
+				if err != nil {
+					t.Fatal(err)
+				}
+				settings.PortalEnabled = true
+				settings.PortalAccessMode = model.SupportPortalAccessModeAnyVerifiedEmail
+				raw, err := json.Marshal(settings)
+				if err != nil {
+					t.Fatal(err)
+				}
+				inst, err := f.env.installRepo.GetByWorkspace(ctx, ws)
+				if err != nil {
+					t.Fatal(err)
+				}
+				inst.Settings = string(raw)
+				if err := f.env.installRepo.Update(ctx, inst); err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, "UPDATE support_conversations SET channel='email',source='email',portal_visible=true WHERE id=?", conv)
+			}
+			preview, sent := f.compareDelivery(t, req)
+			if preview.HTML != sent.HtmlBody || preview.Text != sent.TextBody || preview.Subject != sent.Subject || preview.From != sent.From {
+				t.Error("preview differs from customer delivery")
+			}
+			if strings.Contains(preview.HTML, "View conversation in browser") != (transport == "widget") {
+				t.Error("unexpected chat link visibility")
+			}
+			if strings.Contains(preview.HTML, "View your request in the support portal") != (transport == "") {
+				t.Error("unexpected portal link visibility")
+			}
+		})
+	}
+}
+
+func TestPreviewReplyEmail_Attachments(t *testing.T) {
+	f := setupReplyPreviewFixture(t, true)
+	ws, conv, user := _replyPreviewWorkspace, _replyPreviewConv, _replyPreviewOwner
+	repo := repository.NewSupportAttachmentRepository(f.env.convRepo.DB())
+	store := newTestSupportObjectStore(t, map[string][]byte{"private/demo.mp4": []byte("video bytes"), "private/guide.pdf": []byte("guide")})
+	files := NewSupportAttachmentService(repo, store.client)
+	files.ConfigureEmailLinks("attachment-test-secret", "https://api.example.test/")
+	f.svc.SetAttachmentService(files)
+	f.env.service.SetAttachmentService(files)
+	req := model.SupportReplyEmailPreviewRequest{Content: "Files", DeliveryMode: model.SupportDeliveryEmailOnly}
+	for _, file := range []model.SupportAttachment{
+		{FileName: "guide.pdf", ContentType: "application/pdf", FileSize: 5},
+		{FileName: "demo.mp4", ContentType: "video/mp4", FileSize: 9 << 20},
+	} {
+		file.ID, file.WorkspaceID, file.ConversationID = uuid.NewString(), ws, &conv
+		file.StorageKey, file.IsUploaded, file.UploadedByType, file.UploadedByID = "private/"+file.FileName, true, "user", &user
+		if err := repo.Create(context.Background(), &file); err != nil {
+			t.Fatal(err)
+		}
+		req.AttachmentIDs = append(req.AttachmentIDs, file.ID)
+	}
+	preview, sent := f.compareDelivery(t, req)
+	if len(preview.Attachments) != 1 || preview.Attachments[0] != "guide.pdf" {
+		t.Errorf("preview attachments = %v", preview.Attachments)
+	}
+	for _, mail := range f.sends {
+		if len(mail.Attachments) != 1 || mail.Attachments[0].Name != "guide.pdf" {
+			t.Error("expected only the small file to be attached")
+		}
+	}
+	for _, body := range []string{preview.HTML, preview.Text, f.sends[0].HtmlBody, f.sends[0].TextBody} {
+		if !strings.Contains(body, "demo.mp4") || !strings.Contains(body, "30 days") || strings.Contains(body, "X-Amz-") || strings.Contains(body, "private/") || strings.Contains(body, supportEmailDownloadPath) {
+			t.Error("draft must show a download notice without a live file URL")
+		}
+	}
+	if !strings.Contains(sent.HtmlBody, supportEmailDownloadPath) || !strings.Contains(sent.TextBody, "Download available until") {
+		t.Error("customer delivery must include the expiring download link")
+	}
+}

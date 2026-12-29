@@ -29,7 +29,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(mode: SupportReplyDeliveryMode, showChat = true, props: Partial<ComponentProps<typeof ReplyPreviewDialog>> = {}) {
+async function render(mode: SupportReplyDeliveryMode, props: Partial<ComponentProps<typeof ReplyPreviewDialog>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
@@ -42,10 +42,9 @@ async function render(mode: SupportReplyDeliveryMode, showChat = true, props: Pa
             conversationId="conv"
             markdown="Hi <u>there</u>"
             deliveryMode={mode}
-            showChat={showChat}
             attachments={[]}
             attachmentIds={[]}
-            to={['customer@example.com']}
+            recipients={['customer@example.com']}
             cc={[]}
             {...props}
           />
@@ -87,24 +86,34 @@ describe('ReplyPreviewDialog', () => {
     expect(document.body.textContent).toContain('Billing');
   });
 
-  it('lists every recipient the composer sends to', async () => {
-    await render('email_only', true, { to: ['customer@example.com', 'merged@example.com'], cc: ['boss@example.com'] });
+  it('shows the primary recipient in To and merged recipients after explicit copies in CC', async () => {
+    await render('email_only', { recipients: ['customer@example.com', 'merged@example.com'], cc: ['boss@example.com'] });
     await vi.waitFor(() => expect(document.querySelector('dl')).not.toBeNull());
     const rows = [...document.querySelectorAll('dt')].map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
-    expect(rows).toContain('To: customer@example.com, merged@example.com');
-    expect(rows).toContain('CC: boss@example.com');
+    expect(rows).toContain('To: customer@example.com');
+    expect(rows).toContain('CC: boss@example.com, merged@example.com');
   });
 
   it('says when the reply is translated before sending', async () => {
-    await render('chat_and_email', true, { translateTo: 'German' });
+    await render('chat_and_email', { translateTo: 'German' });
     expect(document.querySelector('[role="note"]')?.textContent).toBe('Your reply will be translated to German before sending.');
-    await render('chat_and_email', true, { translateTo: 'German', markdown: '' });
+    await render('chat_and_email', { translateTo: 'German', markdown: '' });
     expect(document.querySelector('[role="note"]')).toBeNull();
   });
 
-  it('hides the chat tab when chat goes to Slack or Telegram', async () => {
-    await render('chat_and_email', false);
+  it.each(['slack', 'telegram'] as const)('uses the %s destination for the preview and test email', async (replyTransport) => {
+    await render('chat_and_email', { replyTransport });
     expect(tabs()).toEqual(['Email']);
+    const request = expect.objectContaining({ reply_transport: replyTransport, delivery_mode: 'chat_and_email' });
+    expect(mocks.preview).toHaveBeenCalledWith('ws', 'conv', request);
+    await act(async () => { button('Send a test to sam@example.com')?.click(); });
+    expect(mocks.sendTest).toHaveBeenCalledWith('ws', 'conv', request);
+  });
+
+  it('shows an empty To line when there is no recipient yet', async () => {
+    await render('email_only', { recipients: [], replyTransport: 'slack' });
+    await vi.waitFor(() => expect(document.querySelector('dl')?.textContent).toContain('No email address yet'));
+    expect(mocks.preview.mock.calls[0][2].reply_transport).toBeUndefined();
   });
 
   it('sends a test only to the signed-in user', async () => {

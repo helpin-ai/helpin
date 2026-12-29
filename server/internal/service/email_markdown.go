@@ -89,7 +89,11 @@ func plainEmailParagraph(content string) string {
 // block with sentinels. Pairs that span a blank line, and tags inside code,
 // are left as typed.
 func markUnderlinePairs(content string) string {
-	return model.MapOutsideMarkdownCode(_emailSentinels.Replace(content), func(part string) string {
+	content = _emailSentinels.Replace(content)
+	if !strings.Contains(content, "<u>") && !strings.Contains(content, "<br") {
+		return content
+	}
+	return model.MapOutsideMarkdownCode(content, func(part string) string {
 		part = _emailLineBreakTag.ReplaceAllString(part, _emailLineBreak)
 		return _emailUnderlinePair.ReplaceAllStringFunc(part, func(match string) string {
 			inner := match[len("<u>") : len(match)-len("</u>")]

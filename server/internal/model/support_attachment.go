@@ -52,4 +52,5 @@ type SupportAttachmentPayload struct {
 	URL              string `json:"url"`
 	// Only populated on the copy rendered for an outbound support email.
 	EmailDownloadExpiresAt time.Time `json:"-"`
+	EmailDownloadPreview   bool      `json:"-"`
 }

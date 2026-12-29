@@ -16,6 +16,8 @@ func TestCustomerChatContent(t *testing.T) {
 		{name: "table cell break becomes a space", senderType: "user", content: "| a<br>b |", want: "| a b |"},
 		{name: "inline code keeps its tags", senderType: "user", content: "Use `<br>` and <u>this</u>", want: "Use `<br>` and this"},
 		{name: "code block keeps its tags", senderType: "ai", content: "<u>Hi</u>\n```html\n<u>a</u><br>\n```\n<br>", want: "Hi\n```html\n<u>a</u><br>\n```\n "},
+		{name: "quoted code preserves tags", senderType: "user", content: "> ~~~html\n> <u>x</u><br>\n> ~~~\n<u>ok</u>", want: "> ~~~html\n> <u>x</u><br>\n> ~~~\nok"},
+		{name: "indented code preserves tags", senderType: "user", content: "    <u>x</u>\n\n<u>ok</u>", want: "    <u>x</u>\n\nok"},
 		{name: "unclosed backticks are plain text", senderType: "user", content: "a ` <u>b</u>", want: "a ` b"},
 		{name: "escaped backtick is not code", senderType: "user", content: "\\`<u>b</u>`", want: "\\`b`"},
 	}

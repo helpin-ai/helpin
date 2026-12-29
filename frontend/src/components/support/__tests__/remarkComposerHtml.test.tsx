@@ -5,7 +5,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
 import { remarkComposerHtml } from '../remarkComposerHtml';
-import { customerChatContent, stripComposerMarkup } from '../replyPreviewContent';
+import { stripComposerMarkup } from '../replyPreviewContent';
 
 const render = (markdown: string) =>
   renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [remarkGfm, remarkComposerHtml] }, markdown));
@@ -34,15 +34,18 @@ describe('remarkComposerHtml', () => {
   });
 });
 
-describe('customerChatContent', () => {
-  it('matches what the server sends to chat', () => {
-    expect(customerChatContent('Hi <u>there</u> | a<br>b |')).toBe('Hi there | a b |');
-  });
-});
-
 describe('stripComposerMarkup', () => {
+  it('matches what the server sends to chat', () => {
+    expect(stripComposerMarkup('Hi <u>there</u> | a<br>b |')).toBe('Hi there | a b |');
+  });
+
   it('cleans list and draft previews', () => {
     expect(stripComposerMarkup('Please <u>read</u> this<br />now')).toBe('Please read this now');
+  });
+
+  it('preserves code inside quotes and indented blocks', () => {
+    expect(stripComposerMarkup('> ~~~html\n> <u>x</u><br>\n> ~~~\n<u>ok</u>')).toBe('> ~~~html\n> <u>x</u><br>\n> ~~~\nok');
+    expect(stripComposerMarkup('    <u>x</u>\n\n<u>ok</u>')).toBe('    <u>x</u>\n\nok');
   });
 
   it('keeps tags inside code, like the server', () => {

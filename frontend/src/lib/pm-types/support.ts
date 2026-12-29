@@ -1032,6 +1032,7 @@ export interface SupportAIRewriteDraftRequest {
 /** A draft reply to render as the customer's email. Nothing is saved. */
 export interface SupportReplyEmailPreviewRequest {
   content: string;
+  reply_transport?: SupportReplyTransport;
   delivery_mode?: SupportReplyDeliveryMode;
   email_subject?: string;
   attachment_ids?: string[];
