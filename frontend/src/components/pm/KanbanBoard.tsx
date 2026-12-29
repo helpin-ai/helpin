@@ -118,10 +118,12 @@ function VirtualColumnRows({
   placeholderHeight: number;
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
+  'use no memo'; // TanStack Virtual reads live measurements through a stable instance.
   const { findTeamName, findTeamColor } = useContext(BoardDataContext)!;
   // Keep the row that holds keyboard focus mounted when it scrolls out of view, so focus does not fall to the page.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const focusedIndex = focusedKey == null ? -1 : rows.findIndex((row) => row.key === focusedKey);
+  // eslint-disable-next-line react-hooks/incompatible-library -- VirtualColumnRows opts out of compiler memoization above.
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
