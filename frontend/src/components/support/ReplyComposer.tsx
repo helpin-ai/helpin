@@ -111,7 +111,9 @@ function getEditorMarkdown(editorInstance: ReturnType<typeof useEditor> | null |
   return editorInstance.getText();
 }
 
-function normalizeRecipientEmails(values: string[], excluded: string[] = []): string[] {
+const EMPTY_RECIPIENTS: string[] = [];
+
+function normalizeRecipientEmails(values: string[], excluded: string[] = EMPTY_RECIPIENTS): string[] {
   const excludedSet = new Set(excluded.map((value) => value.trim().toLowerCase()).filter(Boolean));
   const seen = new Set<string>();
   const normalized: string[] = [];
@@ -937,7 +939,7 @@ function MessageComposer({ workspaceId, conversationId, emailDeliveryEnabled, on
     conversation?.email_cc,
   ]);
   const [omitted, setOmitted] = useState<{ key: string; values: string[] }>({ key: '', values: [] });
-  const excluded = omitted.key === recipientsKey ? omitted.values : [];
+  const excluded = omitted.key === recipientsKey ? omitted.values : EMPTY_RECIPIENTS;
   const allCC = normalizeRecipientEmails(conversation?.email_cc ?? [], deliveryRecipientEmails);
   const sampleCopies = allCC.filter((address) => lookupAddress(emailDelivery, address)?.skipped);
   const ccRecipients = allCC.filter((address) => !excluded.includes(address) && !sampleCopies.includes(address));
