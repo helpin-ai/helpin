@@ -179,12 +179,19 @@ func protectInstallations(tx *gorm.DB, r *SupportInboxInstallationRepository, ol
 			if err := r.sealInstallation(row); err != nil {
 				return err
 			}
-			// Historical lookups already use aliases. Preserve any missing legacy mapping.
-			var count int64
-			if err := tx.Model(&model.WorkspaceEventProjectAlias{}).Where("workspace_id = ? AND project_id = (SELECT secret_key FROM support_widget_installations WHERE id = ?)", row.WorkspaceID, row.ID).Count(&count).Error; err != nil {
+			// Legacy installations can outlive their workspace, but aliases require one.
+			var workspaceExists, aliasExists bool
+			if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ?),
+				EXISTS (SELECT 1 FROM workspace_event_project_aliases
+					WHERE workspace_id = ? AND project_id = (SELECT secret_key FROM support_widget_installations WHERE id = ?))`,
+				row.WorkspaceID, row.WorkspaceID, row.ID).Row().Scan(&workspaceExists, &aliasExists); err != nil {
 				return err
 			}
-			if count == 0 {
+			if !workspaceExists {
+				if err := tx.Model(row).UpdateColumn("active", false).Error; err != nil {
+					return err
+				}
+			} else if !aliasExists {
 				alias := model.WorkspaceEventProjectAlias{ID: uuid.NewString(), WorkspaceID: row.WorkspaceID, Source: "legacy_server_secret"}
 				sealed, err := appcrypto.EncryptStringWithAAD(old, r.key, aliasAAD(&alias))
 				if err != nil {

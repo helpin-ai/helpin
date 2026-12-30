@@ -46,6 +46,8 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 	}
 	if db.Dialector.Name() == "postgres" {
 		exec("SET search_path = pg_temp")
+	} else {
+		exec("PRAGMA foreign_keys=ON")
 	}
 	sql, err := os.ReadFile("../dbmigrate/sql/20261224210000000000_credential_protection.sql")
 	if err != nil {
@@ -53,11 +55,15 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 	}
 	exec(strings.Replace(string(sql), "CREATE TABLE", "CREATE TEMP TABLE", 1))
 	exec("CREATE TEMP TABLE support_widget_installations (id TEXT PRIMARY KEY, workspace_id TEXT, widget_key TEXT, secret_key TEXT, active BOOLEAN)")
-	exec("CREATE TEMP TABLE workspace_event_project_aliases (id TEXT PRIMARY KEY, workspace_id TEXT, project_id TEXT UNIQUE, source TEXT, valid_from DATETIME,valid_to DATETIME,created_at DATETIME)")
+	exec("CREATE TEMP TABLE workspaces (id TEXT PRIMARY KEY)")
+	exec("INSERT INTO workspaces VALUES ('ws')")
+	exec("CREATE TEMP TABLE workspace_event_project_aliases (id TEXT PRIMARY KEY, workspace_id TEXT REFERENCES workspaces(id), project_id TEXT UNIQUE, source TEXT, valid_from DATETIME,valid_to DATETIME,created_at DATETIME)")
 	exec("CREATE TEMP TABLE users (id TEXT PRIMARY KEY, totp_secret_encrypted TEXT,recovery_codes_encrypted TEXT)")
 	exec("CREATE TEMP TABLE webhook_endpoints (id TEXT PRIMARY KEY, encrypted_secret TEXT)")
 	old := strings.Repeat("ab", 32)
 	exec("INSERT INTO support_widget_installations VALUES ('one','ws','widget',?,true)", old)
+	orphanKey := strings.Repeat("cd", 32)
+	exec("INSERT INTO support_widget_installations VALUES ('two','deleted','orphan',?,true)", orphanKey)
 	exec("INSERT INTO workspace_event_project_aliases (id,workspace_id,project_id,source) VALUES ('alias','ws','historical','retired_server_secret')")
 	legacy, totp, hook := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32), bytes.Repeat([]byte{3}, 32)
 	seal := func(value string, aad []byte) string {
@@ -85,13 +91,16 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 	if err := r.PreviewCredentialProtection(t.Context(), totp, hook, legacy); err != nil {
 		t.Fatal(err)
 	}
-	if read("SELECT secret_key FROM support_widget_installations") != old || read("SELECT COUNT(*) FROM credential_protection_state") != "0" {
+	if read("SELECT secret_key FROM support_widget_installations WHERE id='two' AND active") != orphanKey {
+		t.Fatal("preview changed the orphaned installation")
+	}
+	if read("SELECT secret_key FROM support_widget_installations WHERE id='one'") != old || read("SELECT COUNT(*) FROM credential_protection_state") != "0" {
 		t.Fatal("preview or startup committed data")
 	}
 	if err := r.ProtectCredentials(t.Context(), totp, hook, nil); err == nil {
 		t.Fatal("missing legacy key accepted")
 	}
-	if read("SELECT secret_key FROM support_widget_installations") != old || read("SELECT project_id FROM workspace_event_project_aliases WHERE id='alias'") != "historical" || read("SELECT COUNT(*) FROM credential_protection_state") != "0" {
+	if read("SELECT secret_key FROM support_widget_installations WHERE id='one'") != old || read("SELECT project_id FROM workspace_event_project_aliases WHERE id='alias'") != "historical" || read("SELECT COUNT(*) FROM credential_protection_state") != "0" {
 		t.Fatal("partial migration")
 	}
 	if err := r.ProtectCredentials(t.Context(), totp, hook, legacy); err != nil {
@@ -103,13 +112,20 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 	if err := r.PreviewCredentialProtection(t.Context(), totp, hook, legacy); err != nil {
 		t.Fatal(err)
 	}
-	stored := read("SELECT secret_key FROM support_widget_installations")
+	stored := read("SELECT secret_key FROM support_widget_installations WHERE id='one'")
 	if !strings.HasPrefix(stored, widgetEnvelope) || read("SELECT COUNT(*) FROM workspace_event_project_aliases WHERE project_id NOT LIKE 'event-alias:v1:%'") != "0" {
 		t.Fatal("plaintext remains")
 	}
 	inst, err := r.GetByWorkspace(t.Context(), "ws")
-	if err != nil || inst == nil || inst.SecretKey != old || !inst.Credentials.LegacyShared || inst.Credentials.EventHash != EventFingerprint(old) {
+	if err != nil || inst == nil || !inst.Active || inst.SecretKey != old || !inst.Credentials.LegacyShared || inst.Credentials.EventHash != EventFingerprint(old) {
 		t.Fatal("legacy widget unavailable")
+	}
+	orphan, err := r.GetByWorkspace(t.Context(), "deleted")
+	if err != nil || orphan == nil || orphan.Active || orphan.SecretKey != orphanKey {
+		t.Fatal("orphaned installation must be disabled and its credential recoverable")
+	}
+	if read("SELECT COUNT(*) FROM workspace_event_project_aliases WHERE workspace_id='deleted'") != "0" {
+		t.Fatal("created an alias for a missing workspace")
 	}
 	aliases, err := NewEventProjectRepository(db).ResolveProjectSet(t.Context(), "ws")
 	if err != nil || len(aliases) != 3 || !slices.Contains(aliases, "historical") || !slices.Contains(aliases, old) {
@@ -129,7 +145,7 @@ func checkCredentialCutover(t *testing.T, dialect gorm.Dialector) {
 			t.Fatal("legacy key still usable")
 		}
 	}
-	if err := r.ProtectCredentials(t.Context(), totp, hook, nil); err != nil || stored != read("SELECT secret_key FROM support_widget_installations") {
+	if err := r.ProtectCredentials(t.Context(), totp, hook, nil); err != nil || stored != read("SELECT secret_key FROM support_widget_installations WHERE id='one'") {
 		t.Fatal("restart changed data")
 	}
 	if err := r.ProtectCredentials(t.Context(), hook, totp, nil); err == nil {
