@@ -1,0 +1,46 @@
+/* A mask lets the current page surface show through in both color schemes. */
+.quiet-tab-scroll {
+  --left-fade: 0px;
+  --right-fade: 0px;
+  scroll-padding-inline: 44px;
+}
+
+.quiet-tab-scroll:is([data-left], [data-right]) {
+  mask-image: linear-gradient(to right,
+    transparent var(--left-inset, 0px),
+    black calc(var(--left-inset, 0px) + var(--left-fade)),
+    black calc(100% - var(--right-inset, 0px) - var(--right-fade)),
+    transparent calc(100% - var(--right-inset, 0px)));
+}
+
+.quiet-tab-scroll[data-left] { --left-fade: 13px; }
+.quiet-tab-scroll[data-right] { --right-fade: 13px; }
+.quiet-tab-edge { display: none; }
+.quiet-tab-scroll[data-left] ~ .quiet-tab-edge[data-side="left"],
+.quiet-tab-scroll[data-right] ~ .quiet-tab-edge[data-side="right"] {
+  display: flex;
+}
+
+.quiet-tab-scroll [role="tab"] {
+  min-height: 42px;
+  gap: 6px;
+  transition-property: color;
+}
+
+@media (width < 40rem) {
+  .quiet-tab-scroll [role="tab"] { min-height: 44px; }
+}
+
+/* Keep focus distinct from the underline, including WebKit's programmatic arrow-key focus. */
+.quiet-tab-scroll [role="tab"]:focus-visible::before,
+.quiet-tab-scroll[data-keyboard] [role="tab"]:focus::before {
+  content: '';
+  position: absolute;
+  inset: 3px -4px 4px;
+  border-radius: 5px;
+  outline: 2px solid var(--quiet-positive);
+  outline-offset: -2px;
+}
+
+.quiet-tab-scroll [role="tab"]:first-child::before { left: 0; }
+.quiet-tab-scroll [role="tab"]:last-child::before { right: 0; }

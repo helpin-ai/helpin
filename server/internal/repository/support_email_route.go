@@ -20,14 +20,21 @@ func NewSupportEmailRouteRepository(db *gorm.DB) *SupportEmailRouteRepository {
 }
 
 func (r *SupportEmailRouteRepository) Create(ctx context.Context, route *model.SupportEmailRoute) error {
-	if err := r.db.WithContext(ctx).Create(route).Error; err != nil {
+	if err := r.withActiveInbox(ctx, route.WorkspaceID, route.MailboxID, func(tx *gorm.DB) error {
+		return tx.Create(route).Error
+	}); err != nil {
 		return fmt.Errorf("create support email route: %w", err)
 	}
 	return nil
 }
 
 func (r *SupportEmailRouteRepository) Update(ctx context.Context, route *model.SupportEmailRoute) error {
-	if err := r.db.WithContext(ctx).Save(route).Error; err != nil {
+	// A verification or handle change can race archive. Never write the
+	// activation flag or counters from an earlier read back to the row.
+	if err := r.db.WithContext(ctx).Model(route).Where("active = ?", true).
+		Select("InboundAddress", "SourceAddress", "ConfirmationReceivedAt", "ConfirmationConversationID",
+			"VerificationSentAt", "ForwardingVerifiedAt", "ForwardingVerificationToken", "ForwardingLastError", "UpdatedAt").
+		Updates(route).Error; err != nil {
 		return fmt.Errorf("update support email route: %w", err)
 	}
 	return nil
@@ -124,14 +131,22 @@ func (r *SupportEmailRouteRepository) GetByMailbox(ctx context.Context, workspac
 // Reactivate preserves the reserved address and resets setup evidence. The active
 // predicate prevents a concurrent re-enable from clearing fresh verification.
 func (r *SupportEmailRouteRepository) Reactivate(ctx context.Context, workspaceID, routeID string, sourceAddress *string) error {
-	return r.db.WithContext(ctx).Model(&model.SupportEmailRoute{}).
-		Where("workspace_id = ? AND id = ? AND active = ?", workspaceID, routeID, false).
-		Updates(map[string]any{
-			"active": true, "source_address": sourceAddress, "confirmation_received_at": nil,
-			"confirmation_conversation_id": nil, "verification_sent_at": nil,
-			"forwarding_verified_at": nil, "forwarding_verification_token": "",
-			"forwarding_last_error": nil, "updated_at": time.Now().UTC(),
-		}).Error
+	route, err := r.GetByID(ctx, workspaceID, routeID)
+	if err != nil || route == nil {
+		return err
+	}
+	return r.withActiveInbox(ctx, workspaceID, route.MailboxID, func(tx *gorm.DB) error {
+		return tx.Model(&model.SupportEmailRoute{}).
+			Where("workspace_id = ? AND id = ? AND active = ?", workspaceID, routeID, false).
+			Updates(map[string]any{
+				"active": true, "source_address": sourceAddress, "confirmation_received_at": nil,
+				"confirmation_conversation_id": nil, "verification_sent_at": nil,
+				"forwarding_verified_at": nil, "forwarding_verification_token": "",
+				"forwarding_last_error": nil, "updated_at": time.Now().UTC(),
+				"archived_at": nil, "archived_by_id": nil, "archived_inbound_count": 0, "archived_last_inbound_at": nil,
+				"archive_alert_stage": 0, "archive_alert_count": 0, "archive_claim_until": nil, "archive_ops_alerted": false,
+			}).Error
+	})
 }
 
 func (r *SupportEmailRouteRepository) Disable(ctx context.Context, workspaceID, routeID string) error {

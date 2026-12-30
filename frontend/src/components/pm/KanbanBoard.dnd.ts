@@ -103,6 +103,9 @@ export function getDragStartTaskRect({
 
 export class DragPreviewManager {
   private activeTask: Task | null = null;
+  // The drag overlay keeps showing the last dragged card after a drop: dnd-kit hides the real card while the
+  // overlay plays its drop animation, so an empty overlay makes the card blink out for that animation.
+  private overlayTask: Task | null = null;
   private columnOverrides = new Map<string, Task[]>();
   private dropTarget: PreviewDropTarget | null = null;
   private dropPlaceholderHeight = PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT;
@@ -113,6 +116,7 @@ export class DragPreviewManager {
 
   setActiveTask(task: Task | null) {
     this.activeTask = task;
+    if (task) this.overlayTask = task;
     if (task === null) {
       this.dropTarget = null;
       this.dropPlaceholderHeight = PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT;
@@ -165,6 +169,11 @@ export class DragPreviewManager {
 
   getActiveTask(): Task | null {
     return this.activeTask;
+  }
+
+  /** Card for the drag overlay: the active card, or the last one while its drop animation plays. */
+  getOverlayTask(): Task | null {
+    return this.activeTask ?? this.overlayTask;
   }
 
   getColumnTasks(columnId: string): Task[] | null {
@@ -282,6 +291,13 @@ export function useActiveTask(manager: DragPreviewManager | null | undefined): T
     () => manager ? manager.getActiveTask() : null,
     [manager],
   );
+  return useSyncExternalStore(subscribe, getSnapshot, () => null);
+}
+
+/** The card the drag overlay renders, kept after the drop so the drop animation is not empty. */
+export function useOverlayTask(manager: DragPreviewManager): Task | null {
+  const subscribe = useCallback((cb: () => void) => manager.subscribeGlobal(cb), [manager]);
+  const getSnapshot = useCallback(() => manager.getOverlayTask(), [manager]);
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
@@ -609,4 +625,50 @@ export function commitDropBeforeClearingPreview<T>({
     clearPreview();
     throw error;
   }
+}
+
+/**
+ * Final slot for a drop: where the placeholder shows, as long as it is in the column under the pointer.
+ * `onDragOver` runs only when the hovered item changes, so recomputing the slot from the pointer at drop time
+ * can disagree with the placeholder the user sees and save the card one slot off.
+ */
+export function resolveBoardDropCommitTarget(args: Parameters<typeof resolveBoardDropTarget>[0]) {
+  const { overId, columns, previewTarget } = args;
+  const overColumnId = parseTaskDropPlaceholderId(overId)?.columnId
+    ?? columns.find((column) => column.id === overId || column.tasks.some((task) => task.id === overId))?.id;
+  if (previewTarget && previewTarget.toColumnId === overColumnId) {
+    // Hovering the dragged card itself resolves to the stored placeholder target.
+    const shown = resolveBoardDropTarget({ ...args, overId: args.activeId });
+    if (shown) return shown;
+  }
+  return resolveBoardDropTarget(args);
+}
+
+/** One row of a windowed board column: a card, a Done-column group label, or the drop placeholder. */
+export type ColumnRow =
+  | { kind: 'task'; key: string; task: Task }
+  | { kind: 'group'; key: string; label: string }
+  | { kind: 'placeholder'; key: string; index: number };
+
+export function buildColumnRows({
+  groupedTasks,
+  tasks,
+  placeholderIndex,
+}: {
+  groupedTasks: TaskGroup[];
+  tasks: Task[];
+  placeholderIndex: number | null;
+}): ColumnRow[] {
+  if (groupedTasks.length > 0) {
+    return groupedTasks.flatMap((group): ColumnRow[] => [
+      { kind: 'group', key: `group:${group.key}`, label: group.label },
+      ...group.tasks.map((task): ColumnRow => ({ kind: 'task', key: task.id, task })),
+    ]);
+  }
+  const rows: ColumnRow[] = tasks.map((task) => ({ kind: 'task', key: task.id, task }));
+  if (placeholderIndex != null) {
+    const index = Math.max(0, Math.min(placeholderIndex, tasks.length));
+    rows.splice(index, 0, { kind: 'placeholder', key: '__pm-board-drop-placeholder', index });
+  }
+  return rows;
 }

@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -21,9 +20,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
-	gmhtml "github.com/yuin/goldmark/renderer/html"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -33,33 +29,6 @@ import (
 	"github.com/helpin-ai/helpin/server/internal/repository"
 	"github.com/helpin-ai/helpin/server/internal/websocket"
 )
-
-// emailMarkdown renders agent-authored markdown into safe HTML for outbound email.
-// Hard breaks are enabled so single newlines in the editor become <br>, matching
-// what the agent sees in the composer preview.
-var emailMarkdown = goldmark.New(
-	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(
-		gmhtml.WithHardWraps(),
-		gmhtml.WithXHTML(),
-	),
-)
-
-func renderMessageMarkdownToHTML(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return ""
-	}
-	var buf bytes.Buffer
-	if err := emailMarkdown.Convert([]byte(trimmed), &buf); err != nil {
-		return "<p>" + strings.ReplaceAll(html.EscapeString(trimmed), "\n", "<br>") + "</p>"
-	}
-	rendered := strings.TrimSpace(buf.String())
-	if rendered == "" {
-		return "<p>" + strings.ReplaceAll(html.EscapeString(trimmed), "\n", "<br>") + "</p>"
-	}
-	return rendered
-}
 
 type inboundEmailProjection struct {
 	VisibleText          string
@@ -938,6 +907,24 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 		return s.retryInboundCustomerAIRequest(ctx, existing)
 	}
 
+	route, routeErr := s.inboundEmailRoute(ctx, payload)
+	if routeErr != nil {
+		return routeErr
+	}
+	if route != nil && route.ArchivedAt != nil {
+		conv, err := s.resolveInboundRouteConversation(ctx, route.WorkspaceID, payload)
+		if err != nil {
+			return err
+		}
+		if !archivedRouteReply(route, conv) {
+			return s.ignoreArchivedForward(ctx, route, payload)
+		}
+		if err := validateInboundSenderLength(payload); err != nil {
+			return err
+		}
+		return s.processInboundConversationReply(ctx, conv, route, payload, rawPayload)
+	}
+
 	if err := validateInboundSenderLength(payload); err != nil {
 		return err
 	}
@@ -950,6 +937,23 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 			return err
 		}
 		resolvedConversation = conv
+	}
+	if route != nil {
+		err := s.processInboundRoute(ctx, route, payload, rawPayload)
+		if errors.Is(err, repository.ErrInboxPaused) {
+			return s.ignoreArchivedForward(ctx, route, payload)
+		}
+		// Delaying the audit copy until after the archive check also means
+		// the receipt may already exist. Link it here, including returned mail.
+		if s.webhookRepo != nil {
+			id := strings.TrimSpace(payload.MessageID)
+			log, lookupErr := s.emailLogRepo.GetByPostmarkMessageID(ctx, id)
+			if lookupErr != nil {
+				return errors.Join(err, lookupErr)
+			}
+			s.recordWebhookEvent(ctx, "inbound", id, strings.TrimSpace(payload.MessageStream), rawPayload, nil, log, parseInboundWebhookReceivedAt(payload))
+		}
+		return err
 	}
 	s.recordWebhookEvent(ctx, "inbound", strings.TrimSpace(payload.MessageID), strings.TrimSpace(payload.MessageStream), rawPayload, resolvedConversation, nil, parseInboundWebhookReceivedAt(payload))
 
@@ -971,20 +975,13 @@ func (s *EmailFallbackService) ProcessInboundEmail(ctx context.Context, payload 
 	}
 
 	if strings.HasPrefix(mailboxHash, "route-") {
-		return s.processInboundRouteEmail(ctx, mailboxHash, payload, rawPayload)
+		return fmt.Errorf("inbound route not found or inactive")
 	}
 	if strings.HasPrefix(mailboxHash, "verify-") {
 		return s.processInboundSenderForwardingVerification(ctx, mailboxHash, payload)
 	}
 
 	if mailboxHash == "" {
-		for _, recipientAddress := range inboundRecipientAddresses(payload) {
-			if route, err := s.findInboundRouteByRecipient(ctx, recipientAddress); err != nil {
-				return err
-			} else if route != nil {
-				return s.processInboundRoute(ctx, route, payload, rawPayload)
-			}
-		}
 		return s.processUnaddressedInbound(ctx, payload, rawPayload)
 	}
 
@@ -2249,49 +2246,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		}
 	}
 
-	workspace, err := s.workspaceRepo.GetByID(ctx, conv.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	workspaceName := strings.TrimSpace(settings.EmailFallbackFromName)
-	if workspaceName == "" && workspace != nil {
-		workspaceName = strings.TrimSpace(workspace.Name)
-	}
-	if workspaceName == "" {
-		workspaceName = "Helpin Support"
-	}
-
-	agentName := "Support"
-	if lastName := strings.TrimSpace(derefString(pending[len(pending)-1].SenderDisplayName)); lastName != "" {
-		agentName = lastName
-	}
-	outboundFrom := s.resolveOutboundFromAddress(ctx, conv)
-	fromAddress := outboundFrom.Email
-	fromDisplayName := fmt.Sprintf("%s - %s", agentName, workspaceName)
-	var replyMetadata struct {
-		Kind       string `json:"ai_reply_kind"`
-		FollowUpID string `json:"support_follow_up_id"`
-	}
-	var handoffName string
-	if json.Unmarshal([]byte(pending[len(pending)-1].Metadata), &replyMetadata) == nil {
-		switch replyMetadata.Kind {
-		case "inactivity_follow_up":
-			if workspace != nil && strings.TrimSpace(workspace.Name) != "" {
-				fromDisplayName = strings.TrimSpace(workspace.Name) + " Support"
-			}
-		case supportReplyKindHandoff:
-			// A batch containing a teammate's message is not an automated receipt.
-			if len(pending) == 1 && pending[0].SenderType == "ai" && pending[0].MessageType == "reply" {
-				if workspace != nil && strings.TrimSpace(workspace.Name) != "" {
-					workspaceName = strings.TrimSpace(workspace.Name)
-				}
-				handoffName = supportHandoffTeamName(workspaceName)
-				fromDisplayName = handoffName
-			}
-		}
-	}
-	from := fmt.Sprintf("%s <%s>", fromDisplayName, fromAddress)
-
 	logID := uuid.NewString()
 	rfcMessageID := fmt.Sprintf("<helpin-%s@%s>", logID, s.replyDomain)
 	headers, err := s.buildThreadHeaders(ctx, conv.WorkspaceID, conversationID, rfcMessageID)
@@ -2310,12 +2264,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if aiOnly {
 		headers = append(headers, email.EmailHeader{Name: "Auto-Submitted", Value: "auto-replied"})
 	}
-	replyTo := s.resolveConversationReplyTo(ctx, conv, workspaceName)
-
-	subject, err := s.buildSubject(ctx, conv, pending)
-	if err != nil {
-		return err
-	}
 	last := pending[len(pending)-1]
 	emailRecipients := supportMessageEmailRecipientsFromMetadata(last.Metadata)
 	var mergeAudience struct {
@@ -2333,10 +2281,6 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	// recipients are required even though the provider carries them as Cc.
 	emailRecipients = emailRecipients.withoutSamples()
 	emailRecipients.CC = append(emailRecipients.CC, requiredCC...)
-	chatLink, _ := s.buildChatLink(ctx, conv)
-	if !pending[len(pending)-1].CustomerChatVisible() {
-		chatLink = ""
-	}
 	preparedPending, emailAttachments := s.prepareEmailAttachments(ctx, pending)
 	if opts.recovery != nil && len(emailAttachments) != len(pending[0].Attachments) {
 		return ErrDeliveryUnavailable
@@ -2344,43 +2288,12 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 	if err := s.attachmentService.setEmailDownloadLinks(preparedPending, logID); err != nil {
 		return err
 	}
-	teamReplyURL := ""
-	if handoffName == "" && s.teamReplyLinks != nil && aiOnly && settings.ShowTalkToHuman && !model.SupportAIConversationBlocked(conv) {
-		teamReplyURL = s.teamReplyLinks.TeamReplyURL(conv.WorkspaceID, conv.ID)
+	draft, err := s.composeReplyEmail(ctx, conv, settings, preparedPending, aiOnly)
+	if err != nil {
+		return err
 	}
-	htmlBody, textBody := s.renderBodiesWithTeamReply(preparedPending, agentName, workspaceName, chatLink, handoffName, teamReplyURL)
-	// The portal link is advisory: signing in claims eligible email conversations
-	// (see CustomerPortalRepository.AssociateVerifiedEmail), so sending never
-	// changes visibility or creates identities for an unverified address.
-	portalEmailEligible := conv.Channel == "email" && conv.Source == "email" &&
-		conv.Status != model.SupportConversationStatusSpam &&
-		strings.TrimSpace(conv.PrimaryRecipientState) != model.SupportPrimaryRecipientStateUnconfirmed &&
-		strings.TrimSpace(derefString(conv.CustomerEmail)) != ""
-	if settings.PortalEnabled && workspace != nil && strings.TrimSpace(s.appBaseURL) != "" && (conv.PortalVisible || portalEmailEligible && conv.PortalVisibilityChangedAt == nil) {
-		portalURL := strings.TrimRight(s.appBaseURL, "/") + "/portal/" + url.PathEscape(workspace.Slug)
-		portalRepo := repository.NewCustomerPortalRepository(s.convRepo.DB())
-		// Only customers who may sign in get the link; others would hit a dead end.
-		contacts, err := portalRepo.ContactsForEmail(ctx, conv.WorkspaceID, derefString(conv.CustomerEmail))
-		portalEligible := err == nil && evaluatePortalEligibility(settings.EffectivePortalAccessMode(), contacts).Eligible
-		if err != nil {
-			s.logger.WarnContext(ctx, "portal email eligibility lookup failed", "workspace_id", conv.WorkspaceID, "conversation_id", conv.ID, "error", err)
-		}
-		reference, err := portalRepo.ReferenceForCustomer(ctx, conv.WorkspaceID, conv.ID, derefString(conv.CustomerEmail))
-		if err != nil {
-			s.logger.WarnContext(ctx, "portal email link lookup failed", "workspace_id", conv.WorkspaceID, "conversation_id", conv.ID, "error", err)
-			reference = ""
-		}
-		if s.portalLinks != nil {
-			portalURL = s.portalLinks.PortalRequestURL(ctx, conv.WorkspaceID, workspace.Slug, reference)
-		} else if reference != "" {
-			portalURL += "/requests/" + url.PathEscape(reference)
-		}
-		if portalEligible {
-			htmlBody += `<p><a href="` + html.EscapeString(portalURL) + `">View your request in the support portal</a> (sign-in required)</p>`
-			textBody += "\n\nView your request in the support portal (sign-in required):\n" + portalURL
-		}
-	}
-
+	replyTo := s.resolveConversationReplyTo(ctx, conv, draft.WorkspaceName)
+	subject, htmlBody, textBody := draft.Subject, draft.HTML, draft.Text
 	deliveryTo := derefString(conv.CustomerEmail)
 	if op := opts.recovery; op != nil && op.Kind == "resend" {
 		var original model.SupportEmailLog
@@ -2453,8 +2366,8 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 				return s.messageRepo.WithTx(tx).UpdateExplicitEmailStatus(ctx, messageIDValues, "blocked", "The conversation changed. Review the recipients and send a new reply.")
 			}
 		}
-		if replyMetadata.FollowUpID != "" {
-			allowed, err := allowFollowUpDispatch(ctx, tx, &current, pending, replyMetadata.FollowUpID, s.now())
+		if draft.FollowUpID != "" {
+			allowed, err := allowFollowUpDispatch(ctx, tx, &current, pending, draft.FollowUpID, s.now())
 			if err != nil {
 				return err
 			}
@@ -2489,7 +2402,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		if err != nil {
 			return err
 		}
-		excluded = append(excluded, fromAddress, s.emailClient.FromEmail(), replyTo)
+		excluded = append(excluded, draft.FromAddress, s.emailClient.FromEmail(), replyTo)
 		if current.Status == "spam" || current.PrimaryRecipientState == model.SupportPrimaryRecipientStateUnconfirmed || !slices.Equal(normalizeSupportEmailList(current.EmailCC), normalizeSupportEmailList(conv.EmailCC)) {
 			routingChanged = true
 			return s.messageRepo.WithTx(tx).StopEmailBatch(ctx, messageIDValues, "blocked", "Review the recipients before sending.")
@@ -2544,7 +2457,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 		s.logger.InfoContext(ctx, "email fallback sending via postmark",
 			"workspace_id", conv.WorkspaceID,
 			"conversation_id", conversationID,
-			"from_email", fromAddress,
+			"from_email", draft.FromAddress,
 			"reply_to", replyTo,
 			"message_count", len(pending),
 			"attachment_count", len(emailAttachments),
@@ -2553,9 +2466,9 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			ctx,
 			conv.WorkspaceID,
 			conversationID,
-			from,
-			fromAddress,
-			fromDisplayName,
+			draft.From,
+			draft.FromAddress,
+			draft.FromName,
 			deliveryTo,
 			subject,
 			htmlBody,
@@ -2589,7 +2502,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			return nil // Handle retry status after releasing the conversation lock.
 		}
 
-		fromSource = outboundFrom.Source
+		fromSource = draft.FromSource
 		if strings.TrimSpace(fromFallbackReason) != "" {
 			fromSource = "verified_fallback_sender"
 		}
@@ -2603,7 +2516,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			Direction:          "outbound",
 			MessageIDs:         model.DocsStringArray(messageIDValues),
 			FromEmail:          sentFromAddress,
-			FromDisplayName:    fromDisplayName,
+			FromDisplayName:    draft.FromName,
 			FromSource:         fromSource,
 			FromFallbackReason: fromFallbackReason,
 			ToEmail:            deliveryTo,
@@ -2682,7 +2595,7 @@ func (s *EmailFallbackService) fireEmailBatch(ctx context.Context, conversationI
 			"error", sendErr,
 			"workspace_id", conv.WorkspaceID,
 			"conversation_id", conversationID,
-			"from_email", fromAddress,
+			"from_email", draft.FromAddress,
 			"to_email", strings.TrimSpace(*conv.CustomerEmail),
 			"message_count", len(pending),
 		)
@@ -2901,7 +2814,7 @@ func (s *EmailFallbackService) buildSubject(ctx context.Context, conv *model.Sup
 	base := strings.TrimSpace(conv.Subject)
 	if base == "" {
 		if len(pending) > 0 {
-			base = truncateEmailFallbackString(strings.TrimSpace(pending[0].Content), 60)
+			base = truncateEmailFallbackString(collapseSupportEmailPreviewWhitespace(markdownPlainText(pending[0].Content)), 60)
 		}
 		if base == "" {
 			base = "Support conversation"
@@ -2987,7 +2900,7 @@ func (s *EmailFallbackService) renderBodiesWithTeamReply(messages []model.Suppor
 		}
 		var textChunk strings.Builder
 		if text != "" {
-			textChunk.WriteString(text)
+			textChunk.WriteString(markdownPlainText(text))
 			htmlChunks = append(htmlChunks, renderMessageMarkdownToHTML(text))
 		}
 		if len(msg.Attachments) > 0 {
@@ -3083,7 +2996,7 @@ func renderSupportEmailHiddenPreheader(messages []model.SupportMessage, workspac
 
 func supportEmailPreviewText(messages []model.SupportMessage, workspaceName string) string {
 	for _, msg := range messages {
-		if preview := truncateSupportEmailPreview(collapseSupportEmailPreviewWhitespace(msg.Content)); preview != "" {
+		if preview := truncateSupportEmailPreview(collapseSupportEmailPreviewWhitespace(markdownPlainText(msg.Content))); preview != "" {
 			return preview
 		}
 	}
@@ -3200,9 +3113,9 @@ func renderAttachmentTextList(attachments []model.SupportAttachmentPayload) stri
 		if url := strings.TrimSpace(attachment.URL); url != "" {
 			text.WriteString(": ")
 			text.WriteString(url)
-			if notice := supportEmailDownloadNotice(attachment); notice != "" {
-				text.WriteString("\n  " + notice)
-			}
+		}
+		if notice := supportEmailDownloadNotice(attachment); notice != "" {
+			text.WriteString("\n  " + notice)
 		}
 	}
 	return text.String()
@@ -3227,11 +3140,11 @@ func renderAttachmentHTMLList(attachments []model.SupportAttachmentPayload) stri
 			htmlBody.WriteString(`">`)
 			htmlBody.WriteString(html.EscapeString(name))
 			htmlBody.WriteString("</a>")
-			if notice := supportEmailDownloadNotice(attachment); notice != "" {
-				htmlBody.WriteString(" <small>" + html.EscapeString(notice) + "</small>")
-			}
 		} else {
 			htmlBody.WriteString(html.EscapeString(name))
+		}
+		if notice := supportEmailDownloadNotice(attachment); notice != "" {
+			htmlBody.WriteString(" <small>" + html.EscapeString(notice) + "</small>")
 		}
 		htmlBody.WriteString("</li>")
 	}
@@ -3245,7 +3158,7 @@ func supportEmailLinkedAttachments(attachments []model.SupportAttachmentPayload)
 	}
 	linked := make([]model.SupportAttachmentPayload, 0, len(attachments))
 	for _, attachment := range attachments {
-		if strings.TrimSpace(attachment.URL) != "" {
+		if attachment.EmailDownloadPreview || strings.TrimSpace(attachment.URL) != "" {
 			linked = append(linked, attachment)
 		}
 	}
@@ -3534,26 +3447,6 @@ func (s *EmailFallbackService) findConversationByID(ctx context.Context, convers
 	return &conv, nil
 }
 
-func (s *EmailFallbackService) processInboundRouteEmail(ctx context.Context, mailboxHash string, payload model.PostmarkInboundPayload, rawPayload string) error {
-	if s == nil || s.supportInboxService == nil || s.supportInboxService.emailRouteRepo == nil {
-		return fmt.Errorf("support email routes are unavailable")
-	}
-
-	route, err := s.supportInboxService.emailRouteRepo.GetByRouteKey(ctx, mailboxHash)
-	if err != nil {
-		return err
-	}
-	if route == nil || !route.Active {
-		s.logger.InfoContext(ctx, "postmark inbound route not found",
-			"message_id", strings.TrimSpace(payload.MessageID),
-			"route_key", mailboxHash,
-		)
-		return fmt.Errorf("inbound route not found or inactive")
-	}
-
-	return s.processInboundRoute(ctx, route, payload, rawPayload)
-}
-
 func (s *EmailFallbackService) processInboundSenderForwardingVerification(ctx context.Context, mailboxHash string, payload model.PostmarkInboundPayload) error {
 	if s == nil || s.supportInboxService == nil {
 		return nil
@@ -3676,17 +3569,6 @@ func isProviderForwardingConfirmation(payload model.PostmarkInboundPayload) bool
 	}
 	return strings.Contains(sender, "zoho") && strings.Contains(subject, "forward") &&
 		(strings.Contains(subject, "confirm") || strings.Contains(subject, "verif"))
-}
-
-func (s *EmailFallbackService) findInboundRouteByRecipient(ctx context.Context, recipientAddress string) (*model.SupportEmailRoute, error) {
-	if s == nil || s.supportInboxService == nil || s.supportInboxService.emailRouteRepo == nil {
-		return nil, nil
-	}
-	recipientAddress = strings.TrimSpace(recipientAddress)
-	if recipientAddress == "" {
-		return nil, nil
-	}
-	return s.supportInboxService.emailRouteRepo.GetActiveByInboundAddress(ctx, recipientAddress)
 }
 
 func (s *EmailFallbackService) resolveInboundRouteConversation(ctx context.Context, workspaceID string, payload model.PostmarkInboundPayload) (*model.SupportConversation, error) {
@@ -3840,8 +3722,7 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 			return mailboxErr
 		}
 		if mailbox == nil || !mailbox.Active {
-			routeMailboxID = nil
-			mailbox = nil
+			return repository.ErrInboxPaused
 		}
 	}
 
@@ -3916,6 +3797,11 @@ func (s *EmailFallbackService) createInboundConversationFromRoute(ctx context.Co
 	}
 	screening := s.screenInboundMail(ctx, route.WorkspaceID, payload, content, messageMetadata, formTarget)
 	txErr := s.convRepo.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if route.MailboxID != nil {
+			if err := repository.CheckInboundInbox(tx, route.WorkspaceID, *route.MailboxID, route.ID); err != nil {
+				return err
+			}
+		}
 		convRepoTx := s.convRepo.WithTx(tx)
 		msgRepoTx := s.messageRepo.WithTx(tx)
 		emailLogRepoTx := s.emailLogRepo.WithTx(tx)

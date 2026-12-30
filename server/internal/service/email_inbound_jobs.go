@@ -37,13 +37,12 @@ func (s *EmailFallbackService) AcceptInboundEmail(ctx context.Context, p model.P
 	if p.MessageID == "" {
 		return fmt.Errorf("missing provider message ID")
 	}
-	// Use the validated payload, including attachment bytes, rather than a caller's partial audit copy.
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
+	route, lookupErr := s.inboundEmailRoute(ctx, p)
+	if lookupErr != nil {
+		return lookupErr
 	}
-	job := &model.SupportInboundJob{ID: inboundStableID("email:" + p.MessageID), Kind: "email", Payload: string(data), Status: "pending", AvailableAt: time.Now().UTC()}
-	if id := inboundConversationID(p); id != "" {
+	job := &model.SupportInboundJob{ID: inboundStableID("email:" + p.MessageID), Kind: "email", Status: "pending", AvailableAt: time.Now().UTC()}
+	if id := inboundConversationID(p); id != "" && route == nil {
 		if _, parseErr := uuid.Parse(id); parseErr == nil {
 			conv, lookupErr := s.findConversationByID(ctx, id)
 			if lookupErr != nil {
@@ -58,36 +57,30 @@ func (s *EmailFallbackService) AcceptInboundEmail(ctx context.Context, p model.P
 				}
 			}
 		}
-	} else if s.supportInboxService != nil && s.supportInboxService.emailRouteRepo != nil {
-		route, lookupErr := s.supportInboxService.emailRouteRepo.GetByRouteKey(ctx, mailboxHashFromInboundPayload(p))
+	} else if route != nil {
+		job.WorkspaceID = &route.WorkspaceID
+		conv, lookupErr := s.resolveInboundRouteConversation(ctx, route.WorkspaceID, p)
 		if lookupErr != nil {
 			return lookupErr
 		}
-		if route == nil {
-			for _, address := range inboundRecipientAddresses(p) {
-				route, lookupErr = s.findInboundRouteByRecipient(ctx, address)
-				if lookupErr != nil {
-					return lookupErr
-				}
-				if route != nil {
-					break
-				}
+		if route.ArchivedAt != nil && !archivedRouteReply(route, conv) {
+			return s.ignoreArchivedForward(ctx, route, p)
+		}
+		if conv != nil {
+			job.ConversationID = &conv.ID
+			if conv.AnonymizedAt != nil {
+				job.Status = "completed"
+				job.Payload = ""
 			}
 		}
-		if route != nil {
-			job.WorkspaceID = &route.WorkspaceID
-			conv, lookupErr := s.resolveInboundRouteConversation(ctx, route.WorkspaceID, p)
-			if lookupErr != nil {
-				return lookupErr
-			}
-			if conv != nil {
-				job.ConversationID = &conv.ID
-				if conv.AnonymizedAt != nil {
-					job.Status = "completed"
-					job.Payload = ""
-				}
-			}
+	}
+	if job.Status == "pending" {
+		// Marshal only mail that will actually be processed, including attachments.
+		data, err := json.Marshal(p)
+		if err != nil {
+			return err
 		}
+		job.Payload = string(data)
 	}
 	if s.isSharedSenderCopy(p) {
 		job.AvailableAt = job.AvailableAt.Add(sharedSenderCopyDelay)

@@ -660,7 +660,18 @@ type SupportWidgetSession struct {
 
 func (SupportWidgetSession) TableName() string { return "support_widget_sessions" }
 
+// ArchivedForwarding is visible only in workspace inbox administration.
+type ArchivedForwarding struct {
+	InboundAddress string     `json:"inbound_address"`
+	SourceAddress  *string    `json:"source_address,omitempty"`
+	Since          time.Time  `json:"since"`
+	Count          int64      `json:"count"`
+	LastReceivedAt *time.Time `json:"last_received_at,omitempty"`
+}
+
 type SupportMailbox struct {
+	ArchivedForwarding *ArchivedForwarding `json:"archived_forwarding,omitempty" gorm:"-"`
+
 	AIRepliesDisabled bool    `json:"ai_replies_disabled" gorm:"not null;default:false"`
 	ID                string  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID       string  `json:"workspace_id" gorm:"type:uuid;not null;index"`
@@ -815,6 +826,14 @@ type SupportMailboxMember struct {
 }
 
 type SupportEmailRoute struct {
+	ArchivedAt                  *time.Time `json:"-"`
+	ArchivedByID                *string    `json:"-" gorm:"type:uuid"`
+	ArchivedInboundCount        int64      `json:"-" gorm:"not null;default:0"`
+	ArchivedLastInboundAt       *time.Time `json:"-"`
+	ArchiveAlertCount           int64      `json:"-" gorm:"not null;default:0"`
+	ArchiveAlertStage           int        `json:"-" gorm:"not null;default:0"`
+	ArchiveClaimUntil           *time.Time `json:"-"`
+	ArchiveOpsAlerted           bool       `json:"-" gorm:"not null;default:false"`
 	ID                          string     `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	WorkspaceID                 string     `json:"workspace_id" gorm:"type:uuid;not null;index"`
 	MailboxID                   *string    `json:"mailbox_id,omitempty" gorm:"type:uuid;index"`

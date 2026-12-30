@@ -208,6 +208,7 @@ test('deal filters share stage colors, stage edits and pipeline scope', async ({
   await option('Stage').click();
   await expect(option('In Discussion').locator('.rounded-full')).toHaveCSS('background-color', blue);
   await option('In Discussion').click();
+  await control('Done').click();
   await expect(stage.locator('.rounded-full')).toHaveCSS('background-color', blue);
 
   await control('Filters').click();
@@ -216,12 +217,15 @@ test('deal filters share stage colors, stage edits and pipeline scope', async ({
   await control('Stage value').click();
   await expect(option('In Discussion, selected').locator('.rounded-full')).toHaveCSS('background-color', blue);
   await option('Lead').click();
+  await expect(option('Lead, selected')).toBeChecked();
+  await control('Done').click();
   await control('Cancel').click();
   await expect(stage).toHaveText('In Discussion');
 
   await control('Filters').click();
   await option('Outcome').click();
   await option('Open').click();
+  await control('Done').click();
   await control('Pipeline: Sales').click();
   await option('Renewals').click();
   await expect(stage).toHaveCount(0);

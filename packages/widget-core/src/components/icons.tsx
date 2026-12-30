@@ -182,6 +182,11 @@ export const PhoneIcon = createIcon(
   'PhoneIcon',
 );
 
+export const FileIcon = createIcon(
+  ['M14 3H6v18h12V7z', 'M14 3v4h4'],
+  'FileIcon',
+);
+
 export const DownloadIcon = createIcon(
   ['M12 3v12', 'm7 10 5 5 5-5', 'M4 16v4h16v-4'],
   'DownloadIcon',

@@ -4,20 +4,22 @@ import { resolve } from 'node:path';
 
 import {
   signalsSectionClassName,
-  contactDetailDefaultFieldKeys,
-  contactDetailExpandedFieldKeys,
   contactDetailCollapsedGridClassName,
   contactDetailOverviewGridClassName,
   contactDetailOverviewContentClassName,
+  copyableRailValueClassName,
+  sidebarPopoverSelectTriggerClassName,
+} from '../ContactDetail';
+import {
+  contactDetailDefaultFieldKeys,
+  contactDetailExpandedFieldKeys,
   contactDetailOverviewSectionOrder,
   contactDetailSidebarSectionTitles,
-  copyableRailValueClassName,
   deriveCRMContactInteractionSummary,
   editableRailFieldClassName,
   formatCRMContactLocation,
   normalizeCRMContactLabels,
-  sidebarPopoverSelectTriggerClassName,
-} from '../ContactDetail';
+} from '@/components/crm/contact-detail/contactDetailFields';
 import { SOCIAL_PLATFORM_META } from '@/components/docs/helpcenter/SocialPlatformIcon';
 import { normalizeContactDetailTab } from '@/lib/contactDetailTabs';
 

@@ -1,6 +1,9 @@
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { meetingProcessingRecovery } from '@edition/config';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useRecordAutosave } from '@/hooks/useRecordAutosave';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
@@ -28,6 +31,7 @@ import { MarkdownContent } from '@/components/pm/CodingSession/MarkdownContent';
 import {
   QuietDetailLayout,
   QuietDetailAction,
+  QuietRecordMenu,
   QuietDetailHeader,
   QuietBreadcrumbs,
   QuietEmptyState,
@@ -332,11 +336,13 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   const [activeTab, setActiveTab] = useState<MeetingDetailTab>('overview');
   const recordingPlayerRef = useRef<MeetingRecordingPlayerHandle | null>(null);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
-  const [titleDraftState, setTitleDraftState] = useState<{ meetingId: string; value: string } | null>(null);
-  const [titleSaveError, setTitleSaveError] = useState<string | null>(null);
-  const [editedMeetingId, setEditedMeetingId] = useState<string | null>(null);
-  const titleSaveTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const titleDraft = titleDraftState?.meetingId === meetingId ? titleDraftState.value : data?.meeting.title ?? '';
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [titleValidation, setTitleValidation] = useState<string | null>(null);
+  const titleDraft = draft ?? data?.meeting.title ?? '';
+  const { queuePatch, saving, saved, saveError, retry, discard, isDirty } =
+    useRecordAutosave<{ title: string }>(updateMeeting.mutateAsync, 800);
+  useUnsavedChangesGuard(isDirty, 'Wait for your meeting changes to save before refreshing.');
   useTitle(titleDraft.trim() || 'Meeting');
 
   const backToMeetings = () => navigate({ to: '/w/$slug/crm/meetings', params: { slug } });
@@ -350,40 +356,24 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     return `${minutes}m ${seconds % 60}s`;
   }, [data?.meeting.duration_seconds]);
 
-  const persistMeetingTitle = useCallback(async (value: string) => {
-    const nextTitle = value.trim();
-    if (!nextTitle || nextTitle === data?.meeting.title) return;
-    try {
-      await updateMeeting.mutateAsync({ title: nextTitle });
-      setTitleDraftState({ meetingId, value: nextTitle });
-      setTitleSaveError(null);
-    } catch (error) {
-      setTitleSaveError(error instanceof Error ? error.message : 'Failed to save title');
-    }
-  }, [data?.meeting.title, meetingId, updateMeeting]);
-
   const scheduleMeetingTitleSave = (value: string) => {
-    setTitleDraftState({ meetingId, value });
-    setEditedMeetingId(meetingId);
-    setTitleSaveError(null);
-    if (titleSaveTimerRef.current) clearTimeout(titleSaveTimerRef.current);
-    titleSaveTimerRef.current = setTimeout(() => void persistMeetingTitle(value), 800);
+    setDraft(value);
+    setTitleValidation(null);
+    const title = value.trim();
+    if (!title || (title === data?.meeting.title && !saving)) discard();
+    else queuePatch({ title });
   };
 
   const flushMeetingTitleSave = () => {
-    if (titleSaveTimerRef.current) clearTimeout(titleSaveTimerRef.current);
-    const nextTitle = titleDraft.trim();
-    if (!nextTitle) {
-      setTitleDraftState({ meetingId, value: data?.meeting.title ?? '' });
-      setTitleSaveError('Meeting title cannot be empty');
+    const title = titleDraft.trim();
+    if (!title) {
+      setDraft(null);
+      setTitleValidation('Meeting title cannot be empty');
       return;
     }
-    void persistMeetingTitle(nextTitle);
+    setDraft(title);
+    if (!saveError) retry();
   };
-
-  useEffect(() => () => {
-    if (titleSaveTimerRef.current) clearTimeout(titleSaveTimerRef.current);
-  }, [meetingId]);
 
   const runCommand = async (command: () => Promise<unknown>, success: string) => {
     try {
@@ -476,7 +466,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     : [...new Set([...(data.intelligence?.objections ?? []), ...(data.intelligence?.risks ?? [])])];
 
   const captureAction = canEditCRM && canStart ? (
-    <QuietDetailAction
+    <QuietDetailAction showLabel
       tone="primary"
       icon={<PlayCircleIcon className="h-4 w-4" />}
       label="Start capture"
@@ -485,7 +475,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       aria-describedby={captureUnavailable ? CAPTURE_UNAVAILABLE_ID : undefined}
     />
   ) : canEditCRM && canStop ? (
-    <QuietDetailAction
+    <QuietDetailAction showLabel
       tone="primary"
       icon={<StopIcon className="h-4 w-4" />}
       label="Stop capture"
@@ -493,7 +483,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       disabled={stopCapture.isPending}
     />
   ) : canEditCRM && canRetry ? (
-    <QuietDetailAction
+    <QuietDetailAction showLabel
       tone="primary"
       icon={<ArrowReloadHorizontalIcon className="h-4 w-4" />}
       label="Retry processing"
@@ -501,6 +491,12 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       disabled={retryProcessing.isPending}
     />
   ) : null;
+  const showDetails = () => requestAnimationFrame(() => {
+    detailsRef.current?.focus({ preventScroll: true });
+    detailsRef.current?.scrollIntoView({ block: 'start' });
+  });
+  const openLabel = 'Open ' + getMeetingPlatformLabel(meeting.platform);
+  const playRecording = () => requestAnimationFrame(() => recordingPlayerRef.current?.focus());
   const recordingPlayer = meeting.recording_object_key ? (
     <MeetingRecordingPlayer
       ref={recordingPlayerRef}
@@ -514,10 +510,13 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     <div className="flex h-full flex-col overflow-hidden">
       <QuietDetailHeader
         breadcrumbs={<QuietBreadcrumbs items={[{ id: 'meetings', label: 'Meetings', onClick: backToMeetings }]} onBack={backToMeetings} backLabel="Back to meetings" />}
+        recordTitle={titleDraft || 'Meeting name'}
+        onDetails={showDetails}
         avatar={<MeetingPlatformIcon platform={meeting.platform} presentation="quiet" className="h-10 w-10" />}
         title={canEditCRM ? (
           <QuietTitleInput
             aria-label="Meeting name"
+            title={titleDraft}
             presentation="header"
             className="max-w-[42rem] border-b-transparent pb-0.5 hover:border-quiet-field focus-visible:border-quiet-text-primary"
             value={titleDraft}
@@ -529,41 +528,45 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                 event.currentTarget.blur();
               } else if (event.key === 'Escape') {
                 event.preventDefault();
-                if (titleSaveTimerRef.current) clearTimeout(titleSaveTimerRef.current);
-                setTitleDraftState({ meetingId, value: meeting.title });
-                setTitleSaveError(null);
-                event.currentTarget.blur();
+                discard();
+                setDraft(null);
+                setTitleValidation(null);
+                // Blur after React restores the persisted title.
+                const input = event.currentTarget;
+                requestAnimationFrame(() => input.blur());
+                return;
               }
             }}
           />
         ) : meeting.title}
         meta={(
-          <QuietMetaLine items={[
-            getMeetingPlatformLabel(meeting.platform),
-            formatMeetingDate(occurredAt ?? meeting.created_at, 'MMM d, yyyy · p'),
-            duration,
-            `${meeting.participants?.length ?? 0} participant${meeting.participants?.length === 1 ? '' : 's'}`,
-          ]} />
+          <QuietMetaLine
+            items={[formatMeetingDate(occurredAt ?? meeting.created_at, 'MMM d, yyyy · p'), duration && <span key="duration" className="record-duration">{duration}</span>]}
+            secondary={[
+              (meeting.participants?.length ?? 0) + (meeting.participants?.length === 1 ? ' participant' : ' participants'),
+              getMeetingPlatformLabel(meeting.platform),
+            ]}
+          />
         )}
         status={<MeetingStatusText status={meeting.status} presentation="badge" />}
-        state={editedMeetingId === meetingId ? <SaveIndicator saving={updateMeeting.isPending} error={titleSaveError} presentation="quiet" /> : null}
+        state={<SaveIndicator saving={saving} saved={saved} error={titleValidation || saveError} presentation="quiet" onRetry={saveError && canEditCRM ? retry : undefined} />}
         actions={(
           <>
-            <QuietDetailAction
-              href={meeting.meeting_url}
-              target="_blank"
-              rel="noreferrer"
-              icon={<LinkSquare01Icon className="h-3.5 w-3.5" />}
-              label={`Open ${getMeetingPlatformLabel(meeting.platform)}`}
-            />
-            {meeting.recording_object_key ? (
-              <QuietDetailAction
-                icon={<PlayCircleIcon className="h-3.5 w-3.5" />}
-                label="Recording"
-                onClick={() => recordingPlayerRef.current?.focus()}
-              />
-            ) : null}
-            {captureAction}
+            {captureAction ?? (meeting.recording_object_key ? (
+              <QuietDetailAction showLabel icon={<PlayCircleIcon className="size-4" />} label="Recording" onClick={playRecording} />
+            ) : (
+              <QuietDetailAction showLabel href={meeting.meeting_url} target="_blank" rel="noreferrer" icon={<LinkSquare01Icon className="size-4" />} label={openLabel} />
+            ))}
+            <QuietRecordMenu onDetails={showDetails}>
+              {(captureAction || meeting.recording_object_key) && (
+                <DropdownMenuItem asChild>
+                  <a href={meeting.meeting_url} target="_blank" rel="noreferrer"><LinkSquare01Icon />{openLabel}</a>
+                </DropdownMenuItem>
+              )}
+              {captureAction && meeting.recording_object_key && (
+                <DropdownMenuItem onSelect={playRecording}><PlayCircleIcon />Recording</DropdownMenuItem>
+              )}
+            </QuietRecordMenu>
           </>
         )}
       />
@@ -727,8 +730,9 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
           </div>
         )}
         rail={(
-          <div>
+          <div ref={detailsRef} tabIndex={-1} aria-label="Meeting details">
             <QuietSection title="Capture details" className="px-4 sm:px-5 lg:px-5" bodyClassName="-mx-4 sm:-mx-5 lg:-mx-5">
+              {duration && <QuietPropertyRow label="Duration" value={duration} />}
               <QuietPropertyRow label="Visibility" value={titleCase(meeting.visibility)} />
               <QuietPropertyRow label="Recording" value={meeting.recording_object_key ? (meeting.recording_content_type?.startsWith('video/') ? 'Video' : 'Audio') : meeting.record_audio ? 'Requested' : 'Transcript only'} />
               <QuietPropertyRow label="Participants" value={meeting.participants?.length ?? 0} />

@@ -85,7 +85,21 @@ func (r *SupportMailboxRepository) Update(ctx context.Context, mailbox *model.Su
 		if err := LockSupportRouting(tx, mailbox.WorkspaceID); err != nil {
 			return err
 		}
-		return tx.Save(mailbox).Error
+		if err := tx.Save(mailbox).Error; err != nil || mailbox.Active {
+			return err
+		}
+		var actorID *string
+		if actor := authorization.GetActor(ctx); actor != nil && actor.UserID != "" {
+			actorID = &actor.UserID
+		}
+		if err := tx.Model(&model.SupportEmailRoute{}).
+			Where("workspace_id = ? AND mailbox_id = ? AND active = ?", mailbox.WorkspaceID, mailbox.ID, true).
+			Updates(map[string]any{"active": false, "archived_at": mailbox.UpdatedAt, "archived_by_id": actorID}).Error; err != nil {
+			return fmt.Errorf("pause inbox forwarding: %w", err)
+		}
+		return tx.Model(&model.SupportTriageRule{}).
+			Where("workspace_id = ? AND target_mailbox_id = ? AND active = ?", mailbox.WorkspaceID, mailbox.ID, true).
+			Update("active", false).Error
 	}); err != nil {
 		return fmt.Errorf("update support mailbox: %w", err)
 	}

@@ -626,10 +626,12 @@ export function useSupportUnreadByWorkspace(enabled = true) {
   });
 }
 
-export function useSupportMailboxes(workspaceId: string) {
+export function useSupportMailboxes(workspaceId: string, watchForwarding = false) {
   return useQuery({
     queryKey: queryKeys.support.mailboxes(workspaceId),
     queryFn: async () => unwrap(await supportService.listMailboxes(workspaceId)),
+    refetchInterval: query => watchForwarding && query.state.data?.some(box => !box.active && box.archived_forwarding)
+      ? 60_000 : false,
     enabled: !!workspaceId,
     staleTime: 15_000,
   });
@@ -755,6 +757,7 @@ export function useCreateSupportEmailRoute(workspaceId: string) {
     onSuccess: (route) => {
       // Restored routes keep their ID, but start a fresh setup attempt.
       try { localStorage.removeItem(`helpin:forwarding-setup:v1:${workspaceId}:${route.id}`); } catch { /* Storage may be unavailable. */ }
+      queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxes(workspaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.emailRoutes(workspaceId) });
     },
     onError: (error: Error) => {
@@ -1745,6 +1748,7 @@ export function useUpdateMailbox(workspaceId: string) {
     mutationFn: ({ mailboxId, payload }: { mailboxId: string; payload: UpdateSupportMailboxRequest }) =>
       supportService.updateMailbox(workspaceId, mailboxId, payload).then(unwrap),
     onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.support.emailRoutes(workspaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxes(workspaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxMembers(workspaceId, variables.mailboxId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.inboxScopes(workspaceId) });
@@ -1763,6 +1767,7 @@ export function useArchiveMailbox(workspaceId: string) {
     mutationFn: (mailboxId: string) =>
       supportService.archiveMailbox(workspaceId, mailboxId).then(unwrap),
     onSuccess: (_data, mailboxId) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.support.emailRoutes(workspaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxes(workspaceId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.mailboxMembers(workspaceId, mailboxId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.support.inboxScopes(workspaceId) });

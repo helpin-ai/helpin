@@ -201,6 +201,9 @@ func (l *supportEmailAttachmentLinks) open(token string) (*supportEmailAttachmen
 }
 
 func supportEmailDownloadNotice(file model.SupportAttachmentPayload) string {
+	if file.EmailDownloadPreview {
+		return fmt.Sprintf("The download link will be available for %d days after sending.", supportEmailLinkLifetime/(24*time.Hour))
+	}
 	if file.EmailDownloadExpiresAt.IsZero() {
 		return ""
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -368,7 +369,7 @@ func TestPMTaskRepository_GetByIDHydratesOwnerMemberIDsFromJoinTable(t *testing.
 func newPMTaskMemberBoardTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	dbName := fmt.Sprintf("file:pm-task-member-board-%d?mode=memory&cache=shared", time.Now().UnixNano())
+	dbName := "file:pm-task-member-board-" + uuid.NewString() + "?mode=memory&cache=shared"
 	db, err := gorm.Open(sqlite.Open(dbName), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)

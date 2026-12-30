@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DragPreviewManager,
+  buildColumnRows,
   PM_BOARD_DRAG_ACTIVATION_DISTANCE,
   PM_BOARD_DRAG_OVER_THROTTLE_MS,
   PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT,
@@ -17,6 +18,7 @@ import {
   getTaskDropPlaceholderPreview,
   hasDragPreviewChanged,
   parseTaskDropPlaceholderId,
+  resolveBoardDropCommitTarget,
   resolveBoardDropTarget,
 } from '../KanbanBoard.dnd'
 
@@ -279,6 +281,20 @@ describe('DragPreviewManager', () => {
     expect(manager.getDropPlaceholderHeight()).toBe(PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT)
   })
 
+  it('keeps the dropped card for the overlay drop animation while ending the drag', () => {
+    const manager = new DragPreviewManager()
+    const dragged = { id: 'task-a' } as never
+    const next = { id: 'task-b' } as never
+
+    manager.setActiveTask(dragged)
+    manager.clear()
+    expect(manager.getActiveTask()).toBeNull()
+    expect(manager.getOverlayTask()).toBe(dragged)
+
+    manager.setActiveTask(next)
+    expect(manager.getOverlayTask()).toBe(next)
+  })
+
   it('clears stored cross-column targets when preview overrides are cleared', () => {
     const manager = new DragPreviewManager()
 
@@ -512,5 +528,45 @@ describe('getTaskDropPlaceholderHeight', () => {
 
   it('falls back when there is no measured dragged rect', () => {
     expect(getTaskDropPlaceholderHeight(null)).toBe(PM_BOARD_DROP_PLACEHOLDER_FALLBACK_HEIGHT)
+  })
+})
+
+describe('resolveBoardDropCommitTarget', () => {
+  const tasks = (...ids: string[]) => ids.map((id) => ({ id }))
+  const columns = [
+    { id: 'todo', stateType: 'unstarted', tasks: tasks('a', 'b', 'c', 'd') },
+    { id: 'doing', stateType: 'started', tasks: tasks('x', 'y') },
+  ]
+  const base = { activeId: 'a', fromColumnId: 'todo', columns }
+
+  it('drops on the placeholder even when the pointer is now below the middle of the hovered card', () => {
+    const args = { ...base, overId: 'c', pointerBelowMid: true, previewTarget: { fromColumnId: 'todo', toColumnId: 'todo', toIndex: 1 } }
+    expect(resolveBoardDropCommitTarget(args)).toEqual({ toColumnId: 'todo', toIndex: 1 })
+    expect(resolveBoardDropTarget(args)).toEqual({ toColumnId: 'todo', toIndex: 2 })
+  })
+
+  it('uses the pointer when the placeholder has not reached the hovered column yet', () => {
+    const args = { ...base, overId: 'x', pointerBelowMid: false, previewTarget: { fromColumnId: 'todo', toColumnId: 'todo', toIndex: 0 } }
+    expect(resolveBoardDropCommitTarget(args)).toEqual({ toColumnId: 'doing', toIndex: 0 })
+  })
+})
+
+describe('buildColumnRows', () => {
+  const task = (id: string) => ({ id }) as never
+
+  it('inserts the drop placeholder at the hovered index, clamped to the column', () => {
+    const rows = buildColumnRows({ groupedTasks: [], tasks: [task('a'), task('b')], placeholderIndex: 1 })
+    expect(rows.map((row) => row.key)).toEqual(['a', '__pm-board-drop-placeholder', 'b'])
+    const tail = buildColumnRows({ groupedTasks: [], tasks: [task('a')], placeholderIndex: 9 })
+    expect(tail.at(-1)).toEqual({ kind: 'placeholder', key: '__pm-board-drop-placeholder', index: 1 })
+  })
+
+  it('flattens Done-column groups into label rows followed by their cards', () => {
+    const rows = buildColumnRows({
+      groupedTasks: [{ key: 'this-week', label: 'This Week', tasks: [task('a')] }, { key: 'older', label: 'Older', tasks: [task('b')] }],
+      tasks: [task('a'), task('b')],
+      placeholderIndex: null,
+    })
+    expect(rows.map((row) => `${row.kind}:${row.key}`)).toEqual(['group:group:this-week', 'task:a', 'group:group:older', 'task:b'])
   })
 })
