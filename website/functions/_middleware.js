@@ -1,0 +1,72 @@
+// Pages can serve a deleted file from its asset preservation cache for a week.
+// Answer before static asset lookup, even for requests with a query string.
+export const retiredPaths = [
+  '/brand/helpin-icons/preview',
+  '/brand/helpin-icons/preview.html',
+  '/launch-boost',
+  '/launch-boost.html',
+  '/new/home/helpin-launch-poster-1600-v1.webp',
+  '/new/home/helpin-launch-poster-1600-v2.webp',
+  '/new/knowledge/api-reference-correction-v2.txt',
+  '/new/knowledge/api-reference-correction-v3.txt',
+  '/new/knowledge/api-reference-correction-v4.txt',
+  '/new/knowledge/api-reference-prompt-v1.txt',
+  '/new/knowledge/api-reference-provenance-v4.json',
+  '/new/knowledge/help-center-prompt-v1.txt',
+  '/new/knowledge/help-center-provenance-v1.json',
+  '/new/product/workspace-ask-agent-4k-v1.webp',
+  '/new/product/workspace-crm-1920-v2.webp',
+  '/new/product/workspace-crm-4k-v1.webp',
+  '/new/product/workspace-crm-4k-v2.webp',
+  '/new/product/workspace-crm-960-v2.webp',
+  '/new/product/workspace-inbox-1920-v3.webp',
+  '/new/product/workspace-inbox-4k-v2.webp',
+  '/new/product/workspace-inbox-4k-v3.webp',
+  '/new/product/workspace-inbox-960-v3.webp',
+  '/new/product/workspace-knowledge-1920-v2.webp',
+  '/new/product/workspace-knowledge-4k-v1.webp',
+  '/new/product/workspace-knowledge-4k-v2.webp',
+  '/new/product/workspace-knowledge-960-v2.webp',
+  '/new/product/workspace-meetings-1920-v2.webp',
+  '/new/product/workspace-meetings-4k-v1.webp',
+  '/new/product/workspace-meetings-4k-v2.webp',
+  '/new/product/workspace-meetings-960-v2.webp',
+  '/new/product/workspace-product-v1.webp',
+  '/new/product/workspace-projects-1920-v2.webp',
+  '/new/product/workspace-projects-4k-v1.webp',
+  '/new/product/workspace-projects-4k-v2.webp',
+  '/new/product/workspace-projects-960-v2.webp',
+  '/new/projects/board-ask-agent-1440-v1.webp',
+  '/new/projects/board-ask-agent-1920-v1.webp',
+  '/new/projects/board-ask-agent-3840-v1.webp',
+  '/new/projects/board-ask-agent-960-v1.webp',
+  '/new/projects/board-ask-agent-dark-1440-v2.webp',
+  '/new/projects/board-ask-agent-dark-1440-v3.webp',
+  '/new/projects/board-ask-agent-dark-1440-v4.webp',
+  '/new/projects/board-ask-agent-dark-1440-v5.webp',
+  '/new/projects/board-ask-agent-dark-1920-v2.webp',
+  '/new/projects/board-ask-agent-dark-1920-v3.webp',
+  '/new/projects/board-ask-agent-dark-1920-v4.webp',
+  '/new/projects/board-ask-agent-dark-1920-v5.webp',
+  '/new/projects/board-ask-agent-dark-3840-v2.webp',
+  '/new/projects/board-ask-agent-dark-3840-v3.webp',
+  '/new/projects/board-ask-agent-dark-3840-v4.webp',
+  '/new/projects/board-ask-agent-dark-3840-v5.webp',
+  '/new/projects/board-ask-agent-dark-960-v2.webp',
+  '/new/projects/board-ask-agent-dark-960-v3.webp',
+  '/new/projects/board-ask-agent-dark-960-v4.webp',
+  '/new/projects/board-ask-agent-dark-960-v5.webp',
+  '/new/support/inbox-1672-v2.webp',
+  '/new/support/inbox-960-v2.webp',
+];
+const retired = new Set(retiredPaths);
+
+export function onRequest({ request, next }) {
+  const { pathname } = new URL(request.url);
+  if (!retired.has(pathname)) return next();
+
+  return new Response(null, {
+    status: 404,
+    headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+  });
+}
