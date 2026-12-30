@@ -46,8 +46,8 @@ cargo test --lib writer::tests
 
 `PRINT_SINK=true` logs acceptance metadata without inline enrichment, NATS, or
 ClickHouse writes. It still authenticates requests. Set `HTTP_TOKENS_URL` to a
-running backend token endpoint and use the same `INTERNAL_API_SECRET` as the
-backend; the endpoint must return credentials for your test workspace. An empty
+running backend token endpoint and use the same `EVENTS_INTERNAL_API_SECRET` as the
+backend. The registry must include your test workspace and support POST on its `/verify` subpath. An empty
 registry can leave the process running while requests fail authentication. See
 the [API guide](../rust-capture-api-guide.md) for request credentials and the
 [local end-to-end harness](../e2e/README.md) for an isolated test setup.

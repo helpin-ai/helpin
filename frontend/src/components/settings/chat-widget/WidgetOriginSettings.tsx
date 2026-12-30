@@ -1,5 +1,5 @@
 import { RowRemoveAction } from '@/components/design-system/row-remove-action';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -40,35 +40,33 @@ function FieldHelp({ label, children }: { label: string; children: string }) {
   );
 }
 
-export function WidgetOriginSettings({ workspaceId, installation, canManageSigningSecret = false }: {
+interface OriginProps {
   workspaceId: string;
   installation: SupportInstallationResponse;
-  /** Requires the support.admin permission, matching the reveal/rotate endpoints. */
+  /** Requires the support.admin permission, matching the credential issuance endpoint. */
   canManageSigningSecret?: boolean;
-}) {
-  const [rows, setRows] = useState(() => toRows(initialOrigins(installation.allowed_origins, installation.suggested_allowed_origins)));
-  const [allowAll, setAllowAll] = useState(installation.allowed_origins?.includes('*') ?? false);
-  const [mode, setMode] = useState<OriginSettings['identity_verification_mode']>(installation.identity_verification_mode);
-  const [dirty, setDirty] = useState(false);
+}
+
+export function WidgetOriginSettings(props: OriginProps) {
+  return <OriginForm key={props.workspaceId} {...props} />;
+}
+
+function OriginForm({ workspaceId, installation, canManageSigningSecret = false }: OriginProps) {
+  const saved = useMemo(() => ({
+    rows: toRows(initialOrigins(installation.allowed_origins, installation.suggested_allowed_origins)),
+    allowAll: installation.allowed_origins?.includes('*') ?? false,
+    mode: installation.identity_verification_mode,
+  }), [installation.allowed_origins, installation.suggested_allowed_origins, installation.identity_verification_mode]);
+  const [draft, setDraft] = useState<typeof saved | null>(null);
+  const { rows, allowAll, mode } = draft ?? saved;
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
   const mutation = useUpdateChatSettings(workspaceId);
   const blocked = !installation.allowed_origins?.length;
   const suggested = blocked && (installation.suggested_allowed_origins?.length ?? 0) > 0;
-  useEffect(() => {
-    if (!dirty) {
-      setRows(toRows(initialOrigins(installation.allowed_origins, installation.suggested_allowed_origins)));
-      setAllowAll(installation.allowed_origins?.includes('*') ?? false);
-      setMode(installation.identity_verification_mode);
-    }
-  }, [installation.allowed_origins, installation.suggested_allowed_origins, installation.identity_verification_mode, dirty]);
-
   function edit(next: (current: OriginRow[]) => OriginRow[]) {
-    setRows(current => {
-      const updated = next(current);
-      return updated.length ? updated : toRows([]);
-    });
-    setDirty(true);
+    const updated = next(rows);
+    setDraft({ allowAll, mode, rows: updated.length ? updated : toRows([]) });
   }
 
   async function save() {
@@ -93,7 +91,7 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
     }
     try {
       await mutation.mutateAsync({ allowed_origins: allowedOrigins, identity_verification_mode: mode });
-      setDirty(false);
+      setDraft(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Website settings could not be saved.');
     }
@@ -159,7 +157,7 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
       </div>
       <div className="space-y-1">
         <div className="flex items-center gap-2">
-          <Checkbox id="widget-allow-all-origins" checked={allowAll} disabled={mutation.isPending} onCheckedChange={value => { setAllowAll(value === true); setDirty(true); }} />
+          <Checkbox id="widget-allow-all-origins" checked={allowAll} disabled={mutation.isPending} onCheckedChange={value => { setDraft({ rows, mode, allowAll: value === true }); }} />
           <Label htmlFor="widget-allow-all-origins">Allow any website or app</Label>
         </div>
         {allowAll && <p className="text-xs text-quiet-text-secondary">Any site can load your widget, including apps that send no origin.</p>}
@@ -171,7 +169,7 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
             Signed identities need your server to sign each logged-in visitor with the signing secret below. Visitors without a valid signature can still chat anonymously.
           </FieldHelp>
         </div>
-        <Select value={mode} disabled={mutation.isPending} onValueChange={value => { setMode(value as OriginSettings['identity_verification_mode']); setDirty(true); }}>
+        <Select value={mode} disabled={mutation.isPending} onValueChange={value => { setDraft({ rows, allowAll, mode: value as OriginSettings['identity_verification_mode'] }); }}>
           <SelectTrigger id="widget-identity-mode" variant="underline" className="w-full px-0.5"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="report_only">Accept unverified identities</SelectItem>
@@ -180,13 +178,21 @@ export function WidgetOriginSettings({ workspaceId, installation, canManageSigni
         </Select>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="button" size="sm" disabled={!(dirty || suggested) || mutation.isPending} onClick={() => void save()}>{mutation.isPending ? 'Saving…' : 'Save'}</Button>
-      <WidgetSigningSecret
-        workspaceId={workspaceId}
-        configured={installation.signing_secret_configured ?? true}
-        canManage={canManageSigningSecret}
-        enforced={installation.identity_verification_mode === 'enforced'}
-      />
+      <Button type="button" size="sm" disabled={!(draft || suggested) || mutation.isPending} onClick={() => void save()}>{mutation.isPending ? 'Saving…' : 'Save'}</Button>
+      {canManageSigningSecret && installation.event_key_configured === undefined ? (
+        <p className="text-sm text-quiet-text-secondary">Credential changes are unavailable until the server upgrade finishes. Refresh this page afterward.</p>
+      ) : (
+        <WidgetSigningSecret
+          workspaceId={workspaceId}
+          configured={installation.signing_secret_configured ?? true}
+          eventsConfigured={installation.event_key_configured}
+          shared={installation.legacy_shared_credential}
+          signingUntil={installation.signing_overlap_until}
+          eventsUntil={installation.event_overlap_until}
+          canManage={canManageSigningSecret}
+          enforced={installation.identity_verification_mode === 'enforced'}
+        />
+      )}
     </div>
   );
 }

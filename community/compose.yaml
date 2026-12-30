@@ -1,7 +1,6 @@
 # Community 0.2 beta. No external keys are embedded in these images.
 x-helpin-env: &helpin-env
   DATABASE_URL: postgres://helpin:${HELPIN_DB_PASSWORD:?run setup.sh install}@postgres:5432/helpin?sslmode=disable
-  JWT_SECRET: ${JWT_SECRET:?run setup.sh install}
   INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?run setup.sh install}
   AI_CONNECTION_ENCRYPTION_KEY: ${AI_CONNECTION_ENCRYPTION_KEY:?run setup.sh install}
   CRM_ENCRYPTION_KEY: ${CRM_ENCRYPTION_KEY:?run setup.sh install}
@@ -197,14 +196,22 @@ services:
       retries: 20
   helpin-migrate:
     image: ghcr.io/helpin-ai/helpin-community-migrate:${HELPIN_VERSION:-community-v0.2.0-rc.2}
-    environment: *helpin-env
+    environment:
+      DATABASE_URL: postgres://helpin:${HELPIN_DB_PASSWORD:?run setup.sh install}@postgres:5432/helpin?sslmode=disable
     command: [up]
     depends_on:
       postgres: {condition: service_healthy}
   helpin-api:
     image: ghcr.io/helpin-ai/helpin-community-api:${HELPIN_VERSION:-community-v0.2.0-rc.2}
     restart: unless-stopped
-    environment: *helpin-env
+    environment:
+      <<: *helpin-env
+      JWT_SECRET: ${JWT_SECRET:?run setup.sh install}
+      WIDGET_SECRET_ENCRYPTION_KEY: ${WIDGET_SECRET_ENCRYPTION_KEY:?run helpin upgrade}
+      WIDGET_OTP_SECRET: ${WIDGET_OTP_SECRET:?run helpin upgrade}
+      WEBHOOK_ENCRYPTION_KEY: ${WEBHOOK_ENCRYPTION_KEY:?run helpin upgrade}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?run helpin upgrade}
+      EVENTS_INTERNAL_API_SECRET: ${EVENTS_INTERNAL_API_SECRET:?run helpin upgrade}
     depends_on:
       helpin-migrate: {condition: service_completed_successfully}
       garage: {condition: service_healthy}

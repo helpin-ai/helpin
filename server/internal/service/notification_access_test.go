@@ -161,6 +161,8 @@ func TestNotificationAccessPolicyUsesMemberAndTeamGrantsAndCurrentResourceScope(
 	check("crm_signal", "signal", false)
 	modules.direct = true
 	check("crm_signal", "signal", true)
+	check(archivedForwardingEntity, "inbox", false)
+	check("support_credential", "widget", false)
 	modules.direct = false
 	members.teams = []authorization.TeamRole{{TeamID: "granted", Role: "member"}}
 	check("crm_signal", "signal", true)
@@ -172,6 +174,8 @@ func TestNotificationAccessPolicyUsesMemberAndTeamGrantsAndCurrentResourceScope(
 	check("crm_signal", "signal", false)
 	check("doc", "doc", false)
 	members.role = "admin"
+	check(archivedForwardingEntity, "inbox", true)
+	check("support_credential", "widget", true)
 	check("crm_signal", "signal", true)
 	check("task", "task", true)
 	check("doc", "doc", true)

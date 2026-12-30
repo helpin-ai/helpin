@@ -108,6 +108,7 @@ jobs:
           name: "Release: Events Pipeline ${{ needs.version.outputs.version }}"
           generate_release_notes: true
       - name: Checkout gitops manifests
+        if: vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helpin-ai/gitops
@@ -115,6 +116,7 @@ jobs:
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
       - name: Update K8s manifests
+        if: vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         run: |
           DIR=gitops/helpin/prod/events-pipeline/deployments
           sed -i "s|${{ env.RUST_IMAGE }}:[^ ]*|${{ env.RUST_IMAGE }}:${{ needs.version.outputs.tag }}|g" "$DIR/eventpipeline-web.yaml"

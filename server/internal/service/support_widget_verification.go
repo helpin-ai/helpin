@@ -138,7 +138,8 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 		return empty, ErrVerificationUnavailable
 	}
 	inst, err := s.installationRepo.GetByWorkspace(ctx, ws)
-	if err != nil || inst == nil || !inst.Active || inst.SecretKey == "" {
+	otpKey := s.installationRepo.OTPKey()
+	if err != nil || inst == nil || !inst.Active || otpKey == "" {
 		return empty, ErrVerificationUnavailable
 	}
 	var view WidgetVerificationView
@@ -161,7 +162,7 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 				return ErrVerificationUnavailable
 			}
 			address = normalizedWidgetEmail(c.CustomerEmail)
-			code, err = prepareWidgetCode(ctx, tx, v, now, inst.SecretKey)
+			code, err = prepareWidgetCode(ctx, tx, v, now, otpKey)
 			if err != nil {
 				return err
 			}
@@ -169,7 +170,7 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 			if state != verificationSent {
 				return ErrVerificationUnavailable
 			}
-			issue = applyWidgetCode(p, inst.SecretKey, in.Code, now)
+			issue = applyWidgetCode(p, otpKey, in.Code, now)
 			if issue == "" {
 				event = verificationActivity(c, model.SystemEventEmailVerified, "The visitor verified their email.")
 			}
@@ -194,7 +195,7 @@ func (s *SupportInboxService) WidgetEmailVerification(ctx context.Context, id st
 	}
 	if code != "" {
 		if err := s.emailFallbackService.emailClient.SendWidgetEmailCode(ctx, address, code); err != nil {
-			s.invalidateFailedCode(ctx, ws, id, in.RequestID, inst.SecretKey, code)
+			s.invalidateFailedCode(ctx, ws, id, in.RequestID, otpKey, code)
 			return empty, ErrVerificationUnavailable
 		}
 	}

@@ -402,10 +402,8 @@ export const supportService = {
     api.patch<SupportInstallationResponse>(`/support/inbox/installations${qs(workspaceId)}`, settings),
   regenerateWidgetKey: (workspaceId: string) =>
     api.post<SupportInstallationResponse>(`/support/inbox/installations/regenerate-key${qs(workspaceId)}`, {}),
-  revealWidgetSigningSecret: (workspaceId: string) =>
-    api.post<WidgetSigningSecretResponse>(`/support/inbox/installations/reveal-secret${qs(workspaceId)}`, {}),
-  rotateWidgetSigningSecret: (workspaceId: string) =>
-    api.post<WidgetSigningSecretResponse>(`/support/inbox/installations/rotate-secret${qs(workspaceId)}`, {}),
+  rotateWidgetSigningSecret: (workspaceId: string, input: { kind: 'signing' | 'events'; overlap: boolean }) =>
+    api.post<WidgetSigningSecretResponse>(`/support/inbox/installations/rotate-credential${qs(workspaceId)}`, input),
 
   getAttachmentPolicy: (workspaceId: string) =>
     api.get<SupportAttachmentPolicy>(`/support/inbox/attachments/policy${qs(workspaceId)}`),

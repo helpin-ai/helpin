@@ -130,7 +130,8 @@ checks the resolved address again, which stops DNS rebinding. Self-hosted
 installations that deliver to their own network can set
 `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`, which also allows plain HTTP.
 
-Signing secrets are encrypted with `WEBHOOK_ENCRYPTION_KEY`, or with
-`CRM_ENCRYPTION_KEY` when that is unset. Without either key, webhooks cannot
-be created. A new secret takes effect at once, including for retries already
-queued, so update the receiver right after rotating.
+The API requires an independent `WEBHOOK_ENCRYPTION_KEY` to encrypt signing
+secrets. Sign in within 10 minutes of creating, editing, deleting, or rotating
+a webhook. Complete two-factor authentication if enabled. Save the signing
+secret when issued. A new secret takes effect immediately, including for
+queued retries, so update the receiver right after rotating.

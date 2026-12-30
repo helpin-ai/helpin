@@ -13,7 +13,7 @@ func TestJevProbabilityConfiguration(t *testing.T) {
 
 func TestJevLifecycleEnvironment(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://test")
-	t.Setenv("JWT_SECRET", "test-only")
+	t.Setenv("JWT_SECRET", "unit-test-only-0123456789-abcdefghijk")
 	t.Setenv("JEV_HANDOFF_MODE", "shadow")
 	t.Setenv("JEV_FOLLOW_UP_MODE", "off")
 	t.Setenv("JEV_HANDOFF_THRESHOLD", "0.98")
@@ -29,7 +29,7 @@ func TestJevLifecycleEnvironment(t *testing.T) {
 
 func TestJevPMEnvironment(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://test")
-	t.Setenv("JWT_SECRET", "test-only")
+	t.Setenv("JWT_SECRET", "unit-test-only-0123456789-abcdefghijk")
 	t.Setenv("JEV_PM_MODE", "shadow")
 	t.Setenv("JEV_PM_THRESHOLD", "0.98")
 	t.Setenv("JEV_PM_DAILY_LIMIT", "25")

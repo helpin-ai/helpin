@@ -42,7 +42,7 @@ func widgetRequestContext(r *http.Request) context.Context {
 
 // GetWidgetTokens handles GET /api/internal/widget-tokens.
 // Returns all active widget installations as tokens for the events-pipeline.
-// Protected by INTERNAL_API_SECRET bearer token.
+// Protected by a dedicated event service bearer credential.
 func (h *SupportInboxWidgetHandler) GetWidgetTokens(w http.ResponseWriter, r *http.Request) {
 	tokens, err := h.supportService.ListWidgetTokens(r.Context())
 	if err != nil {
@@ -58,7 +58,7 @@ func (h *SupportInboxWidgetHandler) GetWidgetTokens(w http.ResponseWriter, r *ht
 	digest := sha256.Sum256(body)
 	etag := `"` + hex.EncodeToString(digest[:]) + `"`
 	w.Header().Set("ETag", etag)
-	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -68,6 +68,27 @@ func (h *SupportInboxWidgetHandler) GetWidgetTokens(w http.ResponseWriter, r *ht
 	if _, err := w.Write(body); err != nil {
 		return
 	}
+}
+
+// VerifyEventCredentials authorizes server events and verifies browser proofs in one request per batch.
+func (h *SupportInboxWidgetHandler) VerifyEventCredentials(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req service.EventCredentialCheck
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.InstallationID == "" || (req.EventHash == "" && len(req.Identities) == 0) {
+		writeError(w, http.StatusBadRequest, "invalid event credentials")
+		return
+	}
+	verified, err := h.supportService.VerifyEventCredentials(r.Context(), req)
+	if err != nil {
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, service.ErrEventCredentialsDenied) {
+			status = http.StatusForbidden
+		}
+		writeError(w, status, "event credentials unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"verified": verified})
 }
 
 // GetConfig handles GET /api/widget/support/config?widget_key=...

@@ -29,6 +29,9 @@ function useWebhookMutation<TVariables, TResult>(workspaceId: string, mutationFn
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
+    gcTime: 0,
+    retry: false,
+    networkMode: 'always',
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.support.webhooks(workspaceId) })
     },

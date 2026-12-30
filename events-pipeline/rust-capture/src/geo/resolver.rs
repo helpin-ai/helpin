@@ -1,7 +1,12 @@
 use std::{net::IpAddr, sync::Arc};
 
 use anyhow::Result;
-use maxminddb::geoip2;
+use maxminddb::{geoip2, MaxMindDBError};
+
+fn parse_ip(ip: &str) -> Result<IpAddr, MaxMindDBError> {
+    ip.parse()
+        .map_err(|_| MaxMindDBError::InvalidNetworkError("invalid IP address".into()))
+}
 
 #[derive(Clone)]
 pub struct GeoResolver {
@@ -17,16 +22,11 @@ impl GeoResolver {
         })
     }
 
-    pub fn lookup_country(
-        &self,
-        ip: &str,
-    ) -> Result<geoip2::Country<'_>, maxminddb::MaxMindDBError> {
-        let ip: IpAddr = ip.parse().unwrap();
-        self.reader.lookup(ip)
+    pub fn lookup_country(&self, ip: &str) -> Result<geoip2::Country<'_>, MaxMindDBError> {
+        self.reader.lookup(parse_ip(ip)?)
     }
-    pub fn lookup_city(&self, ip: &str) -> Result<geoip2::City<'_>, maxminddb::MaxMindDBError> {
-        let ip: IpAddr = ip.parse().unwrap();
-        self.reader.lookup(ip)
+    pub fn lookup_city(&self, ip: &str) -> Result<geoip2::City<'_>, MaxMindDBError> {
+        self.reader.lookup(parse_ip(ip)?)
     }
 
     pub fn database_build_epoch(&self) -> u64 {
@@ -41,12 +41,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn invalid_ip_skips_geo_lookup_without_panicking() {
+        for ip in ["", "invalid", "192.0.2.1, 192.0.2.2"] {
+            assert!(matches!(
+                parse_ip(ip),
+                Err(MaxMindDBError::InvalidNetworkError(_))
+            ));
+        }
+        assert!(parse_ip("192.0.2.1").is_ok());
+        assert!(parse_ip("2001:db8::1").is_ok());
+    }
+
+    #[test]
     #[ignore = "requires a licensed MaxMind database fixture"]
     fn test_geo_resolver() {
         // Create a GeoResolver with the test database file
 
         // Create a GeoResolver with the in-memory database
         let geo_resolver = GeoResolver::new("data/GeoLite2-City.mmdb").unwrap();
+        assert!(geo_resolver.lookup_country("").is_err());
+        assert!(geo_resolver.lookup_city("invalid").is_err());
         let maxmind_resolver = MaxMindResolver::new(&geo_resolver);
         // Test IP addresses
         let ip_in_eu = "157.90.23.154"; // IP address in the European Union

@@ -8,6 +8,10 @@ on:
       - "**.md"
   workflow_dispatch:
     inputs:
+      frontend_only:
+        description: "Build only the frontend, respecting the publishing hold. Takes precedence over force_all."
+        type: boolean
+        default: false
       force_all:
         description: "Build all services regardless of changes"
         type: boolean
@@ -43,9 +47,17 @@ jobs:
       - name: Detect changed paths
         id: filter
         env:
+          FRONTEND_ONLY: ${{ inputs.frontend_only || false }}
           FORCE_ALL: ${{ inputs.force_all || false }}
           BASE: ${{ github.event.before || '' }}
         run: |
+          if [ "$FRONTEND_ONLY" = "true" ]; then
+            echo "server=false" >> "$GITHUB_OUTPUT"
+            echo "helpcenter=false" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [ "$FORCE_ALL" = "true" ]; then
             echo "Force all: building everything"
             echo "server=true" >> "$GITHUB_OUTPUT"
@@ -209,6 +221,7 @@ jobs:
     if: needs.changes.outputs.frontend == 'true'
     steps:
       - name: Validate Netlify credentials
+        if: vars.HOLD_PRODUCTION_FRONTEND != 'true'
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID_PROD }}
@@ -272,6 +285,7 @@ jobs:
           pnpm exec playwright test --config=playwright.support.config.ts --project=chromium support-release-recovery
 
       - name: Archive outgoing frontend assets
+        if: vars.HOLD_PRODUCTION_FRONTEND != 'true'
         working-directory: build-prod-netlify/frontend
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -279,6 +293,7 @@ jobs:
         run: node scripts/archive-published-assets.mjs
 
       - name: Deploy to Netlify
+        if: vars.HOLD_PRODUCTION_FRONTEND != 'true'
         working-directory: build-prod-netlify
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -286,6 +301,7 @@ jobs:
         run: pnpm --package=netlify-cli@24.2.0 dlx netlify deploy --site "$NETLIFY_SITE_ID" --filter frontend --dir frontend/dist --no-build --prod
 
       - name: Archive published frontend assets
+        if: vars.HOLD_PRODUCTION_FRONTEND != 'true'
         working-directory: build-prod-netlify/frontend
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -293,6 +309,7 @@ jobs:
         run: node scripts/archive-published-assets.mjs --verify
 
       - name: Check deployed link previews
+        if: vars.HOLD_PRODUCTION_FRONTEND != 'true'
         working-directory: build-prod-netlify
         run: python3 scripts/ci/check_link_previews.py --app-url https://app.helpin.ai --api-url https://api.helpin.ai/api --attempts 12
 
@@ -408,6 +425,7 @@ jobs:
             --latest
 
       - name: Checkout gitops manifests
+        if: vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helpin-ai/gitops
@@ -416,6 +434,7 @@ jobs:
           path: gitops
 
       - name: Update K8s manifests
+        if: vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         run: |
           SERVER_TAG="${{ needs.version.outputs.server_tag }}"
           HELPCENTER_TAG="${{ needs.version.outputs.helpcenter_tag }}"

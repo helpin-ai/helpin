@@ -4,10 +4,11 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$repo_root"
 
-set -a
 source server/.env
 source events-pipeline/.env.events
-set +a
+# Keep API-only keys out of the pipeline and its child processes.
+unset WIDGET_SECRET_ENCRYPTION_KEY WIDGET_OTP_SECRET WEBHOOK_ENCRYPTION_KEY TOTP_ENCRYPTION_KEY JWT_SECRET INTERNAL_API_SECRET CRM_ENCRYPTION_KEY
+export -n EVENTS_INTERNAL_API_SECRET HELPIN_EVENT_TEST_SERVER_KEY
 
 capture_url=${HELPIN_CAPTURE_URL:-http://127.0.0.1:3000}
 nats_monitor_url=${HELPIN_NATS_MONITOR_URL:-http://127.0.0.1:8222}
@@ -56,20 +57,20 @@ raise SystemExit("stream not found: " + os.environ["STREAM_NAME"])
 
 raw_messages_before=$(stream_messages EVENTS_RAW_V1)
 
-token_response=$(curl -fsS -H "Authorization: Bearer $INTERNAL_API_SECRET" "$token_url")
-mapfile -t token_context < <(TOKEN_RESPONSE="$token_response" HELPIN_EVENT_TEST_WORKSPACE_ID="$test_workspace_id" python3 -c '
+token_response=$(printf 'Authorization: Bearer %s\n' "$EVENTS_INTERNAL_API_SECRET" | curl -fsS --header @- "$token_url")
+expected_project_id=$(HELPIN_EVENT_TEST_SERVER_KEY="${HELPIN_EVENT_TEST_SERVER_KEY:?Set a disposable server event key for the smoke test}" TOKEN_RESPONSE="$token_response" HELPIN_EVENT_TEST_WORKSPACE_ID="$test_workspace_id" python3 -c '
 import json, os
 tokens = json.loads(os.environ["TOKEN_RESPONSE"])["tokens"]
 project = os.environ.get("HELPIN_EVENT_TEST_WORKSPACE_ID", "").strip().lower()
 token = next((item for item in tokens if item["workspace_id"].lower() == project), None) if project else (tokens[0] if len(tokens) == 1 else None)
 if token is None:
     raise SystemExit(f"expected one active widget installation or an installation for workspace {project}")
-print(token["server_secret"])
+import hashlib
+if hashlib.sha256(os.environ["HELPIN_EVENT_TEST_SERVER_KEY"].encode()).hexdigest() not in token["event_hashes"]:
+    raise SystemExit("test server event key does not match the selected installation")
 print(token["workspace_id"])
 ')
 unset token_response
-credentials=${token_context[0]}
-expected_project_id=${token_context[1]}
 
 payload=$(MARKER="$marker" python3 -c '
 import json, os
@@ -96,9 +97,8 @@ print(json.dumps({
 
 status=""
 for _ in $(seq 1 30); do
-  status=$(curl -sS -o /dev/null -w '%{http_code}' \
+  status=$(printf 'x-auth-token: %s\n' "$HELPIN_EVENT_TEST_SERVER_KEY" | curl --header @- -sS -o /dev/null -w '%{http_code}' \
     -H 'Content-Type: application/json' \
-    -H "x-auth-token: $credentials" \
     --data "$payload" \
     "$capture_url/api/v1/s2s/event")
   if [[ "$status" == "200" ]]; then
@@ -110,7 +110,7 @@ if [[ "$status" != "200" ]]; then
   echo "valid event returned HTTP $status" >&2
   exit 1
 fi
-unset credentials
+unset HELPIN_EVENT_TEST_SERVER_KEY
 
 invalid_payload=${payload//$marker/$invalid_marker}
 invalid_status=$(curl -sS -o /dev/null -w '%{http_code}' \

@@ -72,6 +72,12 @@ unused loopback ports and uniquely named Compose projects. They do not use your
 installation's configuration or volumes. Failed runs print service state, then
 remove their own resources. They do not upload raw logs or credential-bearing traces.
 
+### Upgrading an existing database
+
+For a source installation, follow [local development](../development.md).
+Before changing keys, review [the database upgrade procedure](backups.md#upgrading-an-existing-database)
+and [data key rotation](backups.md#rotate-data-encryption-keys).
+
 ## CI ownership
 
 - Main CI selects jobs through `scripts/ci/checks.py`. Mobile includes frontend

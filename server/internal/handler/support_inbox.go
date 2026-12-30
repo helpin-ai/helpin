@@ -1448,7 +1448,7 @@ func (h *SupportInboxHandler) RegenerateWidgetKey(w http.ResponseWriter, r *http
 
 	inst, settings, err := h.supportService.RegenerateWidgetKey(r.Context(), workspaceID, middleware.GetUserID(r.Context()))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, "could not regenerate widget key")
 		return
 	}
 
@@ -1463,7 +1463,11 @@ func installationSettingsResponse(inst *model.SupportWidgetInstallation, setting
 		AllowedOrigins:           []string(inst.AllowedOrigins),
 		SuggestedAllowedOrigins:  suggestedOrigins,
 		IdentityVerificationMode: inst.IdentityVerificationMode,
-		SigningSecretConfigured:  strings.TrimSpace(inst.SecretKey) != "",
+		SigningSecretConfigured:  inst.Credentials.Issued,
+		EventKeyConfigured:       inst.Credentials.EventHash != "",
+		LegacyShared:             inst.Credentials.LegacyShared && (inst.Credentials.EventUntil == 0 || inst.Credentials.EventUntil > time.Now().Unix()),
+		SigningOverlapUntil:      inst.Credentials.SigningUntil,
+		EventOverlapUntil:        inst.Credentials.EventUntil,
 		Settings:                 *settings,
 		Active:                   inst.Active,
 		CreatedAt:                inst.CreatedAt.Format(time.RFC3339),
@@ -1471,44 +1475,55 @@ func installationSettingsResponse(inst *model.SupportWidgetInstallation, setting
 	}
 }
 
-// RevealWidgetSecret handles POST /api/support/inbox/installations/reveal-secret.
-// It is a POST so the secret is never cached or prefetched, and each reveal is audited.
-func (h *SupportInboxHandler) RevealWidgetSecret(w http.ResponseWriter, r *http.Request) {
-	workspaceID := getWorkspaceID(r)
-	if workspaceID == "" {
-		writeError(w, http.StatusBadRequest, "workspace_id is required")
-		return
-	}
-	secretKey, err := h.supportService.RevealWidgetSecret(
-		r.Context(), workspaceID, middleware.GetUserID(r.Context()),
-	)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
+// RotateWidgetSecret retains immediate signing replacement for legacy callers.
+// Never interpret an event or overlap request as an immediate signing change.
+func (h *SupportInboxHandler) RotateWidgetSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, model.RevealWidgetSecretResponse{SecretKey: secretKey})
+	if r.ContentLength != 0 {
+		var payload map[string]json.RawMessage
+		if !decodeCredentialRequest(w, r, &payload) || payload == nil || len(payload) != 0 {
+			writeError(w, http.StatusBadRequest, "use rotate-credential for typed rotation")
+			return
+		}
+	}
+	h.issueWidgetCredential(w, r, "signing", false)
 }
 
-// RotateWidgetSecret handles POST /api/support/inbox/installations/rotate-secret.
-func (h *SupportInboxHandler) RotateWidgetSecret(w http.ResponseWriter, r *http.Request) {
-	workspaceID := getWorkspaceID(r)
-	if workspaceID == "" {
+// RotateWidgetCredential deliberately has a different URL from older APIs
+// which ignore the request body and immediately replace the signing key.
+func (h *SupportInboxHandler) RotateWidgetCredential(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req struct {
+		Kind    string `json:"kind"`
+		Overlap *bool  `json:"overlap"`
+	}
+	if !decodeCredentialRequest(w, r, &req) || req.Overlap == nil || (req.Kind != "signing" && req.Kind != "events") {
+		writeError(w, http.StatusBadRequest, "specify the credential kind and overlap policy")
+		return
+	}
+	h.issueWidgetCredential(w, r, req.Kind, *req.Overlap)
+}
+
+func decodeCredentialRequest(w http.ResponseWriter, r *http.Request, dst any) bool {
+	body := http.MaxBytesReader(w, r.Body, 1024)
+	defer body.Close()
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(dst) == nil && decoder.Decode(new(any)) == io.EOF
+}
+
+func (h *SupportInboxHandler) issueWidgetCredential(w http.ResponseWriter, r *http.Request, kind string, overlap bool) {
+	workspace := getWorkspaceID(r)
+	if workspace == "" {
 		writeError(w, http.StatusBadRequest, "workspace_id is required")
 		return
 	}
-	secretKey, err := h.supportService.RotateWidgetSecret(
-		r.Context(), workspaceID, middleware.GetUserID(r.Context()),
-	)
+	result, err := h.supportService.RotateWidgetCredential(r.Context(), workspace, middleware.GetUserID(r.Context()), kind, overlap)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusServiceUnavailable, "Could not issue the credential. Check the installation and try again.")
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, model.RotateWidgetSecretResponse{
-		SecretKey: secretKey,
-		RotatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
+	writeJSON(w, http.StatusOK, result)
 }
 
 // GetVisitorContext handles GET /api/support/inbox/conversations/{id}/visitor-context.

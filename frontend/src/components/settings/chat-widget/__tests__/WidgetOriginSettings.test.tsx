@@ -10,7 +10,6 @@ import type { SupportInstallationResponse } from '@/lib/pmTypes';
 const mocks = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock('@/hooks/queries/useSupport', () => ({
   useUpdateChatSettings: () => ({ mutateAsync: mocks.save, isPending: false }),
-  useRevealWidgetSigningSecret: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useRotateWidgetSigningSecret: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,10 +30,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(installation: Partial<SupportInstallationResponse>) {
+async function render(installation: Partial<SupportInstallationResponse>, admin = false) {
   await act(async () => root.render(
     <TooltipProvider>
-      <WidgetOriginSettings workspaceId="ws" installation={{ identity_verification_mode: 'report_only', ...installation } as SupportInstallationResponse} />
+      <WidgetOriginSettings workspaceId="ws" canManageSigningSecret={admin} installation={{ identity_verification_mode: 'report_only', ...installation } as SupportInstallationResponse} />
     </TooltipProvider>,
   ));
 }
@@ -87,6 +86,14 @@ describe('normalizeWidgetOrigin', () => {
 });
 
 describe('widget origin settings', () => {
+  it('hides credential operations until the server supports isolated event keys', async () => {
+    await render({ signing_secret_configured: true }, true);
+    expect(container.textContent).toContain('server upgrade');
+    expect(container.textContent).not.toContain('Generate server event key');
+    await render({ signing_secret_configured: true, event_key_configured: false }, true);
+    expect(container.textContent).toContain('Generate server event key');
+  });
+
   it('asks for a website while the widget is blocked and saves the typed rows', async () => {
     await render({ allowed_origins: [] });
     expect(container.querySelector('[role="status"]')?.textContent).toContain('Add at least one website');
