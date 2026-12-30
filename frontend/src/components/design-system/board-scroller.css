@@ -1,0 +1,42 @@
+/* scrollbar-width and scrollbar-color must be auto, or Chrome and Safari ignore the ::-webkit-scrollbar rules
+   that keep the bar visible at rest. */
+.board-scroller {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+  /* Reaching the last column must not trigger the browser's swipe back. */
+  overscroll-behavior-inline: contain;
+}
+
+.board-scroller::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.board-scroller::-webkit-scrollbar-track,
+.board-scroller::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.board-scroller::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted-foreground) 70%, transparent) content-box;
+}
+
+.board-scroller::-webkit-scrollbar-thumb:hover,
+.board-scroller::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--muted-foreground);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .board-scroller {
+    scrollbar-color: var(--muted-foreground) transparent;
+  }
+}
+
+/* The hand shows only while the board moves, so resting on a card or empty space keeps its normal cursor. */
+.board-scroller[data-panning],
+.board-scroller[data-panning] * {
+  cursor: grabbing !important;
+}

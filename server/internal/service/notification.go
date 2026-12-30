@@ -411,7 +411,7 @@ func (s *NotificationService) emit(ctx context.Context, event model.Notification
 			continue
 		}
 		// Sending restrictions are operational notices for active administrators.
-		if event.EntityType == emailHealthEntity {
+		if adminEmailNotice(event.EntityType) {
 			shouldNotify = true
 		}
 		if !shouldNotify {
@@ -430,7 +430,7 @@ func (s *NotificationService) emit(ctx context.Context, event model.Notification
 		if err != nil {
 			log.ErrorContext(ctx, "failed to check existing notification", "error", err)
 		}
-		if existing != nil && event.EntityType == emailHealthEntity {
+		if existing != nil && adminEmailNotice(event.EntityType) {
 			continue
 		}
 		if existing != nil && (event.EventType == "agent_run.started" || event.EventType == "agent_run.finished") {
@@ -682,7 +682,7 @@ func (s *NotificationService) buildDeliveryPlans(
 		return nil, err
 	}
 	plan := notificationDeliveryPlan{Channel: "in_app", Status: "skipped"}
-	if inApp || event.EntityType == emailHealthEntity {
+	if inApp || adminEmailNotice(event.EntityType) {
 		plan.Status = "delivered"
 		plan.DeliveredAt = &now
 	}
@@ -703,7 +703,7 @@ func (s *NotificationService) buildDeliveryPlans(
 	}
 	// Admin notices go out immediately instead of waiting for a project
 	// digest. Keep the account-wide opt-out for all application email.
-	if event.EntityType == emailHealthEntity {
+	if adminEmailNotice(event.EntityType) {
 		shouldEmail = userSettings.EmailEnabled
 	}
 	if !shouldEmail {
@@ -729,7 +729,7 @@ func (s *NotificationService) buildDeliveryPlans(
 	}
 
 	emailChannel := selectEmailDeliveryChannel(event.EventType, userSettings.EmailDigestFrequency)
-	if event.EntityType == emailHealthEntity {
+	if adminEmailNotice(event.EntityType) {
 		emailChannel = "email"
 	}
 	if emailChannel == "" {
@@ -785,11 +785,18 @@ func (s *NotificationService) buildDeliveryPlans(
 		return append(plans, emailPlan), nil
 	}
 
+	if event.EntityType == archivedForwardingEntity {
+		for _, key := range []string{"source_address", "inbound_address"} {
+			if addr, ok := event.Metadata[key].(string); ok && strings.EqualFold(strings.TrimSpace(recipient.Email), addr) {
+				return plans, nil
+			}
+		}
+	}
 	allowed, err := s.notifRepo.CanSendIndividualEmail(ctx, recipientID, event.WorkspaceID, event.EntityType, event.EntityID, now)
 	if err != nil {
 		return plans, err
 	}
-	if !allowed && event.EntityType != emailHealthEntity {
+	if !allowed && !adminEmailNotice(event.EntityType) {
 		reason := "grouped to limit notification email volume"
 		return append(plans, notificationDeliveryPlan{Channel: "email_overflow", Status: "pending", Error: &reason}), nil
 	}
@@ -1834,6 +1841,8 @@ func buildEntityURL(baseURL, slug, entityType, entityID string, metadata model.J
 	}
 	base := baseURL + "/w/" + url.PathEscape(slug)
 	switch entityType {
+	case archivedForwardingEntity:
+		return base + "/settings/inboxes-routing?tab=inboxes"
 	case emailHealthEntity:
 		return base + "/settings/email-delivery?type=support"
 	case "task":

@@ -1,3 +1,4 @@
+import { ArchivedForwardingNotices } from './ArchiveInbox';
 import { RowRemoveButton } from '@/components/design-system/row-remove-action';
 import { inboxAliasSettingsHref } from '@/lib/inboxAliasSettings';
 import { ForwardingRelativeTime } from './ForwardingRelativeTime';
@@ -26,14 +27,16 @@ import {
   useSupportEmailRoutes,
   useSupportMailboxes,
   useUpdateChatSettings,
+  useUpdateMailbox,
 } from '@/hooks/queries/useSupport';
 import type { SupportEmailRoute, SupportMailbox } from '@/lib/pmTypes';
 
 export function SupportEmailForwardingTab({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
   const workspaceSlug = useWorkspaceStore((state) => state.currentWorkspace?.slug);
-  const { data: mailboxes = [], isLoading: mailboxesLoading } = useSupportMailboxes(workspaceId);
+  const { data: mailboxes = [], isLoading: mailboxesLoading } = useSupportMailboxes(workspaceId, true);
   const { data: routes = [], isLoading: routesLoading, refetch: checkRoutes } = useSupportEmailRoutes(workspaceId, true);
+  const restore = useUpdateMailbox(workspaceId);
   const activeMailboxes = mailboxes.filter((mailbox) => mailbox.active);
   const createRoute = useCreateSupportEmailRoute(workspaceId);
   const disableRoute = useDisableSupportEmailRoute(workspaceId);
@@ -90,6 +93,10 @@ export function SupportEmailForwardingTab({ workspaceId }: { workspaceId: string
 
   return (
     <div className="space-y-4">
+      <ArchivedForwardingNotices mailboxes={mailboxes} restoring={restore.isPending}
+        onRestore={box => restore.mutate({ mailboxId: box.id, payload: { active: true } }, {
+          onSuccess: () => toast.success('Inbox restored. Set up forwarding below to receive new email.'),
+        })} />
       <SettingsGroup title="Forward customer emails to Helpin" bodyClassName="space-y-4 py-4"
         description="Choose an inbox below, then follow its setup steps to connect your existing email address.">
           {isLoading && <p className="text-sm text-muted-foreground">Loading forwarding routes...</p>}
@@ -237,7 +244,7 @@ function MailboxEmailRouteRow({
     <EmailRouteRow
       mailboxId={mailbox.id}
       title={mailbox.name}
-      description={mailbox.linked_team_name ? `Linked team: ${mailbox.linked_team_name}` : 'No linked team'}
+      description={mailbox.archived_forwarding && !route ? 'Forwarding paused' : mailbox.linked_team_name ? `Linked team: ${mailbox.linked_team_name}` : 'No linked team'}
       icon={
         <StoredIcon
           name={mailbox.icon}

@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArchiveInboxDialog } from '@/components/settings/ArchiveInbox';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useWorkspaceAccess } from '@/hooks/queries/useSession';
 import { useRequestTypes } from '@/hooks/queries/useCustomFields';
@@ -17,7 +18,7 @@ import { useSLAPolicies } from '@/hooks/queries/useSupportOperations';
 import { SupportViewEditDialog } from '@/components/support/SupportViewEditDialog';
 import { buildSupportInboxSearch } from '@/lib/supportInboxRouting';
 import { supportInboxCountMailboxScope } from '@/lib/supportInboxFilters';
-import type { SupportInboxView } from '@/lib/pmTypes';
+import type { SupportInboxView, SupportMailbox } from '@/lib/pmTypes';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { SupportRailNav } from './SupportRailNav';
 import { useSupportBuiltinViewFilters } from './useSupportBuiltinViewFilters';
@@ -86,6 +87,7 @@ export function SupportSidebarNav({
   const { data: unreadStats } = useUnreadStats(workspaceId, undefined, enabled);
   const { data: inboxUnreadStats } = useUnreadStats(workspaceId, supportInboxCountMailboxScope('all'), enabled);
   const archiveMailbox = useArchiveMailbox(workspaceId);
+  const [archiveTarget, setArchiveTarget] = useState<Pick<SupportMailbox, 'id' | 'name'> | null>(null);
   const deleteSupportInboxView = useDeleteSupportInboxView(workspaceId);
 
   const sortedCustomViews = useMemo(
@@ -98,49 +100,59 @@ export function SupportSidebarNav({
   );
 
   return (
-    <SupportRailNav
-      showImprovements={!!access?.can_review_support_improvements && access.membership.user_id === currentUserId && access.permissions.includes('support.read')}
-      navFilter={navFilter}
-      unreadStats={unreadStats}
-      inboxUnreadStats={inboxUnreadStats}
-      globalUnreadStats={unreadStats}
-      inboxScopes={inboxScopes}
-      selectedMailboxId={selectedMailboxId}
-      activeCustomViewId={activeCustomViewId}
-      currentUserId={currentUserId}
-      customViews={sortedCustomViews}
-      customViewCounts={customViewCountMap}
-      canManageSettings={canManageSettings}
-      wsSlug={wsSlug}
-      pathname={location.pathname}
-      onNavFilterChange={(filter) => {
-        setNavFilter(filter);
-        navigate({
-          to: '/w/$slug/support',
-          params: { slug: wsSlug },
-          search: buildSupportInboxSearch({ navFilter: filter, selectedMailboxId: 'all', statusFilter: 'all', searchQuery }),
-        });
-      }}
-      onMailboxSelect={(id) => {
-        setSelectedMailboxId(id);
-        navigate({
-          to: '/w/$slug/support',
-          params: { slug: wsSlug },
-          search: buildSupportInboxSearch({ navFilter: 'inbox', selectedMailboxId: id, statusFilter: 'all', searchQuery }),
-        });
-      }}
-      onCustomViewSelect={selectSupportView}
-      onCreateCustomView={() => openCustomViewEditor(workspaceId)}
-      onEditCustomView={(view) => openCustomViewEditor(workspaceId, view)}
-      onDeleteCustomView={(view) => {
-        if (!window.confirm(`Delete "${view.name}"?`)) return;
-        deleteSupportInboxView.mutate(view.id);
-      }}
-      onCreateMailbox={() => { setEditMailboxId(null); setTeamInboxDialogOpen(true); }}
-      onEditMailbox={(id) => { setEditMailboxId(id); setTeamInboxDialogOpen(true); }}
-      onArchiveMailbox={(id) => archiveMailbox.mutate(id)}
-      onNavigate={(to) => navigate({ to })}
-    />
+    <>
+      <SupportRailNav
+        showImprovements={!!access?.can_review_support_improvements && access.membership.user_id === currentUserId && access.permissions.includes('support.read')}
+        navFilter={navFilter}
+        unreadStats={unreadStats}
+        inboxUnreadStats={inboxUnreadStats}
+        globalUnreadStats={unreadStats}
+        inboxScopes={inboxScopes}
+        selectedMailboxId={selectedMailboxId}
+        activeCustomViewId={activeCustomViewId}
+        currentUserId={currentUserId}
+        customViews={sortedCustomViews}
+        customViewCounts={customViewCountMap}
+        canManageSettings={canManageSettings}
+        wsSlug={wsSlug}
+        pathname={location.pathname}
+        onNavFilterChange={(filter) => {
+          setNavFilter(filter);
+          navigate({
+            to: '/w/$slug/support',
+            params: { slug: wsSlug },
+            search: buildSupportInboxSearch({ navFilter: filter, selectedMailboxId: 'all', statusFilter: 'all', searchQuery }),
+          });
+        }}
+        onMailboxSelect={(id) => {
+          setSelectedMailboxId(id);
+          navigate({
+            to: '/w/$slug/support',
+            params: { slug: wsSlug },
+            search: buildSupportInboxSearch({ navFilter: 'inbox', selectedMailboxId: id, statusFilter: 'all', searchQuery }),
+          });
+        }}
+        onCustomViewSelect={selectSupportView}
+        onCreateCustomView={() => openCustomViewEditor(workspaceId)}
+        onEditCustomView={(view) => openCustomViewEditor(workspaceId, view)}
+        onDeleteCustomView={(view) => {
+          if (!window.confirm(`Delete "${view.name}"?`)) return;
+          deleteSupportInboxView.mutate(view.id);
+        }}
+        onCreateMailbox={() => { setEditMailboxId(null); setTeamInboxDialogOpen(true); }}
+        onEditMailbox={(id) => { setEditMailboxId(id); setTeamInboxDialogOpen(true); }}
+        onArchiveMailbox={(id) => {
+          const box = inboxScopes?.mailboxes.find(item => item.id === id);
+          if (box) setArchiveTarget(box);
+        }}
+        onNavigate={(to) => navigate({ to })}
+      />
+      {archiveTarget && (
+        <ArchiveInboxDialog workspaceId={workspaceId} mailbox={archiveTarget}
+          pending={archiveMailbox.isPending} onClose={() => setArchiveTarget(null)}
+          onArchive={() => archiveMailbox.mutate(archiveTarget.id, { onSuccess: () => setArchiveTarget(null) })} />
+      )}
+    </>
   );
 }
 

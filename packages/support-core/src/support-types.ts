@@ -356,6 +356,13 @@ export interface SupportInboxScopeListResponse {
 }
 
 export interface SupportMailbox {
+  archived_forwarding?: {
+    inbound_address: string;
+    source_address?: string | null;
+    since: string;
+    count: number;
+    last_received_at?: string;
+  };
   id: string
   workspace_id: string
   name: string

@@ -323,7 +323,12 @@ test("email options explain missing address and notes hide the channel control",
   await expect(page.getByRole("tooltip", { name: "No email address", exact: true })).toBeVisible();
   await unavailableEmail.locator('[tabindex="0"]').press("Enter");
   await expect(page.getByRole("option")).toHaveCount(3);
+  // The disabled option's tooltip gets the first Escape while it is open.
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip", { name: "No email address", exact: true })).toBeHidden();
+  const trigger = composer.getByRole("button", { name: /^Sending options:/ });
+  if (await trigger.getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
   await composer.getByRole("button", { name: "Note", exact: true }).click();
   await expect(
     composer.getByRole("button", { name: /^Sending options:/ }),
@@ -493,4 +498,23 @@ test("Undo restores the attachment and delivery mode without a subject editor", 
   await expect(composer.getByRole('button', { name: 'Remove receipt.pdf', exact: true })).toBeVisible();
   const typing = await page.evaluate(() => window.__supportE2E?.getSentMessages().filter((event) => event.type === 'support:typing:start' || event.type === 'support:typing:update'));
   expect(typing).toEqual([]);
+});
+
+test('email preview separates required copies and preserves the unsent draft', async ({ page }) => {
+  test.setTimeout(90000);
+  const { composer, writes } = await setup(page, 'visitor@example.com', {
+    source: 'email', anonymous_id: '', merge_email_recipients: ['visitor@example.com', 'other@example.com'],
+    email_cc: ['copy@example.com', 'OTHER@example.com'],
+  });
+  const editor = composer.locator('[contenteditable="true"]');
+  await editor.fill('Draft update');
+  const preview = page.waitForRequest('**/reply-email/preview?**');
+  await composer.getByRole('button', { name: 'Preview reply' }).click();
+  expect((await preview).postDataJSON()).toEqual({ content: 'Draft update', delivery_mode: 'email_only' });
+  const dialog = page.getByRole('dialog', { name: 'Preview reply' });
+  await expect(dialog.locator('dt:has-text("To") + dd')).toHaveText('visitor@example.com');
+  await expect(dialog.locator('dt:has-text("CC") + dd')).toHaveText('copy@example.com, other@example.com');
+  await dialog.getByRole('button', { name: 'Back to editing' }).click();
+  await expect(editor).toContainText('Draft update');
+  expect(writes).toEqual([]);
 });

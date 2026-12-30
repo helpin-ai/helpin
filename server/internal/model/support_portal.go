@@ -173,7 +173,7 @@ func PortalRequestStatus(status string) string {
 // plain-text excerpt for the request list.
 func PortalMessagePreview(content string) string {
 	replacer := strings.NewReplacer("**", "", "__", "", "`", "", "#", "", "> ", "", "\r", " ", "\n", " ", "\t", " ")
-	text := strings.Join(strings.Fields(replacer.Replace(content)), " ")
+	text := strings.Join(strings.Fields(replacer.Replace(StripComposerMarkup(content))), " ")
 	for _, bullet := range []string{"- ", "* "} {
 		text = strings.TrimPrefix(text, bullet)
 	}

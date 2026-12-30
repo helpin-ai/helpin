@@ -30,9 +30,11 @@ interface BoardCardHeadingProps {
   icon?: ReactNode;
   identifier?: string | number;
   badge?: ReactNode;
+  /** Set false to skip mounting the tooltip, for example until the card is hovered on a large board. */
+  showTooltip?: boolean;
 }
 
-export function BoardCardHeading({ title, icon, identifier, badge }: BoardCardHeadingProps) {
+export function BoardCardHeading({ title, icon, identifier, badge, showTooltip = true }: BoardCardHeadingProps) {
   const heading = (
     <h4 className="m-0 line-clamp-3 wrap-anywhere text-[0.84375rem] font-medium leading-[19px] tracking-normal text-pretty text-foreground">
       {title}
@@ -48,7 +50,7 @@ export function BoardCardHeading({ title, icon, identifier, badge }: BoardCardHe
           {badge}
         </div>
       )}
-      {title.length > 60 ? (
+      {showTooltip && title.length > 60 ? (
         <Tooltip>
           <TooltipTrigger asChild>{heading}</TooltipTrigger>
           <TooltipContent side="bottom" className="max-w-[300px] wrap-anywhere">{title}</TooltipContent>
@@ -76,9 +78,11 @@ interface BoardCardDateProps {
   value: string;
   kind: keyof typeof dateKinds;
   active: boolean;
+  /** Set false to skip mounting the tooltip, for example until the card is hovered on a large board. */
+  showTooltip?: boolean;
 }
 
-export function BoardCardDate({ value, kind, active }: BoardCardDateProps) {
+export function BoardCardDate({ value, kind, active, showTooltip = true }: BoardCardDateProps) {
   const config = dateKinds[kind];
   const { label, overdue, approaching } = useMemo(() => {
     const date = parseISO(value);
@@ -94,25 +98,28 @@ export function BoardCardDate({ value, kind, active }: BoardCardDateProps) {
   const status = overdue ? 'Overdue' : approaching ? config.warning : config.label;
   const description = `${status}: ${label}`;
 
+  const badge = (
+    <time
+      dateTime={value}
+      aria-label={description}
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center gap-[5px] rounded-[5px] border px-1.5 text-xs font-medium leading-4 whitespace-nowrap tabular-nums pointer-coarse:min-h-[26px]',
+        overdue
+          ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300'
+          : approaching
+            ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+            : 'border-border bg-muted/50 text-quiet-text-secondary',
+      )}
+    >
+      <Calendar03Icon className="size-3.5" aria-hidden="true" />
+      {label}
+    </time>
+  );
+  if (!showTooltip) return badge;
+
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <time
-          dateTime={value}
-          aria-label={description}
-          className={cn(
-            'inline-flex h-6 shrink-0 items-center gap-[5px] rounded-[5px] border px-1.5 text-xs font-medium leading-4 whitespace-nowrap tabular-nums pointer-coarse:min-h-[26px]',
-            overdue
-              ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300'
-              : approaching
-                ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
-                : 'border-border bg-muted/50 text-quiet-text-secondary',
-          )}
-        >
-          <Calendar03Icon className="size-3.5" aria-hidden="true" />
-          {label}
-        </time>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
       <TooltipContent side="top">{description}</TooltipContent>
     </Tooltip>
   );

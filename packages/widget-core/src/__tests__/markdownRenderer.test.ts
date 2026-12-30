@@ -189,6 +189,50 @@ describe('renderMarkdown', () => {
   });
 });
 
+describe('renderMarkdown with reply composer output', () => {
+  it('renders strikethrough', () => {
+    expect(renderMarkdown('~~old price~~ new price')).toBe('<p><del>old price</del> new price</p>');
+  });
+
+  it('leaves single tildes alone', () => {
+    expect(renderMarkdown('about ~5 minutes')).toBe('<p>about ~5 minutes</p>');
+  });
+
+  it('shows typed angle brackets once, not as &amp;lt;', () => {
+    const result = renderMarkdown('Use a&lt;b &amp; c&gt;d');
+    expect(result).toBe('<p>Use a&lt;b &amp; c&gt;d</p>');
+    expect(result).not.toContain('&amp;lt;');
+  });
+
+  it('still escapes decoded tags', () => {
+    const result = renderMarkdown('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(result).not.toContain('<script>');
+    expect(result).toContain('&lt;script&gt;');
+  });
+
+  it('shows backslash-escaped characters without formatting', () => {
+    expect(renderMarkdown('\\*star\\* \\[x\\] \\~tilde\\~')).toBe('<p>*star* [x] ~tilde~</p>');
+  });
+
+  it('nests bullet lists by indentation', () => {
+    expect(renderMarkdown('- one\n  - inner\n  - inner two\n- two')).toBe(
+      '<ul><li>one<ul><li>inner</li><li>inner two</li></ul></li><li>two</li></ul>',
+    );
+  });
+
+  it('nests ordered lists and keeps the start number', () => {
+    expect(renderMarkdown('3. x\n   1. y\n4. z')).toBe('<ol start="3"><li>x<ol><li>y</li></ol></li><li>z</li></ol>');
+  });
+
+  it('mixes list types across levels', () => {
+    expect(renderMarkdown('1. step\n   - detail')).toBe('<ol><li>step<ul><li>detail</li></ul></li></ol>');
+  });
+
+  it('keeps a paragraph after a list separate', () => {
+    expect(renderMarkdown('- a\n- b\n\nAfter')).toBe('<ul><li>a</li><li>b</li></ul><p>After</p>');
+  });
+});
+
 describe('sanitizeUrl', () => {
   it('allows https URLs', () => {
     expect(sanitizeUrl('https://example.com')).toBe('https://example.com');

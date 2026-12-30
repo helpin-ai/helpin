@@ -358,6 +358,13 @@ export interface SupportWorkspaceUnreadCount {
 }
 
 export interface SupportMailbox {
+  archived_forwarding?: {
+    inbound_address: string;
+    source_address?: string | null;
+    since: string;
+    count: number;
+    last_received_at?: string;
+  };
   id: string;
   workspace_id: string;
   name: string;
@@ -1027,6 +1034,29 @@ export type SupportAIRewriteOperation =
 export interface SupportAIRewriteDraftRequest {
   content: string;
   operation: SupportAIRewriteOperation;
+}
+
+/** A draft reply to render as the customer's email. Nothing is saved. */
+export interface SupportReplyEmailPreviewRequest {
+  content: string;
+  reply_transport?: SupportReplyTransport;
+  delivery_mode?: SupportReplyDeliveryMode;
+  email_subject?: string;
+  attachment_ids?: string[];
+}
+
+export interface SupportReplyEmailPreview {
+  subject: string;
+  from: string;
+  html: string;
+  text: string;
+  /** Files sent as email attachments rather than links. */
+  attachments: string[];
+}
+
+export interface SupportReplyTestEmailResult {
+  sent_to: string;
+  remaining_today: number;
 }
 
 export interface SupportAIRewriteDraftResponse {
