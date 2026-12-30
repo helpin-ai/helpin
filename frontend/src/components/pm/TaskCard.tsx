@@ -257,9 +257,9 @@ function TaskCardComponent(props: TaskCardProps) {
       className={cn(
         // isolate: without it, each column scroll step caused 85-330 ms paint long tasks in Chrome on large boards.
         'group/card relative isolate shrink-0 overflow-hidden',
-        !isOverlay && 'cursor-grab touch-none select-none active:cursor-grabbing',
+        !isOverlay && 'cursor-pointer touch-none select-none',
         isDragging && 'opacity-50',
-        isOverlay && 'opacity-80 ring-1 ring-primary/30 shadow-2xl',
+        isOverlay && 'cursor-grabbing opacity-80 ring-1 ring-primary/30 shadow-2xl',
       )}
     >
       <TaskCardContent {...props} hovered={hovered} />
