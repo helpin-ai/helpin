@@ -61,7 +61,7 @@ Demo identity, unless the user specifies another scenario:
 
 Read [the image recipe](references/image-recipe.md) when generating or editing a bitmap. Inspect every input and label its role: edit target, layout reference, or identity reference. Keep real product structure recognizable and qualify generated screenshots as illustrative demos.
 
-Store selected deliverables in `website/public/new/<page>/`, with versioned names, and source/prompt/provenance in `output/imagegen/<page>/`. If the output folder is ignored, put the reproducible prompt/provenance alongside the skill or in another tracked task-appropriate source location; do not rely solely on an ignored artifact. Use actual pixel widths in filenames. Never overwrite approved assets just to test an alternative.
+Publish only the selected final images under `website/public/new/<page>/`, with versioned names and actual pixel widths. Use `output/imagegen/<page>/` for local work. Preserve source screenshots, prompts, revisions, and provenance in private storage outside this public repository. Use synthetic data for new captures. Never overwrite approved assets just to test an alternative.
 
 Export responsive WebP variants without upscaling, preserve aspect ratio, specify intrinsic dimensions and `srcSet`/`sizes`, and inspect the result at its display size. Prioritize the hero image; lazy-load lower imagery. Keep the full-size image available when small text benefits from inspection.
 

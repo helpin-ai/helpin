@@ -1,4 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+
+// Vite copies public/ verbatim. Keep standalone development pages at the
+// Vite root, where the dev server serves them without adding build entries.
+for (const path of readdirSync(new URL("../public/", import.meta.url), { recursive: true })) {
+  if (/\.(?:html?|[cm]?js)$/i.test(path)) {
+    throw new Error(`Unexpected page or script in frontend/public: ${path}`);
+  }
+}
 
 const edition = process.argv[2] ?? "community";
 if (!["community", "ee"].includes(edition))

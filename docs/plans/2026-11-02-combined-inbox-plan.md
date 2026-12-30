@@ -12,10 +12,8 @@ a read of Chatwoot (shallow clone of `chatwoot/chatwoot` `master`, commit
 there) and of Helpin
 `develop` at `77226e460`.
 
-Roadmap context: the
-[open-source gap list](../strategy/2026-09-10-open-source-intercom-alternative-gap-list.md)
-§6 #3 lists these channels as deferred, "not a launch target". This document
-plans the work so it is ready when it gets scheduled; it does not set priority.
+These channels were deferred at the time of writing. This plan leaves scheduling
+and priority to the roadmap owners.
 
 Intercom parity: Intercom's
 [channel list](https://www.intercom.com/help/en/articles/9955432-channels-explained)

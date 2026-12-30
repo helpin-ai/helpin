@@ -112,7 +112,8 @@ that explains the reader, purpose, and scope.
 - Product requirements belong in `docs/prds/`; implementation plans in
   `docs/plans/`; design specifications in `docs/specs/`.
 - Operational procedures belong in `docs/ops/`; research and assessments in
-  `docs/research/`; product strategy in `docs/strategy/`.
+  `docs/research/`. Keep internal strategy, campaign drafts, and customer material
+  outside the public repository.
 - Keep historical plans only while they explain a still-relevant decision or
   requirement. Remove superseded implementation checklists once current guidance
   covers the behavior; Git history preserves them. A proposal or dated plan is

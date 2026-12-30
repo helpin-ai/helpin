@@ -13,7 +13,7 @@ not a semantic review of every assertion. Missing paths can denote proposed file
 globs, or local configuration, so they require manual investigation.
 
 The [per-file coverage record](2026-09-17-documentation-review-coverage.csv)
-lists every inventoried Markdown file. “Source-compared findings” means the stated
+omits privately archived material. “Source-compared findings” means the stated
 claims were checked, not that every assertion on the page was proven. “Screened;
 content review pending” is an explicit remaining item. Source-path candidates are
 automatically extracted and can include examples or proposed files; unresolved
@@ -66,7 +66,6 @@ validation is a separate check and does not establish factual accuracy.
 | Native release runbook (moved to the private archive on September 18, 2026) and [subpath proxy guide](../ops/help-center-subpath-reverse-proxy.md) | Release hashes describe a preparation session; proxy context and settings now exist | Distinguished historical release/implementation claims from current source behavior |
 | [CRM summaries](../crm-entity-summaries.md) | Company summary service, evidence assembly, UI, and read/refresh routes exist | Removed the contact/deal-only limitation and documented company support |
 | [GitLab integration](../gitlab-integration.md) | Handler and UI use access tokens and permit self-hosted origins; no documented OAuth setup variables remain | Replaced OAuth setup with the implemented token connection workflow |
-| [Customer.io contract](../customer-io/workspace-lifecycle-data-contract.md) | Identity mapper emits micro-USD usage fields, not `credits_remaining` or `modules` | Corrected the workspace attributes and separated campaign design from live campaign state |
 | Frontend table performance and virtualization reports | Current CRM tables use `useTableSurface` and memoized row components; `StoryListView` is absent | Marked the old bug assertions as historical, requiring reproduction before action |
 
 ## Additional code comparisons

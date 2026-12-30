@@ -74,16 +74,14 @@ page's status and the corresponding current guide before using its instructions.
 | [Design specifications](specs/README.md) | Feature and interaction designs |
 | [Operations](ops/README.md) | Migration, deployment, and infrastructure procedures |
 | [Research](research/README.md) | Investigations and comparative assessments |
-| [Strategy](strategy/README.md) | Product direction and business planning |
 | [Manual testing](testing/README.md) | Browser test pages |
 | [Notifications](notifications/README.md) | Notification design research |
 | [Roles and permissions](rbac/README.md) | Access-control analysis |
-| [Customer lifecycle campaigns](customer-io/README.md) | Campaign configuration and data contracts |
 
 
 ## Publication boundary
 
-This index includes internal operations, strategy, and historical design material.
+This index includes operational guides and historical design material.
 It is not a list of pages to import into the public help center. The
 [publication review](publication-review.md) records material requiring a disposition
 decision before public export. A passing documentation check confirms names and
